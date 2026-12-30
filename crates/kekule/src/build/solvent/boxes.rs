@@ -18,7 +18,7 @@ pub enum BoxShape {
     /// A truncated octahedron, about 77% of the cube volume.
     Octahedron,
 }
-/// Exactly one sizing mode, so conflicting sizing inputs are unrepresentable.
+/// How [`add_periodic_box`] sizes the box.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum BoxSizing {
@@ -35,23 +35,24 @@ pub enum BoxSizing {
         shape: BoxShape,
     },
 }
-/// Sets or replaces a fully periodic box without moving any atom or replacing topology.
+/// Sets or replaces a fully periodic box without moving atoms or changing
+/// the topology.
 ///
-/// The box is centered on the solute's Cartesian bounding-box midpoint: its
-/// origin is placed there less half the sum of its vectors, an explicit
-/// [`BoxSizing::Cell`]'s origin too. Padding uses a sphere centered
-/// at that midpoint. For diameter D and padding p, width is max(D + p, 2p). The padding is the minimum
-/// separation guaranteed between solute copies, not a margin on each box face.
-/// Wrapped solutes should be made whole before padding-based sizing. Explicit
-/// dimensions/vectors do not assert a solute clearance. Failure changes nothing.
+/// The box is centered on the solute's bounding-box midpoint: its origin,
+/// an explicit [`BoxSizing::Cell`]'s too, is that midpoint less half the sum
+/// of its vectors. Padding sizes the box from the smallest sphere about that
+/// midpoint holding the solute: for diameter D and padding p the width is
+/// max(D + p, 2p), so p is the minimum separation between periodic solute
+/// copies, not a margin on each face. Make wrapped solutes whole before
+/// sizing by padding. Explicit dimensions and cells promise no clearance.
 ///
 /// # Errors
 ///
-/// Returns [`SystemBuildError::InvalidPadding`] for a padding that is not finite
-/// and positive, [`SystemBuildError::Cell`] when the box vectors form no valid cell or
-/// centering or the cell geometry fails numerically, and
-/// [`SystemBuildError::NotFullyPeriodic`] for a [`BoxSizing::Cell`]
-/// that is not periodic along all three axes.
+/// Nothing changes on error: [`SystemBuildError::InvalidPadding`] for a
+/// padding that is not finite and positive, [`SystemBuildError::Cell`] when
+/// the box vectors form no valid cell or the cell geometry fails
+/// numerically, and [`SystemBuildError::NotFullyPeriodic`] for a
+/// [`BoxSizing::Cell`] that is not periodic along all three axes.
 pub fn add_periodic_box(
     structure: &mut Structure,
     options: &BoxSizing,

@@ -202,6 +202,16 @@ impl TopologyEditor {
         &self,
         changes: &ValenceChanges,
     ) -> Result<Vec<FixedCount>, TopologyEditError> {
+        self.fixed_counts_settling(changes, &[])
+    }
+
+    /// [`Self::fixed_counts_after`], settling the added atoms of `added` as
+    /// well, as an edit that takes their hydrogens by name does.
+    pub(super) fn fixed_counts_settling(
+        &self,
+        changes: &ValenceChanges,
+        added: &[AtomIndex],
+    ) -> Result<Vec<FixedCount>, TopologyEditError> {
         let mut counts = Vec::new();
         if !self.settles {
             return Ok(counts);
@@ -209,7 +219,7 @@ impl TopologyEditor {
         let source_atoms = self.source.map_or(0, |source| source.atoms);
         for (&atom, &change) in &changes.0 {
             let value = self.graph.require_atom(atom)?;
-            if atom.index() >= source_atoms {
+            if atom.index() >= source_atoms && !added.contains(&atom) {
                 // Atoms the edit adds keep the counts they were declared with.
                 continue;
             }

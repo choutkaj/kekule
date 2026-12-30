@@ -3,8 +3,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The earliest failed work index of one stage, so work items past it stop:
-/// their results cannot matter once an earlier index has failed.
+/// The earliest failed work index of one stage, so items past it can stop.
 #[derive(Debug)]
 pub(crate) struct FirstFailure(AtomicUsize);
 

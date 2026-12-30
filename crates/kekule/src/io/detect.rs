@@ -10,7 +10,7 @@ use super::xyz::atom_line::looks_like_xyz;
 /// [`detect_structure_format`] names it.
 ///
 /// Trajectory formats that carry coordinates without chemistry are
-/// [`TrajectoryFormat`](crate::traj::TrajectoryFormat)s; XYZ is both.
+/// trajectory formats of the `kekule-traj` crate; XYZ is both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum StructureFormat {

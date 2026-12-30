@@ -6,6 +6,7 @@ use crate::parallel::Run;
 use crate::properties::{OwnerProperties, PropertyColumn, PropertyKey, PropertyValue};
 use crate::topology::{AtomSelection, Topology, TopologyPropertiesMut};
 
+use super::geometry_validation::check_atom_count;
 use super::properties::ScalarKinds;
 use super::{
     DenseArrayError, Geometry, GeometryData, GeometryMut, Positions, Structure, StructureError,
@@ -24,11 +25,11 @@ pub use error::StructureSetError;
 /// per-geometry scalars such as an energy are fields and owner properties
 /// of each geometry, and [`Self::column`] reads one scalar across the set.
 /// Weights and clusterings are values beside the set, indexed by its
-/// geometries. Out-of-core access is
-/// [`IndexedTrajectory`](crate::traj::IndexedTrajectory).
+/// geometries. Out-of-core access is the
+/// indexed trajectory of the `kekule-traj` crate.
 ///
-/// Geometries are bound to the shared topology on insertion, so they read as
-/// [`StructureView`]s without further checks. Editing them never reorders
+/// Geometries are checked against the shared topology on insertion, so they
+/// read as [`StructureView`]s without further checks. Editing them never reorders
 /// them, so geometry indices held elsewhere stay valid. Each geometry's state
 /// is shared storage (see [`Geometry`]), so cloning a set copies no
 /// coordinates, and [`Self::select`] shares the selected geometries.
@@ -59,7 +60,7 @@ pub use error::StructureSetError;
 #[derive(Debug, Clone)]
 pub struct StructureSet {
     topology: Arc<Topology>,
-    /// Each bound to `topology`.
+    /// Each with one position per atom of `topology`.
     geometries: Vec<Geometry>,
     properties: OwnerProperties,
     /// The one type and unit of each own property key of the geometries.
@@ -77,8 +78,8 @@ impl StructureSet {
         }
     }
 
-    /// Validates and collects each geometry in order, binding its bond
-    /// property rows. Fails on the first invalid geometry.
+    /// Validates and collects each geometry in order. Fails on the first
+    /// invalid geometry.
     pub fn from_geometries(
         topology: impl Into<Arc<Topology>>,
         geometries: impl IntoIterator<Item = Geometry>,
@@ -155,7 +156,7 @@ impl StructureSet {
         self.geometries.is_empty()
     }
 
-    /// The geometries in set order, each bound to the topology.
+    /// The geometries in set order.
     pub fn geometries(&self) -> &[Geometry] {
         &self.geometries
     }
@@ -165,7 +166,7 @@ impl StructureSet {
     pub fn get(&self, index: usize) -> Option<StructureView<'_>> {
         self.geometries
             .get(index)
-            .map(|geometry| StructureView::bound(&self.topology, geometry))
+            .map(|geometry| StructureView::from_matching(&self.topology, geometry))
     }
 
     /// A dimension-preserving editor for one geometry, or `None` past the
@@ -245,29 +246,24 @@ impl StructureSet {
         })
     }
 
-    /// Installs default perception through one new shared topology snapshot.
-    ///
-    /// Delegates to [`Topology::perceived`] once and keeps every geometry and
-    /// the set properties without copying. Failure leaves the set unchanged.
-    /// The new snapshot shares the original layout, so selections, buffers,
-    /// and prepared potentials stay usable.
+    /// Installs default perception ([`Topology::perceive`]) on the shared
+    /// topology, in place when the set alone holds it and otherwise on a new
+    /// snapshot of the same layout, so selections, buffers, and prepared
+    /// potentials stay usable. Failure leaves the set unchanged.
     pub fn perceive(&mut self) -> Result<(), crate::perception::PerceptionError> {
-        self.topology = Arc::new(self.topology.perceived()?);
-        Ok(())
+        self.perceive_with(Run::default())
     }
 
-    /// [`Self::perceive`] under a [`Run`], through
-    /// [`Topology::perceived_with`].
+    /// [`Self::perceive`] under a [`Run`], as [`Topology::perceive_with`].
     ///
     /// # Errors
     ///
-    /// As [`Topology::perceived_with`].
+    /// As [`Topology::perceive_with`].
     pub fn perceive_with(
         &mut self,
         run: Run<'_>,
     ) -> Result<(), crate::perception::PerceptionError> {
-        self.topology = Arc::new(self.topology.perceived_with(run)?);
-        Ok(())
+        crate::topology::perceive_shared(&mut self.topology, run)
     }
 
     /// Length-preserving mutable access to the shared topology's static
@@ -281,16 +277,16 @@ impl StructureSet {
         Arc::make_mut(&mut self.topology).properties_mut()
     }
 
-    /// Validates and appends one geometry, binding its bond property rows,
-    /// and returns its index. Failure changes nothing.
+    /// Validates and appends one geometry and returns its index. Failure
+    /// changes nothing.
     ///
     /// # Errors
     ///
-    /// [`StructureSetError::Geometry`] for a geometry that does not bind to
-    /// the topology, and [`StructureSetError::PropertyTypeMismatch`] for an
+    /// [`StructureSetError::Geometry`] for a geometry without one position
+    /// per atom of the topology, and [`StructureSetError::PropertyTypeMismatch`] for an
     /// own property of another type or unit than in the other geometries.
-    pub fn push(&mut self, mut geometry: Geometry) -> Result<usize, StructureSetError> {
-        self.bind(&mut geometry)?;
+    pub fn push(&mut self, geometry: Geometry) -> Result<usize, StructureSetError> {
+        self.check_atom_count(&geometry)?;
         self.check_kinds(&geometry, None, self.geometries.len())?;
         self.kinds.add(geometry.properties().owner());
         self.geometries.push(geometry);
@@ -302,10 +298,10 @@ impl StructureSet {
     pub fn replace(
         &mut self,
         index: usize,
-        mut geometry: Geometry,
+        geometry: Geometry,
     ) -> Result<Geometry, StructureSetError> {
         self.check_index(index)?;
-        self.bind(&mut geometry)?;
+        self.check_atom_count(&geometry)?;
         let previous = self.geometries[index].properties().owner();
         self.check_kinds(&geometry, Some(previous), index)?;
         self.kinds.remove(previous);
@@ -378,8 +374,8 @@ impl StructureSet {
 
     /// Publishes one induced topology subset and projects every geometry onto
     /// it, keeping each geometry's own fields: its time, step, and own
-    /// properties, and the rows of the kept atoms and bonds. Set properties
-    /// are dropped.
+    /// properties, and the rows of the kept atoms. Set properties are
+    /// dropped.
     pub fn subset(&self, selection: &AtomSelection) -> Result<Self, StructureSetError> {
         let (topology, map) = self.topology.subset(selection)?;
         let geometries = self
@@ -442,8 +438,8 @@ impl StructureSet {
         Ok(())
     }
 
-    fn bind(&self, geometry: &mut Geometry) -> Result<(), StructureSetError> {
-        Ok(GeometryData::bind(geometry.data_mut(), &self.topology)?)
+    fn check_atom_count(&self, geometry: &Geometry) -> Result<(), StructureSetError> {
+        Ok(check_atom_count(geometry.atom_count(), &self.topology)?)
     }
 
     /// Checks that the own properties of `geometry`, entering at `index` in
@@ -482,7 +478,7 @@ impl<'a> Iterator for GeometryIter<'a> {
         let topology = self.topology;
         self.geometries
             .next()
-            .map(|geometry| StructureView::bound(topology, geometry))
+            .map(|geometry| StructureView::from_matching(topology, geometry))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {

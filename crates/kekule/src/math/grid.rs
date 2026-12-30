@@ -345,10 +345,10 @@ impl<T: Copy> PointGrid<T> {
     }
 
     /// An empty periodic grid over `lattice` for searches within `cutoff`,
-    /// whose fractional bins are sized from the reciprocal-vector norms, so
-    /// that a displacement within the cutoff changes each wrapped fractional
-    /// coordinate by at most one bin. A skewed cell still needs exact
-    /// nearest-image measurement of the candidates.
+    /// with bins sized from the reciprocal-vector norms so that a
+    /// displacement within the cutoff moves each wrapped fractional
+    /// coordinate by at most one bin. Candidates in a skewed cell still need
+    /// exact nearest-image measurement.
     ///
     /// Fails with [`PeriodicCellError::NumericalFailure`] for a cutoff that is not
     /// positive or bins that are not finite.
@@ -433,9 +433,9 @@ impl<T: Copy> PointGrid<T> {
         }
     }
 
-    /// Passes the points of the cells around `cell`, within [`Self::reach`]
-    /// along each axis, to `each`, a run of cells at a time, stopping at the first run for which `each` returns
-    /// true; returns whether one did.
+    /// Passes the points of the cells within [`Self::reach`] of `cell` to
+    /// `each`, a run of cells at a time, stopping at the first run for which
+    /// `each` returns true; returns whether one did.
     fn around(&self, cell: Cell, mut each: impl FnMut(&[(Point3, T)]) -> bool) -> bool {
         if self.len == 0 {
             return false;

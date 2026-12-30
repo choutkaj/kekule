@@ -4,9 +4,9 @@ use std::fmt;
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
-// SI scales of the units the scalars convert from and to. A factor between
-// two units is the ratio of their scales, computed as below: the arithmetic
-// of the property-unit factors, so both convert a value to the same bits.
+// SI scales of the units. A factor between two units is the ratio of their
+// scales, computed as the property-unit factors compute it, so both convert
+// a value to the same bits.
 pub(super) const METER: f64 = 1.0;
 pub(super) const NANOMETER: f64 = 1.0e-9;
 pub(super) const ANGSTROM: f64 = 1.0e-10;

@@ -1,18 +1,16 @@
 //! Builder geometry: coordinates for the atoms an edit adds.
 //!
-//! Kekule never invents geometry implicitly; placement is an operation a host
-//! asks for, on a [`Placement`]: a [`TopologyEditor`] draft and the positions
-//! of its atoms by draft index. [`start`] takes both from a structure, and
-//! [`finish`] publishes the draft and remaps the structure's geometry onto
-//! it, every atom at its placed position:
+//! Geometry is never invented implicitly: a host asks for it on a
+//! [`Placement`], a [`TopologyEditor`] draft with the positions of its atoms
+//! by draft index. [`start`] takes both from a structure, and [`finish`]
+//! publishes the draft with every atom at its placed position:
 //!
 //! - [`Placement::add_hydrogens`] makes the implicit hydrogens of chosen
 //!   atoms explicit at ideal positions, and [`Placement::remove_hydrogens`]
-//!   collapses their explicit hydrogens back into implicit counts. They
-//!   report what changed in the vocabulary of
+//!   collapses explicit hydrogens back into implicit counts, reporting as
 //!   [`Topology::add_hydrogens`](crate::topology::Topology::add_hydrogens)
-//!   and [`Topology::remove_hydrogens`](crate::topology::Topology::remove_hydrogens),
-//!   naming atoms by their draft indices
+//!   and [`Topology::remove_hydrogens`](crate::topology::Topology::remove_hydrogens)
+//!   do, by draft index
 //!   ([`AddHydrogensReport`](crate::hydrogens::AddHydrogensReport),
 //!   [`RemoveHydrogensReport`](crate::hydrogens::RemoveHydrogensReport)).
 //! - After an edit, [`Placement::settle_atoms`] gives each changed atom
@@ -30,23 +28,22 @@
 //!   of an explicit hydrogen or at the free position nearest a direction
 //!   ([`AttachmentSite`]); [`Placement::place_atom`] starts a new molecule
 //!   at a point.
-//! - [`Placement::attach_fragment`] attaches a named [`Fragment`] of the
-//!   library ([`build::fragments`](crate::build::fragments)) the same ways, turned to the
-//!   clearest of a few staggered torsions about the new bond, and
-//!   [`Placement::place_fragment`] places one as a new capped molecule at a
-//!   point.
+//! - [`Placement::attach_fragment`] attaches a [`Fragment`] of the library
+//!   ([`build::fragments`](crate::build::fragments)) the same ways, at the
+//!   clearest of a few staggered torsions, and [`Placement::place_fragment`]
+//!   places one as a new capped molecule at a point.
 //! - [`Placement::fuse_fragment`] fuses a ring fragment onto a bond
 //!   through its [fusion bond](Fragment::fusion_bond), pairing the double
-//!   bonds again and reporting a [`FusedFragment`].
-//! - [`ideal_bond_length`] gives the length placement uses for an element pair
-//!   and bond order.
+//!   bonds again ([`FusedFragment`]).
+//! - [`ideal_bond_length`] gives the length placement uses for an element
+//!   pair and bond order.
 //!
 //! # Builder valences
 //!
 //! Reading a file infers hydrogens with the valence model, which counts the
 //! hydrogens an atom has. A builder instead gives each atom the hydrogens its
-//! element and charge take beside its other bonds, from a table of the
-//! states it makes ([`builder_charges`], [`builder_valences`]):
+//! element and charge take beside its other bonds, from this table
+//! ([`builder_charges`], [`builder_valences`]):
 //!
 //! | Element | Charge: valences |
 //! | --- | --- |
@@ -89,17 +86,16 @@
 //! neighbors of a trigonal or tetrahedral atom leave the plane of its new
 //! sites to a deterministic perpendicular.
 //!
-//! Placement never moves an existing atom. Settling moves only what it
-//! reports: an atom's hydrogens, the smaller side of a bond, and the sides
-//! of an atom's neighbors other than its largest, never a side that lies in
-//! a ring with them. An atom with three or more other neighbors, or a
-//! hypervalent one with two, fits its whole shape to them, so a sulfur or
-//! phosphorus that takes a fifth or sixth domain moves its neighbors onto
-//! the trigonal bipyramid or octahedron before its hydrogens take the free
-//! sites. Where a ring holds neighbors off the shape, the other neighbors
-//! and the hydrogens take the directions clearest of them and of each
-//! other instead.
-//! Relaxing the result is a separate step.
+//! Placement moves an existing atom only where an operation says so and
+//! reports it. Settling moves an atom's hydrogens, the smaller side of a
+//! bond, and the sides of an atom's neighbors other than its largest, never
+//! a side that lies in a ring with them. An atom with three or more other
+//! neighbors, or a hypervalent one with two, fits its whole shape to them,
+//! so a sulfur or phosphorus that takes a fifth or sixth domain moves its
+//! neighbors onto the trigonal bipyramid or octahedron before its hydrogens
+//! take the free sites. Where a ring holds neighbors off the shape, the
+//! other neighbors and the hydrogens take the directions clearest of them
+//! and of each other instead. Relaxing the result is a separate step.
 //!
 //! # Names
 //!
@@ -113,13 +109,11 @@
 //! where its name says. A hydrogen takes the first free name the template
 //! gives a hydrogen on its heavy neighbor instead (`HA` on a `CA`, `HB2` and
 //! `HB3` on a `CB`), or a free terminal name that readers bond to that atom.
-//! The template is the one of
-//! [`Placement::with_components`], else the bundled one.
-//! An atom without a residue gives its new neighbors none. A new molecule gets a
-//! chain and a residue `UNL` of its own; a fragment placed alone names its
-//! ring atoms by locant (pyridine `N1`, `C2`, …; naphthalene `C4A`) and its
-//! hydrogens after the atoms carrying them (`H2`; `H21`, `H22`), as
-//! [`Fragment`] describes. [`Placement::next_atom_name`] and
+//! The template is the one of [`Placement::with_components`], else the
+//! bundled one. An atom without a residue gives its new neighbors none. A
+//! new molecule gets a chain and a residue `UNL` of its own; a fragment
+//! placed alone is named as [`Fragment`] describes (pyridine `N1`, `C2`, …;
+//! hydrogens `H2`; `H21`, `H22`). [`Placement::next_atom_name`] and
 //! [`Placement::rename_atom`] apply the same rule to existing atoms. Names
 //! are label and author atom names alike, and the host may rename.
 //!
@@ -155,7 +149,7 @@ mod valences;
 
 pub use domains::{atom_domains, ideal_bond_length, AtomDomains, AtomShape};
 pub(crate) use domains::{
-    implicit_hydrogen_count, models_lone_pairs, perceive_domains, DomainInput,
+    domain_input, implicit_hydrogen_count, models_lone_pairs, perceive_domains, DomainCounts,
 };
 pub use draft::{finish, start, Placement};
 pub use fragments::{Fragment, FragmentKind};

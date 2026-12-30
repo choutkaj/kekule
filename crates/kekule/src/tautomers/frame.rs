@@ -136,7 +136,7 @@ impl Frame {
     fn of_heavy(molecule: Topology) -> Result<Self, TautomerError> {
         let rings = molecule.perception().rings().expect("rings are perceived");
         let membership = rings.membership();
-        let bond_in_ring = membership.bond_flags().to_vec();
+        let bond_in_ring = membership.bond_flags.clone();
         let ring_set = rings
             .ring_set()
             .expect("the ring basis is perceived")

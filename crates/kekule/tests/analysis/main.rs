@@ -10,6 +10,7 @@ mod clustering_runs;
 mod correspondence_checks;
 mod correspondence_fits;
 mod dssp;
+mod frames;
 mod interaction_criteria;
 mod interactions;
 mod label_correspondence;
@@ -24,6 +25,4 @@ mod structure_sets;
 #[path = "../support/mod.rs"]
 mod support;
 mod symmetric_selections;
-#[path = "../traj/support/mod.rs"]
-mod traj_support;
 mod validation;

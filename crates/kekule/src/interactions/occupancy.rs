@@ -92,15 +92,13 @@ impl Scope {
 /// ([`super::find_interactions_within`] or
 /// [`super::find_interactions_between`]) over the same topology layouts with
 /// the same hydrogen-bond criteria and, within one structure, the same
-/// [`super::InteractionCriteria::min_bond_separation`]. Bonds are keyed by their donor and
-/// acceptor heavy atoms ([`HydrogenBondKey`]) and counted once per
-/// observation. State grows with the distinct bonds observed, not with the
-/// observation count.
+/// [`super::InteractionCriteria::min_bond_separation`]. Bonds are keyed by
+/// their donor and acceptor heavy atoms ([`HydrogenBondKey`]) and counted
+/// once per observation. State grows with the distinct bonds observed, not
+/// with the observation count.
 ///
-/// Accumulators merge, as [`ContactOccupancyAccumulator`](super::ContactOccupancyAccumulator) does: a host
-/// observes ranges of structures into separate accumulators, in parallel,
-/// and merges them in range order; the result is the same whichever threads
-/// observed the ranges.
+/// Accumulators of ranges of structures, observed in parallel, merge in
+/// range order with the same result whichever threads observed them.
 ///
 /// ```
 /// use kekule::interactions::{
@@ -217,9 +215,9 @@ impl HydrogenBondOccupancyAccumulator {
     }
 
     /// Merges the observations of `other` as if observed after this
-    /// accumulator's own; failure changes nothing, and `other` is left as it
-    /// was. Weights add, so merging ranges in order gives the same result
-    /// whichever threads observed them, equal to observing everything in one
+    /// accumulator's own; failure changes nothing, and `other` is left
+    /// unchanged. Merging ranges in order gives the same result whichever
+    /// threads observed them, equal to observing everything in one
     /// accumulator up to rounding, and exactly for integer weights totalling
     /// less than 2⁵³.
     ///

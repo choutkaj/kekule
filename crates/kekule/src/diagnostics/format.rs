@@ -76,8 +76,9 @@ pub enum DiagnosticKind {
     /// A writer requires perception the source does not have installed;
     /// perceive it and retry.
     MissingPerception,
-    /// The caller's [`Cancellation`](super::Cancellation) stopped the operation; the error
-    /// carries [`Cancelled`](super::Cancelled) as its source and no partial result.
+    /// The caller's [`Cancellation`](super::Cancellation) stopped the
+    /// operation; the error carries [`Cancelled`](super::Cancelled) as its
+    /// source and no partial result.
     Cancelled,
 }
 
@@ -164,13 +165,12 @@ impl fmt::Display for FormatStage {
     }
 }
 
-/// Typed, matchable detail of a [`FormatError`] beyond its kind, shared by
-/// formats.
+/// Typed detail of a [`FormatError`] beyond its kind, shared by formats, for
+/// the failures callers can act on.
 ///
-/// Most failures carry no detail: their [`DiagnosticKind`], location and
-/// message describe them. A variant names the failures callers can act on.
-/// A failure that only one format has carries that format's own detail
-/// instead, which [`FormatError::format_detail`] returns.
+/// Most failures carry no detail. A failure that only one format has carries
+/// that format's own detail instead, which [`FormatError::format_detail`]
+/// returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FormatErrorDetail {
@@ -267,8 +267,6 @@ pub enum GeometryField {
     Forces,
     /// A geometry's or frame's per-atom properties.
     AtomProperties,
-    /// A geometry's or frame's per-bond properties.
-    BondProperties,
     /// A geometry's or frame's own properties.
     Properties,
     /// A structure set's own properties.
@@ -287,7 +285,6 @@ impl GeometryField {
             GeometryField::Velocities
             | GeometryField::Forces
             | GeometryField::AtomProperties
-            | GeometryField::BondProperties
             | GeometryField::Properties
             | GeometryField::SetProperties
             | GeometryField::Occupancies
@@ -307,7 +304,6 @@ impl fmt::Display for GeometryField {
             Self::Velocities => "velocities",
             Self::Forces => "forces",
             Self::AtomProperties => "per-atom geometry properties",
-            Self::BondProperties => "per-bond geometry properties",
             Self::Properties => "geometry properties",
             Self::SetProperties => "structure set properties",
             Self::Occupancies => "occupancies",
@@ -424,9 +420,8 @@ struct FormatErrorData {
 }
 
 /// A detail that only one format's failures carry, such as
-/// [`MmcifWriteErrorKind`](crate::mmcif::MmcifWriteErrorKind). Any value
-/// that can be debugged and shared between threads is one; callers reach it
-/// by its type through [`FormatError::format_detail`].
+/// [`MmcifWriteErrorKind`](crate::mmcif::MmcifWriteErrorKind), reached by
+/// its type through [`FormatError::format_detail`].
 trait FormatDetail: Any + fmt::Debug + Send + Sync {}
 
 impl<T: Any + fmt::Debug + Send + Sync> FormatDetail for T {}

@@ -105,11 +105,11 @@ fn author_labels_pair_atoms_of_different_structures_and_report_the_rest() {
         [5, 6]
     );
     assert!(paired
-        .unpaired_moving()
+        .unpaired(CorrespondenceSide::Moving)
         .topology()
         .shares_layout(moving.topology()));
     assert!(paired
-        .unpaired_reference()
+        .unpaired(CorrespondenceSide::Reference)
         .topology()
         .shares_layout(reference.topology()));
 }
@@ -288,6 +288,6 @@ fn atoms_without_hierarchy_are_unpaired() {
     )
     .unwrap();
     assert!(paired.correspondence().is_empty());
-    assert_eq!(paired.unpaired_moving().len(), 3);
-    assert_eq!(paired.unpaired_reference().len(), 3);
+    assert_eq!(paired.unpaired(CorrespondenceSide::Moving).len(), 3);
+    assert_eq!(paired.unpaired(CorrespondenceSide::Reference).len(), 3);
 }

@@ -205,7 +205,9 @@ pub struct UnknownName {
 }
 
 impl UnknownName {
-    pub(crate) fn new(what: &'static str, name: &str) -> Self {
+    /// The error for `name`, which names no `what`, such as no `"bond
+    /// order"`.
+    pub fn new(what: &'static str, name: &str) -> Self {
         Self {
             what,
             name: name.to_owned(),

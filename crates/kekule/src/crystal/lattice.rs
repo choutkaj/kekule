@@ -16,10 +16,8 @@ const CELL_SYMMETRY_TOLERANCE: f64 = 2.0e-3;
 /// A crystal: the cell that repeats, and the space group whose operations
 /// fill it with copies of the asymmetric unit.
 ///
-/// The cell's vectors and origin say how Cartesian coordinates become
-/// fractional ones, so a cell that a file fractionalizes its own way
-/// (`SCALEn`, `_atom_sites.fract_transf_matrix`) is the cell with those
-/// vectors and that origin.
+/// The cell's vectors and origin define fractionalization, including a
+/// file's own (`SCALEn`, `_atom_sites.fract_transf_matrix`).
 ///
 /// ```
 /// use kekule::crystal::{Crystal, SpaceGroup, SymmetryCopy};
@@ -198,9 +196,9 @@ impl Placement {
 /// cells added along a, b and c, so `1_555` is the model itself and `2_655`
 /// operation 2 moved one cell along a. The model is the copy of the
 /// identity, [`SpaceGroup::identity_copy`](super::SpaceGroup::identity_copy),
-/// which a list of operations may have elsewhere than first. A translation of more than four
-/// cells, which one digit cannot hold, is written as `2_(10,5,5)`. Both
-/// forms are read, and so is the PDB's `2655` without the underscore.
+/// which a list of operations may have elsewhere than first. A translation
+/// beyond one digit is written `2_(10,5,5)`. Both forms are read, and so is
+/// the PDB's `2655`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SymmetryCopy {
     operation: usize,

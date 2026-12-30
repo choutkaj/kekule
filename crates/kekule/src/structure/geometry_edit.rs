@@ -4,7 +4,7 @@
 //! fragment once for repeated absolute targets. Preparation stores no geometry.
 //! All operations retain the exact shared topology, properties, and cell. Cells
 //! are ignored: make periodic molecules whole explicitly beforehand
-//! ([`Structure::make_molecules_whole`]).
+//! ([`super::periodic`]).
 //! These are geometric operations, not relaxation or chemical rotatability tests.
 //!
 //! See [`super`] for editing and scan examples.

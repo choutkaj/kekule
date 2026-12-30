@@ -1101,9 +1101,6 @@ impl StatefulFrames {
     fn new() -> Self {
         let topology = structure("C", &[[0.0; 3]]).shared_topology();
         let mut geometries = vec![Geometry::new(Positions::zeros(1)); 5];
-        for geometry in &mut geometries {
-            geometry.bind(&topology).unwrap();
-        }
         geometries[1].set_time(Some(Time::from_ps(2.0))).unwrap();
         geometries[2].set_step(Some(7));
         let zero = || vec![Vector3::new(0.0, 0.0, 0.0)];
@@ -2882,7 +2879,6 @@ fn structure_fields_name_the_state_a_format_loses() {
         (Velocities, "velocities"),
         (Forces, "forces"),
         (AtomProperties, "per-atom geometry properties"),
-        (BondProperties, "per-bond geometry properties"),
         (Properties, "geometry properties"),
         (SetProperties, "structure set properties"),
         (Occupancies, "occupancies"),
@@ -3057,7 +3053,7 @@ fn methane_set(count: usize) -> StructureSet {
 /// omission that reports it.
 fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmission)> {
     use kekule::properties::{PropertyKey, PropertyValue};
-    use kekule::topology::{AtomIndex, BondIndex};
+    use kekule::topology::AtomIndex;
 
     let base = structure("CO", &[[0.0; 3], [1.4, 0.0, 0.0]]);
     let key = || PropertyKey::new("note").unwrap();
@@ -3082,13 +3078,6 @@ fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmi
         .atoms_mut()
         .set_value(key(), AtomIndex::new(1), Some(PropertyValue::Int(1)))
         .unwrap();
-    let mut bonds = base.clone();
-    bonds
-        .geometry_mut()
-        .properties_mut()
-        .bonds_mut()
-        .set_value(key(), BondIndex::new(0), Some(PropertyValue::Int(2)))
-        .unwrap();
     let mut owner = base.clone();
     owner
         .geometry_mut()
@@ -3111,11 +3100,6 @@ fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmi
             atoms,
             GeometryField::AtomProperties,
             state(GeometryField::AtomProperties),
-        ),
-        (
-            bonds,
-            GeometryField::BondProperties,
-            state(GeometryField::BondProperties),
         ),
         (
             owner,
@@ -3283,8 +3267,6 @@ fn sdf_and_molfile_refuse_or_report_set_properties() {
 #[test]
 fn writers_refuse_or_report_own_geometry_properties() {
     use kekule::properties::PropertyColumn;
-    use kekule::traj::io::{write_structure_set_to, TrajectoryWriteOptions};
-    use kekule::traj::{TrajectoryFormat, TrajectoryIoErrorKind};
     use kekule::xyz::{self, XyzWriteOptions};
     let omit = UnrepresentablePolicy::Omit;
     // Geometry 0 alone has an own value.
@@ -3393,26 +3375,14 @@ fn writers_refuse_or_report_own_geometry_properties() {
         [bare_report.omissions(), &properties[..]].concat()
     );
 
-    // A trajectory XYZ writer refuses the own values of a geometry, or
-    // omits them from each frame.
+    // The writers name the last geometry when it alone has own values; the
+    // trajectory XYZ writer's tests check it frame by frame.
     let mut last = methane_set(2);
     insert_column(&mut last, "bias", &PropertyColumn::Int(vec![None, Some(2)]));
     let error = pdb::write(&last, PdbWriteOptions::default()).unwrap_err();
     assert!(error.to_string().contains("of geometry 2"), "{error}");
     let error = xyz::write(&last, XyzWriteOptions::default()).unwrap_err();
     assert!(error.to_string().contains("in record 2"), "{error}");
-    let mut sink = std::io::Cursor::new(Vec::new());
-    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xyz);
-    let error = write_structure_set_to(&mut sink, &last, options.clone()).unwrap_err();
-    assert_eq!(error.kind(), TrajectoryIoErrorKind::UnsupportedField);
-    assert_eq!(error.field(), Some(GeometryField::Properties));
-    assert_eq!(error.frame(), Some(1));
-    let mut sink = std::io::Cursor::new(Vec::new());
-    let report =
-        write_structure_set_to(&mut sink, &last, options.clone().with_properties(omit)).unwrap();
-    assert!(report.omissions().contains(&properties[0]), "{report:?}");
-    let mut sink = std::io::Cursor::new(Vec::new());
-    write_structure_set_to(&mut sink, &methane_set(2), options).unwrap();
 }
 
 #[test]

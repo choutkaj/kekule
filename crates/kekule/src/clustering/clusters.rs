@@ -8,17 +8,14 @@ use super::ClusteringError;
 /// An optional cluster per geometry of a structure set, and one
 /// representative geometry per cluster.
 ///
-/// It is a reading beside its set, indexed by geometry: a geometry without a
-/// cluster is in none. Clusters are numbered from zero, and each contains its
-/// representative, so none is empty. The clustering methods of a structure
-/// set return one
-/// ([`StructureSet::cluster_by_radius`](crate::structure::StructureSet::cluster_by_radius)),
-/// and a host builds its own with [`Self::new`]. Kekule does not persist
-/// clusterings.
+/// It lives beside its set, indexed by geometry. Clusters are numbered from
+/// zero, and each contains its representative, so none is empty. The
+/// clustering methods of a structure set return one
+/// ([`StructureSet::cluster_by_radius`](crate::structure::StructureSet::cluster_by_radius));
+/// [`Self::new`] builds one from parts. Clusterings are not persisted.
 ///
 /// A cluster's population, given per-geometry log weights, is the exact sum
-/// of its geometries' weights, so it is the sum of its parts' populations;
-/// the populations of the clusters are normalized among themselves
+/// of its geometries' weights, normalized among the clusters
 /// ([`Self::log_populations`]).
 ///
 /// ```
@@ -101,7 +98,7 @@ impl Clustering {
         }
     }
 
-    /// The number of geometries the clustering covers.
+    /// Number of geometries the clustering covers.
     pub fn len(&self) -> usize {
         self.cluster_of.len()
     }
@@ -111,7 +108,7 @@ impl Clustering {
         self.cluster_of.is_empty()
     }
 
-    /// The number of clusters.
+    /// Number of clusters.
     pub fn cluster_count(&self) -> usize {
         self.representatives.len()
     }
@@ -143,7 +140,7 @@ impl Clustering {
         &self.representatives
     }
 
-    /// The number of geometries of every cluster, in cluster order.
+    /// Number of geometries of every cluster, in cluster order.
     pub fn sizes(&self) -> Vec<usize> {
         let mut sizes = vec![0; self.cluster_count()];
         for cluster in self.cluster_of.iter().flatten() {
@@ -174,9 +171,8 @@ impl Clustering {
                 .zip(log_weights)
                 .filter_map(|(cluster, log_weight)| cluster.zip(*log_weight))
         };
-        // Shifted by the largest log weight in a cluster, normalizations keep
-        // their digits under a large common offset, and a heavier geometry in
-        // no cluster takes none.
+        // Shifting by the largest clustered log weight keeps digits under a
+        // large common offset; unclustered geometries do not set the shift.
         let shift = clustered()
             .map(|(_, log_weight)| log_weight)
             .reduce(f64::max)
@@ -196,9 +192,8 @@ impl Clustering {
             .collect())
     }
 
-    /// The geometries of the clusters `clusters`, in that order, each
-    /// cluster's by increasing index: what selecting whole clusters keeps.
-    /// A cluster listed twice is listed twice.
+    /// The geometries of `clusters`, in that order, each cluster's by
+    /// increasing index. A cluster listed twice is listed twice.
     ///
     /// # Errors
     ///

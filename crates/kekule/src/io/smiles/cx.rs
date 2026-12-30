@@ -404,22 +404,6 @@ impl CxFeatures {
                 });
             }
         }
-        for group in &features.groups {
-            let component = document.program.atoms[group.atoms[0]].component;
-            if group.kind != StereoGroupKind::Absolute
-                && group
-                    .atoms
-                    .iter()
-                    .any(|atom| document.program.atoms[*atom].component != component)
-            {
-                return Err(error(
-                    DiagnosticKind::Unsupported,
-                    group.offset,
-                    "A CXSMILES stereo group spanning several molecules is not supported."
-                        .to_owned(),
-                ));
-            }
-        }
         Ok(features)
     }
 }

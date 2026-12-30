@@ -284,9 +284,8 @@ impl ResonanceStructures<'_> {
     /// [`PerceptionErrorKind::ContributorOutOfRange`] for an index beyond
     /// [`Self::contributors`], [`PerceptionErrorKind::InvalidElectronCount`]
     /// when an implicit hydrogen count does not fit a fixed count, and
-    /// [`PerceptionErrorKind::ContributorEdit`] or
-    /// [`PerceptionErrorKind::ContributorPublication`] when editing or
-    /// publishing the contributor fails.
+    /// [`PerceptionErrorKind::ContributorPublication`] when publishing the
+    /// contributor fails.
     pub fn to_topology(&self, index: usize) -> Result<Topology, PerceptionError> {
         let contributor = self.contributors.get(index).ok_or(PerceptionError::new(
             PerceptionStep::ResonanceStructures,
@@ -307,9 +306,7 @@ impl ResonanceStructures<'_> {
                         PerceptionStep::ResonanceStructures,
                         id,
                     ))?;
-            let mut atom = editor
-                .require_atom_mut(id)
-                .map_err(PerceptionError::contributor_edit)?;
+            let mut atom = editor.atom_mut(id).expect("a source atom");
             atom.set_formal_charge(contributor.charges[&id]);
             atom.set_hydrogens(ImplicitHydrogens::Fixed(u8::try_from(h).map_err(|_| {
                 PerceptionError::new(
@@ -321,7 +318,7 @@ impl ResonanceStructures<'_> {
         for (&id, &order) in &contributor.orders {
             editor
                 .set_bond_order(id, order)
-                .map_err(PerceptionError::contributor_edit)?;
+                .expect("a source bond takes a contributor order");
         }
         editor
             .publish()

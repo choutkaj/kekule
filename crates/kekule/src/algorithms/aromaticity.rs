@@ -70,11 +70,8 @@ impl AromaticityOptions {
     pub const DEFAULT_MAX_TOTAL_WORK: usize = 5_000_000;
 
     /// The bounds the default perception profile uses for a graph with
-    /// `atoms` atom and `bonds` bond storage slots: the [`Default`] bounds,
-    /// raised to grow linearly with the graph, as
-    /// [`RingPerceptionOptions::for_graph`] does for rings. Explicitly supplied
-    /// options are always absolute.
-    pub fn for_graph(atoms: usize, bonds: usize) -> Self {
+    /// `atoms` atom and `bonds` bond storage slots.
+    pub(crate) fn for_graph(atoms: usize, bonds: usize) -> Self {
         let size = atoms.saturating_add(bonds);
         let default = Self::default();
         Self {
@@ -83,8 +80,10 @@ impl AromaticityOptions {
         }
     }
 
-    /// The bounds the default perception profile uses for `molecule`:
-    /// [`Self::for_graph`] over its atom and bond storage slots.
+    /// The bounds the default perception profile uses for `molecule`: the
+    /// [`Default`] bounds, raised to grow linearly with its atom and bond
+    /// storage slots, as [`RingPerceptionOptions::for_molecule`] does for
+    /// rings. Explicitly supplied options are always absolute.
     pub fn for_molecule(molecule: &Topology) -> Self {
         Self::for_graph(
             molecule.graph.atom_slot_count(),

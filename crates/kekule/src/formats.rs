@@ -6,7 +6,7 @@
 //! [`detect_structure_format`] names the [`StructureFormat`] of a file or
 //! of pasted text from its name and its first bytes, so a host picks the
 //! format module that reads it. Trajectory files are told apart by
-//! [`detect_trajectory_format`](crate::traj::io::detect_trajectory_format).
+//! the `kekule-traj` crate.
 //!
 //! ```
 //! use kekule::formats::{detect_structure_format, StructureFormat};

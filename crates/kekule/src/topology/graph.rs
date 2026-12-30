@@ -197,12 +197,6 @@ impl<T: Value> From<Slots<T, Dense>> for Slots<T, Sparse> {
     }
 }
 
-impl<T: Value> crate::properties::RowLiveness for Slots<T, Sparse> {
-    fn is_live(&self, row: usize) -> bool {
-        self.slots.get(row).is_none_or(Option::is_some)
-    }
-}
-
 /// The live slots of one identifier space, with their indices.
 pub(crate) struct LiveSlots<'a, T: Value + 'a, L: SlotLiveness> {
     slots: Enumerate<std::slice::Iter<'a, L::Slot<T>>>,

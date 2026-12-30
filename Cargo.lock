@@ -163,6 +163,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kekule-traj"
+version = "0.5.0"
+dependencies = [
+ "kekule",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.186"
 source = "registry+https://github.com/rust-lang/crates.io-index"

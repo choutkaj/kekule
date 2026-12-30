@@ -5,7 +5,7 @@ use crate::parallel::Run;
 use crate::topology::TopologyPropertiesMut;
 use crate::topology::{AtomIndex, AtomSelection, EditMap, Topology};
 
-use super::geometry_validation::is_bound;
+use super::geometry_validation::check_atom_count;
 use super::view::StructureView;
 use super::{DenseArrayError, Geometry, GeometryMut, Positions, StructureError};
 
@@ -21,7 +21,7 @@ use super::{DenseArrayError, Geometry, GeometryMut, Positions, StructureError};
 /// Geometry state reads through `Deref` (`structure.positions()`,
 /// `structure.cell()`, ...) and changes through the guard
 /// [`Self::geometry_mut`] (`structure.geometry_mut().set_cell(..)`), a
-/// [`GeometryMut`] that keeps the geometry bound to the topology, as a
+/// [`GeometryMut`] that keeps one position per topology atom, as a
 /// structure set lends one for each of its geometries.
 /// [`Self::into_parts`] and [`Self::from_parts`] move the topology and the
 /// geometry out and back in. Static annotations live on [`Self::topology`].
@@ -70,8 +70,8 @@ impl std::ops::Deref for Structure {
 }
 
 impl Structure {
-    /// Binds dense positions to a topology, without a cell, occupancies,
-    /// B-factors, velocities, forces, or properties.
+    /// A structure of dense positions of a topology, without a cell,
+    /// occupancies, B-factors, velocities, forces, or properties.
     ///
     /// Positions must follow the topology's dense atom order.
     pub fn new(
@@ -81,36 +81,30 @@ impl Structure {
         Self::from_parts(topology, Geometry::new(positions))
     }
 
-    /// A structure of `topology` and `geometry`, binding the geometry as a
-    /// structure set binds the geometries it takes ([`Geometry::bind`]).
+    /// A structure of `topology` and `geometry`.
     ///
     /// # Errors
     ///
     /// [`StructureError::Positions`] when the geometry does not have a
-    /// position per atom of `topology`, and [`StructureError::BondCountMismatch`]
-    /// when it has bond rows of another topology.
+    /// position per atom of `topology`.
     pub fn from_parts(
         topology: impl Into<Arc<Topology>>,
-        mut geometry: Geometry,
+        geometry: Geometry,
     ) -> Result<Self, StructureError> {
         let topology = topology.into();
-        geometry.bind(&topology)?;
-        Ok(Self::bound(topology, geometry))
+        check_atom_count(geometry.atom_count(), &topology)?;
+        Ok(Self::from_matching(topology, geometry))
     }
 
-    /// A structure of a geometry already bound to `topology`.
-    pub(crate) fn bound(topology: Arc<Topology>, geometry: Geometry) -> Self {
-        debug_assert!(is_bound(
-            geometry.atom_count(),
-            geometry.properties(),
-            &topology
-        ));
+    /// A structure of a geometry whose atom count the caller checked.
+    pub(crate) fn from_matching(topology: Arc<Topology>, geometry: Geometry) -> Self {
+        debug_assert_eq!(geometry.atom_count(), topology.atom_count());
         Self { topology, geometry }
     }
 
     /// Moves the topology and the geometry out without copying. The
-    /// geometry stays bound to the topology, so [`Self::from_parts`] takes
-    /// them back.
+    /// geometry keeps the topology's atom count, so [`Self::from_parts`]
+    /// takes them back.
     pub fn into_parts(self) -> (Arc<Topology>, Geometry) {
         (self.topology, self.geometry)
     }
@@ -156,7 +150,7 @@ impl Structure {
     ) -> Result<Self, StructureError> {
         let topology = topology.into();
         let geometry = self.geometry.remap(map, &topology, added)?;
-        Ok(Self::bound(topology, geometry))
+        Ok(Self::from_matching(topology, geometry))
     }
 
     /// The coordinate-free topology of this structure.
@@ -172,16 +166,13 @@ impl Structure {
 
     /// Borrows this structure as the common kernel input without copying.
     pub fn as_structure_view(&self) -> StructureView<'_> {
-        StructureView::bound(&self.topology, &self.geometry)
+        StructureView::from_matching(&self.topology, &self.geometry)
     }
 
-    /// Installs default perception through a new topology snapshot.
-    ///
-    /// Delegates to [`Topology::perceived`], perceiving each unique molecule
-    /// once.
-    /// Structure state is kept without copying. Failure leaves the structure
-    /// unchanged. The new snapshot shares the original layout, so selections,
-    /// buffers, and prepared potentials bound before perception remain usable.
+    /// Installs default perception ([`Topology::perceive`]) on the topology,
+    /// in place when the structure alone holds it and otherwise on a new
+    /// snapshot of the same layout, so selections, buffers, and prepared
+    /// potentials stay usable. Failure leaves the structure unchanged.
     ///
     /// ```
     /// use kekule::{smiles, structure::{Structure, Positions}};
@@ -193,12 +184,10 @@ impl Structure {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn perceive(&mut self) -> Result<(), crate::perception::PerceptionError> {
-        self.topology = Arc::new(self.topology.perceived()?);
-        Ok(())
+        self.perceive_with(Run::default())
     }
 
-    /// [`Self::perceive`] under a [`Run`], through
-    /// [`Topology::perceived_with`].
+    /// [`Self::perceive`] under a [`Run`], as [`Topology::perceive_with`].
     ///
     /// ```
     /// use kekule::{diagnostics::Cancellation, parallel::Run};
@@ -218,13 +207,12 @@ impl Structure {
     ///
     /// # Errors
     ///
-    /// As [`Topology::perceived_with`].
+    /// As [`Topology::perceive_with`].
     pub fn perceive_with(
         &mut self,
         run: Run<'_>,
     ) -> Result<(), crate::perception::PerceptionError> {
-        self.topology = Arc::new(self.topology.perceived_with(run)?);
-        Ok(())
+        crate::topology::perceive_shared(&mut self.topology, run)
     }
 
     /// Length-preserving mutable access to the topology's static annotations.
@@ -249,7 +237,7 @@ impl Structure {
         let (topology, map) = self.topology.subset(selection)?;
         let mut geometry = self.geometry.remap(&map, &topology, &[])?;
         geometry.data_in_place().properties.owner_mut().clear();
-        Ok(Self::bound(Arc::new(topology), geometry))
+        Ok(Self::from_matching(Arc::new(topology), geometry))
     }
 
     /// The position of one atom, or `None` when `atom` is not in the topology.

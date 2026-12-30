@@ -19,15 +19,14 @@ const SQUARED_MARGIN: f64 = 1e-12;
 
 /// Weighted occupancy of contacts between specified atom pairs: the fraction
 /// of the total observed weight in which a pair is at Cartesian distance
-/// **<= cutoff**. This is a geometric contact, not a hydrogen-bond definition.
+/// **<= cutoff**, compared in nm without a tolerance.
 ///
-/// Pairs retain input order and must be nonempty, distinct, and non-self;
-/// reversed duplicates are rejected. Each structure is measured anew. Cells
-/// are ignored; apply periodic preprocessing first. With equal weights of one,
-/// the weight in contact is the number of observations in contact. State uses
-/// O(pairs) memory; failed observations preserve every sum. Cutoff
-/// comparisons use canonical floating-point values without a tolerance.
-/// Accumulators of the same pairs and cutoff [merge](Self::merge), so ranges
+/// Pairs keep input order and must be nonempty, distinct, and non-self;
+/// reversed duplicates are rejected. Cells are ignored; apply periodic
+/// preprocessing first. With weights of one, the weight in contact is the
+/// number of observations in contact. State uses O(pairs) memory; failed
+/// observations preserve every sum. Accumulators of the same pairs and
+/// cutoff [merge](Self::merge), so ranges
 /// of observations can be observed in parallel, as shown for
 /// [`RmsfAccumulator`](crate::alignment::RmsfAccumulator).
 #[derive(Debug, Clone)]
@@ -93,8 +92,7 @@ impl ContactOccupancyAccumulator {
     }
 
     /// Observes one structure with a relative `weight`; failure preserves
-    /// every sum. `index` is the caller's label for the observation, used
-    /// only in error diagnostics.
+    /// every sum. `index` labels the observation in errors.
     ///
     /// # Errors
     ///
@@ -168,11 +166,10 @@ impl ContactOccupancyAccumulator {
     }
 
     /// Merges the observations of `other`, an accumulator of the same pairs
-    /// at the same cutoff, as if they were observed after this accumulator's
-    /// own; failure changes nothing, and `other` is left as it was.
+    /// at the same cutoff, as if observed after this accumulator's own;
+    /// failure changes nothing, and `other` is left unchanged.
     ///
-    /// Weights in contact and total weights add, so observations split into
-    /// ranges, observed into one accumulator each and merged in range order
+    /// Ranges observed into one accumulator each and merged in range order
     /// give the same result whichever threads observed them. It equals
     /// observing every structure in one accumulator up to rounding, and
     /// exactly when the weights are integers totalling less than 2⁵³, such as
@@ -227,7 +224,7 @@ impl ContactOccupancyAccumulator {
     }
 }
 
-/// Contact weights and occupancies associated with the original atom pairs.
+/// Contact weights and occupancies of the input atom pairs.
 #[derive(Debug, Clone)]
 pub struct ContactOccupancyResult {
     topology: Arc<Topology>,
@@ -265,8 +262,8 @@ impl ContactOccupancyResult {
         self.cutoff
     }
 
-    /// Returns (source atom pair, occupancy): the fraction of the total weight
-    /// in which the pair was in contact, between zero and one.
+    /// Each atom pair with its occupancy: the fraction of the total weight in
+    /// which the pair was in contact, between zero and one.
     pub fn contacts(&self) -> impl ExactSizeIterator<Item = ((AtomIndex, AtomIndex), f64)> + '_ {
         self.pairs.iter().copied().zip(
             self.contact_weights
@@ -281,32 +278,29 @@ impl ContactOccupancyResult {
 const DIRECT_PAIRS: usize = 256;
 
 /// Weighted occupancy of contacts between specified pairs of atom groups: the
-/// fraction of the total observed weight in which a pair of groups is in
-/// contact, meaning that some atom of one group is at Cartesian distance
-/// **<= cutoff** from some atom of the other. A residue is in contact with a
-/// ligand in an observation when any of its atoms is near any ligand atom,
-/// which the atom pairs' occupancies cannot give, since their contacts overlap
-/// across observations.
+/// fraction of the total observed weight in which some atom of one group is
+/// at Cartesian distance **<= cutoff** from some atom of the other. Atom-pair
+/// occupancies cannot give this, since their contacts overlap across
+/// observations.
 ///
 /// Groups are atom selections of the topology, such as a pocket's residues and
 /// a ligand, or the residues on both sides of an interface. Each must be
 /// nonempty; they may overlap, and groups no pair names are ignored. Pairs name
-/// groups by their input index, retain input order, and must be nonempty,
-/// distinct, and between disjoint groups; reversed duplicates are rejected.
-/// A pair of groups of one atom each has the occupancy that
-/// [`ContactOccupancyAccumulator`] gives the atom pair.
+/// groups by input index, keep input order, and must be nonempty, distinct,
+/// and between disjoint groups; reversed duplicates are rejected. A pair of
+/// one-atom groups has the occupancy [`ContactOccupancyAccumulator`] gives
+/// the atom pair.
 ///
-/// Each structure is measured anew, reading only the grouped atoms: a pair is
-/// rejected when the groups' bounding boxes lie farther apart than the cutoff,
-/// and a pair of large groups searches a grid of the larger group, built at
-/// most once per observation, so the cost does not grow with the structure's
-/// other atoms or with every atom pair of the groups. Cells are ignored; apply
-/// periodic preprocessing first. With equal weights of one, the weight in
-/// contact is the number of observations in contact. State uses O(pairs)
-/// sums and O(grouped atoms) scratch, independent of the observation count;
-/// failed observations preserve every sum. Distances are compared with the
-/// cutoff as [`ContactOccupancyAccumulator`] compares them, without a
-/// tolerance. Accumulators of the same groups, pairs, and cutoff
+/// An observation reads only the grouped atoms: a pair is rejected when the
+/// groups' bounding boxes lie farther apart than the cutoff, and a pair of
+/// large groups searches a grid of the larger group, built at most once per
+/// observation, so the cost grows neither with the structure's other atoms
+/// nor with every atom pair of the groups. Cells are ignored; apply periodic
+/// preprocessing first. With weights of one, the weight in contact is the
+/// number of observations in contact. State uses O(pairs) sums and O(grouped
+/// atoms) scratch; failed observations preserve every sum. Distances are
+/// compared as [`ContactOccupancyAccumulator`] compares them. Accumulators of
+/// the same groups, pairs, and cutoff
 /// [merge](Self::merge), so ranges of observations can be observed in
 /// parallel, as shown for [`RmsfAccumulator`](crate::alignment::RmsfAccumulator).
 ///
@@ -525,8 +519,7 @@ impl GroupContactOccupancyAccumulator {
     }
 
     /// Observes one structure with a relative `weight`; failure preserves
-    /// every sum. `index` is the caller's label for the observation, used
-    /// only in error diagnostics.
+    /// every sum. `index` labels the observation in errors.
     ///
     /// # Errors
     ///
@@ -535,9 +528,8 @@ impl GroupContactOccupancyAccumulator {
     /// would leave the finite range, [`ObservationError::TopologyMismatch`]
     /// when the structure does not share the accumulator's layout, and
     /// [`ObservationError::NumericalFailure`], naming the first atom of the
-    /// pair's first group, when distances between a pair's groups may leave
-    /// the finite range: when the diagonal of their joint bounding box is not
-    /// finite. For groups of one atom each, that diagonal is their distance.
+    /// pair's first group, when the diagonal of a pair's joint bounding box
+    /// is not finite (for one-atom groups, their distance).
     pub fn observe(
         &mut self,
         index: usize,
@@ -638,8 +630,8 @@ impl GroupContactOccupancyAccumulator {
 
     /// Merges the observations of `other`, an accumulator of the same groups
     /// and pairs at the same cutoff, as if they were observed after this
-    /// accumulator's own; failure changes nothing, and `other` is left as it
-    /// was. Weights add as for [`ContactOccupancyAccumulator::merge`].
+    /// accumulator's own; failure changes nothing, and `other` is left
+    /// unchanged. Weights add as for [`ContactOccupancyAccumulator::merge`].
     ///
     /// # Errors
     ///
@@ -694,8 +686,7 @@ impl GroupContactOccupancyAccumulator {
     }
 }
 
-/// Contact weights and occupancies associated with the original pairs of atom
-/// groups.
+/// Contact weights and occupancies of the input pairs of atom groups.
 #[derive(Debug, Clone)]
 pub struct GroupContactOccupancyResult {
     topology: Arc<Topology>,
@@ -739,8 +730,9 @@ impl GroupContactOccupancyResult {
         self.cutoff
     }
 
-    /// Returns (pair of group indices, occupancy): the fraction of the total
-    /// weight in which the groups were in contact, between zero and one.
+    /// Each pair of group indices with its occupancy: the fraction of the
+    /// total weight in which the groups were in contact, between zero and
+    /// one.
     pub fn contacts(&self) -> impl ExactSizeIterator<Item = ((usize, usize), f64)> + '_ {
         self.pairs.iter().copied().zip(
             self.contact_weights

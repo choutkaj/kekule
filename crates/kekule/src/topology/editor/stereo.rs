@@ -223,8 +223,7 @@ impl TopologyEditor {
     }
 
     /// Removes a stereo element, drops it from its group, and returns it with
-    /// no group. The removal is not listed among the elements
-    /// [`Self::take_pruned_stereo_elements`] returns.
+    /// no group. The removal is not listed in [`Self::pruned_stereo`].
     ///
     /// # Errors
     ///

@@ -1179,7 +1179,6 @@ fn multimodel_interpretation_builds_shared_topology_with_distinct_properties() {
     assert!(set.iter().all(|member| {
         member.positions().len() == shared_topology.atom_count()
             && member.properties().atoms().len() == shared_topology.atom_count()
-            && member.properties().bonds().len() == shared_topology.bond_count()
     }));
     let first_positions = set
         .iter()

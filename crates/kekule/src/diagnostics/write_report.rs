@@ -18,7 +18,7 @@ pub enum UnrepresentablePolicy {
 /// What a structure writer left out of its output: content the caller chose
 /// [`UnrepresentablePolicy::Omit`] for, and content a writer gives no such
 /// choice for because its format can never carry it, such as the bonds of
-/// the XYZ writer of [`crate::traj::io::xyz`].
+/// the [XYZ writer](crate::xyz::write).
 ///
 /// A writer reports every omission it makes, once per kind, with the number
 /// of entities it affects summed over everything one call writes. An empty

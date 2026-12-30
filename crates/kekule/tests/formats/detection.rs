@@ -57,7 +57,7 @@ fn content_names_the_format_without_an_extension() {
             "corpus/rdkit-structures/data/atropisomers/BMS-986142.mol",
             StructureFormat::Molfile,
         ),
-        ("traj/ase-3.26.0-water.xyz", StructureFormat::Xyz),
+        ("bond_orders/functional_groups.xyz", StructureFormat::Xyz),
         ("native/v2/topology.kekule", StructureFormat::Native),
     ];
     for (relative, format) in cases {

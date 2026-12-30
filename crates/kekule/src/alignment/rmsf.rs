@@ -142,18 +142,17 @@ fn combine_into(
 /// weights it is the population RMSF, division by the observation count. A
 /// single observation yields zero.
 ///
-/// The input selection is fixed and must be nonempty. Coordinates are used as
-/// stored, ignoring cells. Align and perform any periodic preprocessing
-/// explicitly before observation. Moments are updated with West's weighted
-/// form of Welford's algorithm, so a large common translation does not cancel
-/// the fluctuation.
+/// The selection is fixed and nonempty. Coordinates are used as stored,
+/// ignoring cells, so align and unwrap before observing. Moments are updated
+/// with West's weighted form of Welford's algorithm, so a large common
+/// translation does not cancel the fluctuation.
 ///
-/// State uses O(selected atoms) memory, independent of the observation count.
-/// Each observation is transactional. Observation indices are diagnostic
-/// labels; every successful call counts with its weight.
+/// Memory is O(selected atoms). A failed observation changes nothing.
+/// Observation indices only label errors; every successful call counts with
+/// its weight.
 ///
 /// Accumulators over one selection [merge](Self::merge), so ranges of
-/// observations can be observed in parallel into partial accumulators:
+/// observations can be observed in parallel:
 ///
 /// ```
 /// use std::num::NonZeroUsize;
@@ -186,8 +185,8 @@ fn combine_into(
 /// # }
 /// ```
 ///
-/// Reweighting trajectory frames, for example by bias factors from enhanced
-/// sampling, observes each frame with its weight:
+/// Reweighted frames, for example by enhanced-sampling bias factors, are
+/// observed with their weights:
 ///
 /// ```
 /// use kekule::alignment::{RmsfAccumulator, RmsfResult};
@@ -246,9 +245,8 @@ impl RmsfAccumulator {
         })
     }
 
-    /// Observes one structure with a relative `weight`; failure preserves all
-    /// accumulated statistics. `index` is the caller's label for the
-    /// observation, used only in error diagnostics.
+    /// Observes one structure with a relative `weight`; failure changes
+    /// nothing. `index` labels the observation in errors only.
     ///
     /// # Errors
     ///
@@ -311,11 +309,10 @@ impl RmsfAccumulator {
     /// failure changes nothing, and `other` is left as it was.
     ///
     /// The weighted moments merge with Chan et al.'s pairwise update. The
-    /// result depends on the two accumulators alone, so observations split
-    /// into ranges, observed into one accumulator each and merged in range
-    /// order give the same result whichever threads observed them. It equals
-    /// observing every structure in one accumulator up to rounding. Merging
-    /// an accumulator without observations changes nothing.
+    /// result depends on the two accumulators alone, so ranges merged in
+    /// order give the same result whichever threads observed them, and equal
+    /// a single accumulator up to rounding. Merging an empty accumulator
+    /// changes nothing.
     ///
     /// # Errors
     ///
@@ -372,7 +369,7 @@ impl RmsfAccumulator {
         self.selection.indices()[slot]
     }
 
-    /// The number of structures observed so far.
+    /// Number of structures observed so far.
     pub fn observation_count(&self) -> usize {
         self.observations
     }
@@ -382,8 +379,7 @@ impl RmsfAccumulator {
         self.total_weight
     }
 
-    /// Finishes with values in selection order, retaining source atom
-    /// identity.
+    /// Finishes with values in selection order.
     ///
     /// # Errors
     ///
@@ -406,9 +402,8 @@ impl RmsfAccumulator {
     }
 }
 
-/// Per-atom weighted RMSF with its original topology-bound selection,
-/// observation count, and total weight. Selecting one CA per residue gives CA
-/// RMSF, not an implicit residue average.
+/// Per-atom weighted RMSF over a selection. Selecting one CA per residue
+/// gives CA RMSF, not a residue average.
 #[derive(Debug, Clone)]
 pub struct RmsfResult {
     selection: AtomSelection,
@@ -422,12 +417,11 @@ impl RmsfResult {
     pub fn selection(&self) -> &AtomSelection {
         &self.selection
     }
-    /// One RMSF per selected atom in selection order, in the canonical length
-    /// unit (nm).
+    /// One RMSF per selected atom in selection order, in nm.
     pub fn values(&self) -> &[f64] {
         &self.values
     }
-    /// The number of structures reduced.
+    /// Number of structures reduced.
     pub fn observation_count(&self) -> usize {
         self.observations
     }
@@ -436,8 +430,7 @@ impl RmsfResult {
         self.total_weight
     }
 
-    /// Resolves each value to its source atom. Residues can be obtained through
-    /// `result.selection().topology().residue_of(atom)`.
+    /// Each value with its source atom.
     pub fn atoms(&self) -> impl ExactSizeIterator<Item = (AtomIndex, Length)> + '_ {
         self.selection
             .indices()
@@ -452,8 +445,7 @@ impl StructureSet {
     /// [`RmsfAccumulator`]. With `log_weights`, one optional natural-log
     /// weight per geometry, each geometry that has one is observed with its
     /// probability among them and the others are left out; without, every
-    /// geometry is observed with weight one. Align and perform periodic
-    /// preprocessing beforehand.
+    /// geometry is observed with weight one. Align and unwrap beforehand.
     ///
     /// ```
     /// use kekule::math::Point3;

@@ -16,7 +16,7 @@ stereogenic. CIP assignment does not invent an unasserted configuration.
 | CIP assignment | Complete supported assertions using ordered sequence rules and local rooted-digraph auxiliary descriptors; R/S, r/s, E/Z, sequential cis/trans, M/P, and m/p as appropriate. An allene is M or P as IUPAC 2013 P-93.5.1.1 sets out: seen along the chain, the turn from the higher-ranked substituent at the near end to the one at the far end; (R)-penta-2,3-diene is (M). An odd cumulene is E or Z by the ranks at its ends; both rank auxiliary branches. `assign_cip_descriptors` installs all descriptors or none; `assign_rankable_cip_descriptors` installs those it can rank and reports the other elements with the reason, including any whose ranking rests on one of them |
 | CIP in mancude rings | A duplicate atom in a fully conjugated ring takes the mean atomic number of its possible double-bond partners (IUPAC P-92.1.4.4), so a label does not depend on the drawn Kekulé structure or on where a delocalized ring charge is drawn (pyridinium, pyrylium and its S/Se/Te analogues, tropylium, cyclopentadienide); an exocyclic double bond, such as a ring C=O, is outside the ring's conjugation and its duplicate is the real atom |
 | Unknown configuration | Preserved as unknown; no specified CIP descriptor is inferred from it |
-| Enhanced groups | Molecule-local Absolute, OR, AND, Relative, and Racemic membership; relative membership does not become an absolute configuration |
+| Enhanced groups | Absolute, OR, AND, Relative, and Racemic membership, which may span molecules; relative membership does not become an absolute configuration |
 | Isomeric and canonical SMILES | Tetrahedral, double-bond and cumulene stereo (allenes as `@`/`@@` at the middle atom, odd cumulenes as directional marks at the ends), isotope labels, disconnected component projections, and tetrahedral and allene groups through CXSMILES |
 | SMARTS stereo | Tetrahedral and directional double-bond predicates, Boolean stereo expressions, and enhanced tetrahedral group matching; see the [current dialect](../crates/kekule/src/query/dialect.md) |
 | V2000/V3000 Structure output | Coordinate-consistent tetrahedral, double-bond, cumulene, and atropisomer stereo, an allene as a wedge or hash from one end; validation uses coordinates rounded to the emitted precision; with 3D coordinates, a wedge or hash also gives the configuration in the xy projection, as a reader that drops z sees it, wherever some marked bond can |
@@ -37,9 +37,8 @@ stereogenic. CIP assignment does not invent an unasserted configuration.
 
 V2000 cannot preserve enhanced groups and rejects them. Automatic Molfile version
 selection promotes group-bearing structures to V3000. V3000 collections cannot
-encode double-bond group members or ambiguous endpoint membership. Absolute groups
-may be partitioned across connected components. Cross-component OR/AND relations
-are rejected because molecule-local ownership cannot represent their relationship.
+encode double-bond group members or ambiguous endpoint membership. A group that
+spans molecules is read and written as one group.
 
 Isomeric and canonical writers preserve tetrahedral Absolute, AND, OR, and
 Relative groups using CXSMILES `a`, `&`, `o`, and `r` fields. They reject axial
@@ -48,7 +47,9 @@ quantitative Racemic groups, and multiple independent Relative groups. A global
 `r` flag shields unrelated specified centers with explicit absolute membership.
 Canonical output preserves supported stereo and isotopes, is invariant under
 atom numbering, and normalizes simultaneous inversion within a non-absolute
-group. Interpretation drops configurations at atoms and double bonds that
+group. It rejects an AND, OR, or relative group that spans molecules: each
+molecule's share would be inverted on its own, and equal molecules could be
+numbered in input order. Interpretation drops configurations at atoms and double bonds that
 are not stereogenic (see Stray source marks above); writers emit the stereo
 the molecule holds. `cleanup_stereo` removes redundant assertions stated
 otherwise, as through an editor.

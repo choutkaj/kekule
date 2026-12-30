@@ -1,97 +1,98 @@
-//! Published property tables and the one guard that writes every table.
+//! Property tables and the guard that writes them.
 
-use super::rows::{HandleSlots, LiveRows};
 use super::{
-    property_row, PropertyColumn, PropertyError, PropertyKey, PropertyRow, PropertyValue,
-    PropertyValueRef, RawPropertyTable, TableRow,
+    PropertyColumn, PropertyError, PropertyKey, PropertyRow, PropertyValue, PropertyValueRef,
 };
+use crate::failure::{Countable, IndexOutOfRange, LengthMismatch};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::marker::PhantomData;
 
-/// Columnar properties for one homogeneous entity domain, addressed by `R`.
+/// Columnar properties of one entity domain, one row per entity, addressed
+/// by `R`.
 ///
-/// The row count is fixed by the owning object. Read through this table and
-/// mutate through the owner's [`PropertyTableMut`] guard.
+/// The row count is fixed by the owner. Read through this table and write
+/// through the owner's [`PropertyTableMut`] guard. In a
+/// [`TopologyEditor`](crate::topology::TopologyEditor), rows are draft
+/// indices, and a row of a deleted entity fails every read and accepts only
+/// missing values.
 pub struct PropertyTable<R> {
-    pub(super) raw: RawPropertyTable,
-    pub(super) row: PhantomData<fn() -> R>,
+    len: usize,
+    columns: BTreeMap<PropertyKey, PropertyColumn>,
+    /// The number of populated cells of each column.
+    populated: BTreeMap<PropertyKey, usize>,
+    /// Rows of entities deleted from a draft; empty outside one.
+    removed: BTreeSet<usize>,
+    row: PhantomData<fn() -> R>,
 }
 
 impl<R> fmt::Debug for PropertyTable<R> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.raw.fmt(formatter)
+        formatter
+            .debug_struct("PropertyTable")
+            .field("len", &self.len)
+            .field("columns", &self.columns)
+            .field("removed", &self.removed)
+            .finish()
     }
 }
 
 impl<R> Clone for PropertyTable<R> {
     fn clone(&self) -> Self {
-        Self::from_raw(self.raw.clone())
+        Self {
+            len: self.len,
+            columns: self.columns.clone(),
+            populated: self.populated.clone(),
+            removed: self.removed.clone(),
+            row: PhantomData,
+        }
     }
 }
 
 impl<R> PartialEq for PropertyTable<R> {
     fn eq(&self, other: &Self) -> bool {
-        self.raw == other.raw
+        self.len == other.len && self.columns == other.columns && self.removed == other.removed
     }
 }
 
 impl<R> Default for PropertyTable<R> {
     fn default() -> Self {
-        Self::from_raw(RawPropertyTable::default())
+        Self::new(0)
     }
 }
 
 impl<R> PropertyTable<R> {
-    pub(crate) fn new(len: usize) -> Self {
-        Self::from_raw(RawPropertyTable::new(len))
-    }
-
-    pub(crate) const fn from_raw(raw: RawPropertyTable) -> Self {
-        Self {
-            raw,
-            row: PhantomData,
-        }
-    }
-
-    pub(crate) const fn raw(&self) -> &RawPropertyTable {
-        &self.raw
-    }
-
-    pub(crate) fn raw_mut(&mut self) -> &mut RawPropertyTable {
-        &mut self.raw
-    }
-
     /// Number of rows fixed by the owner.
     pub fn len(&self) -> usize {
-        self.raw.len()
+        self.len
     }
 
     /// Whether the table has no rows.
     pub fn is_empty(&self) -> bool {
-        self.raw.is_empty()
+        self.len == 0
     }
 
     /// Whether any column is present. All-missing columns are never stored.
     pub fn has_data(&self) -> bool {
-        self.raw.has_data()
+        !self.columns.is_empty()
     }
 
     /// The column stored under `key`, or `None` when no cell of it is
     /// populated.
     pub fn get(&self, key: &PropertyKey) -> Option<&PropertyColumn> {
-        self.raw.get(key)
+        self.columns.get(key)
     }
 
     /// Columns in deterministic key order.
     pub fn iter(
         &self,
     ) -> impl ExactSizeIterator<Item = (&PropertyKey, &PropertyColumn)> + DoubleEndedIterator {
-        self.raw.iter()
+        self.columns.iter()
     }
 
     /// Column keys in deterministic order.
     pub fn keys(&self) -> impl ExactSizeIterator<Item = &PropertyKey> + DoubleEndedIterator {
-        self.raw.columns.keys()
+        self.columns.keys()
     }
 }
 
@@ -100,9 +101,15 @@ impl<R: PropertyRow> PropertyTable<R> {
     ///
     /// # Errors
     ///
-    /// [`PropertyError::InvalidIndex`] when `row` is outside the table.
+    /// [`PropertyError::InvalidIndex`] when `row` is outside the table, and
+    /// [`PropertyError::RemovedRow`] when it is a deleted entity's.
     pub fn row_has_data(&self, row: R) -> Result<bool, PropertyError> {
-        self.raw.row_has_data(property_row(row))
+        let index = row.row();
+        self.check_live(index)?;
+        Ok(self
+            .columns
+            .values()
+            .any(|column| column.is_populated_at(index)))
     }
 
     /// Reads a cell, copying string storage. See [`Self::value_ref`] to borrow.
@@ -111,62 +118,388 @@ impl<R: PropertyRow> PropertyTable<R> {
     ///
     /// As [`Self::value_ref`].
     pub fn value(&self, key: &PropertyKey, row: R) -> Result<Option<PropertyValue>, PropertyError> {
-        self.raw.value(key, property_row(row))
+        self.cell(key, row.row())
+            .map(|value| value.map(PropertyValueRef::to_value))
     }
 
     /// Borrows one cell without allocating.
     ///
-    /// Missing keys and missing cells return `None`; a row outside the table
-    /// is an error even when the key is absent.
+    /// Missing keys and missing cells return `None`.
     ///
     /// # Errors
     ///
-    /// [`PropertyError::InvalidIndex`] when `row` is outside the table.
+    /// [`PropertyError::InvalidIndex`] when `row` is outside the table, even
+    /// when the key is absent, and [`PropertyError::RemovedRow`] when it is a
+    /// deleted entity's.
     pub fn value_ref(
         &self,
         key: &PropertyKey,
         row: R,
     ) -> Result<Option<PropertyValueRef<'_>>, PropertyError> {
-        self.raw.value_ref(key, property_row(row))
+        self.cell(key, row.row())
     }
 }
 
-/// Mutable columns of an owner-sized table, addressed by row key `R`. The row
-/// count cannot change.
-///
-/// With a [`PropertyRow`] identifier, columns are in row order and reads are
-/// available through `Deref`; rows of atoms and bonds removed from a molecule
-/// draft accept missing values alone and fail with
-/// [`PropertyError::RemovedRow`]. With an editing handle of a topology or
-/// structure draft, columns are read and inserted in live-handle order, which
-/// publication keeps except that an added atom joins its residue's atoms and a
-/// residue added before or after another stands there with its atoms, and a deleted or foreign handle fails with the editor's matching error
-/// (`InvalidAtom`, `InvalidBond`, ...).
-///
-/// Every mutation is transactional: on error the table is unchanged.
+impl<R> PropertyTable<R> {
+    pub(crate) fn new(len: usize) -> Self {
+        Self {
+            len,
+            columns: BTreeMap::new(),
+            populated: BTreeMap::new(),
+            removed: BTreeSet::new(),
+            row: PhantomData,
+        }
+    }
+
+    /// Borrows the cell of row `index`.
+    pub(crate) fn cell(
+        &self,
+        key: &PropertyKey,
+        index: usize,
+    ) -> Result<Option<PropertyValueRef<'_>>, PropertyError> {
+        self.check_live(index)?;
+        self.columns
+            .get(key)
+            .map(|column| column.value_ref(index))
+            .transpose()
+            .map(Option::flatten)
+    }
+
+    /// Inserts or replaces a complete column transactionally, returning the
+    /// replaced one.
+    ///
+    /// Replacing a real column keeps its unit and converts compatible input
+    /// values to it. An all-missing input removes the key.
+    pub(crate) fn insert(
+        &mut self,
+        key: PropertyKey,
+        mut column: PropertyColumn,
+    ) -> Result<Option<PropertyColumn>, PropertyError> {
+        if column.len() != self.len {
+            return Err(PropertyError::LengthMismatch(LengthMismatch::new(
+                Countable::Value,
+                self.len,
+                column.len(),
+            )));
+        }
+        column.validate()?;
+        if let Some(&index) = self
+            .removed
+            .iter()
+            .find(|&&index| column.is_populated_at(index))
+        {
+            return Err(PropertyError::RemovedRow { index });
+        }
+        if column.is_all_missing() {
+            self.populated.remove(&key);
+            return Ok(self.columns.remove(&key));
+        }
+        if let Some(existing) = self.columns.get(&key) {
+            column = match (existing, column) {
+                (PropertyColumn::Real { unit, .. }, column @ PropertyColumn::Real { .. }) => {
+                    column.converted_to(*unit)?
+                }
+                (existing, column)
+                    if std::mem::discriminant(existing) == std::mem::discriminant(&column) =>
+                {
+                    column
+                }
+                _ => return Err(PropertyError::TypeMismatch { key }),
+            };
+        }
+        self.populated.insert(key.clone(), column.populated_len());
+        Ok(self.columns.insert(key, column))
+    }
+
+    pub(crate) fn remove(&mut self, key: &PropertyKey) -> Option<PropertyColumn> {
+        self.populated.remove(key);
+        self.columns.remove(key)
+    }
+
+    /// Removes every column, keeping the rows.
+    pub(crate) fn clear(&mut self) {
+        self.columns.clear();
+        self.populated.clear();
+    }
+
+    /// Sets or clears the cell of row `index` transactionally, removing a
+    /// column that becomes all-missing.
+    pub(crate) fn set_cell(
+        &mut self,
+        key: PropertyKey,
+        index: usize,
+        value: Option<PropertyValue>,
+    ) -> Result<(), PropertyError> {
+        self.validate_index(index)?;
+        if self.removed.contains(&index) {
+            return match value {
+                Some(_) => Err(PropertyError::RemovedRow { index }),
+                None => Ok(()),
+            };
+        }
+        if let Some(value) = &value {
+            value.validate()?;
+        }
+        let Some(column) = self.columns.get(&key) else {
+            let Some(value) = value else {
+                return Ok(());
+            };
+            let mut column = match &value {
+                PropertyValue::Bool(_) => PropertyColumn::Bool(vec![None; self.len]),
+                PropertyValue::Int(_) => PropertyColumn::Int(vec![None; self.len]),
+                PropertyValue::Real { unit, .. } => PropertyColumn::Real {
+                    unit: *unit,
+                    values: vec![None; self.len],
+                },
+                PropertyValue::String(_) => PropertyColumn::String(vec![None; self.len]),
+            };
+            assign_value(&mut column, index, Some(value));
+            self.populated.insert(key.clone(), 1);
+            self.columns.insert(key, column);
+            return Ok(());
+        };
+        let value = match value {
+            Some(value) => Some(
+                match value_for_column(column, &key, index, value.as_ref())? {
+                    PropertyValueRef::Real { value, unit } => PropertyValue::Real { value, unit },
+                    _ => value,
+                },
+            ),
+            None => None,
+        };
+        let was_populated = column.is_populated_at(index);
+        let column = self
+            .columns
+            .get_mut(&key)
+            .expect("a checked property column is present");
+        let will_be_populated = value.is_some();
+        assign_value(column, index, value);
+        let populated = self
+            .populated
+            .get_mut(&key)
+            .expect("every stored column has a populated count");
+        match (was_populated, will_be_populated) {
+            (false, true) => *populated += 1,
+            (true, false) => *populated -= 1,
+            _ => {}
+        }
+        if *populated == 0 {
+            self.populated.remove(&key);
+            self.columns.remove(&key);
+        }
+        Ok(())
+    }
+
+    /// Applies several cell updates to one column: either every update
+    /// succeeds or the table is unchanged. Updates apply in order.
+    pub(crate) fn set_cells(
+        &mut self,
+        key: PropertyKey,
+        values: impl IntoIterator<Item = (usize, Option<PropertyValue>)>,
+    ) -> Result<(), PropertyError> {
+        let mut staged = Self {
+            len: self.len,
+            columns: BTreeMap::new(),
+            populated: BTreeMap::new(),
+            removed: self.removed.clone(),
+            row: PhantomData,
+        };
+        if let Some(column) = self.columns.get(&key) {
+            staged.columns.insert(key.clone(), column.clone());
+            staged.populated.insert(key.clone(), self.populated[&key]);
+        }
+        for (index, value) in values {
+            staged.set_cell(key.clone(), index, value)?;
+        }
+        self.remove(&key);
+        if let Some(column) = staged.columns.remove(&key) {
+            self.populated.insert(key.clone(), column.populated_len());
+            self.columns.insert(key, column);
+        }
+        Ok(())
+    }
+
+    /// The rows `indices` names, in that order.
+    pub(crate) fn select_indices(&self, indices: &[usize]) -> Result<Self, PropertyError> {
+        for index in indices {
+            self.validate_index(*index)?;
+        }
+        Ok(self.selected(indices.len(), |column| column.select_indices(indices)))
+    }
+
+    /// One row per entry of `indices`: the row it names, or missing.
+    pub(crate) fn select_optional_indices(
+        &self,
+        indices: &[Option<usize>],
+    ) -> Result<Self, PropertyError> {
+        for index in indices.iter().flatten() {
+            self.validate_index(*index)?;
+        }
+        Ok(self.selected(indices.len(), |column| {
+            column.select_optional_indices(indices)
+        }))
+    }
+
+    fn selected(&self, len: usize, select: impl Fn(&PropertyColumn) -> PropertyColumn) -> Self {
+        let columns: BTreeMap<_, _> = self
+            .columns
+            .iter()
+            .filter_map(|(key, column)| {
+                let selected = select(column);
+                (!selected.is_all_missing()).then(|| (key.clone(), selected))
+            })
+            .collect();
+        let populated = columns
+            .iter()
+            .map(|(key, column)| (key.clone(), column.populated_len()))
+            .collect();
+        Self {
+            len,
+            columns,
+            populated,
+            removed: BTreeSet::new(),
+            row: PhantomData,
+        }
+    }
+
+    /// Grows or shrinks the table to `len` rows; added rows are missing.
+    pub(crate) fn resize_missing(&mut self, len: usize) {
+        let previous_len = self.len;
+        self.len = len;
+        if len >= previous_len {
+            for column in self.columns.values_mut() {
+                column.resize_missing(len);
+            }
+            return;
+        }
+        self.removed.retain(|&index| index < len);
+        let populated = &mut self.populated;
+        self.columns.retain(|key, column| {
+            column.resize_missing(len);
+            let count = column.populated_len();
+            populated.insert(key.clone(), count);
+            if count == 0 {
+                populated.remove(key);
+            }
+            count > 0
+        });
+    }
+
+    /// Copies each row of `source` into the row `rows` gives for it. It
+    /// checks every value before it writes one, so a failure leaves the
+    /// table unchanged.
+    pub(crate) fn copy_rows_from(
+        &mut self,
+        source: &Self,
+        rows: &[usize],
+    ) -> Result<(), PropertyError> {
+        if rows.len() != source.len() {
+            return Err(PropertyError::LengthMismatch(LengthMismatch::new(
+                Countable::Value,
+                source.len(),
+                rows.len(),
+            )));
+        }
+        self.check_rows_of(source)?;
+        for (index, &row) in rows.iter().enumerate() {
+            self.validate_index(row)?;
+            let filled = source.columns.values().any(|c| c.is_populated_at(index));
+            if filled && self.removed.contains(&row) {
+                return Err(PropertyError::RemovedRow { index: row });
+            }
+        }
+        for (key, column) in source.iter() {
+            for (index, &row) in rows.iter().enumerate() {
+                if let Some(value) = column.value(index)? {
+                    self.set_cell(key.clone(), row, Some(value))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Fails when a value of `source` does not fit this table's column of
+    /// the same key, with the check that storing a value runs.
+    /// [`Self::copy_rows_from`] runs it before it writes.
+    pub(crate) fn check_rows_of(&self, source: &Self) -> Result<(), PropertyError> {
+        for (key, column) in &source.columns {
+            let Some(own) = self.columns.get(key) else {
+                continue;
+            };
+            for index in 0..column.len() {
+                if let Some(value) = column.value_ref(index)? {
+                    value_for_column(own, key, index, value)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Clears row `index` of a draft and marks it deleted.
+    pub(crate) fn remove_row(&mut self, index: usize) {
+        if index >= self.len {
+            return;
+        }
+        self.removed.insert(index);
+        let populated = &mut self.populated;
+        self.columns.retain(|key, column| {
+            let count = populated
+                .get_mut(key)
+                .expect("every stored column has a populated count");
+            if column.is_populated_at(index) {
+                column.clear(index);
+                *count -= 1;
+            }
+            if *count == 0 {
+                populated.remove(key);
+                false
+            } else {
+                true
+            }
+        });
+    }
+
+    fn validate_index(&self, index: usize) -> Result<(), PropertyError> {
+        if index >= self.len {
+            return Err(PropertyError::InvalidIndex(IndexOutOfRange::new(
+                Countable::Row,
+                index,
+                self.len,
+            )));
+        }
+        Ok(())
+    }
+
+    fn check_live(&self, index: usize) -> Result<(), PropertyError> {
+        self.validate_index(index)?;
+        if self.removed.contains(&index) {
+            return Err(PropertyError::RemovedRow { index });
+        }
+        Ok(())
+    }
+}
+
+/// Mutable columns of an owner's table, addressed by `R`. The row count
+/// cannot change, and every write is transactional: on error the table is
+/// unchanged.
 ///
 /// ```compile_fail
-/// use kekule::{properties::PropertyTable, topology::edit::TopologyEditor};
+/// use kekule::{properties::PropertyTable, topology::TopologyEditor};
 /// let mut editor = TopologyEditor::new();
 /// let mut properties = editor.properties_mut();
 /// *properties.atoms_mut() = PropertyTable::default();
 /// ```
-pub struct PropertyTableMut<'a, R: TableRow> {
-    pub(super) table: &'a mut PropertyTable<R::Storage>,
-    pub(super) live: LiveRows<'a>,
-    // A draft's edit counter, advanced only when a write changes the table, so
-    // an unchanged draft still publishes its source.
-    pub(super) revision: Option<&'a mut u64>,
-    pub(super) row: PhantomData<fn() -> R>,
+pub struct PropertyTableMut<'a, R> {
+    table: &'a mut PropertyTable<R>,
 }
 
-impl<R: TableRow> fmt::Debug for PropertyTableMut<'_, R> {
+impl<R> fmt::Debug for PropertyTableMut<'_, R> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.table.fmt(formatter)
     }
 }
 
-impl<R: PropertyRow> std::ops::Deref for PropertyTableMut<'_, R> {
+impl<R> std::ops::Deref for PropertyTableMut<'_, R> {
     type Target = PropertyTable<R>;
 
     fn deref(&self) -> &Self::Target {
@@ -174,99 +507,41 @@ impl<R: PropertyRow> std::ops::Deref for PropertyTableMut<'_, R> {
     }
 }
 
-impl<'a, R: TableRow> PropertyTableMut<'a, R> {
-    pub(crate) fn new(
-        table: &'a mut PropertyTable<R::Storage>,
-        live: LiveRows<'a>,
-        revision: Option<&'a mut u64>,
-    ) -> Self {
-        Self {
-            table,
-            live,
-            revision,
-            row: PhantomData,
-        }
-    }
-
-    pub(super) fn changed(&mut self) {
-        if let Some(revision) = self.revision.as_deref_mut() {
-            *revision += 1;
-        }
-    }
-
-    pub(super) fn slot(&self, row: R) -> Result<usize, R::Error> {
-        let slot = row.slot(self.live)?;
-        if slot < self.table.len() {
-            self.live.check(slot)?;
-        }
-        Ok(slot)
+impl<'a, R: PropertyRow> PropertyTableMut<'a, R> {
+    pub(crate) fn new(table: &'a mut PropertyTable<R>) -> Self {
+        Self { table }
     }
 
     /// Inserts or replaces a complete column, returning the replaced one.
     ///
-    /// Replacing a real column preserves its storage unit and converts
-    /// compatible input values. An all-missing input removes the key.
+    /// Replacing a real column keeps its unit and converts compatible input
+    /// values. An all-missing input removes the key.
     ///
     /// # Errors
     ///
     /// [`PropertyError::LengthMismatch`] when the column length differs from
-    /// the number of rows (live rows, for editing handles),
-    /// [`PropertyError::NonFiniteValue`] for a NaN or
+    /// the number of rows, [`PropertyError::NonFiniteValue`] for a NaN or
     /// infinite real value, [`PropertyError::TypeMismatch`] when an existing
     /// column under `key` has another type,
-    /// [`PropertyError::IncompatibleUnits`] when real values cannot be
-    /// converted to the existing column's unit, and
-    /// [`PropertyError::RemovedRow`] when a value lands in a removed row.
+    /// [`PropertyError::IncompatibleUnits`] when real values do not convert
+    /// to the existing column's unit, and [`PropertyError::RemovedRow`] when
+    /// a value lands in a deleted entity's row.
     pub fn insert(
         &mut self,
         key: PropertyKey,
         column: PropertyColumn,
-    ) -> Result<Option<PropertyColumn>, R::Error> {
-        let LiveRows::Handles(handles) = self.live else {
-            if column.len() == self.table.len() {
-                self.live.check_column(&column)?;
-            }
-            let previous = self.table.raw.insert(key.clone(), column)?;
-            if self.revision.is_some() && previous.as_ref() != self.table.raw.get(&key) {
-                self.changed();
-            }
-            return Ok(previous);
-        };
-        let previous = live_column(&self.table.raw, handles, &key);
-        install_column(
-            &mut self.table.raw,
-            &handles.live_slots(),
-            key.clone(),
-            column,
-        )?;
-        if previous != live_column(&self.table.raw, handles, &key) {
-            self.changed();
-        }
-        Ok(previous)
+    ) -> Result<Option<PropertyColumn>, PropertyError> {
+        self.table.insert(key, column)
     }
 
     /// Removes and returns the column under `key`, if present.
     pub fn remove(&mut self, key: &PropertyKey) -> Option<PropertyColumn> {
-        let previous = match self.live {
-            LiveRows::Handles(handles) => {
-                let previous = live_column(&self.table.raw, handles, key);
-                self.table.raw.remove(key);
-                previous
-            }
-            LiveRows::All | LiveRows::Slots(_) => self.table.raw.remove(key),
-        };
-        if previous.is_some() {
-            self.changed();
-        }
-        previous
+        self.table.remove(key)
     }
 
     /// Removes every column, keeping the row count.
     pub fn clear(&mut self) {
-        if self.table.raw.has_data() {
-            self.table.raw.clear_columns();
-            self.changed();
-        }
+        self.table.clear();
     }
 
     /// Sets or clears one cell, removing a column that becomes all-missing.
@@ -278,7 +553,7 @@ impl<'a, R: TableRow> PropertyTableMut<'a, R> {
     /// # Errors
     ///
     /// [`PropertyError::InvalidIndex`] when `row` is outside the table,
-    /// [`PropertyError::RemovedRow`] when it is a removed row,
+    /// [`PropertyError::RemovedRow`] for a value in a deleted entity's row,
     /// [`PropertyError::NonFiniteValue`] for a NaN or infinite real value,
     /// before or after conversion, [`PropertyError::TypeMismatch`] when the
     /// existing column has another type, and
@@ -289,33 +564,13 @@ impl<'a, R: TableRow> PropertyTableMut<'a, R> {
         key: PropertyKey,
         row: R,
         value: Option<PropertyValue>,
-    ) -> Result<(), R::Error> {
-        let slot = self.slot(row)?;
-        let tracked = self.revision.is_some();
-        let previous = tracked
-            .then(|| self.table.raw.value(&key, slot))
-            .transpose()?;
-        self.table.raw.set_value(key.clone(), slot, value)?;
-        if tracked && previous != Some(self.table.raw.value(&key, slot)?) {
-            self.changed();
-        }
-        Ok(())
+    ) -> Result<(), PropertyError> {
+        self.table.set_cell(key, row.row(), value)
     }
 
-    /// Clears one cell; the same as [`Self::set_value`] with `None`. Clearing
-    /// a cell of an absent key is a no-op.
-    ///
-    /// # Errors
-    ///
-    /// [`PropertyError::InvalidIndex`] when `row` is outside the table, and
-    /// [`PropertyError::RemovedRow`] when it is a removed row.
-    pub fn clear_value(&mut self, key: PropertyKey, row: R) -> Result<(), R::Error> {
-        self.set_value(key, row, None)
-    }
-
-    /// Applies several cell updates to one column transactionally: either
-    /// every update succeeds or the column is unchanged. Other columns are
-    /// never copied. Updates apply in order, so a later update of a row wins.
+    /// Applies several cell updates to one column: either every update
+    /// succeeds or the table is unchanged. Updates apply in order, so a later
+    /// update of a row wins.
     ///
     /// # Errors
     ///
@@ -324,55 +579,64 @@ impl<'a, R: TableRow> PropertyTableMut<'a, R> {
         &mut self,
         key: PropertyKey,
         values: impl IntoIterator<Item = (R, Option<PropertyValue>)>,
-    ) -> Result<(), R::Error> {
-        let mut staged = self.table.raw.stage_column(&key);
-        for (row, value) in values {
-            staged.set_value(key.clone(), self.slot(row)?, value)?;
-        }
-        // An equal column may still differ in signed zeros;
-        // only a draft that tracks publication keeps its stored column then.
-        let changed = staged.get(&key) != self.table.raw.get(&key);
-        if changed || self.revision.is_none() {
-            self.table.raw.commit_column(key, staged);
-        }
-        if changed {
-            self.changed();
-        }
-        Ok(())
+    ) -> Result<(), PropertyError> {
+        self.table.set_cells(
+            key,
+            values.into_iter().map(|(row, value)| (row.row(), value)),
+        )
     }
 }
 
-/// One column of a draft's live rows, in handle order.
-pub(crate) fn live_column(
-    table: &RawPropertyTable,
-    handles: &dyn HandleSlots,
+/// `value` as `column` stores it at `index`: of the column's type, with a real
+/// value converted to the column's unit and still finite.
+fn value_for_column<'a>(
+    column: &PropertyColumn,
     key: &PropertyKey,
-) -> Option<PropertyColumn> {
-    table.get(key)?;
-    table
-        .select_indices(&handles.live_slots())
-        .expect("live slots are allocated rows")
-        .remove(key)
+    index: usize,
+    value: PropertyValueRef<'a>,
+) -> Result<PropertyValueRef<'a>, PropertyError> {
+    match (column, value) {
+        (PropertyColumn::Bool(_), PropertyValueRef::Bool(_))
+        | (PropertyColumn::Int(_), PropertyValueRef::Int(_))
+        | (PropertyColumn::String(_), PropertyValueRef::String(_)) => Ok(value),
+        (
+            PropertyColumn::Real { unit, .. },
+            PropertyValueRef::Real {
+                value,
+                unit: source_unit,
+            },
+        ) => {
+            let factor = source_unit.conversion_factor_to(*unit).ok_or(
+                PropertyError::IncompatibleUnits {
+                    column: *unit,
+                    value: source_unit,
+                },
+            )?;
+            let value = value * factor;
+            if !value.is_finite() {
+                return Err(PropertyError::NonFiniteValue { index: Some(index) });
+            }
+            Ok(PropertyValueRef::Real { value, unit: *unit })
+        }
+        _ => Err(PropertyError::TypeMismatch { key: key.clone() }),
+    }
 }
 
-/// Stores a column given in live-handle order at the live slots `live`.
-pub(super) fn install_column(
-    table: &mut RawPropertyTable,
-    live: &[usize],
-    key: PropertyKey,
-    column: PropertyColumn,
-) -> Result<(), PropertyError> {
-    let mut dense = RawPropertyTable::new(live.len());
-    dense.insert(key.clone(), column)?;
-    let mut slots = vec![None; table.len()];
-    for (index, &slot) in live.iter().enumerate() {
-        slots[slot] = Some(index);
+fn assign_value(column: &mut PropertyColumn, index: usize, value: Option<PropertyValue>) {
+    match (column, value) {
+        (column, None) => column.clear(index),
+        (PropertyColumn::Bool(values), Some(PropertyValue::Bool(value))) => {
+            values[index] = Some(value);
+        }
+        (PropertyColumn::Int(values), Some(PropertyValue::Int(value))) => {
+            values[index] = Some(value);
+        }
+        (PropertyColumn::String(values), Some(PropertyValue::String(value))) => {
+            values[index] = Some(value);
+        }
+        (PropertyColumn::Real { values, .. }, Some(PropertyValue::Real { value, .. })) => {
+            values[index] = Some(value);
+        }
+        _ => unreachable!("a property cell is checked against its column before assignment"),
     }
-    let mut projected = dense.select_optional_indices(&slots)?;
-    if let Some(column) = projected.remove(&key) {
-        table.insert(key, column)?;
-    } else {
-        table.remove(&key);
-    }
-    Ok(())
 }

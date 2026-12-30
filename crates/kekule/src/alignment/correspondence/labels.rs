@@ -8,16 +8,14 @@ use crate::topology::{AtomIndex, AtomSelection, ResidueView, Topology};
 
 /// Which hierarchy identifiers label an atom when pairing by labels.
 ///
-/// The two schemes are the two namespaces mmCIF `atom_site` carries and kekule's
-/// hierarchy keeps. Each reads exactly what the selection language's terms of
-/// the same namespace read, so a label pairs the atoms those terms select.
-///
-/// This enum is closed: kekule's hierarchy has exactly these two namespaces.
+/// The two schemes are mmCIF `atom_site`'s two namespaces. Each reads what the
+/// selection language's terms of that namespace read, so a label pairs the
+/// atoms those terms select. Closed: the hierarchy has exactly these two.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum LabelScheme {
     /// Author identifiers, as PDB files and the selection language's `chain`,
-    /// `resid`, and `name` terms read them. These are the labels that stay the
-    /// same between depositions and models of one protein.
+    /// `resid`, and `name` terms read them; they stay the same between
+    /// depositions and models of one protein.
     ///
     /// - chain: the author chain ID, else the label chain ID;
     /// - residue number: the author sequence ID read as an integer, with the
@@ -28,10 +26,9 @@ pub enum LabelScheme {
     Author,
     /// mmCIF label identifiers, as the selection language's `labelchain`,
     /// `labelresid`, and `labelname` terms read them:
-    /// `label_asym_id`, `label_seq_id`, and `label_atom_id`. Label sequence
-    /// numbers have no insertion codes. Residues outside polymers, such as
-    /// waters and ligands, usually have no label sequence number, so their
-    /// atoms are unlabeled under this scheme.
+    /// `label_asym_id`, `label_seq_id`, and `label_atom_id`, without insertion
+    /// codes. Non-polymer residues, such as waters and ligands, usually lack a
+    /// label sequence number, so their atoms are unlabeled.
     Label,
 }
 
@@ -127,10 +124,8 @@ impl fmt::Display for AmbiguousLabel {
     }
 }
 
-/// An [`AtomCorrespondence`] made by pairing hierarchy labels, with the
-/// selected atoms of each side that it leaves unpaired.
-///
-/// See [`AtomCorrespondence::from_labels`].
+/// An [`AtomCorrespondence`] from [`AtomCorrespondence::from_labels`], with
+/// the selected atoms of each side it leaves unpaired.
 #[derive(Debug, Clone)]
 pub struct LabelCorrespondence {
     correspondence: AtomCorrespondence,
@@ -146,11 +141,6 @@ impl LabelCorrespondence {
         &self.correspondence
     }
 
-    /// The atom pairs, without the unpaired atoms.
-    pub fn into_correspondence(self) -> AtomCorrespondence {
-        self.correspondence
-    }
-
     /// The selected atoms of one side left unpaired: those whose label the
     /// other side's selection does not name, and those without a label.
     pub fn unpaired(&self, side: CorrespondenceSide) -> &AtomSelection {
@@ -160,26 +150,15 @@ impl LabelCorrespondence {
         }
     }
 
-    /// The selected moving atoms left unpaired.
-    pub fn unpaired_moving(&self) -> &AtomSelection {
-        &self.unpaired_moving
-    }
-
-    /// The selected reference atoms left unpaired.
-    pub fn unpaired_reference(&self) -> &AtomSelection {
-        &self.unpaired_reference
-    }
-
-    /// How many pairs of residues the atom pairs join: distinct pairs of a
-    /// moving and a reference residue that at least one atom pair spans.
+    /// Number of distinct moving/reference residue pairs that at least one
+    /// atom pair spans.
     pub const fn paired_residue_count(&self) -> usize {
         self.paired_residues
     }
 
-    /// How many of the paired residues have different residue (component)
-    /// names, such as `ALA` paired with `GLY`. Many of them mean the labels
-    /// pair different proteins that share residue numbers; pair them by
-    /// sequence instead ([`AtomCorrespondence::from_sequence`]).
+    /// Number of paired residues whose names differ, such as `ALA` with
+    /// `GLY`. Many mean the labels pair different proteins that share residue
+    /// numbers; pair by sequence instead ([`AtomCorrespondence::from_sequence`]).
     pub const fn mismatched_residue_count(&self) -> usize {
         self.mismatched_residues
     }
@@ -189,33 +168,28 @@ impl AtomCorrespondence {
     /// Pairs the atoms of two selections whose hierarchy labels are equal.
     ///
     /// A label is an atom's chain, residue number, insertion code, and atom
-    /// name, read under `scheme` ([`LabelScheme`] says which identifiers). Each
-    /// selection's own topology snapshot is that side's topology, so the two
-    /// sides may be independent structures: two crystal structures of one
-    /// protein, or a model and its template. Pairs follow the moving
-    /// selection's dense order. Elements, residue names, and bonding are not
-    /// compared.
+    /// name, read under `scheme`. Each selection's topology is its side's, so
+    /// the sides may be independent structures, such as a model and its
+    /// template. Pairs follow the moving selection's dense order. Elements,
+    /// residue names, and bonding are not compared.
     ///
-    /// Atoms without a complete label (no residue, no atom name, or no
-    /// residue number under `scheme`) and atoms whose label the other side's
-    /// selection does not name stay unpaired; [`LabelCorrespondence::unpaired`]
-    /// reports them. Labels are not trimmed or case-folded, except that a
-    /// blank insertion code counts as none. Calculations enforce their own
-    /// minimum number of pairs. [`LabelCorrespondence::mismatched_residue_count`]
-    /// counts the paired residues whose names differ.
+    /// Atoms without a complete label (no residue, atom name, or residue
+    /// number under `scheme`) and atoms whose label the other side does not
+    /// name stay unpaired ([`LabelCorrespondence::unpaired`]). Labels are not
+    /// trimmed or case-folded, except that a blank insertion code counts as
+    /// none.
     ///
     /// # Errors
     ///
-    /// [`AlignmentError::AmbiguousLabels`] when a label names more
-    /// than one selected atom on a side, for example alternate locations kept
-    /// as separate atoms or repeated atom names. It names every such label of
-    /// the first side, moving then reference, that has one, whether or not the
-    /// other side names the label. Narrow the selection to resolve it.
+    /// [`AlignmentError::AmbiguousLabels`] when a label names more than one
+    /// selected atom on a side, such as alternate locations kept as separate
+    /// atoms. It lists every such label of the first offending side, moving
+    /// then reference, whether or not the other side names it.
     ///
     /// # Examples
     ///
     /// ```
-    /// use kekule::alignment::{AtomCorrespondence, LabelScheme};
+    /// use kekule::alignment::{AtomCorrespondence, CorrespondenceSide, LabelScheme};
     /// use kekule::pdb;
     /// use kekule::topology::AtomSelection;
     ///
@@ -243,8 +217,8 @@ impl AtomCorrespondence {
     ///     LabelScheme::Author,
     /// )?;
     /// assert_eq!(paired.correspondence().len(), 2);
-    /// assert!(paired.unpaired_moving().is_empty());
-    /// assert_eq!(paired.unpaired_reference().len(), 1);
+    /// assert!(paired.unpaired(CorrespondenceSide::Moving).is_empty());
+    /// assert_eq!(paired.unpaired(CorrespondenceSide::Reference).len(), 1);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn from_labels(

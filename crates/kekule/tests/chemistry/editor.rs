@@ -176,13 +176,12 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
             },
         )
         .unwrap();
+    // Reading a deleted atom's row fails as writing a value to it does.
     assert_eq!(
-        editor
-            .properties()
-            .atoms()
-            .value(&key("length"), ids[0])
-            .unwrap(),
-        None
+        editor.properties().atoms().value(&key("length"), ids[0]),
+        Err(PropertyError::RemovedRow {
+            index: ids[0].index()
+        })
     );
     assert_eq!(
         editor
@@ -1114,4 +1113,69 @@ fn editor_publication_leaves_out_of_model_oxohalogens_for_valence_validation() {
         .all(|&bond| edited.bond(bond).unwrap().order() == BondOrder::Double));
     assert!(edited.perceive().is_err(), "valence must reject this graph");
     assert_eq!(topology, before);
+}
+
+#[test]
+fn atom_and_bond_properties_follow_stable_ids_across_tombstones() {
+    let mut molecule = TopologyEditor::new();
+    let first = molecule.add_atom(atom("C")).unwrap();
+    let removed = molecule.add_atom(atom("C")).unwrap();
+    let last = molecule.add_atom(atom("O")).unwrap();
+    let removed_bond = molecule
+        .add_bond(first, removed, BondOrder::Single)
+        .unwrap();
+    let retained_bond = molecule.add_bond(first, last, BondOrder::Double).unwrap();
+    let tag = PropertyKey::new("tag").unwrap();
+    molecule
+        .properties_mut()
+        .atoms_mut()
+        .set_value(tag.clone(), last, Some(PropertyValue::Int(3)))
+        .unwrap();
+    molecule
+        .properties_mut()
+        .bonds_mut()
+        .set_value(
+            tag.clone(),
+            retained_bond,
+            Some(PropertyValue::String("retained".into())),
+        )
+        .unwrap();
+    molecule.delete_bond(removed_bond).unwrap();
+    molecule.delete_atom(removed).unwrap();
+
+    assert!(molecule
+        .properties_mut()
+        .atoms_mut()
+        .set_value(tag.clone(), removed, Some(PropertyValue::Int(9)))
+        .is_err());
+    assert!(molecule
+        .properties_mut()
+        .bonds_mut()
+        .set_value(tag.clone(), removed_bond, Some(PropertyValue::Int(9)))
+        .is_err());
+    assert_eq!(
+        molecule.properties().atoms().row_has_data(removed),
+        Err(PropertyError::RemovedRow {
+            index: removed.index()
+        })
+    );
+    assert_eq!(
+        molecule.properties().bonds().row_has_data(removed_bond),
+        Err(PropertyError::RemovedRow {
+            index: removed_bond.index()
+        })
+    );
+
+    assert_eq!(
+        molecule.properties().atoms().value(&tag, last).unwrap(),
+        Some(PropertyValue::Int(3))
+    );
+    assert_eq!(
+        molecule
+            .properties()
+            .bonds()
+            .value(&tag, retained_bond)
+            .unwrap(),
+        Some(PropertyValue::String("retained".into()))
+    );
 }

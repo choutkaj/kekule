@@ -8,15 +8,14 @@
 //! [`AtomCorrespondence::from_sequence`]), and a
 //! [`SymmetricSelection`] pairs a selection under every permutation of
 //! symmetry-equivalent atoms, keeping the smallest RMSD. Every operation
-//! accepts any of them through `impl Into<FitAtoms>`.
+//! takes `impl Into<FitAtoms>`.
 //!
 //! - [`fit`] fits one view onto another with the Kabsch algorithm and returns
 //!   the moving-to-reference transform and post-fit RMSD.
-//! - [`fit_pruned`] fits, leaves out the pairs beyond a cutoff, and fits
-//!   again until none is, as superposing two related proteins needs.
+//! - [`fit_pruned`] fits, drops pairs beyond a cutoff, and refits until none
+//!   is left.
 //! - [`superpose`] fits a [`StructureSet`](crate::structure::StructureSet) or
-//!   a [`Structure`](crate::structure::Structure) onto a reference and moves
-//!   it in place.
+//!   a [`Structure`](crate::structure::Structure) onto a reference in place.
 //!
 //! RMSD is one family over a scope ([`RmsdScope`]):
 //!
@@ -33,9 +32,8 @@
 //! | [`AllPairs`](crate::clustering::AllPairs): every pair of listed geometries | a [`DistanceMatrix`](crate::clustering::DistanceMatrix) |
 //!
 //! Each has a `_with` form that runs under a [`Run`](crate::parallel::Run).
-//! Every function takes its options, [`AlignmentOptions`] or
-//! [`AlignedRmsdOptions`], as a parameter. The returned transform maps moving coordinates into reference
-//! coordinates:
+//! Options are [`AlignmentOptions`] or [`AlignedRmsdOptions`]. The returned
+//! transform maps moving coordinates into reference coordinates:
 //!
 //! ```text
 //! aligned = result.transform().transform_point(canonical_moving)
@@ -98,6 +96,7 @@ mod scope;
 mod symmetry;
 
 pub use collection::{AlignedRmsdOptions, AlignmentReference, SuperpositionReport};
+pub(crate) use collection::{Kernel, Measured};
 pub use correspondence::{
     AmbiguousLabel, AtomCorrespondence, AtomLabel, CorrespondenceSide, LabelCorrespondence,
     LabelScheme, SequenceCorrespondence,

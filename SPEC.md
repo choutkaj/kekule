@@ -37,30 +37,22 @@ owner, the vocabulary, or a rule below.
 
 | Crate | Owns | Depends on |
 | --- | --- | --- |
-| `kekule` | Units, math, properties, `Topology` and its molecules, perception, stereo, hydrogens, queries, the selection language, SMILES, sequences, crystal symmetry, geometries, structures and structure sets, building, charges, and coordinate analyses (alignment, clustering, DSSP, interactions, validation) | — |
-| `kekule-io` | File formats: Molfile and SDF, CIF and mmCIF, PDB, chemical component dictionary files, XYZ, and the native format; structure provenance and assemblies | `kekule` |
-| `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, periodic preprocessing | `kekule`, `kekule-io` |
+| `kekule` | Units, math, properties, `Topology` and its molecules, perception, stereo, hydrogens, queries, the selection language, sequences, crystal symmetry, geometries, structures and structure sets, building, charges, coordinate analyses (alignment, clustering, DSSP, interactions, validation), and file formats (each a public module over the private `io`: SMILES, Molfile and SDF, CIF and mmCIF, PDB, chemical component dictionary files, XYZ, the native format; structure provenance and assemblies) | — |
+| `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, unwrapping | `kekule` |
 | `kekule-potentials` | The potential contract and geometry optimization | `kekule` |
 | `kekule-mm` | Molecular-mechanics systems and the force fields that lower to them (OpenFF, UFF) | `kekule`, `kekule-potentials` |
 | `kekule-solvation` | Implicit-solvent potentials (ALPB, GBSA) | `kekule`, `kekule-potentials` |
 | `kekule-nagl` | OpenFF NAGL charge models | `kekule` |
 | `kekule-openff-ash` | The converted Ash NAGL model as data | — |
 
-SMILES stays in `kekule` because the core compares molecules by canonical
-SMILES and builds its examples from it; it reads no files. Component templates
-(their types and the bundled table) are core data, since sequences and
-classification read them, and the bundled table is CIF, so generic CIF syntax
-(`cif`) is in `kekule` too; reading a dictionary file belongs to `kekule-io`.
-What every reader shares is public `kekule` API: `diagnostics` (`FormatError`,
-`Issue`, `WriteReport`, omission policies, with public constructors; a
-format's own detail is a typed source) and the normalization of source
-aromaticity and stereo.
-`kekule-traj` depends on `kekule-io` for the one XYZ frame grammar that both
-read.
-
-The crate boundaries are the enforced layers: `kekule-io` and `kekule-traj`
-use only the public API of `kekule`. A format that needs a private item shows a
-gap in that API, and the fix is a public, checked operation in `kekule`.
+File formats stay in `kekule`: readers resolve bonds, stereo, hydrogens and
+residues through core internals, and a separate crate would turn hundreds of
+them into public API. Trajectories are a separate crate because their codecs
+need only a geometry and a frame grammar. `kekule-traj` uses only the public
+API of `kekule`: a geometry builder with in-place refill for streaming, the XYZ
+frame grammar (`xyz::frame`) and writer, and the unit and lattice facts it
+reads. A codec that needs a private item shows a gap in that API, and the fix
+is a public, checked operation in `kekule`.
 
 No crate has optional features, except `kekule-nagl`'s `ash`, which bundles
 the Ash model. Reference toolkits (RDKit, gemmi, Biotite, DSSP) are benchmark
@@ -90,7 +82,7 @@ A **frame** is a geometry as a trajectory file stores it. Its time and step
 are fields of the geometry.
 
 `Model` names perception models (`AromaticityModel`), physical and
-machine-learning models (`WaterModel`, NAGL models), and the `MODEL` records of
+machine-learning models (`ChargeModel`, NAGL models), and the `MODEL` records of
 PDB and mmCIF, which this document calls coordinate models. It never names a
 structure.
 
@@ -163,7 +155,8 @@ hydrogens it held before it gained any; a later change of its charge, element,
 or radical settles the hydrogens it gained again. So neither the order nor the
 batching of a draft's edits decides the count. This applies to atoms of the source
 topology and to atoms a subset cuts bonds from; atoms the edit adds keep the
-counts they were declared with. Adding and removing explicit hydrogens preserves
+counts they were declared with, except where a ring fused onto them bonds
+them, which settles them as it settles source atoms. Adding and removing explicit hydrogens preserves
 composition and stereo.
 
 ### Represented stereo
@@ -223,8 +216,9 @@ installed section only when model and revision match what they would compute.
 Perception runs once per unique molecule and is copied to the others. It
 never rewrites represented chemistry: it adds no atoms, changes no bond
 orders or charges, and materializes no stereo. An edit that changes chemistry
-drops perception; property edits keep it. Perceiving a topology that a
-structure or set shares replaces it with a new snapshot of the same layout.
+drops perception; property edits keep it. A structure or set perceives its
+topology in place when nothing else holds it, and otherwise replaces it with
+a new snapshot of the same layout.
 
 Task-specific results (hybridization, descriptors, force-field types,
 resonance contributors) are separate result objects. `perception::prepare` is
@@ -373,7 +367,9 @@ every executor and thread count.
 
 ## Formats
 
-Formats live in `kekule-io`, except SMILES and SMARTS in `kekule`.
+Formats are implemented in the private `kekule::io` and published one public
+module per format (`kekule::smiles`, `kekule::xyz`, and so on); SMARTS is a
+query language, not a format (`smarts`).
 
 Reading has three stages: parse text into a format document (typed syntax with
 source locations), interpret the document with explicit options and optional

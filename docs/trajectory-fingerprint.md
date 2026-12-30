@@ -3,7 +3,7 @@
 A trajectory fingerprint identifies a trajectory file's content. Hosts store
 it, for example in project files, and compare it with the file later. A
 frame index caches the scan of a trajectory file. The API lives in
-[`kekule::traj::io`](../crates/kekule/src/traj/io/frame_index.rs):
+[`kekule_traj::io`](../crates/kekule-traj/src/io/frame_index.rs):
 `TrajectoryFileFingerprint` and `TrajectoryFrameIndex`.
 
 ## Fingerprint
@@ -11,7 +11,7 @@ frame index caches the scan of a trajectory file. The API lives in
 The fingerprint is frozen at version 1. Its sampling, its hash, and its
 encoding never change, so a stored fingerprint matches the same file
 forever. The fixture
-[`tests/fixtures/traj/fingerprint-v1.tsv`](../crates/kekule/tests/fixtures/traj/fingerprint-v1.tsv)
+[`tests/fixtures/traj/fingerprint-v1.tsv`](../crates/kekule-traj/tests/fixtures/traj/fingerprint-v1.tsv)
 pins fixed inputs to their bytes, and it is never regenerated.
 
 ### Fields

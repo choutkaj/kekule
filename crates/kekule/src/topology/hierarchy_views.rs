@@ -3,7 +3,6 @@
 use super::hierarchy::ResidueLabels;
 use super::{AtomIndex, ChainIndex, ResidueClass, ResidueIndex, Topology};
 use crate::fixed_u32_id::FixedId;
-use crate::properties::{PropertyKey, PropertyValue, PropertyValueRef};
 use std::fmt;
 
 impl Topology {
@@ -117,20 +116,6 @@ impl<'a> ChainView<'a> {
             .map(move |residue| ResidueView::new(topology, ResidueIndex::from_index(residue)))
     }
 
-    /// One annotation of this chain.
-    pub fn property(self, key: &PropertyKey) -> Option<PropertyValue> {
-        self.property_ref(key).map(PropertyValueRef::to_value)
-    }
-
-    /// Borrows one annotation without copying string storage.
-    pub fn property_ref(self, key: &PropertyKey) -> Option<PropertyValueRef<'a>> {
-        self.topology
-            .properties
-            .chains()
-            .value_ref(key, self.index)
-            .expect("chain rows cover every chain")
-    }
-
     fn labels(self) -> &'a super::hierarchy::ChainLabels {
         self.topology
             .hierarchy
@@ -215,20 +200,6 @@ impl<'a> ResidueView<'a> {
     /// This residue's atoms in atom order.
     pub fn atoms(self) -> &'a [AtomIndex] {
         self.topology.hierarchy.residue_atoms(self.index)
-    }
-
-    /// One annotation of this residue.
-    pub fn property(self, key: &PropertyKey) -> Option<PropertyValue> {
-        self.property_ref(key).map(PropertyValueRef::to_value)
-    }
-
-    /// Borrows one annotation without copying string storage.
-    pub fn property_ref(self, key: &PropertyKey) -> Option<PropertyValueRef<'a>> {
-        self.topology
-            .properties
-            .residues()
-            .value_ref(key, self.index)
-            .expect("residue rows cover every residue")
     }
 
     pub(crate) fn labels(self) -> &'a ResidueLabels {

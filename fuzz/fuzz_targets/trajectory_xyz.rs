@@ -7,10 +7,10 @@ use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::Geometry;
 use kekule::topology::Topology;
 use kekule::topology::TopologyEditor;
-use kekule::traj::io::xyz::XyzReader;
-use kekule::traj::io::TrajectoryIoLimits;
-use kekule::traj::io::TrajectoryOpenOptions;
-use kekule::traj::TrajectoryReader;
+use kekule_traj::io::xyz::XyzReader;
+use kekule_traj::io::TrajectoryIoLimits;
+use kekule_traj::io::TrajectoryOpenOptions;
+use kekule_traj::TrajectoryReader;
 use libfuzzer_sys::fuzz_target;
 
 fn topology() -> &'static Arc<Topology> {

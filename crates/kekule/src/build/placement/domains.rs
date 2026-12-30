@@ -3,7 +3,7 @@
 
 use super::lengths;
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
-use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
+use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use crate::topology::graph::{Graph, SlotLiveness};
 use crate::topology::{AtomIndex, Topology};
 use crate::units::Length;
@@ -76,7 +76,6 @@ impl AtomShape {
 pub struct AtomDomains {
     pub(crate) domains: usize,
     pub(crate) shape: Option<AtomShape>,
-    pub(crate) neighbors: usize,
     pub(crate) implicit_hydrogens: usize,
     pub(crate) lone_pairs: usize,
 }
@@ -93,10 +92,6 @@ impl AtomDomains {
     pub const fn shape(&self) -> Option<AtomShape> {
         self.shape
     }
-    /// Graph neighbors, explicit hydrogens included.
-    pub const fn neighbor_count(&self) -> usize {
-        self.neighbors
-    }
     /// Implicit hydrogens, which take free sites when made explicit.
     pub const fn implicit_hydrogens(&self) -> usize {
         self.implicit_hydrogens
@@ -108,15 +103,6 @@ impl AtomDomains {
     pub const fn lone_pairs(&self) -> usize {
         self.lone_pairs
     }
-    /// Sites left for new substituents: the shape's domains less neighbors
-    /// and lone pairs. Implicit hydrogens count as free.
-    pub fn free_site_count(&self) -> usize {
-        self.shape.map_or(0, |shape| {
-            shape
-                .domains()
-                .saturating_sub(self.neighbors + self.lone_pairs)
-        })
-    }
 }
 
 /// The ideal geometry of topology atom `atom`, or `None` when it names no
@@ -125,9 +111,7 @@ impl AtomDomains {
 /// draft atom. An atom whose hydrogens are inferred counts those the valence
 /// model infers from its bonds, whether or not perception is installed.
 /// An atom of more than six domains has no [shape](AtomDomains::shape).
-///
-/// It reads the atom and its neighbors only, so it costs the same in a
-/// molecule of five atoms as in a protein.
+/// It reads only the atom and its neighbors.
 ///
 /// ```
 /// use kekule::smiles;
@@ -149,45 +133,30 @@ pub fn atom_domains(topology: &Topology, atom: AtomIndex) -> Option<AtomDomains>
     let graph = topology.graph();
     let value = graph.atom(atom)?;
     let implicit = implicit_hydrogen_count(graph, atom)?;
-    let mut neighbors = 0;
-    let mut bond_valence = implicit;
-    let mut coordinate_bonds = 0;
-    let mut multiple = false;
-    let mut conjugated = false;
-    let nitrogen = value.element.atomic_number() == 7;
-    for (_, bond) in graph.incident_bonds(atom)? {
-        let order = bond.order;
-        let other = bond.other_atom(atom);
-        neighbors += 1;
-        bond_valence += usize::from(order.valence());
-        if matches!(order, BondOrder::Zero | BondOrder::Dative) {
-            coordinate_bonds += 1;
-        }
-        multiple |= order.valence() > 1;
-        let other_element = graph.atom(other).map(|other| other.element.atomic_number());
-        if !conjugated && nitrogen && other_element.is_some_and(|z| (5..=8).contains(&z)) {
-            conjugated = graph
+    let bonds = graph
+        .incident_bonds(atom)?
+        .map(|(_, bond)| (bond.order, bond.other_atom(atom)));
+    let Ok(input) = domain_input::<std::convert::Infallible>(
+        value,
+        DomainCounts {
+            substituents: implicit,
+            bond_valence: implicit,
+            ..DomainCounts::default()
+        },
+        bonds,
+        |other| graph.atom(other).map(|other| other.element),
+        |other| {
+            Ok(graph
                 .incident_bonds(other)
                 .into_iter()
                 .flatten()
-                .any(|(_, bond)| bond.order.valence() > 1);
-        }
-    }
-    let (domains, lone_pairs) = perceive_domains(DomainInput {
-        element: value.element,
-        formal_charge: value.formal_charge,
-        radical_electrons: value
-            .radical
-            .map_or(0, |radical| usize::from(radical.electron_count())),
-        substituents: neighbors + implicit,
-        bond_valence,
-        coordinate_bonds,
-        conjugated_nitrogen: conjugated && !multiple && value.formal_charge == 0,
-    });
+                .any(|(_, bond)| bond.order.valence() > 1))
+        },
+    );
+    let (domains, lone_pairs) = perceive_domains(input);
     Some(AtomDomains {
         domains,
         shape: AtomShape::from_domains(domains),
-        neighbors,
         implicit_hydrogens: implicit,
         lone_pairs,
     })
@@ -208,7 +177,55 @@ pub(crate) fn implicit_hydrogen_count<L: SlotLiveness>(
     })
 }
 
-/// The electron-domain count of an atom from its chemistry.
+/// What domain perception counts beside an atom's bonds, or before them.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct DomainCounts {
+    pub(crate) substituents: usize,
+    pub(crate) bond_valence: usize,
+    pub(crate) coordinate_bonds: usize,
+    pub(crate) multiple: bool,
+}
+
+/// The [`DomainInput`] of `atom` with `bonds`, each its order and other
+/// atom, counted onto `base`. A nitrogen is conjugated when a neighbor whose
+/// `element` is boron to oxygen `has_multiple` bonds.
+pub(crate) fn domain_input<E>(
+    atom: &Atom,
+    base: DomainCounts,
+    bonds: impl IntoIterator<Item = (BondOrder, AtomIndex)>,
+    element: impl Fn(AtomIndex) -> Option<Element>,
+    mut has_multiple: impl FnMut(AtomIndex) -> Result<bool, E>,
+) -> Result<DomainInput, E> {
+    let mut counts = base;
+    let mut conjugated = false;
+    let nitrogen = atom.element.atomic_number() == 7;
+    for (order, other) in bonds {
+        counts.substituents += 1;
+        counts.bond_valence += usize::from(order.valence());
+        counts.coordinate_bonds +=
+            usize::from(matches!(order, BondOrder::Zero | BondOrder::Dative));
+        counts.multiple |= order.valence() > 1;
+        if !conjugated
+            && nitrogen
+            && element(other).is_some_and(|element| (5..=8).contains(&element.atomic_number()))
+        {
+            conjugated = has_multiple(other)?;
+        }
+    }
+    Ok(DomainInput {
+        element: atom.element,
+        formal_charge: atom.formal_charge,
+        radical_electrons: atom
+            .radical
+            .map_or(0, |radical| usize::from(radical.electron_count())),
+        substituents: counts.substituents,
+        bond_valence: counts.bond_valence,
+        coordinate_bonds: counts.coordinate_bonds,
+        conjugated_nitrogen: conjugated && !counts.multiple && atom.formal_charge == 0,
+    })
+}
+
+/// The chemistry of an atom that [`perceive_domains`] reads.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DomainInput {
     pub(crate) element: Element,

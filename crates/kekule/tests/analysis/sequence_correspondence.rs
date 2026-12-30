@@ -108,8 +108,8 @@ fn chains_numbered_differently_pair_by_sequence() {
         })
         .collect();
     assert_eq!(pairs, [(2, 301), (3, 302), (4, 303), (5, 304), (6, 305)]);
-    assert_eq!(paired.unpaired_moving().len(), 1);
-    assert_eq!(paired.unpaired_reference().len(), 2);
+    assert_eq!(paired.unpaired(CorrespondenceSide::Moving).len(), 1);
+    assert_eq!(paired.unpaired(CorrespondenceSide::Reference).len(), 2);
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn the_best_scoring_pair_of_chains_is_used() {
     );
     assert_eq!(paired.correspondence().len(), 5);
     // Chain A's atoms are unpaired.
-    assert_eq!(paired.unpaired_moving().len(), 5);
+    assert_eq!(paired.unpaired(CorrespondenceSide::Moving).len(), 5);
 
     // Restricting the selection to chain A leaves only chain A.
     let chain_a = all(&moving).filter(|topology, atom, _| {

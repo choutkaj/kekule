@@ -543,38 +543,53 @@ fn publication_prunes_stereo_that_chemistry_edits_leave_without_a_focus() {
 
     // A failed finish hands back the draft as it was; once repaired, its
     // check prunes the center.
-    let mut editor = source.edit();
-    ketone(&mut editor);
-    // An unnormalized chloric acid fails publication.
-    let chlorine = editor
-        .add_atom(Atom::new(Element::from_symbol("Cl").unwrap()))
-        .unwrap();
-    for order in [BondOrder::Double, BondOrder::Single] {
-        let oxygen = editor
-            .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
+    for attached in [false, true] {
+        let mut editor = source.edit();
+        ketone(&mut editor);
+        // An unnormalized chloric acid fails publication.
+        let chlorine = editor
+            .add_atom(Atom::new(Element::from_symbol("Cl").unwrap()))
             .unwrap();
-        editor.add_bond(chlorine, oxygen, order).unwrap();
+        let mut oxygen = chlorine;
+        for order in [BondOrder::Double, BondOrder::Single] {
+            oxygen = editor
+                .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
+                .unwrap();
+            editor.add_bond(chlorine, oxygen, order).unwrap();
+        }
+        if attached {
+            // Its hydroxyl oxygen bonds to the ketone's ethyl end.
+            editor
+                .add_bond(AtomIndex::new(4), oxygen, BondOrder::Single)
+                .unwrap();
+        }
+        let before = editor.clone();
+        let error = editor.finish().unwrap_err();
+        assert!(matches!(
+            error.error(),
+            TopologyEditError::UnnormalizedOxohalogen { .. }
+        ));
+        assert_eq!(format!("{:#?}", error.draft()), format!("{before:#?}"));
+        assert_eq!(error.draft(), &before);
+        let mut draft = error.into_draft();
+        // While the center's molecule cannot be perceived, its check judges
+        // nothing and the center stays; another molecule's valence does not
+        // hold it.
+        let mut unrepaired = draft.clone();
+        let expected = if attached {
+            Vec::new()
+        } else {
+            pruned(&source, [StereoElementId::new(0)])
+        };
+        assert_eq!(unrepaired.take_pruned_stereo(), expected, "{attached}");
+        assert_eq!(draft.normalize_oxohalogens(), [chlorine]);
+        assert_eq!(
+            draft.take_pruned_stereo(),
+            pruned(&source, [StereoElementId::new(0)]),
+            "{attached}"
+        );
+        assert_eq!(draft.finish().unwrap().0.stereo_elements().count(), 0);
     }
-    let before = editor.clone();
-    let error = editor.finish().unwrap_err();
-    assert!(matches!(
-        error.error(),
-        TopologyEditError::UnnormalizedOxohalogen { .. }
-    ));
-    assert_eq!(format!("{:#?}", error.draft()), format!("{before:#?}"));
-    assert_eq!(error.draft(), &before);
-    let mut draft = error.into_draft();
-    // While the draft's valence cannot be perceived, its check judges
-    // nothing and the center stays.
-    let mut unrepaired = draft.clone();
-    assert_eq!(unrepaired.take_pruned_stereo(), []);
-    assert_eq!(unrepaired.stereo_elements().count(), 1);
-    assert_eq!(draft.normalize_oxohalogens(), [chlorine]);
-    assert_eq!(
-        draft.take_pruned_stereo(),
-        pruned(&source, [StereoElementId::new(0)])
-    );
-    assert_eq!(draft.finish().unwrap().0.stereo_elements().count(), 0);
 }
 
 #[test]
@@ -1243,4 +1258,69 @@ fn descriptors_have_opposites_and_grouped_names() {
     assert_eq!(mixture(StereoDescriptor::LowerR), ["r*", "r*"]);
     assert_eq!(mixture(StereoDescriptor::E), ["E*", "E*"]);
     assert_eq!(mixture(StereoDescriptor::SeqCis), ["seqCis*", "seqCis*"]);
+}
+
+#[test]
+fn the_stereo_check_grows_linearly_with_the_molecules() {
+    // A pass over the whole draft for each molecule with stereo makes eight
+    // times the molecules cost about sixty-four times the time; a check in
+    // time proportional to each molecule costs eight. One chemistry edit
+    // makes `finish` check every element, and the best of five runs keeps
+    // scheduling noise out of the ratio.
+    let best = |molecules: usize| {
+        // Atom maps keep the molecules apart, so none shares another's check.
+        let source = molecule(
+            &(1..=molecules)
+                .map(|map| format!("[F:{map}][C@H](Cl)Br"))
+                .collect::<Vec<_>>()
+                .join("."),
+        );
+        assert_eq!(source.stereo_elements().count(), molecules);
+        (0..5)
+            .map(|_| {
+                // A new water, bonded in the draft, is a chemistry edit.
+                let mut editor = source.edit();
+                let oxygen = editor
+                    .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
+                    .unwrap();
+                let hydrogen = editor
+                    .add_atom(Atom::new(Element::from_symbol("H").unwrap()))
+                    .unwrap();
+                editor
+                    .add_bond(oxygen, hydrogen, BondOrder::Single)
+                    .unwrap();
+                let start = std::time::Instant::now();
+                let (edited, _) = editor.finish().unwrap();
+                let elapsed = start.elapsed();
+                assert_eq!(edited.stereo_elements().count(), molecules);
+                elapsed
+            })
+            .min()
+            .unwrap()
+    };
+    let (small, large) = (best(500), best(4_000));
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(
+        ratio < 16.0,
+        "{small:?} for 500 molecules, {large:?} for 4,000"
+    );
+}
+
+#[test]
+fn equal_molecules_share_their_stereo_check_and_others_keep_their_own() {
+    // Bromine becomes chlorine in the first and third copies, which stay
+    // equal to each other and lose their centers; the second keeps its own.
+    let source = molecule("F[C@H](Cl)Br.F[C@H](Cl)Br.F[C@H](Cl)Br");
+    let mut editor = source.edit();
+    set_element(&mut editor, 3, "Cl");
+    set_element(&mut editor, 11, "Cl");
+    let (edited, _) = editor.finish().unwrap();
+    let centers = edited
+        .stereo_elements()
+        .map(|(_, element)| match &element.kind {
+            StereoElementKind::Tetrahedral(stereo) => stereo.center.index(),
+            _ => panic!("tetrahedral stereo"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(centers, [5]);
 }

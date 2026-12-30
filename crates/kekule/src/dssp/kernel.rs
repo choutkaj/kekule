@@ -247,7 +247,6 @@ pub(super) fn assign(
     report.generated_ladders = sheets.counts.ladders;
     stage(3)?;
 
-    // Each range classifies its residues and publishes them.
     let published = map_ranges(executor, residues.len(), MIN_CHUNK, |range| {
         let classified = classify_range(
             &residues,
@@ -318,7 +317,7 @@ pub(super) fn assign(
 /// of its layout.
 #[derive(Debug, Clone)]
 pub(super) struct Prepared {
-    ignored_molecules: Vec<usize>,
+    molecules_without_residues: Vec<usize>,
     /// Each logical chain's residues in DSSP order, as positions in
     /// `residues`, or `None` for one classified as neither amino acid nor
     /// other.
@@ -363,12 +362,12 @@ impl Prepared {
                 represented[molecule.index()] = true;
             }
         }
-        let ignored_molecules = (0..topology.molecule_count())
+        let molecules_without_residues = (0..topology.molecule_count())
             .filter(|&molecule| !represented[molecule])
             .collect();
 
-        // Hierarchy chains are topology-global and may span molecules, so no
-        // fragment reassembly is required here.
+        // Hierarchy chains are topology-global and may span molecules, so
+        // they need no reassembly.
         let mut first_residue = 0;
         let mut logical_chains = topology
             .chains()
@@ -396,10 +395,9 @@ impl Prepared {
                 .then_with(|| left_label.cmp(right_label))
                 .then_with(|| left.discovery_order.cmp(&right.discovery_order))
         });
-        // Ordering a chain and reading a residue's atoms depend on nothing
-        // else. Chains differ widely in size, and solvent residues are cheap,
-        // so each work item takes a share of the atoms, not of the
-        // chains.
+        // Chains are independent but differ widely in size, and solvent
+        // residues are cheap, so each work item takes a share of the atoms,
+        // not of the chains.
         let sizes = logical_chains
             .iter()
             .map(|logical| {
@@ -454,7 +452,7 @@ impl Prepared {
             .collect::<Vec<_>>();
         lookup.sort_unstable();
         Ok(Self {
-            ignored_molecules,
+            molecules_without_residues,
             chains,
             residues,
             lookup,
@@ -609,7 +607,7 @@ fn extract_backbones(
 ) -> Result<(Vec<BackboneResidue>, DsspReport, usize), DsspError> {
     let topology = structure.topology();
     let mut report = DsspReport {
-        ignored_molecules: prepared.ignored_molecules.clone(),
+        molecules_without_residues: prepared.molecules_without_residues.clone(),
         non_peptide_residues: 0,
         skipped_residues: Vec::new(),
         detected_gaps: 0,

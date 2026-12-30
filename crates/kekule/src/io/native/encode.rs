@@ -666,8 +666,7 @@ impl<W: Write> Encoder<'_, W> {
 
     fn geometry_properties(&mut self, properties: &GeometryProperties) -> Result {
         self.owner(properties.owner())?;
-        self.table(properties.atoms())?;
-        self.table(properties.bonds())
+        self.table(properties.atoms())
     }
 
     fn structure(&mut self, structure: &Structure) -> Result {

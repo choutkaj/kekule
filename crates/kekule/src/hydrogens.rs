@@ -1,17 +1,11 @@
-//! Explicit small-molecule hydrogen topology transforms.
+//! Converting implicit hydrogens to explicit atoms and back.
 //!
-//! Explicit hydrogens are graph atoms; an atom's implicit hydrogens are either
-//! a fixed count or wholly inferred by valence perception. Addition converts
-//! implicit H to explicit atoms; removal suppresses eligible explicit atoms
-//! without losing chemical information. These operations do not change
-//! protonation states.
-//!
-//! Addition requires current inference for inferred counts, unless
-//! [`AddHydrogensScope::FixedOnly`] is selected. Fixed counts need no perception. Removal needs current inference
-//! on affected parents whose counts are inferred, and keeps a parent inferred
-//! only when inference reproduces its collapsed count; otherwise it fixes it.
-//! Successful topology changes invalidate perception state; recompute it before
-//! reading inferred counts.
+//! Explicit hydrogens are atoms; an atom's implicit hydrogens are a fixed
+//! count or inferred by valence perception. Adding needs current inference
+//! for inferred counts, unless [`AddHydrogensScope::FixedOnly`] is chosen.
+//! Removing keeps a parent's count inferred only when inference reproduces
+//! it, and fixes it otherwise. Neither changes protonation, and both drop
+//! perception.
 //!
 //! ```
 //! use kekule::smiles;

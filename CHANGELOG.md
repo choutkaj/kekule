@@ -13,14 +13,12 @@ This release rebuilds the structure layer around one word per concept: a
 `Topology`, a `Geometry`, a `Structure` of one geometry, and a `StructureSet`
 of many, with optional log weights and a `Clustering` of its geometries
 beside it.
-`kekule-traj` becomes the
-`kekule::traj` module, and structure sets read lazily from trajectory files,
-including files still being written. It adds a native binary format, a
-selection language, a PDB writer, XYZ interpretation, builder geometry,
-non-covalent interactions, sequences and assemblies, and parallel,
-cancellable analyses. Error messages are sentences, and breaking changes run
-through the workspace. Code written against the interim `SampleSet` API of
-the main branch migrates by the table under "From the SampleSet API".
+`kekule-traj` builds on the public API of `kekule` alone, and structure
+sets read lazily from trajectory files, including files still being
+written. It adds a native binary format, a selection language, a PDB
+writer, XYZ interpretation, builder geometry, non-covalent interactions,
+sequences and assemblies, and parallel, cancellable analyses. Error
+messages are sentences, and breaking changes run through the workspace.
 
 ### Added
 
@@ -50,9 +48,8 @@ the main branch migrates by the table under "From the SampleSet API".
   and `sidechain`, DSSP, sequences and classification use it, so `backbone`
   now reads label atom names first and also takes `O3P` and `O5*`-style
   names, and DSSP takes a C terminus's `O` under its CHARMM and GROMACS
-  names. `sequence::PolymerKind` moves to `topology::polymer`, loses
-  `Mixed`, and `ChainSequence::kind()` returns `None` for a chain of both
-  kinds. `dssp::DsspBackboneAtom` is replaced by `BackboneRole` in
+  names. `ChainSequence::kind()` returns `None` for a chain of both kinds.
+  `dssp::DsspBackboneAtom` is replaced by `BackboneRole` in
   `DsspSkipReason::MissingBackboneAtoms` and
   `DsspError::AmbiguousBackboneAtom`.
 - `StereoDescriptor::opposite` gives the descriptor of an element inverted
@@ -68,17 +65,14 @@ the main branch migrates by the table under "From the SampleSet API".
   EEQ-graph use it instead of private copies.
 - `properties::NamespacedName` is the one validated name of open vocabularies:
   `ChargeModelName` and the custom keys of `kekule-potentials` wrap it.
-- `Topology::expand_definition_values` expands per-definition values to every
-  atom in dense order.
 - **Breaking:** `diagnostics` names no format's own terms.
   `FormatError::format_detail::<T>()` returns the detail only one format
   has, by its type: `mmcif::MmcifWriteErrorKind`, `pdb::PdbWriteErrorKind`,
-  or the new `native::NativeReadErrorKind`. `FormatErrorDetail` keeps the
-  details formats share and loses `MmcifWrite`, `PdbWrite` and the
-  `Native*` variants, which are `NativeReadErrorKind::{Magic, PreRelease,
-  Chunk, Version, Checksum, Kind, ExternalGeometries}` with the same
-  fields. Match `error.format_detail::<MmcifWriteErrorKind>()` where code
-  matched `error.detail()` against `FormatErrorDetail::MmcifWrite(kind)`.
+  or `native::NativeReadErrorKind` (`Magic`, `PreRelease`, `Chunk`,
+  `Version`, `Checksum`, `Kind`). `FormatErrorDetail` keeps the details
+  formats share and loses `MmcifWrite`. Match
+  `error.format_detail::<MmcifWriteErrorKind>()` where code matched
+  `error.detail()` against `FormatErrorDetail::MmcifWrite(issue)`.
   `EntityKind`, `MmcifSharedCategory`, `MmcifWriteErrorKind`,
   `PdbWriteErrorKind` and `NativeKind` keep their public paths and move
   into their formats' implementation.
@@ -115,10 +109,10 @@ the main branch migrates by the table under "From the SampleSet API".
   nonbonded pairs over it. The minimizers pass on their run's executor and
   cancellation. A cancelled evaluation is `EvaluationError::Cancelled`, and
   `MinimizationError::Cancelled` from a minimizer.
-- `kekule-openff`: `ForceField::parameterize_partially` leaves out the bonds,
-  angles and proper torsions that match no rule and returns them as
+- `kekule_mm::openff`: `ForceField::parameterize_partially` leaves out the
+  bonds, angles and proper torsions that match no rule and returns them as
   `UnassignedInteractions`.
-- `kekule-openff`: `ForceField::divalent_ions_opc3` gives Lennard-Jones
+- `kekule_mm::openff`: `ForceField::divalent_ions_opc3` gives Lennard-Jones
   parameters and charges of twelve divalent metal ions (Mg, Ca, Mn, Fe, Co,
   Ni, Cu, Zn, Sr, Cd, Ba, Hg) to append to Rosemary: the 12-6 compromise set
   of Li, Song, Li and Merz (2020) for OPC3 water.
@@ -161,36 +155,37 @@ the main branch migrates by the table under "From the SampleSet API".
   `_symmetry_equiv`) or else its space-group name, placed by the
   fractionalization it states (`SCALEn`, `_atom_sites.fract_transf_matrix`)
   when that differs from the standard one. What it finds is reported as
-  `StructureInterpretIssue::Crystal` (`CrystalIssue`): a name that cannot be
-  read, listed operations that are no group or another group than the named
-  one, a rhombohedral name read on hexagonal axes, a cell the operations do
-  not keep, a stated fractionalization used or refused, and
-  non-crystallographic operators whose copies the entry leaves out
-  (`MTRIXn`, `_struct_ncs_oper`), which nothing applies. A link to a
-  symmetry mate (`_struct_conn.ptnr2_symmetry`, the symmetry fields of
+  issues: a name that cannot be read, listed operations that are no group or
+  another group than the named one, a rhombohedral name read on hexagonal
+  axes, a cell the operations do not keep, a stated fractionalization used
+  or refused, and non-crystallographic operators whose copies the entry
+  leaves out (`MTRIXn`, `_struct_ncs_oper`), which nothing applies. A link
+  to a symmetry mate (`_struct_conn.ptnr2_symmetry`, the symmetry fields of
   `LINK` and `SSBOND`) is placed by the crystal, kept in the provenance
   (`StructureProvenance::symmetry_links`, `SymmetryLink`) and reported with
-  its distance (`CrystalIssue::SymmetryLink`); it is never a bond. The
-  native format stores the crystal and these links at the end of a
-  provenance record, and edits carry them (`follow_edit`).
-- `CellOmissionReason::SymmetryOperations`: an entry whose listed symmetry
-  operations are more than the identity has no periodic cell, also when it
-  names no space group or names `P 1`. Its structure had the cell.
+  its distance; it is never a bond. The native format stores the crystal and
+  these links at the end of a provenance record, and edits carry them
+  (`follow_edit`).
+- An entry whose listed symmetry operations are more than the identity has
+  no periodic cell, also when it names no space group or names `P 1`. Its
+  structure had the cell.
 - `bench.py crystal` checks space groups, links to symmetry mates and
   symmetry mates over PDB or mmCIF entries the caller supplies, and against
   stored counts of cctbx (`kbench.references.crystal`).
 - mmCIF and PDB interpretation reads a residue whose every alternate location
   lacks atoms, such as lysine 1 of 2VB1, from the alternative that lacks the
-  fewest heavy atoms and the unlabelled atoms.
-  `StructureInterpretIssue::AlternateLocationAtomsMissing` and
+  fewest heavy atoms and the unlabelled atoms. An issue and
   `AltLocDecision::missing_atoms` name what it lacks. An exact label selects
   such an alternative too.
 - mmCIF and PDB interpretation leaves out a ligand, ion or water whose atoms
   all carry one alternate location where kept atoms of another label lie
   within 2.2 Å of it, as the sulfate with label `B` at the place of the
-  inhibitor with label `A` in 4BD0, and reports it
-  (`StructureInterpretIssue::ResidueAlternativeOmitted`, and a decision with
-  `AltLocSelectionReason::ResidueOmitted`). Both were read before. Of such
+  inhibitor with label `A` in 4BD0, and reports it (an issue, and a
+  decision with `AltLocSelectionReason::ResidueOmitted { kept,
+  kept_component_id, kept_label }`, naming the residue kept at its place).
+  Both were read before. `AltLocDecision::component_id` gives the component
+  of every decision's residue (the selected one where a residue has
+  alternative components). Of such
   residues at one place those of the preferred label stay, then the most
   occupied. Residues of polymers and oligosaccharides, residues without a
   label, and residues with a place of their own are read as before; an
@@ -200,14 +195,14 @@ the main branch migrates by the table under "From the SampleSet API".
   `AtomProvenance::selected_alternate_location`.
 - `UnknownElementPolicy::Omit`, set by `with_unknown_elements` on
   `StructureInterpretOptions` and `StructureSetInterpretOptions`, leaves out
-  atoms of element `X`, such as the `UNX` of 5PTI, and reports each as
-  `StructureInterpretIssue::UnknownElementOmitted`. They fail by default.
+  atoms of element `X`, such as the `UNX` of 5PTI, and reports each. They
+  fail by default.
 - `TopologyEditor::add_residue_before` and `add_residue_after` insert a
-  residue in chain order, and `set_residue_name` renames one with its component
-  identifiers. `StructureEditor` has all three.
-  `StructureProvenance::follow_edit` renames the monomer of a renamed residue
-  and gives polymer entities the chains and residues of the edited structure.
-- `StructureEditor::set_components` names added hydrogens by the templates of a
+  residue in chain order, and `set_residue_name` renames one with its
+  component identifiers. `StructureProvenance::follow_edit` renames the
+  monomer of a renamed residue and gives polymer entities the chains and
+  residues of the edited structure.
+- `Placement::with_components` names added hydrogens by the templates of a
   supplied `ComponentLibrary`, such as `ComponentDictionary::library` loads.
 - The bundled component library has the chain caps `ACE` and `NME`.
 - A bond to another residue first fills the valence that a component
@@ -219,9 +214,8 @@ the main branch migrates by the table under "From the SampleSet API".
 - `bond_orders` reads bond orders, formal charges and hydrogen counts from
   coordinates, with hydrogens present, partly present or absent.
   `infer_bond_orders` returns a `BondOrderAssignment` without changing the
-  molecule; `assign_bond_orders` applies it to a `MoleculeEditor` and
-  `assign_structure_bond_orders` to listed atoms of a `StructureEditor`,
-  leaving bonds to other atoms as they are. The assignment gives each atom's
+  topology; `assign_bond_orders` applies it to a `TopologyEditor`. The
+  assignment gives each atom's
   charge and hydrogen count and each bond's order with the geometry behind
   them, the alternatives that fit nearly as well (`BondOrderAlternative`,
   within `BondOrderOptions::ambiguity_margin`), and the atoms it could give
@@ -230,11 +224,10 @@ the main branch migrates by the table under "From the SampleSet API".
   are atoms (`HydrogenCompleteness`, detected by default), an optional total
   charge, and a bound on the search. Interpretation uses it only on request,
   so defaults are unchanged: `XyzInterpretOptions::with_bond_orders` assigns
-  a frame (`XyzInterpretationReport::bond_orders`, and the issues
-  `BondOrdersAndChargesPerceived`, `BondOrderPerception` and
-  `BondOrdersAmbiguous`), and `ConnectivityOptions::with_perceive_bond_orders`
-  assigns each mmCIF or PDB residue whose bond orders nothing states
-  (`StructureInterpretIssue::ResidueBondOrdersPerceived`).
+  a frame (`XyzInterpretationReport::bond_orders`, with issues for what it
+  perceived, could not resolve, or found ambiguous), and
+  `ConnectivityOptions::with_perceive_bond_orders` assigns each mmCIF or PDB
+  residue whose bond orders nothing states, with an issue for each.
   [Bond order perception](docs/bond-order-perception.md) describes the
   method and its accuracy over the wwPDB Chemical Component Dictionary.
 - `BondOrderOptions::with_strong_acids_ionized(true)` assigns the acids of
@@ -291,11 +284,8 @@ the main branch migrates by the table under "From the SampleSet API".
   (`Topology::same_layout`). `select`, `remove`, and `subset` keep each
   geometry's time, step, and properties.
 - `StructureSet::column(&key)` reads one geometry property across the set as
-  a `PropertyColumn`. A geometry without it has a missing cell, and a real
-  converts to the unit of the first value.
-  `StructureSetError::ColumnTypeMismatch` names the first geometry whose value
-  has another type or a unit that does not convert.
-- `traj::IndexedTrajectory` (`IndexedFileTrajectoryReader::into_indexed_trajectory`)
+  a `PropertyColumn`. A geometry without it has a missing cell.
+- `kekule_traj::IndexedTrajectory` (`IndexedFileTrajectoryReader::into_indexed_trajectory`)
   reads geometry `i` of an indexed XYZ, DCD, TRR, or XTC file (`read`) and
   loads chosen indices into a `StructureSet` (`load`), from many threads at
   once. It is `Clone` and takes appended frames with `refresh`. `release`
@@ -312,10 +302,10 @@ the main branch migrates by the table under "From the SampleSet API".
   those that run on an executor gain `Cancelled`.
 - `interpret_structure_set` on `pdb::PdbDocument`, mmCIF documents and blocks,
   and `xyz::XyzDocument`; `sdf::structure_set` assembles records into a set;
-  `traj::io::read_structure_set` reads a trajectory file as a set, each
+  `kekule_traj::io::read_structure_set` reads a trajectory file as a set, each
   geometry with its frame's time and step.
 - `pdb::PdbSource`, `mmcif::MmcifBlockSource`, and `sdf::SdfRecordSource` take
-  a `StructureSet` or `StructureView`; `traj::io::write_structure_set(_to)`
+  a `StructureSet` or `StructureView`; `kekule_traj::io::write_structure_set(_to)`
   writes a set one frame per geometry.
 - `xyz::write` and `xyz::write_to` write a structure as one XYZ frame, or a
   structure set (`xyz::XyzSource`) as one frame per geometry.
@@ -330,9 +320,9 @@ the main branch migrates by the table under "From the SampleSet API".
   `properties` policy (`GeometryField::Properties`).
 - PDB, mmCIF, SDF, and XYZ refuse a geometry's time and step unless
   `geometry_metadata` omits them (`GeometryField::Time`, `Step`).
-- The `kekule::native` binary format stores a `Molecule`, `Topology`,
-  `Structure`, or `StructureSet` exactly
-  (`native::write_to`, `native::read`; format version 1, specified in
+- The `kekule::native` binary format stores a `Topology`, `Structure`, or
+  `StructureSet` exactly
+  (`native::write_to`, `native::read`; format version 2, specified in
   `docs/native-format.md`).
 - A native file is a header and tagged chunks, so the format grows without a
   new version: a reader skips unknown ancillary chunks, trailing fields, and
@@ -341,25 +331,19 @@ the main branch migrates by the table under "From the SampleSet API".
   default value, refuses an unknown code of a structural enum, such as a bond
   order (`docs/native-format.md` lists which enums are which), refuses an
   unknown critical chunk as written by a newer Kekule
-  (`NativeReadErrorKind::Chunk`), and
-  keeps an issue of an unknown kind, or one whose fields do not decode, as
-  `StructureInterpretIssue::Unrecognized`, written back unchanged. A newer
-  version fails with `NativeReadErrorKind::Version { found, oldest,
-  newest }`, and the pre-release format with
-  `NativeReadErrorKind::PreRelease`. Fixture files of every generation
-  are tested.
+  (`NativeReadErrorKind::Chunk`). A newer version fails with
+  `NativeReadErrorKind::Version { found, oldest, newest }`, and the
+  pre-release format with `NativeReadErrorKind::PreRelease`. Fixture files of
+  every generation are tested.
 - Native decoding validates untrusted input within `NativeReadOptions` and
   fails with a `FormatError` of `Format::Native`, never a panic. It restores
   molecules and topologies with a fixed set of checks, so a file that loads
   keeps loading when publication rules tighten.
-- Each perception section is stored with its model, policy, and revision
+- Each perception section records its model, policy, and revision
   (`revision()` on the models and installed sections,
-  `CipPerception::REVISION`). A stored section that does not fit the decoded
-  molecule is discarded instead of failing the read. Analyses that perceive
-  what is missing reuse an installed section only at the model, policy, and
-  revision they would perceive, and `Topology::perceived()` perceives
-  restored definitions again.
-  `NativeWriteOptions::with_perception(false)` still stores valence.
+  `CipPerception::REVISION`). Analyses that perceive what is missing reuse
+  an installed section only at the model, policy, and revision they would
+  perceive.
 - Native files keep a structure's provenance (`SourcedStructure`,
   `SourcedStructureSet`, `NativeSource::sourced_structure`,
   `NativeObject::into_sourced_structure`).
@@ -368,11 +352,6 @@ the main branch migrates by the table under "From the SampleSet API".
   decoding its object, also for files `native::read` refuses
   (`NativeInspection`, `NativeChunkSummary`, `NativeInspectionEnd`); the
   `native_inspect` example prints it.
-- `InstanceAtomId::to_bits`/`from_bits` and `InstanceBondId::to_bits`/`from_bits`
-  give a frozen `u64` encoding; every other identifier's `raw()` is frozen.
-  An identifier is a position in its owner: decoding and encoding keep it,
-  an edit's correspondence maps it, and interpreting a source again may give
-  another.
 - The selection language in `kekule::select`: `select::parse` reads text such
   as `within 5 of resname LIG and not water`, and `evaluate` or
   `evaluate_structure` gives an `AtomSelection` (`docs/selection-language.md`).
@@ -384,8 +363,6 @@ the main branch migrates by the table under "From the SampleSet API".
   `evaluate_with` and `evaluate_structure_with` run `within` in parallel.
 - `AtomSelection::from_sorted_indices`, `from_mask`, `to_mask`, and `ranges`
   convert selections in linear time, and `from_indices` is faster.
-- `AtomSiteView::atom_index` and `Topology::atom_site_at` map between sites
-  and dense atom indices in constant time.
 - `FormatError::span` returns the byte range a failure concerns.
 - `VanDerWaalsRadiusSource::Bondi`, `BondiMantina`, and `Alvarez` select
   classic van der Waals radius tables; the default stays `FreeAtom`.
@@ -414,8 +391,11 @@ the main branch migrates by the table under "From the SampleSet API".
 - `XyzWriter::report` and `FileTrajectoryWriter::report` list what XYZ leaves
   out, and `XyzWriteOptions::cell` omits cells; `WriteOmission` gains
   `FormalCharges` and `AtomSites`, `WriteReport` `is_empty` and `FromIterator`.
-- `MoleculeImager::image_onto` and `traj::periodic::image_onto` image each
+- `MoleculeImager::image_onto` and `structure::periodic::image_onto` image each
   molecule of a frame nearest a reference structure.
+- `structure::periodic::make_structure_whole`, `image_structure`, and
+  `image_structure_onto` make one structure's molecules whole and image them,
+  through the plan and `PeriodicError` of the set operations.
 - `IndexedFileTrajectoryReader::to_frame_index` exports a `TrajectoryFrameIndex`
   (with `times`, `steps`, `to_bytes`), a cache of the scan:
   `open_indexed_trajectory` given the index's bytes by
@@ -431,7 +411,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - Files still being written: `TrajectoryOpenOptions::with_growing`,
   `IndexedFileTrajectoryReader::refresh`, `TrajectoryIoErrorKind::Incomplete`;
   indexes open grown files, and `TrajectoryWriter::flush` leaves complete files.
-- `traj::io::append_trajectory` continues a trajectory after a restart, keeping
+- `kekule_traj::io::append_trajectory` continues a trajectory after a restart, keeping
   the frames `KeepFrames` selects (`TrajectoryAppendReport`), for XTC, TRR,
   DCD, and XYZ.
 - Trajectory writers' `geometry_metadata`, `properties`, and `cell` policies
@@ -455,13 +435,13 @@ the main branch migrates by the table under "From the SampleSet API".
   `TrajectoryStreamWriter::finish` finalizes and returns it.
 - `kekule::parallel` (`Executor`, `ScopedThreads`, `Run`, `Progress`) runs
   long operations on an executor with progress and cancellation; DSSP
-  (`dssp::assign_with`) and clustering (`pairwise_fitted_rmsd_with`,
-  `cluster_by_radius_with`) give exactly the serial result, and
+  (`dssp::assign_with`) and clustering (`cluster_by_radius_with`) give
+  exactly the serial result, and
   `dssp::DsspPlan` prepares DSSP once per topology layout, on an executor
   with `DsspPlan::new_with`.
 - `Progress::items` counts whole items beside an operation's unit: indexing
-  a trajectory (`open_indexed_trajectory_with`, `_from_index_with`,
-  `append_trajectory_with`) counts bytes and reports the frames indexed so
+  a trajectory (`open_indexed_trajectory_with`, `append_trajectory_with`)
+  counts bytes and reports the frames indexed so
   far as items (`Progress::with_items`).
 - `RmsfAccumulator::merge`, `ContactOccupancyAccumulator::merge`, and
   `GroupContactOccupancyAccumulator::merge` combine partial accumulators
@@ -482,28 +462,27 @@ the main branch migrates by the table under "From the SampleSet API".
   default), at most a tenth per round, and fits again until none is, as
   ChimeraX's `matchmaker` does (`PruningOptions`, `PrunedAlignment`,
   `AlignmentError::InvalidPruningCutoff`).
-- `EditCorrespondence::atoms`, `bonds`, `residues`, and `chains` return a
-  `DenseCorrespondence` for remapping per-atom columns after an edit.
-- Builder geometry on `StructureEditor` (`structure::placement`):
+- Builder geometry on `build::placement::Placement`, a `TopologyEditor`
+  draft with its positions (`placement::start`, `placement::finish`):
   `add_hydrogens`, `remove_hydrogens`, `atom_domains`, `free_directions`,
-  `attach_atom`, `place_atom`, `rename_atom`, and `ideal_bond_length`.
+  `attach_atom`, `place_atom`, and `rename_atom`; and `ideal_bond_length`.
 - `build::fragments` has 49 ring and group fragments that
-  `StructureEditor::attach_fragment` and `place_fragment` add, naming ring
-  atoms by IUPAC locant (`Fragment::locant`).
-- `StructureEditor::invert_stereocenter` swaps the two smallest branches of a
-  center outside a ring, and `StructureEditor::flip_double_bond` turns the
+  `Placement::attach_fragment` and `place_fragment` add, naming ring atoms by
+  IUPAC locant (`Fragment::locant`).
+- `Placement::invert_stereocenter` swaps the two smallest branches of a
+  center outside a ring, and `Placement::flip_double_bond` turns the
   smaller side of a double bond, each by a half turn, so the configuration
   inverts without mirroring anything else; stored stereo at the focus is
   inverted too. `PlacementError` gains `NoMovableBranches`, `NotDoubleBond`,
   and `RingBond`.
-- `StructureEditor::fuse_fragment` fuses a ring fragment onto a bond through
+- `Placement::fuse_fragment` fuses a ring fragment onto a bond through
   its `Fragment::fusion_bond`, so benzene on benzene gives naphthalene; it
   reports the new atoms in a `FusedFragment`.
-- Builder valences (`structure::placement`): `builder_charges`,
+- Builder valences (`build::placement`): `builder_charges`,
   `builder_valences`, and `builder_hydrogen_count` give the states a builder
   makes per element and charge and the hydrogens they take beside an atom's
   other bonds; `BuilderValenceError` names a state outside them.
-- `StructureEditor::settle_atoms` gives edited atoms their builder hydrogen
+- `Placement::settle_atoms` gives edited atoms their builder hydrogen
   count, adding and deleting hydrogens and keeping those that stay, places
   all of an atom's hydrogens at ideal positions, turns the smaller side of
   an atom's two neighbors to its shape's angle, and fits the whole shape of
@@ -511,16 +490,17 @@ the main branch migrates by the table under "From the SampleSet API".
   hypervalent becomes a seesaw, trigonal bipyramid, or octahedron; beside
   neighbors a ring holds off the shape, the others and the hydrogens take
   the clearest directions (`SettledAtomsReport`);
-  `StructureEditor::settle_bonds` gives bonds their ideal length by moving
+  `Placement::settle_bonds` gives bonds their ideal length by moving
   the smaller side (`SettledBondsReport`). Both report ring bonds and angles
   they leave. `PlacementError::BuilderValence` names an atom outside the
-  builder's states. `StructureEditor::settle_atoms_in_place` settles only
+  builder's states. `Placement::settle_atoms_in_place` settles only
   the hydrogens, every other neighbor held where it stands, so a host can
   bond two molecules in place.
-- `kekule-potentials`: `minimize_scoped` and `minimize_scoped_with` take a
+- `kekule-potentials`: `MinimizeOptions::with_scope` takes a
   `MinimizationScope` that fixes atoms and adds `PositionRestraint`s.
-- `kekule-openff`: `Error::atoms` lists the atoms a failure concerns, and
-  `NaglModel::elements` and `supports_element` give a charge model's elements.
+- `kekule_mm::openff`: `OpenffError::atoms` lists the atoms a failure
+  concerns, and `NaglModel::elements` and `supports_element` give a charge
+  model's elements.
 - `kekule::interactions`: `find_interactions_within` and
   `find_interactions_between` find hydrogen bonds, salt bridges, π stacking,
   cation–π, halogen bonds, metal coordination, and hydrophobic contacts.
@@ -531,7 +511,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - One-letter codes in `kekule::sequence`: `residue_code`, `component_code`,
   `chain_sequences`, and `ResidueCode` (`CodeOrigin`, `parents`,
   `is_modified`), for monomers of a polymer; `ChainSequence::kind` says
-  whether a chain is a peptide, a nucleic acid, or mixed (`PolymerKind`).
+  whether a chain is a peptide or a nucleic acid (`PolymerKind`).
 - `sequence::align` aligns two chain sequences with affine gaps and free end
   gaps, by BLOSUM62 for two peptides and by match and mismatch otherwise
   (`SequenceAlignment`, `SequenceScoring`).
@@ -542,8 +522,8 @@ the main branch migrates by the table under "From the SampleSet API".
   mmCIF and PDB assemblies (`assembly::Assembly`), and
   `Assembly::to_structure` builds one.
 - `diagnostics::ErrorChain` writes an error and its sources as one message;
-  `LimitExceeded::describe`, and `Display` for `StructureInterpretIssue`,
-  `BondOrder`, `ValenceViolation`, and other report and stereo types.
+  `LimitExceeded::describe`, and `Display` for `BondOrder`,
+  `ValenceViolation`, and other report and stereo types.
 - Benchmarks of large interpretation, edits, clustering, pooled reads,
   weighted reductions, and selections over externally supplied entries.
 - `properties::PropertyUnit::Bar`, a pressure unit for property columns.
@@ -578,28 +558,24 @@ the main branch migrates by the table under "From the SampleSet API".
   3,972 of 52,190 (`data/components/charges.tsv`, 462 KB, generated by
   `tools/components/charges.py`). PDB and mmCIF residues of a component
   without a template take these charges where neither the source nor a
-  bonded hydrogen states one (`StructureInterpretIssue::ChargesFromDictionary`):
-  tris without hydrogens is the ammonium, Pt is +2. Bonds still come from
-  the file or distances. A residue with an atom the entry does not name is
-  reported and takes none (`DictionaryAtomsUnmatched`); an unknown charge is
-  read as 0 (`TemplateChargeUnknown`), and a charge the atom's bonds cannot
-  hold does not apply. Without hydrogens and with stated bond orders, the
-  neutral acid hydroxyls of such a residue take their pH 7 state, as in a
-  templated one (`ProtonationAssumed`).
-- PDB and mmCIF readers report a hydrogen with more than one bond
-  (`StructureInterpretIssue::HydrogenWithSeveralBonds`), as when its name
-  places it on one atom and a record bonds it to another.
+  bonded hydrogen states one, and report it: tris without hydrogens is the
+  ammonium, Pt is +2. Bonds still come from the file or distances. A residue
+  with an atom the entry does not name is reported and takes none; an
+  unknown charge is read as 0 and reported, and a charge the atom's bonds
+  cannot hold does not apply. Without hydrogens and with stated bond orders,
+  the neutral acid hydroxyls of such a residue take their pH 7 state, as in
+  a templated one.
+- PDB and mmCIF readers report a hydrogen with more than one bond, as when
+  its name places it on one atom and a record bonds it to another.
 - PDB and mmCIF readers leave out a template bond to a hydrogen that lies
   beyond bonding distance of its other atom and within bonding distance of
-  another heavy atom of its residue, and report it
-  (`StructureInterpretIssue::HydrogenBeyondTemplateBond`). The hydrogen is
+  another heavy atom of its residue, and report it. The hydrogen is
   attached as one no bond source names. An isoleucine `HG12` renamed `H2`
   was bonded to the `N` 3.9 Å away, which became +1.
-- `MolfileInterpretIssue`, `XyzInterpretIssue`, and
-  `UnrepresentableStereoReason` implement `Display` with sentences for
-  users. Molfile issues name atoms and bonds by source line, and XYZ
-  issues number atoms from 1 in file order. `ChargesSeparated` gains the
-  acceptor's line, `acceptor_location`.
+- `UnrepresentableStereoReason` implements `Display` with sentences for
+  users. Molfile issues name atoms and bonds by source line, and XYZ issues
+  number atoms from 1 in file order. A Molfile issue of separated charges
+  names the acceptor's line too.
 - `stereo::coordinates::state_coordinate_stereo` restates a molecule's
   stored stereo as coordinates show it, keeping every assertion and enhanced
   stereo group: an ungrouped or absolute element they contradict is
@@ -617,8 +593,8 @@ the main branch migrates by the table under "From the SampleSet API".
   model ones by default. Stereo comes from those coordinates and is checked
   against the configurations the entry states; the
   `ComponentInterpretationReport` names the coordinates used
-  (`ComponentCoordinates`) and its `ComponentInterpretIssue`s list atoms
-  without ideal coordinates, unknown charges, charges the entry's own
+  (`ComponentCoordinates`) and its issues list atoms without ideal
+  coordinates, unknown charges, charges the entry's own
   hydrogens contradict (heme's propionate oxygens), and each stereo
   mismatch.
 - Components read the dictionary's ideal and model coordinates
@@ -650,7 +626,7 @@ the main branch migrates by the table under "From the SampleSet API".
   as MolProbity's Probe allows 0.6 Å (Word et al. 1999), so a water's
   1.55 Å hydrogen bond to a carboxylate is not a clash. It is off by
   default; `ValidationOption::HydrogenBondAllowance` names an invalid one.
-- `structure::placement::atom_domains` perceives a topology atom's
+- `build::placement::atom_domains` perceives a topology atom's
   `AtomDomains` without a draft, reading only the atom and its neighbors;
   `AtomDomains::domain_count` gives the domain count.
 - `structure::measure::NeighborSearch` bins a structure's atoms once for
@@ -658,8 +634,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - `Element::is_metal` classifies metals as Kekule reads coordination.
 - PDB and mmCIF readers report a linking atom whose neighbour the chain's
   sequence lists but the model lacks, as for an expression tag or a
-  disordered loop, as `StructureInterpretIssue::PolymerNeighbourUnmodelled`.
-  `PolymerLinkMissing` stays for a neighbour placed beyond bonding distance.
+  disordered loop, apart from a neighbour placed beyond bonding distance.
 - A `SourceResidueId` keyed in the label namespace, an mmCIF residue or a
   PDB residue that `SEQRES` places, carries the chain and number its authors
   give it (`SourceResidueId::author_name`, `with_author_name`), and issues
@@ -667,7 +642,7 @@ the main branch migrates by the table under "From the SampleSet API".
   `author residue "113" of chain "A"` in place of `residue 21`. Equality and
   order ignore the name. Native files keep the names in a trailing field of
   the report.
-- The `kekule-uff` crate: Universal Force Field atom typing and parameters
+- `kekule_mm::uff`: Universal Force Field atom typing and parameters
   (`parameterize`, `UffParameters`, `UffAtomType`, `UffBond`, `UffAngle`,
   `UffTorsion`, `UffInversion`), following RDKit Release_2026_03_3 rule for
   rule, with its departures documented. An atom whose label the table lacks,
@@ -678,7 +653,7 @@ the main branch migrates by the table under "From the SampleSet API".
   take their angles from their coordination geometry where UFF's type is made
   for another one: PtCl4(2-) is square planar and perchlorate tetrahedral.
   Bismuth's inversion has a gradient at its minimum. Lawrencium types to its
-  row, `Lr6+3`. `UffError` names the molecule definition and every atom a
+  row, `Lr6+3`. `UffError` names the molecule and every atom a
   failure concerns.
 - `perception::hybridization::atom_hybridizations` assigns every atom its
   `Hybridization` (s through sp3d2, or unspecified) by RDKit's
@@ -686,11 +661,10 @@ the main branch migrates by the table under "From the SampleSet API".
   conjugation and implicit or explicit hydrogens, without installing a
   section. `AtomHybridizations` holds the values in dense atom order (`atom`,
   `iter`, `as_slice`, `len`). A dative bond's metal endpoint accepts it.
-  `HybridizationError` names missing conjugation, an unknown hydrogen count,
+  Its `PerceptionError` names missing conjugation, an unknown hydrogen count,
   or a dative bond between two metals or two non-metals
   (`UndirectedDativeBond`), whose acceptor the model cannot tell. Radicals
-  are read as represented. `kekule-uff` types with it in place of its
-  private copy, with unchanged results.
+  are read as represented. UFF types with it.
 - The `kekule-mm` crate: classical molecular-mechanics systems and their
   energies and gradients. `MmSystem::builder(topology)` takes harmonic bonds
   and angles, cosine-expansion angles (`CosineAngle`, `CosineAngleForm`,
@@ -707,29 +681,27 @@ the main branch migrates by the table under "From the SampleSet API".
   electrostatics only for a system with charges, and it ignores constraints
   and masses. `MmSystemError` and `MmParameter` name what is invalid;
   `diagnostics::Countable::Mass` counts masses.
-- `kekule-uff`: the default `mm` feature adds `UffParameters::to_mm_system`,
-  so `MmPotential` evaluates UFF energies, components and exact gradients
+- `UffParameters::to_mm_system` lowers UFF parameters to an `MmSystem`, so
+  `MmPotential` evaluates UFF energies, components and exact gradients
   with RDKit's van der Waals cutoff and no electrostatics. Lowering keeps the
   order of the bonds, angles, torsions and inversions, and a parameter that
   is not finite fails it with `MmSystemError::InvalidParameter`.
 - `charges` module: a partial-charge contract for any charge model.
-  `charges::assign(&model, topology)` and `assign_for_structure` run a
-  `ChargeModel` (`name`, `requires_geometry`, `compute` on a
-  `ChargeSystem`) and return `PartialCharges`: one charge per atom of a
-  shared topology in dense order (`charges`, `atom`, `atom_at`,
-  `to_quantity`), checked to be finite and to sum, per instance, to its
-  formal charge within `CHARGE_SUM_TOLERANCE` (1e-6 e), never rescaled,
-  with one `ChargeOrigin` per instance (its `ChargeModelName`, a `model_id`
-  that tells apart models sharing that name, set by `with_model_id`, and an
-  optional `ChargeDetail` read back with `detail::<T>()`).
-  `ComputedCharges::per_definition` charges each molecule definition once
-  and expands it to interleaved instances. `ChargeError` names the count,
-  unit, non-finite atom, instance sum, missing coordinates, or the
-  definition a model refused (`Model`, with the model's error as source;
-  `ChargeError::model` builds one naming no definition);
-  `PartialCharges::from_values` and `from_instances`, with one origin per
-  instance, run the same checks on charges from elsewhere. A model that
-  transfers charge between molecules fails the per-instance sum.
+  `charges::assign(&model, topology)` runs a `ChargeModel` (`name`, and
+  `charge` of one `Molecule<'_>` into `MoleculeCharges`) once per unique
+  molecule and returns `PartialCharges`: one charge per atom of a shared
+  topology in atom order (`charges`, `atom`, `origins`, `origin`), checked
+  to be finite and to sum, per molecule, to its formal charge within
+  `CHARGE_SUM_TOLERANCE` (1e-6 e), never rescaled, with one `ChargeOrigin`
+  per molecule (its `ChargeModelName`, a `model_id` that tells apart models
+  sharing that name, set by `with_model_id`, and an optional `ChargeDetail`
+  read back with `detail::<T>()`). `charges::assign_molecule` charges and
+  checks one molecule. `ChargeError` names the count, non-finite atom,
+  molecule sum, or the molecule a model refused (`Model`, with the model's
+  error as source; `ChargeError::model` builds one naming no molecule);
+  `PartialCharges::from_values` and `from_molecules`, with one origin per
+  molecule, run the same checks on charges from elsewhere. A model that
+  transfers charge between molecules fails the per-molecule sum.
   `diagnostics::Countable::ChargeOrigin` counts origins.
 - `charges::FormalCharges` (`kekule.formal`) and `charges::Gasteiger`
   (`kekule.gasteiger`): Gasteiger-Marsili charges ported from RDKit
@@ -737,67 +709,66 @@ the main branch migrates by the table under "From the SampleSet API".
   with 12 iterations by default (`GasteigerOptions::with_iterations`).
   `gasteiger_charges(&molecule, options)` gives the charges of a perceived
   molecule's atoms and implicit hydrogens (`GasteigerCharges`). An atom with
-  no parameters fails with `GasteigerError::Unparameterized`, where RDKit
+  no parameters fails with `ChargeModelError::Unparameterized`, where RDKit
   substitutes its all-zero row and so gives bonded atoms non-finite
   charges; a lone ion without parameters keeps its formal charge, as in
-  RDKit. The model rejects implicit hydrogens. As in RDKit, an atom that formal-charge sharing reaches twice
-  breaks charge conservation, which `assign` reports as `ChargeError::Sum`.
+  RDKit. The model rejects implicit hydrogens. As in RDKit, an atom that
+  formal-charge sharing reaches twice breaks charge conservation, which
+  `assign` reports as `ChargeError::Sum`.
   `LICENSE-RDKit` credits the port.
 - `charges::EeqGraph` (`kekule.eeq_graph`): electronegativity equilibration
   over the bond graph for hydrogen to lawrencium. It takes the equations and
   the published parameters of the EEQ model of Caldeweyher et al. (2019), with
   shortest-path lengths for distances and the number of neighbours for the
   coordination number, so it needs no coordinates, and resonance forms do not
-  matter. `EeqGraphError` names atoms without parameters, atoms with implicit
-  hydrogens, and a molecule whose energy has no minimum, as a large metal
-  oxide cluster's.
+  matter. `ChargeModelError`, the one error of the Gasteiger and EEQ-graph
+  models, names atoms without parameters, atoms with implicit hydrogens,
+  and a molecule whose energy has no minimum, as a large metal oxide
+  cluster's.
 - The `kekule-nagl` crate: native OpenFF NAGL charges, moved out of
   `kekule-openff`. `NaglModel` (`load`, `ash` with the default `ash`
   feature, `identity`, `elements`, `supports_element`, `assign_charges`)
   returns `NaglCharges` (`charges`, `source`, `model`, `origin`), with
   `NaglSource` saying whether the lookup table or inference supplied them,
   and implements `kekule::charges::ChargeModel` as `openff.nagl`, one
-  definition at a time. Every `openff.nagl` origin carries the model's file
-  name without `.pt` as its `model_id` and a `NaglOrigin`
-  (the `ModelIdentity` and the `NaglSource`) as its detail. `NaglError` and `NaglErrorKind` keep the messages of
-  the former `kekule_openff::Error`; `ModelIdentity::new` is public. Charges
-  are bit-identical to those of `kekule-openff` 0.4.
-  `prepare_molecule` returns the private copy that NAGL charges and
-  `kekule-openff` parameterizes, with RDKit-compatible cleanup of neutral
-  valence-five nitrogen and phosphorus. `kekule-openff` keeps no copy of
-  this code, so its license no longer includes RDKit's BSD-3-Clause, which
-  `kekule-nagl` carries.
-- `kekule-openff`: `ParameterizedTopology::to_partial_charges` returns the
-  charges as checked `kekule::charges::PartialCharges`, each instance's
-  origin named `openff.library` with its `ChargeSource` as detail, or
-  `openff.nagl` with the `kekule_nagl::NaglOrigin` that `kekule-nagl` gives,
-  and `Error` converts from `kekule_nagl::NaglError`, keeping its
-  kind, detail, atoms, path, limit and source.
+  molecule at a time. Every `openff.nagl` origin carries the model's file
+  name without `.pt` as its `model_id` and a `NaglOrigin` (the
+  `ModelIdentity` and the `NaglSource`) as its detail. `NaglError` and
+  `NaglErrorKind` keep the messages of the former `kekule_openff::Error`;
+  `ModelIdentity::new` is public. Charges are bit-identical to those of
+  `kekule-openff` 0.4. NAGL prepares its molecules with
+  `perception::prepare`.
+- `kekule_mm::openff`: `ParameterizedTopology::to_partial_charges` returns
+  the charges as checked `kekule::charges::PartialCharges`, each molecule's
+  origin named `openff.library` with a `LibraryCharges` detail, or the
+  origin the charge model gave, such as `openff.nagl` with the
+  `kekule_nagl::NaglOrigin` that `kekule-nagl` gives.
 - `kekule-mm`: `MmSystem::with_electrostatics(charges)` adds vacuum Coulomb
   electrostatics to a system built without charges, keeping its exclusions
   and scaled pairs; `MmSystemError::ElectrostaticsPresent` refuses a system
   that has charges. UFF with, for example, EEQ-graph or Gasteiger charges is then the
   caller's choice, validated against no reference: RDKit's UFF has no
   electrostatics.
-- The `kekule-alpb` crate: the ALPB implicit-water model as a `Potential` to add
-  to a force field in a `Sum`. `AlpbPotential::new(&charges, &parameters,
-  options)` takes checked `kekule::charges::PartialCharges` and types atoms from
-  the molecular graph; `evaluate_components` gives each component's gradient.
-  `AlpbParameters::ash()` is fitted for the charges of the Ash NAGL model,
-  `eeq_graph()`, less accurate, for those of `EeqGraph`, and `from_json` reads a
-  set fitted for another one. Charges of another model than
-  the parameters' are an `AlpbError::ChargeModel`, unless
+- The `kekule-solvation` crate: the ALPB implicit-water model as a `Potential`
+  to add to a force field in a `Sum`. `AlpbPotential::new(&charges,
+  &parameters, options)` takes checked `kekule::charges::PartialCharges` and
+  types atoms from the molecular graph; `evaluate_components` gives each
+  component's gradient. `AlpbParameters::ash()` is fitted for the charges of
+  the Ash NAGL model, `eeq_graph()`, less accurate, for those of `EeqGraph`,
+  and `from_json` reads a set fitted for another one. Charges of another model
+  than the parameters' are a `SolvationErrorKind::ChargeModel`, unless
   `AlpbOptions::with_any_charge_model` accepts them. The check compares the
   parameters' `charge_model` with the origin's `model_id`, or its model name
-  without one, so the crate does not depend on `kekule-nagl`. The parameter sets
-  are licensed
-  CC BY-SA 4.0; `AlpbParameters::license` gives its notice.
-- `kekule-alpb`: `GbsaPotential::new(&charges)`, plain OBC2 GBSA with the ACE
-  surface term, as OpenMM evaluates it, for elements and charge models that no
-  ALPB set covers. It takes charges of any model and every element up to
-  einsteinium but promethium. Elements without an mbondi2 radius have Bondi's or
-  Alvarez's, and `approximated_atoms` lists their atoms. It is approximate;
-  ALPB stays the better choice for the molecules its sets cover.
+  without one, so the crate does not depend on `kekule-nagl`. The parameter
+  sets are licensed CC BY-SA 4.0; `AlpbParameters::license` gives its notice.
+  The crate fails with one error, `SolvationError`, whose `kind()` is a
+  `#[non_exhaustive]` `SolvationErrorKind`.
+- `kekule-solvation`: `GbsaPotential::new(&charges)`, plain OBC2 GBSA with the
+  ACE surface term, as OpenMM evaluates it, for elements and charge models
+  that no ALPB set covers. It takes charges of any model and every element up
+  to einsteinium but promethium. Elements without an mbondi2 radius have
+  Bondi's or Alvarez's, and `approximated_atoms` lists their atoms. It is
+  approximate; ALPB stays the better choice for the molecules its sets cover.
 - `kekule-potentials`: `ComponentEvaluation` is exported at the crate root.
 - `kekule-potentials`: the evaluation contract is open to potentials in
   other crates, such as implicit solvent models.
@@ -823,9 +794,8 @@ the main branch migrates by the table under "From the SampleSet API".
     `kekule_mm::MmPotential` and `Sum` accumulate in place,
     and `minimize` reuses one workspace for every evaluation, with unchanged
     results.
-  - `Potential::capabilities` returns `Capabilities` (`periodic_cells`,
-    `cheap_energy`), and `Potential::component_keys` lists the components of
-    every energy the potential returns. Both default to nothing.
+  - `Potential::component_keys` lists the components of every energy the
+    potential returns, by default none.
   - `Arc<P>` and `Box<P>` are potentials, forwarding every method.
   - `EnergyComponent::new(key, energy)` and
     `ComponentEvaluation::new(structure, key, energy, gradient)` are public;
@@ -835,16 +805,15 @@ the main branch migrates by the table under "From the SampleSet API".
   parameters, bonded and van der Waals energies, and gradients with RDKit.
 - PDB and mmCIF readers read a residue without alternate locations that
   names several atoms alike, as converters that name atoms by element write
-  ligands, with each record an atom of its own
-  (`StructureInterpretIssue::AtomNamesRepeated`). `CONECT` records still bond
+  ligands, with each record an atom of its own, and report it. `CONECT`
+  records still bond
   such atoms by serial number. With alternate locations a repeated name still
   fails, now naming the residue as other messages do. A residue named like a
   template that names a repeated atom fits no template, so it still needs
   connection records for every heavy atom. The PDB and mmCIF writers still
   refuse repeated names.
 - The mmCIF reader reads an atom site that states no chain in a blank chain,
-  as the PDB reader does, and reports it
-  (`StructureInterpretIssue::ChainIdentifierMissing`).
+  as the PDB reader does, and reports it.
 - The property units `Hartree` (CODATA 2018), `Electronvolt` and `Debye`.
   The two energies are molecular, as `Joule` is: they convert to each other,
   not to kJ/mol.
@@ -854,10 +823,6 @@ the main branch migrates by the table under "From the SampleSet API".
   first, as `Matrix3::multiply` does. A composed rotation is orthonormal to
   machine precision, so chains of any length stay rigid; both fail with
   `RigidTransformError::NonFinite` when the translation overflows.
-- `Structure::make_molecules_whole` rejoins molecules split across the
-  periodic boundary in one structure, with the kernel and results of
-  `traj::periodic::make_molecules_whole`. `CoordinateError` gains
-  `MissingCell`, `InconsistentBondImages`, and `LimitExceeded`.
 - `AssemblyStructure::correspondence` gives the source atom and the copy of
   every atom of an assembly (`assembly::AssemblyCorrespondence`), and
   each `AssemblyCopy` its generator and `AssemblyOperation`.
@@ -874,17 +839,55 @@ the main branch migrates by the table under "From the SampleSet API".
   `ALL`, `name()`, a `Display` that writes the name, and a `FromStr` that
   reads it and fails with the new `diagnostics::UnknownName`. `BondOrder`,
   `StereoDescriptor`, `Hybridization`, `MoleculeClass`, `ResidueClass`,
-  `InteractionKind`, `InteractionRole`, `TrajectoryFormat`, and
-  `DsspBackboneAtom` have all four; the texts that existed are unchanged, and
+  `InteractionKind`, `InteractionRole`, and `TrajectoryFormat` have all
+  four; the texts that existed are unchanged, and
   the classes take the words of the selection language.
-- `MoleculeEditor::normalize_pnictogens` separates the charges of neutral
+- `TopologyEditor::normalize_pnictogens` separates the charges of neutral
   nitrogen and phosphorus drawn with five bonds, as RDKit's sanitization
-  does. `kekule-nagl` and the force fields of `kekule-mm` now share it, and its
-  `molecule::RepeatedSeparation` states their one difference: whether the
+  does. `kekule-nagl` and the force fields of `kekule-mm` share it, and its
+  `topology::RepeatedSeparation` states their one difference: whether the
   nitrogen of `O=N#N` is separated twice, as RDKit does, or once.
 
 ### Changed
 
+- **Breaking:** Making molecules whole and imaging them move from
+  `kekule_traj::periodic` to `structure::periodic`: `make_molecules_whole`,
+  `image_molecules`, `image_onto`, `MoleculeImager`, and `PeriodicError`.
+  `kekule_traj::periodic` keeps unwrapping (`unwrap_trajectory`,
+  `TrajectoryUnwrapper`), which returns the new `UnwrapError`; the
+  unwrapping variants `NonSequentialFrame`, `NonMonotonicTime`,
+  `PeriodicAxesChanged`, and `AmbiguousDisplacement` move from
+  `PeriodicError` to it.
+- **Breaking:** A stereo group may span molecules end to end. The CXSMILES
+  and Molfile readers keep such a group as one group, where they split an
+  absolute group and rejected the others, and the SMILES writer states it
+  as one CX group. Canonical SMILES rejects such an AND, OR, or relative
+  group, since it inverts each molecule's share on its own and equal
+  molecules would leave it numbered in input order. A draft's stereo
+  check judges each molecule on its own, in time proportional to it, so a
+  molecule whose valence cannot be perceived no longer keeps the stale
+  stereo of another. Removed, as duplicates or options nobody set:
+  `TopologyEditor::take_pruned_stereo_elements` (use `take_pruned_stereo`),
+  `CoordinateStereoOptions::perception` and `with_perception`,
+  `RingMembership::from_flags`, `atom_flags`, and `bond_flags`,
+  `HydrogenCountAdjustment::removed_graph_hydrogens`, and the `for_graph`
+  constructors of `RingPerceptionOptions` and `AromaticityOptions` (use
+  `for_molecule`).
+- `Topology::perceive` no longer copies a topology of one molecule, and
+  `Structure::perceive` and `StructureSet::perceive` perceive their topology
+  in place when nothing else holds it.
+- **Breaking:** Properties have one table type, `PropertyTable<R>`, and one
+  scalar map, `OwnerProperties`. A topology has atom, bond, chain, and
+  residue tables; a geometry has an atom table only and fits a topology
+  when it has one position per atom, so `StructureError::BondCountMismatch`
+  is removed. `ChainView::property` and `ResidueView::property` are
+  removed; read rows through `Topology::properties`. `PropertyTableMut`
+  methods fail with `PropertyError` instead of the row type's own error, and
+  `PropertyTableMut::clear_value` is removed; use `set_value` with `None`.
+  In a `TopologyEditor`, reading the row of a deleted atom, bond, chain, or
+  residue fails with `PropertyError::RemovedRow`, as writing a value to it
+  does. `PropertyDomain` names the four topology tables (`Atoms`, `Bonds`,
+  `Chains`, `Residues`).
 - **Breaking:** The chemistry core is one flat `Topology` whose molecules
   are derived. Atoms, bonds, stereo, and the hierarchy are flat columns
   indexed by `AtomIndex`, `BondIndex`, `ResidueIndex`, and `ChainIndex`;
@@ -901,8 +904,8 @@ the main branch migrates by the table under "From the SampleSet API".
     entities). `EditMap::inverse_atoms` gives `None` for a target atom
     without a source atom, as the draft atoms of an append map are, and
     `EditMap::is_identity` is false once an edit adds a bond, chain, or
-    residue. The owned `Molecule`, `MoleculeEditor`, `StructureEditor`, and
-    `StructureBuilder` are removed. A structure follows an edit through
+    residue. The owned `Molecule` and `MoleculeEditor` are removed. A
+    structure follows an edit through
     `Structure::edited` or `Geometry::remap`, and builder placement is
     `build::placement::Placement` on an editor and its positions.
     `AtomMut` has setters only.
@@ -931,33 +934,27 @@ the main branch migrates by the table under "From the SampleSet API".
   - `PartialEq` on `Topology` compares content, and `shares_layout` is the
     one layout test; `same_layout` is removed. `MoleculeProperties` is
     removed: per-atom and per-bond values live in `TopologyProperties`.
-  - `charges::assign(model, topology)` charges each unique molecule once;
-    `ChargeModel::charge` takes a `Molecule<'_>`.
   - SMILES, Molfile, SDF, and XYZ interpretations give one topology per
     record (`into_topology`), and `smiles::to_topology` replaces
     `to_molecules`. `StructureProvenance` keeps one record per atom.
   - The selection language's `instance N` is the molecule at position `N`
     and `definition N` the unique-molecule class `N`.
-  - Native files are format version 2, store no perception, definitions,
-    or molecule objects, and version 1 files are no longer read.
   - Fixed implicit-hydrogen counts settle as edits change bond valence, and
     a later change of an atom's charge, element, or radical settles the
     hydrogens it gained again, so neither the order nor the batching of a
-    draft's edits decides the count. A failed `finish` returns the draft exactly as it was.
+    draft's edits decides the count. A failed `finish` returns the draft
+    exactly as it was.
   - The PDB writer writes each residue's atoms as one run, residues in the
     order of their first atom, so residues need not be contiguous in atom
-    order; `PdbWriteErrorKind::NonContiguousResidue` is removed.
-  - `charges::assign_molecule` charges and checks one molecule, and
-    `MoleculeCharges` has `charges`, `origin`, and `into_parts`.
+    order.
   - `StereoViolation::SplitCorrelatedStereoGroup` is removed.
-  - `Structure::appended` replaces `StructureEditor::append_structure`: it
-    appends copies of other structures with their positions, occupancies,
-    B-factors, geometry properties, and, when every part has them,
-    velocities and forces, and returns the map of each source. Cells must
-    agree unless a part has none (`StructureError::IncompatibleAppendCell`),
-    and dynamics must be on every part or none
-    (`StructureError::MixedAppendDynamics`). The destination's owner
-    properties, time, and step are kept.
+  - `Structure::appended` appends copies of other structures with their
+    positions, occupancies, B-factors, geometry properties, and, when every
+    part has them, velocities and forces, and returns the map of each source.
+    Cells must agree unless a part has none
+    (`StructureError::IncompatibleAppendCell`), and dynamics must be on every
+    part or none (`StructureError::MixedAppendDynamics`). The destination's
+    owner properties, time, and step are kept.
 
 - **Breaking:** Physical values have fixed units, and the runtime unit
   system is gone. `Quantity`, `ScaleValue`, `Unit`, `Dimension`,
@@ -1015,105 +1012,53 @@ the main branch migrates by the table under "From the SampleSet API".
 - Every library crate denies bare `unwrap` outside tests with
   `clippy::unwrap_used`. The 26 that remained are `expect`s naming the
   invariant that makes them infallible, as `SPEC.md` requires.
-- **Breaking:** the `DEFAULT_SELECT_MAX_*` and `DEFAULT_NATIVE_MAX_*`
-  constants are gone. The getters of `SelectParseOptions::default()`,
-  `SelectEvaluateOptions::default().smarts()` and
-  `NativeReadOptions::default()` report the same values, and their
-  documentation states them.
-- `SPEC.md` states what 1.0 promises: every module is stable except the
-  analyses, `structure::placement`, the entries of `build::fragments` and the
-  builder's heuristics, which may change in a minor release. Until then the
-  crate documentation says only that any minor release may break the API.
-  The `lib.rs` module table lists `bond_orders`, `crystal`,
-  `structure::validation`, `topology::polymer` and `units::constants`, and
-  names submodules by their short names in parentheses after their parent.
+- `SPEC.md` states what 1.0 promises: the owners, formats, `select`, the
+  native format and `TrajectoryFileFingerprint` are stable, and the
+  analyses, `build` and its fragment entries may change in a minor release.
+  Until then any release may break the API and the native format. The
+  `lib.rs` module table lists `bond_orders`, `crystal`,
+  `structure::validation` and `topology::polymer`, and names submodules by
+  their short names in parentheses after their parent.
 - Public module files hold only docs, `mod` declarations and re-exports, as
   `SPEC.md` requires; `units`, `properties`, `topology`, `descriptors` and
   the DCD, TRR, XTC and XYZ trajectory codecs moved their implementation into
-  private modules, and the `module_layers` test checks every public module
-  file. Public paths are unchanged.
-- **Breaking:** `kekule-solvation` fails with one error, `SolvationError`,
-  which replaces `AlpbParametersError`, `AlpbError` and `GbsaError`.
-  `kind()` returns a `#[non_exhaustive]` `SolvationErrorKind` whose variants
-  are theirs with the same payloads, except that `AlpbParametersError::Invalid`
-  is `InvalidParameters { line, column }` and `Preparation` keeps only its
-  `definition`: the reader's failure and the `PreparationError` are the
-  source, and `preparation_error()` returns the latter. `SolvationError` is
-  not `PartialEq`; compare `kind()`. Messages are unchanged.
-- **Breaking:** `kekule_mm::openff::ParameterizedTopology::to_mm_system`
-  fails with `OpenffError` of the new kind `OpenffErrorKind::Conversion`
-  instead of `OpenffConversionError`, which is gone. The detail is the old
-  message, and a unit or system error stays the source.
-- **Breaking:** the Gasteiger and EEQ-graph models fail with one
-  `charges::ChargeModelError`, which replaces `GasteigerError` and
-  `EeqGraphError` as the source of `ChargeError::Model` and as the error of
-  `gasteiger_charges`. `Unparameterized` names its `model`, and its message
-  says `Atom 0 has no parameters in the charge model "kekule.gasteiger".`
-  (was `Atom 0 has no Gasteiger parameters.`). `GasteigerError::Hybridization`
-  and `GasteigerError::Perception` are one `Perception(Box<PerceptionError>)`,
-  which displays the perception failure: its step tells hybridization from
-  perceiving the model's private copy, which displayed `Cannot perceive the
-  molecule.`. `Preparation` is boxed.
-- **Breaking:** structures and geometries fail with one error,
-  `structure::StructureError`, which absorbs `StructureBuildError`,
-  `StructureEditError` and `GeometryError`. Its variants are the union of
-  theirs, flattened: `GeometryError::Array` and `StructureEditError::Position`
-  are `StructureError::Positions`, `StructureBuildError::Topology` is
-  `StructureError::TopologyBuild` (boxed), and the wrapping variants
-  `StructureError::Geometry`, `StructureEditError::{Geometry, Structure}` and
-  `StructureBuildError::Structure` are gone. Messages are unchanged.
-- **Breaking:** perception fails with one error, `perception::PerceptionError`.
-  It replaces the aggregate `PerceptionError` enum, `ValenceError`,
-  `RingPerceptionError`, `AromaticityError`, `ConjugationError`,
-  `HybridizationError`, `ResonancePerceptionError`, `ResonanceError`,
-  `topology::TopologyPerceptionError`, `PerceptionBuildError` and
-  `PerceptionInstallError`. `step()` returns a `PerceptionStep` (valence,
-  rings, aromaticity, conjugation, resonance, hybridization, resonance
-  structures, install) and `kind()` a `PerceptionErrorKind`, both
-  `#[non_exhaustive]`; the kind carries a single atom, bond or limit, and
-  `violations()` and `uncovered_bonds()` return the lists that
-  `ValenceError::violations` and `RingPerceptionError::IncompleteRingCoverage`
-  held. Perception of a topology, structure or structure set names the failing
-  definition with `definition()` instead of the public `definition` and
-  `source` fields, and `is_cancelled()` tells a cancelled run. A missing
-  prerequisite is `PerceptionErrorKind::Missing(step)`. Messages keep their
-  facts and put the step, and the definition, in the first sentence: `Cannot
-  perceive valence in molecule definition 3. Atom 4 has valence 5, more than
-  the allowed 3.` replaces three chained sentences, and no message has more
-  than two sentences. A message names the failed step without a definition
-  too: `Cannot install perception because atom 3 is marked as a ring atom
-  and is in no installed ring.` instead of only the second clause. Since resonance contributor errors
-  carry a `MoleculeError`, `PerceptionError`, `PreparationError`,
-  `GasteigerError`, `EeqGraphError`, and the solvation crate's `AlpbError` and
-  `GbsaError` are no longer `Eq`. `GasteigerError::Hybridization` holds a
-  `PerceptionError`. The `CoordinateStereoValenceUnsupported` findings of
-  component and molfile interpretation hold `violations` instead of a
-  `ValenceError`.
-- **Breaking:** `native::write` returns `(Vec<u8>, WriteReport)` and
-  `native::write_to` returns `WriteReport`, as every other writer does. The
-  report is always empty.
+  private modules. Public paths are unchanged.
+- **Breaking:** perception fails with one error,
+  `perception::PerceptionError`. It replaces the aggregate `PerceptionError`
+  enum, `ValenceError`, `RingPerceptionError`, `AromaticityError`,
+  `ConjugationError`, `ResonanceError`, `topology::TopologyPerceptionError`,
+  `PerceptionBuildError` and `PerceptionInstallError`. `step()` returns a
+  `PerceptionStep` (valence, rings, aromaticity, conjugation, resonance,
+  hybridization, resonance structures, install) and `kind()` a
+  `PerceptionErrorKind`, both `#[non_exhaustive]`; the kind carries a single
+  atom, bond or limit, and `violations()` and `uncovered_bonds()` return the
+  lists that `ValenceError::violations` and
+  `RingPerceptionError::IncompleteRingCoverage` held. Perception of a
+  topology, structure or structure set names the failing molecule with
+  `molecule()` instead of the public `definition` and `source` fields, and
+  `is_cancelled()` tells a cancelled run. A missing prerequisite is
+  `PerceptionErrorKind::Missing(step)`. Messages keep their facts and put the
+  step, and the molecule, in the first sentence: `Cannot perceive valence in
+  molecule 3. Atom 4 has valence 5, more than the allowed 3.` replaces three
+  chained sentences, and no message has more than two sentences. A message
+  names the failed step without a molecule too: `Cannot install perception
+  because atom 3 is marked as a ring atom and is in no installed ring.`
+  instead of only the second clause. `PerceptionError` is not `Eq`.
+- `native::write` returns `(Vec<u8>, WriteReport)` and `native::write_to`
+  returns `WriteReport`, as every other writer does. The report is always
+  empty.
 - The XYZ structure reader and trajectory codec word the faults of their
   shared frame grammar once. Messages change: both give the same text for
   each fault, coordinate faults quote the value and
   say whether it is not a number or not finite, and the trajectory codec
   counts atom lines from 1 (`Atom line 1 ...` for the first atom line, which
   was `Atom line 0`).
-- **Breaking:** hydrogen addition and removal report in one vocabulary at
-  both levels. `AddHydrogensReport`, `AddedHydrogen`, `RemoveHydrogensReport`,
-  `RemovedHydrogen`, `RetainedHydrogen` and `HydrogenCountAdjustment` take the
-  level's atom ID as a type parameter, `AtomId` by default.
-  `StructureEditor::add_hydrogens` returns `AddHydrogensReport<EditAtomId>` and
-  `StructureEditor::remove_hydrogens` returns
-  `RemoveHydrogensReport<EditAtomId>`. `AddHydrogensReport::hydrogens_of(parent)`
-  lists one parent's new hydrogens.
-  - Removed: `structure::placement::{PlacedHydrogens, PlacedHydrogensReport,
-    RemovedHydrogensReport}`, `topology::editor::RemovedHydrogens` and its
-    `structure::placement` re-export, and the `added_count` and
-    `removed_count` methods (use `added().len()` and `removed().len()`).
-  - The editor's reports are flat: one entry per hydrogen rather than per
-    atom asked for, so an atom that gained or lost nothing has no entry. A
-    removal's `adjustments` hold the resulting declaration and implicit count
-    of each atom that lost a hydrogen.
+- Builder placement reports hydrogens in the vocabulary of
+  `Topology::add_hydrogens` and `remove_hydrogens`: `Placement::add_hydrogens`
+  and `remove_hydrogens` return `AddHydrogensReport` and
+  `RemoveHydrogensReport`, naming atoms by draft index.
+  `AddHydrogensReport::hydrogens_of(parent)` lists one parent's new
+  hydrogens.
 - **Breaking:** RMSD and superposition are one family of free functions in
   `alignment`. `rmsd`, `fitted_rmsd` (new: the post-fit RMSD over the fitted
   pairs) and `aligned_rmsd`, each with a `_with` form taking a `Run`, take a
@@ -1123,85 +1068,38 @@ the main branch migrates by the table under "From the SampleSet API".
   `DistanceMatrix`). Every measure works over every scope, so pairwise
   direct and aligned matrices and per-geometry fitted RMSD are new.
   `alignment::superpose` fits a `StructureSet` or a `Structure` in place.
-  Removed: `StructureSet::{rmsd, aligned_rmsd, superpose,
-  pairwise_fitted_rmsd, pairwise_fitted_rmsd_with}`,
-  `alignment::{geometry_rmsd, geometry_rmsd_with, geometry_aligned_rmsd,
-  geometry_aligned_rmsd_with}`, the two-view forms of `alignment::rmsd` and
-  `alignment::aligned_rmsd`, `clustering::{pairwise_fitted_rmsd,
-  pairwise_fitted_rmsd_with}` and `traj::FrameSuperposer`. A pairwise
+  Removed: the two-view forms of `alignment::rmsd` and
+  `alignment::aligned_rmsd`, `clustering::pairwise_fitted_rmsd` and
+  `kekule_traj::FrameSuperposer`. A pairwise
   matrix takes the geometries to pair instead of log weights: list the
   weighted ones to match a clustering. `ClusteringError::PairFit` is
   `ClusteringError::PairRmsd`.
-- **Breaking:** editors are the one construction and mutation route.
-  `TopologyBuilder`, `StructureBuilder`, `HierarchyBuilder`,
-  `StructureBuilderTopologyMut`, `Topology::{builder, into_builder}` and
-  `Structure::{builder, into_builder, to_builder}` are gone from the public
-  API. `TopologyEditor::new()` (also `Default`) and `StructureEditor::new()`
-  start empty drafts; `to_editor()` and `into_editor()` start from a published
-  value. `TopologyEditor::add_molecule`, `StructureEditor::add_molecule` and
-  `Topology::from_molecules` take `impl Into<Arc<Molecule>>`: adding one
-  shared `Arc` several times publishes instances of one definition, and
-  `set_molecule_class` keeps instances of one `Arc` with the same class
-  shared. The new `TopologyEditor::add_instance(definition)` and
-  `StructureEditor::add_instance(definition, &positions)` add instances of a
-  source definition, which reuse it with its class as it is: unlike a
-  resumed builder's `add_instance`, residue evidence of the added instances
-  does not re-infer the definition's class. The new
-  `TopologyEditor::clear_molecule_class` (also on
-  `StructureEditorTopologyMut`) lets publication infer a class again.
+- **Breaking:** `TopologyEditor` is the one construction and mutation
+  route. `TopologyBuilder`, `HierarchyBuilder` and `Topology::{builder,
+  into_builder}` are gone; `TopologyEditor::new()` starts an empty draft and
+  `Topology::edit()` or `into_editor()` one from a topology.
+  `TopologyEditor::add_molecule`, `add_instance`, `set_molecule_class` and
+  `clear_molecule_class` are gone with molecule definitions;
+  `TopologyEditor::append` adds a copy of another topology.
 - **Breaking:** `TopologyBuilder::set_atom_order` is removed with no
   replacement; format interpretation still keeps file atom-row order.
-- **Breaking:** `AltLocSelectionReason::ResidueOmitted` names the residue
-  kept at the omitted residue's place, as `ResidueOmitted { kept,
-  kept_component_id, kept_label }`, and `AltLocDecision::component_id` gives
-  the component of every decision's residue (the selected one where a
-  residue has alternative components), so a host locates an omitted
-  alternative without reading the file again with the residues kept.
-- **Breaking:** the molecular graph storage is private.
-  `molecule::{Graph, DraftGraph, SlotLiveness, Dense, Sparse}` are no longer
-  public, `Molecule` and `MoleculeEditor` lose their `Deref` to them, and
-  `graph()` is crate-private. Both owners answer the same reads as their own
-  methods (`atom_count`, `atoms`, `bond`, `neighbors`, `bond_between`,
-  `stereo_elements`, `stereo_groups`, `cumulated_chain`, ...). The property
-  row traits are sealed: `PropertyRow::row` is gone; use the ID's `index()`.
+- **Breaking:** the molecular graph storage is private: `molecule::Graph`
+  is no longer public. `PropertyRow::row` is gone; use the index's
+  `index()`.
 - **Breaking:** A `StructureSet` is a shared topology, its geometries, and
   set properties, always in memory. A geometry carries its own time, step,
-  and properties, so the set has no order, columns, or periods:
-  `structure::{Order, OrderPlace, TimeAxis, SetRequirement, StructureKind,
-  SetContext, StructureSetDescription, StructureSetRead,
-  StructureSetReadError, GeometryView, GeometryIndex}`,
-  `properties::Period`, `StructureSet::{set_order, set_place, order,
-  validate_monotonic_time, columns, columns_mut, row, column_values, period,
-  periods, set_period, from_reader, indexed_file, is_in_memory, refresh}`,
-  `ColumnRef`, `RowView`, `SetColumnsMut`, `SetGeometryMut` (`get_mut`
-  returns a `GeometryMut`, whose `properties_mut` edits atom, bond, and own
-  properties), `StructureView::kind`, `traj::{FrameBuffer, FrameData,
-  FrameView, Processed, ProcessingSteps, ProcessingStep, ProcessingError,
-  ProcessingStepError, FitReference, MemoryTrajectoryWriter}`, and streaming
-  superposition of a `FrameBuffer` are gone. `StructureSet::column(&key)` reads one
-  geometry property across the set, `select` replaces `from_reader`, and
-  `traj::IndexedTrajectory` replaces a set over a file
-  (`into_indexed_trajectory` replaces `into_structure_set`; `read`, `load`,
-  `refresh`, `release`, `reopen`, `frame_index`, `fingerprint`). A streaming
-  trajectory reader fills a caller's `Geometry` (`read_next`, `read_frame`), a
-  trajectory writer takes a `StructureView`, periodic imaging edits a
-  `Geometry`, RMSD scopes take a `&StructureSet` or views, and analyses that
-  read many geometries take a `&StructureSet`; out-of-core callers loop over
-  frames. `push` takes no place, `clear_velocities_and_forces` and
-  `into_geometries` cannot fail, and `subset` keeps each geometry's own
-  properties. `Clustering::select` is gone. `AlignmentError::{Read,
-  Missing}` become `GeometryOutOfRange`; `ObservationError::Read`,
-  `ClusteringError::Read`, `TrajectoryIoErrorKind::NotInMemory`,
-  `PdbWriteErrorKind::GeometriesNotInMemory`,
-  `MmcifWriteErrorKind::GeometriesNotInMemory`, `PropertyError::InvalidPeriod`,
-  and the `GeometryField`s `Order`, `OrderStep`, `OrderCoordinate`,
-  `SetColumns`, and `SetPeriods` go; `GeometryField::Time` and `Step` name a
-  geometry's time and step. `sdf::STEP_FIELD`, `COORDINATE_FIELD`, and
-  `COORDINATE_UNIT_FIELD` go: SDF data fields are a geometry's own
-  properties. The native geometry record stores its time and step, a set
-  record holds its geometries with no order, columns, or periods, and the
-  `GEXT` chunk and `FormatErrorDetail::NativeExternalGeometries` go; native
-  files written before this change are not read.
+  and properties. `structure::StructureKind`,
+  `kekule_traj::{FrameBuffer, FrameData, MemoryTrajectoryWriter}`, and streaming
+  superposition of a `FrameBuffer` are gone. `kekule_traj::IndexedTrajectory`
+  reads the geometries of a file on demand (`into_indexed_trajectory`;
+  `read`, `load`, `refresh`, `release`, `reopen`, `frame_index`,
+  `fingerprint`). A streaming trajectory reader fills a caller's `Geometry`
+  (`read_next`, `read_frame`), a trajectory writer takes a `StructureView`,
+  periodic imaging edits a `Geometry`, RMSD scopes take a `&StructureSet` or
+  views, and analyses that read many geometries take a `&StructureSet`;
+  out-of-core callers loop over frames. `GeometryField::Time` and `Step`
+  name a geometry's time and step, and SDF data fields are a geometry's own
+  properties.
 - **Breaking:** Stereo perception, CIP, and coordinate stereo fail with one
   `stereo::StereoError` in place of `StereoSearchError`,
   `CoordinateStereoError`, `CipAssignmentError`, and `CipRankingError`. A
@@ -1216,60 +1114,39 @@ the main branch migrates by the table under "From the SampleSet API".
   Build them with their new `new` constructors (`DoubleBondStereo::new` and
   `AlleneStereo::new` take the ends and their carriers as pairs); fields stay
   readable, and patterns need `..`.
-- **Breaking:** `kekule-uff` and `kekule-openff` are the `uff` and `openff`
-  modules of `kekule-mm`, which has no features. `kekule_openff::Error` and
-  `ErrorKind` are `kekule_mm::openff::OpenffError` and `OpenffErrorKind`,
-  without the `Model` and `Identity` kinds, and `MmConversionError` is
-  `OpenffConversionError`. UFF's `Perception`, `Normalization` and
-  `ImplicitHydrogens` errors are one `UffError::Preparation`.
+- **Breaking:** `kekule-openff` is the `openff` module of `kekule-mm`,
+  which has no features. `kekule_openff::Error` and `ErrorKind` are
+  `kekule_mm::openff::OpenffError` and `OpenffErrorKind`, without the
+  `Model` and `Identity` kinds.
 - **Breaking:** OpenFF parameterization takes any charge model:
   `ChargeMethod::Model(&dyn ChargeModel)` (or `From<&M>`), supplied
-  `PartialCharges` with `ChargeMethod::Supplied`, or `LibraryOnly`.
-  `kekule-mm` no longer depends on `kekule-nagl`. A force field's NAGL model
+  `PartialCharges` with `ChargeMethod::Supplied`, or `LibraryOnly`. A force
+  field's NAGL model
   is checked against charges from `openff.nagl` by model ID; the checkpoint
   digest is no longer compared. Each atom's charge keeps its `ChargeOrigin`
   (`ParameterizedTopology::charge_origins`), library charges with the
   `openff.library` origin and `LibraryCharges` detail.
   `DeclaredChargeModel` replaces the force field's model record.
-- **Breaking:** `kekule-alpb` is `kekule-solvation`. `AlpbError::Perception`
-  and `ImplicitHydrogens`, and `GbsaError::ImplicitHydrogens`, are
-  `Preparation` errors with a `PreparationError` source.
 - **Breaking:** A `Potential` implements one required `compute` into a
   `Workspace` and optionally `compute_energy`; the provided `evaluate`,
   `energy`, `evaluate_into` and `evaluate_into_with` check the layout and cell
-  first, which `check_structure` exposes. `Capabilities` is removed.
-  `MinimizeOptions::with_scope` replaces `minimize_scoped` and its variants.
-- **Breaking:** `kekule_nagl::prepare_molecule` is removed; use
-  `perception::prepare` with the NAGL policy.
+  first, which `check_structure` exposes.
 - **Breaking:** Every interpretation report states its findings as one
   `diagnostics::Issue`: a `Severity` (`Note` or `Warning`), a message, the
   source location, and the topology atoms and residues it concerns. `issues()`
   of the mmCIF and PDB, Molfile, XYZ, component and SMILES reports returns
-  `&[Issue]`. `StructureInterpretIssue`, `CrystalIssue`,
-  `MolfileInterpretIssue`, `XyzInterpretIssue`, `ComponentInterpretIssue` and
-  their reason types (`CellOmissionReason`, `ConnectionResolutionReason`,
-  `AssemblyOmissionReason`, `ResidueAlternativeReason`, `NumberField`) are
-  gone; match on `issue.severity()` and show `issue.message()`, whose wording
-  is the old `Display`.
-  `SmilesInterpretationReport::omitted_tetrahedral_stereo`,
-  `omitted_allene_stereo` and `omitted_double_bond_stereo` are notes in
-  `issues()` naming the marked atoms, as is a directional mark with no partner
-  across a double bond. Reports keep only what changes the meaning of the
-  data: hexadecimal and restarting PDB numbers, ignored connection records,
-  inferred connectivity candidates, occupancy ties, omitted unit cells, and
-  stray Molfile wedges and parities are no longer reported
-  (`PdbDocument::hexadecimal_numbers` is gone; `connectivity_candidates()`
-  still counts candidates). Rows of other alternate locations are one issue
-  counting atom sites and residues, and other coordinate models are one issue,
-  where there was one per row or model.
-- **Breaking:** one opener per way of reading a trajectory file.
-  `open_indexed_trajectory` and `open_indexed_trajectory_with` take a cached
-  frame index from `TrajectoryOpenOptions::with_frame_index`, which
-  replaces `open_indexed_trajectory_from_index` and
-  `open_indexed_trajectory_from_index_with`; an index that does not fit the
-  file is still ignored. `open_indexed_structure_set` and
-  `open_indexed_structure_set_from_index` are gone: open the reader and take
-  `IndexedFileTrajectoryReader::into_structure_set()`.
+  `&[Issue]`. `StructureInterpretIssue` and its reason types
+  (`CellOmissionReason`, `ConnectionResolutionReason`) are gone; match on
+  `issue.severity()` and show `issue.message()`, whose wording is the old
+  `Display`. SMILES stereo that interpretation omits is a note in
+  `issues()` naming the marked atoms, as is a directional mark with no
+  partner across a double bond. Reports keep only what changes the meaning
+  of the data: ignored connection records, inferred connectivity
+  candidates, occupancy ties and omitted unit cells are no longer reported
+  (`connectivity_candidates()` still counts candidates). Rows of other
+  alternate locations are one issue counting atom sites and residues, and
+  other coordinate models are one issue, where there was one per row or
+  model.
 - **Breaking:** one structure-set route per macromolecular source.
   `StructureSetInterpretOptions::with_conformations` reads each selected
   coordinate model once per alternate-location policy, so
@@ -1287,14 +1164,11 @@ the main branch migrates by the table under "From the SampleSet API".
   labels. Check `labels.unassigned().is_empty()` where the failure mattered;
   `parameterize` fails as before.
 - **Breaking:** a link to a symmetry mate in an entry with a crystal is no
-  longer `StructureInterpretIssue::ConnectionUnresolved`: it is reported as
-  `CrystalIssue::SymmetryLink` and kept in the provenance. A link whose
-  partner cannot be placed is still unresolved, and
-  `ConnectionResolutionReason::UnsupportedSymmetry` then names the copy as
-  `2_655` for PDB `LINK` records too, which gave `2655`. Its message is now
-  "The partner is symmetry mate "2_655", which cannot be placed.", and the
-  message of `StructureInterpretIssue::CellOmitted` begins "The unit cell
-  at … is not the structure's periodic cell.".
+  longer an unresolved connection: it is reported as a symmetry link and
+  kept in the provenance. A link whose partner cannot be placed is still
+  unresolved, and its message names the copy as `2_655` for PDB `LINK`
+  records too, which gave `2655`: "The partner is symmetry mate "2_655",
+  which cannot be placed.".
 - The PDB writer leaves the charge columns of a neutral atom blank, as wwPDB
   files do. It wrote `0`, which stays only where a reader would otherwise
   charge the atom or report its charge as unstated.
@@ -1305,41 +1179,21 @@ the main branch migrates by the table under "From the SampleSet API".
   | `alignment::Reference` | `AlignmentReference` |
   | `build::PeriodicBoxOptions` | `BoxSizing` |
   | `clustering::Merge` | `DendrogramMerge` |
-
-  and, since 0.4.0 only on the main branch, `macromolecular::PolymerType`
-  (`EntityPolymerType`); `structure::Place` and `structure::Requirement` are
-  gone with the set's order.
 - **Breaking:** The fields of `perception::rings::Ring`,
   `perception::resonance::ResonanceGroup`, and
   `substructure::SubstructureMatchWork` are private. Read them with the
   methods of the same names, and build a ring or a group with `new`.
-- **Breaking:** `traj::FitReference` is `#[non_exhaustive]`.
 - **Breaking:** `SmilesInterpretation::omitted_cx_field_spans` replaces
   `omitted_cx_fields`: the span of each omitted CXSMILES field in the record.
 - **Breaking:** `MolfileDocument::title`, `program`, and `comment` replace
   `header()`.
-- **Breaking:** `TopologyEditor::replace_source_instance_stereo` and
-  `StructureEditor::replace_source_instance_stereo` take the molecule whose
-  stereo the instance gets, not a list of elements: its stereo elements and
-  enhanced stereo groups, with their IDs, replace all the instance has.
-  Edit the instance's molecule (`replace_stereo_element`,
-  `state_coordinate_stereo`, `cleanup_stereo`) and pass the result; the
-  atoms and bonds must be the instance's, or the edit fails with
-  `TopologyEditError::StereoSourceMismatch`. The replacement may be repeated
-  and keeps the instance's class and instance properties, and stereo the
-  instance already has changes nothing.
-- **Breaking:** The modules of `kekule` form layers without cycles, which a
-  test enforces (`SPEC.md`, "Publication and module layout"). Items that
-  belonged to another layer moved; behaviour is unchanged:
-
-  | Before | Now |
-  | --- | --- |
-  | `properties::{MoleculeProperties, MoleculePropertiesMut}` | `molecule` |
-  | `properties::{TopologyProperties, TopologyPropertiesMut}` | `topology` |
-  | `properties::{GeometryProperties, GeometryPropertiesMut}` | `structure` |
-  | `structure::placement::{fragments, fragment}` | `build` |
-
-  `Fragment` and `FragmentKind` stay in `structure::placement`.
+- **Breaking:** `TopologyEditor::replace_source_instance_stereo` is gone
+  with molecule instances; edit stereo in the topology's draft
+  (`replace_stereo_element`, `state_coordinate_stereo`, `cleanup_stereo`).
+- **Breaking:** The modules of `kekule` form layers without cycles. Items
+  that belonged to another layer moved; behaviour is unchanged:
+  `properties::{TopologyProperties, TopologyPropertiesMut}` are in
+  `topology`.
 - **Breaking:** What a source states about a structure is
   `provenance::StructureProvenance`, apart from the
   `StructureInterpretationReport` of how reading it went.
@@ -1356,7 +1210,6 @@ the main branch migrates by the table under "From the SampleSet API".
   - Writers take provenance: `MmcifBlockSource::with_provenance` replaces
     `with_reports`, and `MmcifWriteErrorKind::ProvenanceCountMismatch`
     `ReportCountMismatch`.
-  - Native files store the provenance and no report.
 - **Breaking:** Allenes and cumulenes have stereo
   ([stereo support](docs/stereo-support.md)). A cumulene with an odd number
   of double bonds (`C/C=C=C=C/C`) has E/Z, stored as a `DoubleBondStereo`
@@ -1373,21 +1226,19 @@ the main branch migrates by the table under "From the SampleSet API".
   `UnsupportedAlleneCarrier`, `AlleneCarrierNotAdjacent`,
   `AlleneEndOvercoordinated`) gain arms.
   - SMILES reads `@`/`@@` and `@AL1`/`@AL2` at an allene's middle atom, as
-    OpenSMILES orders the ends' neighbors, and directional marks at both
-    ends of an odd cumulene; `@AL` at another atom, `@` or `@@` at another
-    atom inside a cumulated chain, and `@TH` at an allene's middle fail the
-    input. A mark at a cumulene without stereo is dropped
-    and reported; `SmilesInterpretationReport::omitted_allene_stereo` names
-    the allenes. Isomeric and canonical SMILES write both, and canonical
-    SMILES is one string whatever the source. CXSMILES groups take allenes
-    through their middle atom.
+    OpenSMILES orders the ends' neighbors, and directional marks at both ends
+    of an odd cumulene; `@AL` at another atom, `@` or `@@` at another atom
+    inside a cumulated chain, and `@TH` at an allene's middle fail the input.
+    A mark at a cumulene without stereo is dropped and reported as a note
+    naming the allenes. Isomeric and canonical SMILES write both, and
+    canonical SMILES is one string whatever the source. CXSMILES groups take
+    allenes through their middle atom.
   - Molfiles read a wedge or hash from an allene end to a substituent,
     lifting a flat drawing out of the page as the mark says, and 3D
     coordinates; odd cumulenes read as double bonds do. Writers project
     both, and V3000 groups take allenes through their middle atom.
-    `MolfileInterpretIssue::AmbiguousAlleneWedgeMarks` and
-    `NormalizationWarning::AmbiguousAlleneWedgeMarks` report marks that
-    disagree.
+    `NormalizationWarning::AmbiguousAlleneWedgeMarks` and an issue report
+    marks that disagree.
   - Coordinate inference, `state_coordinate_stereo`, CIP assignment
     (M/P and m/p per IUPAC 2013 P-93.5.1.1, also as auxiliary descriptors),
     symmetry cleanup, edits, placement, and topology components handle
@@ -1396,8 +1247,6 @@ the main branch migrates by the table under "From the SampleSet API".
   - Native files store an allene as stereo element kind `3`
     ([native format](docs/native-format.md)), and restoring checks that its
     center is the middle atom of a chain whose ends are its focus atoms.
-  - `SourceStereoNormalizationIssue::CumuleneStereo` is gone: odd cumulene
-    marks are read, not rejected.
 - **Breaking:** The stereo check after chemistry edits covers atropisomer
   axes. An axis goes when the edits make its bond stop being a single bond
   between two trigonal ends with two substituents each, give an end two
@@ -1405,34 +1254,34 @@ the main branch migrates by the table under "From the SampleSet API".
   substituents equivalent, as an element edit that leaves a biaryl ring
   with the same group at both ortho positions does. An axis that did not
   qualify before the edits stays.
-- **Breaking:** Chemistry edits in a `MoleculeEditor`, `TopologyEditor`, or
-  `StructureEditor` (an atom's element, isotope, charge, radical, or hydrogen
-  count, a bond order, a bond, or a deleted atom) prune and report the stored
-  stereo that perception's local candidate rules or the full symmetry
-  analysis admitted before them and refuse after them, however far from it
-  the edit was, once the edits are complete: when the draft is checked or
-  published (`MoleculeEditor::prune_ineligible_stereo`) or the pruned stereo
-  is taken (`take_pruned_stereo_elements`, `TopologyEditor::take_pruned_stereo`).
-  A carbinol carbon made a carbonyl loses its center, an alkene end made
-  cumulated loses its E/Z, and `[2H]C[C@H](C)O` loses its center with its
-  deuterium. So does stereo whose focus atom the edits leave in no valence
-  state its element and charge allow, as a carbinol carbon whose C–O bond
-  was made double keeping its hydrogen, or a quaternary carbon made a
-  neutral nitrogen. Stereo the rules refused before the edits stays, and so
-  does stereo while the valence cannot be perceived. The edits between two
-  checks are not judged one by one, so a sulfoxide made a sulfonium oxide
-  in one draft keeps its center. A center that gains or loses its implicit hydrogen trades it with
-  a lone pair carrier. Hydrogen transforms recheck nothing.
+- **Breaking:** Chemistry edits in a `TopologyEditor` (an atom's element,
+  isotope, charge, radical, or hydrogen count, a bond order, a bond, or a
+  deleted atom) prune and report the stored stereo that perception's local
+  candidate rules or the full symmetry analysis admitted before them and
+  refuse after them, however far from it the edit was, once the edits are
+  complete: when the draft is checked or published
+  (`TopologyEditor::prune_ineligible_stereo`) or the pruned stereo is taken
+  (`TopologyEditor::take_pruned_stereo`). A carbinol carbon made a carbonyl
+  loses its center, an alkene end made cumulated loses its E/Z, and
+  `[2H]C[C@H](C)O` loses its center with its deuterium. So does stereo whose
+  focus atom the edits leave in no valence state its element and charge allow,
+  as a carbinol carbon whose C–O bond was made double keeping its hydrogen, or
+  a quaternary carbon made a neutral nitrogen. Stereo the rules refused before
+  the edits stays, and so does stereo while the valence cannot be perceived.
+  The edits between two checks are not judged one by one, so a sulfoxide made
+  a sulfonium oxide in one draft keeps its center. A center that gains or
+  loses its implicit hydrogen trades it with a lone pair carrier. Hydrogen
+  transforms recheck nothing.
 - **Breaking:** A bond added at an atom whose stereo has a lone pair carrier
-  takes the lone pair's place (`MoleculeEditor::add_bond` and the topology
-  and structure editors), so an aziridine made an N-oxide or a phosphine
-  oxidized keeps its configuration; a sulfoxide oxidized to a sulfone loses
-  its center to symmetry. `StructureEditor::attach_atom` with a single bond
+  takes the lone pair's place (`TopologyEditor::add_bond`), so an aziridine
+  made an N-oxide or a phosphine oxidized keeps its configuration; a
+  sulfoxide oxidized to a sulfone loses its center to symmetry.
+  `Placement::attach_atom` with a single bond
   places the new atom on the lone pair's side and hands it the lone pair's
   place too.
 - **Breaking:** A deleted substituent hands its stereo place to the implicit
-  hydrogen its single bond leaves, in a `MoleculeEditor` as in the topology
-  and structure editors, and whatever the substituent: `F[C@](C)(Cl)CC`
+  hydrogen its single bond leaves, in a `TopologyEditor`, whatever the
+  substituent: `F[C@](C)(Cl)CC`
   without its methyl is `F[C@H](Cl)CC`. The check after the edits prunes
   the element when the atom holds no such hydrogen then, or when the
   hydrogen makes its focus degenerate.
@@ -1446,33 +1295,33 @@ the main branch migrates by the table under "From the SampleSet API".
   unwrapping measure from the origin. `add_periodic_box` centers every box,
   an explicit cell's too, on the solute, and `solvate` fills the cell where
   it stands.
-- **Breaking:** `open_indexed_trajectory_from_index(_with)` and
-  `open_indexed_structure_set_from_index` take the index as `&[u8]` and never
-  fail for the index: one that does not fit the file is ignored.
-- **Breaking:** `StructureEditor::free_directions` takes the order of the new
-  bond and counts domains as they would be with it, so a sulfide's sulfur has
-  a free position for a double-bonded oxygen; an atom has none when the bond
-  would pass its largest valence.
-- **Breaking:** `attach_atom` and `attach_fragment` with a multiple bond in
+- `Placement::attach_atom` and `attach_fragment` with a multiple bond in
   place of a hydrogen take as many hydrogens as the order has, so an oxygen
   double-bonded to methane gives formaldehyde; `AttachedAtom` and
-  `AttachedFragment` list them in `replaced_hydrogens`, which replaces
-  `replaced_hydrogen`; `AttachedAtom` is no longer `Copy`. A multiple bond
+  `AttachedFragment` list them in `replaced_hydrogens`. A multiple bond
   with too few hydrogens fails with `NoFreePosition` past the parent's
   largest valence.
-- Two opposite neighbors of a trigonal or tetrahedral atom no longer fail
-  placement with `DegenerateGeometry`; new sites take a deterministic plane.
 
-- **Breaking:** The `kekule-traj` crate is now the `kekule::traj` module.
-  Items keep their names under the new path; replace the `kekule-traj`
-  dependency with `kekule`.
-- **Breaking:** `kekule_traj::analysis::FrameSuperposer` is
-  `traj::FrameSuperposer`; `traj` has no `analysis` module.
+- **Breaking:** a trajectory writer of a topology without atoms, and a
+  reader of a header that declares none, fail with the new
+  `TrajectoryIoErrorKind::Unsupported`, as `kekule`'s structure writers do,
+  instead of `LimitExceeded`, which now means only an exceeded bound. The
+  XTC writer reports these open-time refusals as `Open`, not `ReadHeader`.
+- **Breaking:** `kekule-traj` depends only on the public API of `kekule`.
+  For it, `kekule` adds `structure::GeometryBuilder`, the XYZ frame grammar
+  in `xyz::frame`, `xyz::XyzFrameWriter`, `diagnostics::{Carries,
+  StatePolicies}`, `Length::{from_unit, in_unit}` for a `LengthUnit` chosen
+  at run time, `Lattice::periodic_axes`, and `UnknownName::new`. The XYZ
+  trajectory writer writes each frame with an `XyzFrameWriter`, under the
+  same policies as the structure writer. The trajectory codecs, streaming
+  readers and writers, `IndexedTrajectory`, `TrajectoryFileFingerprint`,
+  and unwrapping keep their names in `kekule-traj` (`kekule_traj::io`, `kekule_traj::periodic`); `kekule` has no `traj`
+  module.
+- **Breaking:** `kekule-traj` has no `analysis` module.
 - The default XYZ comment and DCD title name `kekule`, not `kekule-traj`.
 - Public modules are thin facades of docs and re-exports over private
   implementation modules; every public path is unchanged.
-- `structure` no longer depends on `traj` or `alignment`: codec frame state
-  and reader failure types live in `traj`.
+- `structure` no longer depends on `alignment`.
 - `measure::within` searches large selections through a spatial grid instead
   of comparing every pair.
 - Selection value lists of integers, names, elements, and residue numbers
@@ -1480,31 +1329,27 @@ the main branch migrates by the table under "From the SampleSet API".
   whole words; `and` and `or` skip operands that can no longer change the
   result and cannot fail. A pick of 5,000 index runs over a million atoms
   takes about a millisecond instead of tens of seconds.
-- **Breaking:** `Model` becomes `Structure`, with `StructureBuilder`,
-  `StructureEditor` (`append_structure`), `StructureView`, `AsStructureView`,
-  `StructureAtomView`, `StructureError`, and the other `Model*` items.
-- **Breaking:** `StructureProperties`, `StructureError`, and `StructureField`
-  become `GeometryProperties`, `GeometryError`, and `GeometryField`;
+- **Breaking:** `Model` becomes `Structure`, with `StructureView`,
+  `AsStructureView`, and the other `Model*` items.
+- **Breaking:** `StructureProperties` and `StructureField` become
+  `GeometryProperties` and `GeometryField`;
   `TrajectoryIoErrorKind::InvalidStructure` becomes `InvalidGeometry`.
-- **Breaking:** `structure_property` becomes `geometry_property`,
-  `cleared_model_properties` becomes `cleared_geometry_properties`, and the
-  matching `PropertyDomain` rows become `GeometryAtoms` and `GeometryBonds`.
+- **Breaking:** `cleared_model_properties` becomes
+  `cleared_geometry_properties`, and `structure_property` is gone.
 - **Breaking:** `kekule::geometry` becomes `kekule::math`, and
   `PeriodicGeometry` becomes `Lattice`, whose `PeriodicGeometryError` merges
   into `PeriodicCellError` (`SolvationError::Cell`).
 - **Breaking:** A `Structure` is a topology and one `Geometry`. It reads the
   geometry through `Deref` and writes it through `geometry_mut()`
   (`structure.geometry_mut().set_cell(..)`), and `into_parts` and `from_parts`
-  move both out and back; `StructureBuilder` has `geometry` and `geometry_mut`.
+  move both out and back.
 - **Breaking:** Structures keep velocities and forces: `to_structure` and
-  `Geometry::from_structure` carry them, structure writers refuse them unless
-  `geometry_metadata` omits them, and the native structure record stores them
-  (format version 7).
+  `Geometry::from_structure` carry them, and structure writers refuse them
+  unless `geometry_metadata` omits them.
 - `Velocities` and `Forces` share storage between clones, as `Positions`
   does, and store no runtime unit; their values are in the canonical unit.
-- **Breaking:** `GeometryError::NonFiniteTime` is
-  `StructureError::NonFiniteTime`, and `GeometryError::NonFiniteEnergy`
-  goes with member energies.
+- **Breaking:** `StructureError::NonFiniteEnergy` goes with member
+  energies.
 - **Breaking:** A `StructureSet` replaces `Ensemble`, and optional log
   weights beside it replace member weights. Log weights are natural
   logarithms, so they span hundreds of orders of magnitude without underflow,
@@ -1516,8 +1361,8 @@ the main branch migrates by the table under "From the SampleSet API".
   `Some(&log_weights)` to the set's methods.
 - **Breaking:** Clustering returns a `clustering::Clustering` in place of an
   `EnsemblePartition` and never changes the set. `cluster_by_radius`,
-  `cluster_hierarchical`, `cluster_k_medoids`, and `pairwise_fitted_rmsd` are
-  `StructureSet` methods taking optional log weights: with them, the weighted
+  `cluster_hierarchical`, and `cluster_k_medoids` are `StructureSet`
+  methods taking optional log weights: with them, the weighted
   geometries are clustered, radius clustering visits them by descending
   weight, and medoids weigh them exactly; without, every geometry is, equally
   and in index order. Visiting by ascending energy goes, and so does
@@ -1525,11 +1370,11 @@ the main branch migrates by the table under "From the SampleSet API".
   it gave. `Dendrogram::clustering` cuts a tree into a
   `Clustering`, each cluster represented by its heaviest member.
 - **Breaking:** `StructureEnsembleInterpretOptions` is
-  `StructureSetInterpretOptions`, and `interpret_conformations` and multi-model
-  PDB and mmCIF give a plain `StructureSet`.
+  `StructureSetInterpretOptions`, and multi-model PDB and mmCIF give a plain
+  `StructureSet`.
 - **Breaking:** SDF no longer writes or reads `kekule.weight` and
   `kekule.energy.kJ_per_mol`; such fields are ordinary data, and
-  `sdf::WEIGHT_FIELD` and `ENERGY_FIELD` are gone.
+  `sdf::WEIGHT_FIELD` is gone. `sdf::ENERGY_FIELD` is `kekule.energy`.
 - **Breaking:** `MmcifWriteErrorKind`'s `*EnsembleMember` and `EmptyEnsemble` are
   `IncompatibleGeometry`, `UnrepresentableGeometry`, and `EmptyStructureSet`;
   `MmcifMemberField` is `MmcifSharedCategory`, the `category` of
@@ -1554,7 +1399,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** XYZ, DCD, TRR, and XTC writers refuse a frame's occupancies and
   B factors (`GeometryField::Occupancies`, `BFactors`) unless
   `geometry_metadata` omits them.
-- **Breaking:** `traj::TrajectoryField` merges into `diagnostics::GeometryField`,
+- **Breaking:** `kekule_traj::TrajectoryField` merges into `diagnostics::GeometryField`,
   which gains `Cell`; `TrajectoryIoError::field` returns it.
 - **Breaking:** `DcdWriteOptions::with_cell_policy(DcdCellPolicy)` is
   `with_unit_cells(bool)`. Without unit cells, a frame's cell follows the new
@@ -1578,9 +1423,9 @@ the main branch migrates by the table under "From the SampleSet API".
   message comes from a typed reason, and buffer limits are `LimitExceeded`
   (`Resource::BufferBytes`). `TrajectoryOpenReport::notes` returns
   `TrajectoryOpenNote`s.
-- **Breaking:** Frame-index fingerprints compare content, not modification
-  time, and hash DCD `NSET` and `NSTEP` as zero; sequential reads of an
-  indexed reader end after its last indexed frame.
+- **Breaking:** Sequential reads of an indexed reader end after its last
+  indexed frame. Frame-index fingerprints compare content and hash DCD
+  `NSET` and `NSTEP` as zero.
 - **Breaking:** RMSF moves to `kekule::alignment` and contact occupancy to
   `kekule::interactions` as weighted reductions: accumulators observe an
   `AsStructureView` with a weight, and `kekule_traj::analysis::rmsf` is
@@ -1592,19 +1437,16 @@ the main branch migrates by the table under "From the SampleSet API".
   naming atoms, records, lines, files, geometries, and values, and no Rust
   API; applications that match message text must update.
 - **Breaking:** `FormatError` writes stage, format, and place first
-  (`FormatError::message` holds the rest), `InstanceAtomId` displays as
-  `atom 5 of instance 2`, and limits name their observed value and bound.
+  (`FormatError::message` holds the rest), and limits name their observed
+  value and bound.
 - **Breaking:** Wrapper errors keep their causes as typed sources, and
-  variants that add nothing, such as `DraftError` and
-  `StructureEditError::Topology`, display their cause transparently.
+  variants that add nothing, such as `DraftError`, display their cause
+  transparently.
 - **Breaking:** Default perception installs resonance delocalization
-  (`ResonanceModel::ChargeMoves`, `perceive_resonance`); `PerceptionBuilder`'s
-  `with_resonance_groups` is `with_resonance(model, groups)`.
+  (`ResonanceModel::ChargeMoves`, `perceive_resonance`); `PerceptionBuilder`
+  is gone.
 - **Breaking:** `AromaticityModel::RdkitLike` marks fused aromatic systems
   whole, fusion bonds included; `AromaticityModel::Mdl` is unchanged.
-- **Breaking:** mmCIF, PDB, and XYZ interpretation and
-  `StructureEditor::append_structure` give identical molecules one definition;
-  count instances, not definitions. An instance's hierarchy edits stay its own.
 - **Breaking:** Metal coordination between residues no longer joins molecules;
   it is kept as `CoordinationProvenance` in
   `StructureProvenance::coordination`.
@@ -1612,16 +1454,11 @@ the main branch migrates by the table under "From the SampleSet API".
   out stale records (`WriteOmission::Coordination`, `CoordinationBonds`).
 - mmCIF interpretation treats an unstated `pdbx_metal_coordination_flag` as
   coordination when the component template flags the bond.
-- **Breaking:** `StructureInterpretIssue::ConnectionIgnored` is
-  `ConnectionsIgnored { connection_type, count }`, one issue per type.
 - **Breaking:** Solvation's ions use their Chemical Component Dictionary names
   (`NA`, `CL`, `IOD`) and leave implicit hydrogens to valence inference, so a
   solvated system writes to PDB and mmCIF and reads back.
-- **Breaking:** `TopologyEditor::chain`, `residue`, and `atom_site` and their
-  iterators return `EditChain`, `EditResidue`, and `EditAtomSite` by value.
-- An edit of a large system, and a hierarchy walk such as
-  `InstanceView::residues`, cost what they change or return; cloning a
-  structure copies no coordinates.
+- An edit of a large system, and a hierarchy walk, cost what they change or
+  return; cloning a structure copies no coordinates.
 - **Breaking:** The mmCIF writer writes chains that share a label as copies
   (`A-2`, `A-3`); `MmcifWriteErrorKind::DuplicateAsymId` is removed.
 - **Breaking:** The mmCIF writer states as `_struct_conn` rows only bonds its
@@ -1634,77 +1471,60 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** `kekule-potentials`' `minimize_with_observer` is
   `minimize_with(potential, structure, options, observer, run)`, whose
   `parallel::Run` can cancel (`MinimizationError::Cancelled`).
-- **Breaking:** OpenFF energies move from `kekule-potentials` to
-  `kekule-mm`. `kekule-openff`'s new default `mm` feature adds
-  `ParameterizedTopology::to_mm_system`, which lowers a parameterization to a
-  `kekule_mm::MmSystem`, keeping the order of the bonds, angles, torsions and
-  constraints so that rule identities stay readable by index; pair
-  exceptions with both scales zero become exclusions and the others scaled
-  pairs. Replace `OpenFfPotential::new(&parameters)?` with
+- **Breaking:** OpenFF energies move from `kekule-potentials` to `kekule-mm`.
+  `kekule_mm::openff::ParameterizedTopology::to_mm_system` lowers a
+  parameterization to a `kekule_mm::MmSystem`, keeping the order of the bonds,
+  angles, torsions and constraints so that rule identities stay readable by
+  index; pair exceptions with both scales zero become exclusions and the
+  others scaled pairs. Replace `OpenFfPotential::new(&parameters)?` with
   `MmPotential::new(parameters.to_mm_system()?)`, and
   `.with_charges(charges)?` on the potential with
   `MmPotential::new(parameters.to_mm_system()?.with_charges(charges)?)`.
-  `OpenFfPotentialError` splits into `kekule_openff::MmConversionError`
-  (`UnsupportedVdwMethod`, `UnsupportedElectrostaticsMethod`,
-  `ZeroTorsionDivisor`, `InvalidAtom` and `Unit`, with unchanged messages,
-  and `System`, `Cannot build the molecular-mechanics system.`, whose source
-  is a `kekule_mm::MmSystemError`); `OpenFfParameter` is
-  `kekule_mm::MmParameter`, with unchanged messages. `InvalidParameter` and
-  `ParameterCountMismatch` arrive as
-  `MmConversionError::System(MmSystemError::InvalidParameter { .. })` and
-  `System(MmSystemError::ParameterCountMismatch(_))`, which display
-  `Cannot build the molecular-mechanics system.` and carry the former error
-  as their source. A bond or angle parameter in the wrong dimension arrives
-  as `System(MmSystemError::Unit(_))`, and a non-finite torsion `idivf` now
-  fails as `System(MmSystemError::InvalidParameter { parameter:
-  MmParameter::TorsionIdivf, .. })`. A self-pair or duplicate pair exception
-  is `MmSystemError::SelfPair` or `DuplicatePair`, naming the atoms. The `openff_workflow` and `clean_up` examples are
-  `kekule-openff` examples.
+  `OpenFfPotentialError` is an `OpenffError` of kind
+  `OpenffErrorKind::Conversion`, whose detail is the old message and whose
+  source is a unit error or a `kekule_mm::MmSystemError`; `OpenFfParameter` is
+  `kekule_mm::MmParameter`. A self-pair or duplicate pair exception is
+  `MmSystemError::SelfPair` or `DuplicatePair`, naming the atoms. The
+  `openff_workflow` and `clean_up` examples are `kekule-mm` examples.
 - **Breaking:** NAGL charges move from `kekule-openff` to the new
-  `kekule-nagl` crate, which `kekule-openff` depends on and does not
-  re-export. Replace `kekule_openff::NaglModel` and `ModelIdentity` with
-  `kekule_nagl::NaglModel` and `ModelIdentity`, and add `kekule-nagl` to
-  the dependencies. `NaglModel::assign_charges` returns
+  `kekule-nagl` crate. Replace `kekule_openff::NaglModel` and
+  `ModelIdentity` with `kekule_nagl::NaglModel` and `ModelIdentity`, and add
+  `kekule-nagl` to the dependencies. `NaglModel::assign_charges` returns
   `kekule_nagl::NaglCharges` instead of `kekule_openff::ChargeAssignment`,
   which is removed; its `source()` is a `NaglSource` (`Lookup { inchi }` or
   `Inference`) and `model()` names the model. Its errors are
   `kekule_nagl::NaglError`, with the same kinds and messages, except that an
   invalid tag in a bundled normalization rule now reports
-  `NaglErrorKind::Model`, not `ErrorKind::ForceField`;
-  `kekule_openff::Error` converts from them. `ChargeMethod`,
-  `ChargeSource` and `ForceField::charge_model` keep their shape, with
-  `kekule_nagl::ModelIdentity`. `kekule-openff`'s `ash` feature enables
-  `kekule-nagl/ash`. `kekule-openff-ash` is unchanged; its published 0.3.x
-  documentation still names `kekule_openff::NaglModel::ash()`, now
-  `kekule_nagl::NaglModel::ash()`.
-- **Breaking:** `kekule-potentials`' `InteractionKind` is `TermKind`, and
-  `EvaluationError::InvalidGeometry`'s `interaction` is `term`;
-  `kekule-openff`'s `Interaction` is `ParameterAssignment`.
+  `NaglErrorKind::Model`, not `ErrorKind::ForceField`. `kekule-nagl`'s
+  `ash` feature enables the Ash model. `kekule-openff-ash` is unchanged; its
+  published 0.3.x documentation still names
+  `kekule_openff::NaglModel::ash()`, now `kekule_nagl::NaglModel::ash()`.
+- **Breaking:** `EvaluationError::InvalidGeometry`'s `interaction` is
+  `term`; `kekule-openff`'s `Interaction` is
+  `kekule_mm::openff::ParameterAssignment`.
 - **Breaking:** `kekule-potentials`' errors hold the shared payloads:
   `EvaluationError` and `MinimizationError` `IncompatibleTopology` are
   `TopologyMismatch(TopologyMismatch)`,
   `EvaluationError::GradientLengthMismatch` is
   `GradientCountMismatch(LengthMismatch)`, and
   `OpenFfPotentialError::AtomCountMismatch` is
-  `kekule_mm::MmSystemError::ParameterCountMismatch(LengthMismatch)`, counted by the new `Countable`
-  `Gradient`, `PartialCharge`, and `VdwParameter`; `PerAtomArray` is removed.
+  `kekule_mm::MmSystemError::ParameterCountMismatch(LengthMismatch)`,
+  counted by the new `Countable` `Gradient`, `PartialCharge`, and
+  `VdwParameter`; `PerAtomArray` is removed.
 - **Breaking:** Facts that several errors report are shared payloads in
   `diagnostics`, with one message each: `IndexOutOfRange`, `LengthMismatch`,
   `TopologyMismatch`, `CapacityExceeded`, and `UnknownHydrogenCount`, counted
   by `Countable`. The variants that carried them as fields now hold the
   payload, in `AlignmentError`, `BondDihedralError`, `CoordinateStereoError`,
-  `DenseArrayError`, `DsspError`, `GeometryError`, `HierarchyError`,
-  `MoleculeError`, `PeriodicError`, `PropertyError`, `ResonanceError`,
-  `SelectionError`, `SolvationError`, `StructureBuildError`, and
-  `TopologyBuildError`; a mismatch's
+  `DenseArrayError`, `DsspError`, `HierarchyError`, `PeriodicError`,
+  `PropertyError`, `SelectionError`, and `SolvationError`; a mismatch's
   `found` is `actual`.
 - **Breaking:** `MoleculeIdKind` and `TopologyIdKind` are removed;
   `IdentifierCapacityExceeded` and `CapacityOverflow` are
   `CapacityExceeded(CapacityExceeded)`.
-- **Breaking:** `ConjugationError`, `ResonancePerceptionError`, and
-  `ResonanceError` `UnknownHydrogens`, `CipRankingError` and
-  `CipAssignmentFailure` `UnknownHydrogenCount { atom }`, and
-  `MolecularDescriptorError::MissingImplicitHydrogens` are
+- **Breaking:** `ConjugationError` and `ResonanceError` `UnknownHydrogens`,
+  `CipRankingError` and `CipAssignmentFailure` `UnknownHydrogenCount { atom
+  }`, and `MolecularDescriptorError::MissingImplicitHydrogens` are
   `UnknownHydrogenCount(UnknownHydrogenCount)`.
 - **Breaking:** `GeometryEditError` and `MeasurementError` merge into
   `structure::CoordinateError`.
@@ -1716,49 +1536,25 @@ the main branch migrates by the table under "From the SampleSet API".
   `UnknownHydrogenCount`).
 - **Breaking:** `DsspCodeError` is `DsspError::InvalidCode`.
 - **Breaking:** "Issue" names only non-fatal report entries.
-  `CipAssignmentIssue`, `StereoValidationIssue`, `ValenceIssue`,
-  `DelocalizationIssue`, and `QueryStereoIssue` are `CipAssignmentFailure`,
-  `StereoViolation`, `ValenceViolation`, `DelocalizationViolation`, and
-  `QueryStereoViolation`, in `failures` and `violations` fields;
-  `MmcifWriteIssue` is `MmcifWriteErrorKind`; `MolfileInterpretationWarning`
-  is `MolfileInterpretIssue`, read with `MolfileInterpretationReport::issues`.
+  `CipAssignmentIssue`, `StereoValidationIssue`, `ValenceIssue`, and
+  `QueryStereoIssue` are `CipAssignmentFailure`, `StereoViolation`,
+  `ValenceViolation`, and `QueryStereoViolation`, in `failures` and
+  `violations` fields; `DelocalizationIssue` is gone; `MmcifWriteIssue` is
+  `MmcifWriteErrorKind`; `MolfileInterpretationWarning` is gone: read
+  `MolfileInterpretationReport::issues`.
 - **Breaking:** Errors box a payload only to stay under 128 bytes:
-  `MoleculeError::Property`, `TopologyBuildError::Property`, and
-  `RigidTransformError::Unit` are inline; `GeometryError::Array`,
-  `TopologyEditError` and `TopologySubsetError`'s `Molecule`, `Topology` or
-  `TopologyBuild`, and `Property`, `StructureEditError`'s `Position` and
-  `Property`, `SolvationError`'s `Unit`, `Cell`, `Position`, and `Build`, and
-  `kekule-potentials`' `MinimizationError`'s `Evaluation`, `Position`, and
-  `Unit` are boxed.
-- **Breaking:** `MoleculeEditor` edits a `DraftGraph`, which
-  `MoleculeEditor::graph` returns and the editor dereferences to; a published
-  `Molecule`'s graph is dense and never changes structure. `Graph` is generic
-  over `SlotLiveness` (`Dense` by default, `Sparse` for drafts), so its counts
-  take constant time and its atom, bond, and stereo iterators are exact-size
-  and double-ended.
-- Chain, residue, and atom-site views read a topology's hierarchy columns
-  directly, and `HierarchyBuilder` alone stages a hierarchy by ID; results are
-  unchanged.
-- **Breaking:** `PropertyTableMut` is the one table guard: topology and
-  structure drafts return `PropertyTableMut<'_, EditAtomId>` (and the other
-  handles) for `EditPropertyTableMut`, and its row key `R: TableRow` sets the
-  error type.
-- **Breaking:** `TopologyEditor::finish`, `try_finish`, and
-  `finish_with_correspondence` return a `Topology`, as the other drafts
-  return owned values; a no-op publication shares the source's layout.
-- **Breaking:** `StructureBuilder::topology_builder` and
-  `topology_builder_mut` are `topology` and `topology_mut`, as on
-  `StructureEditor`, and `StructureTopologyMut` is
-  `StructureBuilderTopologyMut`.
-- **Breaking:** `StructureBuilder`'s `hierarchy_mut`,
-  `add_molecule_definition`, `set_molecule_class`, and `clear_molecule_class`
-  move to `topology_mut()`, and return `TopologyBuildError`; read the staged
-  hierarchy, atoms, and bonds through `topology()`.
+  `SolvationError`'s `Cell`, `Position`, and `Build`, and
+  `kekule-potentials`' `MinimizationError`'s `Evaluation` and `Position`
+  are boxed.
+- **Breaking:** `PropertyTableMut` is the one table guard: a topology draft
+  returns `PropertyTableMut` where it returned `EditPropertyTableMut`.
+- **Breaking:** `TopologyEditor::finish` returns the `Topology` with its
+  `EditMap`, and `finish_with_correspondence` is gone; a no-op publication
+  shares the source's layout.
 - **Breaking:** `Bond`'s order is read with `Bond::order()`; the field is
   private.
 - **Breaking:** `AtomSelection::contains_index` and
-  `BondSelection::contains_index` are `contains_at`, like other methods that
-  take a dense index.
+  `BondSelection::contains_index` are `contains`, which takes an index.
 - **Breaking:** `Assembly::to_structure` returns an `AssemblyStructure`: the
   structure and an `AssemblyReport` of the bonds the build cut
   (`AssemblyCut`), the stereo copies lost to other generators' chains
@@ -1779,10 +1575,9 @@ the main branch migrates by the table under "From the SampleSet API".
 - Edited drafts publish an added atom placed in a residue that holds earlier
   atoms after the last of them, so residues stay contiguous for the PDB
   writer. The editor's per-atom APIs keep handle order.
-- **Breaking:** `PdbWriteErrorKind::ChainIdTooLong`, `ResidueNameTooLong`,
-  and `InsertionCodeTooLong` are `InvalidChainId`, `InvalidResidueName`, and
-  `InvalidInsertionCode`; the PDB writer refuses identifiers that are not
-  printable ASCII.
+- The PDB writer refuses identifiers that are not printable ASCII
+  (`PdbWriteErrorKind::InvalidChainId`, `InvalidResidueName`, and
+  `InvalidInsertionCode`).
 - **Breaking:** The PDB writer states every formal charge, `0` for a neutral
   atom. In a residue with hydrogens, readers take the `0` as evidence
   against a charged template.
@@ -1815,8 +1610,7 @@ the main branch migrates by the table under "From the SampleSet API".
   phosphonate phosphorus bonds covalently. A non-metal in a ring given as
   aromatic bonds takes the reading under which the ring localizes. Bonds no
   reading decides, such as a carbene's, and those of a residue without
-  hydrogens stay covalent and are reported
-  (`StructureInterpretIssue::MetalBondsUnstated`). A stated `_struct_conn`
+  hydrogens stay covalent and are reported. A stated `_struct_conn`
   bond keeps its type. Between residues such a bond stays coordination. The
   PDB writer lists a metal bond within one residue only when a reader gives
   its order back, and otherwise fails or omits it.
@@ -1825,17 +1619,9 @@ the main branch migrates by the table under "From the SampleSet API".
   metal-coordination flags, in place of `_struct_conn` rows. Components are
   grouped by upper-case identifier, as readers key them, and a dative bond
   without a metal stays a `_struct_conn` `metalc` row.
-- PDB interpretation reports atoms whose element came from a template
-  (`StructureInterpretIssue::ElementsFromTemplates`), unsigned charges
-  (`UnsignedCharges`), VMD hexadecimal numbering (`HexadecimalNumbers`),
-  and numbers that go back (`NumbersRestart`), each field named by a
-  `NumberField`. `PdbDocument::hexadecimal_numbers` lists the hexadecimal
-  ones.
-- **Breaking:** `MolfileInterpretIssue::CoordinateStereoValenceUnsupported`
-  names the first atom outside the valence model and its source line
-  (`atom`, `location`). Its `ValenceError` names atoms of the published
-  molecule.
-- **Breaking:** `traj::io::ZeroBoxPolicy` (`Reject`, `NoCell`) replaces
+- PDB interpretation reports atoms whose element came from a template and
+  unsigned charges.
+- **Breaking:** `kekule_traj::io::ZeroBoxPolicy` (`Reject`, `NoCell`) replaces
   `xtc::XtcCellPolicy`, and `with_zero_box` replaces `with_cell_policy` on
   `XtcReadOptions` and `XtcWriteOptions`. `TrrReadOptions::with_zero_box`
   reads the box of zeros GROMACS writes without periodic boundaries as a
@@ -1845,12 +1631,10 @@ the main branch migrates by the table under "From the SampleSet API".
   reader's open report counts them
   (`TrajectoryOpenNote::TrrFramesWithoutPositions`). They count against
   `TrajectoryIoLimits::max_frames`.
-- **Breaking:** frame indexes are version 3. They record how many TRR frames
-  without positions and XYZ frames with extra columns their frames cover. A
-  reader opened from an index notes them and counts them against
-  `max_frames`. Options that reject them refuse the index. Indexes of version
-  1 or 2 fail `TrajectoryFrameIndex::from_bytes` with `InvalidIndex`, and
-  opening from them scans the file.
+- A frame index records how many TRR frames without positions and XYZ
+  frames with extra columns its frames cover. A reader opened from an index
+  notes them and counts them against `max_frames`. Options that reject them
+  refuse the index.
 - **Breaking:** DCD readers read every complete frame in the file, whatever
   frame count `NSET` the header declares, as VMD and MDAnalysis do. An
   indexed reader's open report notes another count
@@ -1874,13 +1658,12 @@ the main branch migrates by the table under "From the SampleSet API".
   result, the error and a panic are those of one thread, except that a
   cancellation names one of the definitions being perceived.
 - Edits publish faster, with the same result. The fragments of a split
-  molecule are built over per-atom arrays, and `StructureEditor::finish`
-  skips the correspondence it drops. Appended residues and sites share their
-  source's labels, or copies of them when the source's tables hold many more
-  rows. The sites a chain rename changes get their new rows in one table.
+  molecule are built over per-atom arrays. Appended residues and sites share
+  their source's labels, or copies of them when the source's tables hold many
+  more rows. The sites a chain rename changes get their new rows in one table.
   An atom added to a residue finds its place from the added sites and their
-  residues, without a scan of every atom: attaching one atom to a ligand of
-  a structure of 100,716 atoms publishes in 5.6 ms instead of 15.7 ms.
+  residues, without a scan of every atom: attaching one atom to a ligand of a
+  structure of 100,716 atoms publishes in 5.6 ms instead of 15.7 ms.
 - Native files read and write faster, with the same bytes and equal results.
   The reader takes atoms, bonds, and value columns in bulk, and residues and
   sites that store equal labels share one row of them. The writer finds each
@@ -1897,29 +1680,28 @@ the main branch migrates by the table under "From the SampleSet API".
   `add_periodic_box`, `solvate`, their options, and every message are
   unchanged. Replace `kekule::solvation::` with `kekule::build::`. The
   TIP3P converter is `tools/build/convert-tip3p.ps1`.
-- **Breaking:** `kekule-potentials`' `ComponentKind` and `TermKind` are the
-  open, validated `ComponentKey` and `TermKey`. A custom key is namespaced,
-  `[a-z][a-z0-9_]*` segments joined by `.` (`alpb.polar`), at most
+- **Breaking:** `kekule-potentials`' `ComponentKind` and `InteractionKind` are
+  the open, validated `ComponentKey` and `TermKey`. A custom key is
+  namespaced, `[a-z][a-z0-9_]*` segments joined by `.` (`alpb.polar`), at most
   `MAX_KEY_LEN` bytes; a bare word is valid only as one of the well-known
   constants (`ComponentKey::BONDS`, `ANGLES`, `PROPER_TORSIONS`,
   `IMPROPER_TORSIONS`, `VAN_DER_WAALS`, `ELECTROSTATICS`, and the new
   `SOLVATION`; `TermKey::HARMONIC_BOND`, `HARMONIC_ANGLE`, `COSINE_ANGLE`,
-  `PROPER_TORSION`, `IMPROPER_TORSION`, `INVERSION`, `NONBONDED_PAIR`, and
-  the new `SOLVATION`), so `"bond"` fails with `KeyError`, whose message
-  names the kind of key and quotes at most 64 characters (`"bond" is not a
-  valid component key.`). `ComponentKey::from_static` and
-  `TermKey::from_static` build keys in constant contexts, rejecting invalid
-  text at compile time, so a potential can list its keys in a `static`.
-  Cloning a key never allocates. Keys parse from
-  their text (`FromStr`, `TryFrom<&str>`); built-in keys display their former
-  phrases, so messages are unchanged, and custom keys display quoted;
-  `ComponentKind::name` is that `Display`, and `as_str` gives the key's
-  text. `EnergyComponent::kind` and
-  `ComponentEvaluation::kind` are `key`, returning `&ComponentKey`;
-  `Energy::component` takes `&ComponentKey`; `EnergyComponent` is no longer
-  `Copy`. `EvaluationError::InvalidGeometry::term` is a `TermKey` and
+  `PROPER_TORSION`, `IMPROPER_TORSION`, `INVERSION`, `NONBONDED_PAIR`, and the
+  new `SOLVATION`), so `"bond"` fails with `KeyError`, whose message names the
+  kind of key and quotes at most 64 characters (`"bond" is not a valid
+  component key.`). `ComponentKey::from_static` and `TermKey::from_static`
+  build keys in constant contexts, rejecting invalid text at compile time, so
+  a potential can list its keys in a `static`. Cloning a key never allocates.
+  Keys parse from their text (`FromStr`, `TryFrom<&str>`); built-in keys
+  display their former phrases, so messages are unchanged, and custom keys
+  display quoted; `ComponentKind::name` is that `Display`, and `as_str` gives
+  the key's text. `EnergyComponent::kind` and `ComponentEvaluation::kind` are
+  `key`, returning `&ComponentKey`; `Energy::component` takes `&ComponentKey`;
+  `EnergyComponent` is no longer `Copy`.
+  `EvaluationError::InvalidGeometry::term` is a `TermKey` and
   `EvaluationError::DuplicateComponent` holds a `ComponentKey`.
-  `TermKind::Restraint` has no constant; name such a term with a key of
+  `InteractionKind::Restraint` has no constant; name such a term with a key of
   its own, such as `TermKey::new("mylib.wall")`.
   - Migrating an outside potential, such as an implicit solvent crate:
     replace `ComponentKind::X` with `ComponentKey::X` and compare keys with
@@ -1939,8 +1721,10 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Removed
 
-- **Breaking:** The `kekule-uff`, `kekule-openff` and `kekule-alpb` crates;
-  see "Changed". `ChargeModelNameError` is `NamespacedNameError`.
+- **Breaking:** `WaterModel` and `SolventOptions::water_model` and
+  `with_water_model` are removed: `solvate` adds TIP3P water, the one model
+  it had.
+- **Breaking:** The `kekule-openff` crate; see "Changed".
 
 - **Breaking:** The parsed records of the PDB, Molfile, and SMILES documents
   are private: `PdbAtom`, `PdbAtomKind`, `PdbConect`, `PdbCryst1`, `PdbLink`,
@@ -1957,23 +1741,19 @@ the main branch migrates by the table under "From the SampleSet API".
   sets; `LimitExceeded` states the bound that was reached. Also
   `perception::valence::represented_valence`.
 - **Breaking:** `Default` of `MoleculeCorrespondence`, `EditCorrespondence`,
-  `DenseCorrespondence`, `SubstructureMatchWork`, and the interpretation
+  `SubstructureMatchWork`, and the interpretation
   reports of Molfile, SDF, SMILES, and structures: a report comes from the
   operation it describes.
 - **Breaking:** `kekule-potentials` has no backends and no features: the
   `openff` module (`OpenFfPotential`, `OpenFfPotentialError`,
   `OpenFfParameter` and the `openff::ComponentEvaluation` re-export) and the
-  `openff`, `ash` and `uff` features are removed, and the crate depends only
-  on `kekule`. Depend on `kekule-mm` and on `kekule-openff` or `kekule-uff`
-  with their default `mm` feature instead; see the OpenFF entry under
-  Changed.
+  `openff` feature are removed, and the crate depends only on `kekule`.
+  Depend on `kekule-mm` instead; see the OpenFF entry under Changed.
 - **Breaking:** `descriptors::HydrogenCountPolicy`. `molecular_formula`,
   `average_mass`, and `monoisotopic_mass` take only the molecule and count
   every hydrogen; an inferred count without valence perception fails with
   `MolecularDescriptorError::UnknownHydrogenCount` instead of being omitted.
   Perceive first, or use a perceived topology.
-- **Breaking:** `TopologyEditor::new` and its `Default`; build a topology
-  from scratch with `TopologyBuilder`, or start an empty `StructureEditor`.
 - **Breaking:** `Ensemble`, `EnsembleMember`, its views, `EnsembleIter`,
   `EnsembleError`, `Ensemble::from_models`, and `from_molecule_positions`;
   build a `StructureSet` (`from_structures`, `from_geometries`) and its log
@@ -1984,7 +1764,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** `Trajectory::into_ensemble`; use `StructureSet::select` and
   `clear_velocities_and_forces`.
 - **Breaking:** `read_trajectory`, `write_trajectory`, and `FrameBuffer`'s
-  `from_frame`, `into_trajectory`, and `frame_mut`; use `read_structure_set`,
+  `into_trajectory` and `frame_mut`; use `read_structure_set`,
   `write_structure_set`, and a `Geometry` that a streaming reader fills.
 - **Breaking:** `interpret_ensemble`, `StructureEnsembleInterpretation`,
   `sdf::ensemble`, and `MmcifBlockSource::ensemble`; use
@@ -1992,24 +1772,6 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** `kekule_traj::analysis::AsFrameView`; pass a `StructureView`.
 - **Breaking:** `StructureError::InvalidWeight`; log weights are checked by
   `LogWeightError::NonFinite`.
-- **Breaking:** Since 0.4.0 only on the main branch: the `kekule::statistics`
-  module (`Weights`, `WeightSource`, `WeightsError`, `BiasWeights`,
-  `LeftOut`, `Unweighable`, `Estimator`, `CumulantOrder`, `Landscape`,
-  `LandscapeCell`, `LandscapeOptions`, `LandscapeError`, `Binning`,
-  `GridAxis`, `SurfaceQuantity`, `SampleObservations`, `StatisticsError`),
-  `structure::Sampling` and `ThermodynamicState` with the sampling record of
-  `StructureSet`, the
-  frame tables of `kekule::traj::frames` with `StructureSet::join_frames`,
-  the `observe_samples` methods of the accumulators, `Clustering`'s
-  `free_energies`, `ranked_by_population`, `covering`, and `collapse`, and
-  the native `Weights` and `Clustering` kinds with their `WGHT` and `CLST`
-  chunks and the set record's sampling field. Hosts own reweighting,
-  estimators, landscapes, sampling records, run records, and the persistence
-  of weights and clusterings. Set reductions and clustering take plain log
-  weights; RMSF accumulators are in `kekule::alignment`, contact occupancy
-  accumulators in `kekule::interactions`, and their error is
-  `structure::ObservationError`. `SetColumnsMut::remove` returns the removed
-  column and `clear` returns nothing, since no column is in use.
 - **Breaking:** `DcdWriter::finalize`; `finish` and `TrajectoryWriter::flush`
   write the frame count.
 - **Breaking:** `MmcifWriteErrorKind::MissingAtomProvenance`; the mmCIF
@@ -2017,14 +1779,16 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Fixed
 
+- A ring fused onto atoms the same placement draft added takes their fixed
+  hydrogen counts down, as it does at the draft's source atoms, so a
+  one-draft build no longer leaves them over-valent.
 - `AlpbPotential::new` accepts nitrogen drawn with five bonds, such as
   `[H]C([H])([H])N(=O)=O`, typing it as its charge-separated form; it failed
   to perceive its valence.
 
-- `kekule-nagl`'s `prepare_molecule`, and with it `kekule-openff`, no longer
-  refuses a bare metal ion with unpaired electrons, such as `[Cu+2]`, as a
-  radical. NAGL still refuses its element; a force field may have parameters
-  for it.
+- NAGL charges and OpenFF parameterization no longer refuse a bare metal
+  ion with unpaired electrons, such as `[Cu+2]`, as a radical. NAGL still
+  refuses its element; a force field may have parameters for it.
 - SMILES reads ring bonds with equal directional marks at both ends, such as
   `C\C=C/1OC(=C(O)C/1=O)C`, which failed. OpenSMILES has both ends repeat one
   symbol, so the marks state one direction, from the opening atom to the
@@ -2052,12 +1816,12 @@ the main branch migrates by the table under "From the SampleSet API".
   the caller's library as well: a carbon opens its double or triple bond, so
   a ketone bound to a serine is the hemiketal, and another atom takes a
   charge, so the boron of a boronic acid bound to a serine takes -1. Each
-  such residue is reported (`StructureInterpretIssue::LinksExceedTemplate`).
+  such residue is reported.
 - A residue whose model has one hydrogen more on the nitrogen of an imine or
   amidine than its template, such as benzamidine as benzamidinium, takes +1
   there instead of failing to read.
-- `kekule_nagl::prepare_molecule` counts a nitrogen's or phosphorus' valence
-  as RDKit does: fixed hydrogens count, and dative and zero-order bonds count
+- Preparation for NAGL counts a nitrogen's or phosphorus' valence as RDKit
+  does: fixed hydrogens count, and dative and zero-order bonds count
   nothing. A nitro group on an atom that also has such a bond is
   charge-separated, and a five-bonded nitrogen with an implicit hydrogen is
   reported for that hydrogen; both failed with "Cannot perceive the
@@ -2144,8 +1908,8 @@ the main branch migrates by the table under "From the SampleSet API".
     end. In PDB, a polymer residue numbered lower than the one before it,
     or of another linkage, also ends a run unless a link joins the two.
   - PDB `SEQRES` places a chain with substituted residues, at most a tenth,
-    and caps it does not list. A sequence that places nothing is reported
-    (`StructureInterpretIssue::SequenceNotPlaced`). The PDB writer writes
+    and caps it does not list. A sequence that places nothing is reported.
+    The PDB writer writes
     no `SEQRES` for a chain letter several chains share.
   - The mmCIF writer names chains without a label, as blank PDB chains,
     `A`, `B`, and so on.
@@ -2265,37 +2029,30 @@ the main branch migrates by the table under "From the SampleSet API".
 - Every SMILES writer brackets an aromatic atom whose hydrogens a reader
   would not infer, as the `[pH]` of 1H-phosphole, instead of only aromatic
   nitrogen.
-- A wedge that marks no stereocenter or axis is dropped and reported
-  (`MolfileInterpretIssue::StrayWedge`), and so is a directional mark
-  without a partner across a double bond that can have E/Z
-  (`SmilesInterpretationReport::unpaired_directional_bonds`), instead of
-  failing interpretation.
+- A wedge that marks no stereocenter or axis is dropped and reported, and so
+  is a directional mark without a partner across a double bond that can have
+  E/Z, instead of failing interpretation.
 - A wedge that marks stereo kekule cannot represent is dropped and reported
-  with the reason (`MolfileInterpretIssue::UnrepresentableStereo`,
-  `UnrepresentableStereoReason`): its atom has a zero-order or dative bond
-  or more than four neighbors, or ends several candidate axes.
+  with the reason (`UnrepresentableStereoReason`): its atom has a zero-order
+  or dative bond or more than four neighbors, or ends several candidate axes.
 - Molfile wedges, hashes, and wavy marks on aromatic (type 4) bonds are
   read, and an atropisomer wedge on a ring bond means the same whichever
   Kekulé structure localization picks.
 - A Molfile flat drawing whose chiral flag is unset keeps its drawn
-  configurations absolute and reports them
-  (`MolfileInterpretIssue::AbsoluteStereoWithoutChiralFlag`). 3D records,
+  configurations absolute and reports them. 3D records,
   whose coordinates specify configurations, never have this issue.
-- XYZ interpretation states that bond orders and charges are unknown
-  (`XyzInterpretIssue::BondOrdersAndChargesUnknown`) and reports atoms with
-  more single bonds than their largest valence
-  (`XyzInterpretIssue::ValenceExceeded`). Two non-metal atoms beyond the
-  radii sum plus 0.3 Å bond only within their valences
-  (`XyzInterpretIssue::LongContactNotBonded`), so the bridgeheads of
+- XYZ interpretation states that bond orders and charges are unknown and
+  reports atoms with more single bonds than their largest valence. Two
+  non-metal atoms beyond the radii sum plus 0.3 Å bond only within their
+  valences, so the bridgeheads of
   bicyclo[1.1.1]pentane stay unbonded, and a metal and a carbon bond only
   within the sum plus 0.2 Å, so a chelating carboxylate's carbon stays
   unbonded to its sodium or potassium. A metal and a carbon up to 0.45 Å
   beyond the sum, as Li and C in methyllithium's tetramer, are reported
-  unbonded (`XyzInterpretIssue::LongContactNotBonded`).
+  unbonded.
 - A neutral atom whose bonds imply a charge, in a Molfile or a residue
-  without template charges, takes it instead of hydrogens
-  (`MolfileInterpretIssue::ChargeFromBonds`,
-  `StructureInterpretIssue::ChargesFromBonds`). An onium centre, with more
+  without template charges, takes it instead of hydrogens and reports it.
+  An onium centre, with more
   bonded neighbors than its default valence such as the sulfur of
   trimethylsulfonium, takes +1. An atom with more bonds than any neutral
   valence allows, such as a quaternary nitrogen, takes +1 or -1, now in
@@ -2304,26 +2061,21 @@ the main branch migrates by the table under "From the SampleSet API".
   aluminium neighbor, of such an atom takes -1 with its +1, so DMSO, a
   phosphine oxide, trimethylamine N-oxide, or a nitro group drawn with a
   single bond, and a phosphine-, amine-, or THF-borane, keep their formula
-  and net charge (`MolfileInterpretIssue::ChargesSeparated`, and both atoms
-  in `ChargesFromBonds`).
+  and net charge, and both atoms are reported.
 - A non-metal atom bonded to metals whose bond valence its element does not
   allow, but would with some of those bonds not counted, takes no hydrogens
   and keeps its charge: a phosphine on palladium, a sulfide bridging three
-  iron atoms, or DMSO on ruthenium through sulfur or oxygen
-  (`MolfileInterpretIssue::MetalDonor`, `StructureInterpretIssue::MetalDonors`,
-  native issue kind 30).
+  iron atoms, or DMSO on ruthenium through sulfur or oxygen, and is
+  reported.
 - PDB and mmCIF interpretation leaves an onium centre without such a
   neighbor neutral in a residue whose bonds have no stated order, from atom
   distances or from records without orders, and reports the hydrogens it
-  took (`neutral_centres` of `StructureInterpretIssue::ResidueBondsInferred`
-  and `ResidueBondOrdersUnstated`).
+  took.
 - Valence perception infers no hydrogens on alkali, alkaline-earth, and
   p-block metals, polonium included, so a lone Na, Mg, or Al is no longer
-  NaH, MgH2, or AlH3 and `StructureEditor::add_hydrogens` adds none. Molfile
-  and PDB or mmCIF interpretation report one whose valence its element does
-  not allow, unbonded or under-bonded, as tin with three carbons
-  (`MolfileInterpretIssue::MetalValenceIncomplete`,
-  `StructureInterpretIssue::MetalValenceIncomplete`, native issue kind 29).
+  NaH, MgH2, or AlH3 and adding hydrogens adds none. Molfile and PDB or
+  mmCIF interpretation report one whose valence its element does not allow,
+  unbonded or under-bonded, as tin with three carbons.
 - A hydrogen atom joined only by zero-order or dative bonds, as a hydride on
   iron, infers no hydrogen of its own, so it is FeH, not FeH2.
 - Molfile writers state the valence of every atom whose inferred count a
@@ -2343,23 +2095,21 @@ the main branch migrates by the table under "From the SampleSet API".
   as many hydrogens as its order, as a disulfide replaces `HG`, instead of
   making the `SG` a thiolate. `SSBOND`, `CONECT`, and `_struct_conn` disulfides all read so.
 - Cysteine `SG` atoms within bonding distance that carry no hydrogen and no
-  stated link form a disulfide, with `BondEvidence::Disulfide` and
-  `StructureInterpretIssue::DisulfideInferred`; turning distance inference
-  off turns it off.
+  stated link form a disulfide, with `BondEvidence::Disulfide` and an
+  issue; turning distance inference off turns it off.
 - A residue whose name neither the caller's nor the bundled templates define
   takes the AMBER, else the CHARMM, template of that name when the template
   names all its heavy atoms, so AMBER `CYX` reads without
-  `ComponentLibrary::amber` (`StructureInterpretIssue::ForceFieldTemplate`).
-  The PDB and mmCIF writers leave out the bonds such a template gives.
+  `ComponentLibrary::amber`, and is reported. The PDB and mmCIF writers leave
+  out the bonds such a template gives.
 - A dictionary residue under CHARMM atom names, such as an isoleucine with
   `CD` or a C-terminal residue with `OT1` and `OT2`, reads without
   `ComponentLibrary::charmm`, with the dictionary template under those
-  names and so its hydrogens and charges. `ForceFieldTemplate` reports it.
-- PDB `CONECT` records state bond orders only in a bonded group of atoms
-  that lists some bond more than once. A residue without a template that
-  takes its bonds from records without orders, such as a ligand in a wwPDB
-  file, is reported (`StructureInterpretIssue::ResidueBondOrdersUnstated`)
-  instead of reading as silently saturated. mmCIF `_struct_conn` rows
+  names and so its hydrogens and charges, and is reported.
+- PDB `CONECT` records state bond orders only in a bonded group of atoms that
+  lists some bond more than once. A residue without a template that takes its
+  bonds from records without orders, such as a ligand in a wwPDB file, is
+  reported instead of reading as silently saturated. mmCIF `_struct_conn` rows
   without `pdbx_value_order` state no order either.
 - A connection record within a residue no longer turns its template off: a
   `LINK` within a sulfate no longer reads it as neutral S(OH)4. Records are
@@ -2394,13 +2144,12 @@ the main branch migrates by the table under "From the SampleSet API".
   exactly 0.9 nm in a 3.9 nm cube, where hundreds of pairs fell on a common
   cutoff.
 - SMILES interpretation omits E/Z that directional marks assert on a bond
-  without E/Z, so such molecules write as Molfile or SDF;
-  `SmilesInterpretationReport::omitted_double_bond_stereo` names the bonds.
+  without E/Z, so such molecules write as Molfile or SDF, and report the
+  bonds.
 - Ring perception of large nucleic acids, such as ribosomes, no longer
   exceeds its work limit.
-- A residue without template charges takes the charges its bonds imply
-  (`StructureInterpretIssue::ChargesFromBonds`), so 7-methylguanosine passes
-  valence perception.
+- A residue without template charges takes the charges its bonds imply, so
+  7-methylguanosine passes valence perception.
 - A DCD unit-cell or coordinate record whose size marker disagrees with the
   frame layout is corrupt.
 - `xyz::write` omits and reports a structure set's own properties when
@@ -2417,8 +2166,6 @@ the main branch migrates by the table under "From the SampleSet API".
   operation, and forms disulfides between copies.
 - Renaming a chain, or moving an atom site to another chain, updates the
   sites' chain identifiers, so writers name the chain as it is.
-  `StructureAppendReport::colliding_chains` lists appended chains whose
-  identifiers the draft already has.
 - Writers state provenance's coordination for the atoms that carry its
   partners' identity, chain and residue occurrence included, instead of the
   atoms that took the recorded IDs after an edit, so segments that share
@@ -2449,9 +2196,6 @@ the main branch migrates by the table under "From the SampleSet API".
 - A TRR file whose frames GROMACS wrote without positions, or with the box of
   zeros of a run without periodic boundaries, opens under the new options.
   It failed as a whole.
-- Appending structures one after another to a `StructureEditor` no longer
-  takes time quadratic in the draft's size: an append whose property columns
-  cannot clash with the draft's runs in place, without a copy.
 - Stereo perception no longer finds configurations a molecule cannot have
   ([stereo support](docs/stereo-support.md)):
   - The phosphorus of a phosphate, phosphonate or phosphinic acid and the
@@ -2463,10 +2207,8 @@ the main branch migrates by the table under "From the SampleSet API".
     amine is.
   - SMILES `@`, Molfile wedges and V3000 `CFG` parities at an atom that is
     no stereocenter, and SMILES E/Z marks at a double bond that is not
-    stereogenic, are dropped and reported
-    (`SmilesInterpretationReport::omitted_tetrahedral_stereo` and
-    `omitted_double_bond_stereo`, `MolfileInterpretIssue::StrayWedge` and
-    the new `StrayParity`), so one molecule has one canonical SMILES. A
+    stereogenic, are dropped and reported, so one molecule has one
+    canonical SMILES. A
     `CFG` parity at an amine nitrogen no longer fails the record.
   - A nitrogen at the bridgehead of a small cage is a stereocenter whatever
     its neighbors, so the nitrogens of Tröger's base keep their
@@ -2519,50 +2261,6 @@ the main branch migrates by the table under "From the SampleSet API".
     such a residue beside a chain break.
   - The PDB writer writes `SEQRES` for a chain with a gap between residue
     numbers above 9,999.
-
-### From the SampleSet API
-
-Between 0.4.0 and this release, the main branch had a `SampleSet` with an
-optional distribution of linear weights. A set now has no distribution:
-optional natural-log weights and a `Clustering` sit beside it, indexed by its
-geometries. The `Model` items became `Structure` items as listed under Changed.
-
-| SampleSet API | Current API |
-| --- | --- |
-| `structure::SampleSet<S>` | `StructureSet`, always in memory, with log weights and a `Clustering` beside it |
-| `Sample` (`from_model`) | `Geometry` (`from_structure`) |
-| `SampleView`, `SampleMut`, `SampleIter`, `SampleStorage` | `StructureView`, `GeometryMut`, `GeometryIter`; no storage |
-| `SampleRead` (`distribution`) | `traj::IndexedTrajectory` for a file, without `distribution` |
-| `SampleReadError`, `SampleSetError` | `TrajectoryIoError`, `StructureSetError` |
-| `SampleContext` (`membership`, `velocities`, `forces`) | Velocities and forces from the `StructureView`; no context |
-| `SampleSet::from_samples`, `from_models`, `into_samples` | `StructureSet::from_geometries`, `from_structures`, `into_geometries` |
-| `SampleSet::distribution`, `distribution_mut`, `set_distribution` | Log weights beside the set (`Option<&[Option<f64>]>`) |
-| `SampleSet::state`, `states`, `push_state`, `select_states`, `collapse` | `Clustering::members`, `representative`, `geometries_of`, `log_populations` |
-| `SampleSet::weighted_samples`, `Distribution::weighted_members` | Set reductions that take log weights |
-| `Members`, `Membership` | The geometries with a log weight; a geometry has no membership |
-| `Distribution::with_weights`, `weights`, `weight` | A `Vec<Option<f64>>` of log weights |
-| `Distribution::members`, `member_count` | The geometries with a log weight |
-| `SampleView::weight`, `state`, `is_representative` | The log weight at the geometry's index, `Clustering::cluster_of`, `representatives` |
-| `SampleObservations::all`, `of` over a distribution | `StructureSet::rmsf` and `contact_occupancy` with optional log weights, or an accumulator observing `StructureView`s |
-| `alignment::sample_rmsd`, `sample_aligned_rmsd` | `alignment::rmsd`, `aligned_rmsd` over `alignment::Geometries` |
-| `*_cancellable(.., &Cancellation)` | `*_with(.., Run)`, such as `perceive_with` |
-| `interpret_sample_set`, `StructureSampleSetInterpretation`, `StructureSampleSetInterpretOptions` | `interpret_structure_set`, `StructureSetInterpretation`, `StructureSetInterpretOptions` |
-| `XyzSampleSetInterpretation`, `XyzSampleSetInterpretOptions` | `XyzStructureSetInterpretation`, `XyzStructureSetInterpretOptions` |
-| `sdf::sample_set` | `sdf::structure_set`, without a distribution |
-| `traj::io::read_sample_set`, `write_sample_set(_to)` | `read_structure_set`, `write_structure_set(_to)` |
-| `open_indexed_sample_set(_from_index)`, `into_sample_set` | `open_indexed_trajectory(..)?.into_indexed_trajectory()`, a cached index by `TrajectoryOpenOptions::with_frame_index` |
-| `StructureField` | `GeometryField`, without `Weight`, `Energy`, `State`, `Temperature`, `StateProperties`, `Representative`, and `Membership` |
-| `sample_metadata`, `with_sample_metadata` | `geometry_metadata`, `with_geometry_metadata` |
-| `PdbWriteIssue`, `MmcifWriteIssue` (`UnrepresentableSample`, `EmptySampleSet`) | `PdbWriteErrorKind`, `MmcifWriteErrorKind` (`UnrepresentableGeometry`, `EmptyStructureSet`) |
-| `MmcifSampleField` | `MmcifSharedCategory` |
-| `kekule::geometry`, `PeriodicGeometry` | `kekule::math`, `Lattice` |
-| Native format version 5 | Version 1, with a new magic; older files are not read |
-| `FormatErrorDetail::NativeVersion { found, supported }` | `NativeVersion { found, oldest, newest }` |
-| `NativeKind::SampleSet`, `SampleSetInterpretation` | `NativeKind::StructureSet`, `StructureSetInterpretation` |
-| `NativeObject::into_sample_set`, `into_sample_set_interpretation` | `into_structure_set`, `into_structure_set_interpretation` |
-| `native::SampleSetDescription`, `into_sample_set_description` | Gone: a native set holds its geometries |
-| `NativeSource::interpreted_sample_set` | `NativeSource::interpreted_structure_set` |
-| `FormatErrorDetail::NativeExternalSamples` | Gone |
 
 ## [0.4.0] - 2026-10-17
 

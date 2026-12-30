@@ -263,12 +263,6 @@ fn annotated(conflict: Option<&str>) -> Structure {
         .atoms_mut()
         .insert(key("tag"), column(atom_count, 900, false))
         .unwrap();
-    structure
-        .geometry_mut()
-        .properties_mut()
-        .bonds_mut()
-        .insert(key("tag"), column(bond_count, 1000, false))
-        .unwrap();
     for i in (0..atom_count).step_by(2) {
         let row = AtomIndex::new(i as u32);
         structure
@@ -415,7 +409,6 @@ fn complete_import_preserves_every_topology_scope_and_shares_unique_molecules() 
     assert_import(&source, &target, &landings[1]);
     // The destination's own atoms keep their rows in every table.
     assert_same_rows(source.properties().atoms(), target.properties().atoms());
-    assert_same_rows(source.properties().bonds(), target.properties().bonds());
     let (from, to) = (
         source.topology().properties(),
         target.topology().properties(),
@@ -578,16 +571,22 @@ fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
 
 #[test]
 fn all_property_domain_conflicts_roll_back_and_can_be_retried() {
-    for domain in ["topology atom", "topology bond", "chain", "residue"] {
+    for (domain, table) in [
+        ("topology atom", "atom"),
+        ("topology bond", "bond"),
+        ("chain", "chain"),
+        ("residue", "residue"),
+    ] {
         let destination = annotated(None);
         let incompatible = annotated(Some(domain));
         let mut editor = destination.topology().edit();
         let first = editor.append(destination.topology()).unwrap();
         let before = format!("{editor:?}");
         let error = editor.append(incompatible.topology()).unwrap_err();
-        // The domain is the message; the conflicting key is in the source.
+        // The table is the message; the conflicting key is in the source.
         let chain = error_chain(&error);
-        assert!(chain.contains(domain), "{chain}");
+        let message = format!("Cannot append the {table} properties.");
+        assert!(chain.starts_with(&message), "{chain}");
         assert!(chain.contains("tag"), "{chain}");
         assert_eq!(format!("{editor:?}"), before, "rollback for {domain}");
         let second = editor.append(destination.topology()).unwrap();
@@ -682,7 +681,7 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
     assert!(matches!(
         editor.append(source.topology()),
         Err(TopologyEditError::AppendProperty {
-            domain: PropertyDomain::TopologyAtoms,
+            domain: PropertyDomain::Atoms,
             ..
         })
     ));
@@ -705,7 +704,7 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
     assert!(matches!(
         editor.append(source.topology()),
         Err(TopologyEditError::AppendProperty {
-            domain: PropertyDomain::TopologyAtoms,
+            domain: PropertyDomain::Atoms,
             ..
         })
     ));

@@ -8,10 +8,9 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// A stable, structured molecular formula.
-///
-/// Terms are stored in Hill order and keep unlabeled and isotope-labeled atoms
-/// separate. The aggregate formal charge is the sum over all live atoms.
+/// A molecular formula, its terms in Hill order with unlabeled and
+/// isotope-labeled atoms kept apart, and the formal charge summed over all
+/// live atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MolecularFormula {
     pub(super) terms: Vec<FormulaTerm>,
@@ -100,7 +99,7 @@ impl fmt::Display for MolecularFormula {
     }
 }
 
-/// Constructs the structured molecular formula, every hydrogen included.
+/// The molecular formula, every hydrogen included.
 ///
 /// # Errors
 ///

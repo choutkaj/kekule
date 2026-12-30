@@ -99,21 +99,9 @@ name = "assembly_build"
 harness = false
 
 [[bench]]
-name = "codec_throughput"
-harness = false
-
-[[bench]]
 name = "frame_workflow"
 harness = false
 
 [[bench]]
-name = "geometry_storage"
-harness = false
-
-[[bench]]
 name = "clustering_fits"
-harness = false
-
-[[bench]]
-name = "pooled_reads"
 harness = false

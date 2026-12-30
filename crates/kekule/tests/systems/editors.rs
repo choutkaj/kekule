@@ -365,14 +365,8 @@ fn deletion_prunes_hierarchy_and_carries_properties_and_coordinates() {
 
 #[test]
 fn two_publications_of_one_draft_have_equal_content_and_their_own_layouts() {
-    let mut source = structure("CCC");
+    let source = structure("CCC");
     let bonds = source.topology().bond_ids().collect::<Vec<_>>();
-    source
-        .geometry_mut()
-        .properties_mut()
-        .bonds_mut()
-        .set_value(key("dynamic"), bonds[1], Some(PropertyValue::Int(17)))
-        .unwrap();
     let mut editor = source.topology().edit();
     editor
         .properties_mut()
@@ -397,14 +391,6 @@ fn two_publications_of_one_draft_have_equal_content_and_their_own_layouts() {
     assert_eq!(finished.positions(), source.positions());
     let bond = first_map.bond(bonds[1]).unwrap();
     assert_eq!(bond, BondIndex::new(0));
-    assert_eq!(
-        finished
-            .properties()
-            .bonds()
-            .value(&key("dynamic"), bond)
-            .unwrap(),
-        Some(PropertyValue::Int(17))
-    );
     assert_eq!(
         finished
             .topology()
@@ -588,15 +574,9 @@ fn unchanged_publication_keeps_perception_and_columns_round_trip() {
 }
 
 #[test]
-fn rewiring_keeps_bond_identity_and_both_annotation_scopes() {
-    let mut source = structure("CC.O");
+fn rewiring_keeps_bond_identity_and_properties() {
+    let source = structure("CC.O");
     let bond = source.topology().bond_ids().next().unwrap();
-    source
-        .geometry_mut()
-        .properties_mut()
-        .bonds_mut()
-        .set_value(key("dynamic"), bond, Some(PropertyValue::Int(10)))
-        .unwrap();
     let mut editor = source.topology().edit();
     let atoms = editor.atom_ids().collect::<Vec<_>>();
     editor
@@ -618,14 +598,6 @@ fn rewiring_keeps_bond_identity_and_both_annotation_scopes() {
     assert!(same_molecule(topology, a, b));
     assert!(!same_molecule(topology, a, isolated));
     assert_eq!(actual.endpoints(), (a, b));
-    assert_eq!(
-        result
-            .properties()
-            .bonds()
-            .value(&key("dynamic"), target)
-            .unwrap(),
-        Some(PropertyValue::Int(10))
-    );
     assert_eq!(
         topology
             .properties()
@@ -735,26 +707,17 @@ fn geometry_property_batch_recreation_preserves_signed_zero() {
 #[test]
 fn property_batches_are_transactional_and_follow_ordered_update_semantics() {
     // `$read` and `$write` are evaluated afresh at each use.
-    macro_rules! check_batches {
-        ($read:expr, $write:expr, $atoms:expr, $bonds:expr) => {{
-            let (atoms, bonds): (Vec<AtomIndex>, Vec<BondIndex>) = ($atoms, $bonds);
+    macro_rules! check_atom_batches {
+        ($read:expr, $write:expr, $atoms:expr) => {{
+            let atoms: Vec<AtomIndex> = $atoms;
             $write
                 .atoms_mut()
                 .set_value(key("untouched"), atoms[0], Some(PropertyValue::Int(1)))
                 .unwrap();
-            $write
-                .bonds_mut()
-                .set_value(key("untouched"), bonds[0], Some(PropertyValue::Int(2)))
-                .unwrap();
             let untouched_atoms = $read.atoms().get(&key("untouched")).cloned();
-            let untouched_bonds = $read.bonds().get(&key("untouched")).cloned();
             $write
                 .atoms_mut()
                 .set_value(key("edited"), atoms[0], Some(PropertyValue::Int(3)))
-                .unwrap();
-            $write
-                .bonds_mut()
-                .set_value(key("edited"), bonds[0], Some(PropertyValue::Int(3)))
                 .unwrap();
             $write
                 .atoms_mut()
@@ -805,6 +768,24 @@ fn property_batches_are_transactional_and_follow_ordered_update_semantics() {
                 )
                 .is_err());
             assert_eq!($read.atoms().get(&key("edited")).cloned(), snapshot);
+            assert_eq!(
+                $read.atoms().get(&key("untouched")).cloned(),
+                untouched_atoms
+            );
+        }};
+    }
+    macro_rules! check_bond_batches {
+        ($read:expr, $write:expr, $bonds:expr) => {{
+            let bonds: Vec<BondIndex> = $bonds;
+            $write
+                .bonds_mut()
+                .set_value(key("untouched"), bonds[0], Some(PropertyValue::Int(2)))
+                .unwrap();
+            let untouched_bonds = $read.bonds().get(&key("untouched")).cloned();
+            $write
+                .bonds_mut()
+                .set_value(key("edited"), bonds[0], Some(PropertyValue::Int(3)))
+                .unwrap();
             $write
                 .bonds_mut()
                 .set_values(
@@ -838,10 +819,6 @@ fn property_batches_are_transactional_and_follow_ordered_update_semantics() {
                 .unwrap();
             assert!($read.bonds().get(&key("edited")).is_none());
             assert_eq!(
-                $read.atoms().get(&key("untouched")).cloned(),
-                untouched_atoms
-            );
-            assert_eq!(
                 $read.bonds().get(&key("untouched")).cloned(),
                 untouched_bonds
             );
@@ -856,7 +833,8 @@ fn property_batches_are_transactional_and_follow_ordered_update_semantics() {
         .insert(key("owner"), PropertyValue::String("retained".into()))
         .unwrap();
     let (atoms, bonds) = (editor.atom_ids().collect(), editor.bond_ids().collect());
-    check_batches!(editor.properties(), editor.properties_mut(), atoms, bonds);
+    check_atom_batches!(editor.properties(), editor.properties_mut(), atoms);
+    check_bond_batches!(editor.properties(), editor.properties_mut(), bonds);
     assert_eq!(
         editor.properties().owner().get(&key("owner")),
         Some(&PropertyValue::String("retained".into()))
@@ -869,15 +847,10 @@ fn property_batches_are_transactional_and_follow_ordered_update_semantics() {
         .owner_mut()
         .insert(key("owner"), PropertyValue::String("retained".into()))
         .unwrap();
-    let (atoms, bonds) = (
-        source.topology().atom_ids().collect(),
-        source.topology().bond_ids().collect(),
-    );
-    check_batches!(
+    check_atom_batches!(
         source.properties(),
         source.geometry_mut().properties_mut(),
-        atoms,
-        bonds
+        source.topology().atom_ids().collect()
     );
     assert_eq!(
         source.properties().owner().get(&key("owner")),
@@ -1428,6 +1401,28 @@ fn editor_property_guards_reject_deleted_rows_with_the_typed_error() {
         Err(PropertyError::RemovedRow {
             index: chain.index()
         })
+    );
+    // Clearing a deleted row is a no-op, and reading it fails.
+    properties
+        .atoms_mut()
+        .set_value(key("tag"), oxygen, None)
+        .unwrap();
+    let removed = |index: usize| PropertyError::RemovedRow { index };
+    assert_eq!(
+        properties.atoms().value(&key("tag"), oxygen),
+        Err(removed(oxygen.index()))
+    );
+    assert_eq!(
+        properties.atoms().row_has_data(oxygen),
+        Err(removed(oxygen.index()))
+    );
+    assert_eq!(
+        properties.bonds().value_ref(&key("tag"), bond),
+        Err(removed(bond.index()))
+    );
+    assert_eq!(
+        properties.chains().value(&key("tag"), chain),
+        Err(removed(chain.index()))
     );
     editor
         .properties_mut()

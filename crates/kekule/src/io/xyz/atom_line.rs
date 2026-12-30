@@ -1,5 +1,5 @@
 //! The atom lines of XYZ text, as the document parser and the trajectory
-//! reader of `traj::io::xyz` both read them.
+//! readers of `kekule-traj` both read them.
 //!
 //! An atom line holds an element token, three Cartesian coordinates, and
 //! optionally further whitespace-separated columns, as extended XYZ writes
@@ -12,7 +12,7 @@ use crate::molecule::Element;
 /// An atom line split into its element token, its position, and the columns
 /// after the coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct AtomLine<'a> {
+pub struct AtomLine<'a> {
     /// The element token as written.
     pub(crate) element: &'a str,
     /// The coordinates, each a finite number.
@@ -20,6 +20,30 @@ pub(crate) struct AtomLine<'a> {
     /// The columns after the coordinates, verbatim from the first to the
     /// last non-whitespace character, or `None` when there are none.
     pub(crate) extra: Option<&'a str>,
+}
+
+impl<'a> AtomLine<'a> {
+    /// The element token as written, such as `"o"` or `"8"`.
+    pub const fn element_token(&self) -> &'a str {
+        self.element
+    }
+
+    /// The element the token names: a symbol in any letter case, or an
+    /// atomic number. `None` when it names none.
+    pub fn element(&self) -> Option<Element> {
+        element_of_token(self.element)
+    }
+
+    /// The three coordinates, each finite, in the file's length unit.
+    pub const fn position(&self) -> Point3 {
+        self.position
+    }
+
+    /// The columns after the coordinates, verbatim from the first to the
+    /// last non-whitespace character, or `None` when there are none.
+    pub const fn extra(&self) -> Option<&'a str> {
+        self.extra
+    }
 }
 
 /// Why a line is not an atom line.
@@ -84,9 +108,17 @@ pub(crate) fn element_of_token(token: &str) -> Option<Element> {
     Element::from_symbol(&symbol)
 }
 
-/// Whether `prefix` starts as XYZ does: a positive atom count, a comment
-/// line, and an atom line with a known element.
-pub(crate) fn looks_like_xyz(prefix: &[u8]) -> bool {
+/// Whether `prefix`, the first bytes of an input, starts as XYZ does: a
+/// positive atom count, a comment line, and an atom line with a known
+/// element. Format detection uses it; it does not validate the input.
+///
+/// ```
+/// use kekule::xyz::frame::looks_like_xyz;
+///
+/// assert!(looks_like_xyz(b"1\nhelium\nHe 0 0 0\n"));
+/// assert!(!looks_like_xyz(b"HEADER    PROTEIN\n"));
+/// ```
+pub fn looks_like_xyz(prefix: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(prefix) else {
         return false;
     };

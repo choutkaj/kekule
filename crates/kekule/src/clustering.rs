@@ -8,23 +8,20 @@
 //! [`DistanceMatrix`] is indexed by member position, the `i`th member; a
 //! [`Clustering`] is indexed by geometry, and geometries that are not
 //! members are in no cluster. Errors name geometry indices. Clustering
-//! never changes the set, and a set over a file clusters as one in memory
-//! does: each member is lent or read once and only its fitted atoms are
-//! kept. Log weights that do not fit the set fail with
+//! never changes the set; each member is lent or read once and only its
+//! fitted atoms are kept. Log weights that do not fit the set fail with
 //! [`ClusteringError::LogWeights`].
 //!
 //! A clustering's populations are the exact sums of its members' weights
-//! ([`Clustering::log_populations`]), so they follow the members whatever
-//! the method.
+//! ([`Clustering::log_populations`]), whatever the method.
 //!
 //! [`StructureSet::cluster_hierarchical`] cuts the [`Dendrogram`] of a
 //! [`DistanceMatrix`], such as [`fitted_rmsd`](crate::alignment::fitted_rmsd)
-//! over [`AllPairs`] of the same members, at a
-//! height or into a number of clusters, and represents each cluster by its
-//! weighted medoid. Complete linkage cut at height `h` bounds every
-//! cluster's diameter by `h`. [`Dendrogram::clustering`] cuts a kept
-//! dendrogram again without the distances, each cluster represented by its
-//! heaviest member.
+//! over [`AllPairs`] of the same members, at a height or into a number of
+//! clusters, and represents each cluster by its weighted medoid. Complete
+//! linkage cut at height `h` bounds every cluster's diameter by `h`.
+//! [`Dendrogram::clustering`] cuts a kept dendrogram again without the
+//! distances, each cluster represented by its heaviest member.
 //!
 //! The `_with` RMSD functions over [`AllPairs`] and
 //! [`StructureSet::cluster_by_radius_with`] take a
@@ -39,12 +36,12 @@
 //! distance from every member to its nearest medoid, so heavy members
 //! attract medoids.
 //!
-//! [`StructureSet::cluster_by_radius`] is leader clustering on fitted RMSD.
-//! It needs no matrix, so it scales to larger sets. With a
+//! [`StructureSet::cluster_by_radius`] is leader clustering on fitted RMSD
+//! and needs no matrix. With a
 //! [`SymmetricSelection`](crate::alignment::SymmetricSelection) and a small
 //! radius it merges rotamers, copies of one conformer that differ only by
-//! exchanged equivalent atoms. Weighted by energy, the merged cluster gains
-//! the population of every rotamer, its degeneracy:
+//! exchanged equivalent atoms, and the merged cluster's population counts
+//! their degeneracy:
 //!
 //! ```
 //! use std::error::Error;

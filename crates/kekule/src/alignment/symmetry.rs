@@ -13,10 +13,10 @@ use super::AlignmentError;
 /// of the molecular graph allows, for symmetry-corrected fitting and RMSD.
 ///
 /// Pass it wherever [`super::FitAtoms`] is accepted. Fits and RMSDs then
-/// report the minimum over all permutations, so equivalent atoms (the
-/// hydrogens of a methyl group, the ortho carbons of a flipped phenyl ring,
-/// the oxygens of a carboxylate) are paired with whichever counterpart is
-/// closest. Ties keep the earliest permutation; the identity is first.
+/// report the minimum over all permutations, so equivalent atoms (methyl
+/// hydrogens, the ortho carbons of a flipped phenyl, carboxylate oxygens)
+/// pair with the closest counterpart. Ties keep the earliest permutation;
+/// the identity is first.
 ///
 /// # Equivalence
 ///
@@ -29,22 +29,20 @@ use super::AlignmentError;
 /// aromaticity are ignored, so localized resonance forms of carboxylates,
 /// nitro groups, guanidinium, and Kekulé rings stay symmetric. Inferred
 /// hydrogen counts of an unperceived topology are read from a perceived
-/// snapshot; the topology itself is unchanged. Stereo is not considered: a
-/// permutation that mirrors a stereocenter is admitted, and simply gives a
-/// larger RMSD for a rigid structure.
+/// copy. Stereo is ignored: a permutation that mirrors a stereocenter is
+/// admitted and gives a larger RMSD for a rigid structure.
 ///
 /// # Cost
 ///
 /// The search is exact: graph refinement only rules out mappings. Each
-/// permutation is fitted or measured separately, so fused costs grow with
-/// [`Self::permutation_count`]. The count multiplies across independent
-/// symmetric groups, and selecting explicit hydrogens of many methyl groups
-/// quickly reaches the limits; select heavy atoms, or omit symmetric side
-/// chains of large biomolecules, to keep the count small. Exceeding a limit
+/// permutation is fitted or measured separately, so cost grows with
+/// [`Self::permutation_count`], which multiplies across independent
+/// symmetric groups. Explicit hydrogens of many methyl groups quickly reach
+/// the limits; select heavy atoms to keep the count small. Exceeding a limit
 /// is an error, never a truncated result.
 ///
-/// The value is bound to its selection's topology layout and is reusable
-/// across every structure, member, and frame of that layout.
+/// The value is bound to its selection's topology layout and reusable for
+/// every structure and frame of it.
 #[derive(Debug, Clone)]
 pub struct SymmetricSelection {
     selection: AtomSelection,
@@ -100,7 +98,7 @@ impl SymmetricSelection {
         &self.selection
     }
 
-    /// The number of selected atoms.
+    /// Number of selected atoms.
     pub fn len(&self) -> usize {
         self.selection.len()
     }
@@ -110,7 +108,7 @@ impl SymmetricSelection {
         self.selection.is_empty()
     }
 
-    /// The number of admitted permutations, including the identity.
+    /// Number of admitted permutations, including the identity.
     pub fn permutation_count(&self) -> usize {
         self.permutations.len()
     }

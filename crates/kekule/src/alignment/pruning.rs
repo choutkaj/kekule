@@ -3,7 +3,7 @@
 use crate::structure::StructureView;
 use crate::units::Length;
 
-use super::rigid::{kabsch_pairs, measure_pairs, MIN_FIT_ATOMS};
+use super::rigid::{best_coordinates_kabsch, kabsch_pairs, measure_pairs, MIN_FIT_ATOMS};
 use super::{
     AlignmentError, AlignmentOptions, Coordinates, FitAtoms, NormalizedWeights, Pairs,
     RigidAlignment, Weighting,
@@ -72,8 +72,7 @@ pub struct PrunedAlignment {
 }
 
 impl PrunedAlignment {
-    /// The final fit, over the kept pairs: its transform, and its RMSD and
-    /// pair count over them.
+    /// The final fit over the kept pairs.
     pub const fn alignment(&self) -> &RigidAlignment {
         &self.alignment
     }
@@ -83,7 +82,7 @@ impl PrunedAlignment {
         &self.kept
     }
 
-    /// The number of all pairs, kept or not.
+    /// Number of pairs, kept or not.
     pub const fn pair_count(&self) -> usize {
         self.pair_count
     }
@@ -105,9 +104,6 @@ impl PrunedAlignment {
 /// fewer than three. Each fit is the Kabsch fit of [`fit`](super::fit) over
 /// the kept pairs, with their weights from [`PruningOptions::fit`]. A
 /// symmetric selection is pruned under the permutation the first fit takes.
-///
-/// The result holds the last fit, the kept pairs, and the RMSD over all
-/// pairs under the last fit's transform.
 ///
 /// # Errors
 ///
@@ -162,19 +158,8 @@ pub fn fit_pruned<'a>(
     let policy = options.fit.periodic_policy();
     let (moving, reference) = (Coordinates::from(moving), Coordinates::from(reference));
 
-    // The first fit over all pairs, under the best permutation; ties keep the
-    // earliest.
-    let mut best: Option<(usize, RigidAlignment)> = None;
-    for (index, pairs) in sets.iter().enumerate() {
-        let alignment = kabsch_pairs(moving, reference, pairs, weights, policy)?;
-        if best
-            .as_ref()
-            .is_none_or(|(_, best)| alignment.rmsd().as_nm() < best.rmsd().as_nm())
-        {
-            best = Some((index, alignment));
-        }
-    }
-    let (set, mut alignment) = best.ok_or(AlignmentError::EmptySelection)?;
+    // The first fit over all pairs, under the best permutation.
+    let (set, mut alignment) = best_coordinates_kabsch(moving, reference, &sets, weights, policy)?;
     let pairs = &sets[set];
 
     let mut kept: Vec<usize> = (0..pairs.len()).collect();

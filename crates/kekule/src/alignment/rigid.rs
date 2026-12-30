@@ -199,27 +199,29 @@ pub(crate) fn best_kabsch<'m, 'r>(
     policy: PeriodicPolicy,
 ) -> Result<RigidAlignment, AlignmentError> {
     best_coordinates_kabsch(moving.into(), reference.into(), sets, weights, policy)
+        .map(|(_, alignment)| alignment)
 }
 
-/// [`best_kabsch`] on coordinates, kept out of line: inlined into its
-/// callers, such as the pairwise matrix's loop, the kernel compiles to
-/// slower code and a fit takes about 40 % longer.
+/// [`best_kabsch`] on coordinates, with the index of the winning set; kept
+/// out of line: inlined into its callers, such as the pairwise matrix's
+/// loop, the kernel compiles to slower code and a fit takes about 40 %
+/// longer.
 #[inline(never)]
-fn best_coordinates_kabsch(
+pub(super) fn best_coordinates_kabsch(
     moving: Coordinates<'_>,
     reference: Coordinates<'_>,
     sets: &[Pairs],
     weights: NormalizedWeights<'_>,
     policy: PeriodicPolicy,
-) -> Result<RigidAlignment, AlignmentError> {
-    let mut best: Option<RigidAlignment> = None;
-    for pairs in sets {
+) -> Result<(usize, RigidAlignment), AlignmentError> {
+    let mut best: Option<(usize, RigidAlignment)> = None;
+    for (index, pairs) in sets.iter().enumerate() {
         let alignment = kabsch_pairs(moving, reference, pairs, weights, policy)?;
         if best
             .as_ref()
-            .is_none_or(|best| alignment.rmsd.as_nm() < best.rmsd.as_nm())
+            .is_none_or(|(_, best)| alignment.rmsd.as_nm() < best.rmsd.as_nm())
         {
-            best = Some(alignment);
+            best = Some((index, alignment));
         }
     }
     best.ok_or(AlignmentError::EmptySelection)
@@ -419,10 +421,8 @@ pub enum Weighting<'a> {
 pub enum PeriodicPolicy {
     /// Reject either input when it carries a periodic cell.
     RejectPeriodic,
-    /// Ignore cells and use the stored Cartesian coordinates directly.
-    ///
-    /// This performs no imaging, wrapping, unwrapping, minimum-image
-    /// correction, or molecule reconstruction.
+    /// Ignore cells and use the stored Cartesian coordinates, with no
+    /// imaging, wrapping or molecule reconstruction.
     #[default]
     UseStoredCoordinates,
 }
@@ -436,18 +436,17 @@ pub struct RigidAlignment {
 }
 
 impl RigidAlignment {
-    /// Returns the transform mapping moving coordinates into reference
-    /// coordinates.
+    /// The transform mapping moving coordinates into reference coordinates.
     pub const fn transform(&self) -> RigidTransform {
         self.transform
     }
 
-    /// Returns post-fit weighted RMSD.
+    /// Post-fit weighted RMSD.
     pub const fn rmsd(&self) -> Length {
         self.rmsd
     }
 
-    /// Returns the number of selected atom correspondences used by the fit.
+    /// Number of atom pairs the fit used.
     pub const fn selected_atom_count(&self) -> usize {
         self.selected_atom_count
     }
@@ -565,7 +564,7 @@ pub enum AlignmentError {
     /// Fixed-size numerical accumulation or decomposition did not produce a
     /// finite, converged solution.
     NumericalFailure,
-    /// The existing rigid-transform invariant rejected the fitted result.
+    /// The fitted result is not a valid rigid transform.
     InvalidRigidTransform(RigidTransformError),
     /// RMSD requires at least one atom pair.
     EmptySelection,

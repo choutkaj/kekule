@@ -1317,14 +1317,6 @@ fn install_molfile_stereo_groups(
     if groups.is_empty() {
         return Ok(());
     }
-    // A group is installed per molecule: an absolute group that spans
-    // several is split at their boundaries.
-    let mut component_of = vec![0; molecule.atom_slot_count()];
-    for (component, atoms) in molecule.connected_components().into_iter().enumerate() {
-        for atom in atoms {
-            component_of[atom.index()] = component;
-        }
-    }
     for group in groups {
         let error = |kind, message: &str| interpret_error_at(kind, group.location, message);
         let kind = match group.kind {
@@ -1332,54 +1324,43 @@ fn install_molfile_stereo_groups(
             MolfileStereoGroupKind::Or(_) => StereoGroupKind::Or,
             MolfileStereoGroupKind::And(_) => StereoGroupKind::And,
         };
-        let mut by_component = BTreeMap::<usize, Vec<AtomIndex>>::new();
+        let mut seen_atoms = BTreeSet::new();
+        let mut members = BTreeSet::new();
         for &source in &group.atoms {
             let atom = AtomIndex::from_index(source);
-            if molecule.atom(atom).is_some() {
-                by_component
-                    .entry(component_of[atom.index()])
-                    .or_default()
-                    .push(atom);
+            if molecule.atom(atom).is_none() {
+                continue;
             }
-        }
-        if by_component.len() > 1 && kind != StereoGroupKind::Absolute {
-            return Err(error(
-                DiagnosticKind::Unsupported,
-                "A relative V3000 stereo group spans disconnected molecules. It is not supported.",
-            ));
-        }
-        for atoms in by_component.into_values() {
-            let mut seen_atoms = BTreeSet::new();
-            let mut members = BTreeSet::new();
-            for atom in atoms {
-                if !seen_atoms.insert(atom) {
-                    return Err(error(
-                        DiagnosticKind::Inconsistent,
-                        "A V3000 stereo group lists an atom twice.",
-                    ));
-                }
-                let candidates = molfile_stereo_group_members_at_atom(molecule.graph(), atom);
-                let [member] = candidates.as_slice() else {
-                    return Err(error(
-                        DiagnosticKind::Chemistry,
-                        "A V3000 stereo group atom is not one stereocenter or atropisomeric axis.",
-                    ));
-                };
-                members.insert(*member);
+            if !seen_atoms.insert(atom) {
+                return Err(error(
+                    DiagnosticKind::Inconsistent,
+                    "A V3000 stereo group lists an atom twice.",
+                ));
             }
-            molecule
-                .add_stereo_group(StereoGroup {
-                    kind,
-                    members: members.into_iter().collect(),
-                })
-                .map_err(|cause| {
-                    error(
-                        DiagnosticKind::Chemistry,
-                        "Cannot add the V3000 stereo group.",
-                    )
-                    .with_source(cause)
-                })?;
+            let candidates = molfile_stereo_group_members_at_atom(molecule.graph(), atom);
+            let [member] = candidates.as_slice() else {
+                return Err(error(
+                    DiagnosticKind::Chemistry,
+                    "A V3000 stereo group atom is not one stereocenter or atropisomeric axis.",
+                ));
+            };
+            members.insert(*member);
         }
+        if members.is_empty() {
+            continue;
+        }
+        molecule
+            .add_stereo_group(StereoGroup {
+                kind,
+                members: members.into_iter().collect(),
+            })
+            .map_err(|cause| {
+                error(
+                    DiagnosticKind::Chemistry,
+                    "Cannot add the V3000 stereo group.",
+                )
+                .with_source(cause)
+            })?;
     }
     Ok(())
 }

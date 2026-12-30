@@ -5,7 +5,6 @@ use std::sync::Arc;
 use super::{AtomIndex, ChainIndex, EditMap, ResidueIndex, TopologyEditError, TopologyEditor};
 use crate::failure::Countable;
 use crate::fixed_u32_id::{checked_id, FixedId};
-use crate::properties::RowLiveness;
 use crate::topology::hierarchy::{AtomNames, ChainLabels, Hierarchy, ResidueLabels, ResidueRecord};
 
 /// Draft rows whose deleted entries are `None`.
@@ -15,12 +14,6 @@ pub(crate) struct DraftRows<T>(pub(crate) Vec<Option<T>>);
 impl<T> Default for DraftRows<T> {
     fn default() -> Self {
         Self(Vec::new())
-    }
-}
-
-impl<T> RowLiveness for DraftRows<T> {
-    fn is_live(&self, row: usize) -> bool {
-        self.0.get(row).is_none_or(Option::is_some)
     }
 }
 
@@ -605,7 +598,7 @@ impl TopologyEditor {
                 *held = None;
             }
         }
-        self.properties.residues_mut().clear_index(residue.index());
+        self.properties.residues_mut().remove_row(residue.index());
         self.hierarchy_changed();
         Ok(())
     }
@@ -624,7 +617,7 @@ impl TopologyEditor {
             }
         }
         self.hierarchy.chains.0[chain.index()] = None;
-        self.properties.chains_mut().clear_index(chain.index());
+        self.properties.chains_mut().remove_row(chain.index());
         self.hierarchy_changed();
         Ok(())
     }

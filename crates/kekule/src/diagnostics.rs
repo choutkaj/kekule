@@ -2,17 +2,17 @@
 //!
 //! Every format reports failures as one [`FormatError`]: its [`FormatStage`],
 //! a structured [`DiagnosticKind`] that callers can match on, and a
-//! [`SourceLocation`] in the original input. Messages remain human-readable
+//! [`SourceLocation`] in the original input. Messages are human-readable
 //! detail, not an API contract. Writers share [`UnrepresentablePolicy`] for
 //! state a format cannot represent, and structure writers return a
-//! [`WriteReport`] of what that policy left out; readers share [`UnsupportedContent`]
-//! for valid content Kekule does not support.
+//! [`WriteReport`] of what that policy left out; readers share
+//! [`UnsupportedContent`] for valid content Kekule does not support.
 //!
 //! Interpretation reports list what a reader left out, guessed or decided as
-//! [`Issue`]s of one shape for every format, each with a [`Severity`].
+//! [`Issue`]s, each with a [`Severity`].
 //!
-//! Bounded operations, in formats and elsewhere, report an exhausted resource
-//! limit as a [`LimitExceeded`] naming the counted [`Resource`].
+//! Bounded operations report an exhausted resource limit as a
+//! [`LimitExceeded`] naming the counted [`Resource`].
 //!
 //! Facts that errors of several areas report are shared payloads, each with
 //! one message: an [`IndexOutOfRange`], a [`LengthMismatch`] or a
@@ -50,6 +50,7 @@ pub use crate::failure::{
     Cancellation, Cancelled, CapacityExceeded, Countable, ErrorChain, IndexOutOfRange,
     LengthMismatch, LimitExceeded, Resource, TopologyMismatch, UnknownName,
 };
+pub use crate::io::write_policy::{Carries, StatePolicies};
 pub use crate::molecule::error::UnknownHydrogenCount;
 
 pub(crate) use self::input::{normalize_line_endings, read_bounded};

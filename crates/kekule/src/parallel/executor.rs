@@ -6,11 +6,9 @@ use std::ops::Range;
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
-/// Runs the independent work items of one parallel analysis.
-///
-/// An analysis splits each of its stages into at most [`Self::parallelism`]
-/// work items and combines their results in order, so the result never
-/// depends on where, when, or in which order the items run.
+/// Runs the independent work items of an operation's stage, which the
+/// operation splits into at most [`Self::parallelism`] items and combines in
+/// order.
 ///
 /// # Contract
 ///
@@ -18,9 +16,9 @@ use std::thread;
 /// any threads and in any order, concurrently or not, and returns only after
 /// every call has returned. When a call of `body` panics, `run` panics too,
 /// after or instead of the remaining calls; it never returns normally. An
-/// executor that skips or repeats an index makes the analysis panic.
+/// executor that skips or repeats an index makes the operation panic.
 pub trait Executor: Sync {
-    /// How many work items are worth running at once; an analysis splits a
+    /// How many work items are worth running at once; an operation splits a
     /// stage into at most this many.
     fn parallelism(&self) -> NonZeroUsize;
 
@@ -32,12 +30,11 @@ pub trait Executor: Sync {
 /// The default [`Executor`]: scoped standard-library threads, started for
 /// each stage and joined before it ends.
 ///
-/// The calling thread takes part, so one thread runs everything on the
-/// calling thread and spawns none. An item whose thread cannot be spawned,
-/// as on targets without threads, runs on the calling thread. A panic in a
-/// work item is resumed on the calling thread once the other threads have
-/// finished. Starting threads costs a fraction of a millisecond per stage,
-/// which a host's own pool avoids.
+/// The calling thread takes part, so one thread spawns none. An item whose
+/// thread cannot be spawned, as on targets without threads, runs on the
+/// calling thread. A panic in a work item is resumed on the calling thread
+/// once the other threads have finished. Starting threads costs a fraction
+/// of a millisecond per stage, which a host's own pool avoids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScopedThreads {
     threads: NonZeroUsize,

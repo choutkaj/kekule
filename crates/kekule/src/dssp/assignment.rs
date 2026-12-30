@@ -13,12 +13,10 @@ use crate::topology::polymer::BackboneRole;
 use crate::topology::{ResidueIndex, Topology};
 use crate::units::{Angle, MolarEnergy};
 
-/// Assign DSSP secondary structure to the protein residues in `structure`.
+/// Assigns DSSP secondary structure to the protein residues in `structure`.
 ///
-/// The returned value is a snapshot. Updating the structure coordinates does not
-/// update an existing result; callers must run assignment again explicitly.
-/// Amino-acid residues and otherwise unclassified residues with a complete
-/// backbone are eligible without source sequence labels. Each chain uses label
+/// Amino-acid residues, and unclassified residues with a complete backbone,
+/// are eligible without source sequence labels. Each chain uses label
 /// numbering when complete, otherwise numeric author numbering when complete,
 /// otherwise its topology hierarchy order. Insertion codes break numbered ties.
 ///
@@ -104,14 +102,11 @@ pub fn assign_with(
 /// layout, such as each frame of a trajectory.
 ///
 /// Preparing reads everything assignment needs from the topology: which
-/// molecules the hierarchy leaves out, the chains and residues in
-/// DSSP order, each residue's backbone atoms, and its source labels. Each
-/// [`Self::assign`] then reads only backbone coordinates, and returns what
-/// [`assign`] returns for the same structure and options, errors included.
-///
-/// The plan binds its topology's layout: it assigns any structure, ensemble
-/// geometry, or trajectory frame whose topology
-/// [shares that layout](Topology::shares_layout).
+/// molecules the hierarchy leaves out, the chains and residues in DSSP
+/// order, each residue's backbone atoms, and its source labels. Each
+/// [`Self::assign`] then reads only backbone coordinates and returns what
+/// [`assign`] returns, errors included, for any structure whose topology
+/// [shares the layout](Topology::shares_layout).
 ///
 /// ```
 /// use kekule::dssp::{self, DsspOptions, DsspPlan};
@@ -682,7 +677,7 @@ impl DsspSkippedResidue {
 /// Non-fatal extraction and work accounting for one assignment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DsspReport {
-    pub(super) ignored_molecules: Vec<usize>,
+    pub(super) molecules_without_residues: Vec<usize>,
     pub(super) non_peptide_residues: usize,
     pub(super) skipped_residues: Vec<DsspSkippedResidue>,
     pub(super) detected_gaps: usize,
@@ -695,8 +690,8 @@ impl DsspReport {
     /// The molecules, by position in
     /// [`Topology::molecules`](crate::topology::Topology::molecules), with no
     /// atom in a residue, in order; their atoms are not analyzed.
-    pub fn ignored_molecules(&self) -> &[usize] {
-        &self.ignored_molecules
+    pub fn molecules_without_residues(&self) -> &[usize] {
+        &self.molecules_without_residues
     }
 
     /// Hierarchy residues ignored as non-peptide: residues classified as
@@ -808,7 +803,8 @@ pub struct DsspOptions {
 }
 
 impl DsspOptions {
-    /// DSSP4 accepts two or three qualifying residues; the reference default is three.
+    /// The fewest consecutive qualifying residues of a polyproline-II helix:
+    /// 2 or 3, as DSSP 4 accepts, and 3 by default.
     pub const fn min_polyproline_stretch(&self) -> usize {
         self.min_polyproline_stretch
     }
@@ -853,7 +849,7 @@ impl Default for DsspOptions {
     }
 }
 
-/// Structured DSSP assignment failure.
+/// Why DSSP assignment failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DsspError {
@@ -952,7 +948,7 @@ impl std::error::Error for DsspError {
     }
 }
 
-/// Complete read-only DSSP result for one coordinate snapshot.
+/// The DSSP result for one coordinate snapshot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DsspResult {
     pub(super) residues: Vec<DsspResidue>,

@@ -86,13 +86,13 @@ fn key(operations: &[SymmetryOperation]) -> Vec<SymmetryOperation> {
 /// centring translations included, and, when it is a tabulated setting, its
 /// number and symbols.
 ///
-/// [`Self::from_name`] reads the names the wwPDB archive writes in `CRYST1`
-/// records and `_symmetry.space_group_name_H-M`, and the Hermann-Mauguin
-/// symbols of every tabulated setting of the 230 groups; see
-/// [the names](crate::crystal#space-group-names). [`Self::from_operations`]
-/// takes a list a source states. Operations are numbered from one in the
-/// notation `n_klm` ([`SymmetryCopy`](super::SymmetryCopy)): for a setting
-/// the archive uses, in the order of its `REMARK 290` records.
+/// [`Self::from_name`] reads the names of `CRYST1` records and
+/// `_symmetry.space_group_name_H-M`, and the Hermann-Mauguin symbols of every
+/// tabulated setting ([the names](crate::crystal#space-group-names)).
+/// [`Self::from_operations`] takes a list a source states. Operations are
+/// numbered from one in the notation `n_klm`
+/// ([`SymmetryCopy`](super::SymmetryCopy)), for an archive setting in the
+/// order of its `REMARK 290` records.
 ///
 /// ```
 /// use kekule::crystal::SpaceGroup;
@@ -211,9 +211,9 @@ impl SpaceGroup {
     }
 
     /// The copy that leaves a structure where it is: the identity among the
-    /// operations, with the whole cells that undo a translation it is
-    /// listed with. It is `1_555` for every tabulated setting; a list given
-    /// to [`SpaceGroup::from_operations`] may have the identity elsewhere.
+    /// operations, with whole cells undoing any translation it is listed
+    /// with. It is `1_555` for every tabulated setting; a list given to
+    /// [`SpaceGroup::from_operations`] may have the identity elsewhere.
     pub fn identity_copy(&self) -> SymmetryCopy {
         self.operations
             .iter()

@@ -6,8 +6,8 @@
 //! - [`Geometry`]: the one owned coordinate payload, one arrangement of a
 //!   topology's atoms: positions, an optional periodic cell, optional
 //!   occupancies, B-factors, velocities, and forces, and geometry properties,
-//!   shared and copied on write. Owners that keep a geometry bound to a
-//!   topology lend a [`GeometryMut`] to edit it.
+//!   shared and copied on write. Owners that keep a geometry at its
+//!   topology's atom count lend a [`GeometryMut`] to edit it.
 //! - [`Structure`]: one shared, immutable [`Topology`](crate::topology::Topology)
 //!   plus one geometry of it, read through `Deref` and edited through
 //!   [`Structure::geometry_mut`].
@@ -22,8 +22,9 @@
 //!   [`StructureSetError`]. A trajectory, a scan, and the conformers of a
 //!   search are structure sets. Times, steps, and per-geometry scalars are
 //!   each geometry's own, and [`StructureSet::column`] reads one scalar
-//!   across the set. File codecs, streaming, and out-of-core access live in
-//!   [`crate::traj`].
+//!   across the set. A [`GeometryBuilder`] validates a
+//!   decoded frame and refills a geometry in place. Trajectory codecs,
+//!   streaming, and out-of-core access live in the `kekule-traj` crate.
 //! - Weighted reductions: a set's RMSF
 //!   ([`crate::alignment::RmsfAccumulator`]), contact occupancy
 //!   ([`crate::interactions::ContactOccupancyAccumulator`]), and clustering
@@ -38,9 +39,11 @@
 //!   distance-based selections, and neighbor searches within a cutoff.
 //! - [`validation`]: valences, charges, bond lengths, clashes, and angles a
 //!   structure's atoms hold against what the builder would make.
+//! - [`periodic`]: molecules made whole, imaged around anchors, or imaged
+//!   onto a reference, on a set, a structure, or one geometry at a time.
 //! - Geometry edits: [`DistanceEdit`], [`AngleEdit`] and [`DihedralEdit`] (see
 //!   below), rigid motions with [`GeometryMut::apply_rigid_transform`] and
-//!   [`Structure::transform_atoms`], and [`Structure::make_molecules_whole`].
+//!   [`Structure::transform_atoms`].
 //!
 //! Owners address atoms by [`AtomIndex`](crate::topology::AtomIndex) and
 //! check every array's length. [`StructureError`] and [`DenseArrayError`]
@@ -104,8 +107,8 @@
 //!
 //! Geometry edits are atomic, use stored Cartesian coordinates, and preserve
 //! topology, properties, and cell. Apply periodic preprocessing explicitly:
-//! [`Structure::make_molecules_whole`] rejoins molecules split across the
-//! periodic boundary.
+//! [`periodic`] rejoins molecules split across the periodic boundary, in a set,
+//! a structure, or one geometry.
 //! [`Structure::translate`], [`Structure::rotate`], and [`Structure::transform_atoms`] also
 //! support rigid selection manipulation and keep the cell;
 //! [`GeometryMut::apply_rigid_transform`] moves the whole structure, its cell included.
@@ -116,24 +119,26 @@ mod coordinate_error;
 mod dynamics;
 mod error;
 mod geometry;
+mod geometry_builder;
 mod geometry_edit;
 mod geometry_validation;
 pub mod measure;
 pub(crate) mod observation;
 mod owned;
+pub mod periodic;
 mod positions;
 mod properties;
 pub(crate) mod scalars;
 mod structure_set;
 pub mod validation;
 mod view;
-mod whole_molecules;
 
 pub use coordinate_error::CoordinateError;
 pub use dynamics::{Forces, Velocities};
 pub use error::StructureError;
 pub(crate) use geometry::GeometryData;
 pub use geometry::{Geometry, GeometryMut};
+pub use geometry_builder::GeometryBuilder;
 pub use geometry_edit::{AngleEdit, DihedralEdit, DistanceEdit};
 pub use observation::{LogWeightError, MergeMismatch, ObservationError};
 pub use owned::Structure;
@@ -141,4 +146,3 @@ pub use positions::{DenseArrayError, Positions};
 pub use properties::{GeometryProperties, GeometryPropertiesMut, OwnerPropertiesMut};
 pub use structure_set::{GeometryIter, StructureSet, StructureSetError};
 pub use view::{AsStructureView, StructureView};
-pub(crate) use whole_molecules::MoleculePlan;

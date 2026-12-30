@@ -16,9 +16,9 @@ pub use sequence::SequenceCorrespondence;
 /// Ordered, one-to-one atom pairs for comparing two topology layouts.
 ///
 /// Pairs associate moving atoms with reference atoms. They may cover a subset
-/// of either system and preserve caller order, including the order of weights.
-/// This describes an explicit geometric correspondence, not chemical equivalence
-/// or a mapping for transferring topology, hierarchy, or annotations.
+/// of either side and keep caller order, which weights follow. This is a
+/// geometric correspondence, not chemical equivalence or a mapping for
+/// transferring topology or annotations.
 ///
 /// Pairs come from the caller ([`Self::from_pairs`]), from atom order when
 /// both sides have one layout ([`Self::from_same_layout`]), from equal
@@ -26,9 +26,9 @@ pub use sequence::SequenceCorrespondence;
 /// ([`Self::from_labels`]), or from aligned chain sequences and atom names
 /// ([`Self::from_sequence`]).
 ///
-/// No coordinates are copied. Reuse this value across structures or frames sharing
-/// its two topology allocations. After an operation publishes a new topology
-/// snapshot (including perception), construct a new correspondence for that snapshot.
+/// Reuse it across structures or frames sharing its two topology layouts.
+/// After an operation publishes a new topology (perception included), build a
+/// new correspondence for it.
 #[derive(Debug, Clone)]
 pub struct AtomCorrespondence {
     moving: Arc<Topology>,
@@ -39,10 +39,9 @@ pub struct AtomCorrespondence {
 impl AtomCorrespondence {
     /// Validates explicit moving/reference atom pairs without sorting them.
     ///
-    /// Each atom must resolve on its supplied side and occur at most once on
-    /// that side. Elements and bonding are not compared: the caller chooses the
-    /// scientific correspondence. Empty or short correspondences are permitted;
-    /// each calculation enforces its own minimum size and geometry requirements.
+    /// Each atom must exist on its side and occur there at most once.
+    /// Elements and bonding are not compared. Empty or short correspondences
+    /// are allowed; each calculation enforces its own minimum.
     ///
     /// # Errors
     ///
@@ -102,9 +101,9 @@ impl AtomCorrespondence {
     /// ([`Topology::shares_layout`]) or are equal: the same atoms, bonds,
     /// stereo, and hierarchy, in order.
     ///
-    /// This is useful for independent imports of the same record. It does not
-    /// infer graph isomorphism, reorder atoms, or resolve symmetry. Perception,
-    /// properties, and coordinate differences do not prevent layout matching.
+    /// Suits independent imports of one record. It does not infer
+    /// isomorphism, reorder atoms, or resolve symmetry. Perception, properties
+    /// and coordinates do not affect layout matching.
     ///
     /// # Errors
     ///
@@ -146,9 +145,9 @@ impl AtomCorrespondence {
         self.pairs.is_empty()
     }
 
-    /// Validated moving/reference atom pairs in caller order, bound to this
-    /// value's topologies. Check [`Self::ensure_compatible`] before indexing
-    /// another owner's arrays.
+    /// Moving/reference atom pairs in caller order, bound to this value's
+    /// topologies; check [`Self::ensure_compatible`] before indexing another
+    /// owner's arrays.
     pub fn index_pairs(&self) -> &[(AtomIndex, AtomIndex)] {
         &self.pairs
     }
@@ -183,9 +182,8 @@ impl AtomCorrespondence {
     }
 }
 
-/// The side of a moving-to-reference correspondence implicated in an error.
-///
-/// This enum is closed: a correspondence has exactly two sides.
+/// The side of a correspondence an error names. Closed: there are exactly
+/// two sides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CorrespondenceSide {
     /// The moving side, whose coordinates are fitted.

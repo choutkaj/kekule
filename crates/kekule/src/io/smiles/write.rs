@@ -17,7 +17,8 @@ use super::parse::SmilesDirectionToken;
 
 /// `molecule` as a connected topology of its own for the writers: the
 /// topology itself when it is that one molecule, otherwise a copy carrying
-/// the installed valence and aromaticity perception the writers read.
+/// the installed valence and aromaticity perception the writers read. Either
+/// way its atom `i` is `molecule.atoms()[i]`.
 pub(super) fn molecule_for_writing(molecule: Molecule<'_>) -> Cow<'_, Topology> {
     let topology = molecule.topology();
     if topology.is_connected() {

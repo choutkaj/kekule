@@ -256,27 +256,12 @@ fn interpret_document(
             ..CxFeatures::default()
         },
     };
-    // Enhanced stereo groups are installed per molecule: a group that spans
-    // several components is split at component boundaries.
-    let mut groups_by_component = BTreeMap::<(usize, usize), Vec<usize>>::new();
-    for (index, group) in cx.groups.iter().enumerate() {
-        for &atom in &group.atoms {
-            groups_by_component
-                .entry((document.program.atoms[atom].component, index))
-                .or_default()
-                .push(atom);
-        }
-    }
-    let groups = groups_by_component
-        .into_iter()
-        .map(|((_, index), atoms)| CxStereoGroup {
-            kind: cx.groups[index].kind,
-            atoms,
-            offset: cx.groups[index].offset,
-        })
-        .collect::<Vec<_>>();
-    let (topology, report) =
-        interpret_smiles_program(&document.program, &groups, document.source(), &cx.radicals)?;
+    let (topology, report) = interpret_smiles_program(
+        &document.program,
+        &cx.groups,
+        document.source(),
+        &cx.radicals,
+    )?;
     Ok(SmilesInterpretation {
         topology,
         report,

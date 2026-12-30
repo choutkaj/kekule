@@ -518,7 +518,7 @@ fn benzene_fused_on_cyclohexane_gives_tetralin() {
 
 #[test]
 fn implicit_hydrogens_follow_the_fusion() {
-    for fixed in [false, true] {
+    for (fixed, republished) in [(false, true), (true, true), (false, false), (true, false)] {
         // Benzene with implicit hydrogens only, inferred or fixed.
         let mut editor = placed("benzene");
         let heavy = editor
@@ -539,9 +539,12 @@ fn implicit_hydrogens_follow_the_fusion() {
                 editor.topology.replace_atom(*atom, carbon).unwrap();
             }
         }
-        // Counts follow edits of atoms the draft starts with; those it adds
-        // keep the counts they were declared with.
-        let mut editor = Draft::of(&editor.finish());
+        let mut editor = if republished {
+            Draft::of(&editor.finish())
+        } else {
+            // The fusion takes the hydrogens of atoms this draft added too.
+            editor
+        };
         let bond = heavy_bond(&editor);
         let fused = editor
             .placement()
@@ -570,7 +573,7 @@ fn implicit_hydrogens_follow_the_fusion() {
                     + molecule.implicit_hydrogens(id).unwrap()
             })
             .sum::<usize>();
-        assert_eq!(hydrogens, 8, "fixed: {fixed}");
+        assert_eq!(hydrogens, 8, "fixed: {fixed}, republished: {republished}");
     }
 }
 

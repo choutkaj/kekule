@@ -1,0 +1,48 @@
+[package]
+name = "kekule-traj"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/kekule-traj"
+license.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+description = "Trajectory codecs (DCD, TRR, XTC, XYZ), streaming, indexed trajectories, and unwrapping for Kekule structures."
+publish = true
+# Integration tests (tests/) are not shipped.
+include = [
+    "/src/**",
+    "/examples/**",
+    "/benches/**",
+    "/README.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+]
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true
+
+[dependencies]
+kekule.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+sha2.workspace = true
+
+[[bench]]
+name = "codec_throughput"
+harness = false
+
+[[bench]]
+name = "geometry_storage"
+harness = false
+
+[[bench]]
+name = "pooled_reads"
+harness = false
