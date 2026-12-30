@@ -271,17 +271,22 @@ topology's atoms, bonds, stereo, and hierarchy: a transaction over a plain
 bonds, changes atom and bond chemistry, stereo, hierarchy, and properties,
 appends other topologies, and finishes into a new topology and its `EditMap`.
 Source atoms keep their indices and added atoms take the next ones; removals
-take effect in `finish`, which renumbers once. `finish` checks the structural
-invariants (bond endpoints, hierarchy, stereo carriers, owed hydrogens) and
-returns the editor with the error on failure; chemistry it does not check
-(stated valence) is checked by `validate`, when a caller asks. Appending fails
-as a whole on conflicting property types.
+take effect in `finish`, which renumbers once. `finish` checks structural
+invariants and the canonical representation of source chemistry (bond
+endpoints, hierarchy, stereo carriers, owed hydrogens, oxohalogens as
+`[X+n]` with `[O-]`) and returns the editor with the error on failure;
+chemistry it does not check (stated valence) is reported by perception under
+strict valence validation. Appending fails as a whole on conflicting property
+types.
 
-Chemistry kernels take finished topologies, never an editor. A kernel that
-rewrites represented chemistry (kekulizing source aromaticity, assigning
-stereo from coordinates, normalizing source representations) is a public
-function that returns a new topology and its `EditMap`, so readers in
-`kekule-io` use it as any caller does.
+Chemistry kernels read topologies, never an editor. A kernel that rewrites
+represented chemistry (kekulizing source aromaticity, decoding source stereo
+marks, normalizing source representations, assigning stereo from
+coordinates) is a public function that computes the rewrite, which readers
+apply through the editor as any caller does; one that takes a finished
+topology may apply the rewrite itself and return the new topology and its
+`EditMap`. `TopologyEditor::as_topology` lends a draft's working state to
+kernels as a topology.
 
 A structure is edited by editing its topology and remapping its geometry:
 `Geometry::remap(&EditMap, &new_topology, added)` keeps the rows of surviving

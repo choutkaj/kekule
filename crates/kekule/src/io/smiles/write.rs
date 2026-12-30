@@ -539,7 +539,7 @@ fn validate_directional_projection(
     mol: &Topology,
     directional: &BTreeMap<BondIndex, DirectionalSmilesConstraint>,
 ) -> Result<(), FormatError> {
-    use crate::io::{normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind};
+    use crate::io::{read_back_source_stereo, without_stereo, BondMark, BondMarkKind};
     let expected = mol
         .stereo_elements()
         .filter_map(|(_, element)| match &element.kind {
@@ -552,28 +552,28 @@ fn validate_directional_projection(
     }
     let marks = directional
         .iter()
-        .map(|(&bond, value)| SourceStereoBondMark {
+        .map(|(&bond, value)| BondMark {
             bond,
             from: value.endpoint,
             kind: match value.direction_at_endpoint {
-                SmilesDirectionToken::Up => SourceStereoBondMarkKind::DirectionalUp,
-                SmilesDirectionToken::Down => SourceStereoBondMarkKind::DirectionalDown,
+                SmilesDirectionToken::Up => BondMarkKind::DirectionalUp,
+                SmilesDirectionToken::Down => BondMarkKind::DirectionalDown,
             },
         })
         .collect::<Vec<_>>();
-    let mut decoded = mol.edit();
-    decoded.clear_stereo();
-    normalize_source_stereo(&mut decoded, None, &marks).map_err(|error| {
-        SMILES_WRITE
-            .unsupported("Bond directions cannot state the double-bond stereo.")
-            .with_source(error)
-    })?;
-    if decoded.stereo_elements().count() != expected.len() {
+    let decoded = read_back_source_stereo(&without_stereo(mol), None, &marks)
+        .map_err(|error| {
+            SMILES_WRITE
+                .unsupported("Bond directions cannot state the double-bond stereo.")
+                .with_source(error)
+        })?
+        .elements;
+    if decoded.len() != expected.len() {
         return Err(
             SMILES_WRITE.unsupported("Bond directions would add or lose double-bond stereo.")
         );
     }
-    for (_, element) in decoded.stereo_elements() {
+    for element in &decoded {
         let StereoElementKind::DoubleBond(actual) = &element.kind else {
             unreachable!()
         };

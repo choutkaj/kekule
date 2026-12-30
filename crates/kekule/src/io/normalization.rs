@@ -1,233 +1,190 @@
-//! Publication of interpreted chemistry: canonical represented chemistry and
-//! source stereo marks decoded into stereo elements.
-use std::fmt;
+//! Publication of interpreted chemistry: the rewrites of source chemistry
+//! that readers apply to their drafts before finishing them.
+use std::collections::BTreeSet;
 
-use crate::algorithms::canonicalize_represented_chemistry;
-use crate::molecule::{StereoElementId, StereoViolation};
-use crate::topology::{AtomIndex, BondIndex};
-use crate::topology::{TopologyEditError, TopologyEditor};
-
-use super::source_stereo::{
-    normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind,
+use crate::molecule::{StereoElement, StereoElementId, StereoElementKind};
+use crate::perception::aromaticity::{localize_aromatic_bonds, AromaticLocalizationError};
+use crate::stereo::cleanup::plan_stereo_cleanup;
+use crate::stereo::marks::{
+    keeps_source_stereo, stereo_from_marks, AtomPositionSource, BondMark, MarkError, MarkIssue,
+    MarkWarning, MarkedStereo,
 };
+use crate::topology::{BondIndex, Topology, TopologyEditor};
 
 /// What publication did beyond canonicalizing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct NormalizationReport {
     /// The stereo elements created from source bond marks.
     pub created_stereo_elements: Vec<StereoElementId>,
-    pub warnings: Vec<NormalizationWarning>,
+    pub warnings: Vec<MarkWarning>,
 }
 
-/// A source stereo mark that publication dropped or could not read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum NormalizationWarning {
-    /// The wedges at `center` lack coordinates, have degenerate geometry, or
-    /// conflict, so no configuration is read; one mark alone can be
-    /// ambiguous.
-    AmbiguousTetrahedralWedgeMarks {
-        center: AtomIndex,
-        mark_count: usize,
-    },
-    /// The wedges on `axis` conflict, so no axis configuration is read.
-    ConflictingAtropisomericWedgeMarks { axis: BondIndex, mark_count: usize },
-    /// The wedges at the ends of the allene centered at `center` have
-    /// degenerate geometry or conflict, so no configuration is read.
-    AmbiguousAlleneWedgeMarks {
-        center: AtomIndex,
-        mark_count: usize,
-    },
-    /// A wedge, hash, or wavy mark on this bond marks no stereo center or
-    /// axis, as one drawn from a methyl, methylene, or trigonal atom does.
-    /// The mark is dropped.
-    StrayWedge { bond: BondIndex },
-    /// The wedge, hash, or wavy mark on `bond` marks stereo at `atom` that
-    /// kekule cannot represent. The mark is dropped, and the stereo is lost.
-    UnrepresentableWedgeStereo {
-        atom: AtomIndex,
-        bond: BondIndex,
-        reason: UnrepresentableStereoReason,
-    },
-    /// The directional mark on this bond has no partner across a double bond
-    /// that can have E/Z. The mark is dropped.
-    UnpairedDirectionalBondMark { bond: BondIndex },
-}
-
-/// Why kekule cannot represent the stereo a wedge marks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum UnrepresentableStereoReason {
-    /// The atom has a zero-order or dative bond, as a phosphine bound to a
-    /// metal by a coordination bond does. A stereocenter's carriers are
-    /// joined by covalent bonds.
-    ZeroOrDativeBond,
-    /// The atom has more than four neighbors, as an octahedral or
-    /// trigonal-bipyramidal center does. Kekule represents tetrahedral
-    /// centers only.
-    MoreThanFourNeighbors,
-    /// The marked atom is the endpoint of more than one bond that could be
-    /// the atropisomeric axis the wedge marks.
-    SeveralCandidateAxes,
-}
-
-/// Writes the reason as a sentence, such as `The marked atom has more than
-/// four neighbors.`
-impl fmt::Display for UnrepresentableStereoReason {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::ZeroOrDativeBond => "The marked atom has a zero-order or dative bond.",
-            Self::MoreThanFourNeighbors => "The marked atom has more than four neighbors.",
-            Self::SeveralCandidateAxes => {
-                "The marked atom has several bonds that could be the marked axis."
-            }
-        })
-    }
-}
-
-/// A source stereo mark that makes publication fail.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum SourceStereoNormalizationIssue {
-    MissingSourceBondMark {
-        bond: BondIndex,
-    },
-    InvalidSourceBondMarkEndpoint {
-        bond: BondIndex,
-        from: AtomIndex,
-    },
-    AmbiguousDirectionalBondMarks {
-        double_bond: BondIndex,
-        endpoint: AtomIndex,
-        mark_count: usize,
-    },
-    UnsupportedSourceBondMark {
-        bond: BondIndex,
-        kind: SourceStereoBondMarkKind,
-    },
-    InvalidStereo(StereoViolation),
-    CouldNotCreateStereoElement(TopologyEditError),
-}
-
-/// The source stereo marks that make publication fail.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct SourceStereoNormalizationError {
-    pub issues: Vec<SourceStereoNormalizationIssue>,
-}
-
-/// Writes the first issue; [`Self::issues`] holds them all.
-impl fmt::Display for SourceStereoNormalizationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.issues.first() {
-            None => formatter.write_str("The source stereo cannot be represented."),
-            Some(issue) => write!(formatter, "{issue}"),
-        }
-    }
-}
-
-impl fmt::Display for SourceStereoNormalizationIssue {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::MissingSourceBondMark { bond } => {
-                write!(f, "A stereo mark names a missing {bond}.")
-            }
-            Self::InvalidSourceBondMarkEndpoint { bond, from } => write!(
-                f,
-                "The stereo mark on {bond} starts at {from}, not at an endpoint of the bond."
-            ),
-            Self::AmbiguousDirectionalBondMarks {
-                double_bond,
-                endpoint,
-                mark_count,
-            } => write!(
-                f,
-                "{} has {mark_count} conflicting directional marks next to the double {double_bond}.",
-                crate::diagnostics::Capitalized(endpoint)
-            ),
-            Self::UnsupportedSourceBondMark { bond, kind } => {
-                write!(f, "The {} on {bond} is not supported.", mark_name(*kind))
-            }
-            Self::InvalidStereo(issue) => write!(f, "{issue}"),
-            Self::CouldNotCreateStereoElement(_) => f.write_str("Cannot create the stereo element."),
-        }
-    }
-}
-
-/// The name of a source bond mark, such as `wedge`.
-fn mark_name(kind: SourceStereoBondMarkKind) -> &'static str {
-    match kind {
-        SourceStereoBondMarkKind::DirectionalUp => "up-directional mark",
-        SourceStereoBondMarkKind::DirectionalDown => "down-directional mark",
-        SourceStereoBondMarkKind::WedgeUp => "wedge",
-        SourceStereoBondMarkKind::WedgeDown => "hash",
-        SourceStereoBondMarkKind::WedgeEither => "wavy mark",
-        SourceStereoBondMarkKind::DoubleBondEither => "unspecified double-bond mark",
-        SourceStereoBondMarkKind::MolfileDoubleBondGeometry => "double-bond drawing",
-    }
-}
-
-/// The source is the molecule error of the first issue, when that issue
-/// failed to create a stereo element.
-impl std::error::Error for SourceStereoNormalizationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self.issues.first() {
-            Some(SourceStereoNormalizationIssue::CouldNotCreateStereoElement(error)) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl SourceStereoNormalizationError {
-    pub(crate) fn atom_location_hint(&self) -> Option<AtomIndex> {
-        self.issues.iter().find_map(|issue| match issue {
-            SourceStereoNormalizationIssue::InvalidSourceBondMarkEndpoint { from, .. } => {
-                Some(*from)
-            }
-            SourceStereoNormalizationIssue::AmbiguousDirectionalBondMarks { endpoint, .. } => {
-                Some(*endpoint)
-            }
-            SourceStereoNormalizationIssue::InvalidStereo(
-                StereoViolation::MissingStereoAtom { atom, .. }
-                | StereoViolation::InvalidTetrahedralCarrierCount { center: atom, .. }
-                | StereoViolation::DuplicateTetrahedralCarrier { center: atom, .. }
-                | StereoViolation::TetrahedralCarrierNotAdjacent { center: atom, .. }
-                | StereoViolation::DoubleBondCarrierIsFocusAtom { endpoint: atom, .. }
-                | StereoViolation::DoubleBondCarrierNotAdjacent { endpoint: atom, .. }
-                | StereoViolation::UnsupportedDoubleBondCarrier { endpoint: atom, .. },
-            ) => Some(*atom),
-            _ => None,
-        })
-    }
-
-    pub(crate) fn bond_location_hint(&self) -> Option<BondIndex> {
-        self.issues.iter().find_map(|issue| match issue {
-            SourceStereoNormalizationIssue::MissingSourceBondMark { bond }
-            | SourceStereoNormalizationIssue::InvalidSourceBondMarkEndpoint { bond, .. }
-            | SourceStereoNormalizationIssue::UnsupportedSourceBondMark { bond, .. } => Some(*bond),
-            SourceStereoNormalizationIssue::AmbiguousDirectionalBondMarks {
-                double_bond, ..
-            } => Some(*double_bond),
-            SourceStereoNormalizationIssue::InvalidStereo(
-                StereoViolation::MissingStereoBond { bond, .. }
-                | StereoViolation::InvalidDoubleBondOrder { bond, .. }
-                | StereoViolation::DoubleBondFocusMismatch { bond, .. }
-                | StereoViolation::AxisCarrierIsFocusAtom { axis: bond, .. }
-                | StereoViolation::AxisCarrierNotAdjacent { axis: bond, .. }
-                | StereoViolation::UnsupportedAxisCarrier { axis: bond, .. },
-            ) => Some(*bond),
-            _ => None,
-        })
-    }
-}
-
-/// Canonicalizes a reader's staged graph and decodes `source_stereo` into
-/// stereo elements, clearing all perception so that interpretation publishes
-/// represented chemistry only. Callers discard the graph on failure.
+/// Normalizes a reader's oxohalogens and adds the stereo `source_stereo`
+/// marks state, so that interpretation publishes represented chemistry
+/// only. Callers discard the draft on failure.
 pub(crate) fn canonicalize_molecule_for_publication(
     molecule: &mut TopologyEditor,
-    geometry: Option<&dyn crate::algorithms::AtomPositionSource>,
-    source_stereo: &[SourceStereoBondMark],
-) -> Result<NormalizationReport, SourceStereoNormalizationError> {
-    canonicalize_represented_chemistry(molecule);
+    geometry: Option<&dyn AtomPositionSource>,
+    source_stereo: &[BondMark],
+) -> Result<NormalizationReport, MarkError> {
+    molecule.normalize_oxohalogens();
     normalize_source_stereo(molecule, geometry, source_stereo)
+}
+
+/// Adds the stereo elements [`stereo_from_marks`] reads from `marks` to
+/// `editor`.
+fn normalize_source_stereo(
+    editor: &mut TopologyEditor,
+    geometry: Option<&dyn AtomPositionSource>,
+    marks: &[BondMark],
+) -> Result<NormalizationReport, MarkError> {
+    let working = editor
+        .as_topology()
+        .expect("readers remove no atoms or bonds");
+    let MarkedStereo { elements, warnings } = stereo_from_marks(working, geometry, marks)?;
+    let mut created_stereo_elements = Vec::with_capacity(elements.len());
+    for element in elements {
+        let id = editor.add_stereo_element(element).map_err(|error| MarkError {
+            issues: vec![MarkIssue::CouldNotCreateStereoElement(error)],
+        })?;
+        created_stereo_elements.push(id);
+    }
+    // Each element was checked against the valid stereo before it.
+    debug_assert!(editor.as_topology().is_some_and(|working| {
+        crate::molecule::validate_represented_stereo(working.graph()).is_ok()
+    }));
+    Ok(NormalizationReport {
+        created_stereo_elements,
+        warnings,
+    })
+}
+
+/// `molecule` without its stereo, which writers read their marks back on.
+pub(crate) fn without_stereo(molecule: &Topology) -> Topology {
+    let mut editor = molecule.edit();
+    editor.clear_stereo();
+    let (bare, _) = editor
+        .finish()
+        .expect("a finished topology without its stereo finishes");
+    bare
+}
+
+/// The stereo a reader adds for `marks` on `bare`, a topology without
+/// stereo, and the marks' warnings: what a writer checks its marks by.
+pub(crate) fn read_back_source_stereo(
+    bare: &Topology,
+    geometry: Option<&dyn AtomPositionSource>,
+    marks: &[BondMark],
+) -> Result<MarkedStereo, MarkError> {
+    let mut draft = bare.edit();
+    let report = normalize_source_stereo(&mut draft, geometry, marks)?;
+    let elements = (report.created_stereo_elements.iter())
+        .map(|&id| draft.stereo_element(id).expect("added").clone())
+        .collect();
+    Ok(MarkedStereo {
+        elements,
+        warnings: report.warnings,
+    })
+}
+
+/// Sets the Kekulé orders [`localize_aromatic_bonds`] gives a reader's
+/// source-aromatic bonds. Callers discard the draft on failure.
+pub(crate) fn localize_source_aromatic_bonds(
+    editor: &mut TopologyEditor,
+    aromatic_bonds: &BTreeSet<BondIndex>,
+) -> Result<(), AromaticLocalizationError> {
+    if aromatic_bonds.is_empty() {
+        return Ok(());
+    }
+    let working = editor
+        .as_topology()
+        .expect("readers remove no atoms or bonds");
+    for (bond, order) in localize_aromatic_bonds(working, aromatic_bonds)? {
+        editor
+            .set_bond_order(bond, order)
+            .expect("a bond of the draft the orders were read from");
+    }
+    Ok(())
+}
+
+/// Removes the elements [`keeps_source_stereo`] does not keep from `editor`
+/// and from `created`, and returns their double bonds in element order.
+pub(crate) fn remove_unkept_source_stereo(
+    editor: &mut TopologyEditor,
+    e_z_double_bonds: &BTreeSet<BondIndex>,
+    created: &mut Vec<crate::molecule::StereoElementId>,
+) -> Vec<BondIndex> {
+    let unkept = editor
+        .stereo_elements()
+        .filter_map(|(id, element)| match &element.kind {
+            StereoElementKind::DoubleBond(stereo)
+                if !keeps_source_stereo(element, Some(e_z_double_bonds)) =>
+            {
+                Some((id, stereo.bond))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    for (id, _) in &unkept {
+        editor
+            .remove_stereo_element(*id)
+            .expect("collected live stereo element");
+    }
+    created.retain(|id| unkept.iter().all(|(unkept, _)| unkept != id));
+    unkept.into_iter().map(|(_, bond)| bond).collect()
+}
+
+/// Removes from `editor` and `created` every specified tetrahedral,
+/// double-bond, cumulene or allene configuration a source asserts where the
+/// molecule has no stereocenter, stereogenic double bond or cumulene, by the
+/// rules of
+/// [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates):
+/// a phosphate phosphorus, an inverting nitrogen, a norbornane bridgehead, a
+/// double bond or allene with two equivalent substituents at one end. Such a
+/// configuration describes nothing, and keeping it would give one molecule
+/// several descriptors and canonical SMILES. Unknown configurations, axes
+/// and centers outside the stereo model stay, and so does every assertion
+/// of a graph the analysis cannot classify. Returns the removed elements in
+/// element order.
+pub(crate) fn remove_nonstereogenic_source_stereo(
+    editor: &mut TopologyEditor,
+    created: &mut Vec<crate::molecule::StereoElementId>,
+) -> Vec<StereoElement> {
+    let specified = |element: &StereoElement| match &element.kind {
+        StereoElementKind::Tetrahedral(stereo) => stereo.orientation.is_some(),
+        StereoElementKind::DoubleBond(stereo) => stereo.orientation.is_some(),
+        StereoElementKind::Allene(stereo) => stereo.orientation.is_some(),
+        StereoElementKind::Axis(_) => false,
+    };
+    if !editor
+        .stereo_elements()
+        .any(|(_, element)| specified(element))
+    {
+        return Vec::new();
+    }
+    // The working state numbers stereo densely once the draft removed some.
+    let ids = editor.stereo_element_ids().collect::<Vec<_>>();
+    let working = editor
+        .as_topology()
+        .expect("readers remove no atoms or bonds");
+    let Ok(plan) = plan_stereo_cleanup(working, Default::default()) else {
+        return Vec::new();
+    };
+    let mut removed = Vec::new();
+    for id in plan.removed_elements().iter().map(|dense| ids[dense.index()]) {
+        let element = editor
+            .stereo_element(id)
+            .expect("planned elements are live")
+            .clone();
+        if specified(&element) {
+            editor
+                .remove_stereo_element(id)
+                .expect("planned elements are live");
+            created.retain(|created| *created != id);
+            removed.push(element);
+        }
+    }
+    removed
 }
 
 #[cfg(test)]

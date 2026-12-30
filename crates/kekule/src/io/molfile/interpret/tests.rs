@@ -119,7 +119,7 @@ fn findings_name_atoms_and_bonds_by_line() {
     findings.push(MolfileFinding::UnrepresentableStereo {
         atom: AtomIndex::new(0),
         bond: BondIndex::new(1),
-        reason: crate::io::UnrepresentableStereoReason::MoreThanFourNeighbors,
+        reason: crate::stereo::marks::UnrepresentableStereoReason::MoreThanFourNeighbors,
         location: line(14),
     });
     for count in [1, 2] {

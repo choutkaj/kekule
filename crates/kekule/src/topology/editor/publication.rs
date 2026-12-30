@@ -90,18 +90,21 @@ impl TopologyEditor {
     /// assert_eq!(perchlorate.atom(chlorine).map(|atom| atom.formal_charge()), Some(3));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
+    ///
+    /// [`oxohalogen_rewrites`](crate::standardization::oxohalogen_rewrites)
+    /// gives the same rewrite of a topology without applying it.
     pub fn normalize_oxohalogens(&mut self) -> Vec<AtomIndex> {
-        let halogens = unnormalized_oxohalogens(&self.graph);
-        for &atom_id in &halogens {
-            let oxo_bonds = oxo_bonds_to_oxygen(&self.graph, atom_id);
-            // Explicit valence is at most seven, hence at most three oxo bonds.
-            // Out-of-model graphs are left for valence validation.
-            let formal_charge = i8::try_from(oxo_bonds.len()).expect("at most three oxo bonds");
+        let rewrites = oxohalogen_rewrites(&self.graph);
+        let mut halogens = Vec::with_capacity(rewrites.len());
+        for (halogen, oxygens) in rewrites {
+            // Explicit valence is at most seven, hence at most three oxo
+            // bonds. Out-of-model graphs are left for valence validation.
+            let formal_charge = i8::try_from(oxygens.len()).expect("at most three oxo bonds");
             self.graph_mut()
-                .atom_mut(atom_id)
+                .atom_mut(halogen)
                 .expect("live halogen")
                 .formal_charge = formal_charge;
-            for (oxygen_id, bond_id) in oxo_bonds {
+            for (oxygen_id, bond_id) in oxygens {
                 self.graph_mut()
                     .atom_mut(oxygen_id)
                     .expect("live oxygen")
@@ -112,6 +115,7 @@ impl TopologyEditor {
                     .order = BondOrder::Single;
                 self.prune_stereo_for_bond(bond_id);
             }
+            halogens.push(halogen);
         }
         halogens
     }
@@ -172,11 +176,15 @@ impl Draft for TopologyEditor {
     }
 }
 
-/// Rewrites every in-model neutral oxohalogen and canonicalizes stored stereo.
-/// Format interpreters apply this to imported chemistry before publication.
-pub(crate) fn canonicalize_represented_chemistry(editor: &mut TopologyEditor) {
-    editor.normalize_oxohalogens();
-    editor.canonicalize_stored_stereo_elements();
+
+/// Each neutral in-model oxohalogen, in atom order, with its oxo oxygens
+/// and their bonds in the order of the halogen's bonds: the rewrite of
+/// [`TopologyEditor::normalize_oxohalogens`].
+pub(crate) fn oxohalogen_rewrites(graph: &Graph) -> Vec<(AtomIndex, Vec<(AtomIndex, BondIndex)>)> {
+    unnormalized_oxohalogens(graph)
+        .into_iter()
+        .map(|halogen| (halogen, oxo_bonds_to_oxygen(graph, halogen)))
+        .collect()
 }
 
 /// Neutral in-model oxohalogens that still carry oxo double bonds.

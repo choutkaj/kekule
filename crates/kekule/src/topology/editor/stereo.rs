@@ -518,7 +518,7 @@ impl TopologyEditor {
         if self.baseline.is_some() || self.stereo_elements().next().is_none() {
             return false;
         }
-        self.baseline = Some(Box::new((self.graph.clone(), self.removed.clone())));
+        self.baseline = Some(Box::new(((*self.graph).clone(), self.removed.clone())));
         true
     }
 

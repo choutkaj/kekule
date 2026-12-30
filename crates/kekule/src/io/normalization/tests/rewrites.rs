@@ -1,7 +1,7 @@
 use crate::algorithms::AromaticityOptions;
 use crate::io::{
-    canonicalize_molecule_for_publication, SourceStereoBondMark, SourceStereoBondMarkKind,
-    SourceStereoNormalizationError, SourceStereoNormalizationIssue,
+    canonicalize_molecule_for_publication, BondMark, BondMarkKind,
+    MarkError, MarkIssue,
 };
 use crate::math::Point3;
 use crate::molecule::{BondOrder, Perception};
@@ -210,10 +210,10 @@ fn ambiguous_directional_source_marks_return_a_structured_publication_error() {
         (right_mark, right),
     ]
     .into_iter()
-    .map(|(bond, from)| SourceStereoBondMark {
+    .map(|(bond, from)| BondMark {
         bond,
         from,
-        kind: SourceStereoBondMarkKind::DirectionalUp,
+        kind: BondMarkKind::DirectionalUp,
     })
     .collect::<Vec<_>>();
     let mut molecule = graph.into_unchecked();
@@ -223,8 +223,8 @@ fn ambiguous_directional_source_marks_return_a_structured_publication_error() {
 
     assert!(matches!(
         error,
-        SourceStereoNormalizationError { issues }
-            if issues.contains(&SourceStereoNormalizationIssue::AmbiguousDirectionalBondMarks {
+        MarkError { issues }
+            if issues.contains(&MarkIssue::AmbiguousDirectionalBondMarks {
                 double_bond,
                 endpoint: left,
                 mark_count: 2,

@@ -1,7 +1,7 @@
 use crate::algorithms::AromaticityOptions;
 use crate::io::{
-    NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
-    SourceStereoNormalizationError, SourceStereoNormalizationIssue,
+    MarkWarning, BondMark, BondMarkKind,
+    MarkError, MarkIssue,
 };
 use crate::math::Point3;
 use crate::molecule::{
@@ -83,10 +83,10 @@ fn normalization_preserves_unknown_double_bond_stereo() {
         .bonds()
         .find_map(|(bond_id, bond)| (bond.order == BondOrder::Double).then_some(bond_id))
         .expect("double bond");
-    let source_stereo = [SourceStereoBondMark {
+    let source_stereo = [BondMark {
         bond: double_bond,
         from: molecule.bond(double_bond).expect("double bond").a(),
-        kind: SourceStereoBondMarkKind::DoubleBondEither,
+        kind: BondMarkKind::DoubleBondEither,
     }];
 
     let report = molecule
@@ -156,10 +156,10 @@ fn failed_source_stereo_normalization_is_transactional() {
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     let bond = mol.add_bond(a, b, BondOrder::Double).expect("bond");
-    let source_stereo = [SourceStereoBondMark {
+    let source_stereo = [BondMark {
         bond,
         from: a,
-        kind: SourceStereoBondMarkKind::DoubleBondEither,
+        kind: BondMarkKind::DoubleBondEither,
     }];
     let mut molecule = mol;
     let before = molecule.clone();
@@ -170,10 +170,10 @@ fn failed_source_stereo_normalization_is_transactional() {
 
     assert!(matches!(
         error,
-        SourceStereoNormalizationError { issues }
-            if issues.contains(&SourceStereoNormalizationIssue::UnsupportedSourceBondMark {
+        MarkError { issues }
+            if issues.contains(&MarkIssue::UnsupportedSourceBondMark {
             bond,
-            kind: SourceStereoBondMarkKind::DoubleBondEither,
+            kind: BondMarkKind::DoubleBondEither,
         })
     ));
     assert_eq!(molecule, before);
@@ -196,13 +196,13 @@ fn normalization_treats_conflicting_wedges_as_nonfatal_ambiguity() {
     let source_stereo = marked_bonds
         .into_iter()
         .enumerate()
-        .map(|(index, bond)| SourceStereoBondMark {
+        .map(|(index, bond)| BondMark {
             bond,
             from: center,
             kind: if index % 2 == 0 {
-                SourceStereoBondMarkKind::WedgeUp
+                BondMarkKind::WedgeUp
             } else {
-                SourceStereoBondMarkKind::WedgeDown
+                BondMarkKind::WedgeDown
             },
         })
         .collect::<Vec<_>>();
@@ -213,7 +213,7 @@ fn normalization_treats_conflicting_wedges_as_nonfatal_ambiguity() {
         .expect("ambiguous drawing wedges should not reject valid chemistry");
     assert!(report
         .warnings
-        .contains(&NormalizationWarning::AmbiguousTetrahedralWedgeMarks {
+        .contains(&MarkWarning::AmbiguousTetrahedralWedgeMarks {
             center,
             mark_count: 4,
         }));

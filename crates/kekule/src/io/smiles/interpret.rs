@@ -5,15 +5,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::ops::Range;
 
-use crate::algorithms::localize_source_aromatic_bonds;
+use crate::io::localize_source_aromatic_bonds;
 use crate::diagnostics::{
     DiagnosticKind, Format, FormatError, Issue, SourceLocation, UnsupportedContent,
 };
 use crate::fixed_u32_id::FixedId;
 use crate::io::{
     canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo,
-    NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
-    SourceStereoNormalizationError,
+    MarkWarning, BondMark, BondMarkKind,
+    MarkError,
 };
 use crate::molecule::{
     AlleneStereo, Atom, AtomRadical, AxisOrientation, BondOrder, Element, Graph, ImplicitHydrogens,
@@ -302,7 +302,7 @@ fn interpret_smiles_program(
                 .with_source(error)
             })?;
         if let Some(direction) = bond.direction {
-            source_stereo.push(SourceStereoBondMark {
+            source_stereo.push(BondMark {
                 bond: bond_id,
                 from: atoms[direction.from],
                 kind: interpret_smiles_direction(direction.token),
@@ -375,7 +375,7 @@ fn interpret_smiles_program(
         .warnings
         .iter()
         .filter_map(|warning| match warning {
-            NormalizationWarning::UnpairedDirectionalBondMark { bond } => Some(*bond),
+            MarkWarning::UnpairedDirectionalBondMark { bond } => Some(*bond),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -525,7 +525,7 @@ fn omitted_stereo_issues(
 }
 
 fn canonicalization_error_offset(
-    error: &SourceStereoNormalizationError,
+    error: &MarkError,
     atom_mappings: &[SmilesAtomMapping],
     bond_mappings: &[SmilesBondMapping],
     fallback: usize,
@@ -638,10 +638,10 @@ const fn interpret_smiles_bond_token(token: SmilesBondToken) -> (BondOrder, bool
     }
 }
 
-const fn interpret_smiles_direction(direction: SmilesDirectionToken) -> SourceStereoBondMarkKind {
+const fn interpret_smiles_direction(direction: SmilesDirectionToken) -> BondMarkKind {
     match direction {
-        SmilesDirectionToken::Up => SourceStereoBondMarkKind::DirectionalUp,
-        SmilesDirectionToken::Down => SourceStereoBondMarkKind::DirectionalDown,
+        SmilesDirectionToken::Up => BondMarkKind::DirectionalUp,
+        SmilesDirectionToken::Down => BondMarkKind::DirectionalDown,
     }
 }
 

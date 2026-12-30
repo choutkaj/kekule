@@ -1,6 +1,6 @@
 use crate::molecule::*;
 use crate::topology::graph::Removals;
-use crate::topology::{EditMap, Topology, TopologyEditor};
+use crate::topology::{EditMap, Topology};
 
 mod axis_geometry;
 pub(crate) use axis_geometry::atom_is_atropisomeric_sp2_endpoint;
@@ -20,13 +20,12 @@ pub use error::StereoError;
 pub(crate) use geometry::{
     allene_orientation_at, axis_orientation_in, coordinates_are_planar, coordinates_contradict,
     double_bond_orientation_at, tetrahedral_orientation_at, tetrahedral_orientation_from_points,
-    AtomPositionSource,
 };
+pub use geometry::AtomPositionSource;
 pub(crate) use perception::prepared as perceived_for_stereo;
 use perception::prepared;
-pub(crate) use perception::stereo_cleanup_plan;
 pub use perception::{
-    cleanup_stereo, detect_stereo_candidates, StereoCleanupReport, StereoDetectionOptions,
+    cleanup_stereo, detect_stereo_candidates, plan_stereo_cleanup, StereoCleanupReport, StereoDetectionOptions,
     StereoSearchOptions,
 };
 

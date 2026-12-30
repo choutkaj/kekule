@@ -123,6 +123,11 @@ impl PartialEq for Hierarchy {
 }
 
 impl Hierarchy {
+    /// The atoms the hierarchy names or places.
+    pub(crate) fn atom_count(&self) -> usize {
+        self.atom_residues.len()
+    }
+
     /// A hierarchy of `atoms` atoms in no residue and without names.
     pub(crate) fn empty(atoms: usize) -> Self {
         Self::new(

@@ -23,5 +23,5 @@ pub use crate::io::{
     MolfileAtomMapping, MolfileBondMapping, MolfileDocument, MolfileInterpretOptions,
     MolfileInterpretation, MolfileInterpretationReport, MolfileParseOptions, MolfileSource,
     MolfileUnsupported, MolfileUnsupportedContent, MolfileVersion, MolfileWriteOptions,
-    MolfileWriteVersion, UnrepresentableStereoReason,
+    MolfileWriteVersion,
 };

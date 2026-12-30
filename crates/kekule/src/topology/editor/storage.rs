@@ -343,7 +343,7 @@ impl TopologyEditor {
 
     /// Applies the removals and renumbers once.
     pub(crate) fn into_dense(self) -> (Topology, EditMap) {
-        let (graph, compaction) = self.graph.compact(&self.removed);
+        let (graph, compaction) = self.graph.into_graph().compact(&self.removed);
         let atoms = compaction.kept_atoms();
         let bonds = compaction.kept_bonds();
         let (hierarchy, chains, residues, hierarchy_map) = self.hierarchy.publish(&atoms);

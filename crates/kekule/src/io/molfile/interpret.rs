@@ -10,13 +10,12 @@ use std::fmt;
 use std::num::{NonZeroU16, NonZeroU32};
 
 use crate::algorithms::{
-    implied_charges, incomplete_metal_valence, is_metal_donor, localize_source_aromatic_bonds,
-    ImpliedCharges,
+    implied_charges, incomplete_metal_valence, is_metal_donor, ImpliedCharges,
 };
 use crate::fixed_u32_id::FixedId;
 use crate::io::{
-    canonicalize_molecule_for_publication, NormalizationWarning, SourceStereoBondMark,
-    SourceStereoBondMarkKind, SourceStereoNormalizationError,
+    canonicalize_molecule_for_publication, localize_source_aromatic_bonds, MarkWarning, BondMark,
+    BondMarkKind, MarkError,
 };
 use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
@@ -212,7 +211,7 @@ fn apply_molfile_declared_valence(
 struct StagedMolfile {
     editor: TopologyEditor,
     geometry: StagedCoordinates,
-    source_stereo: Vec<SourceStereoBondMark>,
+    source_stereo: Vec<BondMark>,
     /// Staged atoms whose drawing leaves their charge implicit.
     implicit_charges: BTreeMap<AtomIndex, Vec<ImplicitCharge>>,
 }
@@ -384,12 +383,12 @@ fn stage_molfile(document: &MolfileDocument) -> Result<StagedMolfile, FormatErro
         }
         if let Some(stereo) = bond.stereo {
             let kind = match (bond.order, stereo) {
-                (MolfileBondOrder::Double, _) => SourceStereoBondMarkKind::DoubleBondEither,
-                (_, MolfileBondStereo::Up) => SourceStereoBondMarkKind::WedgeUp,
-                (_, MolfileBondStereo::Down) => SourceStereoBondMarkKind::WedgeDown,
-                (_, MolfileBondStereo::Either) => SourceStereoBondMarkKind::WedgeEither,
+                (MolfileBondOrder::Double, _) => BondMarkKind::DoubleBondEither,
+                (_, MolfileBondStereo::Up) => BondMarkKind::WedgeUp,
+                (_, MolfileBondStereo::Down) => BondMarkKind::WedgeDown,
+                (_, MolfileBondStereo::Either) => BondMarkKind::WedgeEither,
             };
-            source_stereo.push(SourceStereoBondMark {
+            source_stereo.push(BondMark {
                 bond: id,
                 from: a,
                 kind,
@@ -618,7 +617,7 @@ enum MolfileFinding {
         /// The marked bond.
         bond: BondIndex,
         /// Why the stereo cannot be represented.
-        reason: crate::io::UnrepresentableStereoReason,
+        reason: crate::stereo::marks::UnrepresentableStereoReason,
         /// The source line of the bond.
         location: SourceLocation,
     },
@@ -955,9 +954,9 @@ pub(crate) fn interpret_molfile_document(
         .filter(|mark| {
             matches!(
                 mark.kind,
-                SourceStereoBondMarkKind::WedgeUp
-                    | SourceStereoBondMarkKind::WedgeDown
-                    | SourceStereoBondMarkKind::WedgeEither
+                BondMarkKind::WedgeUp
+                    | BondMarkKind::WedgeDown
+                    | BondMarkKind::WedgeEither
             )
         })
         .map(|mark| mark.from)
@@ -1095,21 +1094,21 @@ pub(crate) fn interpret_molfile_document(
         .into_iter()
         .filter_map(|warning| {
             Some(match warning {
-                NormalizationWarning::ConflictingAtropisomericWedgeMarks { axis, mark_count } => {
+                MarkWarning::ConflictingAtropisomericWedgeMarks { axis, mark_count } => {
                     MolfileFinding::ConflictingAtropisomericWedgeMarks {
                         axis,
                         location: bond_lines[axis.index()],
                         mark_count,
                     }
                 }
-                NormalizationWarning::AmbiguousAlleneWedgeMarks { center, mark_count } => {
+                MarkWarning::AmbiguousAlleneWedgeMarks { center, mark_count } => {
                     MolfileFinding::AmbiguousAlleneWedgeMarks {
                         center,
                         location: atom_lines[center.index()],
                         mark_count,
                     }
                 }
-                NormalizationWarning::AmbiguousTetrahedralWedgeMarks { center, mark_count } => {
+                MarkWarning::AmbiguousTetrahedralWedgeMarks { center, mark_count } => {
                     MolfileFinding::AmbiguousTetrahedralWedgeMarks {
                         center,
                         location: atom_lines[center.index()],
@@ -1117,8 +1116,8 @@ pub(crate) fn interpret_molfile_document(
                     }
                 }
                 // A mark at no stereocenter asserts nothing.
-                NormalizationWarning::StrayWedge { .. } => return None,
-                NormalizationWarning::UnrepresentableWedgeStereo { atom, bond, reason } => {
+                MarkWarning::StrayWedge { .. } => return None,
+                MarkWarning::UnrepresentableWedgeStereo { atom, bond, reason } => {
                     MolfileFinding::UnrepresentableStereo {
                         atom,
                         bond,
@@ -1126,7 +1125,7 @@ pub(crate) fn interpret_molfile_document(
                         location: bond_lines[bond.index()],
                     }
                 }
-                NormalizationWarning::UnpairedDirectionalBondMark { .. } => {
+                MarkWarning::UnpairedDirectionalBondMark { .. } => {
                     unreachable!("Molfile records have no directional bond marks")
                 }
             })
@@ -1510,7 +1509,7 @@ pub(super) fn molfile_coordinate_stereo(
 }
 
 fn canonicalization_error_location(
-    error: &SourceStereoNormalizationError,
+    error: &MarkError,
     atom_lines: &[SourceLocation],
     bond_lines: &[SourceLocation],
 ) -> Option<SourceLocation> {

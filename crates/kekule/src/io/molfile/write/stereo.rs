@@ -7,17 +7,17 @@ use crate::diagnostics::FormatError;
 use crate::io::write_policy::MOLFILE_WRITE;
 use crate::io::{
     allene_end_substituents, keeps_source_stereo, molfile_double_bond_geometry_marks,
-    normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind,
+    read_back_source_stereo, without_stereo, BondMark, BondMarkKind,
 };
 use crate::math::Point3;
 use crate::molecule::{has_double_bond_stereo, BondOrder, Graph, StereoElement, StereoElementKind};
-use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
+use crate::topology::{AtomIndex, BondIndex, Topology};
 
 /// A Molfile bond mark and the atom the bond is written from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct MolfileStereoBondProjection {
     pub(super) from: AtomIndex,
-    pub(super) kind: SourceStereoBondMarkKind,
+    pub(super) kind: BondMarkKind,
 }
 
 /// The Molfile bond marks that state the stereo of `molecule`, by bond.
@@ -34,48 +34,36 @@ pub(super) fn project_molfile_stereo_bond_marks(
     }
     let mut projected = BTreeMap::new();
     let mut added_unknown = BTreeSet::new();
-    let mut staged = molecule.edit();
-    // Decoding only adds stereo elements, so one draft serves every attempt
-    // with its stereo cleared.
-    let decode_with = |staged: &mut TopologyEditor,
-                       geometry: Option<&dyn AtomPositionSource>,
-                       marks: &[SourceStereoBondMark]| {
-        staged.clear_stereo();
-        normalize_source_stereo(staged, geometry, marks)
+    // Every attempt decodes its marks on the molecule without stereo.
+    let bare = without_stereo(molecule);
+    let decode_with = |geometry: Option<&dyn AtomPositionSource>, marks: &[BondMark]| {
+        read_back_source_stereo(&bare, geometry, marks)
     };
-    let decode = |staged: &mut TopologyEditor, marks: &[SourceStereoBondMark]| {
-        decode_with(staged, geometry, marks)
-    };
+    let decode = |marks: &[BondMark]| decode_with(geometry, marks);
     // A reader that drops z sees a 3D file as a drawing: the xy projection
     // and its wedges must give the same configuration as the coordinates.
     let drawing = geometry.map(XyProjection);
     let drawing = drawing
         .as_ref()
         .map(|drawing| drawing as &dyn AtomPositionSource);
-    let decodes_to = |staged: &mut TopologyEditor,
-                      geometry: Option<&dyn AtomPositionSource>,
-                      marks: &[SourceStereoBondMark],
+    let decodes_to = |geometry: Option<&dyn AtomPositionSource>,
+                      marks: &[BondMark],
                       target: &StereoElement| {
-        let Ok(report) = decode_with(staged, geometry, marks) else {
+        let Ok(decoded) = decode_with(geometry, marks) else {
             return false;
         };
-        report.warnings.is_empty()
-            && report.created_stereo_elements.len() == 1
-            && staged
-                .stereo_element(report.created_stereo_elements[0])
-                .is_some_and(|decoded| decoded.kind == target.kind)
+        decoded.warnings.is_empty()
+            && decoded.elements.len() == 1
+            && decoded.elements[0].kind == target.kind
     };
     if geometry.is_some() {
-        let marks = molfile_double_bond_geometry_marks(staged.graph(), &[]);
-        decode(&mut staged, &marks).map_err(|error| {
+        let marks = molfile_double_bond_geometry_marks(molecule.graph(), &[]);
+        let decoded = decode(&marks).map_err(|error| {
             MOLFILE_WRITE
                 .unsupported("The stereo cannot be read back from the written coordinates.")
                 .with_source(error)
         })?;
-        for (_, element) in staged
-            .stereo_elements()
-            .filter(|(_, element)| keeps(element))
-        {
+        for element in decoded.elements.iter().filter(|element| keeps(element)) {
             if let StereoElementKind::DoubleBond(stereo) = &element.kind {
                 if !has_double_bond_stereo(molecule.graph(), stereo.bond) {
                     // A drawn alkene specifies E/Z in Molfile, so one without
@@ -84,7 +72,7 @@ pub(super) fn project_molfile_stereo_bond_marks(
                         stereo.bond,
                         MolfileStereoBondProjection {
                             from: bond_start(molecule, stereo.bond)?,
-                            kind: SourceStereoBondMarkKind::DoubleBondEither,
+                            kind: BondMarkKind::DoubleBondEither,
                         },
                     );
                     added_unknown.insert(stereo.bond);
@@ -118,15 +106,15 @@ pub(super) fn project_molfile_stereo_bond_marks(
             if projected.contains_key(&bond) {
                 continue;
             }
-            let source_marks = [SourceStereoBondMark {
+            let source_marks = [BondMark {
                 bond,
                 from: projection.from,
                 kind: projection.kind,
             }];
-            if !decodes_to(&mut staged, geometry, &source_marks, target) {
+            if !decodes_to(geometry, &source_marks, target) {
                 continue;
             }
-            if decodes_to(&mut staged, drawing, &source_marks, target) {
+            if decodes_to(drawing, &source_marks, target) {
                 selected = Some((bond, projection));
                 break;
             }
@@ -176,24 +164,22 @@ pub(super) fn project_molfile_stereo_bond_marks(
     }
     let mut source_marks = projected
         .iter()
-        .map(|(bond, projection)| SourceStereoBondMark {
+        .map(|(bond, projection)| BondMark {
             bond: *bond,
             from: projection.from,
             kind: projection.kind,
         })
         .collect::<Vec<_>>();
     source_marks.extend(molfile_double_bond_geometry_marks(
-        staged.graph(),
+        molecule.graph(),
         &source_marks,
     ));
-    let report = decode(&mut staged, &source_marks).map_err(|error| {
+    let report = decode(&source_marks).map_err(|error| {
         MOLFILE_WRITE
             .unsupported("The Molfile stereo marks do not reproduce the stereo.")
             .with_source(error)
     })?;
-    let decoded = staged
-        .stereo_elements()
-        .map(|(_, element)| element)
+    let decoded = (report.elements.iter())
         .filter(|element| keeps(element))
         .collect::<Vec<_>>();
     if !report.warnings.is_empty()
@@ -252,22 +238,22 @@ fn wedge_points_along_z(
         return false;
     };
     match projection.kind {
-        SourceStereoBondMarkKind::WedgeUp => far.z > narrow.z,
-        SourceStereoBondMarkKind::WedgeDown => far.z < narrow.z,
+        BondMarkKind::WedgeUp => far.z > narrow.z,
+        BondMarkKind::WedgeDown => far.z < narrow.z,
         _ => false,
     }
 }
 
 /// The wedge marks that can state a configuration: a wedge or a hash when it
 /// is specified, a wavy mark when it is unknown.
-fn wedge_kinds(specified: bool) -> &'static [SourceStereoBondMarkKind] {
+fn wedge_kinds(specified: bool) -> &'static [BondMarkKind] {
     if specified {
         &[
-            SourceStereoBondMarkKind::WedgeUp,
-            SourceStereoBondMarkKind::WedgeDown,
+            BondMarkKind::WedgeUp,
+            BondMarkKind::WedgeDown,
         ]
     } else {
-        &[SourceStereoBondMarkKind::WedgeEither]
+        &[BondMarkKind::WedgeEither]
     }
 }
 
@@ -347,8 +333,8 @@ fn molfile_projection_candidates(
                 .ok_or_else(|| MOLFILE_WRITE.invalid_structure("The molecule is inconsistent."))?
                 .a();
             let kind = match stereo.orientation {
-                Some(_) => SourceStereoBondMarkKind::MolfileDoubleBondGeometry,
-                None => SourceStereoBondMarkKind::DoubleBondEither,
+                Some(_) => BondMarkKind::MolfileDoubleBondGeometry,
+                None => BondMarkKind::DoubleBondEither,
             };
             Ok(vec![(
                 stereo.bond,

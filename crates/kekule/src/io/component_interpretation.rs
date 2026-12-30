@@ -22,7 +22,7 @@ use super::residue_bonds::{
     reader_protonation, template_bond_order, AtomEvidence, Protonation, ResidueEvidence,
 };
 use super::staged_coordinates::StagedCoordinates;
-use crate::algorithms::localize_source_aromatic_bonds;
+use crate::io::localize_source_aromatic_bonds;
 use crate::ccd::{component_error, Component, ComponentCoordinates};
 
 /// Which coordinates [`Component::interpret`] gives the structure.

@@ -3,8 +3,8 @@
 
 use crate::algorithms::AtomPositionSource;
 use crate::io::{
-    canonicalize_molecule_for_publication, NormalizationWarning, SourceStereoBondMark,
-    SourceStereoBondMarkKind, SourceStereoNormalizationError, SourceStereoNormalizationIssue,
+    canonicalize_molecule_for_publication, MarkWarning, BondMark,
+    BondMarkKind, MarkError, MarkIssue,
 };
 use crate::math::Point3;
 use crate::molecule::{
@@ -114,7 +114,7 @@ fn alternate_directional_source_carriers_publish_identical_double_bond_stereo() 
         )
     };
 
-    let canonicalize = |mut molecule: TopologyEditor, marks: &[SourceStereoBondMark]| {
+    let canonicalize = |mut molecule: TopologyEditor, marks: &[BondMark]| {
         let report = canonicalize_molecule_for_publication(&mut molecule, None, marks)
             .expect("paired directional source marks should canonicalize");
         assert_eq!(report.created_stereo_elements.len(), 1);
@@ -128,15 +128,15 @@ fn alternate_directional_source_carriers_publish_identical_double_bond_stereo() 
     let expected = canonicalize(
         molecule,
         &[
-            SourceStereoBondMark {
+            BondMark {
                 bond: left_reference,
                 from: left,
-                kind: SourceStereoBondMarkKind::DirectionalUp,
+                kind: BondMarkKind::DirectionalUp,
             },
-            SourceStereoBondMark {
+            BondMark {
                 bond: right_reference,
                 from: right,
-                kind: SourceStereoBondMarkKind::DirectionalUp,
+                kind: BondMarkKind::DirectionalUp,
             },
         ],
     );
@@ -145,15 +145,15 @@ fn alternate_directional_source_carriers_publish_identical_double_bond_stereo() 
     let alternate_left = canonicalize(
         molecule,
         &[
-            SourceStereoBondMark {
+            BondMark {
                 bond: left_alternative,
                 from: left,
-                kind: SourceStereoBondMarkKind::DirectionalUp,
+                kind: BondMarkKind::DirectionalUp,
             },
-            SourceStereoBondMark {
+            BondMark {
                 bond: right_reference,
                 from: right,
-                kind: SourceStereoBondMarkKind::DirectionalDown,
+                kind: BondMarkKind::DirectionalDown,
             },
         ],
     );
@@ -162,15 +162,15 @@ fn alternate_directional_source_carriers_publish_identical_double_bond_stereo() 
     let both_alternatives = canonicalize(
         molecule,
         &[
-            SourceStereoBondMark {
+            BondMark {
                 bond: left_alternative,
                 from: left,
-                kind: SourceStereoBondMarkKind::DirectionalUp,
+                kind: BondMarkKind::DirectionalUp,
             },
-            SourceStereoBondMark {
+            BondMark {
                 bond: right_alternative,
                 from: right,
-                kind: SourceStereoBondMarkKind::DirectionalUp,
+                kind: BondMarkKind::DirectionalUp,
             },
         ],
     );
@@ -348,10 +348,10 @@ fn interpretation_uses_source_declared_h_for_molfile_wedge_geometry() {
 #[test]
 fn normalization_assembles_wedge_either_as_explicit_unknown() {
     let (mut mol, center, carriers, marked_bond) = tetrahedral_marked_graph();
-    let source_stereo = [SourceStereoBondMark {
+    let source_stereo = [BondMark {
         bond: marked_bond,
         from: center,
-        kind: SourceStereoBondMarkKind::WedgeEither,
+        kind: BondMarkKind::WedgeEither,
     }];
 
     let report = canonicalize_molecule_for_publication(&mut mol, None, &source_stereo)
@@ -391,7 +391,7 @@ fn alternate_tetrahedral_wedge_carriers_publish_identical_canonical_stereo() {
         let report = canonicalize_molecule_for_publication(
             &mut molecule,
             Some(&points),
-            &[SourceStereoBondMark {
+            &[BondMark {
                 bond,
                 from: center,
                 kind,
@@ -405,14 +405,14 @@ fn alternate_tetrahedral_wedge_carriers_publish_identical_canonical_stereo() {
             .clone()
     };
 
-    let wedge_on_first = canonicalize(SourceStereoBondMarkKind::WedgeUp, BondIndex::new(0));
+    let wedge_on_first = canonicalize(BondMarkKind::WedgeUp, BondIndex::new(0));
     // In this cross-shaped drawing, opposite bonds use the same wedge direction
     // to encode the same configuration; carrier-list parity alone is insufficient.
-    let wedge_on_second = canonicalize(SourceStereoBondMarkKind::WedgeUp, BondIndex::new(1));
+    let wedge_on_second = canonicalize(BondMarkKind::WedgeUp, BondIndex::new(1));
     assert_eq!(wedge_on_second, wedge_on_first);
 
-    let unknown_on_first = canonicalize(SourceStereoBondMarkKind::WedgeEither, BondIndex::new(0));
-    let unknown_on_second = canonicalize(SourceStereoBondMarkKind::WedgeEither, BondIndex::new(1));
+    let unknown_on_first = canonicalize(BondMarkKind::WedgeEither, BondIndex::new(0));
+    let unknown_on_second = canonicalize(BondMarkKind::WedgeEither, BondIndex::new(1));
     assert_eq!(unknown_on_second, unknown_on_first);
     assert!(unknown_on_first.is_explicitly_unknown());
 }
@@ -432,10 +432,10 @@ fn source_stereo_rejects_an_origin_outside_the_marked_bond() {
     let bond = molecule
         .add_bond(a, b, BondOrder::Single)
         .expect("marked bond");
-    let source_stereo = [SourceStereoBondMark {
+    let source_stereo = [BondMark {
         bond,
         from: outside,
-        kind: SourceStereoBondMarkKind::WedgeUp,
+        kind: BondMarkKind::WedgeUp,
     }];
 
     let error = canonicalize_molecule_for_publication(&mut molecule, None, &source_stereo)
@@ -443,8 +443,8 @@ fn source_stereo_rejects_an_origin_outside_the_marked_bond() {
 
     assert!(matches!(
         error,
-        SourceStereoNormalizationError { issues }
-            if issues == vec![SourceStereoNormalizationIssue::InvalidSourceBondMarkEndpoint {
+        MarkError { issues }
+            if issues == vec![MarkIssue::InvalidSourceBondMarkEndpoint {
                 bond,
                 from: outside,
             }]
@@ -456,15 +456,15 @@ fn normalization_reports_ambiguous_tetrahedral_wedge_marks() {
     let (mut mol, center, _carriers, first_bond) = tetrahedral_marked_graph();
     let second_bond = BondIndex::new(1);
     let source_stereo = [
-        SourceStereoBondMark {
+        BondMark {
             bond: first_bond,
             from: center,
-            kind: SourceStereoBondMarkKind::WedgeUp,
+            kind: BondMarkKind::WedgeUp,
         },
-        SourceStereoBondMark {
+        BondMark {
             bond: second_bond,
             from: center,
-            kind: SourceStereoBondMarkKind::WedgeDown,
+            kind: BondMarkKind::WedgeDown,
         },
     ];
 
@@ -473,7 +473,7 @@ fn normalization_reports_ambiguous_tetrahedral_wedge_marks() {
 
     assert!(report
         .warnings
-        .contains(&NormalizationWarning::AmbiguousTetrahedralWedgeMarks {
+        .contains(&MarkWarning::AmbiguousTetrahedralWedgeMarks {
             center,
             mark_count: 2,
         }));
@@ -484,14 +484,14 @@ fn normalization_reports_ambiguous_tetrahedral_wedge_marks() {
 #[test]
 fn a_wedge_without_coordinates_does_not_define_atom_order_parity() {
     for kind in [
-        SourceStereoBondMarkKind::WedgeUp,
-        SourceStereoBondMarkKind::WedgeDown,
+        BondMarkKind::WedgeUp,
+        BondMarkKind::WedgeDown,
     ] {
         let (mut molecule, center, _, bond) = tetrahedral_marked_graph();
         let report = canonicalize_molecule_for_publication(
             &mut molecule,
             None,
-            &[SourceStereoBondMark {
+            &[BondMark {
                 bond,
                 from: center,
                 kind,
@@ -501,7 +501,7 @@ fn a_wedge_without_coordinates_does_not_define_atom_order_parity() {
         assert!(report.created_stereo_elements.is_empty());
         assert_eq!(
             report.warnings,
-            vec![NormalizationWarning::AmbiguousTetrahedralWedgeMarks {
+            vec![MarkWarning::AmbiguousTetrahedralWedgeMarks {
                 center,
                 mark_count: 1
             }]
@@ -516,10 +516,10 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
     let a = marked.add_atom(carbon()).expect("atom identifier capacity");
     let b = marked.add_atom(carbon()).expect("atom identifier capacity");
     let bond = marked.add_bond(a, b, BondOrder::Single).expect("bond");
-    let marked_source = [SourceStereoBondMark {
+    let marked_source = [BondMark {
         bond,
         from: a,
-        kind: SourceStereoBondMarkKind::WedgeEither,
+        kind: BondMarkKind::WedgeEither,
     }];
 
     let positions = crate::structure::Positions::zeros(marked.atom_count());
@@ -534,7 +534,7 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
         .expect("a stray wedge is dropped");
     assert_eq!(
         marked_report.warnings,
-        [NormalizationWarning::StrayWedge { bond }]
+        [MarkWarning::StrayWedge { bond }]
     );
     assert!(marked_report.created_stereo_elements.is_empty());
     assert!(marked.stereo_elements().next().is_none());
@@ -547,20 +547,20 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
         .add_atom(carbon())
         .expect("atom identifier capacity");
     let double_bond = unsupported.add_bond(c, d, BondOrder::Double).expect("bond");
-    let unsupported_source = [SourceStereoBondMark {
+    let unsupported_source = [BondMark {
         bond: double_bond,
         from: c,
-        kind: SourceStereoBondMarkKind::DoubleBondEither,
+        kind: BondMarkKind::DoubleBondEither,
     }];
     let unsupported_error =
         canonicalize_molecule_for_publication(&mut unsupported, None, &unsupported_source)
             .expect_err("unsupported double-bond mark should fail");
     assert!(matches!(
         unsupported_error,
-        SourceStereoNormalizationError { issues }
-            if issues.contains(&SourceStereoNormalizationIssue::UnsupportedSourceBondMark {
+        MarkError { issues }
+            if issues.contains(&MarkIssue::UnsupportedSourceBondMark {
             bond: double_bond,
-            kind: SourceStereoBondMarkKind::DoubleBondEither,
+            kind: BondMarkKind::DoubleBondEither,
         })
     ));
 
@@ -586,10 +586,10 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
     unknown
         .add_bond(right, right_carrier, BondOrder::Single)
         .expect("right carrier");
-    let unknown_source = [SourceStereoBondMark {
+    let unknown_source = [BondMark {
         bond: unknown_bond,
         from: left,
-        kind: SourceStereoBondMarkKind::DoubleBondEither,
+        kind: BondMarkKind::DoubleBondEither,
     }];
 
     let unknown_report = canonicalize_molecule_for_publication(&mut unknown, None, &unknown_source)
@@ -617,10 +617,10 @@ fn source_stereo_canonicalization_drops_and_reports_the_unpaired_mark() {
     let mut molecule = read_smiles("F[C@](Cl)(Br)I").expect("stereo SMILES should parse");
     let mut perception = perceive(&molecule).expect("stored stereo should prepare");
     let marked_bond = molecule.bond_ids().next().expect("single bond");
-    let source_stereo = [SourceStereoBondMark {
+    let source_stereo = [BondMark {
         bond: marked_bond,
         from: molecule.bond(marked_bond).expect("marked bond").a(),
-        kind: SourceStereoBondMarkKind::DirectionalUp,
+        kind: BondMarkKind::DirectionalUp,
     }];
     let cip =
         stereo_api::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
@@ -634,7 +634,7 @@ fn source_stereo_canonicalization_drops_and_reports_the_unpaired_mark() {
 
     assert_eq!(
         report.warnings,
-        [NormalizationWarning::UnpairedDirectionalBondMark { bond: marked_bond }]
+        [MarkWarning::UnpairedDirectionalBondMark { bond: marked_bond }]
     );
     assert_eq!(molecule.stereo_elements().count(), 1);
 }

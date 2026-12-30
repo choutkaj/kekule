@@ -233,8 +233,8 @@ pub fn cleanup_stereo(
     molecule: &Topology,
     options: StereoSearchOptions,
 ) -> Result<(Topology, EditMap, StereoCleanupReport), StereoError> {
+    let report = plan_stereo_cleanup(molecule, options)?;
     let mut editor = molecule.edit();
-    let report = stereo_cleanup_plan(&editor, options)?;
     for &id in &report.removed_elements {
         editor
             .remove_stereo_element(id)
@@ -246,32 +246,43 @@ pub fn cleanup_stereo(
     Ok((published, map, report))
 }
 
-/// The assertions [`cleanup_stereo`] removes from `editor`'s molecule and those it
-/// leaves unclassified, without changing the editor.
-pub(crate) fn stereo_cleanup_plan(
-    editor: &TopologyEditor,
+/// What [`cleanup_stereo`] removes from `molecule` and what it leaves
+/// unclassified, without removing it: the plan a caller applies through
+/// [`TopologyEditor::remove_stereo_element`](crate::topology::TopologyEditor::remove_stereo_element),
+/// as readers do for a draft's
+/// [working state](crate::topology::TopologyEditor::as_topology).
+///
+/// ```
+/// use kekule::smiles;
+/// use kekule::stereo::cleanup::plan_stereo_cleanup;
+///
+/// // Neopentane's central carbon has four methyl groups: no stereocenter.
+/// let neopentane = smiles::to_topology("C[C@](C)(C)C")?;
+/// let plan = plan_stereo_cleanup(&neopentane, Default::default())?;
+/// assert_eq!(plan.removed_elements().len(), neopentane.stereo_elements().count());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// The errors of [`detect_stereo_candidates`] for `molecule`.
+pub fn plan_stereo_cleanup(
+    molecule: &Topology,
     options: StereoSearchOptions,
 ) -> Result<StereoCleanupReport, StereoError> {
-    let (snapshot, map) = editor.snapshot();
-    let atom = |atom| {
-        map.atom(atom)
-            .expect("a live draft atom is in the snapshot")
-    };
-    let snapshot_bond = |bond| {
-        map.bond(bond)
-            .expect("a live draft bond is in the snapshot")
-    };
+    let atom = |atom| atom;
+    let snapshot_bond = |bond| bond;
     let candidates = detect_stereo_candidates(
-        &snapshot,
+        molecule,
         StereoDetectionOptions {
             search: options,
             perception: None,
         },
     )?;
-    let perception = prepared(&snapshot)?;
-    let perceived = Perceived::unchecked(&snapshot, &perception);
+    let perception = prepared(molecule)?;
+    let perceived = Perceived::unchecked(molecule, &perception);
     let mut unclassified_elements = Vec::new();
-    let removed_elements: Vec<_> = editor
+    let removed_elements: Vec<_> = molecule
         .stereo_elements()
         .filter_map(|(id, element)| {
             let eligible = match &element.kind {

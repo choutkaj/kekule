@@ -6,7 +6,7 @@ use crate::cif::{structure_error, MmcifBlock, MmcifCategory};
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::algorithms::localize_source_aromatic_bonds;
+use crate::io::localize_source_aromatic_bonds;
 use crate::algorithms::within_bonding_distance;
 use crate::algorithms::{
     implied_charges, incomplete_metal_valence, is_metal_donor, onium_hydrogens, ImpliedCharges,

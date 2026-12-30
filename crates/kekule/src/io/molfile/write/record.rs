@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use super::stereo::project_molfile_stereo_bond_marks;
 use crate::algorithms::{is_metal, onium_hydrogens, AtomPositionSource};
-use crate::io::SourceStereoBondMarkKind;
+use crate::io::BondMarkKind;
 use crate::math::Point3;
 use crate::molecule::valence_model::{
     explicit_valence, rdkit_inferred_hydrogen_count, rdkit_reader_hydrogens,
@@ -80,13 +80,13 @@ pub(super) fn bond_stereo_code(
 ) -> Result<Option<u8>, FormatError> {
     let mark = match (bond.order, bond.stereo) {
         (_, None)
-        | (BondOrder::Double, Some(SourceStereoBondMarkKind::MolfileDoubleBondGeometry)) => {
+        | (BondOrder::Double, Some(BondMarkKind::MolfileDoubleBondGeometry)) => {
             return Ok(None)
         }
-        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeUp)) => MolfileBondStereo::Up,
-        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeDown)) => MolfileBondStereo::Down,
-        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeEither))
-        | (BondOrder::Double, Some(SourceStereoBondMarkKind::DoubleBondEither)) => {
+        (BondOrder::Single, Some(BondMarkKind::WedgeUp)) => MolfileBondStereo::Up,
+        (BondOrder::Single, Some(BondMarkKind::WedgeDown)) => MolfileBondStereo::Down,
+        (BondOrder::Single, Some(BondMarkKind::WedgeEither))
+        | (BondOrder::Double, Some(BondMarkKind::DoubleBondEither)) => {
             MolfileBondStereo::Either
         }
         _ => {
@@ -119,7 +119,7 @@ pub(super) struct MolfileBond {
     pub(super) order: BondOrder,
     pub(super) from: u64,
     pub(super) to: u64,
-    pub(super) stereo: Option<SourceStereoBondMarkKind>,
+    pub(super) stereo: Option<BondMarkKind>,
 }
 
 #[derive(Debug)]
@@ -227,7 +227,7 @@ impl<'a> MolfileRecord<'a> {
         if molfile_coordinates_are_flat(&points)
             && bonds.iter().any(|bond| {
                 bond.stereo
-                    .is_some_and(|kind| kind != SourceStereoBondMarkKind::MolfileDoubleBondGeometry)
+                    .is_some_and(|kind| kind != BondMarkKind::MolfileDoubleBondGeometry)
             })
         {
             for atom in &mut atoms {
@@ -252,7 +252,7 @@ fn serial(atom: AtomIndex) -> u64 {
 /// The bonds in topology order, each drawn from its projected mark's atom.
 fn prepare_bonds(
     topology: &Topology,
-    projected: &BTreeMap<BondIndex, (AtomIndex, SourceStereoBondMarkKind)>,
+    projected: &BTreeMap<BondIndex, (AtomIndex, BondMarkKind)>,
 ) -> Vec<MolfileBond> {
     let is_metal_atom = |atom| {
         topology
@@ -335,7 +335,7 @@ fn check_dative_acceptors(
 fn stereo_projections(
     molecule: &Topology,
     geometry: Option<&dyn AtomPositionSource>,
-) -> Result<BTreeMap<BondIndex, (AtomIndex, SourceStereoBondMarkKind)>, FormatError> {
+) -> Result<BTreeMap<BondIndex, (AtomIndex, BondMarkKind)>, FormatError> {
     // A 3D Molfile implicitly asserts configurations even without wedges.
     // Add unknown annotations in detached writer state where the source graph
     // makes no assertion, so writing a conformation cannot invent chemistry.
