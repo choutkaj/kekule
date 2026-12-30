@@ -1,6 +1,8 @@
 //! Alternate locations are source alternatives, not additional coordinate models.
 //! Selection keeps unlabelled shared atoms and chooses whole residues (or explicit
-//! groups).
+//! groups). Occupancy ranking is a deterministic heuristic for one
+//! representative, not a joint probability or a guarantee that unrelated groups
+//! are compatible.
 
 mod select;
 pub(super) mod source;

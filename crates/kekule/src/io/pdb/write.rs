@@ -8,10 +8,8 @@
 //!   ([`PdbSource::with_provenance`]);
 //! - `CRYST1` for a representable cell;
 //! - `MODEL` and `ENDMDL` around each geometry of a structure set;
-//! - `ATOM` and `HETATM`, each residue's atoms together in atom order and
-//!   each chain's residues in chain order, unplaced ones after a sequence,
-//!   with a `TER` after the last polymer residue of each chain holding
-//!   amino acids or nucleotides;
+//! - `ATOM` and `HETATM` in atom order, with a `TER` after the last
+//!   polymer residue of each chain holding amino acids or nucleotides;
 //! - `CONECT` for the bonds a reader cannot derive from the Chemical
 //!   Component Dictionary;
 //! - `END`.
@@ -602,66 +600,19 @@ impl AtomRecord {
     }
 }
 
-/// The residues readers find in `records`, by dense index, written in
-/// `order` at `positions`, and each atom's residue by dense index.
+/// The residues readers find in `records`, by dense index, at `positions`,
+/// and each atom's residue by dense index.
 fn read_records(
     records: &[AtomRecord],
-    order: &[usize],
     positions: &[Option<Point3>],
     templates: TemplateSources<'_>,
 ) -> (Vec<PdbResidue>, Vec<usize>) {
-    let sites = order
+    let sites = records
         .iter()
-        .map(|&index| records[index].site(positions[index]));
-    let Ok((read, read_of)) = read_residues(sites, templates, |_| Ok::<_, Infallible>(()));
-    let mut by_atom = vec![0; records.len()];
-    for (&index, residue) in order.iter().zip(read_of) {
-        by_atom[index] = residue;
-    }
-    (read, by_atom)
-}
-
-/// The order of the atom records, by dense index: each residue's atoms
-/// together in atom order, and each chain's residues in chain order in the
-/// places its residues' first atoms give, so a residue an edit inserts reads
-/// back where it was inserted. In a chain with sequence places, residues
-/// without one follow the placed residues, as readers take a residue before
-/// `TER` into the sequence. A reader groups consecutive records into
-/// residues, so a residue whose atoms other atoms interleave stays one.
-fn record_order(residues: &[AtomResidue]) -> Vec<usize> {
-    let mut groups = Vec::<Vec<usize>>::new();
-    let mut group_of = BTreeMap::<&ResidueKey, usize>::new();
-    for (index, residue) in residues.iter().enumerate() {
-        let group = *group_of.entry(&residue.key).or_insert_with(|| {
-            groups.push(Vec::new());
-            groups.len() - 1
-        });
-        groups[group].push(index);
-    }
-    // Residue indices follow each chain's order.
-    let mut places = BTreeMap::<ChainIndex, Vec<usize>>::new();
-    for (place, group) in groups.iter().enumerate() {
-        let residue = &residues[group[0]];
-        if let (ResidueKey::Hierarchy(_), Some(chain)) = (&residue.key, residue.chain) {
-            places.entry(chain).or_default().push(place);
-        }
-    }
-    let mut ordered = groups.clone();
-    for places in places.values() {
-        let residue = |place: usize| &residues[groups[place][0]];
-        let placed = places.iter().any(|&place| residue(place).place.is_some());
-        let mut chain = places.clone();
-        chain.sort_by_key(|&place| {
-            (
-                placed && residue(place).place.is_none(),
-                &residue(place).key,
-            )
-        });
-        for (&place, &group) in places.iter().zip(&chain) {
-            ordered[place] = groups[group].clone();
-        }
-    }
-    ordered.concat()
+        .zip(positions)
+        .map(|(record, &position)| record.site(position));
+    let Ok(read) = read_residues(sites, templates, |_| Ok::<_, Infallible>(()));
+    read
 }
 
 /// The per-structure columns of one atom record.
@@ -724,14 +675,11 @@ type RecordIdentities<'a> = HashMap<(&'a str, &'a str, &'a str), Vec<usize>>;
 ///
 /// A dense index is an atom's index in the topology, never its record's
 /// place in the entry: `records`, `residues`, and every listing and pair
-/// below are by dense index, and `order` gives the records' order.
+/// below are by dense index, which is also the records' order.
 #[derive(Debug)]
 struct Plan<'o> {
     /// Each atom's record, by dense index.
     records: Vec<AtomRecord>,
-    /// The dense indices of the records in the order they are written (see
-    /// [`record_order`]).
-    order: Vec<usize>,
     /// Each atom's residue, by dense index.
     residues: Vec<AtomResidue>,
     /// For each atom with listed bonds, its partners by dense index, each
@@ -958,12 +906,25 @@ impl<'o> Plan<'o> {
             residues.push(identity.residue);
         }
 
-        let order = record_order(&residues);
+        // A reader groups consecutive records into residues, so each
+        // residue's atoms must be consecutive.
+        let mut left = BTreeSet::new();
+        for index in 1..residues.len() {
+            let (previous, current) = (&residues[index - 1].key, &residues[index].key);
+            if previous != current {
+                left.insert(previous);
+                if left.contains(current) {
+                    return Err(fail(PdbWriteErrorKind::NonContiguousResidue {
+                        atom: records[index].atom,
+                    }));
+                }
+            }
+        }
 
         // `TER` follows the last polymer residue of each chain and takes the
         // next serial number.
-        let (read, read_of) = read_records(&records, &order, &positions[0], sources);
-        let last_polymer_atom = polymer_ends(topology, &records, &order, &residues, |index| {
+        let (read, read_of) = read_records(&records, &positions[0], sources);
+        let last_polymer_atom = polymer_ends(topology, &records, &residues, |index| {
             read[read_of[index]].is_polymer_before_ter()
         });
         for &index in &last_polymer_atom {
@@ -974,8 +935,7 @@ impl<'o> Plan<'o> {
             return Err(fail(PdbWriteErrorKind::TooManyAtoms { serials }));
         }
         let mut serial = 0;
-        for &index in &order {
-            let record = &mut records[index];
+        for record in &mut records {
             serial += 1;
             record.serial = serial;
             if record.ter {
@@ -1008,7 +968,6 @@ impl<'o> Plan<'o> {
         drop(templates);
         Ok(Self {
             records,
-            order,
             residues,
             conect,
             polymer_links,
@@ -1242,8 +1201,7 @@ impl<'o> Plan<'o> {
         let optional = |value: Option<f64>| {
             value.map_or_else(|| "      ".to_owned(), |value| format!("{value:>6.2}"))
         };
-        for &index in &self.order {
-            let (record, values) = (&self.records[index], &values[index]);
+        for (record, values) in self.records.iter().zip(values) {
             let line = format!(
                 "{:<6}{:>5} {} {:>3} {}{:>4}{}   {:>8.3}{:>8.3}{:>8.3}{}{}      {:<4}{:>2}{:<2}",
                 if record.hetatm { "HETATM" } else { "ATOM" },
@@ -1457,7 +1415,6 @@ impl<'o> Plan<'o> {
 fn polymer_ends(
     topology: &Topology,
     records: &[AtomRecord],
-    order: &[usize],
     residues: &[AtomResidue],
     reader_polymer: impl Fn(usize) -> bool,
 ) -> Vec<usize> {
@@ -1471,14 +1428,14 @@ fn polymer_ends(
     let mut ends = BTreeMap::new();
     // By chain: the linking atoms that end its polymer so far.
     let mut tails = BTreeMap::<Option<ChainIndex>, Vec<usize>>::new();
-    // `start..end` are the places in `order` of one residue's records.
+    // `start..end` are the records of one residue.
     let mut start = 0;
-    while start < order.len() {
-        let first = order[start];
+    while start < records.len() {
+        let first = start;
         let key = &residues[first].key;
-        let end = (start..order.len())
-            .find(|&place| residues[order[place]].key != *key)
-            .unwrap_or(order.len());
+        let end = (start..records.len())
+            .find(|&index| residues[index].key != *key)
+            .unwrap_or(records.len());
         let residue = &residues[first];
         let letter = (records[first].chain, records[first].segment.as_str());
         let chain = if polymer_chains.contains(&residue.chain) {
@@ -1491,9 +1448,7 @@ fn polymer_ends(
             continue;
         };
         let named = |names: &[&str]| {
-            order[start..end]
-                .iter()
-                .copied()
+            (start..end)
                 .filter(|&index| names.contains(&records[index].name.trim()))
                 .collect::<Vec<_>>()
         };
@@ -1508,7 +1463,7 @@ fn polymer_ends(
                 || linked()
                 || (residue.place.is_some() && reader_polymer(first)))
         {
-            ends.insert(chain, order[end - 1]);
+            ends.insert(chain, end - 1);
             tails.insert(chain, named(&["C", "O3'", "O3*"]));
         }
         start = end;
@@ -1879,15 +1834,14 @@ impl<'o> Plan<'o> {
         let atom = |index: usize| atom_of(topology, index);
         let hydrogen = |index: usize| atom(index).element.atomic_number() == 1;
         let positions = &structures[0];
-        let (read_residues, read_of) =
-            read_records(&self.records, &self.order, positions, templates);
+        let (read_residues, read_of) = read_records(&self.records, positions, templates);
         let mut chains = BTreeMap::<&str, Vec<PolymerMember<'_>>>::new();
         // The hierarchy chains whose polymer residues come before the last
         // `TER` of each reader's chain. Readers would join the `SEQRES`
         // records of chains that share a letter.
         let mut sharing = BTreeMap::<&str, BTreeSet<_>>::new();
         let mut before_ter = BTreeSet::new();
-        for &index in self.order.iter().rev() {
+        for index in (0..self.records.len()).rev() {
             let (record, residue) = (&self.records[index], &self.residues[index]);
             let read = &read_residues[read_of[index]];
             let chain = read.asym_id.as_str();
@@ -1898,7 +1852,7 @@ impl<'o> Plan<'o> {
                 sharing.entry(chain).or_default().insert(residue.chain);
             }
         }
-        for &index in &self.order {
+        for index in 0..self.records.len() {
             let residue = &self.residues[index];
             let read = &read_residues[read_of[index]];
             let Some(position) = read.polymer_position else {
@@ -2421,33 +2375,24 @@ impl<'o> Plan<'o> {
         };
         let mut inferred = BTreeSet::new();
         for positions in structures {
-            // Readers break ties in record order, so each atom's order is
-            // its record's place.
-            let atoms = self
-                .order
-                .iter()
-                .enumerate()
-                .filter(|&(_, &index)| !unobserved[index])
-                .filter_map(|(place, &index)| {
+            // Readers break ties in record order, which is atom order.
+            let atoms = (0..self.records.len())
+                .filter(|&index| !unobserved[index])
+                .filter_map(|index| {
                     let record = &self.records[index];
                     Some(DisulfideAtom {
                         residue: key(index),
                         component: &record.residue_name,
                         name: record.name.trim(),
                         element: element_of(topology, index),
-                        order: place,
+                        order: index,
                         point: positions[index]?,
                     })
                 });
-            let Ok(pairs) = find_disulfides(
-                atoms,
-                |place| joined(self.order[place]),
-                || Ok::<_, Infallible>(()),
-            );
+            let Ok(pairs) = find_disulfides(atoms, joined, || Ok::<_, Infallible>(()));
             inferred.extend(
                 pairs
                     .into_iter()
-                    .map(|places| places.map(|place| self.order[place]))
                     .filter(|&[a, b]| !bonded(topology, a, b))
                     .map(|[a, b]| [a.min(b), a.max(b)]),
             );

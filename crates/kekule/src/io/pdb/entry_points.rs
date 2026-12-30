@@ -36,7 +36,8 @@ pub fn parse_reader(
 /// [`WriteReport`](crate::diagnostics::WriteReport) of what the options
 /// chose to omit.
 ///
-/// Interpreting the output gives the same atoms in the same order.
+/// Records follow atom order, which interpretation keeps, so
+/// interpreting the output gives the same atoms in the same order.
 /// Identity comes from the hierarchy:
 /// - author chain, residue, and atom identifiers, falling back to label
 ///   identifiers;
@@ -95,7 +96,10 @@ pub fn parse_reader(
 /// writes one of up to four as a segment identifier), residue names longer
 /// than three, atom names longer than four or repeated in a residue,
 /// insertion codes longer than one, residue numbers outside
-/// -999..=2,436,111, and more than 87,440,031 atom and `TER` records. So do
+/// -999..=2,436,111, more than 87,440,031 atom and `TER` records, and
+/// residues whose atoms are not consecutive, which
+/// [`Topology::in_hierarchy_order`](crate::topology::Topology::in_hierarchy_order)
+/// makes consecutive. So do
 /// values outside their columns and formal charges outside -9..=9. Fixed
 /// implicit-hydrogen counts, other represented chemistry, geometry state,
 /// properties, and cells PDB cannot carry fail unless [`PdbWriteOptions`]

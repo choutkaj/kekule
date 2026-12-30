@@ -308,19 +308,29 @@ fn two_caps_at_a_one_residue_gap_write_and_read_back_in_both_formats() {
     .unwrap();
     let read = read_pdb(&text);
     assert_eq!(read.structure().topology().bonds().len(), bonds, "{text}");
-    // The caps have no place in the sequence, so they follow its `TER`, in
-    // chain order.
+    // The entry lists atoms in topology order, the caps' added atoms last.
     let authors = names(read.structure()).into_iter();
     assert_eq!(
         authors
             .filter_map(|(.., author)| author)
             .collect::<Vec<_>>(),
-        ["719", "752", "753", "720", "751"]
+        ["719", "752", "753", "751", "720"]
     );
 }
 
+/// `edited` with its atoms in hierarchy order, and its provenance.
+fn in_hierarchy_order(
+    edited: &Structure,
+    provenance: &kekule::provenance::StructureProvenance,
+) -> (Structure, kekule::provenance::StructureProvenance) {
+    let (topology, map) = edited.topology().in_hierarchy_order();
+    let ordered = edited.edited(topology, &map, &[]).unwrap();
+    let provenance = provenance.follow_edit(edited.topology(), ordered.topology(), &map);
+    (ordered, provenance)
+}
+
 #[test]
-fn a_residue_inserted_into_a_gap_reads_back_in_chain_order_through_pdb() {
+fn a_residue_inserted_into_a_gap_reads_back_in_chain_order_in_hierarchy_order() {
     let source = gap();
     let mut draft = Draft::of(source.structure());
     let left = residue(source.topology(), "719");
@@ -349,17 +359,81 @@ fn a_residue_inserted_into_a_gap_reads_back_in_chain_order_through_pdb() {
     ]
     .map(|(name, author)| (name.to_owned(), author.to_owned()));
     assert_eq!(authors(&edited), in_chain_order);
+    // The added atom is the last, so atom order puts its residue last.
+    let last = edited.topology().atom_ids().last().unwrap();
+    let residue_of = |structure: &Structure, atom| {
+        let residue = structure.topology().residue_of(atom).unwrap();
+        residue.author_seq_id().unwrap().to_owned()
+    };
+    assert_eq!(residue_of(&edited, last), "720");
+
+    let (ordered, provenance) = in_hierarchy_order(&edited, &provenance);
+    assert_eq!(authors(&ordered), in_chain_order);
+    let topology = ordered.topology();
+    let runs = topology.atom_ids().map(|atom| residue_of(&ordered, atom));
+    let mut runs = runs.collect::<Vec<_>>();
+    runs.dedup();
+    assert_eq!(runs, ["719", "720", "752", "753"]);
+    assert_eq!(topology.bonds().len(), edited.topology().bonds().len());
 
     let (text, _) = pdb::write(
-        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&provenance)),
+        PdbSource::structure(&ordered).with_provenance(std::slice::from_ref(&provenance)),
         PdbWriteOptions::default(),
     )
     .unwrap();
     let read = read_pdb(&text);
     // The sequence leaves no residue out, so the entry states no places.
     assert_eq!(authors(read.structure()), in_chain_order, "{text}");
-    let bonds = edited.topology().bonds().len();
-    assert_eq!(read.structure().topology().bonds().len(), bonds, "{text}");
+    assert_eq!(
+        read.structure().topology().bonds().len(),
+        topology.bonds().len()
+    );
+}
+
+#[test]
+fn a_residue_whose_atoms_another_residue_interleaves_fails_in_pdb_until_ordered() {
+    let source = gap();
+    let mut draft = Draft::of(source.structure());
+    let first = residue(source.topology(), "719");
+    let anchor = atom(&draft.editor, first, "CB");
+    // An atom added to the first residue follows the other residues' atoms.
+    fill_cap(&mut draft, first, anchor, &[("CG", [-45.0, 5.0, 8.0])]);
+    let (edited, correspondence) = draft.finish(source.structure());
+    let provenance =
+        source
+            .provenance()
+            .follow_edit(source.topology(), edited.topology(), &correspondence);
+    let added = edited.topology().atom_ids().last().unwrap();
+
+    let error = pdb::write(
+        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&provenance)),
+        PdbWriteOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.format_detail::<pdb::PdbWriteErrorKind>(),
+        Some(&pdb::PdbWriteErrorKind::NonContiguousResidue { atom: added }),
+        "{error}"
+    );
+    assert!(
+        error
+            .to_string()
+            .contains(&format!("Atom {} resumes its residue after atoms of another residue. Order the atoms by residue first.", added.index())),
+        "{error}"
+    );
+
+    let (ordered, provenance) = in_hierarchy_order(&edited, &provenance);
+    let (text, _) = pdb::write(
+        PdbSource::structure(&ordered).with_provenance(std::slice::from_ref(&provenance)),
+        PdbWriteOptions::default(),
+    )
+    .unwrap();
+    let read = read_pdb(&text);
+    let topology = read.structure().topology();
+    assert_eq!(topology.atom_count(), edited.topology().atom_count());
+    assert_eq!(topology.bonds().len(), edited.topology().bonds().len());
+    let names = topology.residues().map(|residue| residue.atoms().len());
+    assert_eq!(names.collect::<Vec<_>>(), [6, 5, 5], "{text}");
 }
 
 #[test]

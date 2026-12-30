@@ -77,6 +77,8 @@ pub enum ModelSelection {
 /// Metal coordination a record states between residues is a record of the
 /// provenance by default, and dative bonds under
 /// [`CoordinationReading::DativeBonds`]; see [`Self::coordination`].
+/// Formats without residues (XYZ, Molfile, SDF, SMILES) have no
+/// inter-residue coordination, so their dative bonds are bonds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectivityOptions {
     components: Option<Arc<ComponentLibrary>>,

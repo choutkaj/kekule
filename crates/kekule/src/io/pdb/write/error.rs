@@ -71,6 +71,13 @@ pub enum PdbWriteErrorKind {
         /// The author sequence number, if any.
         number: Option<String>,
     },
+    /// The residue's atoms are not consecutive in atom order, which writers
+    /// keep, so a reader would split the residue. Write the topology
+    /// [`in_hierarchy_order`](crate::topology::Topology::in_hierarchy_order).
+    NonContiguousResidue {
+        /// The first atom that resumes the residue.
+        atom: AtomIndex,
+    },
     /// More atom and `TER` records than five hybrid-36 columns number.
     TooManyAtoms {
         /// The serial numbers the entry would need.
@@ -226,6 +233,11 @@ impl fmt::Display for PdbWriteErrorKind {
                 ),
                 None => write!(f, "The residue of {atom} has no sequence number."),
             },
+            Self::NonContiguousResidue { atom } => write!(
+                f,
+                "{} resumes its residue after atoms of another residue. Order the atoms by residue first.",
+                Capitalized(atom)
+            ),
             Self::TooManyAtoms { serials } => write!(
                 f,
                 "The entry needs {} serial numbers. PDB has {}.",

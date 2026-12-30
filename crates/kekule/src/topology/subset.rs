@@ -1,5 +1,6 @@
-//! Induced subsets of a topology: [`Topology::subset`] and the copies that
-//! [`Molecule::to_topology`](super::Molecule::to_topology) makes.
+//! Induced subsets of a topology: [`Topology::subset`], the copies that
+//! [`Molecule::to_topology`](super::Molecule::to_topology) makes, and
+//! [`Topology::in_hierarchy_order`].
 use std::collections::BTreeMap;
 
 use crate::failure::TopologyMismatch;
@@ -60,12 +61,50 @@ impl Topology {
         self.induced(selection.indices())
     }
 
-    /// [`Self::subset`] of the ascending, unique `atoms`.
+    /// This topology with its atoms in hierarchy order: each residue's atoms
+    /// in residue order, keeping their own order, then the atoms outside the
+    /// hierarchy in atom order. Bonds, residues, chains, stereo, and
+    /// properties are kept; only atom indices change, as the map says, and
+    /// [`Geometry::remap`](crate::structure::Geometry::remap) carries
+    /// coordinates through it. Formats that group records by residue, such
+    /// as PDB, write atoms in topology order and need this order.
+    ///
+    /// ```
+    /// use kekule::smiles;
+    ///
+    /// let topology = smiles::to_topology("CCO")?;
+    /// let (ordered, map) = topology.in_hierarchy_order();
+    /// assert_eq!(ordered.atom_count(), 3);
+    /// assert_eq!(map.atom(kekule::topology::AtomIndex::new(2)).map(|atom| atom.index()), Some(2));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn in_hierarchy_order(&self) -> (Topology, EditMap) {
+        let mut atoms = Vec::with_capacity(self.atom_count());
+        for residue in 0..self.residue_count() {
+            let start = atoms.len();
+            atoms.extend_from_slice(
+                self.hierarchy
+                    .residue_atoms(ResidueIndex::from_index(residue)),
+            );
+            atoms[start..].sort_unstable();
+        }
+        atoms.extend(
+            (0..self.atom_count())
+                .map(AtomIndex::from_index)
+                .filter(|&atom| self.hierarchy.atom_residue(atom).is_none()),
+        );
+        let (mut topology, map) = self
+            .induced(&atoms)
+            .expect("a reordering cuts no bond and adds no atom");
+        *topology.properties.owner_mut() = self.properties.owner().clone();
+        (topology, map)
+    }
+
+    /// [`Self::subset`] of the unique `atoms`, in their order.
     pub(crate) fn induced(
         &self,
         atoms: &[AtomIndex],
     ) -> Result<(Topology, EditMap), TopologyEditError> {
-        debug_assert!(atoms.windows(2).all(|pair| pair[0] < pair[1]));
         let mut atom_map = vec![None; self.atom_count()];
         for (new, &old) in atoms.iter().enumerate() {
             atom_map[old.index()] = Some(AtomIndex::from_index(new));
