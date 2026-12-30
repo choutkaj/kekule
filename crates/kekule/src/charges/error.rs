@@ -20,8 +20,8 @@ pub enum ChargeError {
     /// The charge of an atom is not finite.
     NonFinite(AtomIndex),
     /// The charges of a molecule do not sum to its formal charge within
-    /// [`CHARGE_SUM_TOLERANCE`](super::CHARGE_SUM_TOLERANCE). Kekule never
-    /// rescales charges; a model that conserves charge corrects its own sums.
+    /// [`CHARGE_SUM_TOLERANCE`](super::CHARGE_SUM_TOLERANCE). Charges are
+    /// never rescaled.
     Sum {
         /// The molecule, by its index in
         /// [`Topology::molecules`](crate::topology::Topology::molecules).
@@ -118,41 +118,37 @@ impl std::error::Error for ChargeError {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ChargeModelError {
-    /// Atoms have no row in the model's parameter table, named by their
-    /// topology indices. Gasteiger rows are
-    /// per element and hybridization, so the five-coordinate phosphorus of
-    /// phosphorus pentafluoride or any metal has none; EEQ-graph rows cover
-    /// hydrogen to lawrencium.
+    /// Atoms, by topology index, have no row in the model's parameter
+    /// table. Gasteiger rows are per element and hybridization, so the
+    /// five-coordinate phosphorus of PF5 or any metal has none; EEQ-graph
+    /// rows cover hydrogen to lawrencium.
     Unparameterized {
         /// The model.
         model: ChargeModelName,
         /// The atoms, in index order.
         atoms: Box<[AtomIndex]>,
     },
-    /// Atoms have implicit hydrogens. The [`Gasteiger`](super::Gasteiger)
-    /// model charges every hydrogen as an atom of the topology; add them
-    /// with [`Topology::add_hydrogens`](crate::topology::Topology::add_hydrogens),
-    /// or compute the charges of implicit hydrogens with
-    /// [`gasteiger_charges`](super::gasteiger_charges).
+    /// Atoms have implicit hydrogens, which the
+    /// [`Gasteiger`](super::Gasteiger) model does not charge. Add them with
+    /// [`Topology::add_hydrogens`](crate::topology::Topology::add_hydrogens),
+    /// or charge them with [`gasteiger_charges`](super::gasteiger_charges).
     ImplicitHydrogens {
         /// The atoms, in index order.
         atoms: Box<[AtomIndex]>,
     },
     /// Perception failed: [`gasteiger_charges`](super::gasteiger_charges)
-    /// cannot assign hybridization, as when the molecule's conjugation or
-    /// implicit hydrogen counts are not perceived, or the
-    /// [`Gasteiger`](super::Gasteiger) model cannot perceive its private copy
-    /// of a molecule. The error's step says which. It displays its cause and
-    /// returns the cause's source.
+    /// cannot assign hybridization, as when conjugation or implicit hydrogen
+    /// counts are not perceived, or the [`Gasteiger`](super::Gasteiger)
+    /// model cannot perceive its private copy of a molecule. The error's
+    /// step says which. Displays and sources as its cause.
     Perception(Box<PerceptionError>),
     /// The molecule cannot be prepared, as when atoms have implicit
-    /// hydrogens: the [`EeqGraph`](super::EeqGraph) model charges every
-    /// hydrogen as an atom of the topology. The error displays its cause and
-    /// returns the cause's source.
+    /// hydrogens, which the [`EeqGraph`](super::EeqGraph) model does not
+    /// charge. Displays and sources as its cause.
     Preparation(Box<PreparationError>),
-    /// The molecule's energy has no minimum. Only a crowded graph can fail
-    /// so, such as that of a large metal oxide cluster, whose shortest paths
-    /// are unlike distances in space.
+    /// The molecule's energy has no minimum. Only a crowded graph fails so,
+    /// such as a large metal oxide cluster, whose shortest paths are unlike
+    /// distances in space.
     NoMinimum,
 }
 

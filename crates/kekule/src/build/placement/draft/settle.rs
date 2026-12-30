@@ -99,14 +99,13 @@ impl Placement<'_> {
     /// Settles each distinct atom in `atoms` after an edit changed its
     /// element, charge, or bonds, as a builder does:
     ///
-    /// - It takes its builder hydrogen count, from its element, charge, and
+    /// - It takes its builder hydrogen count from its element, charge, and
     ///   the bond orders to its other neighbors
     ///   ([`builder_hydrogen_count`](crate::build::placement::builder_hydrogen_count)),
-    ///   so the hydrogens it has do not count: methane charged +1 loses one,
-    ///   and back at 0 gains it again. Hydrogens are added or deleted to
-    ///   reach it, those that stay keep their identity, and none stays
-    ///   implicit. Outside the builder's states the valence model gives the
-    ///   count from the same bonds.
+    ///   not from the hydrogens it has: methane charged +1 loses one.
+    ///   Hydrogens are added or deleted to reach it, those that stay keep
+    ///   their identity, and none stays implicit. Outside the builder's
+    ///   states the valence model gives the count from the same bonds.
     /// - When it has two other neighbors whose angle is more than 5° off the
     ///   one of its shape (180° linear, 120° trigonal, 109.47° tetrahedral),
     ///   the smaller side of the two, by atoms, turns about it to that angle:
@@ -118,17 +117,14 @@ impl Placement<'_> {
     ///   them, its lone pairs on their own sites (equatorial on a trigonal
     ///   bipyramid, trans on an octahedron). The neighbor of the largest
     ///   side, by atoms, stays, and each other neighbor more than 5° off its
-    ///   site turns onto it with its side: methanesulfenic acid's sulfur
-    ///   that takes a chlorine and a hydrogen becomes a seesaw, and
-    ///   trimethylphosphine with a chlorine a trigonal bipyramid. Neighbors
-    ///   whose sides lie in a ring with it stay, and when one is off its
-    ///   site the entry reports it; the other neighbors then turn to within
-    ///   1° of the directions clearest of the held ones, of each other, and
-    ///   of the hydrogens and lone pairs.
-    /// - All its hydrogens move to the free sites of its shape, at the
-    ///   element pair's bond length, from its other neighbors and lone pairs
-    ///   alone ([`placement`](crate::build::placement)): methyl anion
-    ///   pyramidal, methyl cation and borane planar, ammonium tetrahedral.
+    ///   site turns onto it with its side. Neighbors whose sides lie in a
+    ///   ring with it stay, and when one is off its site the entry reports
+    ///   it; the other neighbors then turn to within 1° of the directions
+    ///   clearest of the held ones, of each other, and of the hydrogens and
+    ///   lone pairs.
+    /// - All its hydrogens move to the free sites of its shape
+    ///   ([`placement`](crate::build::placement)), at the element pair's
+    ///   bond length, from its other neighbors and lone pairs alone.
     ///   No hydrogen comes nearer another neighbor or hydrogen than the
     ///   shape's smallest angle (90° on a trigonal bipyramid or an
     ///   octahedron) less 5°. When its sites would, as beside neighbors a
@@ -173,15 +169,14 @@ impl Placement<'_> {
     }
 
     /// Settles each distinct atom in `atoms` as [`Self::settle_atoms`] does,
-    /// but no other atom moves: its other neighbors stay where they are, at
-    /// whatever angles, and only its hydrogens are added, deleted, or placed.
-    /// A stored configuration is realized through its hydrogens alone;
-    /// neighbors drawn flat stay flat.
+    /// but only its hydrogens are added, deleted, or placed; its other
+    /// neighbors stay, at whatever angles. A stored configuration is
+    /// realized through its hydrogens alone; neighbors drawn flat stay flat.
     /// The hydrogens take the free sites of its shape from those neighbors,
     /// or, where a site would come nearer a neighbor than the shape's
     /// smallest angle less 5°, the directions clearest of them, as beside
-    /// neighbors a ring holds. A host bonds two atoms where they stand with
-    /// it, as when it joins two molecules in place. The report's
+    /// neighbors a ring holds. Suits bonds made where atoms stand, as when
+    /// joining two molecules in place. The report's
     /// [`turned_atoms`](crate::build::placement::SettledAtom::turned_atoms)
     /// are empty, and its
     /// [`angle_in_ring`](crate::build::placement::SettledAtom::angle_in_ring)

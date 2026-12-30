@@ -10,12 +10,12 @@ use super::{
     axis_candidate, cumulene_candidate, double_bond_endpoint_carriers,
     double_bond_geometry_is_supported, stereogenic_axis_candidates,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::fixed_u32_id::FixedId;
 
 use crate::molecule::*;
-use crate::topology::Topology;
+use crate::topology::{ExactKey, Topology};
 
 /// What the chemistry of a molecule makes of one stored stereo element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,23 +67,32 @@ pub(crate) fn stereo_standing(mol: &Topology, elements: &[StereoElementId]) -> V
         let molecule = mol.molecule_of(atom).expect("a live focus atom").index();
         by_molecule.entry(molecule).or_default().push(position);
     }
+    // Equal molecules hold equal stereo in the same local order, so each
+    // element is judged once per class of equal molecules.
+    let mut judged = HashMap::<ExactKey, BTreeMap<usize, Standing>>::new();
     for (molecule, positions) in by_molecule {
         let molecule = mol.molecule(molecule).expect("a molecule of the topology");
         let local = positions
             .iter()
             .map(|&position| {
-                let k = molecule
+                molecule
                     .stereo_ids()
                     .binary_search(&elements[position])
-                    .expect("the molecule's element");
-                StereoElementId::from_index(k)
+                    .expect("the molecule's element")
             })
             .collect::<Vec<_>>();
-        for (&position, value) in positions
+        let class = judged.entry(ExactKey::of(molecule)).or_default();
+        let missing = local
             .iter()
-            .zip(molecule_standing(&molecule.chemistry(), &local))
-        {
-            standing[position] = value;
+            .filter(|k| !class.contains_key(k))
+            .map(|&k| StereoElementId::from_index(k))
+            .collect::<Vec<_>>();
+        if !missing.is_empty() {
+            let values = molecule_standing(&molecule.chemistry(), &missing);
+            class.extend(missing.iter().map(|id| id.index()).zip(values));
+        }
+        for (&position, k) in positions.iter().zip(local) {
+            standing[position] = class[&k];
         }
     }
     standing

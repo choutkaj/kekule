@@ -487,12 +487,11 @@ impl HydrophobicCriteria {
 
 /// The criteria of every interaction type, and which types are searched.
 ///
-/// A plain value: every criterion is a typed length or angle, read by its
-/// getter and replaced by its `with_*` setter, so a
-/// host can store and edit them. Values are checked when used: lengths must
-/// be finite and nonnegative and angles between 0 and 180°, or the search
-/// fails with [`InteractionError::InvalidCriterion`]; [`Self::validate`]
-/// checks them beforehand.
+/// Each criterion is a typed length or angle with a getter and a `with_*`
+/// setter. Values are checked when used: lengths must be finite and
+/// nonnegative and angles between 0 and 180°, or the search fails with
+/// [`InteractionError::InvalidCriterion`]; [`Self::validate`] checks them
+/// beforehand.
 ///
 /// Within one structure, two ends in one molecule fewer than
 /// [`Self::min_bond_separation`] bonds apart, such as the atoms of one
@@ -591,8 +590,7 @@ impl InteractionCriteria {
     /// # Errors
     ///
     /// [`InteractionError::InvalidCriterion`] for the first length that is
-    /// not a finite, nonnegative length, or angle that is not an angle
-    /// between 0 and 180°.
+    /// not finite and nonnegative, or angle not between 0 and 180°.
     pub fn validate(&self) -> Result<(), InteractionError> {
         self.canonical().map(|_| ())
     }

@@ -78,50 +78,46 @@ impl Placement<'_> {
     /// benzene on a bond of benzene gives naphthalene and cyclohexane on a
     /// bond of cyclohexane decalin.
     ///
-    /// Bond orders come first. The double bonds of the fragment's Kekulé
-    /// structure pair its π atoms again over the fused ring, together with
-    /// each bond atom whose fragment atom is π and that has no other multiple
-    /// bond; the pairing that includes the most bond atoms wins, then the one
-    /// that keeps the bond's order, then the one that keeps the most fragment
-    /// double bonds. A fused benzene ring is therefore aromatic on an
-    /// aromatic bond whatever its Kekulé order, and turns a cyclohexane bond
-    /// into the aromatic bond of tetralin when both its atoms have two
-    /// hydrogens to give up. No other existing bond changes. The ring fixes
-    /// the configuration of a double bond it shares, so the bond's
-    /// represented stereo is dropped and listed in
+    /// Bond orders: the double bonds of the fragment's Kekulé structure pair
+    /// its π atoms again over the fused ring, together with each bond atom
+    /// whose fragment atom is π and that has no other multiple bond. The
+    /// pairing that includes the most bond atoms wins, then the one that
+    /// keeps the bond's order, then the one that keeps the most fragment
+    /// double bonds. So a fused benzene ring is aromatic on an aromatic bond
+    /// whatever its Kekulé order, and turns a cyclohexane bond into the
+    /// aromatic bond of tetralin when both its atoms have two hydrogens to
+    /// give up. No other existing bond changes. The represented stereo of a
+    /// shared double bond is dropped and listed in
     /// [`TopologyEditor::pruned_stereo`]; stereo that puts the ring's two
     /// bonds trans is refused.
     ///
-    /// Each bond atom gives up one hydrogen for each unit of bond valence it
-    /// gains: the explicit hydrogen nearest its new ring bond, when that is
-    /// nearer than a free site, takes the bond's place in represented stereo
-    /// and is deleted; otherwise an implicit hydrogen is taken. Further
-    /// hydrogens come from the implicit count first, then from the explicit
-    /// hydrogens nearest the new bond. The bond atoms' fixed counts follow
-    /// as [`TopologyEditor::add_bond`] makes them follow, even at atoms this
-    /// draft added. The new atoms keep the
-    /// fragment's hydrogens; [`Self::add_hydrogens`] completes nothing here.
+    /// Hydrogens: each bond atom gives up one for each unit of bond valence
+    /// it gains. The explicit hydrogen nearest its new ring bond, when nearer
+    /// than a free site, takes the bond's place in represented stereo and is
+    /// deleted; otherwise an implicit hydrogen is taken. Further hydrogens
+    /// come from the implicit count first, then from the explicit hydrogens
+    /// nearest the new bond. Fixed counts follow as in
+    /// [`TopologyEditor::add_bond`], even at atoms this draft added. The new
+    /// atoms keep the fragment's hydrogens.
     ///
-    /// Geometry: the fragment keeps its ideal coordinates, with the midpoint
-    /// of its fusion bond on the bond's midpoint and the two bonds aligned.
-    /// Its turn about the bond lays each bond atom's new ring bond along one
-    /// of that atom's hydrogens or free sites, or halfway between the two
-    /// atoms' best ones, so a ring fused onto an aromatic bond lies in the
-    /// plane, away from the existing ring. Of the turns that align within 10°
-    /// of the best and keep the new atoms 2 Å from the atoms around them, the
-    /// one that crowds them least within 3 Å wins; when none keeps clear,
-    /// 15° steps are tried too and the clearest is taken. Both ways round
-    /// the fusion bond are tried, and for a fragment without represented
-    /// stereo also its mirror image through the plane of the fusion bond and
-    /// the ring's center, which turns a chair the other way, so cyclohexane
-    /// on cyclohexane gives trans-decalin. At a bond atom that is a stored
-    /// stereocenter, only turns whose new ring bond realizes its
-    /// configuration count, so at a center drawn flat the ring takes the
-    /// side the configuration requires. With the same bond orders, the
-    /// library's coordinates and the fusion bond's first fragment atom
-    /// merging into the bond's first atom win ties. Every new atom joins the
-    /// residue of the bond's first atom, or else of its second, under the
-    /// next free names.
+    /// Geometry: the fragment keeps its coordinates, with the midpoint of its
+    /// fusion bond on the bond's midpoint and the two bonds aligned. Its turn
+    /// about the bond lays each bond atom's new ring bond along one of that
+    /// atom's hydrogens or free sites, or halfway between the two atoms' best
+    /// ones, so a ring fused onto an aromatic bond lies in the plane, away
+    /// from the existing ring. Of the turns that align within 10° of the best
+    /// and keep the new atoms 2 Å from the atoms around them, the one that
+    /// crowds them least within 3 Å wins; when none keeps clear, 15° steps
+    /// are tried too and the clearest is taken. Both ways round the fusion
+    /// bond are tried, and for a fragment without represented stereo also its
+    /// mirror image through the plane of the fusion bond and the ring's
+    /// center, so cyclohexane on cyclohexane gives trans-decalin. At a stored
+    /// stereocenter only turns that realize its configuration count, even at
+    /// a center drawn flat. With the same bond orders, the library's
+    /// coordinates and the fusion bond's first fragment atom merging into
+    /// the bond's first atom win ties. Every new atom joins the residue of
+    /// the bond's first atom, or else of its second, under the next free
+    /// names.
     ///
     /// # Errors
     ///

@@ -2,10 +2,8 @@
 
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
-/// A Cartesian point.
-///
-/// The coordinates are bare numbers, in the length unit their owner
-/// documents: nm in Kekule's positions.
+/// A Cartesian point, in the length unit its owner documents: nm in
+/// Kekule's positions.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Point3 {
     /// The x coordinate.
@@ -32,16 +30,14 @@ impl Point3 {
         self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
     }
 
-    /// The point with every coordinate multiplied by `factor`, as when
-    /// converting it to another length unit.
+    /// The point with every coordinate multiplied by `factor`.
     pub fn scaled(self, factor: f64) -> Self {
         Self::new(self.x * factor, self.y * factor, self.z * factor)
     }
 }
 
-/// A Cartesian vector, such as the displacement between two [`Point3`]s.
-///
-/// The components are bare numbers, in the unit their owner documents.
+/// A Cartesian vector, such as the displacement between two [`Point3`]s, in
+/// the unit its owner documents.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Vector3 {
     /// The x component.
@@ -102,8 +98,7 @@ impl Vector3 {
         (norm.is_finite() && norm > 0.0).then(|| self / norm)
     }
 
-    /// The vector with every component multiplied by `factor`, as when
-    /// converting it to another length unit.
+    /// The vector with every component multiplied by `factor`.
     pub fn scaled(self, factor: f64) -> Self {
         Self::new(self.x * factor, self.y * factor, self.z * factor)
     }
@@ -224,8 +219,7 @@ impl Matrix3 {
         self.columns.into_iter().all(Vector3::is_finite)
     }
 
-    /// The determinant, computed as the triple product `a · (b × c)` of the
-    /// columns.
+    /// The determinant, as the triple product `a · (b × c)` of the columns.
     pub fn determinant(self) -> f64 {
         self.columns[0].dot(self.columns[1].cross(self.columns[2]))
     }

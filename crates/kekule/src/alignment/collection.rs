@@ -17,10 +17,9 @@ use super::{
 
 /// The reference of a collection-wide fit or RMSD.
 ///
-/// Convert from a `usize` item index of the collection itself, or from any
-/// borrowed structure view (`&structure`, `&frame_view`, ...) for an independent
-/// reference. Pair atoms of an independent topology with an
-/// [`super::AtomCorrespondence`].
+/// Converts from a `usize` index into the collection, or from any borrowed
+/// structure view for an independent reference, whose atoms an
+/// [`super::AtomCorrespondence`] pairs when its topology differs.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub enum AlignmentReference<'a> {
@@ -78,7 +77,7 @@ impl<'a> AlignedRmsdOptions<'a> {
     }
 }
 
-/// Complete record of one successful collection superposition.
+/// The alignments a collection superposition applied.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SuperpositionReport {
     reference: Option<usize>,
@@ -290,8 +289,7 @@ pub(super) fn geometry_values(
             .ok_or_else(|| AlignmentError::ReferenceOutOfRange(out_of_range(index)))?,
     };
     let topology = set.topology();
-    // The list is counted for progress; a long or endless one stops when
-    // cancelled.
+    // Collected to count progress; polling lets an endless list be cancelled.
     let cancellation = run.cancellation();
     let geometries = geometries
         .into_iter()
@@ -359,7 +357,6 @@ fn item_pair_sets(
 ) -> Result<Vec<Pairs>, AlignmentError> {
     match first {
         Some(item) => atoms.pair_sets(item, reference),
-        // Without items, validate against the collection topology itself.
         None => match atoms {
             FitAtoms::Selection(selection) => {
                 check_empty_selection(topology, selection, reference)?;

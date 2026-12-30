@@ -1268,7 +1268,13 @@ fn the_stereo_check_grows_linearly_with_the_molecules() {
     // makes `finish` check every element, and the best of five runs keeps
     // scheduling noise out of the ratio.
     let best = |molecules: usize| {
-        let source = molecule(&vec!["F[C@H](Cl)Br"; molecules].join("."));
+        // Atom maps keep the molecules apart, so none shares another's check.
+        let source = molecule(
+            &(1..=molecules)
+                .map(|map| format!("[F:{map}][C@H](Cl)Br"))
+                .collect::<Vec<_>>()
+                .join("."),
+        );
         assert_eq!(source.stereo_elements().count(), molecules);
         (0..5)
             .map(|_| {
@@ -1298,4 +1304,23 @@ fn the_stereo_check_grows_linearly_with_the_molecules() {
         ratio < 16.0,
         "{small:?} for 500 molecules, {large:?} for 4,000"
     );
+}
+
+#[test]
+fn equal_molecules_share_their_stereo_check_and_others_keep_their_own() {
+    // Bromine becomes chlorine in the first and third copies, which stay
+    // equal to each other and lose their centers; the second keeps its own.
+    let source = molecule("F[C@H](Cl)Br.F[C@H](Cl)Br.F[C@H](Cl)Br");
+    let mut editor = source.edit();
+    set_element(&mut editor, 3, "Cl");
+    set_element(&mut editor, 11, "Cl");
+    let (edited, _) = editor.finish().unwrap();
+    let centers = edited
+        .stereo_elements()
+        .map(|(_, element)| match &element.kind {
+            StereoElementKind::Tetrahedral(stereo) => stereo.center.index(),
+            _ => panic!("tetrahedral stereo"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(centers, [5]);
 }

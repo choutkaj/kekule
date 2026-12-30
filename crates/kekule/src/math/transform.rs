@@ -50,10 +50,8 @@ impl RigidTransform {
         }
     }
 
-    /// A rotation followed by a translation in nm.
-    ///
-    /// The rotation must be orthonormal with determinant +1, within an
-    /// absolute tolerance of 1e-10 per entry.
+    /// A rotation followed by a translation in nm. The rotation must be
+    /// orthonormal with determinant +1, within 1e-10 per entry.
     ///
     /// # Errors
     ///
@@ -87,12 +85,10 @@ impl RigidTransform {
     }
 
     /// The transform that applies `first`, then `self`, as
-    /// [`Matrix3::multiply`] orders its product:
-    /// `a.compose(b)` takes a point to `a.transform_point(b.transform_point(point))`,
-    /// to rounding.
-    ///
-    /// The rotation is made orthonormal to machine precision, so chains of
-    /// any length stay rigid.
+    /// [`Matrix3::multiply`] orders its product: `a.compose(b)` takes a point
+    /// to `a.transform_point(b.transform_point(point))`, to rounding. The
+    /// rotation is made orthonormal to machine precision, so chains of any
+    /// length stay rigid.
     ///
     /// # Errors
     ///
@@ -128,10 +124,7 @@ impl RigidTransform {
         self.translation
     }
 
-    /// Rotates `point` about the origin, then translates it.
-    ///
-    /// `point` is taken to be in nm, the unit of
-    /// [`Self::translation`].
+    /// Rotates `point`, in nm, about the origin, then translates it.
     pub fn transform_point(self, point: Point3) -> Point3 {
         let rotated = self
             .rotation

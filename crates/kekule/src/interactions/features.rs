@@ -87,21 +87,21 @@ pub(super) struct HalogenRecord {
 /// acceptors, charged groups, aromatic rings, halogen-bond donors, metals
 /// and the atoms that can coordinate them, and hydrophobic atoms.
 ///
-/// Features depend only on the topology, so a host perceives them once and
-/// reuses them for every structure view sharing its layout: a structure, each
-/// geometry of a structure set, and each frame of a trajectory.
+/// Features depend only on the topology, so a host perceives them once for
+/// every structure view sharing its layout: a structure, each geometry of a
+/// structure set, each trajectory frame.
 ///
 /// Classification reads elements, formal charges, bonds, hydrogen counts,
-/// and aromaticity. A topology with installed valence, ring-set, and
-/// aromaticity perception of the default profile (RDKit-like valence with
+/// and aromaticity. It uses installed valence, ring-set, and aromaticity
+/// perception when that is the default profile's (RDKit-like valence with
 /// strict validation, the RDKit-like ring set and aromaticity) at this
-/// Kekule's revisions is classified with it. Any other, such as one with MDL
-/// aromaticity or a ring set from the depth-first fallback, is classified
-/// once per unique molecule ([`Topology::unique_molecules`]), perceived on a
-/// private copy with the default profile, and mapped onto every member; the
-/// topology is left unchanged. A molecule whose perception fails keeps its
-/// represented state: it has no aromatic rings, and inferred hydrogen counts
-/// fall back to standard valences; [`Self::unperceived_molecules`] lists it.
+/// Kekule version's revisions. Otherwise, as with MDL aromaticity or a ring
+/// set from the depth-first fallback, it perceives a private copy of each
+/// unique molecule ([`Topology::unique_molecules`]) with the default profile
+/// and maps the result onto every member; the topology is unchanged. A
+/// molecule whose perception fails is classified as represented, with no
+/// aromatic rings and hydrogen counts inferred from standard valences;
+/// [`Self::unperceived_molecules`] lists it.
 ///
 /// - **Donors**: nitrogen and oxygen atoms bearing hydrogens, with their
 ///   explicit hydrogen atoms and their implicit hydrogen count, except the
@@ -607,7 +607,6 @@ impl Local {
             if element == Element::H {
                 continue;
             }
-            // Donors and acceptors.
             if matches!(element, Element::N | Element::O) && atom.hydrogens > 0 && !anionic[index] {
                 let implicit = atom.hydrogens.saturating_sub(atom.explicit.len());
                 local.donors.push((
@@ -622,7 +621,6 @@ impl Local {
             if element == Element::N && is_nitrogen_acceptor(atom, &sites) {
                 local.acceptors.push(id);
             }
-            // Metals and their ligands.
             if is_metal(element) {
                 local.metals.push(id);
             } else if matches!(element, Element::O | Element::S | Element::SE)
@@ -631,14 +629,12 @@ impl Local {
             {
                 local.ligands.push(id);
             }
-            // Halogen-bond donors.
             if matches!(element, Element::CL | Element::BR | Element::I)
                 && atom.heavy.len() == 1
                 && site(atom.heavy[0].0).element == Element::C
             {
                 local.halogens.push((id, atom.heavy[0].0));
             }
-            // Hydrophobic carbons.
             if element == Element::C
                 && atom.charge == 0
                 && atom

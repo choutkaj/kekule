@@ -21,19 +21,19 @@
 //! Features are a separate derived result, not perception state. Both
 //! searches read only the features of the selected atoms: the side with fewer
 //! atoms lists its features, the other reads only atoms within reach of them,
-//! far ones are discarded by bounding box, and the rest are paired on the
-//! uniform point grid that group contact occupancy also uses, so a ligand against a
-//! structure of 100,000 atoms takes about a millisecond. Coordinates are
-//! used as stored; cells are ignored, so image periodic structures first.
+//! far ones are discarded by bounding box, and the rest are paired on a
+//! uniform point grid, so a ligand against a structure of 100,000 atoms
+//! takes about a millisecond. Coordinates are used as stored; cells are
+//! ignored, so image periodic structures first.
 //!
 //! Weighted accumulators reduce observations, such as the geometries of a
 //! set or trajectory frames, each with an explicit, finite, positive weight,
-//! with memory bounded by what they measure, not the observation count:
+//! in memory bounded by what they measure, not the observation count:
 //! [`ContactOccupancyAccumulator`] and [`GroupContactOccupancyAccumulator`]
 //! the Cartesian contacts of atom pairs and atom groups, and
 //! [`HydrogenBondOccupancyAccumulator`] the hydrogen bonds of searches.
-//! Accumulators of the same measurement merge, so a host observes ranges on
-//! any threads and merges them in range order with the same result.
+//! Accumulators of the same measurement observed on any threads merge in
+//! range order with the same result.
 //! [`StructureSet::contact_occupancy`](crate::structure::StructureSet::contact_occupancy)
 //! and
 //! [`StructureSet::group_contact_occupancy`](crate::structure::StructureSet::group_contact_occupancy)

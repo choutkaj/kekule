@@ -1,17 +1,15 @@
-//! Periodic box construction and force-field-independent explicit solvent.
+//! Building structures: placement, named fragments, periodic boxes, and
+//! explicit solvent.
 //!
-//! These operations create starting structures, not parameterized or equilibrated
-//! simulation systems. Existing coordinates, chemistry, and entity annotations are
-//! preserved. Solvation publishes one new topology layout; old selections and
-//! parameter assignments remain bound to the original one. Solvation clears existing
-//! owner properties and lists them in the optional report.
+//! These make starting structures, not parameterized or equilibrated
+//! simulation systems. [`add_periodic_box`] sets a fully periodic cell on a
+//! [`Structure`](crate::structure::Structure), and [`solvate`] fills that
+//! cell with water and ions, keeping existing coordinates, chemistry, and
+//! entity annotations. Solvation publishes a new topology layout, so old
+//! selections and parameter assignments stay bound to the old one; it
+//! clears owner properties and lists them in its report.
 //!
-//! [`fragments`] is the library of named fragments that
-//! [`placement::Placement`] attaches, places and fuses.
-//!
-//! [`add_periodic_box`] sets a fully periodic cell on a
-//! [`Structure`](crate::structure::Structure), and [`solvate`] fills that cell with
-//! water and ions.
+//! [`placement::Placement`] attaches, places, and fuses the [`fragments`].
 
 mod fragments;
 pub mod placement;
@@ -20,5 +18,5 @@ mod solvent;
 pub use fragments::{fragment, fragments};
 pub use solvent::{
     add_periodic_box, solvate, BoxShape, BoxSizing, NegativeIon, PositiveIon, SoluteChargeBasis,
-    SoluteRadii, SolventOptions, SolventReport, SystemBuildError, WaterModel,
+    SoluteRadii, SolventOptions, SolventReport, SystemBuildError,
 };

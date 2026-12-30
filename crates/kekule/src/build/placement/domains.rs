@@ -76,7 +76,6 @@ impl AtomShape {
 pub struct AtomDomains {
     pub(crate) domains: usize,
     pub(crate) shape: Option<AtomShape>,
-    pub(crate) neighbors: usize,
     pub(crate) implicit_hydrogens: usize,
     pub(crate) lone_pairs: usize,
 }
@@ -93,10 +92,6 @@ impl AtomDomains {
     pub const fn shape(&self) -> Option<AtomShape> {
         self.shape
     }
-    /// Graph neighbors, explicit hydrogens included.
-    pub const fn neighbor_count(&self) -> usize {
-        self.neighbors
-    }
     /// Implicit hydrogens, which take free sites when made explicit.
     pub const fn implicit_hydrogens(&self) -> usize {
         self.implicit_hydrogens
@@ -108,15 +103,6 @@ impl AtomDomains {
     pub const fn lone_pairs(&self) -> usize {
         self.lone_pairs
     }
-    /// Sites left for new substituents: the shape's domains less neighbors
-    /// and lone pairs. Implicit hydrogens count as free.
-    pub fn free_site_count(&self) -> usize {
-        self.shape.map_or(0, |shape| {
-            shape
-                .domains()
-                .saturating_sub(self.neighbors + self.lone_pairs)
-        })
-    }
 }
 
 /// The ideal geometry of topology atom `atom`, or `None` when it names no
@@ -125,9 +111,7 @@ impl AtomDomains {
 /// draft atom. An atom whose hydrogens are inferred counts those the valence
 /// model infers from its bonds, whether or not perception is installed.
 /// An atom of more than six domains has no [shape](AtomDomains::shape).
-///
-/// It reads the atom and its neighbors only, so it costs the same in a
-/// molecule of five atoms as in a protein.
+/// It reads only the atom and its neighbors.
 ///
 /// ```
 /// use kekule::smiles;
@@ -187,7 +171,6 @@ pub fn atom_domains(topology: &Topology, atom: AtomIndex) -> Option<AtomDomains>
     Some(AtomDomains {
         domains,
         shape: AtomShape::from_domains(domains),
-        neighbors,
         implicit_hydrogens: implicit,
         lone_pairs,
     })
@@ -208,7 +191,7 @@ pub(crate) fn implicit_hydrogen_count<L: SlotLiveness>(
     })
 }
 
-/// The electron-domain count of an atom from its chemistry.
+/// The chemistry of an atom that [`perceive_domains`] reads.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DomainInput {
     pub(crate) element: Element,

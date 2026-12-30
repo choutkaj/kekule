@@ -10,9 +10,8 @@ use crate::units::Length;
 ///
 /// The cell spans its three vectors from its origin, the coordinate origin
 /// unless [`Self::with_origin`] places it elsewhere. A rigid transform moves
-/// the origin with the atoms, so every atom keeps its fractional coordinates
-/// in the cell. Periodic work measures from the origin: the cell's center is
-/// [`Self::center`].
+/// the origin with the atoms, so every atom keeps its fractional coordinates.
+/// Periodic work measures from the origin, not from [`Self::center`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PeriodicCell {
     vectors: Matrix3,
@@ -21,9 +20,7 @@ pub struct PeriodicCell {
 }
 
 impl PeriodicCell {
-    /// Creates an orthorhombic cell from positive axis lengths in nm, with the cell
-    /// vectors along x, y and z.
-    ///
+    /// An orthorhombic cell with vectors along x, y and z of `lengths` in nm.
     /// `periodic_axes[i]` marks whether the cell repeats along vector `i`.
     ///
     /// # Errors
@@ -48,9 +45,8 @@ impl PeriodicCell {
         )
     }
 
-    /// Creates an orthorhombic or triclinic cell from three basis vectors in nm.
-    ///
-    /// `periodic_axes[i]` marks whether the cell repeats along `vectors[i]`.
+    /// A cell of three basis vectors in nm. `periodic_axes[i]` marks whether
+    /// the cell repeats along `vectors[i]`.
     ///
     /// # Errors
     ///
@@ -95,8 +91,7 @@ impl PeriodicCell {
         self.vectors.columns()
     }
 
-    /// The corner the cell vectors start from, in nm: the coordinate origin
-    /// unless [`Self::with_origin`] moved it.
+    /// The corner the cell vectors start from, in nm.
     pub fn origin(self) -> Point3 {
         self.origin
     }
@@ -107,8 +102,7 @@ impl PeriodicCell {
         self.origin == Point3::origin()
     }
 
-    /// The cell's center, its origin plus half the sum of its vectors, in
-    /// nm.
+    /// The origin plus half the sum of the vectors, in nm.
     pub fn center(self) -> Point3 {
         let [a, b, c] = self.vectors.columns();
         self.origin + (a + b + c) * 0.5

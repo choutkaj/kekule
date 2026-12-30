@@ -15,14 +15,6 @@ use crate::{
 };
 use std::{fmt, sync::Arc};
 
-/// Built-in coordinate model. This does not install force-field parameters.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum WaterModel {
-    /// Three-site TIP3P water geometry, bundled from OpenMM's equilibrated box.
-    #[default]
-    Tip3p,
-}
 /// Monovalent cations supported by the solvent builder.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -98,8 +90,8 @@ impl NegativeIon {
     }
 }
 
-/// Complete exclusion radii bound to one topology layout, in its dense atom order.
-/// Zero radii are allowed, for example for atoms without a Lennard-Jones term.
+/// Solute exclusion radii, one per atom of one topology layout, in its dense
+/// atom order. Zero radii are allowed.
 #[derive(Debug, Clone)]
 pub struct SoluteRadii {
     topology: Arc<Topology>,
@@ -132,16 +124,14 @@ impl SoluteRadii {
     }
 }
 
-/// Solvation controls.
+/// Options for [`solvate`].
 ///
-/// Existing waters and ions are retained. Salt is additional, not a target inferred
-/// from existing ions. No protonation or missing-atom reconstruction is performed.
-/// For incomplete formal charges, supply `net_charge` explicitly. Radii default to
-/// the element's bonded/reference van der Waals column (including its documented
-/// fallback), not force-field radii; this is not OpenMM parameterization parity.
+/// Existing waters and ions stay, and salt is added on top of them. Nothing
+/// is protonated or completed; supply [`Self::net_charge`] when formal
+/// charges are incomplete. Solute radii default to the elements' reference
+/// van der Waals radii, not force-field radii.
 #[derive(Debug, Clone)]
 pub struct SolventOptions {
-    water_model: WaterModel,
     neutralize: bool,
     ionic_strength: f64,
     positive_ion: PositiveIon,
@@ -154,18 +144,6 @@ pub struct SolventOptions {
 }
 
 impl SolventOptions {
-    /// The water geometry to add; default [`WaterModel::Tip3p`].
-    pub const fn water_model(&self) -> WaterModel {
-        self.water_model
-    }
-
-    /// Sets [`Self::water_model`].
-    #[must_use]
-    pub fn with_water_model(mut self, water_model: WaterModel) -> Self {
-        self.water_model = water_model;
-        self
-    }
-
     /// Whether counterions are added to cancel the solute charge; default `true`.
     pub const fn neutralize(&self) -> bool {
         self.neutralize
@@ -215,7 +193,8 @@ impl SolventOptions {
         self
     }
 
-    /// Stable deterministic ion-site shuffle. Identical inputs and seeds reproduce placement.
+    /// Seed of the ion-site shuffle; the same inputs and seed reproduce the
+    /// placement.
     pub const fn seed(&self) -> u64 {
         self.seed
     }
@@ -227,7 +206,8 @@ impl SolventOptions {
         self
     }
 
-    /// Minimum periodic distance between added ions and other added/existing monatomic ions.
+    /// Minimum periodic distance from an added ion to any other monatomic
+    /// ion, added or existing.
     pub const fn ion_separation(&self) -> Length {
         self.ion_separation
     }
@@ -252,7 +232,8 @@ impl SolventOptions {
         self
     }
 
-    /// Integer charge in elementary-charge units; does not rewrite represented atom charges.
+    /// The solute charge for ion counting, in elementary charges, or `None`
+    /// to sum formal charges. Atom charges are not rewritten.
     pub const fn net_charge(&self) -> Option<i64> {
         self.net_charge
     }
@@ -284,7 +265,6 @@ impl SolventOptions {
 impl Default for SolventOptions {
     fn default() -> Self {
         Self {
-            water_model: WaterModel::Tip3p,
             neutralize: true,
             ionic_strength: 0.0,
             positive_ion: PositiveIon::Sodium,
@@ -307,7 +287,7 @@ pub enum SoluteChargeBasis {
     /// [`SolventOptions::net_charge`].
     Override,
 }
-/// Optional diagnostics from a successful operation. It is fine to discard this value.
+/// What [`solvate`] added and cleared.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SolventReport {
     pub(crate) waters_added: usize,
@@ -351,12 +331,12 @@ impl SolventReport {
         self.seed
     }
 
-    /// Destination topology owner keys cleared because the topology changed.
+    /// Topology owner property keys that solvation cleared.
     pub fn cleared_topology_properties(&self) -> &[PropertyKey] {
         &self.cleared_topology_properties
     }
 
-    /// Destination geometry owner keys cleared because the structure changed.
+    /// Geometry owner property keys that solvation cleared.
     pub fn cleared_geometry_properties(&self) -> &[PropertyKey] {
         &self.cleared_geometry_properties
     }
@@ -402,9 +382,9 @@ pub enum SystemBuildError {
         placed: usize,
     },
     /// The box vectors form no valid cell, or a calculation on the cell
-    /// failed; see the source.
+    /// failed.
     Cell(Box<PeriodicCellError>),
-    /// Position data was rejected; see the source.
+    /// Position data was rejected.
     Position(Box<DenseArrayError>),
     /// Building the solvated structure, its molecules, chains, or residues
     /// failed; see the source.
@@ -477,43 +457,40 @@ impl From<StructureError> for SystemBuildError {
 /// Fills the existing cell, where its origin places it, with TIP3P water and
 /// optional monovalent ions.
 ///
-/// Existing positions and cell remain unchanged. Only newly generated waters
-/// may be replaced by ions. Water oxygen sites are tested against solute atoms
-/// using the sum of the solute radius and TIP3P oxygen exclusion radius.
-/// Periodic water-water contacts below that oxygen radius are removed without
-/// changing the bundled water geometry. Thus boundary cropping may reduce density.
+/// Existing positions and the cell stay unchanged; only new waters are
+/// replaced by ions. A water's oxygen must lie farther from each solute atom
+/// than that atom's radius plus the TIP3P oxygen exclusion radius, and
+/// periodic water–water contacts closer than that oxygen radius are removed
+/// without changing the bundled water geometry, so cropping at the cell
+/// boundary may lower the density.
 ///
-/// Neutralizing counterions are counted first. Additional salt pairs are
-/// `floor((water_sites - counterions) * ionic_strength / 55.4 M + 0.5)`.
-/// Ion sites use a deterministic shuffled greedy search; infeasible placement
-/// returns an error rather than publishing a partially solvated structure.
+/// Neutralizing counterions are counted first; salt adds
+/// `floor((water_sites - counterions) * ionic_strength / 55.4 M + 0.5)`
+/// pairs. Ion sites come from a seeded, shuffled greedy search.
 ///
-/// Waters and ions are named as the Chemical Component Dictionary names them,
-/// which the PDB and mmCIF readers check, and their (zero) implicit-hydrogen
-/// counts are left to valence inference, as those readers do, so a solvated
-/// system writes to both formats and reads back as written.
+/// Waters and ions take their Chemical Component Dictionary names, and their
+/// (zero) implicit-hydrogen counts are left to valence inference, so the
+/// result writes to PDB and mmCIF and reads back as written.
 ///
-/// Publication is atomic. Existing entity IDs/order and annotations survive;
-/// solvation clears topology and structure owner annotations and reports them.
-/// The new topology invalidates reuse of old snapshot-bound selections and
-/// parameterizations. The returned report is optional to inspect.
-///
-/// Extremely large coordinate offsets that cannot retain generated positions
-/// within 1e-8 nm are rejected. This preserves the water's internal geometry.
+/// Existing entities keep their identifiers, order, and annotations. The
+/// result has a new topology layout, so old selections and
+/// parameterizations do not apply to it; topology and structure owner
+/// properties are cleared and listed in the report. Coordinate offsets so
+/// large that generated positions cannot hold to 1e-8 nm are rejected.
 ///
 /// # Errors
 ///
-/// The structure is unchanged on error. The cell must exist
-/// ([`SystemBuildError::MissingCell`]) and be periodic along all three axes
-/// ([`SystemBuildError::NotFullyPeriodic`]). Invalid options return
-/// [`SystemBuildError::InvalidIonicStrength`], [`SystemBuildError::InvalidIonSeparation`],
-/// or [`SystemBuildError::TopologyMismatch`];
-/// a solute element without a reference radius returns
-/// [`SystemBuildError::MissingElementRadius`]. A cell with no room for water returns
-/// [`SystemBuildError::NoSolventSpace`], too few separated sites for the ions
-/// [`SystemBuildError::InsufficientIonSites`], and exceeding
-/// [`SolventOptions::max_candidates`] [`SystemBuildError::LimitExceeded`]. The
-/// remaining variants report numerical, capacity or publication failures.
+/// The structure is unchanged on error:
+/// [`SystemBuildError::MissingCell`] or [`SystemBuildError::NotFullyPeriodic`]
+/// for the cell, [`SystemBuildError::InvalidIonicStrength`],
+/// [`SystemBuildError::InvalidIonSeparation`], or
+/// [`SystemBuildError::TopologyMismatch`] for the options,
+/// [`SystemBuildError::MissingElementRadius`] for a solute element without a
+/// reference radius, [`SystemBuildError::NoSolventSpace`] when no water fits,
+/// [`SystemBuildError::InsufficientIonSites`] for too few separated sites,
+/// and [`SystemBuildError::LimitExceeded`] beyond
+/// [`SolventOptions::max_candidates`]. The remaining variants report
+/// numerical, capacity, or publication failures.
 ///
 /// ```
 /// use kekule::{smiles, build::{self, BoxShape, BoxSizing, SolventOptions},
@@ -535,7 +512,7 @@ pub fn solvate(
     packing::solvate(structure, options)
 }
 
-/// Numerically safer bounding-box midpoint than `(min + max) / 2`.
+/// The bounding-box midpoint, as `min / 2 + max / 2` so it cannot overflow.
 fn center(points: &[Point3]) -> Result<Point3, PeriodicCellError> {
     let mut low = points[0];
     let mut high = points[0];

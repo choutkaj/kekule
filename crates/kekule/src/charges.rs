@@ -1,24 +1,21 @@
 //! Partial charges of a topology's atoms, and the models that assign them.
 //!
 //! [`PartialCharges`] holds one charge per atom of one shared topology, in
-//! atom order, with one [`ChargeOrigin`] per molecule saying which model
-//! charged it. Every value is checked when it is made: one finite charge per
-//! atom, in elementary charges, whose sum over each molecule is that
-//! molecule's formal charge within [`CHARGE_SUM_TOLERANCE`]. Kekule never
-//! rescales charges to meet the check; a model whose charges miss it fails
-//! with [`ChargeError::Sum`].
+//! atom order, with one [`ChargeOrigin`] per molecule naming the model that
+//! charged it. Every charge is finite, in elementary charges, and each
+//! molecule's charges sum to its formal charge within
+//! [`CHARGE_SUM_TOLERANCE`]. Charges are never rescaled to meet this; a
+//! model that misses it fails with [`ChargeError::Sum`].
 //!
-//! A [`ChargeModel`] charges one [`Molecule`](crate::topology::Molecule),
-//! and [`assign`] runs one over a topology, once per unique molecule, and
-//! checks its result. Kekule provides
-//! three models: [`FormalCharges`], which gives every atom its formal charge;
-//! [`Gasteiger`], the iterative equalization of orbital electronegativity of
-//! Gasteiger and Marsili as RDKit implements it, for molecules of 15 mostly
-//! main-group elements; and [`EeqGraph`], a graph-only electronegativity
-//! equilibration, which covers hydrogen to lawrencium. All three need the
-//! molecular graph only, so a molecule's conformers share their charges.
-//! Companion crates implement the trait for theirs, such as the NAGL models
-//! of `kekule-nagl`.
+//! A [`ChargeModel`] charges one [`Molecule`](crate::topology::Molecule);
+//! [`assign`] runs it once per unique molecule of a topology and checks the
+//! result. The models are [`FormalCharges`] (each atom's formal charge),
+//! [`Gasteiger`] (Gasteiger–Marsili orbital electronegativity equalization
+//! as RDKit implements it, for 15 mostly main-group elements) and
+//! [`EeqGraph`] (graph-only electronegativity equilibration, hydrogen to
+//! lawrencium). All three read only the molecular graph, so a molecule's
+//! conformers share their charges. Companion crates implement the trait for
+//! theirs, such as the NAGL models of `kekule-nagl`.
 //!
 //! ```
 //! use kekule::charges::{self, Gasteiger};
@@ -37,7 +34,7 @@
 //!
 //! [`gasteiger_charges`] is the expert form of the Gasteiger model: it reads
 //! a topology's installed perception, accepts implicit hydrogens, and
-//! returns their charges beside the atoms', as a united-atom caller needs.
+//! returns their charges beside the atoms', for united-atom callers.
 
 mod eeq_graph;
 mod error;

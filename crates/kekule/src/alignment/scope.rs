@@ -1,6 +1,5 @@
-//! The one RMSD and superposition family: each function takes the scope it
-//! measures, so a pair of views, listed geometries of a set and every pair of
-//! a set's geometries share one entry point per measure.
+//! RMSD and superposition over a scope: a pair of views, listed geometries
+//! of a set, or every pair of a set's geometries.
 
 use crate::parallel::{Progress, Run};
 use crate::structure::{AsStructureView, StructureSet, StructureView};
@@ -186,12 +185,11 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
 /// value per geometry, in list order.
 ///
 /// `reference` is one of the set's geometry indices or any borrowed view.
-/// Every geometry is measured unless [`Self::indices`] lists some, on the
-/// calling thread. To measure a trajectory too large for memory, load
+/// Every geometry is measured, on the calling thread, unless
+/// [`Self::indices`] lists some. For a trajectory too large for memory, load
 /// chunks of an [`IndexedTrajectory`](crate::traj::IndexedTrajectory) in
-/// turn. The list is read when
-/// the RMSD runs, polling a [`Run`]'s cancellation, so a long or endless list
-/// stops when cancelled.
+/// turn. The list is read lazily and polls a [`Run`]'s cancellation, so an
+/// endless list stops when cancelled.
 ///
 /// ```
 /// use kekule::alignment::{rmsd, Geometries};
@@ -290,11 +288,10 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
     }
 }
 
-/// Direct RMSD over paired atoms in `scope`, measured exactly as stored
-/// without fitting.
+/// RMSD over paired atoms in `scope`, as stored, without fitting.
 ///
 /// `options` selects the weights, which follow pair order, and the periodic
-/// policy. Values are typed lengths.
+/// policy.
 ///
 /// # Errors
 ///
@@ -340,7 +337,6 @@ pub fn rmsd_with<'a, S: RmsdScope<'a>>(
 /// the same paired atoms: the post-fit RMSD of [`fit`](super::fit).
 ///
 /// `options` selects the fit weights, in pair order, and the periodic policy.
-/// Values are typed lengths.
 ///
 /// # Errors
 ///
@@ -373,14 +369,12 @@ pub fn fitted_rmsd_with<'a, S: RmsdScope<'a>>(
 }
 
 /// RMSD in `scope` over `measurement` pairs after fitting each moving view
-/// onto its reference over `fit` pairs, without changing anything.
+/// onto its reference over `fit` pairs, without moving anything.
 ///
-/// For example, fit a protein backbone and measure ligand motion, or fit the
-/// atoms a scan holds fixed and measure the ones it moves. The best fit fixes
-/// the transform; a symmetric measurement then takes its own best
+/// For example, fit a protein backbone and measure ligand motion. The best
+/// fit fixes the transform; a symmetric measurement then takes its own best
 /// permutation under it. `options` holds the fit options, whose periodic
-/// policy applies to both steps, and the measurement weights. Values are
-/// typed lengths.
+/// policy applies to both steps, and the measurement weights.
 ///
 /// # Errors
 ///
@@ -450,10 +444,9 @@ pub trait Superpose<'a>: sealed::Sealed {
 /// [`SymmetricSelection`](super::SymmetricSelection) of the target's layout,
 /// or an [`AtomCorrespondence`](super::AtomCorrespondence) to an independent
 /// reference. Positions and cells move; velocities and forces rotate; all
-/// other state is kept. The fit is transactional: on failure nothing
-/// changes. Coordinates are fitted as stored; no imaging or unwrapping is
-/// performed. `options` selects the fit weights, in pair order, and the
-/// periodic policy.
+/// other state is kept. On failure nothing changes. Coordinates are fitted
+/// as stored, without imaging. `options` selects the fit weights, in pair
+/// order, and the periodic policy.
 ///
 /// ```
 /// use kekule::alignment::{rmsd, superpose, Geometries};

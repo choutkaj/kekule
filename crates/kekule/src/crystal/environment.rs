@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use crate::diagnostics::TopologyMismatch;
 use crate::fixed_u32_id::FixedId;
-use crate::math::{Point3, Vector3};
 use crate::structure::{Geometry, Structure};
 use crate::topology::{AtomIndex, AtomSelection, Topology, TopologyEditError, TopologyEditor};
 
@@ -73,7 +72,7 @@ impl CrystalEnvironment {
     }
 
     /// The atoms of [`Self::structure`] that are the source structure's
-    /// own, as a selection: the other side of [`Self::environment`].
+    /// own, as a selection.
     pub fn model(&self) -> AtomSelection {
         self.selection(false)
     }
@@ -99,12 +98,11 @@ impl SymmetryMates {
     /// a mate, placed by the copy.
     ///
     /// A copied atom keeps its chemistry, residue, occupancy, B factor and
-    /// atom properties; the result is not perceived. The chains of a copy
-    /// append its name to their identifiers, label and author alike: chain
-    /// `A` of copy `2_655` is `A-2_655`. Copies are placed from the positions `structure` has
-    /// now. The result has no cell and none of the structure's own
-    /// properties. Interaction and hydrogen-bond perception then run across
-    /// the crystal contact as within the model.
+    /// atom properties; the result is not perceived. A copy's chains append
+    /// its name to their label and author identifiers: chain `A` of copy
+    /// `2_655` is `A-2_655`. Copies are placed from `structure`'s current
+    /// positions. The result has no cell and none of the structure's own
+    /// properties.
     ///
     /// # Errors
     ///
@@ -177,16 +175,7 @@ impl SymmetryMates {
                 .positions()
                 .values()
                 .iter()
-                .map(|point| {
-                    let turned = placement
-                        .matrix
-                        .transform_vector(Vector3::new(point.x, point.y, point.z));
-                    Point3::new(
-                        turned.x + placement.shift.x,
-                        turned.y + placement.shift.y,
-                        turned.z + placement.shift.z,
-                    )
-                })
+                .map(|&point| placement.place(point))
                 .collect::<Vec<_>>();
             sources.extend_from_slice(selection.indices());
             atom_copies.extend(std::iter::repeat_n(Some(index), part.atom_count()));

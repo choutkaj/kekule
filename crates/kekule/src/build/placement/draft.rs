@@ -31,14 +31,10 @@ mod stereo;
 /// The residue a new molecule's atoms join.
 const NEW_RESIDUE: &str = "UNL";
 
-/// Builder placement over a topology draft and the positions of its atoms,
-/// in nm, indexed by draft atom index: the operations of
-/// [`crate::build::placement`] edit the draft and give every atom they add
-/// a position, and move existing atoms only where they say so and report
-/// it. Positions of deleted atoms are left in place and mean nothing.
-///
-/// [`finish`] publishes the draft and builds the edited structure's
-/// geometry from the positions.
+/// A topology draft and its atom positions in nm, by draft atom index. Each
+/// operation positions every atom it adds and moves existing atoms only
+/// where it says so and reports it. Positions of deleted atoms mean nothing.
+/// [`finish`] publishes the draft with these positions.
 #[derive(Debug)]
 pub struct Placement<'a> {
     topology: &'a mut TopologyEditor,
@@ -89,9 +85,8 @@ impl<'a> Placement<'a> {
         self
     }
 
-    /// Keeps, in [`Self::remove_hydrogens`], the hydrogens whose rows hold
-    /// data in `properties`, the geometry properties of the structure the
-    /// draft started from, as it keeps those with topology properties.
+    /// Makes [`Self::remove_hydrogens`] keep hydrogens whose rows hold data
+    /// in `properties`, the geometry properties of the source structure.
     #[must_use]
     pub fn with_geometry_properties(mut self, properties: &'a GeometryProperties) -> Self {
         self.annotations = Some(properties);
@@ -138,10 +133,11 @@ pub fn start(structure: &Structure) -> (TopologyEditor, Vec<Point3>) {
     )
 }
 
-/// Publishes `topology`, a draft of `structure`'s topology, and gives the
-/// edited structure the geometry of `structure` remapped
-/// ([`Geometry::remap`](crate::structure::Geometry::remap)), with `positions` for every atom, added or
-/// surviving. Returns it with the map from `structure`'s atoms.
+/// Publishes `topology`, a draft of `structure`'s topology, and remaps
+/// `structure`'s geometry onto it
+/// ([`Geometry::remap`](crate::structure::Geometry::remap)) with `positions`
+/// for every atom. Returns the edited structure and the map from
+/// `structure`'s atoms.
 ///
 /// # Errors
 ///
@@ -187,16 +183,15 @@ pub fn finish(
 }
 
 impl Placement<'_> {
-    /// The ideal geometry of `atom` in the draft, from its element, formal
-    /// charge, radical electrons, bond orders, neighbors, and implicit
-    /// hydrogens; see [`placement`](crate::build::placement).
+    /// The ideal geometry of draft atom `atom`, by the rules of
+    /// [`placement`](crate::build::placement).
     ///
     /// # Errors
     ///
     /// [`PlacementError::Edit`] when `atom` names no live atom, and
     /// [`PlacementError::UnsupportedGeometry`] for more than six domains.
     pub fn atom_domains(&self, atom: AtomIndex) -> Result<AtomDomains, PlacementError> {
-        let (domains, lone_pairs, neighbors, implicit) = self.domains(atom)?;
+        let (domains, lone_pairs, implicit) = self.domains(atom)?;
         let shape = match domains {
             0 => None,
             _ => Some(
@@ -207,24 +202,21 @@ impl Placement<'_> {
         Ok(AtomDomains {
             domains,
             shape,
-            neighbors,
             implicit_hydrogens: implicit,
             lone_pairs,
         })
     }
 
     /// Unit directions from `atom` to where a new substituent bonded with
-    /// `order` goes, in order of preference (anti to its neighbor's main
-    /// substituent first). Domains are counted as they would be with the new
-    /// bond: it takes the place of as many implicit hydrogens as its order
-    /// has, and beyond them of a lone pair, so a sulfide's sulfur has a free
-    /// position for a double-bonded oxygen. With a single bond on an atom
-    /// with implicit hydrogens, these are the free sites of its
-    /// [`AtomDomains`], those of its implicit hydrogens included. Explicit
-    /// hydrogens keep their sites, and an atom has no free position when the
-    /// new bond would take it past its largest valence: its largest
-    /// [builder valence](crate::build::placement::builder_valences), or
-    /// the valence model's outside the builder's states.
+    /// `order` goes, most preferred (anti to its neighbor's main substituent)
+    /// first. Domains count as with the new bond, which takes the place of
+    /// as many implicit hydrogens as its order and beyond them of a lone
+    /// pair, so a sulfide's sulfur has a site for a double-bonded oxygen.
+    /// For a single bond these include the sites of the implicit hydrogens.
+    /// Explicit hydrogens keep their sites. Empty when the new bond would
+    /// exceed the atom's largest
+    /// [builder valence](crate::build::placement::builder_valences), or the
+    /// valence model's outside the builder's states.
     ///
     /// # Errors
     ///
@@ -272,7 +264,7 @@ impl Placement<'_> {
             .map(|neighbor| self.point(*neighbor))
             .collect::<Vec<_>>();
         let reference = match neighbors.as_slice() {
-            [neighbor] => self.stagger_reference(*neighbor, atom)?,
+            [neighbor] => self.main_substituent(*neighbor, &[atom])?,
             _ => None,
         };
         free_sites(SiteQuery {
@@ -288,15 +280,14 @@ impl Placement<'_> {
     /// Makes the implicit hydrogens of each distinct atom in `atoms` explicit,
     /// bonded at the ideal length along its free directions, as
     /// [`Topology::add_hydrogens`](crate::topology::Topology::add_hydrogens)
-    /// does for a molecule. Inferred counts come from the valence model on
-    /// the draft's current graph, so a bond order or charge changed earlier in
-    /// the same draft counts; no perception is needed. A fixed count becomes
-    /// zero. Represented stereo naming an implicit hydrogen names the new atom,
-    /// which stands where the stored configuration puts it: at a center drawn
-    /// flat, on the side the configuration requires. New hydrogens join their
-    /// atom's residue under the next free names. The report lists the new
-    /// hydrogens atom by atom, in request order, and each atom's in the order
-    /// of its free sites.
+    /// does. Inferred counts come from the valence model on the draft's
+    /// current graph, so earlier edits in the draft count; no perception is
+    /// needed. A fixed count becomes zero. Represented stereo naming an
+    /// implicit hydrogen names the new atom, placed on the side the stored
+    /// configuration requires even at a center drawn flat. New hydrogens join
+    /// their atom's residue under the next free names. The report lists them
+    /// atom by atom in request order, each atom's in the order of its free
+    /// sites.
     ///
     /// # Errors
     ///
@@ -396,12 +387,10 @@ impl Placement<'_> {
     /// when it reproduces the complete count and is fixed otherwise; no
     /// perception is needed. Collapse changes representation, not
     /// protonation: an atom over its valence keeps its total as a fixed
-    /// count, and changing that count is a separate edit (delete the
-    /// hydrogens and set the count, for example to inferred). The report
-    /// lists removed and retained hydrogens atom by atom, in request order,
-    /// and an adjustment for each atom that lost a hydrogen; a hydrogen asked
-    /// for that collapsed into another atom asked for is reported only as
-    /// removed.
+    /// count. The report lists removed and retained hydrogens atom by atom,
+    /// in request order, and an adjustment for each atom that lost a
+    /// hydrogen; a requested hydrogen that collapsed into another requested
+    /// atom is reported only as removed.
     ///
     /// # Errors
     ///
@@ -434,26 +423,23 @@ impl Placement<'_> {
         Ok(collapsed)
     }
 
-    /// Bonds a new atom to `parent` with `order`, at the ideal length for
-    /// their elements and that order, at `site`: in place of one of the
-    /// parent's explicit hydrogens, which is deleted, or at the parent's free
-    /// position nearest a direction ([`Self::free_directions`] for `order`);
-    /// a single bond that takes the implicit hydrogen of a stored
-    /// stereocenter goes to a position that realizes its configuration, so
-    /// at a center drawn flat it takes the side the configuration requires
-    /// whatever the direction.
+    /// Bonds a new atom to `parent` with `order`, at the ideal length, at
+    /// `site`: in place of one of the parent's explicit hydrogens, which is
+    /// deleted, or at the parent's free position nearest a direction
+    /// ([`Self::free_directions`] for `order`). A single bond that takes the
+    /// implicit hydrogen of a stored stereocenter goes where it realizes the
+    /// configuration, whatever the direction.
     /// A multiple bond in place of a hydrogen takes as many hydrogens as its
-    /// order has: implicit ones first, then the explicit hydrogens nearest
-    /// the replaced one, so an oxygen double-bonded to methane gives
-    /// formaldehyde; what the parent lacks comes from its lone pairs, within
-    /// its largest valence as for [`Self::free_directions`]. The new
-    /// atom takes the replaced hydrogen's place in the parent's represented
-    /// stereo, as a single bond takes an implicit hydrogen's; a fixed implicit
-    /// count on the parent follows the bond as [`TopologyEditor::add_bond`] makes it
-    /// follow. The atom joins the parent's residue under the next free name.
-    /// Its own hydrogens are not added, and the parent's stay where they are;
-    /// [`Self::settle_atoms`] gives both their builder count at ideal
-    /// positions. Closing a ring is a plain [`TopologyEditor::add_bond`].
+    /// order: implicit ones first, then the explicit hydrogens nearest the
+    /// replaced one, so an oxygen double-bonded to methane gives
+    /// formaldehyde; the rest comes from lone pairs, within the largest
+    /// valence as for [`Self::free_directions`]. The new atom takes the
+    /// replaced hydrogen's place in the parent's represented stereo, as a
+    /// single bond takes an implicit hydrogen's; a fixed implicit count on
+    /// the parent follows the bond as in [`TopologyEditor::add_bond`]. The
+    /// atom joins the parent's residue under the next free name. No
+    /// hydrogens are added or moved; [`Self::settle_atoms`] does that.
+    /// Closing a ring is a plain [`TopologyEditor::add_bond`].
     ///
     /// # Errors
     ///
@@ -486,11 +472,10 @@ impl Placement<'_> {
         })
     }
 
-    /// Adds `atom` at `position` (in nm) as a new molecule, with a
-    /// chain and a residue `UNL` of its own; the atom is named by its element
-    /// and `1` (`C1`). [`Self::add_hydrogens`] then completes it, so a carbon
-    /// becomes methane. The chain's label is the first of `A`, `B`, …, `Z`,
-    /// `AA`, … that no draft chain uses as a label or author identifier.
+    /// Adds `atom` at `position` (in nm) as a new molecule with a chain and
+    /// a residue `UNL` of its own, named by its element and `1` (`C1`). The
+    /// chain's label is the first of `A`, `B`, …, `Z`, `AA`, … that no draft
+    /// chain uses as a label or author identifier.
     ///
     /// # Errors
     ///
@@ -506,15 +491,15 @@ impl Placement<'_> {
         self.place_row(id, position);
         let residue = self.new_residue()?;
         // No template names the atoms of a `UNL` residue.
-        self.name_in(residue, id, &mut NameAllocator::new(None))?;
+        self.join_residue(residue, id, &mut NameAllocator::new(None))?;
         Ok(id)
     }
 
-    /// The next free name for an atom of `element` in `residue`, by the rule
-    /// placement names new heavy atoms with: the element's uppercase symbol
-    /// and one more than the largest number following it in a label or
-    /// author atom name of the residue, skipping the names its component's
-    /// template places (see [`crate::build::placement`]).
+    /// The next free name for a heavy atom of `element` in `residue`: the
+    /// element's uppercase symbol and one more than the largest number
+    /// following it in a label or author atom name of the residue, skipping
+    /// names its component's template places (see
+    /// [`crate::build::placement`]).
     ///
     /// # Errors
     ///
@@ -529,16 +514,16 @@ impl Placement<'_> {
         Ok(residue_names(self.topology, residue, templates).numbered_name(element))
     }
 
-    /// Renames `atom` by the placement rule for its current element, as after
-    /// changing its element: its label and author atom names become
-    /// [`Self::next_atom_name`] in its residue. Returns the new name, or
-    /// `None` when the atom has no residue.
+    /// Sets the label and author atom names of `atom` to
+    /// [`Self::next_atom_name`] for its current element, as after changing
+    /// its element. Returns the new name, or `None` when the atom has no
+    /// residue.
     ///
     /// # Errors
     ///
     /// [`PlacementError::Edit`] when `atom` names no live atom.
     pub fn rename_atom(&mut self, atom: AtomIndex) -> Result<Option<String>, PlacementError> {
-        let element = self.element_checked(atom)?;
+        let element = self.topology.require_atom(atom)?.element;
         let Some(residue) = self.topology.atom_residue(atom) else {
             return Ok(None);
         };
@@ -550,18 +535,17 @@ impl Placement<'_> {
     /// Attaches `fragment` to `parent` at `site`, bonding its attachment atom
     /// at the ideal length for their elements and the order of the fragment's
     /// bond to its leaving atom, which is left out with any branch beyond it.
-    /// The fragment keeps its own ideal coordinates; its torsion about the new
-    /// bond is, of a few staggered torsions, the one that keeps it clearest
-    /// of the atoms around it: three 120° steps between tetrahedral ends,
-    /// four 90° steps between trigonal ends (coplanar and perpendicular), and
-    /// six 60° steps between a trigonal and a tetrahedral end (a substituent
-    /// in the plane, or two straddling it) and on a linear parent, none on a
-    /// linear fragment, starting with the fragment's main
-    /// substituent anti to the parent's. When none keeps every atom 2 Å from
-    /// the atoms around it, the clearest of 15° steps is taken instead. Sites, stereo, fixed counts, and names follow
-    /// [`Self::attach_atom`]; every atom of the fragment joins the parent's
-    /// residue. Choosing the torsion reads the draft's position rows once and
-    /// checks the liveness of nearby rows only.
+    /// The fragment keeps its own coordinates. Its torsion about the new bond
+    /// is the staggered one that keeps it clearest of the atoms around it,
+    /// counted from the fragment's main substituent anti to the parent's:
+    /// three 120° steps between tetrahedral ends, four 90° steps between
+    /// trigonal ends (coplanar and perpendicular), six 60° steps between a
+    /// trigonal and a tetrahedral end (a substituent in the plane, or two
+    /// straddling it) and on a linear parent, and none on a linear fragment.
+    /// When none keeps every atom 2 Å from the atoms around it, the clearest
+    /// of 15° steps is taken instead. Sites, stereo, fixed counts, and names
+    /// follow [`Self::attach_atom`]; every atom of the fragment joins the
+    /// parent's residue.
     ///
     /// # Errors
     ///
@@ -691,12 +675,9 @@ impl Placement<'_> {
         })
     }
 
-    /// Adds `fragment`'s whole capped molecule as a new molecule, its atoms
-    /// centered on `position` (in nm) in the library's orientation,
-    /// with a chain and a residue `UNL` of its own. Its ring atoms are named
-    /// by element and locant (pyridine `N1`, `C2`, …, `C6`; naphthalene
-    /// `C4A`), other heavy atoms by element and number, and hydrogens after
-    /// the atom carrying them (`H2`; `H21`, `H22`); see [`Fragment`].
+    /// Adds `fragment`'s capped molecule as a new molecule centered on
+    /// `position` (in nm) in the library's orientation, with a chain and a
+    /// residue `UNL` of its own. Atoms are named as [`Fragment`] describes.
     ///
     /// # Errors
     ///
@@ -732,9 +713,7 @@ impl Placement<'_> {
     }
 
     /// The positions of live draft atoms within `reach` of `center`, except
-    /// `excluded`. Reads the position rows once, without allocating per row;
-    /// liveness is checked only for nearby rows, against the draft's deleted
-    /// slots.
+    /// `excluded`. Liveness is checked only for rows within reach.
     fn environment(&self, center: Point3, reach: f64, excluded: &[AtomIndex]) -> Vec<Point3> {
         let excluded = excluded.iter().map(|atom| atom.index()).collect::<Vec<_>>();
         self.positions
@@ -876,11 +855,10 @@ impl Placement<'_> {
         Ok(best.map(|(_, candidate)| self.point(candidate)))
     }
 
-    /// The domain count, site-taking lone pairs, neighbor count, and implicit
-    /// hydrogens of `atom`.
-    fn domains(&self, atom: AtomIndex) -> Result<(usize, usize, usize, usize), PlacementError> {
+    /// The domain count, site-taking lone pairs, and implicit hydrogens of
+    /// `atom`.
+    fn domains(&self, atom: AtomIndex) -> Result<(usize, usize, usize), PlacementError> {
         let (implicit, _) = self.topology.materializable_hydrogens(atom)?;
-        let neighbors = self.topology.require_neighbors(atom)?.count();
         let (domains, lone_pairs) = self.domains_with(
             atom,
             DomainChange {
@@ -891,7 +869,7 @@ impl Placement<'_> {
                 multiple: false,
             },
         )?;
-        Ok((domains, lone_pairs, neighbors, implicit))
+        Ok((domains, lone_pairs, implicit))
     }
 
     /// The domain count and site-taking lone pairs of `atom` with its bonds
@@ -918,11 +896,11 @@ impl Placement<'_> {
                 continue;
             }
             substituents += 1;
-            bond_valence += bond_valence_of(bond.order);
+            bond_valence += usize::from(bond.order.valence());
             if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
                 coordinate_bonds += 1;
             }
-            multiple |= bond_valence_of(bond.order) > 1;
+            multiple |= bond.order.valence() > 1;
             if !conjugated
                 && value.element.atomic_number() == 7
                 && (5..=8).contains(&self.element(other).atomic_number())
@@ -930,7 +908,7 @@ impl Placement<'_> {
                 conjugated = self
                     .topology
                     .require_incident_bonds(other)?
-                    .any(|(_, bond)| bond_valence_of(bond.order) > 1);
+                    .any(|(_, bond)| bond.order.valence() > 1);
             }
         }
         Ok(perceive_domains(DomainInput {
@@ -944,16 +922,6 @@ impl Placement<'_> {
             coordinate_bonds,
             conjugated_nitrogen: conjugated && !multiple && value.formal_charge == 0,
         }))
-    }
-
-    /// The substituent of `neighbor` (other than `atom`) that new sites of
-    /// `atom` stagger against.
-    fn stagger_reference(
-        &self,
-        neighbor: AtomIndex,
-        atom: AtomIndex,
-    ) -> Result<Option<Point3>, PlacementError> {
-        self.main_substituent(neighbor, &[atom])
     }
 
     fn is_replaceable_hydrogen(
@@ -1016,16 +984,6 @@ impl Placement<'_> {
             .add_residue(chain, NEW_RESIDUE, Some(1), Some("1".to_owned()), None)?)
     }
 
-    /// Places `atom` in `residue` under the next free name for its element.
-    fn name_in(
-        &mut self,
-        residue: ResidueIndex,
-        atom: AtomIndex,
-        names: &mut NameAllocator<'_>,
-    ) -> Result<(), PlacementError> {
-        self.join_residue(residue, atom, names)
-    }
-
     /// Places `atom` in `residue` under `name`, as its label and author atom
     /// name.
     fn site_in(
@@ -1082,10 +1040,6 @@ impl Placement<'_> {
             })
             .find(|label| !used.contains(label))
             .expect("finitely many chains")
-    }
-
-    fn element_checked(&self, atom: AtomIndex) -> Result<Element, PlacementError> {
-        Ok(self.topology.require_atom(atom)?.element)
     }
 
     fn element(&self, atom: AtomIndex) -> Element {
@@ -1180,9 +1134,9 @@ fn fragment_attachment_shape(molecule: &Topology, atom: AtomIndex) -> Option<Ato
     let mut conjugated = false;
     for (_, bond) in molecule.incident_bonds(atom).into_iter().flatten() {
         neighbors += 1;
-        bond_valence += bond_valence_of(bond.order);
+        bond_valence += usize::from(bond.order.valence());
         coordinate_bonds += usize::from(matches!(bond.order, BondOrder::Zero | BondOrder::Dative));
-        multiple |= bond_valence_of(bond.order) > 1;
+        multiple |= bond.order.valence() > 1;
         let other = bond.other_atom(atom);
         if value.element.atomic_number() == 7
             && molecule
@@ -1193,7 +1147,7 @@ fn fragment_attachment_shape(molecule: &Topology, atom: AtomIndex) -> Option<Ato
                 .incident_bonds(other)
                 .into_iter()
                 .flatten()
-                .any(|(_, bond)| bond_valence_of(bond.order) > 1);
+                .any(|(_, bond)| bond.order.valence() > 1);
         }
     }
     let (domains, _) = perceive_domains(DomainInput {
@@ -1251,14 +1205,4 @@ fn bond_length(a: Element, b: Element, order: BondOrder) -> Result<f64, Placemen
             first: a,
             second: b,
         })
-}
-
-fn bond_valence_of(order: BondOrder) -> usize {
-    match order {
-        BondOrder::Zero | BondOrder::Dative => 0,
-        BondOrder::Single => 1,
-        BondOrder::Double => 2,
-        BondOrder::Triple => 3,
-        BondOrder::Quadruple => 4,
-    }
 }

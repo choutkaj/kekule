@@ -1,5 +1,5 @@
-//! The valence states a builder makes: per element and formal charge, the
-//! valences an atom takes, from which its hydrogen count follows.
+//! Builder valence states: the valences an atom takes per element and
+//! formal charge, from which its hydrogen count follows.
 use crate::molecule::Element;
 use std::fmt;
 
@@ -59,10 +59,9 @@ const VALENCES: &[(u8, i8, &[u8])] = &[
 ];
 
 /// The formal charges a builder gives atoms of `element`, ascending, or
-/// `None` for an element outside the builder's table: H 0; B −1, 0; C, N,
-/// and O −1, 0, +1; S and Se −1, 0, +1, +2; F, Cl, Br, and I −1, 0; Si 0;
-/// P 0, +1. These are the charges the builder's settling,
-/// [`builder_hydrogen_count`], and structure validation accept.
+/// `None` outside the [builder's table](crate::build::placement#builder-valences).
+/// Settling, [`builder_hydrogen_count`], and structure validation accept
+/// these charges.
 ///
 /// ```
 /// use kekule::{molecule::Element, build::placement::builder_charges};
@@ -77,9 +76,8 @@ pub fn builder_charges(element: Element) -> Option<&'static [i8]> {
 }
 
 /// The valences, ascending, of an atom of `element` with `formal_charge` in
-/// a builder, or `None` when that is not a builder state: C 4, C⁺ and C⁻ 3,
-/// N 3, N⁺ 4, O 2, O⁺ 3, B 3, B⁻ 4, P 3 and 5, S 2, 4, and 6, S²⁺ 4, a
-/// halide 0.
+/// a builder, or `None` when that is not a
+/// [builder state](crate::build::placement#builder-valences).
 ///
 /// ```
 /// use kekule::{molecule::Element, build::placement::builder_valences};
@@ -168,8 +166,7 @@ pub enum BuilderValenceError {
         /// The charges the builder gives the element, ascending.
         charges: &'static [i8],
     },
-    /// The valence passes every valence of the state; the atom has too many
-    /// bonds for its element and charge.
+    /// The valence passes every valence of the state.
     ExcessValence {
         /// The element.
         element: Element,

@@ -7,11 +7,9 @@ use super::{AlignmentError, AmbiguousLabel, AtomCorrespondence, CorrespondenceSi
 use crate::sequence::{self, ChainSequence, SequenceAlignment, SequenceOptions};
 use crate::topology::{AtomIndex, AtomSelection, Topology};
 
-/// An [`AtomCorrespondence`] made by aligning the chain sequences of two
-/// selections, with the alignment, the two chains, and the selected atoms of
-/// each side it leaves unpaired.
-///
-/// See [`AtomCorrespondence::from_sequence`].
+/// An [`AtomCorrespondence`] from [`AtomCorrespondence::from_sequence`],
+/// with the alignment, the two chains, and the selected atoms of each side it
+/// leaves unpaired.
 #[derive(Debug, Clone)]
 pub struct SequenceCorrespondence {
     correspondence: AtomCorrespondence,
@@ -26,11 +24,6 @@ impl SequenceCorrespondence {
     /// The atom pairs, in the moving selection's dense order.
     pub fn correspondence(&self) -> &AtomCorrespondence {
         &self.correspondence
-    }
-
-    /// The atom pairs, without the alignment and the unpaired atoms.
-    pub fn into_correspondence(self) -> AtomCorrespondence {
-        self.correspondence
     }
 
     /// The alignment of the two chains' sequences, moving first. Its monomer
@@ -57,16 +50,6 @@ impl SequenceCorrespondence {
             CorrespondenceSide::Reference => &self.unpaired_reference,
         }
     }
-
-    /// The selected moving atoms left unpaired.
-    pub fn unpaired_moving(&self) -> &AtomSelection {
-        &self.unpaired_moving
-    }
-
-    /// The selected reference atoms left unpaired.
-    pub fn unpaired_reference(&self) -> &AtomSelection {
-        &self.unpaired_reference
-    }
 }
 
 impl From<SequenceCorrespondence> for AtomCorrespondence {
@@ -84,18 +67,17 @@ impl AtomCorrespondence {
     /// moving chain is aligned with every reference chain
     /// ([`sequence::align`], on whole chains), and the best-scoring pair is
     /// used; of equal scores, the first moving chain, then the first
-    /// reference chain, in hierarchy order. Within each pair of residues the
-    /// alignment pairs, selected atoms pair by atom name, the author atom
-    /// name as [`LabelScheme::Author`](super::LabelScheme::Author) reads it.
-    /// Residue numbers, residue names, and elements are not compared, so two
-    /// proteins numbered differently pair, and so does a mutated residue's
-    /// backbone. Pairs follow the moving selection's dense order.
+    /// reference chain, in hierarchy order. Within each aligned residue pair,
+    /// selected atoms pair by author atom name, as
+    /// [`LabelScheme::Author`](super::LabelScheme::Author) reads it. Residue
+    /// numbers, residue names, and elements are not compared, so differently
+    /// numbered proteins pair, and so does a mutated residue's backbone. Pairs
+    /// follow the moving selection's dense order.
     ///
-    /// Only one pair of chains is used. Every selected atom left out, such as
-    /// a ligand, another chain, a residue in a gap, or a side-chain atom the
+    /// Only one pair of chains is used. Every other selected atom, such as a
+    /// ligand, another chain, a residue in a gap, or a side-chain atom the
     /// other residue lacks, stays unpaired
-    /// ([`SequenceCorrespondence::unpaired`]). Calculations enforce their own
-    /// minimum number of pairs; fit with
+    /// ([`SequenceCorrespondence::unpaired`]). Fit with
     /// [`fit_pruned`](super::super::fit_pruned) to leave out pairs that do not
     /// superpose, as the two programs do.
     ///
@@ -104,10 +86,9 @@ impl AtomCorrespondence {
     /// - [`AlignmentError::NoPolymerChain`] when no monomer of a side has a
     ///   selected atom, the moving side first.
     /// - [`AlignmentError::AmbiguousLabels`] when an atom name repeats among
-    ///   the selected atoms of one residue of a chain used, for example
-    ///   alternate locations kept as separate atoms. It names every such
-    ///   label of the first side, moving then reference, that has one. Narrow
-    ///   the selection to resolve it.
+    ///   the selected atoms of one residue of a chain used, such as alternate
+    ///   locations kept as separate atoms. It lists every such label of the
+    ///   first offending side, moving then reference.
     ///
     /// # Examples
     ///
@@ -147,8 +128,8 @@ impl AtomCorrespondence {
     /// assert_eq!(paired.correspondence().len(), 3);
     /// assert_eq!(paired.alignment().identity(), 1.0);
     /// assert_eq!(paired.sequence(CorrespondenceSide::Reference).sequence(), "KWE");
-    /// assert_eq!(paired.unpaired_moving().len(), 1);
-    /// assert_eq!(paired.unpaired_reference().len(), 1);
+    /// assert_eq!(paired.unpaired(CorrespondenceSide::Moving).len(), 1);
+    /// assert_eq!(paired.unpaired(CorrespondenceSide::Reference).len(), 1);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn from_sequence(

@@ -32,8 +32,9 @@ pub struct InteractionSide<'a> {
 }
 
 impl<'a> InteractionSide<'a> {
-    /// A side of `structure`, a structure, a geometry of a set, or a trajectory frame,
-    /// whose `atoms` take part, with `features` of its topology.
+    /// A side of `structure` (a structure, a geometry of a set, or a
+    /// trajectory frame) whose `atoms` take part, with `features` of its
+    /// topology.
     ///
     /// # Errors
     ///
@@ -102,9 +103,8 @@ impl<'a> InteractionSide<'a> {
 /// keeps one contact with each residue whichever end it is, so the result
 /// does not depend on atom order. An atom outside any residue counts its
 /// molecule as its residue. Equal distances keep the contact with the lower
-/// atoms. Every other qualifying pair is
-/// reported. No criterion has a lower distance bound, so clashes within a
-/// distance count.
+/// atoms. Every other qualifying pair is reported. No criterion has a lower
+/// distance bound, so clashes count.
 ///
 /// # Errors
 ///
@@ -127,12 +127,11 @@ pub fn find_interactions_within(
 /// Finds the interactions between atoms of two structures, each side with
 /// features of its own topology, under `criteria`.
 ///
-/// Each side's features come from its own topology, so the structures may
-/// be unrelated, such as two objects a host shows. An interaction's first
-/// end belongs to `first`. Bonds never join the sides, so no pair is
-/// excluded by bond separation; searching one structure split into two
-/// gives the interactions [`find_interactions_within`] gives between the
-/// parts, when no bond joins them. Hydrophobic contacts are reduced as
+/// The structures may be unrelated, such as two objects a host shows. An
+/// interaction's first end belongs to `first`. Bonds never join the sides,
+/// so no pair is excluded by bond separation; searching one structure split
+/// into two parts that no bond joins gives what [`find_interactions_within`]
+/// gives between them. Hydrophobic contacts are reduced as
 /// [`find_interactions_within`] reduces them, with residues of each side's
 /// own topology.
 ///

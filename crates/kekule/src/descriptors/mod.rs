@@ -1,19 +1,18 @@
 //! Read-only small-molecule descriptors: formula and masses, atomic masses,
 //! canonical atom ranking, and rotatable bonds.
 //!
-//! Descriptor calculation never mutates or perceives the input; a descriptor
-//! that needs perception it cannot reuse computes it on a temporary copy.
-//! Formula and masses count every hydrogen: graph hydrogens, fixed counts,
-//! and inferred counts, which need installed valence perception. They fail
-//! rather than omit an inferred count that is not perceived.
+//! Descriptors never mutate or perceive the input; one that needs perception
+//! it cannot reuse computes it on a temporary copy. Formula and masses count
+//! every hydrogen: graph hydrogens, fixed counts, and inferred counts, which
+//! need installed valence perception. They fail rather than omit an inferred
+//! count that is not perceived.
 //!
-//! Average masses use CIAAW 2024 abridged standard atomic weights for unlabeled
-//! atoms. Monoisotopic masses use AME 2020 atomic masses for the most abundant
-//! naturally occurring isotope selected from CIAAW 2024 compositions. Explicit
-//! isotope labels use their AME 2020 mass in either calculation. Both mass
-//! calculations subtract the aggregate formal charge times the CODATA 2022
-//! electron mass. Missing standard weights or natural isotopes are reported as
-//! structured errors; no mass-number substitute is used.
+//! Average masses use CIAAW 2024 abridged standard atomic weights for
+//! unlabeled atoms. Monoisotopic masses use the AME 2020 mass of the most
+//! abundant natural isotope by CIAAW 2024 compositions. Isotope labels use
+//! their AME 2020 mass in either. Both subtract the aggregate formal charge
+//! times the CODATA 2022 electron mass. A missing standard weight or natural
+//! isotope is an error; no mass number substitutes for it.
 //!
 //! # Example
 //!

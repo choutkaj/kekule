@@ -20,9 +20,8 @@ impl Placement<'_> {
     /// neighbor when they are alike. Specified stereo stored at the center
     /// is inverted with it, keeping its group.
     ///
-    /// Positions are read as the draft holds them: in a periodic cell, the
-    /// moved atoms move as stored, without lattice images. Returns the moved
-    /// atoms, in handle order.
+    /// In a periodic cell, atoms move as stored, without lattice images.
+    /// Returns the moved atoms, in handle order.
     ///
     /// # Errors
     ///
@@ -46,8 +45,8 @@ impl Placement<'_> {
         let [(first, a), (second, b), ..] = &branches[..] else {
             return Err(PlacementError::NoMovableBranches { atom });
         };
-        let center = self.canonical_point(atom);
-        let direction = |other: AtomIndex| unit(self.canonical_point(other) - center);
+        let center = self.point(atom);
+        let direction = |other: AtomIndex| unit(self.point(other) - center);
         let axis = match (direction(*first), direction(*second)) {
             (Some(a), Some(b)) if (a + b).norm() >= COLLINEAR => unit(a + b),
             _ => None,
@@ -66,9 +65,9 @@ impl Placement<'_> {
     /// endpoint's when they are alike. Specified stereo stored on the bond is
     /// inverted with it, keeping its group.
     ///
-    /// Positions are read as the draft holds them: in a periodic cell, the
-    /// moved atoms move as stored, without lattice images. Returns the moved
-    /// atoms, in handle order; none when neither endpoint has substituents.
+    /// In a periodic cell, atoms move as stored, without lattice images.
+    /// Returns the moved atoms, in handle order; none when neither endpoint
+    /// has substituents.
     ///
     /// # Errors
     ///
@@ -95,8 +94,8 @@ impl Placement<'_> {
             (b, a, second)
         };
         moved.remove(&end);
-        let origin = self.canonical_point(end);
-        let axis = unit(origin - self.canonical_point(other))
+        let origin = self.point(end);
+        let axis = unit(origin - self.point(other))
             .ok_or(PlacementError::DegenerateGeometry { atom: end })?;
         let moved = moved.into_iter().collect::<Vec<_>>();
         self.topology.invert_stored_stereo(Err(bond))?;
@@ -123,16 +122,11 @@ impl Placement<'_> {
         Some(side)
     }
 
-    /// The position of a live atom in nm.
-    fn canonical_point(&self, atom: AtomIndex) -> Point3 {
-        self.position(atom).expect("live atoms have positions")
-    }
-
     /// Turns `atoms` half a turn about the line through `origin` along the
     /// unit `axis`.
     fn half_turn(&mut self, atoms: &[AtomIndex], origin: Point3, axis: Vector3) {
         for &atom in atoms {
-            let offset = self.canonical_point(atom) - origin;
+            let offset = self.point(atom) - origin;
             let turned = axis * (2.0 * offset.dot(axis)) - offset;
             self.place_row(atom, origin + turned);
         }

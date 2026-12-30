@@ -468,14 +468,15 @@ fn atom_key(atom: &Atom) -> AtomKey {
 /// endpoint pairs, and stereo over local atoms and bonds, each element with
 /// its group's kind and the group's position among the molecule's groups.
 #[derive(Debug, PartialEq, Eq, Hash)]
-struct ExactKey {
+pub(crate) struct ExactKey {
     atoms: Vec<AtomKey>,
     bonds: Vec<(u32, u32, u8)>,
     stereo: Vec<(StereoElementKind, Option<(StereoGroupKind, usize)>)>,
 }
 
 impl ExactKey {
-    fn of(molecule: Molecule<'_>) -> Self {
+    /// The key [`Topology::unique_molecules`] compares `molecule` by.
+    pub(crate) fn of(molecule: Molecule<'_>) -> Self {
         let topology = molecule.topology();
         let local = Local::of(molecule);
         let atoms = molecule

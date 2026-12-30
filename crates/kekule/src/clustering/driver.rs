@@ -21,7 +21,7 @@ use crate::units::Length;
 /// The geometries a clustering groups, in member order: the geometries with
 /// a log weight by increasing index, or every geometry without log weights.
 pub(super) struct Clustered {
-    /// The number of geometries of the set, which the clustering covers.
+    /// Number of geometries of the set.
     len: usize,
     /// The geometry index of each member.
     pub(super) members: Vec<usize>,
@@ -55,7 +55,7 @@ impl Clustered {
         })
     }
 
-    /// The number of members.
+    /// Number of members.
     pub(super) fn len(&self) -> usize {
         self.members.len()
     }
@@ -85,7 +85,7 @@ impl Clustered {
         best
     }
 
-    /// Checks that `distances` covers the members.
+    /// Checks that a matrix over `member_count` members covers the members.
     pub(super) fn check_matrix(&self, member_count: usize) -> Result<(), ClusteringError> {
         if member_count != self.len() {
             return Err(ClusteringError::MatrixMismatch {
@@ -179,10 +179,10 @@ impl Clustered {
         let (mut placed, mut fits) = (0, 0);
         let mut pending = order.as_slice();
         while !pending.is_empty() {
-            // A batch of members is fitted at once against the `known`
+            // A batch is fitted in parallel against the `known`
             // representatives founded before it: a work item per thread, and
-            // no more members than representatives, so that fitting members
-            // to those founded within the batch stays the smaller share.
+            // no more members than representatives, so fits to those founded
+            // within the batch stay the smaller share.
             let known = representatives.len();
             let members_per_item = tracker.fits_per_work_item().div_ceil(known.max(1));
             let size = (parallelism * members_per_item)
@@ -212,10 +212,9 @@ impl Clustered {
                     (found, None)
                 },
             );
-            // Placing the batch in visiting order, each member also fitted to
-            // the representatives founded before it within the batch, whose
-            // clusters come after the known ones, makes every choice and
-            // error the serial one.
+            // Placing in visiting order, each member also fitted to the
+            // representatives founded earlier in the batch, makes every
+            // choice and error the serial one.
             let mut members = batch.iter();
             for (found, stop) in ranges {
                 for nearest in found {
@@ -256,9 +255,8 @@ const MEMBERS_PER_WORK_ITEM: usize = 16;
 
 /// The atoms fits between members read, and the pair sets over them.
 ///
-/// Only the fitted atoms of each member are kept: every member is lent or
-/// read once and its fitted positions copied out, so memory grows with the
-/// members times the fitted atoms rather than with whole geometries.
+/// Every member is lent or read once and only its fitted positions are kept,
+/// so memory grows with members times fitted atoms, not whole geometries.
 pub(super) struct FittedAtoms {
     /// The fitted atoms, sorted.
     fitted: Vec<usize>,
@@ -312,9 +310,9 @@ impl FittedAtoms {
         Ok(Self { fitted, sets })
     }
 
-    /// The fitted positions of the geometries `members` of `set`, in
-    /// that order, loaded in ranges on the tracker's executor; cancellation
-    /// is polled before each one.
+    /// The fitted positions of geometries `members` of `set`, in that order,
+    /// loaded in ranges on the tracker's executor, polling cancellation
+    /// before each.
     pub(super) fn load(
         &self,
         set: &StructureSet,
@@ -366,27 +364,24 @@ impl StructureSet {
     ///
     /// With `log_weights`, one optional natural-log weight per geometry, it
     /// clusters the geometries that have one, visited by descending weight,
-    /// so the heaviest member of a cluster leads it; the other geometries
-    /// are in no cluster. Without, it clusters every
-    /// geometry in index order. Ties keep index order.
+    /// so the heaviest member of a cluster leads it; the others are in no
+    /// cluster. Without, it clusters every geometry in index order. Ties keep
+    /// index order.
     ///
     /// Each member joins the cluster whose representative is nearest by
     /// RMSD after a [`fit`](crate::alignment::fit) over `atoms` with the fit
-    /// weights of `options`, by default uniform, if that RMSD is at most
-    /// `radius`; ties keep the earlier cluster. Otherwise it founds a new
-    /// cluster and represents it. Every member is therefore within `radius`
-    /// of its representative, and representatives are farther than `radius`
-    /// from one another. Clusters are numbered in order of founding.
+    /// weights of `options`, if that RMSD is at most `radius`; ties keep the
+    /// earlier cluster. Otherwise it founds and represents a new cluster.
+    /// Every member is within `radius` of its representative, and
+    /// representatives are farther than `radius` apart. Clusters are numbered
+    /// in order of founding.
     ///
     /// `atoms` is a selection or a
     /// [`SymmetricSelection`](crate::alignment::SymmetricSelection) of this
     /// set's layout, so each distance is the same whichever member moves; an
     /// [`AtomCorrespondence`](crate::alignment::AtomCorrespondence) is
-    /// rejected. Each member is fitted to at most every representative, so
-    /// the cost grows with members times clusters (times symmetry
-    /// permutations). Each member is lent or read once, and only its fitted
-    /// atoms are kept, so a set over a file clusters too. No member gives
-    /// no cluster.
+    /// rejected. Cost grows with members times clusters (times symmetry
+    /// permutations). No members give no clusters.
     ///
     /// # Errors
     ///
@@ -412,15 +407,11 @@ impl StructureSet {
 
     /// [`Self::cluster_by_radius`] under a [`Run`].
     ///
-    /// Each member joins or founds a cluster depending on those placed
-    /// before it, so members are still placed one at a time in visiting
-    /// order. Their fits run ahead in batches: every member of a batch is
-    /// fitted, in ranges of members on `run`'s executor, to the
-    /// representatives founded before the batch, and then, as it is placed,
-    /// to the few founded within it. The nearest is chosen in cluster order
-    /// and the first failed fit in visiting order is reported, so the
-    /// clustering or error is the one [`Self::cluster_by_radius`] returns.
-    /// Progress counts members placed, of the member count.
+    /// Members are placed one at a time in visiting order, but their fits
+    /// run ahead in batches on `run`'s executor against the representatives
+    /// founded before the batch, then, as each is placed, against those
+    /// founded within it. The clustering or error is the one
+    /// [`Self::cluster_by_radius`] returns. Progress counts members placed.
     ///
     /// # Errors
     ///
@@ -444,12 +435,10 @@ impl StructureSet {
     }
 }
 
-/// Clustering distances must not depend on which member moves. Fitting
-/// member `a` onto `b` pairs `a`'s moving atoms with `b`'s reference atoms,
-/// so a correspondence pairing different atoms of one layout gives a
-/// different RMSD in each direction, and results would follow member order.
-/// Selections pair atoms with themselves and symmetry permutations form a
-/// group, so both give the same RMSD either way.
+/// Rejects correspondences: clustering distances must not depend on which
+/// member moves. A correspondence pairing different atoms of one layout gives
+/// a different RMSD in each direction; selections pair atoms with themselves
+/// and symmetry permutations form a group, so both are symmetric.
 pub(super) fn undirected(atoms: FitAtoms<'_>) -> Result<FitAtoms<'_>, ClusteringError> {
     match atoms {
         FitAtoms::Correspondence(_) => Err(ClusteringError::DirectedCorrespondence),
@@ -531,9 +520,9 @@ pub enum ClusteringError {
         /// The representative geometry.
         geometry: usize,
     },
-    /// The log weights do not fit the set; see the cause.
+    /// The log weights do not fit the set.
     LogWeights(LogWeightError),
-    /// Fitting members or validating the fit atoms failed; see the source.
+    /// Fitting members or validating the fit atoms failed.
     Alignment(Box<AlignmentError>),
     /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
     /// it; no partial result is returned.

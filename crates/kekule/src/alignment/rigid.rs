@@ -419,10 +419,8 @@ pub enum Weighting<'a> {
 pub enum PeriodicPolicy {
     /// Reject either input when it carries a periodic cell.
     RejectPeriodic,
-    /// Ignore cells and use the stored Cartesian coordinates directly.
-    ///
-    /// This performs no imaging, wrapping, unwrapping, minimum-image
-    /// correction, or molecule reconstruction.
+    /// Ignore cells and use the stored Cartesian coordinates, with no
+    /// imaging, wrapping or molecule reconstruction.
     #[default]
     UseStoredCoordinates,
 }
@@ -436,18 +434,17 @@ pub struct RigidAlignment {
 }
 
 impl RigidAlignment {
-    /// Returns the transform mapping moving coordinates into reference
-    /// coordinates.
+    /// The transform mapping moving coordinates into reference coordinates.
     pub const fn transform(&self) -> RigidTransform {
         self.transform
     }
 
-    /// Returns post-fit weighted RMSD.
+    /// Post-fit weighted RMSD.
     pub const fn rmsd(&self) -> Length {
         self.rmsd
     }
 
-    /// Returns the number of selected atom correspondences used by the fit.
+    /// Number of atom pairs the fit used.
     pub const fn selected_atom_count(&self) -> usize {
         self.selected_atom_count
     }
@@ -565,7 +562,7 @@ pub enum AlignmentError {
     /// Fixed-size numerical accumulation or decomposition did not produce a
     /// finite, converged solution.
     NumericalFailure,
-    /// The existing rigid-transform invariant rejected the fitted result.
+    /// The fitted result is not a valid rigid transform.
     InvalidRigidTransform(RigidTransformError),
     /// RMSD requires at least one atom pair.
     EmptySelection,

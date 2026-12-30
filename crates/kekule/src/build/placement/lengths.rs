@@ -68,10 +68,7 @@ const TABLE: &[(u8, u8, BondOrder, f64)] = {
 /// Pauling's empirical shortening per decade of bond order, in Å.
 const PAULING_SHORTENING: f64 = 0.71;
 
-/// The ideal length in Å of a bond of `order` between `a` and `b`: the
-/// tabulated typical length, or the sum of Cordero covalent radii shortened
-/// by Pauling's relation for multiple bonds. Zero-order and dative bonds take
-/// the single-bond length. `None` when an element has no covalent radius.
+/// [`ideal_bond_length`](super::ideal_bond_length) in Å.
 pub(crate) fn ideal_length_angstrom(a: Element, b: Element, order: BondOrder) -> Option<f64> {
     let (low, high) = {
         let (x, y) = (a.atomic_number(), b.atomic_number());

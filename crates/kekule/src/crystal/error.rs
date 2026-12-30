@@ -31,13 +31,11 @@ pub enum CrystalError {
         operations: usize,
     },
     /// The cell does not repeat along all three of its vectors, or its
-    /// vectors are too nearly coplanar for fractional coordinates; a cell
-    /// calculation that failed is the source.
+    /// vectors are too nearly coplanar for fractional coordinates.
     Cell(Option<PeriodicCellError>),
     /// An operation of the space group does not keep the cell's lengths and
-    /// angles, as a fourfold axis does not in a cell with unequal a and b.
-    /// A copy would then be distorted. Lengths within a thousandth of one
-    /// another, and angles as near, are taken as equal.
+    /// angles, as a fourfold axis does not with unequal a and b. Lengths
+    /// within a thousandth of one another, and angles as near, count as equal.
     CellContradictsSpaceGroup {
         /// The operation's number, from one.
         operation: usize,
@@ -69,12 +67,11 @@ pub enum CrystalError {
         /// The operation's number, from one.
         operation: usize,
     },
-    /// The residues or molecules of a copy could not be selected; see the
-    /// source.
+    /// The residues or molecules of a copy could not be selected.
     Selection(SelectionError),
-    /// A copy could not be taken from the structure; see the source.
+    /// A copy could not be taken from the structure.
     Structure(Box<StructureError>),
-    /// The copies could not be published as one structure; see the source.
+    /// The copies could not be published as one structure.
     Edit(Box<StructureError>),
     /// The run's cancellation was requested.
     Cancelled(Cancelled),

@@ -90,7 +90,7 @@ A **frame** is a geometry as a trajectory file stores it. Its time and step
 are fields of the geometry.
 
 `Model` names perception models (`AromaticityModel`), physical and
-machine-learning models (`WaterModel`, NAGL models), and the `MODEL` records of
+machine-learning models (`ChargeModel`, NAGL models), and the `MODEL` records of
 PDB and mmCIF, which this document calls coordinate models. It never names a
 structure.
 
