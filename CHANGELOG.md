@@ -1717,6 +1717,8 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Removed
 
+- **Breaking:** `SmilesRecords::new` and `SdfRecords::new` are removed:
+  `smiles::records` and `sdf::records` open a record stream.
 - **Breaking:** `WaterModel` and `SolventOptions::water_model` and
   `with_water_model` are removed: `solvate` adds TIP3P water, the one model
   it had.
