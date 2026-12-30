@@ -343,6 +343,11 @@ fn every_issue() -> Vec<Finding> {
             }
         });
     }
+    issues.push(Issue::CoordinationSuperseded {
+        connection_id: Some("metalc1".into()),
+        connection_type: "metalc".into(),
+        source_line: Some(60),
+    });
     let [first, second, third, fourth] = residues.clone();
     issues.extend([
         Issue::ProtonationAssumed {
@@ -435,7 +440,7 @@ fn every_issue() -> Vec<Finding> {
 }
 
 /// Every issue kind, in declaration order.
-const ISSUE_KINDS: [&str; 57] = [
+const ISSUE_KINDS: [&str; 58] = [
     "EntityTypeInferred",
     "ChainIdentifierMissing",
     "AtomNamesRepeated",
@@ -445,6 +450,7 @@ const ISSUE_KINDS: [&str; 57] = [
     "MetalBondsUnstated",
     "ConnectionUnresolved",
     "ConnectionAmbiguous",
+    "CoordinationSuperseded",
     "CoordinateModelIgnored",
     "AlternateLocationOmitted",
     "AlternateLocationIncomplete",
@@ -509,6 +515,7 @@ fn issue_kind(issue: &Finding) -> &'static str {
         Issue::MetalBondsUnstated { .. } => "MetalBondsUnstated",
         Issue::ConnectionUnresolved { .. } => "ConnectionUnresolved",
         Issue::ConnectionAmbiguous { .. } => "ConnectionAmbiguous",
+        Issue::CoordinationSuperseded { .. } => "CoordinationSuperseded",
         Issue::CoordinateModelIgnored { .. } => "CoordinateModelIgnored",
         Issue::AlternateLocationOmitted { .. } => "AlternateLocationOmitted",
         Issue::AlternateLocationIncomplete { .. } => "AlternateLocationIncomplete",
@@ -662,6 +669,15 @@ fn issues_read_as_sentences() {
                 reason: ConnectionResolutionReason::MultipleMatchingAtoms,
             },
             r#"Partner 1 of a connection of type "LINK" matches 2 atoms, not one."#,
+        ),
+        (
+            Issue::CoordinationSuperseded {
+                connection_id: None,
+                connection_type: "LINK".into(),
+                source_line: Some(7),
+            },
+            "A connection of type \"LINK\" at line 7 is not read as a dative bond. Another \
+             record bonds the same atoms covalently.",
         ),
         (
             Issue::CoordinateModelIgnored {

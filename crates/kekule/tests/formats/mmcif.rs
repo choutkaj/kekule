@@ -814,6 +814,68 @@ fn stated_coordination_reads_as_records_or_as_dative_bonds() {
 }
 
 #[test]
+fn repeated_and_covalent_records_of_a_coordinated_pair_read_alike_both_ways() {
+    // 1EHZ with its `metalc1` row (G1 N7 to Mn) stated twice more: again as
+    // `metalc`, and as a `covale` bond.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mmcif/1EHZ.cif");
+    let text = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let row = text
+        .lines()
+        .skip_while(|line| !line.starts_with("metalc1 "))
+        .take(2)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let repeated = row.replacen("metalc1 ", "metalc99", 1);
+    let document = |rows: &[&str]| {
+        let added = std::iter::once(row.as_str()).chain(rows.iter().copied());
+        let edited = text.replacen(&row, &added.collect::<Vec<_>>().join("\n"), 1);
+        assert_ne!(edited, text);
+        mmcif::parse_str(&edited, Default::default()).unwrap()
+    };
+    let source = mmcif::parse_str(&text, Default::default()).unwrap();
+    let recorded = source.interpret(Default::default()).unwrap();
+    let dative = source.interpret(dative_coordination()).unwrap();
+
+    // A repeated record is one coordination either way.
+    let twice = document(&[&repeated]);
+    assert_eq!(
+        twice
+            .interpret(Default::default())
+            .unwrap()
+            .provenance()
+            .coordination(),
+        recorded.provenance().coordination()
+    );
+    assert_eq!(
+        dative_pairs(&twice.interpret(dative_coordination()).unwrap()),
+        dative_pairs(&dative)
+    );
+
+    // Read as dative bonds, a pair that another record bonds covalently keeps
+    // the covalent bond, and the report says the coordination is not read.
+    let covalent = row.replacen("metalc1  metalc", "covale99 covale", 1);
+    let both = document(&[&covalent]);
+    assert!(both.interpret(Default::default()).is_ok());
+    let read = both.interpret(dative_coordination()).unwrap();
+    assert_eq!(dative_pairs(&read).len(), dative_pairs(&dative).len() - 1);
+    assert_eq!(read.topology().bond_count(), dative.topology().bond_count());
+    let messages = read
+        .report()
+        .issues()
+        .iter()
+        .map(|issue| issue.message())
+        .filter(|message| message.contains("not read as a dative bond"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        messages,
+        [
+            "Connection \"metalc1\" of type \"metalc\" at line 607 is not read as a dative bond. \
+          Another record bonds the same atoms covalently."
+        ]
+    );
+}
+
+#[test]
 fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     use kekule::molecule::Atom;
     use kekule::topology::Topology;

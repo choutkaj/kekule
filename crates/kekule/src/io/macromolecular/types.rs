@@ -487,6 +487,17 @@ pub(crate) enum Finding {
         /// Why the partner is ambiguous.
         reason: ConnectionResolutionReason,
     },
+    /// A metal coordination record read as a dative bond
+    /// ([`CoordinationReading::DativeBonds`]) that is not read, because
+    /// another record bonds the same atoms covalently.
+    CoordinationSuperseded {
+        /// The source connection ID, if the record has one.
+        connection_id: Option<String>,
+        /// The source connection type or record name.
+        connection_type: String,
+        /// The 1-based source line of the record, if known.
+        source_line: Option<usize>,
+    },
     /// A coordinate model other than the selected one was not interpreted.
     CoordinateModelIgnored {
         /// The ignored model's ID.
@@ -1179,6 +1190,19 @@ impl fmt::Display for Finding {
                     kind: connection_type,
                     line: *source_line,
                 }
+            ),
+            Self::CoordinationSuperseded {
+                connection_id,
+                connection_type,
+                source_line,
+            } => write!(
+                formatter,
+                "{} is not read as a dative bond. Another record bonds the same atoms covalently.",
+                Capitalized(Connection {
+                    id: connection_id.as_deref(),
+                    kind: connection_type,
+                    line: *source_line,
+                })
             ),
             Self::ConnectionAmbiguous {
                 connection_id,

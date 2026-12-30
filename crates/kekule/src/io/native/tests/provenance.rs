@@ -528,27 +528,31 @@ fn stored_indices_outside_the_structure_fail() {
             "The provenance names residue 2.",
         ),
     ];
-    for (provenance, message) in cases {
-        let bytes = native::write(
-            NativeSource::sourced_structure(&structure, &provenance),
-            NativeWriteOptions::default(),
-        )
-        .unwrap()
-        .0;
-        let error = read(&bytes).unwrap_err();
+    // The writer refuses such provenance, and the reader rejects the bytes
+    // that encoding it anyway gives.
+    let rejected = |source: NativeSource<'_>, message: &str| {
+        let error = native::write(source, NativeWriteOptions::default()).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Inconsistent, "{error}");
         let chain = crate::diagnostics::ErrorChain::new(&error).to_string();
         assert!(chain.contains(message), "{chain}");
 
-        let provenances = vec![self::provenance(false), provenance];
-        let bytes = native::write(
-            NativeSource::sourced_structure_set(&set, &provenances),
-            NativeWriteOptions::default(),
-        )
-        .unwrap()
-        .0;
+        let mut bytes = Vec::new();
+        crate::io::native::encode::encode(&mut bytes, source).unwrap();
         let error = read(&bytes).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Inconsistent, "{error}");
+        let chain = crate::diagnostics::ErrorChain::new(&error).to_string();
+        assert!(chain.contains(message), "{chain}");
+    };
+    for (provenance, message) in cases {
+        rejected(
+            NativeSource::sourced_structure(&structure, &provenance),
+            message,
+        );
+        let provenances = vec![self::provenance(false), provenance];
+        rejected(
+            NativeSource::sourced_structure_set(&set, &provenances),
+            message,
+        );
     }
 }
 

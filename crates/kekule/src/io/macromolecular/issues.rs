@@ -187,7 +187,8 @@ impl Finding {
                 subjects.lines.extend(source_lines);
             }
             Self::ConnectionUnresolved { source_line, .. }
-            | Self::ConnectionAmbiguous { source_line, .. } => {
+            | Self::ConnectionAmbiguous { source_line, .. }
+            | Self::CoordinationSuperseded { source_line, .. } => {
                 subjects.lines.extend(source_line);
             }
             Self::AssemblyOmitted { line, .. } => subjects.location_line = *line,

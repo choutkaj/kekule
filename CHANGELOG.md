@@ -93,8 +93,8 @@ messages are sentences, and breaking changes run through the workspace.
 - `SourcedStructure::from_parts` joins a structure with its provenance, as
   `into_parts` gives them. A provenance that names an atom, a chain or a
   residue the structure lacks, or a symmetry operation its crystal lacks,
-  fails with the new `SourcedStructureError`. Native reading makes the same
-  check of stored provenance and rejects a mismatch as `Inconsistent`.
+  fails with the new `SourcedStructureError`. Native writing and reading
+  make the same check and reject a mismatch as `Inconsistent`.
 - `kekule-mm` evaluates proteins. `VdwCutoff::Switched` and the new
   `CoulombCutoff` (`ShiftedForce`, `Switched`) end the nonbonded interactions
   at a distance with a continuous energy and gradient, and a new `Dielectric`
@@ -1437,7 +1437,10 @@ messages are sentences, and breaking changes run through the workspace.
   by default; `StructureProvenance::coordination` keeps each record's two
   partners. `ConnectivityOptions::with_coordination` with
   `CoordinationReading::DativeBonds` reads it as dative bonds instead, which
-  join the metal and its ligands into one molecule and leave no records.
+  join the metal and its ligands into one molecule and leave no records. A
+  pair that several records coordinate is one record, or one bond; read as
+  dative bonds, a pair that another record bonds covalently keeps that bond,
+  and the report says the coordination is not read.
   Along that reading, chain sequences count monomers only through bonds
   other than dative ones, a dative bond leaves a backbone atom free to link
   and a cysteine free for an assembly's disulfide, structure validation

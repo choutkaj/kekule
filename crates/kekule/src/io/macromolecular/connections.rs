@@ -113,6 +113,10 @@ pub(super) fn resolve_connections(
     let names = NameIndex::new(rows);
     let mut resolved = ResolvedConnections::default();
     let mut declared = BTreeSet::new();
+    // Pairs that coordination records name, recorded once each; and, read as
+    // dative bonds, each record's bond with the record.
+    let mut recorded = BTreeSet::new();
+    let mut coordinating = Vec::new();
     for bond in records {
         // Resolving a partner can scan every row of the model.
         poll(cancellation)?;
@@ -177,9 +181,15 @@ pub(super) fn resolve_connections(
         report.applied_connections += 1;
         // Coordination between residues is recorded rather than bonded
         // unless the caller reads it as dative bonds.
-        if is_coordination(order) && !same_residue && coordination == CoordinationReading::Record {
-            resolved.coordination.push(rows);
+        let coordinates = is_coordination(order) && !same_residue;
+        if coordinates && coordination == CoordinationReading::Record {
+            if recorded.insert(pair) {
+                resolved.coordination.push(rows);
+            }
             continue;
+        }
+        if coordinates {
+            coordinating.push((resolved.bonds.len(), bond));
         }
         let unstated_metal_bond = same_residue
             && matches!(bond.order, DeclaredOrder::ByElements(_))
@@ -199,6 +209,34 @@ pub(super) fn resolve_connections(
             },
             within_residue: same_residue,
             unstated_metal_bond,
+        });
+    }
+    // A record that bonds a coordinated pair covalently outranks the
+    // coordination.
+    let pair_of = |connection: &DeclaredConnection| {
+        let [a, b] = connection.rows;
+        (a.min(b), a.max(b))
+    };
+    let covalent = (resolved.bonds.iter())
+        .filter(|connection| !is_coordination(connection.order))
+        .map(pair_of)
+        .collect::<BTreeSet<_>>();
+    let mut superseded = BTreeSet::new();
+    for (index, record) in coordinating {
+        if covalent.contains(&pair_of(&resolved.bonds[index])) {
+            superseded.insert(index);
+            report.findings.push(Finding::CoordinationSuperseded {
+                connection_id: record.connection_id.clone(),
+                connection_type: record.connection_type.clone(),
+                source_line: record.line,
+            });
+        }
+    }
+    if !superseded.is_empty() {
+        let mut index = 0;
+        resolved.bonds.retain(|_| {
+            index += 1;
+            !superseded.contains(&(index - 1))
         });
     }
     Ok(resolved)
