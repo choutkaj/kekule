@@ -2,7 +2,7 @@
 
 use std::sync::OnceLock;
 
-use kekule::math::Vector3;
+use kekule_core::math::Vector3;
 
 /// Directions of unit length and positive weights that sum to 1.
 #[derive(Debug)]

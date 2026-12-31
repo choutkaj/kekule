@@ -51,11 +51,11 @@ fn index_hard_capacity_uses_the_smallest_configured_bound() {
 /// reading a geometry of the clone reads the file.
 #[test]
 fn a_clone_of_an_indexed_trajectory_reads_nothing() {
-    use kekule::math::Point3;
-    use kekule::structure::{Geometry, Positions, StructureSet};
+    use kekule_core::math::Point3;
+    use kekule_core::structure::{Geometry, Positions, StructureSet};
 
     let topology = std::sync::Arc::new(
-        kekule::smiles::read("CC", &Default::default())
+        kekule_chem::smiles::read("CC", &Default::default())
             .unwrap()
             .topology,
     );
@@ -100,15 +100,15 @@ fn a_clone_of_an_indexed_trajectory_reads_nothing() {
 #[test]
 fn a_release_waits_for_the_reads_running() {
     use crate::TrajectoryIoErrorKind;
-    use kekule::math::Point3;
-    use kekule::structure::{Geometry, Positions, StructureSet};
+    use kekule_core::math::Point3;
+    use kekule_core::structure::{Geometry, Positions, StructureSet};
 
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Arc};
     use std::time::Duration;
 
     let topology = std::sync::Arc::new(
-        kekule::smiles::read("CC", &Default::default())
+        kekule_chem::smiles::read("CC", &Default::default())
             .unwrap()
             .topology,
     );

@@ -36,13 +36,13 @@ macro_rules! named_enum {
 
         /// Reads a [`Self::name`], in its exact spelling.
         impl std::str::FromStr for $enum {
-            type Err = kekule::diagnostics::UnknownName;
+            type Err = kekule_core::diagnostics::UnknownName;
 
             fn from_str(name: &str) -> Result<Self, Self::Err> {
                 Self::ALL
                     .into_iter()
                     .find(|value| value.name() == name)
-                    .ok_or_else(|| kekule::diagnostics::UnknownName::new($what, name))
+                    .ok_or_else(|| kekule_core::diagnostics::UnknownName::new($what, name))
             }
         }
     };

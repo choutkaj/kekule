@@ -1,12 +1,12 @@
 //! Bounded pure-Rust file codecs for fixed-topology trajectories.
 //!
 //! The codecs implement the streaming contracts of [`crate`], filling
-//! a caller's [`Geometry`](kekule::structure::Geometry) frame by frame, and
+//! a caller's [`Geometry`](kekule_core::structure::Geometry) frame by frame, and
 //! use the rest of Kekule only for topology, structural state, geometry, and
 //! units.
 //!
 //! Start with [`read_structure_set`] to load an entire file into a
-//! [`kekule::structure::StructureSet`], each geometry with its frame's time
+//! [`kekule::structure::StructureSet`](kekule_core::structure::StructureSet), each geometry with its frame's time
 //! and step, and [`write_structure_set`] to save one atomically. Every
 //! operation takes its options, which set the codec and field policies; the
 //! defaults detect the format. Use [`open_trajectory`] for sequential
@@ -77,7 +77,7 @@
 //! O(file-size) index build, store bounded checked offsets with capped geometric
 //! growth, and then decode one complete frame per random read. Decoding
 //! validates into reusable private scratch and publishes transactionally into
-//! the caller's [`Geometry`](kekule::structure::Geometry). Random reads restore all sequential reader
+//! the caller's [`Geometry`](kekule_core::structure::Geometry). Random reads restore all sequential reader
 //! state before publication. Clean EOF is accepted only between frames,
 //! including through a bounded probe at exact frame/index limits.
 //!

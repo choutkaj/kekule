@@ -1,0 +1,1854 @@
+//! Source stereo marks (directional bonds, wedges, crossed and drawn double
+//! bonds) decoded into stereo elements.
+use kekule_core::molecule::BondOrder;
+use kekule_core::stereo::has_allene_stereo;
+use kekule_core::stereo::has_axis_stereo;
+use kekule_core::stereo::has_double_bond_stereo;
+use kekule_core::stereo::has_tetrahedral_stereo;
+use kekule_core::stereo::AlleneStereo;
+use kekule_core::stereo::AxisOrientation;
+use kekule_core::stereo::AxisStereo;
+use kekule_core::stereo::CumulatedChainCenter;
+use kekule_core::stereo::DoubleBondOrientation;
+use kekule_core::stereo::DoubleBondStereo;
+use kekule_core::stereo::StereoCarrier;
+use kekule_core::stereo::StereoElement;
+use kekule_core::stereo::StereoElementKind;
+use kekule_core::stereo::StereoViolation;
+use kekule_core::stereo::TetrahedralOrientation;
+use kekule_core::stereo::TetrahedralStereo;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
+use kekule_core::diagnostics::{EditError, EditErrorKind};
+use kekule_core::math::{Point3, Vector3};
+use kekule_core::molecule::Bond;
+use crate::perception::RingMembership;
+use crate::stereo::marks::AtomPositionSource;
+use kekule_core::topology::AtomIndex;
+use kekule_core::topology::BondIndex;
+use kekule_core::topology::Topology;
+use crate::{
+    perception::rings::compute_ring_membership,
+    stereo::cleanup::{
+        allene_orientation_at, atom_axis_carriers, atom_is_atropisomeric_sp2_endpoint,
+        coordinates_are_planar, double_bond_geometry_is_supported,
+        tetrahedral_orientation_from_points,
+    },
+};
+
+/// A stereo mark a source states on a bond, drawn from `from`, one of its
+/// atoms.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BondMark {
+    /// The marked bond.
+    pub bond: BondIndex,
+    /// The atom the mark starts at: a wedge's narrow end, or the atom a
+    /// directional bond leaves.
+    pub from: AtomIndex,
+    /// What the mark states.
+    pub kind: BondMarkKind,
+}
+
+impl BondMark {
+    /// A mark of `kind` on `bond`, drawn from `from`.
+    pub fn new(bond: BondIndex, from: AtomIndex, kind: BondMarkKind) -> Self {
+        Self { bond, from, kind }
+    }
+}
+
+/// What a bond stereo mark states.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BondMarkKind {
+    /// A bond that leaves `from` upward, as SMILES `/` states it.
+    DirectionalUp,
+    /// A bond that leaves `from` downward, as SMILES `\\` states it.
+    DirectionalDown,
+    /// A wedge, its far end toward the viewer.
+    WedgeUp,
+    /// A hash, its far end away from the viewer.
+    WedgeDown,
+    /// A wavy bond: the configuration at `from` is unknown.
+    WedgeEither,
+    /// A crossed or wavy double bond: its configuration is unknown.
+    DoubleBondEither,
+    /// A Molfile double bond, whose configuration its coordinates give.
+    MolfileDoubleBondGeometry,
+}
+
+/// The stereo elements `marks` state on `molecule`, and the marks that state
+/// none, read from its represented state alone: atoms, bonds and their
+/// orders, and the stereo it holds. `positions` are read only to decode
+/// wedges and Molfile double bonds; no coordinate perception runs. A
+/// reader adds the elements to its draft with
+/// [`TopologyEditor::add_stereo_element`](kekule_core::topology::TopologyEditor::add_stereo_element),
+/// in their order.
+///
+/// ```
+/// use kekule::molecule::{Atom, BondOrder, Element};
+/// use kekule::stereo::marks::{stereo_from_marks, BondMark, BondMarkKind};
+/// use kekule::stereo::StereoElementKind;
+/// use kekule::topology::TopologyEditor;
+///
+/// // `F/C=C/F`, the directional marks of E-1,2-difluoroethene.
+/// let mut editor = TopologyEditor::new();
+/// let [f1, c1, c2, f2] = [Element::F, Element::C, Element::C, Element::F]
+///     .map(|element| editor.add_atom(Atom::new(element)).unwrap());
+/// let left = editor.add_bond(f1, c1, BondOrder::Single)?;
+/// editor.add_bond(c1, c2, BondOrder::Double)?;
+/// let right = editor.add_bond(c2, f2, BondOrder::Single)?;
+/// let marks = [
+///     BondMark::new(left, f1, BondMarkKind::DirectionalUp),
+///     BondMark::new(right, c2, BondMarkKind::DirectionalUp),
+/// ];
+/// let stereo = stereo_from_marks(editor.as_topology().unwrap(), None, &marks)?;
+/// assert!(stereo.warnings.is_empty());
+/// for element in stereo.elements {
+///     assert!(matches!(element.kind, StereoElementKind::DoubleBond(_)));
+///     editor.add_stereo_element(element)?;
+/// }
+/// let (molecule, _) = editor.finish()?;
+/// assert_eq!(molecule.stereo_elements().count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// A [`ChemistryError`] of kind
+/// [`StereoMarks`](ChemistryErrorKind::StereoMarks) with every mark that
+/// names a missing bond, starts at an atom off its bond, conflicts at a
+/// double bond's endpoint, or is not supported, or with every violation of
+/// the stereo `molecule` holds.
+pub fn stereo_from_marks(
+    molecule: &Topology,
+    positions: Option<&dyn AtomPositionSource>,
+    marks: &[BondMark],
+) -> Result<MarkedStereo, ChemistryError> {
+    let graph = molecule;
+    kekule_core::topology::validate_represented_stereo(graph).map_err(source_validation_error)?;
+    validate_source_stereo_marks(graph, marks)?;
+    let (geometry, source_marks) = (positions, marks);
+
+    let ring_membership = compute_ring_membership(graph);
+    let mut warnings = Vec::new();
+    let mut issues = Vec::new();
+    let mut used_marks = Vec::<BondIndex>::new();
+    let mut several_axes = BTreeSet::<BondIndex>::new();
+    // A wedge from an allene's end marks the allene, not an axis to the
+    // end's other substituent.
+    let allene_elements = assemble_allene_wedges(
+        graph,
+        geometry,
+        source_marks,
+        &mut warnings,
+        &mut used_marks,
+    );
+    let axis_elements = assemble_atropisomeric_axes(
+        graph,
+        geometry,
+        &ring_membership,
+        source_marks,
+        &mut warnings,
+        &mut used_marks,
+        &mut several_axes,
+    );
+    let mut elements = assemble_tetrahedral_wedges(
+        graph,
+        geometry,
+        source_marks,
+        &mut warnings,
+        &mut used_marks,
+    );
+    elements.extend(allene_elements);
+    elements.extend(axis_elements);
+    elements.extend(assemble_unknown_double_bonds(
+        graph,
+        source_marks,
+        &mut used_marks,
+    ));
+    elements.extend(assemble_molfile_double_bonds(
+        graph,
+        geometry,
+        source_marks,
+        &mut used_marks,
+    ));
+    elements.extend(assemble_directional_double_bonds(
+        graph,
+        source_marks,
+        &mut issues,
+        &mut used_marks,
+    ));
+    report_unassembled_source_marks(
+        graph,
+        source_marks,
+        &used_marks,
+        &several_axes,
+        &mut issues,
+        &mut warnings,
+    );
+    if !issues.is_empty() {
+        return Err(mark_error(issues));
+    }
+    for element in &mut elements {
+        graph.canonicalize_stereo_element(element);
+    }
+    Ok(MarkedStereo { elements, warnings })
+}
+
+/// The stereo [`stereo_from_marks`] reads from a source's marks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkedStereo {
+    /// The stereo elements the marks state, in canonical form, tetrahedral
+    /// centers first, then allenes, atropisomeric axes and double bonds.
+    pub elements: Vec<StereoElement>,
+    /// The marks that state no stereo element.
+    pub warnings: Vec<MarkWarning>,
+}
+
+/// Whether interpretation keeps a decoded or asserted source stereo element.
+/// `e_z_double_bonds` names the double bonds and odd cumulenes' middle bonds
+/// that can have E/Z, as
+/// [`locally_eligible_double_bonds`](crate::stereo::cleanup::locally_eligible_double_bonds)
+/// gives them: not aromatic, and no endpoint with two identical terminal
+/// ligands. Coordinates specify no configuration elsewhere, so a specified
+/// one there is dropped; an unknown one is kept anywhere. `None`, for a
+/// graph whose such bonds cannot be found, keeps every element.
+#[doc(hidden)]
+pub fn keeps_source_stereo(
+    element: &StereoElement,
+    e_z_double_bonds: Option<&BTreeSet<BondIndex>>,
+) -> bool {
+    match (&element.kind, e_z_double_bonds) {
+        (StereoElementKind::DoubleBond(stereo), Some(bonds)) => {
+            stereo.orientation.is_none() || bonds.contains(&stereo.bond)
+        }
+        _ => true,
+    }
+}
+
+/// Whether the molecule has a specified double-bond configuration, the only
+/// stereo [`keeps_source_stereo`] can decline.
+#[doc(hidden)]
+pub fn has_specified_double_bond_stereo(molecule: &Topology) -> bool {
+    molecule.stereo_elements().any(|(_, element)| {
+        matches!(&element.kind, StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_some())
+    })
+}
+
+#[doc(hidden)]
+pub fn molfile_double_bond_geometry_marks(
+    molecule: &Topology,
+    existing: &[BondMark],
+) -> Vec<BondMark> {
+    let already_marked = existing
+        .iter()
+        .filter(|mark| {
+            matches!(
+                mark.kind,
+                BondMarkKind::DoubleBondEither | BondMarkKind::MolfileDoubleBondGeometry
+            )
+        })
+        .map(|mark| mark.bond)
+        .collect::<BTreeSet<_>>();
+    molecule
+        .bonds()
+        .filter(|(id, bond)| bond.order() == BondOrder::Double && !already_marked.contains(id))
+        .map(|(bond, value)| BondMark {
+            bond,
+            from: value.a(),
+            kind: BondMarkKind::MolfileDoubleBondGeometry,
+        })
+        .collect()
+}
+
+fn validate_source_stereo_marks(
+    molecule: &Topology,
+    source_marks: &[BondMark],
+) -> Result<(), ChemistryError> {
+    let issues = source_marks
+        .iter()
+        .filter_map(|mark| match molecule.bond(mark.bond) {
+            None => Some(MarkIssue::MissingSourceBondMark { bond: mark.bond }),
+            Some(bond) if ![bond.a(), bond.b()].contains(&mark.from) => {
+                Some(MarkIssue::InvalidSourceBondMarkEndpoint {
+                    bond: mark.bond,
+                    from: mark.from,
+                })
+            }
+            Some(_) => None,
+        })
+        .collect::<Vec<_>>();
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(mark_error(issues))
+    }
+}
+
+fn source_validation_error(error: EditError) -> ChemistryError {
+    let issues = match error.kind() {
+        EditErrorKind::InvalidStereo(violations) => violations
+            .iter()
+            .cloned()
+            .map(MarkIssue::InvalidStereo)
+            .collect(),
+        _ => Vec::new(),
+    };
+    mark_error(issues)
+}
+
+/// Wedge assembly ignores the order of the marked bond. Parsers reject a
+/// wedge on a stated multiple bond, and the order of a source-aromatic bond
+/// is an arbitrary choice of localization, so a wedge on one means the same
+/// whichever order it got.
+fn assemble_tetrahedral_wedges(
+    molecule: &Topology,
+    geometry: Option<&dyn AtomPositionSource>,
+    source_marks: &[BondMark],
+    warnings: &mut Vec<MarkWarning>,
+    used_marks: &mut Vec<BondIndex>,
+) -> Vec<StereoElement> {
+    let mut marks = Vec::<TetrahedralWedgeMark<'_>>::new();
+    for mark in source_marks_in_bond_order(source_marks) {
+        if !is_wedge(mark.kind) || used_marks.contains(&mark.bond) {
+            continue;
+        }
+        let Some(bond) = molecule.bond(mark.bond) else {
+            continue;
+        };
+        marks.push(TetrahedralWedgeMark {
+            center: mark.from,
+            carrier: bond.other_atom(mark.from),
+            mark,
+        });
+    }
+    marks.sort_by_key(|mark| (mark.center, mark.mark.bond));
+
+    let mut assembled = Vec::new();
+    let mut start = 0;
+    while start < marks.len() {
+        let center = marks[start].center;
+        let end = marks[start..]
+            .iter()
+            .position(|mark| mark.center != center)
+            .map_or(marks.len(), |offset| start + offset);
+        let center_marks = &marks[start..end];
+        if has_tetrahedral_stereo(molecule, center) {
+            used_marks.extend(center_marks.iter().map(|mark| mark.mark.bond));
+            start = end;
+            continue;
+        }
+        if tetrahedral_carriers_from_wedge(molecule, center, center_marks[0].carrier).is_none() {
+            start = end;
+            continue;
+        }
+        used_marks.extend(center_marks.iter().map(|mark| mark.mark.bond));
+        let decode = |mark: &TetrahedralWedgeMark<'_>| {
+            let carriers = tetrahedral_carriers_from_wedge(molecule, center, mark.carrier)?;
+            tetrahedral_element_from_wedge(geometry, mark.mark, center, carriers)
+        };
+        // Explicitly unknown configuration needs no geometric orientation.
+        if let Some(unknown) = center_marks.iter().find_map(|mark| {
+            (mark.mark.kind == BondMarkKind::WedgeEither)
+                .then(|| decode(mark))
+                .flatten()
+        }) {
+            assembled.push(unknown);
+            start = end;
+            continue;
+        }
+        if let Some(candidates) = center_marks.iter().map(decode).collect::<Option<Vec<_>>>() {
+            // A single mark still needs valid geometry. Redundant marks must
+            // independently decode to the same canonical configuration.
+            if candidates.windows(2).all(|pair| pair[0] == pair[1]) {
+                assembled.push(candidates[0].clone());
+                start = end;
+                continue;
+            }
+        }
+        warnings.push(MarkWarning::AmbiguousTetrahedralWedgeMarks {
+            center,
+            mark_count: center_marks.len(),
+        });
+        start = end;
+    }
+    assembled
+}
+
+#[derive(Clone, Copy)]
+struct TetrahedralWedgeMark<'a> {
+    center: AtomIndex,
+    carrier: AtomIndex,
+    mark: &'a BondMark,
+}
+
+fn tetrahedral_carriers_from_wedge(
+    molecule: &Topology,
+    center: AtomIndex,
+    marked_carrier: AtomIndex,
+) -> Option<Vec<StereoCarrier>> {
+    let marked = StereoCarrier::Atom(marked_carrier);
+    let mut carriers = source_tetrahedral_carriers(molecule, center)?;
+    if !carriers.contains(&marked) {
+        return None;
+    }
+    carriers.retain(|carrier| *carrier != marked);
+    carriers.insert(0, marked);
+    Some(carriers)
+}
+
+#[doc(hidden)]
+pub fn source_tetrahedral_carriers(
+    molecule: &Topology,
+    center: AtomIndex,
+) -> Option<Vec<StereoCarrier>> {
+    let atom = molecule.atom(center)?;
+    if atom.element().symbol() == "H" {
+        return None;
+    }
+    let mut carriers = Vec::new();
+    for (_, bond) in molecule.incident_bonds(center)? {
+        if matches!(bond.order(), BondOrder::Zero | BondOrder::Dative) {
+            return None;
+        }
+        carriers.push(StereoCarrier::Atom(bond.other_atom(center)));
+    }
+    carriers.sort_by_key(|carrier| carrier.canonical_order_key());
+
+    // Only a primary specified-H declaration can assert a virtual carrier here.
+    // Installed implicit-H assignments are deliberately invisible to this
+    // normalization kernel. A nitrogen lone pair is a carrier only where the
+    // shared eligibility model makes it stereogenic.
+    let declared_hydrogens = atom.hydrogens().represented_count();
+    if declared_hydrogens == 0
+        && carriers.len() == 3
+        && (stable_tetrahedral_lone_pair_center(atom.element().symbol())
+            || crate::stereo::cleanup::nitrogen_lone_pair_is_stereogenic(molecule, center))
+    {
+        carriers.push(StereoCarrier::ImplicitLonePair);
+        return Some(carriers);
+    }
+    if declared_hydrogens > 1 || carriers.len() + usize::from(declared_hydrogens) != 4 {
+        return None;
+    }
+    if declared_hydrogens == 1 {
+        carriers.push(StereoCarrier::ImplicitHydrogen);
+    }
+    // A protonated amine's configuration does not survive hydrogen exchange.
+    (!crate::stereo::cleanup::nitrogen_exchanges_hydrogen(molecule, center, &carriers))
+        .then_some(carriers)
+}
+
+fn stable_tetrahedral_lone_pair_center(symbol: &str) -> bool {
+    matches!(symbol, "P" | "As" | "Sb" | "S" | "Se" | "Te")
+}
+
+fn tetrahedral_element_from_wedge(
+    geometry: Option<&dyn AtomPositionSource>,
+    mark: &BondMark,
+    center: AtomIndex,
+    mut carriers: Vec<StereoCarrier>,
+) -> Option<StereoElement> {
+    let mut orientation = match mark.kind {
+        BondMarkKind::WedgeUp | BondMarkKind::WedgeDown => Some(tetrahedral_wedge_orientation(
+            geometry, center, &carriers, mark.kind,
+        )?),
+        BondMarkKind::WedgeEither => None,
+        _ => unreachable!("non-wedge mark passed to tetrahedral wedge assembly"),
+    };
+    // Only the marked carrier was moved out of canonical order. Restore it
+    // with the matching parity so redundant source marks can be compared.
+    let displaced = carriers[1..]
+        .iter()
+        .filter(|carrier| carrier.canonical_order_key() < carriers[0].canonical_order_key())
+        .count();
+    if displaced % 2 != 0 {
+        orientation = orientation.map(TetrahedralOrientation::inverted);
+    }
+    carriers.sort_by_key(|carrier| carrier.canonical_order_key());
+    Some(StereoElement::new(StereoElementKind::Tetrahedral(
+        TetrahedralStereo {
+            center,
+            carriers: carriers.try_into().ok()?,
+            orientation,
+        },
+    )))
+}
+
+fn tetrahedral_wedge_orientation(
+    geometry: Option<&dyn AtomPositionSource>,
+    center: AtomIndex,
+    carriers: &[StereoCarrier],
+    kind: BondMarkKind,
+) -> Option<TetrahedralOrientation> {
+    let coordinates = geometry?;
+    let out_of_plane = match kind {
+        BondMarkKind::WedgeUp => 1.0,
+        BondMarkKind::WedgeDown => -1.0,
+        _ => return None,
+    };
+    (carriers.len() == 4).then_some(())?;
+    let virtual_carriers = carriers
+        .iter()
+        .enumerate()
+        .filter_map(|(index, carrier)| {
+            matches!(
+                carrier,
+                StereoCarrier::ImplicitHydrogen | StereoCarrier::ImplicitLonePair
+            )
+            .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    if virtual_carriers.len() > 1 {
+        return None;
+    }
+
+    let center_point = coordinates.position_value(center)?;
+    let mut carrier_points = [None; 4];
+    for (index, carrier) in carriers.iter().enumerate() {
+        if let StereoCarrier::Atom(atom) = carrier {
+            carrier_points[index] = Some(coordinates.position_value(*atom)?);
+        }
+    }
+
+    // Work in a translated, uniformly scaled frame: a drawing's units cannot
+    // determine its configuration or whether two bond directions overlap.
+    let scale = carrier_points
+        .iter()
+        .flatten()
+        .map(|point| (*point - center_point).norm())
+        .fold(0.0_f64, f64::max);
+    if !scale.is_finite() || scale == 0.0 {
+        return None;
+    }
+    for point in carrier_points.iter_mut().flatten() {
+        *point = Point3::origin() + (*point - center_point) / scale;
+    }
+    let mut explicit_points = vec![Point3::origin()];
+    explicit_points.extend(carrier_points.iter().filter_map(|point| *point));
+    let planar = coordinates_are_planar(&explicit_points);
+    if planar {
+        let marked = carrier_points[0].as_mut()?;
+        let reference_length = (*marked - Point3::origin()).norm();
+        // The wedge supplies the missing out-of-plane direction. A coincident
+        // projected endpoint can still denote a bond pointing at the viewer.
+        marked.z += out_of_plane
+            * 0.1
+            * if reference_length > 0.0 {
+                reference_length
+            } else {
+                1.0
+            };
+    }
+
+    let mut directions = Vec::<Vector3>::new();
+    for point in carrier_points.iter().flatten() {
+        let vector = *point - Point3::origin();
+        let length = vector.norm();
+        if !length.is_finite() || length == 0.0 {
+            return None;
+        }
+        let direction = vector / length;
+        // RDKit's drawing convention rejects directions separated by less
+        // than about 1.8 degrees (squared unit-vector distance below 0.001).
+        if directions.iter().any(|other| {
+            let delta = direction - *other;
+            delta.dot(delta) < 0.001
+        }) {
+            return None;
+        }
+        directions.push(direction);
+    }
+    if planar && virtual_carriers.is_empty() {
+        return four_coordinate_drawing_orientation(directions.try_into().ok()?);
+    }
+    let mut vector_sum = Vector3::zero();
+    for point in carrier_points.iter().filter_map(|point| *point) {
+        vector_sum += point - Point3::origin();
+    }
+    if let Some(index) = virtual_carriers.first() {
+        carrier_points[*index] = Some(Point3::origin() - vector_sum);
+    }
+
+    tetrahedral_orientation_from_points([
+        Point3::origin(),
+        carrier_points[0]?,
+        carrier_points[1]?,
+        carrier_points[2]?,
+        carrier_points[3]?,
+    ])
+}
+
+/// Interpret a four-bond projection by its angular order, rather than by the
+/// volume of an arbitrary tetrahedron made from the drawn bond lengths.
+/// The marked bond is first. Following the CTfile drawing conventions used by
+/// RDKit's atomChiralTypeFromBondDir (Release_2026_03_3), select a nondegenerate
+/// pair of unmarked directions and account for the opposite fourth carrier.
+fn four_coordinate_drawing_orientation(
+    mut directions: [Vector3; 4],
+) -> Option<TetrahedralOrientation> {
+    const ZERO: f64 = 0.001;
+    const VOLUME: f64 = 0.00174;
+    if directions[1].cross(directions[2]).norm_squared() < 10.0 * ZERO
+        && directions[1].cross(directions[0]).norm_squared() > 10.0 * ZERO
+    {
+        directions[1].z = -directions[0].z;
+    }
+    let key = |index: usize| {
+        let side = if directions[0].cross(directions[index]).z < -ZERO {
+            -1.0_f64
+        } else {
+            1.0
+        };
+        (side, side * directions[0].dot(directions[index]))
+    };
+    let mut order = [1, 2, 3];
+    order.sort_by(|&a, &b| {
+        let (side_a, dot_a) = key(a);
+        let (side_b, dot_b) = key(b);
+        side_b
+            .total_cmp(&side_a)
+            .then_with(|| dot_b.total_cmp(&dot_a))
+            .then_with(|| b.cmp(&a))
+    });
+    let inversions = usize::from(order[0] > order[1])
+        + usize::from(order[0] > order[2])
+        + usize::from(order[1] > order[2]);
+    let mut sign = if inversions % 2 == 0 { 1.0 } else { -1.0 };
+    let [mut first, mut second, mut third] = order.map(|index| directions[index]);
+    first.z = 0.0;
+    second.z = 0.0;
+    third.z = 0.0;
+    let mut volume = first.cross(second).dot(directions[0]);
+    let alternate = first.cross(third).dot(directions[0]);
+    if volume.abs() < ZERO {
+        if alternate.abs() < ZERO {
+            return None;
+        }
+        volume = alternate;
+        sign = -sign;
+    } else if volume * alternate > 0.0
+        && alternate.abs() > VOLUME
+        && directions[order[0]].dot(directions[order[1]])
+            < directions[order[0]].dot(directions[order[2]])
+    {
+        volume = alternate;
+        sign = -sign;
+    } else if volume.abs() < VOLUME && alternate.abs() > VOLUME {
+        if volume * alternate < 0.0 {
+            sign = -sign;
+        }
+        volume = alternate;
+    }
+    let volume = sign * volume;
+    (volume.abs() > VOLUME).then_some(if volume > 0.0 {
+        TetrahedralOrientation::Clockwise
+    } else {
+        TetrahedralOrientation::CounterClockwise
+    })
+}
+
+/// The single bonds from an allene's or cumulene's end to its substituents,
+/// with the substituents, for an end given with its chain neighbor.
+#[doc(hidden)]
+pub fn allene_end_substituents(
+    molecule: &Topology,
+    (end, inner): (AtomIndex, AtomIndex),
+) -> Vec<(BondIndex, AtomIndex)> {
+    molecule
+        .incident_bonds(end)
+        .into_iter()
+        .flatten()
+        .filter(|(_, bond)| bond.order() == BondOrder::Single)
+        .map(|(id, bond)| (id, bond.other_atom(end)))
+        .filter(|(_, atom)| *atom != inner)
+        .collect()
+}
+
+/// Allene configurations from wedge, hash and wavy marks drawn from an end
+/// of the chain to one of its substituents. In a flat drawing a wedge lifts
+/// its substituent toward the viewer and the end's other substituent away,
+/// while the far end's substituents stay in the plane; in a conformation the
+/// coordinates decide. Redundant marks must agree, else a warning names the
+/// allene and none is read. A wavy mark makes the configuration unknown.
+fn assemble_allene_wedges(
+    molecule: &Topology,
+    geometry: Option<&dyn AtomPositionSource>,
+    source_marks: &[BondMark],
+    warnings: &mut Vec<MarkWarning>,
+    used_marks: &mut Vec<BondIndex>,
+) -> Vec<StereoElement> {
+    let mut assembled = Vec::new();
+    for (center, _) in molecule.atoms() {
+        let Some(ends) = molecule.allene_chain_ends(center) else {
+            continue;
+        };
+        let substituents = ends.map(|end| allene_end_substituents(molecule, end));
+        let marks = source_marks_in_bond_order(source_marks)
+            .into_iter()
+            .filter(|mark| is_wedge(mark.kind) && !used_marks.contains(&mark.bond))
+            .filter_map(|mark| {
+                ends.iter()
+                    .zip(&substituents)
+                    .find_map(|(end, substituents)| {
+                        let (_, marked) = substituents
+                            .iter()
+                            .find(|(bond, _)| mark.from == end.0 && *bond == mark.bond)?;
+                        Some((mark, end.0, *marked))
+                    })
+            })
+            .collect::<Vec<_>>();
+        if marks.is_empty() {
+            continue;
+        }
+        if has_allene_stereo(molecule, center) {
+            used_marks.extend(marks.iter().map(|(mark, _, _)| mark.bond));
+            continue;
+        }
+        let reference = |substituents: &[(BondIndex, AtomIndex)]| {
+            (substituents.len() <= 2)
+                .then(|| substituents.iter().map(|(_, atom)| *atom).min())
+                .flatten()
+        };
+        let (Some(left_reference), Some(right_reference)) =
+            (reference(&substituents[0]), reference(&substituents[1]))
+        else {
+            continue;
+        };
+        used_marks.extend(marks.iter().map(|(mark, _, _)| mark.bond));
+        let mut stereo = AlleneStereo {
+            center,
+            left: ends[0].0,
+            right: ends[1].0,
+            left_carrier: StereoCarrier::Atom(left_reference),
+            right_carrier: StereoCarrier::Atom(right_reference),
+            orientation: None,
+        };
+        if !marks
+            .iter()
+            .any(|(mark, _, _)| mark.kind == BondMarkKind::WedgeEither)
+        {
+            let readings = marks
+                .iter()
+                .map(|(mark, end, marked)| {
+                    allene_wedge_orientation(molecule, geometry, &stereo, *end, *marked, mark.kind)
+                })
+                .collect::<Option<Vec<_>>>();
+            match readings {
+                Some(readings) if readings.windows(2).all(|pair| pair[0] == pair[1]) => {
+                    stereo.orientation = Some(readings[0]);
+                }
+                _ => {
+                    warnings.push(MarkWarning::AmbiguousAlleneWedgeMarks {
+                        center,
+                        mark_count: marks.len(),
+                    });
+                    continue;
+                }
+            }
+        }
+        assembled.push(StereoElement::new(StereoElementKind::Allene(stereo)));
+    }
+    assembled
+}
+
+/// The handedness one wedge or hash from `end` to `marked` gives an allene.
+/// A flat drawing, all its atoms at one z, is lifted out of the plane at the
+/// marked end; other coordinates are read as they are.
+fn allene_wedge_orientation(
+    molecule: &Topology,
+    geometry: Option<&dyn AtomPositionSource>,
+    stereo: &AlleneStereo,
+    end: AtomIndex,
+    marked: AtomIndex,
+    kind: BondMarkKind,
+) -> Option<AxisOrientation> {
+    let coordinates = geometry?;
+    let toward_viewer = match kind {
+        BondMarkKind::WedgeUp => 1.0,
+        BondMarkKind::WedgeDown => -1.0,
+        _ => return None,
+    };
+    let ends = molecule.allene_stereo_ends(stereo)?;
+    let mut atoms = vec![stereo.left, stereo.right];
+    for end in ends {
+        atoms.extend(
+            allene_end_substituents(molecule, end)
+                .into_iter()
+                .map(|(_, atom)| atom),
+        );
+    }
+    let points = atoms
+        .iter()
+        .map(|atom| coordinates.position_value(*atom))
+        .collect::<Option<Vec<_>>>()?;
+    if points.iter().any(|point| point.z != points[0].z) {
+        return allene_orientation_at(molecule, coordinates, stereo);
+    }
+    let end_point = coordinates.position_value(end)?;
+    let inner = ends.iter().find(|(atom, _)| *atom == end)?.1;
+    let mut lifted = BTreeMap::new();
+    for (_, substituent) in allene_end_substituents(molecule, (end, inner)) {
+        let mut point = coordinates.position_value(substituent)?;
+        let length = (point - end_point).norm();
+        let side = if substituent == marked { 1.0 } else { -1.0 };
+        point.z += side * toward_viewer * length;
+        lifted.insert(substituent, point);
+    }
+    allene_orientation_at(
+        molecule,
+        &LiftedPositions {
+            base: coordinates,
+            lifted,
+        },
+        stereo,
+    )
+}
+
+/// Coordinates with some atoms moved.
+struct LiftedPositions<'a> {
+    base: &'a dyn AtomPositionSource,
+    lifted: BTreeMap<AtomIndex, Point3>,
+}
+
+impl AtomPositionSource for LiftedPositions<'_> {
+    fn position_value(&self, atom: AtomIndex) -> Option<Point3> {
+        self.lifted
+            .get(&atom)
+            .copied()
+            .or_else(|| self.base.position_value(atom))
+    }
+}
+
+/// The middle bonds of the odd cumulenes, with their ends.
+fn odd_cumulenes(molecule: &Topology) -> Vec<(BondIndex, [(AtomIndex, AtomIndex); 2])> {
+    molecule
+        .bonds()
+        .filter_map(|(bond, _)| Some((bond, molecule.odd_cumulene_ends(bond)?)))
+        .collect()
+}
+
+fn assemble_atropisomeric_axes(
+    molecule: &Topology,
+    geometry: Option<&dyn AtomPositionSource>,
+    ring_membership: &RingMembership,
+    source_marks: &[BondMark],
+    warnings: &mut Vec<MarkWarning>,
+    used_marks: &mut Vec<BondIndex>,
+    several_axes: &mut BTreeSet<BondIndex>,
+) -> Vec<StereoElement> {
+    let mut axis_elements = BTreeMap::<BondIndex, Vec<StereoElement>>::new();
+    for mark in source_marks_in_bond_order(source_marks) {
+        if used_marks.contains(&mark.bond) || !is_wedge(mark.kind) {
+            continue;
+        }
+
+        let candidates = atropisomeric_axis_candidates(molecule, geometry, ring_membership, mark);
+        if candidates.len() > 1 {
+            several_axes.insert(mark.bond);
+        }
+        if candidates.len() != 1 {
+            continue;
+        }
+        let (axis, element) = candidates
+            .into_iter()
+            .next()
+            .expect("one atrop axis candidate");
+        used_marks.push(mark.bond);
+        axis_elements.entry(axis).or_default().push(element);
+    }
+    axis_elements
+        .into_iter()
+        .filter_map(|(axis, elements)| {
+            if let Some(unknown) = elements
+                .iter()
+                .find(|element| element.is_explicitly_unknown())
+            {
+                return Some(unknown.clone());
+            }
+            if elements.windows(2).all(|pair| pair[0] == pair[1]) {
+                return elements.into_iter().next();
+            }
+            warnings.push(MarkWarning::ConflictingAtropisomericWedgeMarks {
+                axis,
+                mark_count: elements.len(),
+            });
+            None
+        })
+        .collect()
+}
+
+fn atropisomeric_axis_candidates(
+    molecule: &Topology,
+    geometry: Option<&dyn AtomPositionSource>,
+    ring_membership: &RingMembership,
+    mark: &BondMark,
+) -> Vec<(BondIndex, StereoElement)> {
+    let Some(marked_bond) = molecule.bond(mark.bond) else {
+        return Vec::new();
+    };
+    let near = mark.from;
+    let marked_carrier = marked_bond.other_atom(mark.from);
+    let mut candidates = molecule
+        .incident_bonds(near)
+        .into_iter()
+        .flatten()
+        .filter_map(|(axis, bond)| {
+            if axis == mark.bond {
+                return None;
+            }
+            atropisomeric_axis_candidate(
+                molecule,
+                geometry,
+                mark,
+                (axis, bond),
+                near,
+                marked_carrier,
+            )
+            .map(|element| (axis, element))
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|(axis, _)| *axis);
+    let has_non_ring_axis = candidates
+        .iter()
+        .any(|(axis, _)| !ring_membership.bond_in_ring(*axis));
+    candidates
+        .into_iter()
+        .filter(|(axis, _)| !has_non_ring_axis || !ring_membership.bond_in_ring(*axis))
+        .collect()
+}
+
+fn atropisomeric_axis_candidate(
+    molecule: &Topology,
+    geometry: Option<&dyn AtomPositionSource>,
+    mark: &BondMark,
+    axis: (BondIndex, &Bond),
+    near: AtomIndex,
+    marked_carrier: AtomIndex,
+) -> Option<StereoElement> {
+    let (axis, axis_bond) = axis;
+    if axis_bond.order() != BondOrder::Single || has_axis_stereo(molecule, axis) {
+        return None;
+    }
+    let other = axis_bond.other_atom(near);
+    let is_trigonal = |atom| {
+        atom_is_atropisomeric_sp2_endpoint(
+            molecule,
+            atom,
+            molecule
+                .atom(atom)
+                .expect("live axis endpoint")
+                .hydrogens()
+                .represented_count(),
+        )
+    };
+    if !is_trigonal(near) || !is_trigonal(other) {
+        return None;
+    }
+    let left = axis_bond.a();
+    let right = axis_bond.b();
+    let left_carriers = atom_axis_carriers(molecule, left, axis)?;
+    let right_carriers = atom_axis_carriers(molecule, right, axis)?;
+    let marked_endpoint_carriers = if near == left {
+        &left_carriers
+    } else {
+        &right_carriers
+    };
+    if left_carriers.len() != 2
+        || right_carriers.len() != 2
+        || !marked_endpoint_carriers.contains(&marked_carrier)
+    {
+        return None;
+    }
+    let left_reference = left_carriers[0];
+    let right_reference = right_carriers[0];
+    let orientation = if mark.kind == BondMarkKind::WedgeEither {
+        None
+    } else {
+        Some(axis_orientation_from_wedge(
+            geometry,
+            axis_bond,
+            left_reference,
+            right_reference,
+            near,
+            marked_carrier,
+            mark.kind,
+        )?)
+    };
+    Some(StereoElement::new(StereoElementKind::Axis(AxisStereo {
+        axis,
+        carriers: [
+            StereoCarrier::Atom(left_reference),
+            StereoCarrier::Atom(right_reference),
+        ],
+        orientation,
+    })))
+}
+
+fn axis_orientation_from_wedge(
+    geometry: Option<&dyn AtomPositionSource>,
+    axis_bond: &Bond,
+    left_reference: AtomIndex,
+    right_reference: AtomIndex,
+    marked_endpoint: AtomIndex,
+    marked_carrier: AtomIndex,
+    kind: BondMarkKind,
+) -> Option<AxisOrientation> {
+    let coordinates = geometry?;
+    let (left, right) = axis_bond.endpoints();
+    let left_point = coordinates.position_value(left)?;
+    let right_point = coordinates.position_value(right)?;
+    let mut left_reference_point = coordinates.position_value(left_reference)?;
+    let mut right_reference_point = coordinates.position_value(right_reference)?;
+    let marked_endpoint_point = coordinates.position_value(marked_endpoint)?;
+    let marked_point = coordinates.position_value(marked_carrier)?;
+    let coordinate_points = [
+        left_point,
+        right_point,
+        left_reference_point,
+        right_reference_point,
+        marked_endpoint_point,
+        marked_point,
+    ];
+    let axis = right_point - left_point;
+    if coordinates_are_planar(&coordinate_points) {
+        let z_sign = match kind {
+            BondMarkKind::WedgeUp => 1.0,
+            BondMarkKind::WedgeDown => -1.0,
+            _ => return None,
+        };
+        let marked_side = planar_cross(axis, marked_point - marked_endpoint_point);
+        if marked_side.abs() <= COORDINATE_EPSILON {
+            return None;
+        }
+        left_reference_point.z += axis_reference_z_offset(
+            axis,
+            left_point,
+            left_reference_point,
+            left == marked_endpoint,
+            marked_side,
+            z_sign,
+        )?;
+        right_reference_point.z += axis_reference_z_offset(
+            axis,
+            right_point,
+            right_reference_point,
+            right == marked_endpoint,
+            marked_side,
+            z_sign,
+        )?;
+    }
+
+    let left_vector = left_reference_point - left_point;
+    let right_vector = right_reference_point - right_point;
+    let handedness = axis.dot(left_vector.cross(right_vector));
+    if handedness.abs() <= COORDINATE_EPSILON {
+        return None;
+    }
+    Some(if handedness > 0.0 {
+        AxisOrientation::Clockwise
+    } else {
+        AxisOrientation::CounterClockwise
+    })
+}
+
+fn axis_reference_z_offset(
+    axis: Vector3,
+    endpoint_point: Point3,
+    reference_point: Point3,
+    same_endpoint_as_mark: bool,
+    marked_side: f64,
+    marked_z: f64,
+) -> Option<f64> {
+    let side = planar_cross(axis, reference_point - endpoint_point);
+    if side.abs() <= COORDINATE_EPSILON {
+        return None;
+    }
+    let side_factor = if side.signum() == marked_side.signum() {
+        1.0
+    } else {
+        -1.0
+    };
+    let endpoint_factor = if same_endpoint_as_mark { 1.0 } else { -1.0 };
+    Some(marked_z * side_factor * endpoint_factor)
+}
+
+fn assemble_directional_double_bonds(
+    molecule: &Topology,
+    source_marks: &[BondMark],
+    issues: &mut Vec<MarkIssue>,
+    used_marks: &mut Vec<BondIndex>,
+) -> Vec<StereoElement> {
+    let mut assembled = Vec::new();
+    for (bond_id, bond) in molecule.bonds() {
+        if !double_bond_geometry_is_supported(molecule, bond_id, bond) {
+            continue;
+        }
+        let left = bond.a();
+        let right = bond.b();
+        // A bond to an atom without another neighbor, such as a carbonyl's,
+        // has no configuration to mark. The marks beside it state those of
+        // the double bonds next to it and need not agree with each other.
+        if [left, right]
+            .into_iter()
+            .any(|end| molecule.neighbors(end).is_none_or(|all| all.count() < 2))
+        {
+            continue;
+        }
+        assembled.extend(pair_directional_marks(
+            molecule,
+            source_marks,
+            bond_id,
+            [(left, bond_id), (right, bond_id)],
+            issues,
+            used_marks,
+        ));
+    }
+    // Marks at the ends of an odd cumulene pair as they do across a double
+    // bond: the chain is straight, so its ends' substituents lie in one
+    // plane, cis or trans.
+    for (middle, [(left, left_inner), (right, right_inner)]) in odd_cumulenes(molecule) {
+        let (Some(left_bond), Some(right_bond)) = (
+            molecule.bond_between(left, left_inner),
+            molecule.bond_between(right, right_inner),
+        ) else {
+            continue;
+        };
+        assembled.extend(pair_directional_marks(
+            molecule,
+            source_marks,
+            middle,
+            [(left, left_bond), (right, right_bond)],
+            issues,
+            used_marks,
+        ));
+    }
+    assembled
+}
+
+/// The configuration of `bond` that the directional marks at its two ends
+/// give, each end with the bond of the chain it belongs to. Marks where
+/// `bond` already has stereo are used up; ambiguous marks are issues.
+fn pair_directional_marks(
+    molecule: &Topology,
+    source_marks: &[BondMark],
+    bond: BondIndex,
+    [(left, left_focus), (right, right_focus)]: [(AtomIndex, BondIndex); 2],
+    issues: &mut Vec<MarkIssue>,
+    used_marks: &mut Vec<BondIndex>,
+) -> Option<StereoElement> {
+    let left_marks = directional_marks_for_endpoint(molecule, source_marks, left, left_focus);
+    let right_marks = directional_marks_for_endpoint(molecule, source_marks, right, right_focus);
+    let use_marks = |used_marks: &mut Vec<BondIndex>| {
+        used_marks.extend(left_marks.iter().map(|mark| mark.bond));
+        used_marks.extend(right_marks.iter().map(|mark| mark.bond));
+    };
+    if has_double_bond_stereo(molecule, bond) {
+        use_marks(used_marks);
+        return None;
+    }
+    let left_mark =
+        select_directional_mark(molecule, left, right, left_focus, &left_marks, issues)?;
+    let right_mark =
+        select_directional_mark(molecule, right, left, right_focus, &right_marks, issues)?;
+    let orientation = if left_mark.direction == right_mark.direction {
+        DoubleBondOrientation::Together
+    } else {
+        DoubleBondOrientation::Opposite
+    };
+    use_marks(used_marks);
+    Some(StereoElement::new(StereoElementKind::DoubleBond(
+        DoubleBondStereo {
+            bond,
+            left,
+            right,
+            left_carrier: StereoCarrier::Atom(left_mark.carrier),
+            right_carrier: StereoCarrier::Atom(right_mark.carrier),
+            orientation: Some(orientation),
+        },
+    )))
+}
+
+fn assemble_unknown_double_bonds(
+    molecule: &Topology,
+    source_marks: &[BondMark],
+    used_marks: &mut Vec<BondIndex>,
+) -> Vec<StereoElement> {
+    let mut assembled = Vec::new();
+    let mut cumulenes = BTreeSet::new();
+    for mark in source_marks_in_bond_order(source_marks) {
+        if mark.kind != BondMarkKind::DoubleBondEither {
+            continue;
+        }
+        let Some(bond) = molecule.bond(mark.bond) else {
+            continue;
+        };
+        if bond.order() != BondOrder::Double {
+            continue;
+        }
+        // A crossed bond anywhere in a cumulated chain leaves the chain's
+        // configuration unknown.
+        let chain = molecule
+            .cumulated_chain(mark.bond)
+            .filter(|chain| chain.bonds().len() > 1);
+        if let Some(chain) = chain {
+            let (ends, center) = (chain.ends(), chain.center());
+            let asserted = match center {
+                CumulatedChainCenter::Bond(middle) => has_double_bond_stereo(molecule, middle),
+                CumulatedChainCenter::Atom(center) => has_allene_stereo(molecule, center),
+            };
+            if asserted || !cumulenes.insert(center) {
+                used_marks.push(mark.bond);
+                continue;
+            }
+            let carrier = |(end, inner): (AtomIndex, AtomIndex)| {
+                let bond = molecule.bond_between(end, inner)?;
+                source_double_bond_endpoint_carriers(molecule, end, inner, bond)
+                    .into_iter()
+                    .next()
+            };
+            let (Some(left_carrier), Some(right_carrier)) = (carrier(ends[0]), carrier(ends[1]))
+            else {
+                continue;
+            };
+            used_marks.push(mark.bond);
+            let (left, right) = (ends[0].0, ends[1].0);
+            assembled.push(StereoElement::new(match center {
+                CumulatedChainCenter::Bond(middle) => {
+                    StereoElementKind::DoubleBond(DoubleBondStereo {
+                        bond: middle,
+                        left,
+                        right,
+                        left_carrier,
+                        right_carrier,
+                        orientation: None,
+                    })
+                }
+                CumulatedChainCenter::Atom(center) => StereoElementKind::Allene(AlleneStereo {
+                    center,
+                    left,
+                    right,
+                    left_carrier,
+                    right_carrier,
+                    orientation: None,
+                }),
+            }));
+            continue;
+        }
+        if has_double_bond_stereo(molecule, mark.bond) {
+            used_marks.push(mark.bond);
+            continue;
+        }
+
+        let left = bond.a();
+        let right = bond.b();
+        let Some(left_carrier) =
+            source_double_bond_endpoint_carriers(molecule, left, right, mark.bond)
+                .into_iter()
+                .next()
+        else {
+            continue;
+        };
+        let Some(right_carrier) =
+            source_double_bond_endpoint_carriers(molecule, right, left, mark.bond)
+                .into_iter()
+                .next()
+        else {
+            continue;
+        };
+
+        used_marks.push(mark.bond);
+        assembled.push(StereoElement::new(StereoElementKind::DoubleBond(
+            DoubleBondStereo {
+                bond: mark.bond,
+                left,
+                right,
+                left_carrier,
+                right_carrier,
+                orientation: None,
+            },
+        )));
+    }
+    assembled
+}
+
+fn assemble_molfile_double_bonds(
+    molecule: &Topology,
+    geometry: Option<&dyn AtomPositionSource>,
+    marks: &[BondMark],
+    used_marks: &mut Vec<BondIndex>,
+) -> Vec<StereoElement> {
+    let mut elements = Vec::new();
+    let crossed = marks
+        .iter()
+        .filter(|mark| mark.kind == BondMarkKind::DoubleBondEither)
+        .map(|mark| mark.bond)
+        .collect::<BTreeSet<_>>();
+    let wavy = marks
+        .iter()
+        .filter(|mark| mark.kind == BondMarkKind::WedgeEither)
+        .collect::<Vec<_>>();
+    for mark in marks
+        .iter()
+        .filter(|mark| mark.kind == BondMarkKind::MolfileDoubleBondGeometry)
+    {
+        used_marks.push(mark.bond);
+        let Some(bond) = molecule.bond(mark.bond) else {
+            continue;
+        };
+        if !double_bond_geometry_is_supported(molecule, mark.bond, bond)
+            || has_double_bond_stereo(molecule, mark.bond)
+        {
+            continue;
+        }
+        // An odd cumulene's drawing sets its configuration as a double
+        // bond's does, read across the chain from end to end.
+        let chain = molecule
+            .cumulated_chain(mark.bond)
+            .filter(|chain| chain.center() == CumulatedChainCenter::Bond(mark.bond));
+        let (ends, bonds) = match &chain {
+            Some(chain) => (chain.ends(), chain.bonds()),
+            None => (
+                [(bond.a(), bond.b()), (bond.b(), bond.a())],
+                std::slice::from_ref(&mark.bond),
+            ),
+        };
+        if bonds.iter().any(|bond| crossed.contains(bond)) {
+            continue;
+        }
+        let [(left, _), (right, _)] = ends;
+        let explicit_carrier = |(endpoint, inner): (AtomIndex, AtomIndex)| {
+            let focus = molecule.bond_between(endpoint, inner)?;
+            let neighbors = molecule
+                .incident_bonds(endpoint)?
+                .filter(|(id, _)| *id != focus)
+                .collect::<Vec<_>>();
+            if neighbors.len() > 2
+                || neighbors
+                    .iter()
+                    .any(|(_, bond)| bond.order() != BondOrder::Single)
+            {
+                return None;
+            }
+            source_double_bond_endpoint_carriers(molecule, endpoint, inner, focus)
+                .into_iter()
+                .find_map(|carrier| match carrier {
+                    StereoCarrier::Atom(atom) => Some(atom),
+                    _ => None,
+                })
+        };
+        let (Some(left_carrier), Some(right_carrier)) =
+            (explicit_carrier(ends[0]), explicit_carrier(ends[1]))
+        else {
+            continue;
+        };
+        let unknown_marks = wavy
+            .iter()
+            .filter(|other| {
+                molecule.bond(other.bond).is_some_and(|bond| {
+                    [bond.a(), bond.b()]
+                        .iter()
+                        .any(|atom| *atom == left || *atom == right)
+                })
+            })
+            .collect::<Vec<_>>();
+        let orientation = if unknown_marks.is_empty() {
+            // Every pair of substituents across the bond must agree.
+            let Some(orientation) = geometry.and_then(|geometry| {
+                crate::stereo::cleanup::double_bond_orientation_at(
+                    molecule,
+                    geometry,
+                    &DoubleBondStereo {
+                        bond: mark.bond,
+                        left,
+                        right,
+                        left_carrier: StereoCarrier::Atom(left_carrier),
+                        right_carrier: StereoCarrier::Atom(right_carrier),
+                        orientation: None,
+                    },
+                )
+            }) else {
+                continue;
+            };
+            Some(orientation)
+        } else {
+            used_marks.extend(unknown_marks.into_iter().map(|mark| mark.bond));
+            None
+        };
+        elements.push(StereoElement::new(StereoElementKind::DoubleBond(
+            DoubleBondStereo {
+                bond: mark.bond,
+                left,
+                right,
+                left_carrier: StereoCarrier::Atom(left_carrier),
+                right_carrier: StereoCarrier::Atom(right_carrier),
+                orientation,
+            },
+        )));
+    }
+    elements
+}
+
+fn source_double_bond_endpoint_carriers(
+    molecule: &Topology,
+    endpoint: AtomIndex,
+    other_endpoint: AtomIndex,
+    focus_bond: BondIndex,
+) -> Vec<StereoCarrier> {
+    let mut carriers = Vec::new();
+    if let Some(incident) = molecule.incident_bonds(endpoint) {
+        for (bond_id, bond) in incident {
+            if bond_id == focus_bond || bond.order() != BondOrder::Single {
+                continue;
+            }
+            let other = bond.other_atom(endpoint);
+            if other != other_endpoint {
+                carriers.push(StereoCarrier::Atom(other));
+            }
+        }
+    }
+    carriers.sort_by_key(|carrier| carrier.canonical_order_key());
+    // A virtual endpoint carrier is accepted only when the represented atom
+    // explicitly declares exactly one hydrogen.
+    if molecule
+        .atom(endpoint)
+        .is_some_and(|atom| atom.hydrogens().represented_count() == 1)
+    {
+        carriers.push(StereoCarrier::ImplicitHydrogen);
+    }
+    carriers
+}
+
+fn select_directional_mark(
+    molecule: &Topology,
+    endpoint: AtomIndex,
+    other_endpoint: AtomIndex,
+    focus_bond: BondIndex,
+    marks: &[EndpointMark],
+    issues: &mut Vec<MarkIssue>,
+) -> Option<EndpointMark> {
+    match marks {
+        [] => None,
+        [mark] => Some(*mark),
+        [first, second]
+            if redundant_endpoint_directional_marks(
+                molecule,
+                endpoint,
+                other_endpoint,
+                focus_bond,
+                first,
+                second,
+            ) =>
+        {
+            Some(*first)
+        }
+        _ => {
+            issues.push(MarkIssue::AmbiguousDirectionalBondMarks {
+                double_bond: focus_bond,
+                endpoint,
+                mark_count: marks.len(),
+            });
+            None
+        }
+    }
+}
+
+fn redundant_endpoint_directional_marks(
+    molecule: &Topology,
+    endpoint: AtomIndex,
+    other_endpoint: AtomIndex,
+    focus_bond: BondIndex,
+    first: &EndpointMark,
+    second: &EndpointMark,
+) -> bool {
+    if first.direction == second.direction {
+        return false;
+    }
+    let mut marked_carriers = [first.carrier, second.carrier];
+    marked_carriers.sort_unstable();
+    let mut atom_carriers =
+        source_double_bond_endpoint_carriers(molecule, endpoint, other_endpoint, focus_bond)
+            .into_iter()
+            .filter_map(|carrier| match carrier {
+                StereoCarrier::Atom(atom) => Some(atom),
+                StereoCarrier::ImplicitHydrogen | StereoCarrier::ImplicitLonePair => None,
+            })
+            .collect::<Vec<_>>();
+    atom_carriers.sort_unstable();
+    marked_carriers.as_slice() == atom_carriers.as_slice()
+}
+
+/// Drops, with a warning, a directional mark without a partner across a
+/// double bond, a wedge that marks no stereo center or axis, as RDKit
+/// ignores them, and a wedge that marks stereo kekule cannot represent;
+/// other unassembled marks are errors. `several_axes` names the wedges next
+/// to more than one candidate axis.
+fn report_unassembled_source_marks(
+    molecule: &Topology,
+    source_marks: &[BondMark],
+    used_marks: &[BondIndex],
+    several_axes: &BTreeSet<BondIndex>,
+    issues: &mut Vec<MarkIssue>,
+    warnings: &mut Vec<MarkWarning>,
+) {
+    for mark in source_marks_in_bond_order(source_marks) {
+        match mark.kind {
+            BondMarkKind::DirectionalUp | BondMarkKind::DirectionalDown => {
+                if !used_marks.contains(&mark.bond) {
+                    warnings.push(MarkWarning::UnpairedDirectionalBondMark { bond: mark.bond });
+                }
+            }
+            BondMarkKind::WedgeUp | BondMarkKind::WedgeDown | BondMarkKind::WedgeEither => {
+                if !used_marks.contains(&mark.bond) {
+                    warnings.push(
+                        match unrepresentable_wedge_stereo(molecule, mark, several_axes) {
+                            Some(reason) => MarkWarning::UnrepresentableWedgeStereo {
+                                atom: mark.from,
+                                bond: mark.bond,
+                                reason,
+                            },
+                            None => MarkWarning::StrayWedge { bond: mark.bond },
+                        },
+                    );
+                }
+            }
+            BondMarkKind::DoubleBondEither | BondMarkKind::MolfileDoubleBondGeometry => {
+                if !used_marks.contains(&mark.bond) {
+                    issues.push(MarkIssue::UnsupportedSourceBondMark {
+                        bond: mark.bond,
+                        kind: mark.kind,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Why the stereo an unassembled wedge marks cannot be represented, or
+/// `None` when its atom cannot be stereogenic.
+fn unrepresentable_wedge_stereo(
+    molecule: &Topology,
+    mark: &BondMark,
+    several_axes: &BTreeSet<BondIndex>,
+) -> Option<UnrepresentableStereoReason> {
+    if several_axes.contains(&mark.bond) {
+        return Some(UnrepresentableStereoReason::SeveralCandidateAxes);
+    }
+    let atom = molecule.atom(mark.from)?;
+    let mut neighbors = usize::from(atom.hydrogens().represented_count());
+    for (_, bond) in molecule.incident_bonds(mark.from)? {
+        if matches!(bond.order(), BondOrder::Zero | BondOrder::Dative) {
+            return Some(UnrepresentableStereoReason::ZeroOrDativeBond);
+        }
+        neighbors += 1;
+    }
+    (neighbors > 4).then_some(UnrepresentableStereoReason::MoreThanFourNeighbors)
+}
+
+#[derive(Clone, Copy)]
+struct EndpointMark {
+    bond: BondIndex,
+    carrier: AtomIndex,
+    direction: BondMarkKind,
+}
+
+fn directional_marks_for_endpoint(
+    molecule: &Topology,
+    source_marks: &[BondMark],
+    endpoint: AtomIndex,
+    focus_bond: BondIndex,
+) -> Vec<EndpointMark> {
+    let mut marks = Vec::new();
+    let Some(incident) = molecule.incident_bonds(endpoint) else {
+        return marks;
+    };
+    for (bond_id, bond) in incident {
+        if bond_id == focus_bond || bond.order() != BondOrder::Single {
+            continue;
+        }
+        let Some(mark) = source_marks.iter().find(|mark| mark.bond == bond_id) else {
+            continue;
+        };
+        if matches!(
+            mark.kind,
+            BondMarkKind::DirectionalUp | BondMarkKind::DirectionalDown
+        ) {
+            marks.push(EndpointMark {
+                bond: bond_id,
+                carrier: bond.other_atom(endpoint),
+                direction: directional_mark_at_endpoint(mark.kind, mark.from, endpoint),
+            });
+        }
+    }
+    marks.sort_by_key(|mark| (mark.bond, mark.carrier));
+    marks
+}
+
+/// The direction of a mark drawn from `from` as seen from `endpoint`.
+fn directional_mark_at_endpoint(
+    kind: BondMarkKind,
+    from: AtomIndex,
+    endpoint: AtomIndex,
+) -> BondMarkKind {
+    match kind {
+        _ if from == endpoint => kind,
+        BondMarkKind::DirectionalUp => BondMarkKind::DirectionalDown,
+        BondMarkKind::DirectionalDown => BondMarkKind::DirectionalUp,
+        _ => kind,
+    }
+}
+
+/// Whether `kind` is a wedge, hash, or wavy mark.
+fn is_wedge(kind: BondMarkKind) -> bool {
+    matches!(
+        kind,
+        BondMarkKind::WedgeUp | BondMarkKind::WedgeDown | BondMarkKind::WedgeEither
+    )
+}
+
+fn source_marks_in_bond_order(source_marks: &[BondMark]) -> Vec<&BondMark> {
+    let mut marks = source_marks.iter().collect::<Vec<_>>();
+    marks.sort_by_key(|mark| mark.bond);
+    marks
+}
+
+fn planar_cross(a: Vector3, b: Vector3) -> f64 {
+    a.x * b.y - a.y * b.x
+}
+
+const COORDINATE_EPSILON: f64 = 1.0e-8;
+
+/// A source stereo mark that states no stereo element, and is dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MarkWarning {
+    /// The wedges at `center` lack coordinates, have degenerate geometry, or
+    /// conflict, so no configuration is read; one mark alone can be
+    /// ambiguous.
+    AmbiguousTetrahedralWedgeMarks {
+        /// The marked center.
+        center: AtomIndex,
+        /// The wedges at the center.
+        mark_count: usize,
+    },
+    /// The wedges on `axis` conflict, so no axis configuration is read.
+    ConflictingAtropisomericWedgeMarks {
+        /// The marked axis.
+        axis: BondIndex,
+        /// The wedges on the axis.
+        mark_count: usize,
+    },
+    /// The wedges at the ends of the allene centered at `center` have
+    /// degenerate geometry or conflict, so no configuration is read.
+    AmbiguousAlleneWedgeMarks {
+        /// The allene's central atom.
+        center: AtomIndex,
+        /// The wedges at the allene's ends.
+        mark_count: usize,
+    },
+    /// A wedge, hash, or wavy mark on this bond marks no stereo center or
+    /// axis, as one drawn from a methyl, methylene, or trigonal atom does.
+    /// The mark is dropped.
+    StrayWedge {
+        /// The marked bond.
+        bond: BondIndex,
+    },
+    /// The wedge, hash, or wavy mark on `bond` marks stereo at `atom` that
+    /// kekule cannot represent. The mark is dropped, and the stereo is lost.
+    UnrepresentableWedgeStereo {
+        /// The atom whose stereo the mark states.
+        atom: AtomIndex,
+        /// The marked bond.
+        bond: BondIndex,
+        /// Why the stereo cannot be represented.
+        reason: UnrepresentableStereoReason,
+    },
+    /// The directional mark on this bond has no partner across a double bond
+    /// that can have E/Z. The mark is dropped.
+    UnpairedDirectionalBondMark {
+        /// The marked bond.
+        bond: BondIndex,
+    },
+}
+
+/// Why kekule cannot represent the stereo a wedge marks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UnrepresentableStereoReason {
+    /// The atom has a zero-order or dative bond, as a phosphine bound to a
+    /// metal by a coordination bond does. A stereocenter's carriers are
+    /// joined by covalent bonds.
+    ZeroOrDativeBond,
+    /// The atom has more than four neighbors, as an octahedral or
+    /// trigonal-bipyramidal center does. Kekule represents tetrahedral
+    /// centers only.
+    MoreThanFourNeighbors,
+    /// The marked atom is the endpoint of more than one bond that could be
+    /// the atropisomeric axis the wedge marks.
+    SeveralCandidateAxes,
+}
+
+/// Writes the reason as a sentence, such as `The marked atom has more than
+/// four neighbors.`
+impl fmt::Display for UnrepresentableStereoReason {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::ZeroOrDativeBond => "The marked atom has a zero-order or dative bond.",
+            Self::MoreThanFourNeighbors => "The marked atom has more than four neighbors.",
+            Self::SeveralCandidateAxes => {
+                "The marked atom has several bonds that could be the marked axis."
+            }
+        })
+    }
+}
+
+/// A source stereo mark that cannot be read, or stereo that marks cannot
+/// be read against.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MarkIssue {
+    /// A mark names a bond the molecule does not have.
+    MissingSourceBondMark {
+        /// The missing bond.
+        bond: BondIndex,
+    },
+    /// A mark starts at an atom that is not an endpoint of its bond.
+    InvalidSourceBondMarkEndpoint {
+        /// The marked bond.
+        bond: BondIndex,
+        /// The atom the mark starts at.
+        from: AtomIndex,
+    },
+    /// The directional marks next to a double bond at one endpoint
+    /// conflict.
+    AmbiguousDirectionalBondMarks {
+        /// The double bond.
+        double_bond: BondIndex,
+        /// The endpoint whose marks conflict.
+        endpoint: AtomIndex,
+        /// The marks at the endpoint.
+        mark_count: usize,
+    },
+    /// A mark of a kind that cannot stand on its bond.
+    UnsupportedSourceBondMark {
+        /// The marked bond.
+        bond: BondIndex,
+        /// The mark's kind.
+        kind: BondMarkKind,
+    },
+    /// The stereo the molecule already holds is invalid.
+    InvalidStereo(StereoViolation),
+}
+
+/// The marks [`stereo_from_marks`] cannot read, as a [`ChemistryError`]
+/// whose message writes the first issue.
+fn mark_error(issues: Vec<MarkIssue>) -> ChemistryError {
+    let message = match issues.first() {
+        None => "The source stereo cannot be represented.".to_owned(),
+        Some(issue) => issue.to_string(),
+    };
+    ChemistryError::new(ChemistryErrorKind::StereoMarks(issues), message)
+}
+
+/// A reader could not add a decoded stereo element to its draft; `error`
+/// says why.
+pub(crate) fn could_not_create_stereo_element(
+    error: impl std::error::Error + Send + Sync + 'static,
+) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Edit,
+        "Cannot create the stereo element.",
+    )
+    .with_source(error)
+}
+
+impl fmt::Display for MarkIssue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingSourceBondMark { bond } => {
+                write!(f, "A stereo mark names a missing {bond}.")
+            }
+            Self::InvalidSourceBondMarkEndpoint { bond, from } => write!(
+                f,
+                "The stereo mark on {bond} starts at {from}, not at an endpoint of the bond."
+            ),
+            Self::AmbiguousDirectionalBondMarks {
+                double_bond,
+                endpoint,
+                mark_count,
+            } => write!(
+                f,
+                "Atom {} has {mark_count} conflicting directional marks next to the double {double_bond}.",
+                endpoint.index()
+            ),
+            Self::UnsupportedSourceBondMark { bond, kind } => {
+                write!(f, "The {} on {bond} is not supported.", mark_name(*kind))
+            }
+            Self::InvalidStereo(issue) => write!(f, "{issue}"),
+        }
+    }
+}
+
+/// The name of a source bond mark, such as `wedge`.
+fn mark_name(kind: BondMarkKind) -> &'static str {
+    match kind {
+        BondMarkKind::DirectionalUp => "up-directional mark",
+        BondMarkKind::DirectionalDown => "down-directional mark",
+        BondMarkKind::WedgeUp => "wedge",
+        BondMarkKind::WedgeDown => "hash",
+        BondMarkKind::WedgeEither => "wavy mark",
+        BondMarkKind::DoubleBondEither => "unspecified double-bond mark",
+        BondMarkKind::MolfileDoubleBondGeometry => "double-bond drawing",
+    }
+}
+
+/// The issues of a [`StereoMarks`](ChemistryErrorKind::StereoMarks) error,
+/// or none.
+fn mark_issues(error: &ChemistryError) -> &[MarkIssue] {
+    match error.kind() {
+        ChemistryErrorKind::StereoMarks(issues) => issues,
+        _ => &[],
+    }
+}
+
+impl ChemistryError {
+    /// The first atom a stereo-mark issue names.
+    #[doc(hidden)]
+    pub fn atom_location_hint(&self) -> Option<AtomIndex> {
+        mark_issues(self).iter().find_map(|issue| match issue {
+            MarkIssue::InvalidSourceBondMarkEndpoint { from, .. } => Some(*from),
+            MarkIssue::AmbiguousDirectionalBondMarks { endpoint, .. } => Some(*endpoint),
+            MarkIssue::InvalidStereo(
+                StereoViolation::MissingStereoAtom { atom, .. }
+                | StereoViolation::InvalidTetrahedralCarrierCount { center: atom, .. }
+                | StereoViolation::DuplicateTetrahedralCarrier { center: atom, .. }
+                | StereoViolation::TetrahedralCarrierNotAdjacent { center: atom, .. }
+                | StereoViolation::DoubleBondCarrierIsFocusAtom { endpoint: atom, .. }
+                | StereoViolation::DoubleBondCarrierNotAdjacent { endpoint: atom, .. }
+                | StereoViolation::UnsupportedDoubleBondCarrier { endpoint: atom, .. },
+            ) => Some(*atom),
+            _ => None,
+        })
+    }
+
+    /// The first bond a stereo-mark issue names.
+    #[doc(hidden)]
+    pub fn bond_location_hint(&self) -> Option<BondIndex> {
+        mark_issues(self).iter().find_map(|issue| match issue {
+            MarkIssue::MissingSourceBondMark { bond }
+            | MarkIssue::InvalidSourceBondMarkEndpoint { bond, .. }
+            | MarkIssue::UnsupportedSourceBondMark { bond, .. } => Some(*bond),
+            MarkIssue::AmbiguousDirectionalBondMarks { double_bond, .. } => Some(*double_bond),
+            MarkIssue::InvalidStereo(
+                StereoViolation::MissingStereoBond { bond, .. }
+                | StereoViolation::InvalidDoubleBondOrder { bond, .. }
+                | StereoViolation::DoubleBondFocusMismatch { bond, .. }
+                | StereoViolation::AxisCarrierIsFocusAtom { axis: bond, .. }
+                | StereoViolation::AxisCarrierNotAdjacent { axis: bond, .. }
+                | StereoViolation::UnsupportedAxisCarrier { axis: bond, .. },
+            ) => Some(*bond),
+            _ => None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

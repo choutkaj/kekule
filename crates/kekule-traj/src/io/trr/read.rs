@@ -1,6 +1,6 @@
 use super::*;
 use crate::trajectory::reason::Reason;
-use kekule::units::Time;
+use kekule_core::units::Time;
 
 /// Sequential TRR reader retaining one seekable stream and reusable scratch.
 pub struct TrrReader<R> {

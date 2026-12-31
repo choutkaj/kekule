@@ -1,6 +1,6 @@
 //! The error of building keys and sums.
 
-use kekule::error_type;
+use kekule_core::error_type;
 
 use crate::key::ComponentKey;
 

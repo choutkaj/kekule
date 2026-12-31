@@ -1,8 +1,8 @@
 use super::*;
 use crate::trajectory::reason::Reason;
-use kekule::diagnostics::StatePolicies;
-use kekule::units::Length;
-use kekule::xyz::XyzFrameWriter;
+use kekule_core::diagnostics::StatePolicies;
+use kekule_core::units::Length;
+use kekule_io::xyz::XyzFrameWriter;
 
 /// Strict multi-frame XYZ writer over a caller-supplied stream.
 pub struct XyzWriter<W> {
@@ -83,7 +83,7 @@ impl<W: Write> XyzWriter<W> {
     }
 
     /// What the stream written so far leaves out: from construction, the
-    /// topology content [`kekule::xyz::write`] reports,
+    /// topology content [`kekule::xyz::write`](kekule_io::xyz::write) reports,
     /// and then the frame state omitted under [`XyzWriteOptions::cell`],
     /// [`XyzWriteOptions::geometry_metadata`], and
     /// [`XyzWriteOptions::properties`], counted over every frame written.

@@ -1,12 +1,12 @@
 use crate::trajectory::reason::Reason;
-use kekule::diagnostics::{LimitExceeded, Resource};
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::{TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
 
 use super::{codec_context, io_context, TrajectoryIoLimits};
-use kekule::xyz::frame::looks_like_xyz;
+use kekule_io::xyz::frame::looks_like_xyz;
 
 /// Explicit selection or bounded automatic trajectory format detection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,8 +44,7 @@ pub struct TrajectoryFormatDetection {
 }
 
 /// Detects a trajectory format from a bounded prefix and an optional filename.
-/// [`detect_structure_format`](kekule::formats::detect_structure_format)
-/// detects the formats that hold structures.
+/// `kekule::formats::detect_structure_format` detects the formats that hold structures.
 ///
 /// The reader is restored to its original stream position before this function
 /// returns. Automatic detection never trusts a known extension without a

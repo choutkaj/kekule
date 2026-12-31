@@ -4,22 +4,22 @@
 //! force fields, machine-learned models, and quantum-chemical backends can all
 //! implement it. A prepared potential binds one topology layout and evaluates
 //! any [`StructureView`] sharing it, including perceived snapshots: a
-//! [`kekule::structure::Structure`], a geometry, or a trajectory frame.
+//! [`kekule::structure::Structure`](kekule_core::structure::Structure), a geometry, or a trajectory frame.
 //! Results are validated at this boundary: energies are [`MolarEnergy`]
 //! values, and gradients raw vectors in kJ/(mol nm).
 
 use std::fmt;
 use std::sync::Arc;
 
-use kekule::diagnostics::{LengthMismatch, TopologyMismatch};
-use kekule::math::Vector3;
-use kekule::structure::StructureView;
-use kekule::topology::{AtomIndex, Topology};
-use kekule::units::MolarEnergy;
+use kekule_core::diagnostics::{LengthMismatch, TopologyMismatch};
+use kekule_core::math::Vector3;
+use kekule_core::structure::StructureView;
+use kekule_core::topology::{AtomIndex, Topology};
+use kekule_core::units::MolarEnergy;
 
 use crate::key::{ComponentKey, TermKey};
 use crate::workspace::{check_gradient, Workspace};
-use kekule::error_type;
+use kekule_core::error_type;
 
 /// Energy-and-gradient evaluator bound to one topology layout.
 ///
@@ -508,7 +508,7 @@ pub enum EvaluationErrorKind {
         part: ComponentKey,
     },
     /// The potential produced a number of
-    /// [`Countable::Gradient`](kekule::diagnostics::Countable::Gradient)s other than
+    /// [`Countable::Gradient`](kekule_core::diagnostics::Countable::Gradient)s other than
     /// the structure's atom count.
     LengthMismatch(LengthMismatch),
     /// The potential produced a non-finite gradient.

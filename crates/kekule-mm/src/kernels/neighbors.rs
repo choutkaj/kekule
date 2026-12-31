@@ -3,7 +3,7 @@
 use std::ops::{Range, RangeInclusive};
 use std::sync::{Arc, Mutex, Weak};
 
-use kekule::math::Point3;
+use kekule_core::math::Point3;
 
 use super::nonbonded::{item_atoms, lock, spread_items, Nonbonded};
 

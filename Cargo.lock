@@ -128,11 +128,26 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 name = "kekule"
 version = "0.5.0"
 dependencies = [
- "crc32fast",
  "flate2",
+ "kekule-analysis",
+ "kekule-chem",
+ "kekule-core",
+ "kekule-io",
+ "kekule-native",
  "rayon",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "kekule-analysis"
+version = "0.5.0"
+dependencies = [
+ "kekule",
+ "kekule-chem",
+ "kekule-core",
+ "kekule-io",
+ "rayon",
 ]
 
 [[package]]
@@ -148,11 +163,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "kekule-chem"
+version = "0.5.0"
+dependencies = [
+ "kekule",
+ "kekule-core",
+]
+
+[[package]]
+name = "kekule-core"
+version = "0.5.0"
+dependencies = [
+ "kekule",
+ "rayon",
+]
+
+[[package]]
+name = "kekule-io"
+version = "0.5.0"
+dependencies = [
+ "crc32fast",
+ "kekule",
+ "kekule-chem",
+ "kekule-core",
+]
+
+[[package]]
 name = "kekule-mm"
 version = "0.5.0"
 dependencies = [
  "flate2",
  "kekule",
+ "kekule-chem",
+ "kekule-core",
  "kekule-nagl",
  "kekule-potentials",
  "rayon",
@@ -167,11 +210,24 @@ version = "0.5.0"
 dependencies = [
  "flate2",
  "kekule",
+ "kekule-chem",
+ "kekule-core",
  "kekule-openff-ash",
  "ndarray",
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "kekule-native"
+version = "0.5.0"
+dependencies = [
+ "crc32fast",
+ "kekule",
+ "kekule-chem",
+ "kekule-core",
+ "kekule-io",
 ]
 
 [[package]]
@@ -183,6 +239,7 @@ name = "kekule-potentials"
 version = "0.5.0"
 dependencies = [
  "kekule",
+ "kekule-core",
 ]
 
 [[package]]
@@ -190,6 +247,8 @@ name = "kekule-solvation"
 version = "0.5.0"
 dependencies = [
  "kekule",
+ "kekule-chem",
+ "kekule-core",
  "kekule-mm",
  "kekule-nagl",
  "kekule-potentials",
@@ -202,6 +261,9 @@ name = "kekule-traj"
 version = "0.5.0"
 dependencies = [
  "kekule",
+ "kekule-chem",
+ "kekule-core",
+ "kekule-io",
  "serde_json",
  "sha2",
 ]

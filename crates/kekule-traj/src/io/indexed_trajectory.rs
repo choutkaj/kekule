@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 #[cfg(doc)]
 use crate::TrajectoryIoErrorKind;
 use crate::{SeekableTrajectoryReader, TrajectoryIoError, TrajectoryIoOperation, TrajectoryReader};
-use kekule::structure::{Geometry, StructureSet};
-use kekule::topology::Topology;
+use kekule_core::structure::{Geometry, StructureSet};
+use kekule_core::topology::Topology;
 
 use super::{IndexedFileTrajectoryReader, TrajectoryFileFingerprint, TrajectoryFrameIndex};
 

@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
-use kekule::charges::PartialCharges;
-use kekule::diagnostics::ChemistryError;
-use kekule::math::Vector3;
-use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
-use kekule::perception::{prepare, Perceived, PreparationPolicy};
-use kekule::structure::StructureView;
-use kekule::topology::{AtomIndex, Molecule, Topology};
-use kekule::units::MolarEnergy;
+use kekule_chem::charges::PartialCharges;
+use kekule_chem::diagnostics::ChemistryError;
+use kekule_core::math::Vector3;
+use kekule_chem::perception::aromaticity::{AromaticityModel, AromaticityOptions, perceive_aromaticity};
+use kekule_chem::perception::{Perceived, PreparationPolicy, prepare};
+use kekule_core::structure::StructureView;
+use kekule_core::topology::{AtomIndex, Molecule, Topology};
+use kekule_core::units::MolarEnergy;
 use kekule_potentials::{
     check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
     Potential, SingularGeometry, TermKey, Workspace,
@@ -75,7 +75,7 @@ impl AlpbPotential {
     /// Prepares the solvation model of the topology that `charges` belong to.
     ///
     /// Atom types come from a private copy of each unique molecule,
-    /// prepared with [`kekule::perception::prepare`] and perceived with MDL
+    /// prepared with [`kekule::perception::prepare`](kekule_chem::perception::prepare) and perceived with MDL
     /// aromaticity, so the topology needs no installed perception and is not
     /// changed. Nitrogen and phosphorus drawn with five bonds, as in
     /// `[H]C([H])([H])N(=O)=O`, take the types of their charge-separated

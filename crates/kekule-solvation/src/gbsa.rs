@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use kekule::charges::PartialCharges;
-use kekule::math::{Point3, Vector3};
-use kekule::perception::{prepare, PreparationPolicy};
-use kekule::structure::StructureView;
-use kekule::topology::{AtomIndex, Topology};
-use kekule::units::{Length, MolarEnergy};
+use kekule_chem::charges::PartialCharges;
+use kekule_core::math::{Point3, Vector3};
+use kekule_chem::perception::{PreparationPolicy, prepare};
+use kekule_core::structure::StructureView;
+use kekule_core::topology::{AtomIndex, Topology};
+use kekule_core::units::{Length, MolarEnergy};
 use kekule_potentials::{
     check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
     Potential, Workspace,
@@ -56,8 +56,8 @@ const SURFACE_TENSION: f64 = 2.259_36;
 ///
 /// H, C, N, O, F, Si, P, S and Cl have the mbondi2 radii the model is
 /// commonly used with. Every other element has its van der Waals radius of
-/// [Bondi](kekule::molecule::VanDerWaalsRadiusSource::Bondi), or of
-/// [Alvarez](kekule::molecule::VanDerWaalsRadiusSource::Alvarez) if Bondi's
+/// [Bondi](kekule_core::molecule::VanDerWaalsRadiusSource::Bondi), or of
+/// [Alvarez](kekule_core::molecule::VanDerWaalsRadiusSource::Alvarez) if Bondi's
 /// table lacks it, where Amber and OpenMM use 1.5 Å.
 /// [`Self::approximated_atoms`] lists the atoms with such a radius. Promethium
 /// and the elements from fermium on have none.

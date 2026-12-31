@@ -10,14 +10,14 @@
     feature = "ash",
     doc = r#"
 ```
-use kekule::charges;
-use kekule::perception::Perception;
-use kekule::smiles;
+use kekule_chem::charges;
+use kekule_chem::perception::Perception;
+use kekule_chem::smiles;
 use kekule_nagl::{NaglModel, NaglSource};
 
 let mut topology = smiles::read("CCO", &Default::default())?.topology;
 let perception = Perception::of(&topology)?;
-kekule::hydrogens::add_hydrogens(&mut topology, &perception, Default::default())?;
+kekule_chem::hydrogens::add_hydrogens(&mut topology, &perception, Default::default())?;
 let model = NaglModel::ash()?;
 let assigned = model.assign_charges(topology.molecule(0).unwrap())?;
 assert_eq!(assigned.charges.len(), topology.atom_count());
@@ -31,14 +31,14 @@ assert_eq!(checked.origins()[0].model().as_str(), "openff.nagl");
 "#
 )]
 //!
-//! [`NaglModel`] implements [`kekule::charges::ChargeModel`], so
-//! [`kekule::charges::assign`] charges each unique molecule of a topology
+//! [`NaglModel`] implements [`kekule::charges::ChargeModel`](kekule_chem::charges::ChargeModel), so
+//! [`kekule::charges::assign`](kekule_chem::charges::assign) charges each unique molecule of a topology
 //! once and checks the result. `kekule-mm`'s OpenFF
 //! parameterization takes it, as it takes any charge model, after a force
 //! field's library charges.
 //!
 //! Charging consumes explicit-hydrogen molecules. It prepares private copies
-//! as OpenFF NAGL does, with [`kekule::perception::prepare`], and never
+//! as OpenFF NAGL does, with [`kekule::perception::prepare`](kekule_chem::perception::prepare), and never
 //! changes the input. There is no molecule size limit: work grows linearly with the
 //! molecule, and bounded searches only stop pathological patterns. Every
 //! failure is a [`NaglError`] with a stable [`NaglErrorKind`]. See

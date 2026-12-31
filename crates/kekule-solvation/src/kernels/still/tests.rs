@@ -1,4 +1,4 @@
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 
 use super::{energy, Adjoints};
 use crate::kernels::test_support::{

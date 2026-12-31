@@ -71,7 +71,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use kekule::structure::{Geometry, StructureView};
+use kekule_core::structure::{Geometry, StructureView};
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
@@ -82,11 +82,11 @@ use crate::{
     TrajectoryReader, TrajectoryWriter,
 };
 use header::{ANGSTROM_PER_NM, NM_PER_ANGSTROM};
-use kekule::diagnostics::{GeometryField, LimitExceeded, Resource, WriteOmission, WriteReport};
-use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::structure::GeometryBuilder;
-use kekule::topology::Topology;
-use kekule::units::LengthUnit;
+use kekule_core::diagnostics::{GeometryField, LimitExceeded, Resource, WriteOmission, WriteReport};
+use kekule_core::math::{PeriodicCell, Point3, Vector3};
+use kekule_core::structure::GeometryBuilder;
+use kekule_core::topology::Topology;
+use kekule_core::units::LengthUnit;
 
 use super::cell::standard_orientation;
 use super::codec::{

@@ -1,4 +1,4 @@
-use kekule::math::Vector3;
+use kekule_core::math::Vector3;
 
 use super::grid;
 

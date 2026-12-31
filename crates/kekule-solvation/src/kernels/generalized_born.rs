@@ -5,7 +5,7 @@
 //! f_ij = r + a t^-16,  a = sqrt(B_i B_j),  t = 1 + zeta r / (16 a)
 //! ```
 
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 
 use super::length;
 

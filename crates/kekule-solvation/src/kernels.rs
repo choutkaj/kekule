@@ -4,7 +4,7 @@
 //! Every kernel computes the same energy, bit for bit, with and without its
 //! gradient, and adds gradients to the buffers it is given.
 
-use kekule::math::Vector3;
+use kekule_core::math::Vector3;
 
 pub(crate) mod born;
 mod cells;

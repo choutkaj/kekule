@@ -3,7 +3,7 @@
 //! [`XyzReader`] and [`IndexedXyzReader`] read constant-count
 //! element/x/y/z frames whose atom lines follow the topology's dense order and
 //! elements; [`XyzWriter`] streams trajectory frames in the text
-//! [`kekule::xyz::write`] writes for a structure or a
+//! [`kekule::xyz::write`](kekule_io::xyz::write) writes for a structure or a
 //! structure set. XYZ stores positions only: the writer rejects a frame's
 //! velocities, forces, time, step, occupancies, B-factors and properties,
 //! and its cell, unless its options omit them, and reports everything it
@@ -58,10 +58,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use kekule::diagnostics::{
-    LimitExceeded, Resource, UnsupportedContent, WriteOmission, WriteReport,
-};
-use kekule::structure::{Geometry, StructureView};
+use kekule_core::diagnostics::{LimitExceeded, Resource, UnsupportedContent, WriteOmission, WriteReport};
+use kekule_core::structure::{Geometry, StructureView};
 use std::fmt;
 use std::io::{self, BufRead, Seek, SeekFrom, Write};
 use std::sync::Arc;
@@ -71,10 +69,10 @@ use crate::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
     TrajectoryReader, TrajectoryWriter,
 };
-use kekule::math::Point3;
-use kekule::structure::GeometryBuilder;
-use kekule::structure::Positions;
-use kekule::topology::Topology;
+use kekule_core::math::Point3;
+use kekule_core::structure::GeometryBuilder;
+use kekule_core::structure::Positions;
+use kekule_core::topology::Topology;
 
 use super::codec::{frame_error, require_atoms};
 use super::frame_state::{check_frame_state, record};
@@ -103,4 +101,4 @@ use read::ScanPoll;
 pub use read::XyzReader;
 pub use write::XyzWriter;
 
-pub(crate) use kekule::xyz::XyzWriteOptions;
+pub(crate) use kekule_io::xyz::XyzWriteOptions;

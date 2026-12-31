@@ -7,8 +7,8 @@ use std::io::{BufWriter, Cursor, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
-use kekule::diagnostics::{Cancellation, ProgressCallback};
-use kekule::topology::Topology;
+use kekule_core::diagnostics::{Cancellation, ProgressCallback};
+use kekule_core::topology::Topology;
 
 use crate::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,

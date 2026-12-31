@@ -72,7 +72,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use kekule::structure::{Geometry, StructureView};
+use kekule_core::structure::{Geometry, StructureView};
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
@@ -82,16 +82,13 @@ use crate::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
     TrajectoryReader, TrajectoryWriter,
 };
-use kekule::diagnostics::{
-    GeometryField, LimitExceeded, Resource, UnrepresentablePolicy, UnsupportedContent,
-    WriteOmission, WriteReport,
-};
-use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::PropertyUnit;
-use kekule::properties::{OwnerProperties, PropertyValue};
-use kekule::structure::GeometryBuilder;
-use kekule::topology::Topology;
-use kekule::units::LengthUnit;
+use kekule_core::diagnostics::{GeometryField, LimitExceeded, Resource, UnrepresentablePolicy, UnsupportedContent, WriteOmission, WriteReport};
+use kekule_core::math::{PeriodicCell, Point3, Vector3};
+use kekule_core::properties::PropertyUnit;
+use kekule_core::properties::{OwnerProperties, PropertyValue};
+use kekule_core::structure::GeometryBuilder;
+use kekule_core::topology::Topology;
+use kekule_core::units::LengthUnit;
 
 use super::cell::{gromacs_cell, standard_orientation};
 use super::codec::{

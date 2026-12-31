@@ -6,7 +6,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 
-use kekule::properties::NamespacedName;
+use kekule_core::properties::NamespacedName;
 
 use crate::error::{PotentialError, PotentialErrorKind};
 

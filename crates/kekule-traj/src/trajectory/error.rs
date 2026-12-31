@@ -1,6 +1,6 @@
 use std::{fmt, io};
 
-use kekule::diagnostics::{EditError, EditErrorKind, GeometryField};
+use kekule_core::diagnostics::{EditError, EditErrorKind, GeometryField};
 
 use super::reason::Reason;
 use super::TrajectoryFormat;
@@ -90,8 +90,8 @@ pub enum TrajectoryIoErrorKind {
     /// A decoded or supplied frame is invalid for its topology; the
     /// [`EditError`] is the source.
     InvalidGeometry,
-    /// The caller's [`kekule::diagnostics::Cancellation`] stopped the
-    /// operation; [`kekule::diagnostics::Cancelled`] is the source.
+    /// The caller's [`kekule::diagnostics::Cancellation`](kekule_core::diagnostics::Cancellation) stopped the
+    /// operation; [`kekule::diagnostics::Cancelled`](kekule_core::diagnostics::Cancelled) is the source.
     Cancelled,
     /// An encoded frame index or file fingerprint is malformed or of an
     /// unsupported version.
@@ -191,7 +191,7 @@ struct TrajectoryIoErrorData {
     actual: Option<u64>,
     /// Whether the reason or the source already writes the counts.
     counts_written: bool,
-    limit: Option<kekule::diagnostics::LimitExceeded>,
+    limit: Option<kekule_core::diagnostics::LimitExceeded>,
     field: Option<GeometryField>,
     reason: Option<Reason>,
     source: Option<std::sync::Arc<dyn std::error::Error + Send + Sync>>,
@@ -299,7 +299,7 @@ impl TrajectoryIoError {
 
     #[must_use]
     /// Records the exceeded bound.
-    pub fn with_limit(mut self, limit: kekule::diagnostics::LimitExceeded) -> Self {
+    pub fn with_limit(mut self, limit: kekule_core::diagnostics::LimitExceeded) -> Self {
         self.0.limit = Some(limit);
         self
     }
@@ -310,7 +310,7 @@ impl TrajectoryIoError {
     pub(crate) fn exceeding(
         self,
         subject: impl fmt::Display,
-        limit: kekule::diagnostics::LimitExceeded,
+        limit: kekule_core::diagnostics::LimitExceeded,
     ) -> Self {
         let reason = Reason::owned(format!("{subject} its {}.", limit.describe()));
         self.with_reason(reason).with_limit(limit)
@@ -385,7 +385,7 @@ impl TrajectoryIoError {
 
     /// The exceeded bound of a [`TrajectoryIoErrorKind::LimitExceeded`]
     /// failure, when the bound and the observed value are counted.
-    pub fn limit_exceeded(&self) -> Option<kekule::diagnostics::LimitExceeded> {
+    pub fn limit_exceeded(&self) -> Option<kekule_core::diagnostics::LimitExceeded> {
         self.0.limit
     }
 

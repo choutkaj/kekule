@@ -7,7 +7,7 @@ use crate::{
     HarmonicBond, MmParameter, MmSystem, MmSystemError, MmSystemErrorKind, PeriodicTorsion,
     ScaledPair, SigmaMixing,
 };
-use kekule::units::MolarEnergy;
+use kekule_core::units::MolarEnergy;
 
 use crate::openff::{
     ElectrostaticsMethod, ParameterAssignment, ParameterizedTopology, TorsionParameter, VdwMethod,

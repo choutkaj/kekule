@@ -1,5 +1,5 @@
 //! Charge provenance: library charges, and the declared NAGL model.
-use kekule::charges::{ChargeDetail, ChargeModelName, ChargeOrigin};
+use kekule_chem::charges::{ChargeDetail, ChargeModelName, ChargeOrigin};
 
 /// The detail of an origin named `openff.library`: the LibraryCharges rules
 /// that charged one molecule completely.

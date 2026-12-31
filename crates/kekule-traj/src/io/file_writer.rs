@@ -1,5 +1,5 @@
 use crate::trajectory::reason::Reason;
-use kekule::structure::StructureView;
+use kekule_core::structure::StructureView;
 use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Seek, Write};
@@ -9,14 +9,14 @@ use std::sync::{
     Arc,
 };
 
-use kekule::diagnostics::{GeometryField, WriteReport};
-use kekule::topology::Topology;
+use kekule_core::diagnostics::{GeometryField, WriteReport};
+use kekule_core::topology::Topology;
 
 use crate::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
     TrajectoryWriter,
 };
-use kekule::structure::StructureSet;
+use kekule_core::structure::StructureSet;
 
 use super::options::stream_label;
 use super::{codec_context, dcd, detect, io_context, trr, xtc, xyz};

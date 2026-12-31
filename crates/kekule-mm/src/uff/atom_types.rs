@@ -1,5 +1,5 @@
 //! The UFF atomic parameter table and its public atom-type view.
-use kekule::units::{Angle, Length, MolarEnergy};
+use kekule_core::units::{Angle, Length, MolarEnergy};
 
 mod table;
 

@@ -17,9 +17,9 @@ use crate::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader,
 };
-use kekule::diagnostics::LimitExceeded;
-use kekule::structure::Geometry;
-use kekule::topology::Topology;
+use kekule_core::diagnostics::LimitExceeded;
+use kekule_core::structure::Geometry;
+use kekule_core::topology::Topology;
 
 use super::codec::limit_error;
 use super::options::ReadSource;
@@ -540,11 +540,11 @@ macro_rules! indexed_reader_traits {
         }
 
         impl<R: $($bound)+> crate::TrajectoryReader for $name<R> {
-            fn topology(&self) -> &kekule::topology::Topology {
+            fn topology(&self) -> &kekule_core::topology::Topology {
                 crate::TrajectoryReader::topology(&self.inner)
             }
 
-            fn shared_topology(&self) -> std::sync::Arc<kekule::topology::Topology> {
+            fn shared_topology(&self) -> std::sync::Arc<kekule_core::topology::Topology> {
                 crate::TrajectoryReader::shared_topology(&self.inner)
             }
 

@@ -1,8 +1,8 @@
 //! Bounded substructure searches, with the bounds and failure mapping of
 //! `kekule-mm`'s OpenFF SMIRKS assignment.
 use crate::{Error, ErrorKind};
-use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
-use kekule::substructure::SubstructureMatchOptions;
+use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
+use kekule_chem::substructure::SubstructureMatchOptions;
 
 /// A failure to match the tagged pattern that `pattern` names, such as
 /// `the normalization rule "..."`: an exceeded search bound is a resource

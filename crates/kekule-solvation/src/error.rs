@@ -2,10 +2,10 @@
 
 use std::error::Error;
 
-use kekule::diagnostics::ChemistryError;
-use kekule::error_type;
-use kekule::molecule::Element;
-use kekule::topology::AtomIndex;
+use kekule_chem::diagnostics::ChemistryError;
+use kekule_core::error_type;
+use kekule_core::molecule::Element;
+use kekule_core::topology::AtomIndex;
 
 /// What went wrong, with its typed payload.
 #[derive(Debug, Clone, PartialEq)]

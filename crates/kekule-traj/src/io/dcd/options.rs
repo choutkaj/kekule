@@ -4,9 +4,9 @@ use super::super::{codec_context, FrameTimingPolicy};
 use super::{FIELDS, FORMAT};
 use crate::trajectory::reason::Reason;
 use crate::{TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
-use kekule::diagnostics::UnrepresentablePolicy;
-use kekule::diagnostics::{Carries, StatePolicies};
-use kekule::units::Time;
+use kekule_core::diagnostics::UnrepresentablePolicy;
+use kekule_core::diagnostics::{Carries, StatePolicies};
+use kekule_core::units::Time;
 
 /// Byte order used by DCD record markers and numeric payloads.
 ///

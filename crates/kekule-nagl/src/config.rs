@@ -1,7 +1,7 @@
 //! The supported NAGL configuration, shared by bundle validation and execution.
 use crate::{Error, ErrorKind, Result};
 
-use kekule::molecule::Element;
+use kekule_core::molecule::Element;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 

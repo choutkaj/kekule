@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use kekule::structure::{Geometry, StructureView};
-use kekule::topology::Topology;
+use kekule_core::structure::{Geometry, StructureView};
+use kekule_core::topology::Topology;
 
 use super::TrajectoryIoError;
 

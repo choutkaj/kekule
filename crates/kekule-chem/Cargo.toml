@@ -1,0 +1,46 @@
+[package]
+name = "kekule-chem"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/kekule-chem"
+# The package also ships RDKit-derived code (BSD-3-Clause, LICENSE-RDKit) and
+# the EEQ parameters of tad-multicharge and covalent radii of tad-mctc
+# (Apache-2.0, src/charges/eeq_graph/parameters.rs).
+license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND Apache-2.0"
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+description = "Chemistry for Kekule topologies: perception, CIP, stereo, hydrogens, SMILES and SMARTS, substructure search, tautomers, standardization, descriptors, and charges."
+publish = true
+# Tests and the shared fixtures they read (crates/kekule/tests/fixtures) are
+# not shipped; the workspace runs them.
+include = [
+    "/src/**",
+    "/README.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+    "/LICENSE-RDKit",
+]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true
+
+[features]
+# Runs independent work on rayon. Every result equals the single-threaded one,
+# for every thread count.
+parallel = ["kekule-core/parallel"]
+
+[dependencies]
+kekule-core.workspace = true
+
+[dev-dependencies]
+# Documentation examples use the umbrella paths. A path-only dependency is
+# dropped from the package.
+kekule = { path = "../kekule" }

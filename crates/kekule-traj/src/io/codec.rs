@@ -4,7 +4,7 @@ use crate::trajectory::reason::Reason;
 use std::io::{self, Read};
 
 use crate::{TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
-use kekule::diagnostics::{LimitExceeded, Resource};
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 
 use super::{codec_context, io_context, TrajectoryIoLimits};
 

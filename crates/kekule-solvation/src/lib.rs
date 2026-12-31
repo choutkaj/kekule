@@ -50,7 +50,7 @@
 //!
 //! - [`AlpbParameters::ash`], for the charges of OpenFF's Ash NAGL model,
 //!   `kekule_nagl::NaglModel::ash()`. Use it where these are available.
-//! - [`AlpbParameters::eeq_graph`], for those of [`kekule::charges::EeqGraph`].
+//! - [`AlpbParameters::eeq_graph`], for those of [`kekule::charges::EeqGraph`](kekule_chem::charges::EeqGraph).
 //!   It is less accurate, and poor for ions and highly fluorinated molecules.
 //!
 //! None is for [`kekule::charges::Gasteiger`]: a set fitted for it in the same

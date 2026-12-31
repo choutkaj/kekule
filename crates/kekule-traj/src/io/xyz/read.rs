@@ -1,9 +1,7 @@
 use super::*;
 use crate::trajectory::reason::Reason;
-use kekule::topology::AtomIndex;
-use kekule::xyz::frame::{
-    read_frame, read_tail, AtomLine, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
-};
+use kekule_core::topology::AtomIndex;
+use kekule_io::xyz::frame::{AtomLine, FrameLine, FrameLines, FrameSink, LineRole, XyzFault, read_frame, read_tail};
 
 /// Sequential XYZ reader over a caller-supplied buffered stream.
 pub struct XyzReader<R> {

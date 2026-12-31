@@ -2,10 +2,10 @@
 
 use crate::trajectory::reason::Reason;
 use crate::{TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
-use kekule::diagnostics::StatePolicies;
-use kekule::diagnostics::{GeometryField, WriteOmission, WriteReport};
-use kekule::structure::StructureView;
-use kekule::units::Time;
+use kekule_core::diagnostics::StatePolicies;
+use kekule_core::diagnostics::{GeometryField, WriteOmission, WriteReport};
+use kekule_core::structure::StructureView;
+use kekule_core::units::Time;
 
 use super::codec_context;
 

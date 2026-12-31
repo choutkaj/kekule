@@ -7,7 +7,7 @@
 //! periodic cell. Unwrapping uses continuity in fractional cell coordinates.
 //!
 //! Making molecules whole and imaging them, which need no frame order, are in
-//! [`kekule::structure::periodic`].
+//! [`kekule::structure::periodic`](kekule_core::structure::periodic).
 //!
 //! # Examples
 //!

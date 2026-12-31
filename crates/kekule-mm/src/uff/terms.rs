@@ -4,12 +4,12 @@
 //! Term selection follows `Code/GraphMol/ForceFieldHelpers/UFF/Builder.cpp`
 //! and the parameter formulas `Code/ForceField/UFF` of RDKit
 //! Release_2026_03_3; see THIRD_PARTY.md.
-use kekule::perception::{Perceived, Perception};
+use kekule_chem::perception::{Perceived, Perception};
 use std::collections::BTreeSet;
 
-use kekule::molecule::BondOrder;
-use kekule::perception::hybridization::Hybridization;
-use kekule::topology::{AtomIndex, BondIndex, Topology};
+use kekule_core::molecule::BondOrder;
+use kekule_chem::perception::hybridization::Hybridization;
+use kekule_core::topology::{AtomIndex, BondIndex, Topology};
 
 use crate::uff::atom_types::{lookup, nearest, AtomicParameters, KCAL, NM_PER_ANGSTROM};
 use crate::uff::coordination::{geometry, Geometry};

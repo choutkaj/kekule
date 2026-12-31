@@ -2,7 +2,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use kekule::diagnostics::{Cancellation, ProgressCallback};
+use kekule_core::diagnostics::{Cancellation, ProgressCallback};
 
 use crate::TrajectoryFormat;
 

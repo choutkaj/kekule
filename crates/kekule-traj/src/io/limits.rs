@@ -1,6 +1,6 @@
 use crate::trajectory::reason::Reason;
 use crate::{TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
-use kekule::diagnostics::{LimitExceeded, Resource};
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 
 /// Limits applied before attacker-controlled allocation, scanning, or seeking.
 #[derive(Debug, Clone, PartialEq, Eq)]

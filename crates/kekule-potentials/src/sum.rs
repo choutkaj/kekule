@@ -3,8 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use kekule::structure::StructureView;
-use kekule::topology::Topology;
+use kekule_core::structure::StructureView;
+use kekule_core::topology::Topology;
 
 use crate::error::{PotentialError, PotentialErrorKind};
 use crate::key::ComponentKey;

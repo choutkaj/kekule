@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use kekule::charges::ChargeOrigin;
+use kekule_chem::charges::ChargeOrigin;
 
 use crate::SolvationError;
 
@@ -89,7 +89,7 @@ impl AlpbParameters {
         .clone()
     }
 
-    /// The set fitted for the charges of [`kekule::charges::EeqGraph`], for
+    /// The set fitted for the charges of [`kekule::charges::EeqGraph`](kekule_chem::charges::EeqGraph), for
     /// molecules without Ash charges or programs without `kekule-nagl`.
     ///
     /// It covers the same ten elements as [`Self::ash`], not all those of the

@@ -3,10 +3,10 @@
 use std::any::Any;
 use std::fmt;
 
-use kekule::diagnostics::{Countable, LengthMismatch};
-use kekule::math::Vector3;
-use kekule::structure::StructureView;
-use kekule::topology::AtomIndex;
+use kekule_core::diagnostics::{Countable, LengthMismatch};
+use kekule_core::math::Vector3;
+use kekule_core::structure::StructureView;
+use kekule_core::topology::AtomIndex;
 
 use crate::potential::{max_norm, EvaluationError, EvaluationErrorKind};
 

@@ -1,6 +1,6 @@
 use super::*;
 use crate::trajectory::reason::Reason;
-use kekule::units::Time;
+use kekule_core::units::Time;
 
 pub(super) struct CheckedXtcReaderAdapter<R> {
     pub(super) reader: R,

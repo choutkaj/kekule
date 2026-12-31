@@ -1,7 +1,7 @@
 //! Bonded terms and constraints of a molecular-mechanics system.
 
-use kekule::topology::AtomIndex;
-use kekule::units::{Angle, Length, MolarEnergy};
+use kekule_core::topology::AtomIndex;
+use kekule_core::units::{Angle, Length, MolarEnergy};
 
 use crate::error::{finite, positive, MmParameter, MmSystemError, MmSystemErrorKind};
 

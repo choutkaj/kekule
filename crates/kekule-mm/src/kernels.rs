@@ -8,7 +8,7 @@
 //! are exact, uncapped derivatives, and coordinates are rejected only where a
 //! requested quantity is undefined.
 
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 use kekule_potentials::{SingularGeometry, TermKey};
 
 mod neighbors;

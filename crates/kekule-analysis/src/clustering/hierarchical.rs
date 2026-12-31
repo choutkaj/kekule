@@ -1,0 +1,759 @@
+//! Pairwise distance matrices and agglomerative hierarchical clustering.
+
+use crate::alignment::{
+    sealed, AlignedRmsdOptions, AlignmentOptions, Coordinates, FitAtoms, Kernel, Measured, Pairs,
+    RmsdScope,
+};
+use kekule_core::diagnostics::{Countable, IndexOutOfRange};
+use kekule_core::math::DisjointSets;
+use kekule_core::par::{FirstFailure, Stop, map_ranges};
+use kekule_core::structure::StructureSet;
+use kekule_core::units::Length;
+
+use super::driver::{fit_failure, invalid_cluster_count};
+use super::driver::{fits_per_work_item, undirected, Clustered, FittedAtoms};
+use super::Clustering;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
+
+/// Symmetric pairwise distances between the members of one clustering,
+/// stored once per unordered pair in nm.
+///
+/// Members are numbered by member position, from zero. The condensed order
+/// lists the pairs `(i, j)` with `i < j` row by row:
+/// `(0, 1), (0, 2), ..., (0, n - 1), (1, 2), ...`, the order SciPy's
+/// `squareform` uses. Build one from RMSDs over [`AllPairs`] with
+/// [`fitted_rmsd`](crate::alignment::fitted_rmsd) or its siblings, or from
+/// any other distances with [`Self::from_condensed`]. It stores
+/// `n (n - 1) / 2` values.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DistanceMatrix {
+    members: usize,
+    values: Vec<f64>,
+}
+
+impl DistanceMatrix {
+    /// Validates condensed distances between `members` members: exactly
+    /// `members (members - 1) / 2` finite, nonnegative lengths.
+    ///
+    /// # Errors
+    ///
+    /// - [`AnalysisErrorKind::MatrixTooLarge`] when the pair count overflows.
+    /// - [`AnalysisErrorKind::CondensedLength`] for the wrong number of
+    ///   distances, and [`AnalysisErrorKind::InvalidDistance`] naming the first
+    ///   negative or non-finite one.
+    pub fn from_condensed(members: usize, distances: Vec<f64>) -> Result<Self, AnalysisError> {
+        let expected = condensed_len(members)?;
+        let values = distances;
+        if values.len() != expected {
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::CondensedLength {
+                    members,
+                    expected,
+                    actual: values.len(),
+                },
+                format!(
+                    "{members} members need {expected} condensed distances. {} were given.",
+                    values.len()
+                ),
+            ));
+        }
+        if let Some(index) = values
+            .iter()
+            .position(|value| !(value.is_finite() && *value >= 0.0))
+        {
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::InvalidDistance { index },
+                format!("Condensed distance {index} is negative or not finite."),
+            ));
+        }
+        Ok(Self { members, values })
+    }
+
+    /// Number of members.
+    pub fn member_count(&self) -> usize {
+        self.members
+    }
+
+    /// Whether the matrix covers no members.
+    pub fn is_empty(&self) -> bool {
+        self.members == 0
+    }
+
+    /// The distance between two members in either order; zero for a member
+    /// and itself, and `None` outside the matrix.
+    pub fn get(&self, first: usize, second: usize) -> Option<Length> {
+        if first >= self.members || second >= self.members {
+            return None;
+        }
+        Some(Length::from_nm(self.at(first, second)))
+    }
+
+    /// Every distance in condensed order.
+    pub fn condensed(&self) -> &[f64] {
+        self.values.as_slice()
+    }
+
+    /// Agglomerative clustering of the members under `linkage`.
+    ///
+    /// Merges the two closest clusters until one remains, with the
+    /// nearest-neighbor chain algorithm in `O(n^2)` time. Every supported
+    /// linkage is monotone, so merges come out in nondecreasing height. Ties
+    /// are deterministic: a nearest-neighbor search keeps the previous chain
+    /// member, then the lowest index, and equal heights keep merge order.
+    pub fn dendrogram(&self, linkage: Linkage) -> Dendrogram {
+        let joins = nearest_neighbor_chain(self, linkage);
+        Dendrogram::from_joins(self.members, joins)
+    }
+
+    /// The distance between two members in nm.
+    pub(super) fn at(&self, first: usize, second: usize) -> f64 {
+        match first.cmp(&second) {
+            std::cmp::Ordering::Equal => 0.0,
+            std::cmp::Ordering::Less => self.values[condensed_index(self.members, first, second)],
+            std::cmp::Ordering::Greater => {
+                self.values[condensed_index(self.members, second, first)]
+            }
+        }
+    }
+}
+
+/// Distances rescaled for summing weighted objectives over the members.
+///
+/// Every distance is multiplied by one power of two, the largest that keeps
+/// `4 n` times the largest distance finite: one unless distances come within
+/// that factor of `f64::MAX`. Objectives sum at most `3 n` distances
+/// weighted by at most one, so they stay finite with room for rounding.
+/// Scaling by a power of two is exact barring underflow, and rounding
+/// commutes with it, so scaled objectives compare and tie exactly as
+/// unscaled ones would without overflow. Scaled values only compare with one
+/// another.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ObjectiveDistances<'a> {
+    matrix: &'a DistanceMatrix,
+    scale: f64,
+}
+
+impl<'a> ObjectiveDistances<'a> {
+    pub(super) fn new(matrix: &'a DistanceMatrix) -> Self {
+        let largest = matrix.values.iter().copied().fold(0.0, f64::max);
+        let terms = 4.0 * matrix.members as f64;
+        let mut scale = 1.0;
+        while largest * scale * terms > f64::MAX {
+            scale *= 0.5;
+        }
+        Self { matrix, scale }
+    }
+
+    /// Number of members.
+    pub(super) fn len(&self) -> usize {
+        self.matrix.members
+    }
+
+    /// The scaled distance between two members in either order.
+    pub(super) fn at(&self, first: usize, second: usize) -> f64 {
+        self.matrix.at(first, second) * self.scale
+    }
+}
+
+/// How the distance between two clusters follows from member distances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Linkage {
+    /// The closest pair of members; clusters chain through close neighbors.
+    Single,
+    /// The farthest pair of members; a cut at height `h` leaves clusters
+    /// whose members are all within `h` of one another.
+    Complete,
+    /// The mean over all member pairs (UPGMA), counting each member once
+    /// regardless of its weight.
+    Average,
+}
+
+/// Where to cut a [`Dendrogram`] into flat clusters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Cut {
+    /// Apply every merge at most this finite, nonnegative height.
+    Height(Length),
+    /// Apply merges in order until this many clusters remain, from one to
+    /// the member count (zero only for no members).
+    Count(usize),
+}
+
+/// The merge tree of an agglomerative clustering.
+///
+/// Members are clusters `0..member_count`; merge `k` creates cluster
+/// `member_count + k`, the numbering SciPy's linkage matrices use. Merges
+/// are in nondecreasing height.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dendrogram {
+    members: usize,
+    merges: Vec<DendrogramMerge>,
+}
+
+/// One merge of two clusters in a [`Dendrogram`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DendrogramMerge {
+    clusters: [usize; 2],
+    height: f64,
+    size: usize,
+    /// One member of each merged cluster.
+    members: [usize; 2],
+}
+
+impl DendrogramMerge {
+    /// The two merged clusters, lower number first.
+    pub const fn clusters(&self) -> [usize; 2] {
+        self.clusters
+    }
+
+    /// The linkage distance between them.
+    pub const fn height(&self) -> Length {
+        Length::from_nm(self.height)
+    }
+
+    /// Number of members in the merged cluster.
+    pub const fn size(&self) -> usize {
+        self.size
+    }
+}
+
+impl Dendrogram {
+    /// Number of clustered members, the leaves of the tree.
+    pub fn member_count(&self) -> usize {
+        self.members
+    }
+
+    /// Every merge, in nondecreasing height.
+    pub fn merges(&self) -> &[DendrogramMerge] {
+        &self.merges
+    }
+
+    /// The flat cluster of every member after `cut`. Clusters are numbered
+    /// in order of their lowest member.
+    ///
+    /// # Errors
+    ///
+    /// For [`Cut::Height`], [`AnalysisErrorKind::InvalidOption`] when the height
+    /// is negative or not finite; for [`Cut::Count`], [`AnalysisErrorKind::InvalidClusterCount`]
+    /// when the count is outside one to the member count (zero only for no
+    /// members).
+    pub fn cut(&self, cut: Cut) -> Result<Vec<usize>, AnalysisError> {
+        let applied = match cut {
+            Cut::Height(height) => {
+                let height = height.as_nm();
+                if !(height.is_finite() && height >= 0.0) {
+                    return Err(AnalysisError::new(
+                        AnalysisErrorKind::InvalidOption,
+                        "The dendrogram cut height is negative or not finite.",
+                    ));
+                }
+                self.merges
+                    .iter()
+                    .take_while(|merge| merge.height <= height)
+                    .count()
+            }
+            Cut::Count(count) => {
+                let valid = if self.members == 0 {
+                    count == 0
+                } else {
+                    (1..=self.members).contains(&count)
+                };
+                if !valid {
+                    return Err(invalid_cluster_count(count, self.members));
+                }
+                self.members.saturating_sub(count)
+            }
+        };
+        let mut sets = DisjointSets::new(self.members);
+        for merge in &self.merges[..applied] {
+            sets.union(merge.members[0], merge.members[1]);
+        }
+        let mut labels = vec![usize::MAX; self.members];
+        let mut assignments = Vec::with_capacity(self.members);
+        let mut clusters = 0;
+        for member in 0..self.members {
+            let root = sets.find(member);
+            if labels[root] == usize::MAX {
+                labels[root] = clusters;
+                clusters += 1;
+            }
+            assignments.push(labels[root]);
+        }
+        Ok(assignments)
+    }
+
+    /// The clustering of a set after `cut`, each cluster represented by its
+    /// heaviest member, the lowest of equal weights. Members are the
+    /// geometries with a log weight in `log_weights`, by increasing index,
+    /// and the clustering covers every geometry of `log_weights`; without
+    /// log weights, members are geometries `0..member_count`. It needs no
+    /// distances, so a kept dendrogram cuts again cheaply.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Self::cut`], and
+    /// [`AnalysisErrorKind::MatrixMismatch`] when the dendrogram has another
+    /// number of members than `log_weights` has log weights, and
+    /// [`AnalysisErrorKind::Geometry`] for a log weight that is not finite.
+    pub fn clustering(
+        &self,
+        cut: Cut,
+        log_weights: Option<&[Option<f64>]>,
+    ) -> Result<Clustering, AnalysisError> {
+        let clustered = Clustered::new(log_weights.map_or(self.members, <[_]>::len), log_weights)?;
+        clustered.check_matrix(self.members)?;
+        let assignments = self.cut(cut)?;
+        let clusters = assignments.iter().max().map_or(0, |last| last + 1);
+        let mut members = vec![Vec::new(); clusters];
+        for (member, cluster) in assignments.iter().enumerate() {
+            members[*cluster].push(member);
+        }
+        let representatives = members
+            .iter()
+            .map(|members| clustered.heaviest(members))
+            .collect::<Vec<_>>();
+        Ok(clustered.clustering(&assignments, &representatives))
+    }
+
+    /// Numbers merges found in any order, given as joined members and
+    /// heights, after a stable sort by height.
+    fn from_joins(members: usize, mut joins: Vec<(usize, usize, f64)>) -> Self {
+        joins.sort_by(|a, b| a.2.total_cmp(&b.2));
+        let mut sets = DisjointSets::new(members);
+        let mut cluster = (0..members).collect::<Vec<_>>();
+        let mut size = vec![1; members];
+        let merges = joins
+            .into_iter()
+            .enumerate()
+            .map(|(index, (first, second, height))| {
+                let (a, b) = (sets.find(first), sets.find(second));
+                let mut clusters = [cluster[a], cluster[b]];
+                clusters.sort_unstable();
+                let root = sets.union(a, b);
+                cluster[root] = members + index;
+                size[root] = size[a] + size[b];
+                DendrogramMerge {
+                    clusters,
+                    height,
+                    size: size[root],
+                    members: [first, second],
+                }
+            })
+            .collect();
+        Self { members, merges }
+    }
+}
+
+impl Clustered {
+    fn cluster_hierarchical(
+        &self,
+        distances: &DistanceMatrix,
+        linkage: Linkage,
+        cut: Cut,
+    ) -> Result<Clustering, AnalysisError> {
+        self.check_matrix(distances.member_count())?;
+        let assignments = distances.dendrogram(linkage).cut(cut)?;
+        let representatives = weighted_medoids(&self.scaled_weights(), distances, &assignments);
+        Ok(self.clustering(&assignments, &representatives))
+    }
+}
+
+/// The RMSDs between members, over pair sets that index the members'
+/// loaded coordinates.
+struct PairFits<'s, 'w> {
+    kernel: Kernel<'w, &'s [Pairs]>,
+}
+
+impl PairFits<'_, '_> {
+    /// The RMSD of every unordered pair of `members`, in condensed order,
+    /// with failures naming the geometries `geometries` lists.
+    fn all_pairs(
+        &self,
+        members: &[Coordinates<'_>],
+        geometries: &[usize],
+        fits_per_work_item: usize,
+    ) -> Result<Vec<f64>, AnalysisError> {
+        let count = members.len();
+        let expected = condensed_len(count)?;
+        let failure = FirstFailure::new();
+        let ranges = map_ranges(expected, fits_per_work_item, |pairs| {
+            let (mut moving, mut reference) = condensed_pair(count, pairs.start);
+            let mut values = Vec::with_capacity(pairs.len());
+            for pair in pairs {
+                if failure.precedes(pair) {
+                    return Err(Stop::Superseded);
+                }
+                let value = self
+                    .kernel
+                    .measure(members[moving], members[reference])
+                    .map_err(|source| {
+                        failure.record(pair);
+                        let (first, second) = (geometries[moving], geometries[reference]);
+                        AnalysisError::new(
+                            AnalysisErrorKind::PairRmsd { first, second },
+                            format!("Cannot measure the RMSD of geometries {first} and {second}."),
+                        )
+                        .with_source(source)
+                    })?;
+                values.push(value);
+                reference += 1;
+                if reference == count {
+                    moving += 1;
+                    reference = moving + 1;
+                }
+            }
+            Ok(values)
+        });
+        let mut values = Vec::with_capacity(expected);
+        for range in ranges {
+            values.extend(range.map_err(Stop::into_error)?);
+        }
+        Ok(values)
+    }
+}
+
+/// Every unordered pair of listed geometries of a set, the scope of a
+/// pairwise RMSD matrix: [`rmsd`](crate::alignment::rmsd),
+/// [`fitted_rmsd`](crate::alignment::fitted_rmsd) or
+/// [`aligned_rmsd`](crate::alignment::aligned_rmsd) over it gives a
+/// [`DistanceMatrix`].
+///
+/// Every geometry is a member unless [`Self::indices`] lists some; member
+/// `i` of the matrix is the `i`th listed geometry. To match
+/// [`cluster_hierarchical`] or
+/// [`cluster_k_medoids`](super::cluster_k_medoids) under log weights, list the
+/// geometries that have one, by increasing index.
+///
+/// The pairing is a selection or a
+/// [`SymmetricSelection`](crate::alignment::SymmetricSelection) of the set's
+/// layout, so each distance is the same whichever member moves; an
+/// [`AtomCorrespondence`](crate::alignment::AtomCorrespondence) is rejected.
+/// Each unordered pair is measured once, lower member moving:
+/// `n (n - 1) / 2` measurements (times symmetry permutations). Only each
+/// member's paired atoms are kept in memory.
+///
+/// With the `parallel` feature, members load and pairs are measured on
+/// rayon; the matrix, or the error of the first failing pair in condensed
+/// order, equals the single-threaded one.
+///
+/// ```
+/// use kekule::alignment::fitted_rmsd;
+/// use kekule::clustering::{cluster_hierarchical, AllPairs, Cut, Linkage};
+/// use kekule::math::Point3;
+/// use kekule::structure::{Geometry, Positions, StructureSet};
+/// use kekule::topology::AtomSelection;
+/// use kekule::units::Length;
+///
+/// let topology = kekule::smiles::read("CCO", &Default::default())?.topology;
+/// let mut set = StructureSet::new(topology.clone());
+/// for stretch in [1.0, 1.0, 1.01, 1.3, 1.31] {
+///     let points = [
+///         Point3::new(0.0, 0.0, 0.0),
+///         Point3::new(1.5 * stretch, 0.0, 0.0),
+///         Point3::new(2.0, 1.2, 0.0),
+///     ];
+///     set.push(Geometry::new(Positions::from_angstrom(points)?))?;
+/// }
+/// // Geometries 1 to 4 weigh the same; geometry 0 is left out.
+/// let log_weights = [None, Some(0.0), Some(0.0), Some(0.0), Some(0.0)];
+/// let weighted = (0..set.len()).filter(|&index| log_weights[index].is_some());
+///
+/// let atoms = AtomSelection::all(topology);
+/// let pairs = AllPairs::new(&set).indices(weighted);
+/// let matrix = fitted_rmsd(pairs, &atoms, Default::default())?;
+/// assert_eq!(matrix.member_count(), 4);
+/// let cut = Cut::Height(Length::from_angstrom(0.1));
+/// let clustering =
+///     cluster_hierarchical(&set, &matrix, Some(&log_weights), Linkage::Complete, cut)?;
+/// // By geometry: geometries 1 and 2, then 3 and 4.
+/// assert_eq!(clustering.cluster_of(2), Some(0));
+/// assert_eq!(clustering.cluster_of(3), Some(1));
+/// assert_eq!(clustering.cluster_of(0), None);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Over this scope the RMSD functions fail with
+/// - [`AnalysisErrorKind::DirectedCorrespondence`] when a pairing is an
+///   [`AtomCorrespondence`](crate::alignment::AtomCorrespondence);
+/// - [`AnalysisErrorKind::Alignment`] when a pairing does not belong to the
+///   set's layout, has too few pairs, or the explicit weights are invalid;
+/// - [`AnalysisErrorKind::PairRmsd`] naming both geometries when one pair's
+///   fit or measurement fails;
+/// - [`AnalysisErrorKind::MatrixTooLarge`] when the pair count overflows;
+/// - [`AnalysisErrorKind::IndexOutOfRange`] for the first listed index past
+///   the set's geometries.
+#[derive(Clone)]
+pub struct AllPairs<'a> {
+    set: &'a StructureSet,
+    indices: Option<Vec<usize>>,
+}
+
+impl<'a> AllPairs<'a> {
+    /// Every pair of `set`'s geometries.
+    pub fn new(set: &'a StructureSet) -> Self {
+        Self { set, indices: None }
+    }
+
+    /// Pairs only the geometries `indices` lists; member `i` of the matrix
+    /// is the `i`th of them.
+    #[must_use]
+    pub fn indices(mut self, indices: impl IntoIterator<Item = usize>) -> Self {
+        self.indices = Some(indices.into_iter().collect());
+        self
+    }
+
+    /// The pairwise matrix of what `measured` measures.
+    fn matrix(self, measured: Measured<'_, '_>) -> Result<DistanceMatrix, AnalysisError> {
+        let members = self
+            .indices
+            .unwrap_or_else(|| (0..self.set.len()).collect());
+        if let Some(&index) = members.iter().find(|&&index| index >= self.set.len()) {
+            return Err(AnalysisError::index_out_of_range(IndexOutOfRange::new(
+                Countable::Geometry,
+                index,
+                self.set.len(),
+            )));
+        }
+        let pairings = measured
+            .pairings()
+            .into_iter()
+            .map(undirected)
+            .collect::<Result<Vec<_>, _>>()?;
+        let count = members.len();
+        condensed_len(count)?;
+        let Some(&first) = members.first() else {
+            return Ok(DistanceMatrix {
+                members: 0,
+                values: Vec::new(),
+            });
+        };
+        let fitted = FittedAtoms::new(self.set, first, &pairings)?;
+        let pair_count = pairings.iter().map(|atoms| atoms.pair_count()).sum();
+        let kernel = measured
+            .kernel(fitted.sets.iter().map(Vec::as_slice))
+            .map_err(fit_failure)?;
+        let loaded = fitted.load(self.set, &members);
+        let coordinates = FittedAtoms::coordinates(&loaded);
+        let fits = PairFits { kernel };
+        let values = fits.all_pairs(&coordinates, &members, fits_per_work_item(pair_count))?;
+        Ok(DistanceMatrix {
+            members: count,
+            values,
+        })
+    }
+}
+
+impl std::fmt::Debug for AllPairs<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AllPairs")
+            .field("len", &self.set.len())
+            .field("indices", &self.indices)
+            .finish()
+    }
+}
+
+impl sealed::Sealed for AllPairs<'_> {}
+
+impl<'a> RmsdScope<'a> for AllPairs<'a> {
+    type Output = DistanceMatrix;
+    type Error = AnalysisError;
+
+    fn direct(
+        self,
+        atoms: FitAtoms<'a>,
+        options: AlignmentOptions<'_>,
+        _: sealed::Token,
+    ) -> Result<DistanceMatrix, AnalysisError> {
+        self.matrix(Measured::Direct(atoms, options))
+    }
+
+    fn fitted(
+        self,
+        atoms: FitAtoms<'a>,
+        options: AlignmentOptions<'_>,
+        _: sealed::Token,
+    ) -> Result<DistanceMatrix, AnalysisError> {
+        self.matrix(Measured::Fitted(atoms, options))
+    }
+
+    fn aligned(
+        self,
+        fit: FitAtoms<'a>,
+        measurement: FitAtoms<'a>,
+        options: AlignedRmsdOptions<'_>,
+        _: sealed::Token,
+    ) -> Result<DistanceMatrix, AnalysisError> {
+        self.matrix(Measured::Aligned(fit, measurement, options))
+    }
+}
+
+/// The weighted medoid of every cluster of `assignments`, whose clusters
+/// are numbered densely from zero, with members weighted by `weights`.
+fn weighted_medoids(
+    weights: &[f64],
+    distances: &DistanceMatrix,
+    assignments: &[usize],
+) -> Vec<usize> {
+    let distances = ObjectiveDistances::new(distances);
+    let clusters = assignments.iter().max().map_or(0, |last| last + 1);
+    let mut members = vec![Vec::new(); clusters];
+    for (member, cluster) in assignments.iter().enumerate() {
+        members[*cluster].push(member);
+    }
+    members
+        .iter()
+        .map(|cluster| {
+            let mut best = (cluster[0], f64::INFINITY);
+            for candidate in cluster {
+                let cost = cluster
+                    .iter()
+                    .map(|other| weights[*other] * distances.at(*candidate, *other))
+                    .sum::<f64>();
+                if cost < best.1 {
+                    best = (*candidate, cost);
+                }
+            }
+            best.0
+        })
+        .collect()
+}
+
+/// Hierarchical clustering of the members of `set` on `distances` indexed by
+/// member position ([`AllPairs`] over the same members), cut into flat
+/// clusters. Members are the geometries with a log weight in
+/// `log_weights`, or every geometry with equal weight without log weights.
+///
+/// The dendrogram depends on distances only
+/// ([`DistanceMatrix::dendrogram`]). Each cluster is represented by its
+/// weighted medoid, the member minimizing `sum_j w_j d(i, j)` over the
+/// cluster, ties to the lowest index. Clusters are numbered in order of
+/// their lowest member.
+///
+/// # Errors
+///
+/// [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
+/// set, [`AnalysisErrorKind::MatrixMismatch`] when the matrix
+/// covers a different member count, and the errors of
+/// [`Dendrogram::cut`] for `cut`.
+pub fn cluster_hierarchical(
+    set: &StructureSet,
+    distances: &DistanceMatrix,
+    log_weights: Option<&[Option<f64>]>,
+    linkage: Linkage,
+    cut: Cut,
+) -> Result<Clustering, AnalysisError> {
+    Clustered::new(set.len(), log_weights)?.cluster_hierarchical(distances, linkage, cut)
+}
+
+/// The number of unordered pairs of `members` members.
+fn condensed_len(members: usize) -> Result<usize, AnalysisError> {
+    members
+        .checked_mul(members.saturating_sub(1))
+        .map(|pairs| pairs / 2)
+        .ok_or_else(|| {
+            AnalysisError::new(
+                AnalysisErrorKind::MatrixTooLarge { members },
+                format!("The pairwise distances of {members} members are too many to store."),
+            )
+        })
+}
+
+/// The condensed position of the pair `(first, second)` with `first < second`.
+fn condensed_index(members: usize, first: usize, second: usize) -> usize {
+    first * members - first * (first + 1) / 2 + (second - first - 1)
+}
+
+/// The pair `(first, second)` at condensed position `index`, the inverse of
+/// [`condensed_index`]; `(members - 1, members)` just past the last pair.
+fn condensed_pair(members: usize, mut index: usize) -> (usize, usize) {
+    let mut first = 0;
+    while first + 1 < members && index >= members - 1 - first {
+        index -= members - 1 - first;
+        first += 1;
+    }
+    (first, first + 1 + index)
+}
+
+/// Joins of the nearest-neighbor chain algorithm (Müllner 2011, sec. 3.2),
+/// as `(member, member, height)` in the order they are found.
+///
+/// Slot `s` always holds the cluster containing member `s`; a merge keeps
+/// the lower slot and retires the higher one.
+fn nearest_neighbor_chain(
+    distances: &DistanceMatrix,
+    linkage: Linkage,
+) -> Vec<(usize, usize, f64)> {
+    let members = distances.members;
+    let mut working = distances.values.clone();
+    let at = |working: &[f64], first: usize, second: usize| {
+        let (low, high) = if first < second {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        working[condensed_index(members, low, high)]
+    };
+    let mut active = vec![true; members];
+    let mut size = vec![1_usize; members];
+    let mut joins = Vec::with_capacity(members.saturating_sub(1));
+    let mut chain: Vec<usize> = Vec::new();
+    for _ in 1..members {
+        if chain.is_empty() {
+            chain.push(
+                active
+                    .iter()
+                    .position(|alive| *alive)
+                    .expect("two clusters remain"),
+            );
+        }
+        let (a, b) = loop {
+            let current = *chain.last().expect("nonempty chain");
+            let previous = chain.len().checked_sub(2).map(|index| chain[index]);
+            // Keeping the previous chain member on ties guarantees progress.
+            let mut nearest = previous.map(|slot| (slot, at(&working, current, slot)));
+            for (slot, alive) in active.iter().enumerate() {
+                if !*alive || slot == current {
+                    continue;
+                }
+                let distance = at(&working, current, slot);
+                if nearest.is_none_or(|(_, best)| distance < best) {
+                    nearest = Some((slot, distance));
+                }
+            }
+            let (next, _) = nearest.expect("another active cluster");
+            if Some(next) == previous {
+                chain.truncate(chain.len() - 2);
+                break (current, next);
+            }
+            chain.push(next);
+        };
+        let (low, high) = if a < b { (a, b) } else { (b, a) };
+        joins.push((low, high, at(&working, low, high)));
+        for (slot, alive) in active.iter().enumerate() {
+            if !*alive || slot == low || slot == high {
+                continue;
+            }
+            let (to_low, to_high) = (at(&working, low, slot), at(&working, high, slot));
+            let merged = match linkage {
+                Linkage::Single => to_low.min(to_high),
+                Linkage::Complete => to_low.max(to_high),
+                Linkage::Average => {
+                    // Stepping from one input towards the other cannot
+                    // overflow near `f64::MAX`, as summing scaled inputs
+                    // would; clamping keeps rounding inside the inputs' range.
+                    let (low_size, high_size) = (size[low] as f64, size[high] as f64);
+                    let fraction = high_size / (low_size + high_size);
+                    (to_low + (to_high - to_low) * fraction)
+                        .clamp(to_low.min(to_high), to_low.max(to_high))
+                }
+            };
+            let (first, second) = if low < slot { (low, slot) } else { (slot, low) };
+            working[condensed_index(members, first, second)] = merged;
+        }
+        size[low] += size[high];
+        active[high] = false;
+    }
+    joins
+}
+
+#[cfg(test)]
+mod tests;

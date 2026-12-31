@@ -1,11 +1,11 @@
 //! A codec's decoded frame state as a [`Geometry`].
 
-use kekule::diagnostics::EditError;
-use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::OwnerProperties;
-use kekule::structure::{Geometry, GeometryBuilder};
-use kekule::topology::Topology;
-use kekule::units::LengthUnit;
+use kekule_core::diagnostics::EditError;
+use kekule_core::math::{PeriodicCell, Point3, Vector3};
+use kekule_core::properties::OwnerProperties;
+use kekule_core::structure::{Geometry, GeometryBuilder};
+use kekule_core::topology::Topology;
+use kekule_core::units::LengthUnit;
 
 /// The state of a frame a codec decoded: positions in the unit it decoded
 /// them in, cell, velocities in nm/ps, forces in kJ/(mol·nm), and frame

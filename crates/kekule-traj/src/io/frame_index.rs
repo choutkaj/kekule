@@ -19,7 +19,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kekule::diagnostics::{Cancellation, LimitExceeded, Progress, ProgressCallback, Resource};
+use kekule_core::diagnostics::{Cancellation, LimitExceeded, Progress, ProgressCallback, Resource};
 
 use crate::{TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
 

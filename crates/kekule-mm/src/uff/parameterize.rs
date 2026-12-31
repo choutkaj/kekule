@@ -1,6 +1,6 @@
 //! The parameterization entry point.
-use kekule::structure::StructureView;
-use kekule::topology::AtomIndex;
+use kekule_core::structure::StructureView;
+use kekule_core::topology::AtomIndex;
 
 use crate::uff::atom_types::UffAtomType;
 use crate::uff::parameters::{UffAngle, UffBond, UffInversion, UffParameters, UffTorsion};
@@ -12,7 +12,7 @@ use crate::ForceFieldError;
 /// structure's topology.
 ///
 /// Each unique molecule
-/// ([`Topology::unique_molecules`](kekule::topology::Topology::unique_molecules))
+/// ([`Topology::unique_molecules`](kekule_core::topology::Topology::unique_molecules))
 /// is typed once, on a
 /// private perceived copy of its first molecule, and its terms are repeated
 /// for every molecule equal to it. Typing reads only the

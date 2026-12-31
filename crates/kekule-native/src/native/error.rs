@@ -1,0 +1,84 @@
+//! The terms native failures name: the kinds of object a native input holds,
+//! and the typed detail of native read failures.
+use std::fmt;
+
+#[cfg(doc)]
+use kekule_core::{diagnostics::{DiagnosticKind, FormatError}, structure::{Structure, StructureSet}, topology::Topology};
+#[cfg(doc)]
+use kekule_io::provenance::{SourcedStructure, SourcedStructureSet};
+
+/// The kind of object a native input holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NativeKind {
+    /// A [`Topology`].
+    Topology,
+    /// A [`Structure`].
+    Structure,
+    /// A [`Structure`] with its source's provenance, a
+    /// [`SourcedStructure`].
+    SourcedStructure,
+    /// A [`StructureSet`].
+    StructureSet,
+    /// A [`StructureSet`] with one provenance per geometry, a
+    /// [`SourcedStructureSet`].
+    SourcedStructureSet,
+}
+
+impl fmt::Display for NativeKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Topology => "topology",
+            Self::Structure => "structure",
+            Self::SourcedStructure => "structure with provenance",
+            Self::StructureSet => "structure set",
+            Self::SourcedStructureSet => "structure set with provenance",
+        })
+    }
+}
+
+/// A failure specific to reading native input: the typed
+/// [`format_detail`](FormatError::format_detail) of a native
+/// [`FormatError`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NativeReadErrorKind {
+    /// The input does not start with the native format's magic bytes; the
+    /// kind is [`DiagnosticKind::Syntax`].
+    Magic,
+    /// The input starts with the magic bytes of the pre-release native
+    /// format, which is no longer read; the kind is
+    /// [`DiagnosticKind::Unsupported`].
+    PreRelease,
+    /// The input holds a critical chunk this reader does not know, written
+    /// by a newer Kekule; the kind is [`DiagnosticKind::Unsupported`].
+    Chunk {
+        /// The chunk's four-letter tag.
+        tag: [u8; 4],
+    },
+    /// The input is in a native format version above the newest this reader
+    /// reads, so a newer Kekule wrote it; the kind is
+    /// [`DiagnosticKind::Unsupported`].
+    Version {
+        /// The version the input declares.
+        found: u32,
+        /// The oldest version this reader reads.
+        oldest: u32,
+        /// The newest version this reader reads, the one its writer writes.
+        newest: u32,
+    },
+    /// The input's checksum does not match its content; the kind is
+    /// [`DiagnosticKind::Inconsistent`].
+    Checksum {
+        /// The checksum the input stores.
+        stored: u32,
+        /// The checksum of the content read.
+        computed: u32,
+    },
+    /// The input holds a different kind of object than the projection
+    /// requested; the kind is [`DiagnosticKind::Inconsistent`].
+    Kind {
+        /// The kind the projection requires.
+        expected: NativeKind,
+        /// The kind the input holds.
+        found: NativeKind,
+    },
+}

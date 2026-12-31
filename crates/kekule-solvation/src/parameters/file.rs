@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use kekule::molecule::Element;
+use kekule_core::molecule::Element;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
