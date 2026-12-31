@@ -1,4 +1,7 @@
-use crate::molecule::*;
+use crate::molecule::BondOrder;
+use crate::topology::graph::Graph;
+use crate::topology::AtomIndex;
+use crate::topology::BondIndex;
 
 /// A maximal chain of cumulated double bonds, from
 /// [`Topology::cumulated_chain`](crate::topology::Topology::cumulated_chain): double bonds joined at atoms that have two

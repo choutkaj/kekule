@@ -12,11 +12,12 @@ use crate::fixed_u32_id::FixedId;
 use crate::normalization::{finish_draft, localize_source_aromatic_bonds, working_topology};
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use crate::{
-    molecule::{Atom, AtomRadical, BondOrder, Element, Graph, ImplicitHydrogens},
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
     stereo::{
         AlleneStereo, AxisOrientation, StereoCarrier, StereoElement, StereoElementId,
         StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
     },
+    topology::graph::Graph,
 };
 use crate::{
     normalization::{canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo},

@@ -1,7 +1,8 @@
 //! Stereogenic candidate detection and chemical cleanup of represented
 //! stereo assertions.
 use crate::diagnostics::ChemistryError;
-use crate::molecule::*;
+use crate::molecule::Bond;
+use crate::molecule::BondOrder;
 use crate::perception::Perceived;
 use crate::stereo::has_axis_stereo;
 use crate::stereo::CumulatedChain;
@@ -10,7 +11,10 @@ use crate::stereo::StereoCarrier;
 use crate::stereo::StereoElement;
 use crate::stereo::StereoElementId;
 use crate::stereo::StereoFocus;
+use crate::topology::graph::Graph;
 use crate::topology::graph::Removals;
+use crate::topology::AtomIndex;
+use crate::topology::BondIndex;
 use crate::topology::{EditMap, Topology};
 
 mod axis_geometry;

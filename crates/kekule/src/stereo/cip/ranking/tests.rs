@@ -1,6 +1,8 @@
 use super::*;
 use crate::diagnostics::Resource;
 use crate::perception::{Perceived, Perception};
+use crate::prelude::Atom;
+use crate::prelude::Element;
 use crate::stereo::AxisOrientation;
 use crate::stereo::AxisStereo;
 use crate::stereo::StereoCarrier;

@@ -16,9 +16,10 @@
 //! conjugation: its atom is not mancude and its duplicate keeps the real atomic
 //! number.
 
-use crate::molecule::*;
+use crate::molecule::Bond;
 use crate::perception::Perceived;
 use crate::perception::RingMembership;
+use crate::topology::AtomIndex;
 use crate::topology::Topology;
 
 use super::{cip_bond_order, AtomicNumberFraction};

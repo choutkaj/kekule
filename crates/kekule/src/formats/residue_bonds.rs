@@ -14,8 +14,9 @@ use crate::components::{
 };
 use crate::diagnostics::{Format, FormatError};
 use crate::math::Point3;
-use crate::molecule::{BondOrder, Element, Graph, ImplicitHydrogens};
+use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
 use crate::perception::valence::{is_metal, is_metal_donor};
+use crate::topology::graph::Graph;
 use crate::topology::{AtomIndex, Molecule, Topology};
 
 mod disulfides;

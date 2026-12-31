@@ -30,9 +30,10 @@ use crate::diagnostics::EditError;
 use crate::topology::TopologyProperties;
 use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
 use crate::{
-    molecule::{Atom, BondOrder, Element, Graph, ImplicitHydrogens},
+    molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
     perception::{Perception, PerceptionStep},
     stereo::{AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind},
+    topology::graph::Graph,
 };
 
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;

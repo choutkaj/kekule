@@ -3,7 +3,10 @@
 //! Follows `nitrogensCleanup` and `phosphorusCleanup` of RDKit 2026.03.3
 //! `MolOps.cpp`; see LICENSE-RDKit.
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::*;
+use crate::molecule::BondOrder;
+use crate::topology::graph::Graph;
+use crate::topology::AtomIndex;
+use crate::topology::BondIndex;
 use crate::topology::TopologyEditor;
 
 /// Whether [`TopologyEditor::normalize_pnictogens`] separates the N≡N of a

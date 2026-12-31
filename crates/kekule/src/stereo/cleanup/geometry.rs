@@ -1,7 +1,8 @@
 //! The configurations atom positions show: the readings that coordinate
 //! inference, source interpretation and writers share.
 use crate::math::{Point3, Vector3};
-use crate::molecule::*;
+use crate::molecule::Bond;
+use crate::molecule::BondOrder;
 use crate::stereo::marks::AtomPositionSource;
 use crate::stereo::AlleneStereo;
 use crate::stereo::AxisOrientation;
@@ -11,6 +12,8 @@ use crate::stereo::DoubleBondStereo;
 use crate::stereo::StereoCarrier;
 use crate::stereo::StereoElementKind;
 use crate::stereo::TetrahedralOrientation;
+use crate::topology::graph::Graph;
+use crate::topology::AtomIndex;
 use crate::topology::Topology;
 
 /// Whether the coordinates give an asserted configuration's own carriers the

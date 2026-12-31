@@ -1,4 +1,5 @@
 use super::*;
+use crate::topology::AtomIndex;
 use std::num::{NonZeroU16, NonZeroU32};
 
 /// The represented chemistry of one atom.

@@ -2,6 +2,7 @@ use super::*;
 use crate::diagnostics::DiagnosticKind;
 use crate::perception::Perceived;
 use crate::perception::Perception;
+use crate::prelude::Element;
 use crate::topology::TopologyEditor;
 
 #[test]

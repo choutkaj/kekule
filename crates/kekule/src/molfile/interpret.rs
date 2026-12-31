@@ -20,11 +20,12 @@ use crate::structure::{Positions, Structure};
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use crate::units::LengthUnit;
 use crate::{
-    molecule::{Atom, AtomRadical, BondOrder, Element, Graph, ImplicitHydrogens},
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
     stereo::{
         StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
         TetrahedralOrientation, TetrahedralStereo,
     },
+    topology::graph::Graph,
 };
 use crate::{
     normalization::{

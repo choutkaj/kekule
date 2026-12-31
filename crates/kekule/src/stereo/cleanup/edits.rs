@@ -23,7 +23,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::fixed_u32_id::FixedId;
 
-use crate::molecule::*;
+use crate::molecule::BondOrder;
+use crate::molecule::ImplicitHydrogens;
+use crate::topology::AtomIndex;
+use crate::topology::BondIndex;
 use crate::topology::{ExactKey, Topology};
 
 /// What the chemistry of a molecule makes of one stored stereo element.

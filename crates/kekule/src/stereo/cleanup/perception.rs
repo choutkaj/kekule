@@ -156,7 +156,7 @@ pub fn detect_stereo_candidates(
             LimitExceeded::new(Resource::Atoms, options.max_atoms, mol.atom_count()),
         ));
     }
-    crate::molecule::validate_represented_stereo(mol.graph())
+    crate::topology::validate_represented_stereo(mol.graph())
         .map_err(crate::stereo::cleanup::error::invalid_stereo)?;
     let complete = supplied.filter(|supplied| {
         let perception = supplied.perception();

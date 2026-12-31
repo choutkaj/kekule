@@ -11,7 +11,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::ControlFlow;
 
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind, LimitExceeded, Resource};
-use crate::molecule::{Atom, BondOrder, Graph, ImplicitHydrogens};
+use crate::molecule::{Atom, BondOrder, ImplicitHydrogens};
+use crate::topology::graph::Graph;
 use crate::topology::{AtomIndex, BondIndex, Topology};
 
 /// The atom that a branch of [`search_matchings`] pairs next.

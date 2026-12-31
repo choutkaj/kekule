@@ -10,11 +10,12 @@ use crate::stereo::StereoDescriptor;
 use crate::stereo::StereoElementId;
 use crate::stereo::StereoElementKind;
 use crate::stereo::TetrahedralStereo;
-use crate::{diagnostics::UnknownHydrogenCount, molecule::validate_represented_stereo};
+use crate::{diagnostics::UnknownHydrogenCount, topology::validate_represented_stereo};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use crate::molecule::*;
+use crate::molecule::BondOrder;
+use crate::topology::AtomIndex;
 use crate::topology::Topology;
 
 use super::{

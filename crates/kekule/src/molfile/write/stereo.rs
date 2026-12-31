@@ -8,8 +8,9 @@ use crate::math::Point3;
 use crate::stereo::marks::AtomPositionSource;
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use crate::{
-    molecule::{BondOrder, Graph},
+    molecule::BondOrder,
     stereo::{has_double_bond_stereo, StereoElement, StereoElementKind},
+    topology::graph::Graph,
 };
 use crate::{
     normalization::normalize_source_stereo,

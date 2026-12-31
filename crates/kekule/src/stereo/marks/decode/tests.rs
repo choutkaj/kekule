@@ -603,7 +603,7 @@ fn source_stereo_canonicalization_drops_and_reports_the_unpaired_mark() {
         stereo_api::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
             .expect("CIP assignment should succeed");
     assert_eq!(cip.assigned.len(), 1);
-    crate::molecule::validate_represented_stereo(molecule.graph())
+    crate::topology::validate_represented_stereo(molecule.graph())
         .expect("stored-state validation should succeed");
     let report = molecule
         .canonicalize_fixture_with_source_stereo(&source_stereo)

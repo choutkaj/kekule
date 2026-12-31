@@ -6,11 +6,13 @@ use crate::diagnostics::ChemistryError;
 use crate::molecule::valence_model::{
     explicit_valence, rdkit_default_valence, rdkit_outer_electrons,
 };
-use crate::molecule::*;
+use crate::molecule::BondOrder;
 use crate::perception::aromaticity::count_rdkit_like_atom_pi_electrons;
 use crate::perception::Perceived;
 use crate::perception::Perception;
 use crate::perception::PerceptionStep;
+use crate::topology::AtomIndex;
+use crate::topology::BondIndex;
 use crate::topology::Topology;
 use std::collections::BTreeSet;
 

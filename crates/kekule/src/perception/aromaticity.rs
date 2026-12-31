@@ -23,7 +23,11 @@ use crate::molecule::valence_model::{
     explicit_valence, rdkit_charge_adjusted_default_valence, rdkit_default_valence,
     rdkit_inferred_hydrogen_count, rdkit_outer_electrons,
 };
-use crate::molecule::*;
+use crate::molecule::Atom;
+use crate::molecule::AtomRadical;
+use crate::molecule::BondOrder;
+use crate::topology::AtomIndex;
+use crate::topology::BondIndex;
 use crate::topology::Topology;
 
 // RDKit's default model searches combinations of up to six candidate rings.

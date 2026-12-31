@@ -1,5 +1,6 @@
 //! Source stereo marks (directional bonds, wedges, crossed and drawn double
 //! bonds) decoded into stereo elements.
+use crate::prelude::BondOrder;
 use crate::stereo::has_allene_stereo;
 use crate::stereo::has_axis_stereo;
 use crate::stereo::has_double_bond_stereo;
@@ -21,9 +22,12 @@ use std::fmt;
 
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind, EditError, EditErrorKind};
 use crate::math::{Point3, Vector3};
-use crate::molecule::*;
+use crate::molecule::Bond;
 use crate::perception::RingMembership;
 use crate::stereo::marks::AtomPositionSource;
+use crate::topology::graph::Graph;
+use crate::topology::AtomIndex;
+use crate::topology::BondIndex;
 use crate::topology::Topology;
 use crate::{
     perception::rings::compute_ring_membership,
@@ -122,7 +126,7 @@ pub fn stereo_from_marks(
     marks: &[BondMark],
 ) -> Result<MarkedStereo, ChemistryError> {
     let graph = molecule.graph();
-    crate::molecule::validate_represented_stereo(graph).map_err(source_validation_error)?;
+    crate::topology::validate_represented_stereo(graph).map_err(source_validation_error)?;
     validate_source_stereo_marks(graph, marks)?;
     let (geometry, source_marks) = (positions, marks);
 

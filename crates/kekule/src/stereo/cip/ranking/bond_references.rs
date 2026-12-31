@@ -4,6 +4,7 @@ use super::*;
 use crate::diagnostics::UnknownHydrogenCount;
 use crate::perception::Perceived;
 use crate::stereo::StereoCarrier;
+use crate::topology::BondIndex;
 
 /// The caller supplies a live bond. Missing coordinate-bearing neighbors are
 /// normal absence; implicit hydrogens and phantom atoms are never references.
@@ -43,7 +44,7 @@ pub(crate) fn bond_reference_atoms(
     if left.len() == 1 && right.len() == 1 {
         return Ok((left[0] != right[0]).then_some([left[0], b, c, right[0]]));
     }
-    if let Err(error) = crate::molecule::validate_represented_stereo(mol.graph()) {
+    if let Err(error) = crate::topology::validate_represented_stereo(mol.graph()) {
         let crate::diagnostics::EditErrorKind::InvalidStereo(violations) = error.kind() else {
             unreachable!("stereo validation fails only with violations")
         };

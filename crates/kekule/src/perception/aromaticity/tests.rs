@@ -4,6 +4,7 @@ use crate::perception::rings::RingPerceptionOptions;
 use crate::perception::valence::perceive_valence;
 use crate::perception::Perceived;
 use crate::perception::Perception;
+use crate::prelude::Element;
 
 #[test]
 fn huckel_electron_count_does_not_narrow_large_candidate_systems() {

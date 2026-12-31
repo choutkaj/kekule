@@ -16,7 +16,6 @@ use std::collections::BTreeMap;
 
 use crate::diagnostics::{ChemistryError, Countable, LengthMismatch};
 use crate::math::Point3;
-use crate::molecule::*;
 use crate::stereo::cleanup::{
     allene_orientation_at, axis_orientation_in, coordinates_contradict, detect_stereo_candidates,
     double_bond_orientation_at, mapped_stereo_elements, perceived_for_stereo, plan_stereo_cleanup,
@@ -25,6 +24,7 @@ use crate::stereo::cleanup::{
 };
 use crate::stereo::marks::AtomPositionSource;
 use crate::structure::Positions;
+use crate::topology::AtomIndex;
 use crate::topology::{EditMap, Topology, TopologyEditor};
 
 mod stated;
@@ -99,7 +99,7 @@ pub fn infer_coordinate_stereo(
             positions.len(),
         )));
     }
-    crate::molecule::validate_represented_stereo(mol.graph())
+    crate::topology::validate_represented_stereo(mol.graph())
         .map_err(crate::stereo::cleanup::error::invalid_stereo)?;
     let perception = perceived_for_stereo(mol)?;
     let mol = Perceived::unchecked(mol, &perception);

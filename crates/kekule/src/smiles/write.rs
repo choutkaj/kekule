@@ -17,8 +17,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::{FormatError, LimitExceeded, Resource};
 use crate::formats::write_policy::SMILES_WRITE;
-use crate::molecule::*;
+use crate::molecule::Atom;
+use crate::molecule::AtomRadical;
+use crate::molecule::BondOrder;
+use crate::molecule::ImplicitHydrogens;
 use crate::perception::rings::{compute_ring_membership, ordered_atom_pair};
+use crate::topology::AtomIndex;
+use crate::topology::BondIndex;
 use crate::topology::{Molecule, Topology};
 
 use super::cx::group_center;

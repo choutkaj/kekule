@@ -21,7 +21,10 @@ use crate::fixed_u32_id::checked_id;
 
 use super::super::graph::{Graph, Removals};
 use super::{AtomIndex, BondIndex, TopologyEditor};
-use crate::molecule::*;
+use crate::molecule::valence_model;
+use crate::molecule::Atom;
+use crate::molecule::BondOrder;
+use crate::molecule::ImplicitHydrogens;
 
 /// A represented stereo element an edit removed because it no longer
 /// describes valid stereo, named by the draft indices of what it was about.

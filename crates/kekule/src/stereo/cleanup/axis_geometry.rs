@@ -1,4 +1,7 @@
-use crate::molecule::*;
+use crate::molecule::Atom;
+use crate::molecule::BondOrder;
+use crate::topology::graph::Graph;
+use crate::topology::AtomIndex;
 
 /// Conservative local trigonal geometry for the three explicit ligands needed
 /// by the supported atropisomer model. This reads localized bonds, charge and

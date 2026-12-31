@@ -1,6 +1,8 @@
-use crate::molecule::*;
 use crate::stereo::StereoElementId;
 use crate::stereo::StereoGroupId;
+use crate::topology::graph::Graph;
+use crate::topology::AtomIndex;
+use crate::topology::BondIndex;
 
 mod cumulated_chain;
 mod violation;

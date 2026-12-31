@@ -3,6 +3,8 @@ use crate::diagnostics::ChemistryErrorKind;
 use crate::diagnostics::{LimitExceeded, Resource};
 use crate::perception::Perception;
 use crate::perception::PerceptionStep;
+use crate::prelude::Atom;
+use crate::prelude::Element;
 use crate::topology::TopologyEditor;
 
 // Independent small-graph oracle: enumerate edge subsets, then recognize a

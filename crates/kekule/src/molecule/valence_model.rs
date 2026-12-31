@@ -1,6 +1,8 @@
 //! The valence model of represented chemistry: the valences an element and
 //! charge allow, and the hydrogens [`ImplicitHydrogens::Inferred`] stands for
 //! at an atom of a graph. Valence perception installs what it infers.
+use crate::topology::graph::Graph;
+use crate::topology::AtomIndex;
 use std::fmt;
 
 use super::*;

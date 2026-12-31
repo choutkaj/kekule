@@ -31,9 +31,6 @@ mod element;
 mod element_reference;
 pub mod valence_model;
 
-pub(crate) use crate::topology::graph::Graph;
-pub(crate) use crate::topology::validate_represented_stereo;
-pub(crate) use crate::topology::{AtomIndex, BondIndex};
 pub use atom_bond::{Atom, AtomRadical, Bond, BondOrder, ImplicitHydrogens};
 pub use element::Element;
 pub use element_reference::VanDerWaalsRadiusSource;

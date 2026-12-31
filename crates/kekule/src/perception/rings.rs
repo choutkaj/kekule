@@ -8,7 +8,10 @@ use crate::perception::Perception;
 use crate::perception::PerceptionStep;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-use crate::molecule::*;
+use crate::molecule::BondOrder;
+use crate::topology::graph::Graph;
+use crate::topology::AtomIndex;
+use crate::topology::BondIndex;
 use crate::topology::Topology;
 
 pub(crate) fn compute_ring_membership(mol: &Graph) -> RingMembership {

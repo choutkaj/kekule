@@ -1,7 +1,9 @@
 use super::atom_hydrogen_count;
-use crate::molecule::*;
+use crate::molecule::Atom;
+use crate::molecule::BondOrder;
 use crate::perception::Perceived;
 use crate::stereo::StereoCarrier;
+use crate::topology::AtomIndex;
 
 /// Local tetrahedral carrier geometry. Bond multiplicity changes electron
 /// counting, not the number of ligand directions (for example a phosphoryl O).

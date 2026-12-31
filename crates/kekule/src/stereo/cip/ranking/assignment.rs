@@ -13,6 +13,7 @@ use crate::stereo::StereoElementId;
 use crate::stereo::StereoElementKind;
 use crate::stereo::TetrahedralOrientation;
 use crate::stereo::TetrahedralStereo;
+use crate::topology::BondIndex;
 
 pub(super) enum CipElementAssignment {
     Assigned(StereoDescriptor),

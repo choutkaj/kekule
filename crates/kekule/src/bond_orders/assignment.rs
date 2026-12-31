@@ -13,8 +13,9 @@ use crate::diagnostics::{
 };
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
-use crate::molecule::{Atom, BondOrder, Element, Graph, ImplicitHydrogens};
+use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use crate::structure::Positions;
+use crate::topology::graph::Graph;
 use crate::topology::{AtomIndex, BondIndex, EditMap, Topology};
 use crate::units::{Angle, Length, ANGSTROM_PER_NM};
 

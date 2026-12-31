@@ -15,7 +15,11 @@ use crate::diagnostics::{
 use crate::formats::write_policy::SMILES_WRITE;
 use crate::hydrogens::RemoveHydrogensReport;
 use crate::molecule::valence_model::{allowed_valences, rdkit_default_valence};
-use crate::molecule::*;
+use crate::molecule::Atom;
+use crate::molecule::BondOrder;
+use crate::molecule::ImplicitHydrogens;
+use crate::topology::AtomIndex;
+use crate::topology::BondIndex;
 use crate::topology::Topology;
 
 use super::write::{
