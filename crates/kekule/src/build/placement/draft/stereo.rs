@@ -9,8 +9,8 @@ use crate::diagnostics::AnalysisError;
 use crate::math::{Point3, Vector3};
 use crate::stereo::cleanup::tetrahedral_orientation_from_points;
 use crate::stereo::{StereoCarrier, TetrahedralOrientation};
-use crate::topology::editor::placement::StoredCenter;
 use crate::topology::AtomIndex;
+use crate::topology::StoredCenter;
 
 #[cfg(doc)]
 use crate::diagnostics::AnalysisErrorKind;

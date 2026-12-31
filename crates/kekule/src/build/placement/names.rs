@@ -49,9 +49,9 @@ pub(crate) fn residue_names<'c>(
     residue: ResidueIndex,
     templates: TemplateSources<'c>,
 ) -> ResidueNames<'c> {
-    let templates = topology.residue_labels(residue).and_then(|labels| {
-        templates.named(labels.label_comp_id.as_deref().unwrap_or(&labels.name))
-    });
+    let templates = topology
+        .residue_name(residue)
+        .and_then(|name| templates.named(topology.residue_label_comp_id(residue).unwrap_or(name)));
     let taken = topology
         .residue_atoms(residue)
         .into_iter()
@@ -79,7 +79,7 @@ fn parent_name(
         .filter(|&neighbor| {
             topology
                 .atom(neighbor)
-                .is_some_and(|neighbor| neighbor.element.atomic_number() != 1)
+                .is_some_and(|neighbor| neighbor.element().atomic_number() != 1)
         })
         .find_map(|neighbor| {
             (topology.atom_residue(neighbor) == Some(residue))
@@ -103,7 +103,7 @@ fn parent_name(
 pub(crate) fn fragment_names(fragment: &Fragment) -> Vec<String> {
     let molecule = fragment.topology();
     let atoms = molecule.atom_ids().collect::<Vec<_>>();
-    let element = |atom| molecule.atom(atom).expect("fragment atom").element;
+    let element = |atom| molecule.atom(atom).expect("fragment atom").element();
     let is_hydrogen = |atom| element(atom).atomic_number() == 1;
     let mut names = vec![String::new(); atoms.len()];
     // Heavy atoms: their tag is the locant or number after the symbol.

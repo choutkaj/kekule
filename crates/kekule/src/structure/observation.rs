@@ -46,7 +46,8 @@ impl fmt::Display for MergeMismatch {
 
 /// The total weight after observing `weight`, which must be finite and
 /// positive, with a total that stays finite.
-pub(crate) fn next_total(index: usize, total: f64, weight: f64) -> Result<f64, GeometryError> {
+#[doc(hidden)]
+pub fn next_total(index: usize, total: f64, weight: f64) -> Result<f64, GeometryError> {
     if !weight.is_finite() || weight <= 0.0 {
         return Err(GeometryError::invalid_weight(index));
     }
@@ -58,7 +59,8 @@ pub(crate) fn next_total(index: usize, total: f64, weight: f64) -> Result<f64, G
 }
 
 /// The total weight after merging a total of `other`, which must stay finite.
-pub(crate) fn merged_total(total: f64, other: f64) -> Result<f64, GeometryError> {
+#[doc(hidden)]
+pub fn merged_total(total: f64, other: f64) -> Result<f64, GeometryError> {
     let next = total + other;
     if !next.is_finite() {
         return Err(GeometryError::merge_weight_overflow());
@@ -68,10 +70,8 @@ pub(crate) fn merged_total(total: f64, other: f64) -> Result<f64, GeometryError>
 
 /// Checks `log_weights` against a set of `len` geometries: one entry per
 /// geometry, each finite or absent.
-pub(crate) fn check_log_weights(
-    len: usize,
-    log_weights: &[Option<f64>],
-) -> Result<(), GeometryError> {
+#[doc(hidden)]
+pub fn check_log_weights(len: usize, log_weights: &[Option<f64>]) -> Result<(), GeometryError> {
     if log_weights.len() != len {
         return Err(GeometryError::log_weight_count(len, log_weights.len()));
     }
@@ -86,7 +86,8 @@ pub(crate) fn check_log_weights(
 
 /// `ln Σ exp(x)` over finite values, shifted by their largest so that no
 /// term overflows; negative infinity for none.
-pub(crate) fn log_sum_exp(values: impl Iterator<Item = f64> + Clone) -> f64 {
+#[doc(hidden)]
+pub fn log_sum_exp(values: impl Iterator<Item = f64> + Clone) -> f64 {
     let maximum = values.clone().fold(f64::NEG_INFINITY, f64::max);
     if maximum == f64::NEG_INFINITY {
         return maximum;
@@ -103,7 +104,8 @@ pub(crate) fn log_sum_exp(values: impl Iterator<Item = f64> + Clone) -> f64 {
 /// weights, or each geometry with a log weight with its probability among
 /// them. A probability below the smallest positive `f64` contributes
 /// nothing and is left out.
-pub(crate) fn observations(
+#[doc(hidden)]
+pub fn observations(
     len: usize,
     log_weights: Option<&[Option<f64>]>,
 ) -> Result<Vec<(usize, f64)>, GeometryError> {
@@ -131,7 +133,8 @@ pub(crate) fn observations(
 /// Observes `observations` of `set` in order through `observe` with its
 /// geometry index, its structure, and its weight: the one loop behind every
 /// reduction of a set.
-pub(crate) fn observe_each<E>(
+#[doc(hidden)]
+pub fn observe_each<E>(
     set: &StructureSet,
     observations: &[(usize, f64)],
     mut observe: impl FnMut(usize, StructureView<'_>, f64) -> Result<(), E>,

@@ -106,17 +106,17 @@ enum State {
 /// the builder's table.
 fn state(topology: &Topology, atom: AtomIndex) -> State {
     let value = atom_of(topology, atom);
-    let Some(charges) = builder_charges(value.element) else {
+    let Some(charges) = builder_charges(value.element()) else {
         return State::Fits;
     };
-    let Some(valences) = builder_valences(value.element, value.formal_charge) else {
+    let Some(valences) = builder_valences(value.element(), value.formal_charge()) else {
         return State::Charge(charges);
     };
     let bonded: usize = bonds_of(topology, atom)
-        .map(|(_, bond)| usize::from(bond.order.valence()))
+        .map(|(_, bond)| usize::from(bond.order().valence()))
         .sum();
     let radical = value
-        .radical
+        .radical()
         .map_or(0, |radical| usize::from(radical.electron_count()));
     let valence = bonded + radical + hydrogens_of(topology, atom);
     if valences
@@ -173,7 +173,7 @@ fn hydrogens_of(topology: &Topology, atom: AtomIndex) -> usize {
 }
 
 fn element_of(topology: &Topology, atom: AtomIndex) -> Element {
-    atom_of(topology, atom).element
+    atom_of(topology, atom).element()
 }
 
 /// The radii of an element, in nm, that its least
@@ -247,7 +247,7 @@ impl Scope<'_> {
                 State::Fits => {}
                 State::Charge(allowed) => issues.push(ValidationIssue::Charge {
                     atom,
-                    charge: atom_of(self.topology, atom).formal_charge,
+                    charge: atom_of(self.topology, atom).formal_charge(),
                     allowed,
                 }),
                 State::Valence(valence, allowed) => {
@@ -278,14 +278,14 @@ impl Scope<'_> {
                 // Each bond once: a bond of two targets from its lower atom.
                 // Coordination's length depends on the metal's environment.
                 if (self.targeted[other_index] && other_index < target)
-                    || bond.order == BondOrder::Dative
+                    || bond.order() == BondOrder::Dative
                 {
                     continue;
                 }
                 let ideal = ideal_bond_length(
                     element_of(self.topology, atom),
                     element_of(self.topology, other),
-                    bond.order,
+                    bond.order(),
                 )
                 .map(Length::as_nm)
                 .filter(|ideal| *ideal > 0.0);
@@ -316,7 +316,7 @@ impl Scope<'_> {
             .topology
             .atoms()
             .map(|(_, atom)| {
-                let element = atom.element;
+                let element = atom.element();
                 *by_element[usize::from(element.atomic_number())]
                     .get_or_insert_with(|| Radii::of(element))
             })
@@ -396,7 +396,7 @@ impl Scope<'_> {
         for center in centers {
             let atom = index(center);
             let arms: Vec<usize> = bonds_of(self.topology, atom)
-                .filter(|(_, bond)| !matches!(bond.order, BondOrder::Zero | BondOrder::Dative))
+                .filter(|(_, bond)| !matches!(bond.order(), BondOrder::Zero | BondOrder::Dative))
                 .map(|(_, bond)| bond.other_atom(atom).index())
                 .collect();
             if arms.len() < 2 {
@@ -493,7 +493,7 @@ fn donates(topology: &Topology, atom: AtomIndex) -> bool {
 /// takes none.
 fn accepts(topology: &Topology, atom: AtomIndex) -> bool {
     let lone_pair = || {
-        atom_of(topology, atom).formal_charge <= 0
+        atom_of(topology, atom).formal_charge() <= 0
             && atom_domains(topology, atom).is_some_and(|domains| domains.lone_pairs > 0)
     };
     match element_of(topology, atom) {

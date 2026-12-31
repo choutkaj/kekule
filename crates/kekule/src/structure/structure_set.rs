@@ -373,10 +373,8 @@ impl StructureSet {
 
     /// Applies one rigid transform per geometry transactionally: positions
     /// and cells move; velocities and forces rotate.
-    pub(crate) fn transform_geometries(
-        &mut self,
-        transforms: &[RigidTransform],
-    ) -> Result<(), EditError> {
+    #[doc(hidden)]
+    pub fn transform_geometries(&mut self, transforms: &[RigidTransform]) -> Result<(), EditError> {
         debug_assert_eq!(transforms.len(), self.len());
         let geometries = self
             .geometries

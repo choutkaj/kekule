@@ -236,8 +236,8 @@ impl Search {
                 keys.push(AtomKey {
                     molecule: index,
                     selected: false,
-                    element: value.element,
-                    isotope: value.isotope.map(std::num::NonZero::get),
+                    element: value.element(),
+                    isotope: value.isotope().map(std::num::NonZero::get),
                     hydrogens: topology.total_hydrogens(atom).ok_or(atom)?,
                 });
             }

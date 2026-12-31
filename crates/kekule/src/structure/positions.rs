@@ -207,7 +207,8 @@ impl Positions {
 impl EditError {
     /// The value at dense row `index` of positions, velocities, forces or
     /// per-atom scalars is not finite.
-    pub(crate) fn non_finite_row(index: usize) -> Self {
+    #[doc(hidden)]
+    pub fn non_finite_row(index: usize) -> Self {
         Self::new(
             EditErrorKind::NonFinite { index: Some(index) },
             format!("The value in row {index} is not finite."),

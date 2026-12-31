@@ -11,7 +11,10 @@ use crate::molecule::{Atom, Bond, BondOrder};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 pub(crate) use labeling::{canonical_labels, LabelStereo, LabelingGraph};
-pub(crate) use refinement::{dense_ranks, refine_infallibly};
+#[doc(hidden)]
+pub use refinement::dense_ranks;
+#[doc(hidden)]
+pub use refinement::refine_infallibly;
 
 /// Canonical symmetry classes of a molecule's atoms, from
 /// [`canonical_atom_ranking`].

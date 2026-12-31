@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use super::labels::author_label;
 use super::{AmbiguousLabel, AtomCorrespondence, CorrespondenceSide};
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
-use crate::sequence::{self, ChainSequence, SequenceAlignment, SequenceOptions};
+use crate::sequence::{
+    align, chain_sequences, scores_alike, ChainSequence, SequenceAlignment, SequenceOptions,
+};
 use crate::topology::{AtomIndex, AtomSelection, Topology};
 
 /// An [`AtomCorrespondence`] from [`AtomCorrespondence::from_sequence`],
@@ -64,9 +66,9 @@ impl AtomCorrespondence {
     /// polymer chains, as PyMOL's `align` and ChimeraX's `matchmaker` do.
     ///
     /// Each side's chains are those whose monomers have selected atoms;
-    /// `options` supplies the codes ([`sequence::chain_sequences`]). Every
+    /// `options` supplies the codes ([`chain_sequences`]). Every
     /// moving chain is aligned with every reference chain
-    /// ([`sequence::align`], on whole chains), and the best-scoring pair is
+    /// ([`align`], on whole chains), and the best-scoring pair is
     /// used; of equal scores, the first moving chain, then the first
     /// reference chain, in hierarchy order. Within each aligned residue pair,
     /// selected atoms pair by author atom name, as
@@ -151,7 +153,7 @@ impl AtomCorrespondence {
                 if repeats_earlier(&reference_chains, reference_index) {
                     continue;
                 }
-                let alignment = sequence::align(moving_chain, reference_chain);
+                let alignment = align(moving_chain, reference_chain);
                 if best
                     .as_ref()
                     .is_none_or(|(_, _, best)| alignment.score() > best.score())
@@ -206,7 +208,7 @@ fn selected_chains(
     side: CorrespondenceSide,
 ) -> Result<Vec<ChainSequence>, AnalysisError> {
     let topology = selection.topology();
-    let chains: Vec<_> = sequence::chain_sequences(topology, options)
+    let chains: Vec<_> = chain_sequences(topology, options)
         .into_iter()
         .filter(|chain| {
             chain.monomers().iter().any(|monomer| {
@@ -233,7 +235,7 @@ fn selected_chains(
 fn repeats_earlier(chains: &[ChainSequence], index: usize) -> bool {
     chains[..index]
         .iter()
-        .any(|earlier| sequence::scores_alike(earlier, &chains[index]))
+        .any(|earlier| scores_alike(earlier, &chains[index]))
 }
 
 /// The selected atoms of each monomer of `chain`, with their author atom

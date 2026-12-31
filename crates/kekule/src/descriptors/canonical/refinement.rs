@@ -7,7 +7,8 @@
 
 /// Dense ranks of `values` in their sorted order: equal values share a rank,
 /// and ranks run from zero.
-pub(crate) fn dense_ranks<T: Ord>(values: &[T]) -> Vec<usize> {
+#[doc(hidden)]
+pub fn dense_ranks<T: Ord>(values: &[T]) -> Vec<usize> {
     let mut ordered = values.iter().collect::<Vec<_>>();
     ordered.sort_unstable();
     ordered.dedup();
@@ -38,7 +39,8 @@ pub(crate) fn refine<S: Ord, E>(
 }
 
 /// [`refine`] for signatures that cannot fail.
-pub(crate) fn refine_infallibly<S: Ord>(
+#[doc(hidden)]
+pub fn refine_infallibly<S: Ord>(
     colors: &mut Vec<usize>,
     mut signatures: impl FnMut(&[usize]) -> Vec<S>,
 ) {

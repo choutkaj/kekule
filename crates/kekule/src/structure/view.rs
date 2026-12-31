@@ -89,7 +89,8 @@ impl<'a> StructureView<'a> {
         self.topology
     }
 
-    pub(crate) const fn topology_arc(self) -> &'a Arc<Topology> {
+    #[doc(hidden)]
+    pub const fn topology_arc(self) -> &'a Arc<Topology> {
         self.topology
     }
 

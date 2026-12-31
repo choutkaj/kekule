@@ -13,7 +13,10 @@ use super::{
 mod bonds;
 mod expand;
 pub use bonds::{BondSelection, BondSelectionMode};
-pub(crate) use expand::{expand_mask, Expansion};
+#[doc(hidden)]
+pub use expand::expand_mask;
+#[doc(hidden)]
+pub use expand::Expansion;
 
 /// A topology-bound, sorted, unique atom selection.
 ///

@@ -14,8 +14,8 @@ use crate::build::placement::{
 };
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use crate::math::{Point3, Vector3};
-use crate::topology::editor::placement::{FusionEndPlan, FusionPlan};
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
+use crate::topology::{FusionEndPlan, FusionPlan};
 use crate::{molecule::BondOrder, stereo::StereoCarrier};
 use std::collections::BTreeMap;
 
@@ -157,8 +157,8 @@ impl Placement<'_> {
         {
             return Err(fusion_at_hydrogen(bond));
         }
-        if !matches!(target.order, BondOrder::Single | BondOrder::Double) {
-            return Err(fusion_bond_order(bond, target.order));
+        if !matches!(target.order(), BondOrder::Single | BondOrder::Double) {
+            return Err(fusion_bond_order(bond, target.order()));
         }
         if shared_by_two_rings(self.topology, ends)? {
             return Err(shared_fusion_bond(bond));
@@ -203,7 +203,7 @@ impl Placement<'_> {
                         .topology
                         .require_bond(other)
                         .map_err(AnalysisError::edit)?
-                        .order
+                        .order()
                         .valence()
                         > 1;
             }
@@ -262,7 +262,7 @@ impl Placement<'_> {
                         single_heavy_neighbor(molecule, fused[end], fused[1 - end])
                             .expect("fusion atoms have one other heavy neighbor")
                     }),
-                    orders: fusion_orders(molecule, fused, target.order, states)
+                    orders: fusion_orders(molecule, fused, target.order(), states)
                         .expect("a fusion bond leaves the rest of its ring paired"),
                     points: points.clone(),
                 });
@@ -632,7 +632,7 @@ fn mirror_plane(
         .filter(|atom| {
             molecule
                 .atom(**atom)
-                .is_some_and(|atom| atom.element.atomic_number() != 1)
+                .is_some_and(|atom| atom.element().atomic_number() != 1)
         })
         .collect::<Vec<_>>();
     let mut center = Vector3::zero();

@@ -47,8 +47,11 @@ pub use cell::{CellParameters, PeriodicCell};
 pub use disjoint_sets::DisjointSets;
 pub use eigen::SymmetricEigen;
 #[doc(hidden)]
+pub use grid::Cell;
+#[doc(hidden)]
+pub use grid::CellHasher;
+#[doc(hidden)]
 pub use grid::{bounding_box, PointGrid};
-pub(crate) use grid::{Cell, CellHasher};
 pub use periodic::{Lattice, MAX_LATTICE_IMAGES};
 pub use points::{
     angle, centroid, dihedral, fit_plane, principal_axes, weighted_centroid, Plane, PrincipalAxes,

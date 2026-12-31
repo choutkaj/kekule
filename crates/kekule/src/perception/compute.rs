@@ -38,14 +38,16 @@ pub struct PerceptionOptions {
 
 /// The default discrete perception of canonical chemistry, as
 /// [`Perception::of`] computes it for one molecule.
-pub(crate) fn perceive_molecule(molecule: &Topology) -> Result<Perception, ChemistryError> {
+#[doc(hidden)]
+pub fn perceive_molecule(molecule: &Topology) -> Result<Perception, ChemistryError> {
     perceive_molecule_under(molecule, &PerceptionOptions::default())
 }
 
 /// The installed ring set unless the depth-first fallback chose it: a
 /// fallback depends on the search bounds, so callers whose result must not
 /// depend on them perceive the rings again.
-pub(crate) fn complete_ring_set(perception: &Perception) -> Option<&RingSet> {
+#[doc(hidden)]
+pub fn complete_ring_set(perception: &Perception) -> Option<&RingSet> {
     perception
         .rings()
         .and_then(|rings| rings.basis())

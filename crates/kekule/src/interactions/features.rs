@@ -582,7 +582,7 @@ impl Local {
                     if element == Element::H {
                         explicit.push(other);
                     } else if !is_metal(element) || is_metal(atom.element()) {
-                        heavy.push((other, bond.order));
+                        heavy.push((other, bond.order()));
                     }
                 }
                 let hydrogens = molecule.total_hydrogens(id).unwrap_or_else(|| {
@@ -672,8 +672,8 @@ impl Local {
                 .and_then(|rings| rings.ring_set())
             {
                 for ring in rings.rings() {
-                    if ring.atoms.iter().all(|&atom| site(atom).aromatic) {
-                        local.rings.push(ring.atoms.clone());
+                    if ring.atoms().iter().all(|&atom| site(atom).aromatic) {
+                        local.rings.push(ring.atoms().to_vec());
                     }
                 }
             }

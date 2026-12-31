@@ -2,19 +2,9 @@
 //! first bytes.
 use std::path::Path;
 
+use crate::native::{NATIVE_FILE_EXTENSION, NATIVE_MAGIC};
 use crate::smiles::parses_as_smiles_record;
 use crate::xyz::frame::looks_like_xyz;
-
-/// The file name extension of a file in the native format, without its dot.
-/// Readers identify the format by its first bytes, not by the name.
-pub const NATIVE_FILE_EXTENSION: &str = "kekule";
-
-/// The eight bytes every native input starts with.
-///
-/// The non-ASCII first byte and the CR LF, EOF, and LF bytes detect
-/// text-mode transfer damage, as in PNG. Not part of the API.
-#[doc(hidden)]
-pub const NATIVE_MAGIC: [u8; 8] = [0x8B, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
 
 /// A file format that holds structures, as
 /// [`detect_structure_format`] names it.

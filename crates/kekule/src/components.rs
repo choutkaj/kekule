@@ -65,7 +65,9 @@ pub use interpretation::{
 };
 #[doc(hidden)]
 pub use residue_names::{name_prefix, numbered, ResidueNames};
-pub(crate) use sources::{LoadedTemplates, ResidueTemplate, TemplateSources};
+#[doc(hidden)]
+pub use sources::TemplateSources;
+pub(crate) use sources::{LoadedTemplates, ResidueTemplate};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};

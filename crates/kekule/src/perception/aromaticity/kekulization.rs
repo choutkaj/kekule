@@ -16,7 +16,8 @@ use crate::topology::{AtomIndex, BondIndex, Topology};
 
 /// The atom that a branch of [`search_matchings`] pairs next.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum MatchOrder<'a> {
+#[doc(hidden)]
+pub enum MatchOrder<'a> {
     /// The first unpaired atom of this sequence. A branch whose sequence ends
     /// with atoms unpaired fails.
     Sequence(&'a [usize]),
@@ -27,7 +28,8 @@ pub(crate) enum MatchOrder<'a> {
 
 /// One step of [`search_matchings`], for callers that bound the search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SearchStep {
+#[doc(hidden)]
+pub enum SearchStep {
     /// A branch is taken up, the first one included.
     Branch,
     /// A branch pairs one more atom with its first partner.
@@ -44,7 +46,8 @@ pub(crate) enum SearchStep {
 /// error. `found` receives the edges of each matching, in the order they were
 /// chosen, and ends the search with [`ControlFlow::Break`]. Matchings come in
 /// depth-first order: an atom's first partner before its second.
-pub(crate) fn search_matchings<E>(
+#[doc(hidden)]
+pub fn search_matchings<E>(
     neighbors: &[Vec<(usize, usize)>],
     demand: Vec<bool>,
     order: MatchOrder<'_>,

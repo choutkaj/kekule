@@ -41,10 +41,12 @@ mod mass;
 mod canonical;
 mod rotatable_bonds;
 
+#[doc(hidden)]
+pub use canonical::dense_ranks;
+#[doc(hidden)]
+pub use canonical::refine_infallibly;
 pub use canonical::{canonical_atom_ranking, CanonicalAtomRanking};
-pub(crate) use canonical::{
-    canonical_labels, dense_ranks, refine_infallibly, LabelStereo, LabelingGraph,
-};
+pub(crate) use canonical::{canonical_labels, LabelStereo, LabelingGraph};
 pub use data::most_abundant_isotope;
 use formula::visit_constituents;
 pub use formula::{molecular_formula, MolecularFormula};

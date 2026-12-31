@@ -16,6 +16,8 @@ use crate::perception::RingBasisState;
 use crate::perception::RingPerception;
 use crate::perception::RingSet;
 pub use kekulization::localize_aromatic_bonds;
+#[doc(hidden)]
+pub use kekulization::{search_matchings, MatchOrder, SearchStep};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 

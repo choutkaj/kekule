@@ -46,7 +46,8 @@ impl LoadedTemplates {
 /// the caller's component dictionary. What reads without a dictionary reads
 /// the same with one.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct TemplateSources<'c> {
+#[doc(hidden)]
+pub struct TemplateSources<'c> {
     caller: Option<&'c ComponentLibrary>,
     dictionary: Option<&'c ComponentLibrary>,
 }

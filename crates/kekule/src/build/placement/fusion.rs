@@ -9,7 +9,7 @@
 //! keeps the target bond's order, then the one that keeps the most fragment
 //! double bonds.
 use crate::molecule::BondOrder;
-use crate::perception::aromaticity::kekulization::{search_matchings, MatchOrder};
+use crate::perception::aromaticity::{search_matchings, MatchOrder};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,7 +54,7 @@ fn pi_atoms(molecule: &Topology) -> BTreeSet<AtomIndex> {
                 .incident_bonds(atom)
                 .into_iter()
                 .flatten()
-                .map(|(_, bond)| bond.order)
+                .map(|(_, bond)| bond.order())
                 .collect::<Vec<_>>();
             orders.iter().filter(|o| **o == BondOrder::Double).count() == 1
                 && orders.iter().all(|o| o.valence() <= 2)
@@ -70,7 +70,7 @@ fn rebondable(
     molecule
         .bonds()
         .filter(|(_, bond)| {
-            matches!(bond.order, BondOrder::Single | BondOrder::Double)
+            matches!(bond.order(), BondOrder::Single | BondOrder::Double)
                 && pi.contains(&bond.a())
                 && pi.contains(&bond.b())
         })
@@ -135,7 +135,7 @@ fn hydrogens_on(molecule: &Topology, atom: AtomIndex) -> Vec<AtomIndex> {
 fn is_hydrogen(molecule: &Topology, atom: AtomIndex) -> bool {
     molecule
         .atom(atom)
-        .is_some_and(|value| value.element.atomic_number() == 1)
+        .is_some_and(|value| value.element().atomic_number() == 1)
 }
 
 /// The one heavy neighbor of `atom` other than `other`, when it has
@@ -189,7 +189,7 @@ pub(crate) fn default_fusion_bond(
             ring.contains(&atom)
                 && molecule
                     .atom(atom)
-                    .is_some_and(|value| value.element.atomic_number() == 6)
+                    .is_some_and(|value| value.element().atomic_number() == 6)
                 && !hydrogens_on(molecule, atom).is_empty()
                 && single_heavy_neighbor(molecule, atom, other).is_some()
         };
@@ -243,10 +243,10 @@ pub(crate) fn fusion_orders(
                     } else {
                         BondOrder::Single
                     };
-                    kept += usize::from(order == bond.order);
+                    kept += usize::from(order == bond.order());
                     order
                 } else {
-                    bond.order
+                    bond.order()
                 };
                 bonds.insert(id, order);
             }

@@ -36,6 +36,8 @@ pub(crate) mod fixed_counts;
 mod hierarchy;
 mod hydrogen_collapse;
 pub(crate) mod placement;
+#[doc(hidden)]
+pub use placement::{DraftHydrogenError, FusionEndPlan, FusionPlan, StoredCenter};
 mod pnictogens;
 mod publication;
 mod stereo;
@@ -350,7 +352,8 @@ impl TopologyEditor {
     /// # Errors
     ///
     /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when they do not.
-    pub(crate) fn check_room(&self, atoms: usize, bonds: usize) -> Result<(), EditError> {
+    #[doc(hidden)]
+    pub fn check_room(&self, atoms: usize, bonds: usize) -> Result<(), EditError> {
         if let Some(last) = atoms.checked_sub(1) {
             checked_id::<AtomIndex>(self.atom_rows() + last, Countable::Atom)
                 .map_err(EditError::capacity)?;
@@ -673,7 +676,8 @@ impl TopologyEditor {
     /// Adds a bond leaving existing stereo and hydrogen counts as they are,
     /// for transforms that rewrite the carriers of the new bond's endpoints
     /// themselves.
-    pub(crate) fn add_bond_unpruned(
+    #[doc(hidden)]
+    pub fn add_bond_unpruned(
         &mut self,
         a: AtomIndex,
         b: AtomIndex,

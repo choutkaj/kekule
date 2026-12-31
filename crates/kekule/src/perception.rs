@@ -50,8 +50,12 @@ pub mod valence;
 
 pub(crate) use crate::stereo::cip::CipPerception;
 pub(crate) use aromaticity::{AromaticityModel, AromaticityPerception};
+#[doc(hidden)]
+pub use compute::complete_ring_set;
+#[doc(hidden)]
+pub use compute::perceive_molecule;
+pub(crate) use compute::perceive_molecule_under;
 pub use compute::PerceptionOptions;
-pub(crate) use compute::{complete_ring_set, perceive_molecule, perceive_molecule_under};
 pub(crate) use conjugation::ConjugationPerception;
 pub(crate) use preparation::{atom_list, implicit_hydrogens_message, radicals_message};
 pub use preparation::{prepare, PreparationPolicy};

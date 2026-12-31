@@ -340,9 +340,8 @@ pub(crate) fn axis_orientation_in(
     agreed
 }
 
-pub(crate) fn tetrahedral_orientation_from_points(
-    points: [Point3; 5],
-) -> Option<TetrahedralOrientation> {
+#[doc(hidden)]
+pub fn tetrahedral_orientation_from_points(points: [Point3; 5]) -> Option<TetrahedralOrientation> {
     // Test angular degeneracy of unit directions instead of comparing a
     // dimensional volume with a fixed threshold, so the orientation does not
     // depend on coordinate scale.

@@ -95,8 +95,8 @@ impl Placement<'_> {
             .topology
             .require_bond(bond)
             .map_err(AnalysisError::edit)?;
-        if edit.order != BondOrder::Double {
-            return Err(not_double_bond(bond, edit.order));
+        if edit.order() != BondOrder::Double {
+            return Err(not_double_bond(bond, edit.order()));
         }
         let (a, b) = edit.endpoints();
         let (Some(first), Some(second)) = (self.side(a, b), self.side(b, a)) else {

@@ -85,7 +85,7 @@ pub(super) fn solvate(
             .topology()
             .atoms()
             .map(|(index, atom)| {
-                atom.element
+                atom.element()
                     .van_der_waals_radius_angstrom(VanDerWaalsRadiusSource::Reference)
                     .map(|r| r * 0.1)
                     .ok_or_else(|| {
@@ -103,7 +103,7 @@ pub(super) fn solvate(
         structure
             .topology()
             .atoms()
-            .map(|(_, atom)| i64::from(atom.formal_charge))
+            .map(|(_, atom)| i64::from(atom.formal_charge()))
             .sum()
     });
     let origin = cell.center();
@@ -173,7 +173,7 @@ pub(super) fn solvate(
         };
         let charged = topology
             .atom(atom)
-            .is_some_and(|value| value.formal_charge != 0);
+            .is_some_and(|value| value.formal_charge() != 0);
         if charged || molecule.class() == MoleculeClass::Ion {
             ion_sites
                 .insert(solute[atom.index()])
@@ -380,7 +380,7 @@ fn pack(
 fn definition(symbol: &str, charge: i8, water: bool) -> Topology {
     let mut editor = TopologyEditor::new();
     let mut atom = Atom::new(Element::from_symbol(symbol).expect("built-in element"));
-    atom.formal_charge = charge;
+    atom = atom.with_formal_charge(charge);
     let center = editor.add_atom(atom).expect("small built-in graph");
     if water {
         for _ in 0..2 {

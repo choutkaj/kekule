@@ -243,7 +243,8 @@ impl TopologyEditor {
 
     /// Rows the editor's graph holds, removed ones included; per-atom
     /// scratch arrays indexed by editor index have this length.
-    pub(crate) fn atom_rows(&self) -> usize {
+    #[doc(hidden)]
+    pub fn atom_rows(&self) -> usize {
         self.graph.atom_count()
     }
 

@@ -100,7 +100,7 @@ impl Fragment {
             .topology
             .bond_between(self.attachment, self.leaving)
             .expect("the leaving atom is bonded to the attachment atom");
-        self.topology.bond(bond).expect("live bond").order
+        self.topology.bond(bond).expect("live bond").order()
     }
     /// The bond of a ring that
     /// [`Placement::fuse_fragment`](crate::build::placement::Placement::fuse_fragment)
@@ -136,7 +136,7 @@ impl Fragment {
             .filter(|neighbor| {
                 self.topology
                     .atom(*neighbor)
-                    .is_some_and(|value| value.element.atomic_number() == 1)
+                    .is_some_and(|value| value.element().atomic_number() == 1)
             })
             .min()
             .ok_or_else(|| fragment_atom_without_hydrogen(self.name, atom))?;

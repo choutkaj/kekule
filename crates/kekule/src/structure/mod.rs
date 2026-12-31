@@ -123,7 +123,8 @@ mod geometry_builder;
 mod geometry_edit;
 mod geometry_validation;
 pub mod measure;
-pub(crate) mod observation;
+#[doc(hidden)]
+pub mod observation;
 mod owned;
 pub mod periodic;
 mod positions;

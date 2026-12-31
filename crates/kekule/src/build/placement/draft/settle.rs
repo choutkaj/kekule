@@ -16,7 +16,7 @@ use crate::diagnostics::AnalysisError;
 use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
 use crate::molecule::{BondOrder, Element};
-use crate::topology::editor::placement::StoredCenter;
+use crate::topology::StoredCenter;
 use crate::topology::{AtomIndex, BondIndex};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -327,7 +327,7 @@ impl Placement<'_> {
                 .require_bond(bond)
                 .map_err(AnalysisError::edit)?;
             let (a, b) = (value.a(), value.b());
-            let ideal = bond_length(self.element(a), self.element(b), value.order)?;
+            let ideal = bond_length(self.element(a), self.element(b), value.order())?;
             let along = at(self, &moves, b) - at(self, &moves, a);
             let direction = unit(along).ok_or_else(|| degenerate_neighbors(a))?;
             let shift = ideal - along.norm();
@@ -395,14 +395,14 @@ impl Placement<'_> {
                 hydrogens.push(other);
             } else {
                 others.push(other);
-                valence += usize::from(bond.order.valence());
+                valence += usize::from(bond.order().valence());
             }
         }
         let radical = value
-            .radical
+            .radical()
             .map_or(0, |radical| usize::from(radical.electron_count()));
-        let target = if builder_charges(value.element).is_some() {
-            builder_hydrogen_count(value.element, value.formal_charge, valence + radical)
+        let target = if builder_charges(value.element()).is_some() {
+            builder_hydrogen_count(value.element(), value.formal_charge(), valence + radical)
                 .map_err(|error| about_atom(error, atom))?
         } else {
             usize::from(
@@ -429,7 +429,7 @@ impl Placement<'_> {
         };
         let length = match target {
             0 => 0.0,
-            _ => bond_length(value.element, Element::H, BondOrder::Single)?,
+            _ => bond_length(value.element(), Element::H, BondOrder::Single)?,
         };
         self.topology
             .check_settled_stereo(atom, target.saturating_sub(hydrogens.len()))
