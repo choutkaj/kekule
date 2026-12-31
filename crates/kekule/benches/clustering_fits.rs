@@ -13,7 +13,9 @@ use std::num::NonZeroUsize;
 use std::time::Instant;
 
 use kekule::alignment::fitted_rmsd;
-use kekule::clustering::{AllPairs, Clustering, Cut, Linkage};
+use kekule::clustering::{
+    cluster_by_radius, cluster_hierarchical, AllPairs, Clustering, Cut, Linkage,
+};
 use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::structure::{Geometry, Positions, StructureSet};
@@ -102,8 +104,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         let start = Instant::now();
         let distances =
             pool.install(|| fitted_rmsd(AllPairs::new(&set), &atoms, Default::default()))?;
-        let clustering =
-            set.cluster_hierarchical(&distances, None, Linkage::Average, Cut::Height(radius))?;
+        let clustering = cluster_hierarchical(
+            &set,
+            &distances,
+            None,
+            Linkage::Average,
+            Cut::Height(radius),
+        )?;
         hierarchical_ms = hierarchical_ms.min(start.elapsed().as_secs_f64() * 1e3);
         hierarchical_clusters = clustering.cluster_count();
         hash_clustering(&clustering, &mut checksum);
@@ -114,7 +121,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for _ in 0..RUNS {
         let start = Instant::now();
         let clustering =
-            pool.install(|| set.cluster_by_radius(radius, &atoms, None, Default::default()))?;
+            pool.install(|| cluster_by_radius(&set, radius, &atoms, None, Default::default()))?;
         leader_ms = leader_ms.min(start.elapsed().as_secs_f64() * 1e3);
         leader_clusters = clustering.cluster_count();
         hash_clustering(&clustering, &mut checksum);

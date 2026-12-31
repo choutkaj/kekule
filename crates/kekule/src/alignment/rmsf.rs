@@ -1,5 +1,5 @@
 //! Weighted per-atom RMS fluctuation: [`RmsfAccumulator`], [`RmsfResult`],
-//! and [`StructureSet::rmsf`].
+//! and [`rmsf`].
 
 #[cfg(doc)]
 use crate::diagnostics::GeometryErrorKind;
@@ -435,55 +435,54 @@ impl RmsfResult {
     }
 }
 
-impl StructureSet {
-    /// Per-atom RMSF about each atom's mean stored position, as defined by
-    /// [`RmsfAccumulator`]. With `log_weights`, one optional natural-log
-    /// weight per geometry, each geometry that has one is observed with its
-    /// probability among them and the others are left out; without, every
-    /// geometry is observed with weight one. Align and unwrap beforehand.
-    ///
-    /// ```
-    /// use kekule::math::Point3;
-    /// use kekule::structure::{Geometry, Positions, StructureSet};
-    /// use kekule::topology::AtomSelection;
-    ///
-    /// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
-    /// let mut set = StructureSet::new(topology.clone());
-    /// // The first atom sits at x = 0 with weight 3 and at x = 1 with weight 1.
-    /// for x in [0.0, 1.0] {
-    ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.15, 0.0, 0.0)];
-    ///     set.push(Geometry::new(Positions::from_nm(points)?))?;
-    /// }
-    /// let log_weights = [Some(3.0_f64.ln()), Some(0.0)];
-    ///
-    /// // Weighted mean 0.25, weighted variance 0.75 × 0.25² + 0.25 × 0.75² = 0.1875.
-    /// let fluctuation = set.rmsf(&AtomSelection::all(topology), Some(&log_weights))?;
-    /// assert!((fluctuation.values()[0] - 0.1875_f64.sqrt()).abs() < 1e-12);
-    /// assert_eq!(fluctuation.values()[1], 0.0);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GeometryErrorKind::LogWeightCount`] or
-    /// [`GeometryErrorKind::NonFiniteLogWeight`] when `log_weights` do not fit
-    /// the set, [`GeometryErrorKind::InvalidSelection`] when `selection` is
-    /// incompatible with the set's topology,
-    /// [`GeometryErrorKind::NoObservations`] when no geometry is observed, and the
-    /// errors of [`RmsfAccumulator::new`] and [`RmsfAccumulator::observe`].
-    pub fn rmsf(
-        &self,
-        selection: &AtomSelection,
-        log_weights: Option<&[Option<f64>]>,
-    ) -> Result<RmsfResult, GeometryError> {
-        let observations = observations(self.len(), log_weights)?;
-        selection
-            .ensure_compatible(self.topology())
-            .map_err(GeometryError::invalid_selection)?;
-        let mut accumulator = RmsfAccumulator::new(selection)?;
-        observe_each(self, &observations, |index, structure, weight| {
-            accumulator.observe(index, &structure, weight)
-        })?;
-        accumulator.finish()
-    }
+/// Per-atom RMSF of `set` about each atom's mean stored position, as
+/// defined by [`RmsfAccumulator`]. With `log_weights`, one optional
+/// natural-log weight per geometry, each geometry that has one is observed
+/// with its probability among them and the others are left out; without,
+/// every geometry is observed with weight one. Align and unwrap beforehand.
+///
+/// ```
+/// use kekule::alignment::rmsf;
+/// use kekule::math::Point3;
+/// use kekule::structure::{Geometry, Positions, StructureSet};
+/// use kekule::topology::AtomSelection;
+///
+/// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
+/// let mut set = StructureSet::new(topology.clone());
+/// // The first atom sits at x = 0 with weight 3 and at x = 1 with weight 1.
+/// for x in [0.0, 1.0] {
+///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.15, 0.0, 0.0)];
+///     set.push(Geometry::new(Positions::from_nm(points)?))?;
+/// }
+/// let log_weights = [Some(3.0_f64.ln()), Some(0.0)];
+///
+/// // Weighted mean 0.25, weighted variance 0.75 × 0.25² + 0.25 × 0.75² = 0.1875.
+/// let fluctuation = rmsf(&set, &AtomSelection::all(topology), Some(&log_weights))?;
+/// assert!((fluctuation.values()[0] - 0.1875_f64.sqrt()).abs() < 1e-12);
+/// assert_eq!(fluctuation.values()[1], 0.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// Returns [`GeometryErrorKind::LogWeightCount`] or
+/// [`GeometryErrorKind::NonFiniteLogWeight`] when `log_weights` do not fit
+/// the set, [`GeometryErrorKind::InvalidSelection`] when `selection` is
+/// incompatible with the set's topology,
+/// [`GeometryErrorKind::NoObservations`] when no geometry is observed, and the
+/// errors of [`RmsfAccumulator::new`] and [`RmsfAccumulator::observe`].
+pub fn rmsf(
+    set: &StructureSet,
+    selection: &AtomSelection,
+    log_weights: Option<&[Option<f64>]>,
+) -> Result<RmsfResult, GeometryError> {
+    let observations = observations(set.len(), log_weights)?;
+    selection
+        .ensure_compatible(set.topology())
+        .map_err(GeometryError::invalid_selection)?;
+    let mut accumulator = RmsfAccumulator::new(selection)?;
+    observe_each(set, &observations, |index, structure, weight| {
+        accumulator.observe(index, &structure, weight)
+    })?;
+    accumulator.finish()
 }

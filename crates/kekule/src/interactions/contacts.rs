@@ -1,6 +1,7 @@
 //! Weighted contact occupancy of atom pairs and of atom groups:
 //! [`ContactOccupancyAccumulator`], [`GroupContactOccupancyAccumulator`],
-//! their results, and the structure-set methods that run them.
+//! their results, and the structure-set functions that run them,
+//! [`contact_occupancy`] and [`group_contact_occupancy`].
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -308,7 +309,7 @@ const DIRECT_PAIRS: usize = 256;
 ///
 /// ```
 /// use kekule::math::Point3;
-/// use kekule::interactions::GroupContactOccupancyAccumulator;
+/// use kekule::interactions::{contact_occupancy, GroupContactOccupancyAccumulator};
 /// use kekule::structure::{Positions, Geometry, StructureSet};
 /// use kekule::topology::AtomSelection;
 /// use kekule::units::Length;
@@ -345,8 +346,12 @@ const DIRECT_PAIRS: usize = 256;
 ///
 /// // Each atom pair is in contact a third of the time; whether in the same
 /// // frames or not, which decides the groups' occupancy, they do not say.
-/// let pairs =
-///     trajectory.contact_occupancy([(atoms[1], atoms[2]), (atoms[0], atoms[3])], cutoff, None)?;
+/// let pairs = contact_occupancy(
+///     &trajectory,
+///     [(atoms[1], atoms[2]), (atoms[0], atoms[3])],
+///     cutoff,
+///     None,
+/// )?;
 /// assert!(pairs.contacts().all(|(_, occupancy)| occupancy == 1.0 / 3.0));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -744,82 +749,80 @@ impl GroupContactOccupancyResult {
     }
 }
 
-impl StructureSet {
-    /// Cartesian contact occupancies, as defined by
-    /// [`ContactOccupancyAccumulator`], over the geometries
-    /// [`StructureSet::rmsf`] observes, with the same weights. Without
-    /// weights, each contact weight is a geometry count.
-    ///
-    /// ```
-    /// use kekule::math::Point3;
-    /// use kekule::structure::{Geometry, Positions, StructureSet};
-    /// use kekule::units::Length;
-    ///
-    /// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
-    /// let mut set = StructureSet::new(topology.clone());
-    /// for x in [0.0, 1.0] {
-    ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.15, 0.0, 0.0)];
-    ///     set.push(Geometry::new(Positions::from_nm(points)?))?;
-    /// }
-    /// // The pair is within 0.2 nm only in the first geometry, carrying 3/4
-    /// // of the weight.
-    /// let atoms = topology.atom_ids().collect::<Vec<_>>();
-    /// let cutoff = Length::from_nm(0.2);
-    /// let log_weights = [Some(3.0_f64.ln()), Some(0.0)];
-    /// let contacts = set.contact_occupancy([(atoms[0], atoms[1])], cutoff, Some(&log_weights))?;
-    /// // ln 3 is not exact in binary, so the share is 3/4 up to rounding.
-    /// let ((first, second), occupancy) = contacts.contacts().next().unwrap();
-    /// assert_eq!((first, second), (atoms[0], atoms[1]));
-    /// assert!((occupancy - 0.75).abs() < 1e-15);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GeometryErrorKind::LogWeightCount`] or
-    /// [`GeometryErrorKind::NonFiniteLogWeight`] when `log_weights` do not fit
-    /// the set, [`GeometryErrorKind::NoObservations`] when no geometry is
-    /// observed, and the errors of [`ContactOccupancyAccumulator::new`] and
-    /// [`ContactOccupancyAccumulator::observe`].
-    pub fn contact_occupancy(
-        &self,
-        pairs: impl IntoIterator<Item = (AtomIndex, AtomIndex)>,
-        cutoff: Length,
-        log_weights: Option<&[Option<f64>]>,
-    ) -> Result<ContactOccupancyResult, GeometryError> {
-        let observations = observations(self.len(), log_weights)?;
-        let mut accumulator =
-            ContactOccupancyAccumulator::new(&self.shared_topology(), pairs, cutoff)?;
-        observe_each(self, &observations, |index, structure, weight| {
-            accumulator.observe(index, &structure, weight)
-        })?;
-        accumulator.finish()
-    }
+/// Cartesian contact occupancies of `set`, as defined by
+/// [`ContactOccupancyAccumulator`], over the geometries
+/// [`rmsf`](crate::alignment::rmsf) observes, with the same weights. Without
+/// weights, each contact weight is a geometry count.
+///
+/// ```
+/// use kekule::interactions::contact_occupancy;
+/// use kekule::math::Point3;
+/// use kekule::structure::{Geometry, Positions, StructureSet};
+/// use kekule::units::Length;
+///
+/// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
+/// let mut set = StructureSet::new(topology.clone());
+/// for x in [0.0, 1.0] {
+///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.15, 0.0, 0.0)];
+///     set.push(Geometry::new(Positions::from_nm(points)?))?;
+/// }
+/// // The pair is within 0.2 nm only in the first geometry, carrying 3/4
+/// // of the weight.
+/// let atoms = topology.atom_ids().collect::<Vec<_>>();
+/// let cutoff = Length::from_nm(0.2);
+/// let log_weights = [Some(3.0_f64.ln()), Some(0.0)];
+/// let contacts = contact_occupancy(&set, [(atoms[0], atoms[1])], cutoff, Some(&log_weights))?;
+/// // ln 3 is not exact in binary, so the share is 3/4 up to rounding.
+/// let ((first, second), occupancy) = contacts.contacts().next().unwrap();
+/// assert_eq!((first, second), (atoms[0], atoms[1]));
+/// assert!((occupancy - 0.75).abs() < 1e-15);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// Returns [`GeometryErrorKind::LogWeightCount`] or
+/// [`GeometryErrorKind::NonFiniteLogWeight`] when `log_weights` do not fit
+/// the set, [`GeometryErrorKind::NoObservations`] when no geometry is
+/// observed, and the errors of [`ContactOccupancyAccumulator::new`] and
+/// [`ContactOccupancyAccumulator::observe`].
+pub fn contact_occupancy(
+    set: &StructureSet,
+    pairs: impl IntoIterator<Item = (AtomIndex, AtomIndex)>,
+    cutoff: Length,
+    log_weights: Option<&[Option<f64>]>,
+) -> Result<ContactOccupancyResult, GeometryError> {
+    let observations = observations(set.len(), log_weights)?;
+    let mut accumulator = ContactOccupancyAccumulator::new(&set.shared_topology(), pairs, cutoff)?;
+    observe_each(set, &observations, |index, structure, weight| {
+        accumulator.observe(index, &structure, weight)
+    })?;
+    accumulator.finish()
+}
 
-    /// Cartesian contact occupancies of pairs of atom groups, as defined by
-    /// [`GroupContactOccupancyAccumulator`], over the geometries
-    /// [`StructureSet::rmsf`] observes, with the same weights.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GeometryErrorKind::LogWeightCount`] or
-    /// [`GeometryErrorKind::NonFiniteLogWeight`] when `log_weights` do not fit
-    /// the set, [`GeometryErrorKind::NoObservations`] when no geometry is
-    /// observed, and the errors of [`GroupContactOccupancyAccumulator::new`] and
-    /// [`GroupContactOccupancyAccumulator::observe`].
-    pub fn group_contact_occupancy(
-        &self,
-        groups: impl IntoIterator<Item = AtomSelection>,
-        pairs: impl IntoIterator<Item = (usize, usize)>,
-        cutoff: Length,
-        log_weights: Option<&[Option<f64>]>,
-    ) -> Result<GroupContactOccupancyResult, GeometryError> {
-        let observations = observations(self.len(), log_weights)?;
-        let mut accumulator =
-            GroupContactOccupancyAccumulator::new(&self.shared_topology(), groups, pairs, cutoff)?;
-        observe_each(self, &observations, |index, structure, weight| {
-            accumulator.observe(index, &structure, weight)
-        })?;
-        accumulator.finish()
-    }
+/// Cartesian contact occupancies of pairs of atom groups of `set`, as
+/// defined by [`GroupContactOccupancyAccumulator`], over the geometries
+/// [`rmsf`](crate::alignment::rmsf) observes, with the same weights.
+///
+/// # Errors
+///
+/// Returns [`GeometryErrorKind::LogWeightCount`] or
+/// [`GeometryErrorKind::NonFiniteLogWeight`] when `log_weights` do not fit
+/// the set, [`GeometryErrorKind::NoObservations`] when no geometry is
+/// observed, and the errors of [`GroupContactOccupancyAccumulator::new`] and
+/// [`GroupContactOccupancyAccumulator::observe`].
+pub fn group_contact_occupancy(
+    set: &StructureSet,
+    groups: impl IntoIterator<Item = AtomSelection>,
+    pairs: impl IntoIterator<Item = (usize, usize)>,
+    cutoff: Length,
+    log_weights: Option<&[Option<f64>]>,
+) -> Result<GroupContactOccupancyResult, GeometryError> {
+    let observations = observations(set.len(), log_weights)?;
+    let mut accumulator =
+        GroupContactOccupancyAccumulator::new(&set.shared_topology(), groups, pairs, cutoff)?;
+    observe_each(set, &observations, |index, structure, weight| {
+        accumulator.observe(index, &structure, weight)
+    })?;
+    accumulator.finish()
 }

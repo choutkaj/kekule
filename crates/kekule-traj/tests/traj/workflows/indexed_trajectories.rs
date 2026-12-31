@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
 
+use kekule::alignment::rmsf;
 use kekule::diagnostics::GeometryErrorKind;
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
@@ -1129,7 +1130,7 @@ fn saved_log_weights_bind_to_a_grown_file_as_its_first_frames() {
     let weights = saved_log_weights();
     let atoms = AtomSelection::all(Arc::clone(&topology));
     assert_eq!(
-        reopened.rmsf(&atoms, Some(&weights)).unwrap_err().kind(),
+        rmsf(&reopened, &atoms, Some(&weights)).unwrap_err().kind(),
         &GeometryErrorKind::LogWeightCount {
             geometries: 5,
             log_weights: 3,
@@ -1138,18 +1139,15 @@ fn saved_log_weights_bind_to_a_grown_file_as_its_first_frames() {
     let mut extended = weights.clone();
     extended.resize(5, None);
     assert_eq!(
-        reopened.rmsf(&atoms, Some(&extended)).unwrap().values(),
-        followed.rmsf(&atoms, Some(&extended)).unwrap().values()
+        rmsf(&reopened, &atoms, Some(&extended)).unwrap().values(),
+        rmsf(&followed, &atoms, Some(&extended)).unwrap().values()
     );
     // The first three frames alone take the saved weights as they are.
     assert_eq!(
-        reopened
-            .select(0..3)
-            .unwrap()
-            .rmsf(&atoms, Some(&weights))
+        rmsf(&reopened.select(0..3).unwrap(), &atoms, Some(&weights))
             .unwrap()
             .values(),
-        reopened.rmsf(&atoms, Some(&extended)).unwrap().values()
+        rmsf(&reopened, &atoms, Some(&extended)).unwrap().values()
     );
 }
 

@@ -34,10 +34,8 @@
 //! [`HydrogenBondOccupancyAccumulator`] the hydrogen bonds of searches.
 //! Accumulators of the same measurement observed on any threads merge in
 //! range order with the same result.
-//! [`StructureSet::contact_occupancy`](crate::structure::StructureSet::contact_occupancy)
-//! and
-//! [`StructureSet::group_contact_occupancy`](crate::structure::StructureSet::group_contact_occupancy)
-//! reduce a set, with optional per-geometry log weights.
+//! [`contact_occupancy`] and [`group_contact_occupancy`] reduce a set, with
+//! optional per-geometry log weights.
 //!
 //! # Example
 //!
@@ -83,8 +81,8 @@ mod search;
 mod tests;
 
 pub use contacts::{
-    ContactOccupancyAccumulator, ContactOccupancyResult, GroupContactOccupancyAccumulator,
-    GroupContactOccupancyResult,
+    contact_occupancy, group_contact_occupancy, ContactOccupancyAccumulator,
+    ContactOccupancyResult, GroupContactOccupancyAccumulator, GroupContactOccupancyResult,
 };
 pub use criteria::{
     CationPiCriteria, HalogenBondCriteria, HydrogenBondCriteria, HydrophobicCriteria,

@@ -1,10 +1,11 @@
 //! Groupings of a structure set's geometries into clusters of similar
 //! structures: [`Clustering`].
 //!
-//! Every method clusters the members of a set. With per-geometry log
-//! weights (`Option<&[Option<f64>]>`, one optional natural-log weight per
-//! geometry), the members are the geometries that have one, by increasing
-//! index; without, every geometry, each weighing the same. A
+//! Every clustering function clusters the members of a set. With
+//! per-geometry log weights (`Option<&[Option<f64>]>`, one optional
+//! natural-log weight per geometry), the members are the geometries that
+//! have one, by increasing index; without, every geometry, each weighing the
+//! same. A
 //! [`DistanceMatrix`] is indexed by member position, the `i`th member; a
 //! [`Clustering`] is indexed by geometry, and geometries that are not
 //! members are in no cluster. Errors name geometry indices. Clustering
@@ -15,7 +16,7 @@
 //! A clustering's populations are the exact sums of its members' weights
 //! ([`Clustering::log_populations`]), whatever the method.
 //!
-//! [`StructureSet::cluster_hierarchical`] cuts the [`Dendrogram`] of a
+//! [`cluster_hierarchical`] cuts the [`Dendrogram`] of a
 //! [`DistanceMatrix`], such as [`fitted_rmsd`](crate::alignment::fitted_rmsd)
 //! over [`AllPairs`] of the same members, at a height or into a number of
 //! clusters, and represents each cluster by its weighted medoid. Complete
@@ -24,16 +25,16 @@
 //! distances, each cluster represented by its heaviest member.
 //!
 //! With the `parallel` feature, fits over [`AllPairs`] and in
-//! [`StructureSet::cluster_by_radius`] run on rayon in contiguous ranges
+//! [`cluster_by_radius`] run on rayon in contiguous ranges
 //! combined in a fixed order, so every thread count returns exactly the
 //! single-threaded result, including which error is reported.
 //!
-//! [`StructureSet::cluster_k_medoids`] finds a given number of clusters
+//! [`cluster_k_medoids`] finds a given number of clusters
 //! directly, choosing medoid members that minimize the weight-summed
 //! distance from every member to its nearest medoid, so heavy members
 //! attract medoids.
 //!
-//! [`StructureSet::cluster_by_radius`] is leader clustering on fitted RMSD
+//! [`cluster_by_radius`] is leader clustering on fitted RMSD
 //! and needs no matrix. With a
 //! [`SymmetricSelection`](crate::alignment::SymmetricSelection) and a small
 //! radius it merges rotamers, copies of one conformer that differ only by
@@ -44,6 +45,7 @@
 //! use std::error::Error;
 //!
 //! use kekule::alignment::SymmetricSelection;
+//! use kekule::clustering::cluster_by_radius;
 //! use kekule::math::Point3;
 //! use kekule::structure::{Geometry, Positions, StructureSet};
 //! use kekule::topology::AtomSelection;
@@ -70,7 +72,7 @@
 //! let atoms = SymmetricSelection::new(&AtomSelection::all(topology))?;
 //! let radius = Length::from_angstrom(0.125);
 //! let rotamers =
-//!     conformers.cluster_by_radius(radius, &atoms, Some(&log_weights), Default::default())?;
+//!     cluster_by_radius(&conformers, radius, &atoms, Some(&log_weights), Default::default())?;
 //! assert_eq!(rotamers.sizes(), [2, 1]);
 //!
 //! // Two rotamers at 0 kJ/mol lie RT ln 2 lower than one would.
@@ -86,10 +88,11 @@ mod hierarchical;
 mod medoids;
 
 pub use clusters::Clustering;
-pub use hierarchical::{AllPairs, Cut, Dendrogram, DendrogramMerge, DistanceMatrix, Linkage};
-
-#[cfg(doc)]
-use crate::structure::StructureSet;
+pub use driver::cluster_by_radius;
+pub use hierarchical::{
+    cluster_hierarchical, AllPairs, Cut, Dendrogram, DendrogramMerge, DistanceMatrix, Linkage,
+};
+pub use medoids::cluster_k_medoids;
 
 #[cfg(doc)]
 use crate::diagnostics::AnalysisErrorKind;
