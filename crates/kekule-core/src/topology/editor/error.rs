@@ -27,8 +27,7 @@ impl EditError {
     }
 
     /// The chain is deleted or does not exist.
-    #[doc(hidden)]
-    pub fn missing_chain(chain: ChainIndex) -> Self {
+    pub(crate) fn missing_chain(chain: ChainIndex) -> Self {
         Self::new(
             EditErrorKind::MissingChain(chain),
             format!("Chain {} does not exist.", chain.index()),
@@ -45,8 +44,7 @@ impl EditError {
     }
 
     /// The stereo element does not exist.
-    #[doc(hidden)]
-    pub fn missing_stereo_element(element: StereoElementId) -> Self {
+    pub(crate) fn missing_stereo_element(element: StereoElementId) -> Self {
         Self::new(
             EditErrorKind::MissingStereoElement(element),
             format!("Stereo element {} does not exist.", element.index()),
@@ -54,8 +52,7 @@ impl EditError {
     }
 
     /// The stereo group does not exist.
-    #[doc(hidden)]
-    pub fn missing_stereo_group(group: StereoGroupId) -> Self {
+    pub(crate) fn missing_stereo_group(group: StereoGroupId) -> Self {
         Self::new(
             EditErrorKind::MissingStereoGroup(group),
             format!("Stereo group {} does not exist.", group.index()),
@@ -105,8 +102,7 @@ impl EditError {
 
     /// Bonds an edit added to an atom took it past its largest allowed
     /// valence, with no hydrogen left to give up.
-    #[doc(hidden)]
-    pub fn hydrogen_deficit(atom: AtomIndex, missing: usize) -> Self {
+    pub(crate) fn hydrogen_deficit(atom: AtomIndex, missing: usize) -> Self {
         Self::new(
             EditErrorKind::HydrogenDeficit { atom, missing },
             format!(
@@ -122,8 +118,7 @@ impl EditError {
     /// chemistry separates them as `[X+]-[O-]`; call
     /// [`TopologyEditor::normalize_oxohalogens`](super::TopologyEditor::normalize_oxohalogens)
     /// before publishing.
-    #[doc(hidden)]
-    pub fn unnormalized_oxohalogen(atom: AtomIndex) -> Self {
+    pub(crate) fn unnormalized_oxohalogen(atom: AtomIndex) -> Self {
         Self::new(
             EditErrorKind::UnnormalizedOxohalogen { atom },
             format!("Halogen {atom} has oxo double bonds. Normalize oxohalogens first."),
@@ -142,8 +137,7 @@ impl EditError {
 
     /// Property rows of an appended topology could not be copied into the
     /// `domain` table.
-    #[doc(hidden)]
-    pub fn append_property(domain: PropertyDomain) -> impl Fn(EditError) -> Self {
+    pub(crate) fn append_property(domain: PropertyDomain) -> impl Fn(EditError) -> Self {
         move |cause| {
             Self::new(
                 EditErrorKind::AppendProperty { domain },

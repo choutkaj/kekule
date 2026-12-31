@@ -680,8 +680,7 @@ impl EditError {
     }
 
     /// A bond is not in the topology.
-    #[doc(hidden)]
-    pub fn bond_not_in_topology(bond: BondIndex) -> Self {
+    pub(crate) fn bond_not_in_topology(bond: BondIndex) -> Self {
         Self::new(
             EditErrorKind::MissingBond(bond),
             format!("Bond {} is not in the topology.", bond.index()),
@@ -689,8 +688,7 @@ impl EditError {
     }
 
     /// A chain is not in the topology's hierarchy.
-    #[doc(hidden)]
-    pub fn chain_not_in_topology(chain: ChainIndex) -> Self {
+    pub(crate) fn chain_not_in_topology(chain: ChainIndex) -> Self {
         Self::new(
             EditErrorKind::MissingChain(chain),
             format!("Chain {} is not in the topology.", chain.index()),
@@ -698,8 +696,7 @@ impl EditError {
     }
 
     /// A residue is not in the topology's hierarchy.
-    #[doc(hidden)]
-    pub fn residue_not_in_topology(residue: ResidueIndex) -> Self {
+    pub(crate) fn residue_not_in_topology(residue: ResidueIndex) -> Self {
         Self::new(
             EditErrorKind::MissingResidue(residue),
             format!("Residue {} is not in the topology.", residue.index()),
@@ -708,8 +705,7 @@ impl EditError {
 
     /// An atom is not greater than the one before it, in input that must be
     /// strictly increasing.
-    #[doc(hidden)]
-    pub fn unsorted_atom(atom: AtomIndex) -> Self {
+    pub(crate) fn unsorted_atom(atom: AtomIndex) -> Self {
         Self::new(
             EditErrorKind::UnsortedAtom(atom),
             format!(
@@ -721,8 +717,7 @@ impl EditError {
 
     /// An atom mask does not have one bit per atom, rounded up to whole
     /// words.
-    #[doc(hidden)]
-    pub fn atom_mask_length(expected: usize, actual: usize) -> Self {
+    pub(crate) fn atom_mask_length(expected: usize, actual: usize) -> Self {
         Self::new(
             EditErrorKind::AtomMaskLength { expected, actual },
             format!("The atom mask has {actual} words, but the topology needs {expected}."),

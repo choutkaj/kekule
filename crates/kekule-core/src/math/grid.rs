@@ -413,8 +413,7 @@ impl<T: Copy> PointGrid<T> {
 
     /// Whether the grid keeps the first entry of every cell of its box.
     #[cfg(test)]
-    #[doc(hidden)]
-    pub fn is_direct(&self) -> bool {
+    pub(crate) fn is_direct(&self) -> bool {
         matches!(self.index, Index::Direct { .. })
     }
 
