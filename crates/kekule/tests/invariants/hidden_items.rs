@@ -8,10 +8,15 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The most `#[doc(hidden)]` attributes each crate's `src` tree may hold.
-const HIDDEN_ITEMS: [(&str, usize); 7] = [
-    ("kekule", 452),
+const HIDDEN_ITEMS: [(&str, usize); 12] = [
+    ("kekule", 5),
+    ("kekule-analysis", 4),
+    ("kekule-chem", 78),
+    ("kekule-core", 284),
+    ("kekule-io", 94),
     ("kekule-mm", 0),
     ("kekule-nagl", 0),
+    ("kekule-native", 0),
     ("kekule-openff-ash", 0),
     ("kekule-potentials", 0),
     ("kekule-solvation", 0),

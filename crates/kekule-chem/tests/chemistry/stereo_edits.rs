@@ -1406,9 +1406,9 @@ fn equal_molecules_share_their_stereo_check_and_others_keep_their_own() {
 /// reports it.
 #[test]
 fn a_cutting_subset_keeps_a_degenerate_center_for_cleanup_to_remove() {
-    use kekule::smiles::SmilesWriteOptions;
-    use kekule::stereo::cleanup::{cleanup_stereo, plan_stereo_cleanup};
-    use kekule::topology::AtomSelection;
+    use kekule_chem::smiles::SmilesWriteOptions;
+    use kekule_chem::stereo::cleanup::{cleanup_stereo, plan_stereo_cleanup};
+    use kekule_core::topology::AtomSelection;
 
     // (R)-butan-2-ol without its last methyl is propan-2-ol, whose
     // carbinol carbon holds two methyl groups.
@@ -1433,7 +1433,7 @@ fn a_cutting_subset_keeps_a_degenerate_center_for_cleanup_to_remove() {
     let canonical = |topology: &Topology| {
         let perception = Perception::of(topology).unwrap();
         let perceived = Perceived::new(topology, &perception).unwrap();
-        kekule::smiles::write(perceived, SmilesWriteOptions::canonical())
+        kekule_chem::smiles::write(perceived, SmilesWriteOptions::canonical())
             .unwrap()
             .0
     };
