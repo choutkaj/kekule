@@ -80,15 +80,10 @@ pub use error::{NativeKind, NativeReadErrorKind};
 pub(crate) use inspect::inspect_native;
 pub use inspect::{NativeChunkSummary, NativeInspection, NativeInspectionEnd};
 
-/// The file name extension of a file in the native format, without its dot.
-/// Readers identify the format by its first bytes, not by the name.
-pub const NATIVE_FILE_EXTENSION: &str = "kekule";
-
-/// The eight bytes every native input starts with.
-///
-/// The non-ASCII first byte and the CR LF, EOF, and LF bytes detect
-/// text-mode transfer damage, as in PNG.
-pub(crate) const NATIVE_MAGIC: [u8; 8] = [0x8B, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
+// Detection recognizes the native format, so the format's identity lives
+// with it in `formats`; this module gives the extension its public path.
+pub use crate::formats::NATIVE_FILE_EXTENSION;
+pub(crate) use crate::formats::NATIVE_MAGIC;
 
 /// The magic of the pre-release native format, which is no longer read.
 const PRE_RELEASE_MAGIC: [u8; 8] = [0x89, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];

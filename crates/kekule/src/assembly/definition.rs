@@ -25,7 +25,7 @@ pub(crate) fn is_rotation(rotation: Matrix3, tolerance: f64) -> bool {
 }
 
 /// One biological assembly a source states: copies of its chains, each
-/// placed by an operation. [`Self::to_structure`] builds it.
+/// placed by an operation. [`assemble`](super::assemble) builds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Assembly {
     pub(crate) id: String,
@@ -66,7 +66,7 @@ impl Assembly {
         &self.generators
     }
 
-    /// The number of atoms [`Self::to_structure`] places from `topology`: the
+    /// The number of atoms [`assemble`](super::assemble) places from `topology`: the
     /// atoms of each generator's chains, once per operation.
     pub fn atom_count(&self, topology: &Topology) -> usize {
         let mut per_chain = BTreeMap::<&str, usize>::new();

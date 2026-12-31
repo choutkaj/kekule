@@ -189,3 +189,53 @@ impl EditError {
         Self::new(EditErrorKind::IndexOutOfRange(error), message)
     }
 }
+
+/// A structure and a provenance that [`SourcedStructure::from_parts`](crate::provenance::SourcedStructure::from_parts) does
+/// not join: the provenance names something the structure's topology does
+/// not have, so it describes another structure. A provenance read with a
+/// structure names that structure as read; after an edit,
+/// [`StructureProvenance::follow_edit`](crate::provenance::StructureProvenance::follow_edit) gives the provenance of the edited
+/// structure.
+impl EditError {
+    /// The provenance names this atom: one with source identity, a partner
+    /// of a coordination record, or a partner of a link to a symmetry mate.
+    #[doc(hidden)]
+    pub fn unknown_provenance_atom(atom: AtomIndex) -> Self {
+        Self::new(
+            EditErrorKind::MissingAtom(atom),
+            format!("The provenance names {atom}. The structure has no such atom."),
+        )
+    }
+
+    /// A link to a symmetry mate names this operation, which the
+    /// provenance's crystal does not have.
+    #[doc(hidden)]
+    pub fn unknown_provenance_operation(operation: usize) -> Self {
+        Self::new(
+            EditErrorKind::MissingOperation(operation),
+            format!(
+                "The provenance names symmetry operation {operation}. Its crystal has no such operation."
+            ),
+        )
+    }
+
+    /// The provenance names this chain as the chain of a polymer entity's
+    /// instance.
+    #[doc(hidden)]
+    pub fn unknown_provenance_chain(chain: ChainIndex) -> Self {
+        Self::new(
+            EditErrorKind::MissingChain(chain),
+            format!("The provenance names {chain}. The structure has no such chain."),
+        )
+    }
+
+    /// The provenance names this residue as the residue at a position of a
+    /// polymer entity's instance.
+    #[doc(hidden)]
+    pub fn unknown_provenance_residue(residue: ResidueIndex) -> Self {
+        Self::new(
+            EditErrorKind::MissingResidue(residue),
+            format!("The provenance names {residue}. The structure has no such residue."),
+        )
+    }
+}

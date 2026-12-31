@@ -281,7 +281,7 @@ fn molfile_projection_candidates(
             Ok(molecule
                 .require_incident_bonds(stereo.center)
                 .map_err(inconsistent)?
-                .filter(|(_, bond)| bond.order == BondOrder::Single)
+                .filter(|(_, bond)| bond.order() == BondOrder::Single)
                 .flat_map(|(bond, _)| {
                     kinds.iter().copied().map(move |kind| {
                         (
@@ -311,7 +311,9 @@ fn molfile_projection_candidates(
                         .flatten()
                         .map(move |(bond, value)| (endpoint, bond, value))
                 })
-                .filter(|(_, bond, value)| *bond != stereo.axis && value.order == BondOrder::Single)
+                .filter(|(_, bond, value)| {
+                    *bond != stereo.axis && value.order() == BondOrder::Single
+                })
                 .flat_map(|(from, bond, _)| {
                     kinds
                         .iter()

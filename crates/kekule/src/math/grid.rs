@@ -155,7 +155,8 @@ impl<T: Copy> PointGrid<T> {
     /// Rebuilds the grid as an open grid over `points`, whose bounding box
     /// is `bounds`, for searches within `cutoff`; `queries` estimates the
     /// searches it will serve, which buys it a denser index.
-    pub(crate) fn build(
+    #[doc(hidden)]
+    pub fn build(
         &mut self,
         points: impl IntoIterator<Item = (Point3, T)>,
         (low, high): (Point3, Point3),
@@ -629,7 +630,8 @@ impl<T: Copy> PointGrid<T> {
 
     /// Passes every point around `candidate`, with its payload, to `each`,
     /// in grid order. A candidate a periodic grid cannot wrap has none.
-    pub(crate) fn for_each_near(&self, candidate: &Point3, mut each: impl FnMut(&Point3, T)) {
+    #[doc(hidden)]
+    pub fn for_each_near(&self, candidate: &Point3, mut each: impl FnMut(&Point3, T)) {
         self.any_near(candidate, |point, payload| {
             each(point, payload);
             false

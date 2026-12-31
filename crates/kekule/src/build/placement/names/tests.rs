@@ -58,8 +58,8 @@ fn fragments_placed_alone_take_their_locants_and_distinct_names() {
 
 #[test]
 fn new_atoms_never_take_a_name_the_template_places_elsewhere() {
-    use super::ResidueNames;
     use crate::components::ComponentLibrary;
+    use crate::components::ResidueNames;
     use crate::molecule::Element;
     let library = ComponentLibrary::bundled();
     let templates = Some((
@@ -81,8 +81,8 @@ fn new_atoms_never_take_a_name_the_template_places_elsewhere() {
 
 #[test]
 fn a_template_atom_taken_by_its_alternate_name_is_taken() {
-    use super::ResidueNames;
     use crate::components::ComponentLibrary;
+    use crate::components::ResidueNames;
     use crate::molecule::Element;
     let library = ComponentLibrary::bundled();
     let templates = Some((

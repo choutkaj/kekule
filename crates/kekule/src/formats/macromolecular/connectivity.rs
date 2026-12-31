@@ -643,8 +643,7 @@ type DictionaryResidueCharges = (Option<BTreeMap<AtomIndex, Option<i8>>>, Vec<(S
 fn holds_charge(graph: &mut TopologyEditor, atom_id: AtomIndex, charge: i8) -> bool {
     let graph = working_topology(graph);
     graph.atom(atom_id).is_some_and(|atom| {
-        let mut charged = atom.clone();
-        charged.formal_charge = charge;
+        let charged = atom.clone().with_formal_charge(charge);
         rdkit_valence_violation(graph, atom_id, &charged).is_none()
     })
 }
@@ -912,7 +911,7 @@ impl<'r> Resolver<'r, '_> {
                 element: site.element,
                 position: [site.point.x, site.point.y, site.point.z],
                 in_scope: true,
-                charge: atom.formal_charge,
+                charge: atom.formal_charge(),
                 stated_charge: site.stated_charge,
             });
         }
@@ -1720,7 +1719,7 @@ impl<'r> Resolver<'r, '_> {
         let mut aromatic = BTreeSet::new();
         for &id in self.source_aromatic_bonds.iter() {
             let bond = self.graph.require_bond(id).map_err(graph_error)?;
-            if residue.site(bond.a).is_some() && residue.site(bond.b).is_some() {
+            if residue.site(bond.a()).is_some() && residue.site(bond.b()).is_some() {
                 aromatic.insert(id);
             }
         }
@@ -2806,7 +2805,7 @@ fn add_bond_if_missing(
         }
         return Ok(());
     };
-    let existing_order = graph.require_bond(existing).map_err(graph_error)?.order;
+    let existing_order = graph.require_bond(existing).map_err(graph_error)?.order();
     let consistent = match source_order {
         SourceBondOrder::Aromatic => source_aromatic_bonds.contains(&existing),
         SourceBondOrder::Localized(order) => {

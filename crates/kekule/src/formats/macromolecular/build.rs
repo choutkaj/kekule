@@ -555,7 +555,7 @@ pub(super) fn build_molecule(
                 .require_bond_between(left, right)
                 .map_err(graph_error)?
                 .expect("existing bond was found");
-            if editor.require_bond(existing).map_err(graph_error)?.order != connection.order {
+            if editor.require_bond(existing).map_err(graph_error)?.order() != connection.order {
                 return Err(structure_error(
                     DiagnosticKind::Inconsistent,
                     None,

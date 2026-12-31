@@ -42,7 +42,7 @@ impl AssemblyStructure {
 }
 
 /// The bonds building an assembly cut and created; see
-/// [`Assembly::to_structure`](super::Assembly::to_structure).
+/// [`assemble`](super::assemble).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyReport {
     /// The source bonds a copy lost because no copy under its operation

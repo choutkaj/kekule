@@ -107,8 +107,11 @@ mod sealed {
     pub trait Sealed {}
 }
 
-/// What [`write`](crate::sdf::write) writes: records, or a structure set as
-/// one record per geometry. A set's own properties have no SDF
+/// What [`write`](crate::sdf::write) writes: records, as an array, a `Vec`, a
+/// borrowed slice, array or `Vec`, or a mapped iterator (`iter.map(..)`) of
+/// anything that converts into an [`SdfRecordSource`]; or a structure set as
+/// one record per geometry. Collect other iterators of records into a `Vec`
+/// first. A set's own properties have no SDF
 /// representation; they fail the write or are reported omitted under
 /// [`MolfileWriteOptions::properties`]. A geometry of a set taken as a
 /// record of its own ([`SdfRecordSource::structure`]) leaves them behind.
@@ -122,17 +125,59 @@ pub trait SdfWriteInput<'a>: sealed::Sealed {
     );
 }
 
-impl<'a, I, R> sealed::Sealed for I
+/// Boxes records of a container for [`SdfWriteInput::into_records`].
+fn boxed_records<'a, R: Into<SdfRecordSource<'a>> + 'a>(
+    records: impl IntoIterator<Item = R, IntoIter: 'a>,
+) -> (
+    Option<&'a StructureSet>,
+    Box<dyn Iterator<Item = SdfRecordSource<'a>> + 'a>,
+) {
+    (None, Box::new(records.into_iter().map(Into::into)))
+}
+
+/// Implements [`SdfWriteInput`] for containers of records: the input types
+/// a crate other than the one defining [`StructureSet`] can name beside
+/// `&StructureSet` without overlapping it.
+macro_rules! record_containers {
+    ($(impl[$($generics:tt)*] for $container:ty where $item:ty;)*) => {$(
+        impl<$($generics)*> sealed::Sealed for $container where $item: Into<SdfRecordSource<'a>> {}
+
+        impl<$($generics)*> SdfWriteInput<'a> for $container
+        where
+            $item: Into<SdfRecordSource<'a>> + 'a,
+        {
+            fn into_records(
+                self,
+            ) -> (
+                Option<&'a StructureSet>,
+                Box<dyn Iterator<Item = SdfRecordSource<'a>> + 'a>,
+            ) {
+                boxed_records(self)
+            }
+        }
+    )*};
+}
+
+record_containers! {
+    impl['a, R, const N: usize] for [R; N] where R;
+    impl['a, R] for Vec<R> where R;
+    impl['a, T] for &'a [T] where &'a T;
+    impl['a, T, const N: usize] for &'a [T; N] where &'a T;
+    impl['a, T] for &'a Vec<T> where &'a T;
+}
+
+impl<'a, I, F, R> sealed::Sealed for std::iter::Map<I, F>
 where
-    I: IntoIterator<Item = R>,
+    I: Iterator,
+    F: FnMut(I::Item) -> R,
     R: Into<SdfRecordSource<'a>>,
 {
 }
 
-impl<'a, I, R> SdfWriteInput<'a> for I
+impl<'a, I, F, R> SdfWriteInput<'a> for std::iter::Map<I, F>
 where
-    I: IntoIterator<Item = R>,
-    I::IntoIter: 'a,
+    I: Iterator + 'a,
+    F: FnMut(I::Item) -> R + 'a,
     R: Into<SdfRecordSource<'a>> + 'a,
 {
     fn into_records(
@@ -141,7 +186,7 @@ where
         Option<&'a StructureSet>,
         Box<dyn Iterator<Item = SdfRecordSource<'a>> + 'a>,
     ) {
-        (None, Box::new(self.into_iter().map(Into::into)))
+        boxed_records(self)
     }
 }
 

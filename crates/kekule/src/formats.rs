@@ -43,6 +43,8 @@ pub(crate) mod staged_coordinates;
 pub(crate) mod write_policy;
 
 pub use detect::{detect_structure_format, StructureFormat};
+#[doc(hidden)]
+pub use detect::{NATIVE_FILE_EXTENSION, NATIVE_MAGIC};
 pub use macromolecular::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions,

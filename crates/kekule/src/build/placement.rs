@@ -157,7 +157,7 @@ pub(crate) use fusion::{
     default_fusion_bond, fusion_dropped, fusion_orders, single_heavy_neighbor, FusionEnd,
     FusionOrders,
 };
-pub(crate) use names::{fragment_names, residue_names, NameAllocator, ResidueNames};
+pub(crate) use names::{fragment_names, residue_names, NameAllocator};
 pub(crate) use reports::{
     degenerate_neighbors, fragment_atom_without_hydrogen, fusion_at_hydrogen,
     fusion_atom_without_hydrogen, fusion_bond_order, hydrogen_count_overflow, hydrogen_limit,

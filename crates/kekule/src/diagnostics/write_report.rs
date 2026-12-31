@@ -182,7 +182,8 @@ pub struct Omissions(Vec<WriteOmission>);
 impl Omissions {
     /// Records `omission`, adding its count to an earlier one of its kind.
     /// Zero counts record nothing.
-    pub(crate) fn record(&mut self, mut omission: WriteOmission) {
+    #[doc(hidden)]
+    pub fn record(&mut self, mut omission: WriteOmission) {
         let added = *count_mut(&mut omission);
         if added == 0 {
             return;
@@ -209,13 +210,15 @@ impl Omissions {
     }
 
     /// Records each of `omissions` in turn.
-    pub(crate) fn extend(&mut self, omissions: impl IntoIterator<Item = WriteOmission>) {
+    #[doc(hidden)]
+    pub fn extend(&mut self, omissions: impl IntoIterator<Item = WriteOmission>) {
         for omission in omissions {
             self.record(omission);
         }
     }
 
-    pub(crate) fn into_report(self) -> WriteReport {
+    #[doc(hidden)]
+    pub fn into_report(self) -> WriteReport {
         WriteReport { omissions: self.0 }
     }
 }

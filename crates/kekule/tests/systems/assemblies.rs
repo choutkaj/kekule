@@ -66,7 +66,9 @@ fn assert_copies_are_placed(
     tolerance: f64,
 ) {
     let structure = interpretation.structure();
-    let (built, _, correspondence) = assembly.to_structure(structure).unwrap().into_parts();
+    let (built, _, correspondence) = kekule::assembly::assemble(assembly, structure)
+        .unwrap()
+        .into_parts();
     let generator = &assembly.generators()[0];
     let operations = generator.operations();
     assert_eq!(
@@ -148,8 +150,7 @@ fn mmcif_assemblies_list_chains_and_crystal_operators() {
 fn copies_keep_identity_chains_and_name_the_others_by_operation() {
     let interpretation = from_mmcif(INSULIN_RECEPTOR_KINASE_CIF);
     let structure = interpretation.structure();
-    let built = interpretation.provenance().assemblies()[0]
-        .to_structure(structure)
+    let built = kekule::assembly::assemble(&interpretation.provenance().assemblies()[0], structure)
         .unwrap()
         .into_structure();
     let source = chain_labels(structure);
@@ -184,10 +185,12 @@ fn written_assemblies_name_every_copy() {
     // mmCIF: the trimer's copies keep their names through writing, label and
     // author, so it reads back as built.
     let interpretation = from_mmcif(INSULIN_RECEPTOR_KINASE_CIF);
-    let built = interpretation.provenance().assemblies()[0]
-        .to_structure(interpretation.structure())
-        .unwrap()
-        .into_structure();
+    let built = kekule::assembly::assemble(
+        &interpretation.provenance().assemblies()[0],
+        interpretation.structure(),
+    )
+    .unwrap()
+    .into_structure();
     let (text, _) = mmcif::write(
         [mmcif::MmcifBlockSource::structure(&built)],
         mmcif::MmcifWriteOptions::default(),
@@ -199,10 +202,12 @@ fn written_assemblies_name_every_copy() {
     // PDB: the copies' chains, `A-2` and `A-3`, as segment identifiers,
     // which read back as chains.
     let interpretation = from_pdb(INSULIN_RECEPTOR_KINASE_PDB);
-    let built = interpretation.provenance().assemblies()[0]
-        .to_structure(interpretation.structure())
-        .unwrap()
-        .into_structure();
+    let built = kekule::assembly::assemble(
+        &interpretation.provenance().assemblies()[0],
+        interpretation.structure(),
+    )
+    .unwrap()
+    .into_structure();
     let options = pdb::PdbWriteOptions {
         chain_ids: pdb::PdbChainIdPolicy::SegmentId,
         ..pdb::PdbWriteOptions::default()
@@ -229,7 +234,11 @@ fn assemblies_pick_their_chains() {
     );
     let built = assemblies
         .iter()
-        .map(|assembly| assembly.to_structure(structure).unwrap().into_structure())
+        .map(|assembly| {
+            kekule::assembly::assemble(assembly, structure)
+                .unwrap()
+                .into_structure()
+        })
         .collect::<Vec<_>>();
     assert_eq!(
         built[0].atom_count() + built[1].atom_count(),
@@ -299,8 +308,7 @@ END
         .map(|generator| generator.chains().to_vec())
         .collect::<Vec<_>>();
     assert_eq!(chains, [["A"], ["B"]]);
-    let built = assembly
-        .to_structure(interpretation.structure())
+    let built = kekule::assembly::assemble(assembly, interpretation.structure())
         .unwrap()
         .into_structure();
     let labels = chain_labels(&built)
@@ -371,8 +379,7 @@ fn products_place_one_copy_per_combination() {
         .map(|operation| operation.name())
         .collect::<Vec<_>>();
     assert_eq!(names, ["1-1", "1-T", "R-1", "R-T"]);
-    let built = assembly
-        .to_structure(interpretation.structure())
+    let built = kekule::assembly::assemble(assembly, interpretation.structure())
         .unwrap()
         .into_structure();
     let labels = chain_labels(&built);
@@ -438,9 +445,7 @@ fn a_chain_copied_twice_under_one_name_is_refused() {
     let interpretation = from_mmcif(&block("1 1 A\n1 1,T A,B", ""));
     let assembly = &interpretation.provenance().assemblies()[0];
     assert_eq!(assembly.generators().len(), 2);
-    let error = assembly
-        .to_structure(interpretation.structure())
-        .unwrap_err();
+    let error = kekule::assembly::assemble(assembly, interpretation.structure()).unwrap_err();
     assert!(
         matches!(error.kind(), AnalysisErrorKind::RepeatedCopy),
         "{error:?}"
@@ -454,9 +459,11 @@ fn a_chain_copied_twice_under_one_name_is_refused() {
 #[test]
 fn a_structure_without_the_chains_builds_nothing() {
     let interpretation = from_mmcif(&block("1 1 Z", ""));
-    let error = interpretation.provenance().assemblies()[0]
-        .to_structure(interpretation.structure())
-        .unwrap_err();
+    let error = kekule::assembly::assemble(
+        &interpretation.provenance().assemblies()[0],
+        interpretation.structure(),
+    )
+    .unwrap_err();
     assert!(
         matches!(error.kind(), AnalysisErrorKind::NoAtoms),
         "{error:?}"
@@ -482,7 +489,7 @@ fn reports_keep_assemblies_through_the_native_format() {
 /// Every atom of `assembly` is its source atom, moved by its copy's
 /// operation, and every copy holds each atom of its generator's chains once.
 fn assert_correspondence_explains(assembly: &Assembly, source: &kekule::structure::Structure) {
-    let built = assembly.to_structure(source).unwrap();
+    let built = kekule::assembly::assemble(assembly, source).unwrap();
     let correspondence = built.correspondence();
     let target = built.structure().topology();
     assert!(correspondence
@@ -569,7 +576,7 @@ fn every_assembly_atom_names_its_source_atom_and_copy() {
     let interpretation = from_mmcif(ADENYLATE_KINASE);
     for assembly in interpretation.provenance().assemblies() {
         assert_correspondence_explains(assembly, interpretation.structure());
-        let built = assembly.to_structure(interpretation.structure()).unwrap();
+        let built = kekule::assembly::assemble(assembly, interpretation.structure()).unwrap();
         assert!(built.structure().atom_count() < interpretation.structure().atom_count());
         let [copy] = built.correspondence().copies() else {
             panic!("one copy");
@@ -578,7 +585,7 @@ fn every_assembly_atom_names_its_source_atom_and_copy() {
     }
     // An atom the assembly lacks has no source.
     let assembly = &interpretation.provenance().assemblies()[0];
-    let built = assembly.to_structure(interpretation.structure()).unwrap();
+    let built = kekule::assembly::assemble(assembly, interpretation.structure()).unwrap();
     let beyond = AtomIndex::new(u32::MAX);
     assert!(built.correspondence().atom(beyond).is_none());
 }

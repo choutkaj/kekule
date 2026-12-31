@@ -46,6 +46,7 @@ mod dictionary_file;
 mod element_symbol;
 mod force_field;
 mod interpretation;
+mod residue_names;
 mod sources;
 
 pub use charges::{DictionaryAtomCharge, DictionaryCharges};
@@ -62,6 +63,8 @@ pub use interpretation::{
     ComponentCoordinatePreference, ComponentInterpretOptions, ComponentInterpretation,
     ComponentInterpretationReport,
 };
+#[doc(hidden)]
+pub use residue_names::{name_prefix, numbered, ResidueNames};
 pub(crate) use sources::{LoadedTemplates, ResidueTemplate, TemplateSources};
 
 use std::collections::{BTreeMap, BTreeSet};

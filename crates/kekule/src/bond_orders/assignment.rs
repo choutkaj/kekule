@@ -348,26 +348,34 @@ fn apply_failed(error: impl std::error::Error + Send + Sync + 'static) -> Chemis
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[doc(hidden)]
 pub struct SiteAtom {
-    pub(crate) element: Element,
+    #[doc(hidden)]
+    pub element: Element,
     /// The position in ångström.
-    pub(crate) position: [f64; 3],
+    #[doc(hidden)]
+    pub position: [f64; 3],
     /// Whether the atom is in scope. An atom out of scope only anchors the
     /// bonds that atoms in scope have to it.
-    pub(crate) in_scope: bool,
+    #[doc(hidden)]
+    pub in_scope: bool,
     /// The formal charge it has now.
-    pub(crate) charge: i8,
+    #[doc(hidden)]
+    pub charge: i8,
     /// A charge the source states, which assignment keeps.
-    pub(crate) stated_charge: Option<i8>,
+    #[doc(hidden)]
+    pub stated_charge: Option<i8>,
 }
 
 /// One bond handed to assignment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[doc(hidden)]
 pub struct SiteBond {
-    pub(crate) atoms: [usize; 2],
-    pub(crate) order: BondOrder,
+    #[doc(hidden)]
+    pub atoms: [usize; 2],
+    #[doc(hidden)]
+    pub order: BondOrder,
     /// Whether the order is one to keep, as an order its source states is.
-    pub(crate) fixed: bool,
+    #[doc(hidden)]
+    pub fixed: bool,
 }
 
 /// What assignment found, by the indices of the atoms and bonds handed in.
@@ -385,27 +393,32 @@ pub struct SiteAssignment {
 
 impl SiteAssignment {
     /// Whether the atom was assigned a charge and a hydrogen count.
-    pub(crate) fn is_assigned(&self, atom: usize) -> bool {
+    #[doc(hidden)]
+    pub fn is_assigned(&self, atom: usize) -> bool {
         self.output.assigned[atom]
     }
 
     /// The charge of the atom.
-    pub(crate) fn charge(&self, atom: usize) -> i8 {
+    #[doc(hidden)]
+    pub fn charge(&self, atom: usize) -> i8 {
         self.output.charges[atom]
     }
 
     /// The implicit hydrogens of an assigned atom.
-    pub(crate) fn implicit_hydrogens(&self, atom: usize) -> u8 {
+    #[doc(hidden)]
+    pub fn implicit_hydrogens(&self, atom: usize) -> u8 {
         self.output.hydrogens[atom]
     }
 
     /// Whether no assignment gives the atom a valence.
-    pub(crate) fn is_unresolved(&self, atom: usize) -> bool {
+    #[doc(hidden)]
+    pub fn is_unresolved(&self, atom: usize) -> bool {
         self.output.unresolved.contains(&atom)
     }
 
     /// The number of other assignments within the margin.
-    pub(crate) fn alternative_count(&self) -> usize {
+    #[doc(hidden)]
+    pub fn alternative_count(&self) -> usize {
         self.output
             .alternatives
             .iter()
@@ -414,12 +427,14 @@ impl SiteAssignment {
     }
 
     /// The assigned order of the bond, or `None` when it keeps its own.
-    pub(crate) fn order(&self, bond: usize) -> Option<BondOrder> {
+    #[doc(hidden)]
+    pub fn order(&self, bond: usize) -> Option<BondOrder> {
         self.open[bond].then(|| order_of(self.output.orders[bond]))
     }
 
     /// The result with the caller's identifiers.
-    pub(crate) fn report<A: Copy, B: Copy>(
+    #[doc(hidden)]
+    pub fn report<A: Copy, B: Copy>(
         &self,
         atoms: &[SiteAtom],
         bonds: &[SiteBond],

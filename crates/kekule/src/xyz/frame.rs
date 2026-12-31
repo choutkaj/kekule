@@ -58,7 +58,7 @@
 // The XYZ frame grammar that the document parser and the trajectory
 // readers of `kekule-traj` share; `crate::xyz::frame` documents it.
 use crate::math::Point3;
-use crate::prelude::Element;
+use crate::molecule::Element;
 use std::fmt;
 
 /// An XYZ fault, worded once for every reader. The document parser places

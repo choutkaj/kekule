@@ -7,8 +7,7 @@ use super::implied::{
 };
 use super::{fail, invalid_structure, MmcifWriteOptions};
 use super::{MmcifSharedCategory, MmcifWriteErrorKind};
-use crate::build::placement::ResidueNames;
-use crate::components::{structure_element_symbol, TemplateSources};
+use crate::components::{structure_element_symbol, ResidueNames, TemplateSources};
 use crate::diagnostics::AtomField;
 use crate::diagnostics::{Format, FormatError};
 use crate::diagnostics::{UnrepresentablePolicy, WriteOmission};

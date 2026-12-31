@@ -155,7 +155,7 @@ fn apply_molfile_declared_valence(
             if source_aromatic_bonds.contains(&bond) {
                 return Err(unsupported_order());
             }
-            let contribution = match value.order {
+            let contribution = match value.order() {
                 BondOrder::Single => 1,
                 BondOrder::Double => 2,
                 BondOrder::Triple => 3,
@@ -1313,7 +1313,7 @@ pub(super) fn materialize_molfile_stereo_hydrogens(
         .into_iter()
         .filter(|&center| {
             graph.atom(center).is_some_and(|atom| {
-                atom.hydrogens.is_inferred()
+                atom.hydrogens().is_inferred()
                     && graph.incident_bonds(center).map(Iterator::count) == Some(3)
                     && crate::molecule::valence_model::rdkit_inferred_hydrogen_count(
                         graph, center, atom,
