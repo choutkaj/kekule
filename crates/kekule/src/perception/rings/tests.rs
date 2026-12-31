@@ -179,8 +179,8 @@ fn ring_limits_bound_compact_storage_after_deletions() {
     editor.delete_atom(AtomIndex::new(3)).unwrap();
     let molecule = editor.finish().unwrap().0;
     // Publication drops the deleted slots, so scratch storage equals live counts.
-    assert_eq!(molecule.graph().atom_count(), 3);
-    assert_eq!(molecule.graph().bond_count(), 3);
+    assert_eq!(molecule.atom_count(), 3);
+    assert_eq!(molecule.bond_count(), 3);
     let mut perception = Perception::empty(&molecule);
     perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
     let previous = perception.clone();

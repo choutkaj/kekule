@@ -27,6 +27,10 @@ mod interpret;
 mod parse;
 mod write;
 
+/// The write failures of the SMILES writers.
+const SMILES_WRITE: crate::diagnostics::WriteErrors =
+    crate::diagnostics::WriteErrors::new(crate::diagnostics::Format::Smiles);
+
 pub use entry_points::{
     read, records, write, write_to, SmilesRead, SmilesSource, SmilesWriteMode, SmilesWriteOptions,
 };

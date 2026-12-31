@@ -419,6 +419,53 @@ trait FormatDetail: Any + fmt::Debug + Send + Sync {}
 
 impl<T: Any + fmt::Debug + Send + Sync> FormatDetail for T {}
 
+/// Constructors of write-stage [`FormatError`]s for one format, following the
+/// writer failure taxonomy: cannot encode, missing perception, limit,
+/// inconsistent source, and sink.
+#[derive(Debug, Clone, Copy)]
+#[doc(hidden)]
+pub struct WriteErrors(Format);
+
+impl WriteErrors {
+    /// The constructors for `format`.
+    pub const fn new(format: Format) -> Self {
+        Self(format)
+    }
+
+    /// The format, or the requested format version, cannot encode valid
+    /// source content without losing or changing it.
+    pub fn unsupported(self, message: impl Into<String>) -> FormatError {
+        FormatError::write(self.0, DiagnosticKind::Unsupported, message)
+    }
+
+    /// The source lacks perception the writer requires.
+    pub fn missing_perception(self, message: impl Into<String>) -> FormatError {
+        FormatError::write(self.0, DiagnosticKind::MissingPerception, message)
+    }
+
+    /// A bounded writer calculation could not complete within `limit`;
+    /// `subject` starts the sentence, such as `Canonical labeling`.
+    pub fn resource_limit(self, subject: &str, limit: LimitExceeded) -> FormatError {
+        FormatError::write(
+            self.0,
+            DiagnosticKind::Limit,
+            format!("{subject} exceeded its {}.", limit.describe()),
+        )
+        .exceeding(limit)
+    }
+
+    /// The source is internally inconsistent or incomplete, for example a
+    /// structure without positions for every atom.
+    pub fn invalid_structure(self, message: impl Into<String>) -> FormatError {
+        FormatError::write(self.0, DiagnosticKind::Inconsistent, message)
+    }
+
+    /// The output sink failed.
+    pub fn io(self, error: std::io::Error) -> FormatError {
+        FormatError::sink(self.0, error)
+    }
+}
+
 impl FormatError {
     fn new(
         format: Format,

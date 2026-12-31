@@ -328,8 +328,10 @@ impl Frame {
             let site: &mut Atom = projected
                 .atom_mut_unchecked(AtomIndex::new(atom as u32))
                 .expect("live atom");
-            site.formal_charge = state.charges[atom];
-            site.hydrogens = ImplicitHydrogens::Fixed(state.hydrogens[atom]);
+            *site = site
+                .clone()
+                .with_formal_charge(state.charges[atom])
+                .with_hydrogens(ImplicitHydrogens::Fixed(state.hydrogens[atom]));
         }
         for (bond, order) in state.orders.iter().enumerate() {
             projected

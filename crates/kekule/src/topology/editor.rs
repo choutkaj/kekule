@@ -47,7 +47,7 @@ pub use edit_map::EditMap;
 use fixed_counts::ValenceChanges;
 pub(crate) use hierarchy::DraftHierarchy;
 pub use pnictogens::RepeatedSeparation;
-pub(crate) use publication::oxohalogen_rewrites;
+pub use publication::oxohalogen_oxo_bonds;
 pub use stereo::validate_represented_stereo;
 #[cfg(test)]
 pub(crate) use stereo::validate_represented_stereo_in;

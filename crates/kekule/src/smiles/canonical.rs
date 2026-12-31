@@ -9,10 +9,10 @@ use crate::stereo::StereoElementKind;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::SMILES_WRITE;
 use crate::diagnostics::{
     ChemistryError, ChemistryErrorKind, FormatError, LimitExceeded, Resource,
 };
-use crate::formats::write_policy::SMILES_WRITE;
 use crate::hydrogens::RemoveHydrogensReport;
 use crate::molecule::valence_model::{allowed_valences, rdkit_default_valence};
 use crate::molecule::Atom;
@@ -64,10 +64,7 @@ fn write_canonical_emission_with_limits(
     // Check before cloning or ranking. A sparse graph can have many deleted
     // slots, so live atom counts alone do not bound
     // the dense scratch arrays used by ranking and labeling.
-    let slots = molecule
-        .graph
-        .atom_count()
-        .checked_add(molecule.bond_count());
+    let slots = molecule.atom_count().checked_add(molecule.bond_count());
     if slots.is_none_or(|slots| slots > max_graph_slots) {
         return Err(SMILES_WRITE.resource_limit(
             "The molecule",

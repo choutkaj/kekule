@@ -182,6 +182,15 @@ impl Draft for TopologyEditor {
 /// Each neutral in-model oxohalogen, in atom order, with its oxo oxygens
 /// and their bonds in the order of the halogen's bonds: the rewrite of
 /// [`TopologyEditor::normalize_oxohalogens`].
+/// Each neutral in-model oxohalogen of `topology` with its oxo oxygens and
+/// their bonds: the kernel of
+/// [`oxohalogen_rewrites`](crate::standardization::oxohalogen_rewrites).
+#[doc(hidden)]
+pub fn oxohalogen_oxo_bonds(topology: &Topology) -> Vec<(AtomIndex, Vec<(AtomIndex, BondIndex)>)> {
+    oxohalogen_rewrites(topology.graph())
+}
+
+/// [`oxohalogen_oxo_bonds`] of a graph.
 pub(crate) fn oxohalogen_rewrites(graph: &Graph) -> Vec<(AtomIndex, Vec<(AtomIndex, BondIndex)>)> {
     unnormalized_oxohalogens(graph)
         .into_iter()

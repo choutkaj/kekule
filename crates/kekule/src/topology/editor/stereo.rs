@@ -355,7 +355,8 @@ impl TopologyEditor {
 
     /// The four carriers of a tetrahedral assertion read from a source, or the
     /// error inserting an element with this many carriers reports.
-    pub(crate) fn tetrahedral_carriers(
+    #[doc(hidden)]
+    pub fn tetrahedral_carriers(
         &self,
         center: AtomIndex,
         carriers: Vec<StereoCarrier>,

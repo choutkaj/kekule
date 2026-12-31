@@ -52,7 +52,8 @@ mod subset;
 mod system;
 
 pub use classes::{MoleculeClass, ResidueClass};
-pub(crate) use editor::oxohalogen_rewrites;
+#[doc(hidden)]
+pub use editor::oxohalogen_oxo_bonds;
 pub use editor::validate_represented_stereo;
 #[cfg(test)]
 pub(crate) use editor::validate_represented_stereo_in;

@@ -269,7 +269,7 @@ impl<'a> Publisher<'a> {
 
     fn cleared_ids(&self) -> impl Iterator<Item = crate::stereo::StereoElementId> + '_ {
         mapped_stereo_elements(
-            self.input.graph().stereo_elements(),
+            self.input.stereo_elements(),
             &self.closure.removal.edit_map,
             self.closure.frame.molecule(),
         )

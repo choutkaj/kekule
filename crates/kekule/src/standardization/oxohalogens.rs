@@ -47,7 +47,7 @@ pub struct OxohalogenRewrite {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn oxohalogen_rewrites(molecule: &Topology) -> Vec<OxohalogenRewrite> {
-    crate::topology::oxohalogen_rewrites(molecule.graph())
+    crate::topology::oxohalogen_oxo_bonds(molecule)
         .into_iter()
         .map(|(halogen, oxygens)| OxohalogenRewrite {
             halogen,

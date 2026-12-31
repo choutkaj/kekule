@@ -35,7 +35,7 @@ pub struct WriteReport {
 
 impl WriteReport {
     /// The report of a writer that omitted nothing.
-    pub(crate) const fn empty() -> Self {
+    pub const fn empty() -> Self {
         Self {
             omissions: Vec::new(),
         }

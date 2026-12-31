@@ -1,6 +1,6 @@
 //! Source stereo marks (directional bonds, wedges, crossed and drawn double
 //! bonds) decoded into stereo elements.
-use crate::prelude::BondOrder;
+use crate::molecule::BondOrder;
 use crate::stereo::has_allene_stereo;
 use crate::stereo::has_axis_stereo;
 use crate::stereo::has_double_bond_stereo;

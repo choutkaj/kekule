@@ -1,8 +1,8 @@
 //! Structured SMILES emission; CX atom indices are assigned after traversal.
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::SMILES_WRITE;
 use crate::diagnostics::FormatError;
-use crate::formats::write_policy::SMILES_WRITE;
 use crate::stereo::{StereoElementId, StereoGroupId, StereoGroupKind};
 use crate::topology::{AtomIndex, Topology};
 

@@ -15,8 +15,8 @@ use crate::stereo::TetrahedralOrientation;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::SMILES_WRITE;
 use crate::diagnostics::{FormatError, LimitExceeded, Resource};
-use crate::formats::write_policy::SMILES_WRITE;
 use crate::molecule::Atom;
 use crate::molecule::AtomRadical;
 use crate::molecule::BondOrder;
@@ -1048,23 +1048,22 @@ fn allene_chiralities(
                 "SMILES cannot state the allene stereo at {center}."
             ))
         };
-        let mut ends = mol
-            .graph()
-            .allene_stereo_ends(stereo)
-            .ok_or_else(unwritable)?
-            .map(|(end, inner)| {
-                let carrier = if end == stereo.left {
-                    stereo.left_carrier
-                } else {
-                    stereo.right_carrier
-                };
-                let mut listed = neighbors.get(&end).cloned().unwrap_or_default();
-                listed.retain(|neighbor| *neighbor != StereoCarrier::Atom(inner));
-                if listed.len() > 2 {
-                    listed.retain(|neighbor| *neighbor != StereoCarrier::ImplicitHydrogen);
-                }
-                (position.get(&end).copied(), carrier, listed)
-            });
+        let mut ends =
+            mol.allene_stereo_ends(stereo)
+                .ok_or_else(unwritable)?
+                .map(|(end, inner)| {
+                    let carrier = if end == stereo.left {
+                        stereo.left_carrier
+                    } else {
+                        stereo.right_carrier
+                    };
+                    let mut listed = neighbors.get(&end).cloned().unwrap_or_default();
+                    listed.retain(|neighbor| *neighbor != StereoCarrier::Atom(inner));
+                    if listed.len() > 2 {
+                        listed.retain(|neighbor| *neighbor != StereoCarrier::ImplicitHydrogen);
+                    }
+                    (position.get(&end).copied(), carrier, listed)
+                });
         ends.sort_by_key(|(position, _, _)| *position);
         if ends.iter().any(|(position, carrier, listed)| {
             position.is_none() || listed.len() != 2 || !listed.contains(carrier)

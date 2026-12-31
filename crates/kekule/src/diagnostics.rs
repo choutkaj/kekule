@@ -54,6 +54,8 @@ pub use self::analysis::{AnalysisError, AnalysisErrorKind};
 pub use self::cancellation::{Cancellation, Cancelled};
 pub use self::chemistry::{ChemistryError, ChemistryErrorKind};
 pub use self::edit::{EditError, EditErrorKind};
+#[doc(hidden)]
+pub use self::format::WriteErrors;
 pub use self::format::{
     AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail, FormatStage,
     GeometryField, SourceLocation, UnsupportedContent,
@@ -70,7 +72,8 @@ pub use self::write_report::{
     Carries, StatePolicies, UnrepresentablePolicy, WriteOmission, WriteReport,
 };
 
-pub(crate) use self::error_data::error_type;
+#[doc(hidden)]
+pub use self::error_data::error_type;
 #[doc(hidden)]
 pub use self::error_data::ErrorData;
 #[doc(hidden)]

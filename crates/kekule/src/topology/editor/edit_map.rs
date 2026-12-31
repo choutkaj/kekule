@@ -63,7 +63,8 @@ impl EditMap {
     }
 
     /// The map of a topology to itself.
-    pub(crate) fn identity(atoms: usize, bonds: usize, chains: usize, residues: usize) -> Self {
+    #[doc(hidden)]
+    pub fn identity(atoms: usize, bonds: usize, chains: usize, residues: usize) -> Self {
         let mut map = Self::new(
             (0..atoms).map(|i| Some(AtomIndex::from_index(i))).collect(),
             (0..bonds).map(|i| Some(BondIndex::from_index(i))).collect(),

@@ -45,7 +45,7 @@ pub enum ValenceViolation {
 
 impl ValenceViolation {
     /// The offending atom.
-    pub(crate) const fn atom(&self) -> AtomIndex {
+    pub const fn atom(&self) -> AtomIndex {
         match self {
             Self::InvalidFormalCharge { atom, .. }
             | Self::ValenceExceeded { atom, .. }

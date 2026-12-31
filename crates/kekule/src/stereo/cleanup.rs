@@ -110,8 +110,7 @@ fn cumulene_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
     let mut even = Vec::new();
     for (bond_id, bond) in mol.bonds() {
         if bond.order() != BondOrder::Double
-            || !(mol.graph().is_cumulated_interior(bond.a())
-                || mol.graph().is_cumulated_interior(bond.b()))
+            || !(mol.is_cumulated_interior(bond.a()) || mol.is_cumulated_interior(bond.b()))
         {
             continue;
         }

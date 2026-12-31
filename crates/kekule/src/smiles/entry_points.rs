@@ -13,11 +13,12 @@ use super::parse::parse_smiles_record;
 use super::write::{
     molecule_for_writing, write_source_order_emission, CanonicalAtomStyle, StereoWriteMode,
 };
+use super::SMILES_WRITE;
 use super::{SmilesReadOptions, SmilesRecords};
 use crate::diagnostics::{
     DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, WriteReport,
 };
-use crate::formats::write_policy::{check_perception, SMILES_WRITE};
+use crate::perception::check_perception;
 use crate::stereo::StereoElementId;
 use crate::topology::{AtomIndex, Molecule, Topology};
 

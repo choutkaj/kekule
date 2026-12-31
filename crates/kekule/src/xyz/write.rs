@@ -1,5 +1,6 @@
 //! XYZ writing: one frame per structure or per geometry of a structure set.
 
+use crate::perception::check_perception;
 use crate::perception::{Perceived, Perception};
 use std::borrow::Cow;
 use std::io::Write;
@@ -10,9 +11,7 @@ use crate::diagnostics::{
     LimitExceeded, Omissions, Resource, UnrepresentablePolicy, WriteOmission, WriteReport,
 };
 use crate::diagnostics::{Carries, StatePolicies};
-use crate::formats::write_policy::{
-    check_geometry_state, check_perception, record_multi_model_structure_set,
-};
+use crate::formats::write_policy::{check_geometry_state, record_multi_model_structure_set};
 use crate::math::Point3;
 use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use crate::topology::Topology;

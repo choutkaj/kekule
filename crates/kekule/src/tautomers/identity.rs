@@ -83,7 +83,7 @@ pub(super) fn stale_stereo(
     }
     let (molecule, map) = crate::normalization::finish_draft(editor).map_err(error::publication)?;
     let (own, dense): (Vec<_>, Vec<_>) =
-        mapped_stereo_elements(projected.graph().stereo_elements(), &map, &molecule)
+        mapped_stereo_elements(projected.stereo_elements(), &map, &molecule)
             .into_iter()
             .unzip();
     // The published copy is unperceived.
@@ -137,17 +137,22 @@ pub(super) fn canonical_key(
         let id = AtomIndex::new(index as u32);
         let valence = explicit_valence(&projected, id);
         let atom = projected.atom_mut_unchecked(id).expect("live atom");
-        if let Some(radical) = atom.radical {
-            atom.radical = AtomRadical::new(radical.electron_count(), None);
+        if let Some(radical) = atom.radical() {
+            *atom = atom
+                .clone()
+                .with_radical(AtomRadical::new(radical.electron_count(), None));
         }
         if mobile.get(index) == Some(&false) {
-            let isotope = atom.isotope.map_or(0, NonZeroU16::get);
-            atom.isotope = NonZeroU16::new(isotope.saturating_add(500));
+            let isotope = atom.isotope().map_or(0, NonZeroU16::get);
+            *atom = atom
+                .clone()
+                .with_isotope(NonZeroU16::new(isotope.saturating_add(500)));
         }
         // However the input declares its hydrogens, one form is written.
-        atom.hydrogens = ImplicitHydrogens::Inferred;
-        atom.hydrogens =
+        *atom = atom.clone().with_hydrogens(ImplicitHydrogens::Inferred);
+        let hydrogens =
             hydrogen_declaration(atom, state.charges[index], valence, state.hydrogens[index]);
+        *atom = atom.clone().with_hydrogens(hydrogens);
     }
     let permissive = ValenceOptions {
         validation: ValenceValidation::Permissive,
@@ -217,7 +222,7 @@ pub(super) fn canonical_key(
             for index in heavy..projected.atom_count() {
                 let id = AtomIndex::new(index as u32);
                 let atom = projected.atom_mut_unchecked(id).expect("live atom");
-                atom.isotope = NonZeroU16::new(999);
+                *atom = atom.clone().with_isotope(NonZeroU16::new(999));
             }
             let text = write(&projected, &perception)?;
             Ok(Key {

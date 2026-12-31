@@ -522,7 +522,7 @@ fn add_smiles_chirality_elements(
         let atom_offset = program.atoms[pending.center].span.start;
         match (
             pending.class,
-            working_topology(editor).graph().allene_chain_ends(center),
+            working_topology(editor).allene_chain_ends(center),
         ) {
             (SmilesChiralityClass::Allene, None) => {
                 return Err(interpret_error(
@@ -552,11 +552,7 @@ fn add_smiles_chirality_elements(
                 }
                 continue;
             }
-            (_, None)
-                if working_topology(editor)
-                    .graph()
-                    .is_cumulated_interior(center) =>
-            {
+            (_, None) if working_topology(editor).is_cumulated_interior(center) => {
                 return Err(interpret_error(
                     DiagnosticKind::Chemistry,
                     atom_offset,

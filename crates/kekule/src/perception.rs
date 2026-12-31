@@ -193,3 +193,28 @@ impl fmt::Display for PerceptionWarning {
 
 #[cfg(test)]
 mod tests;
+
+/// Fails unless `perception`, when a writer's source names one, was computed
+/// for the layout of `topology`: an [`DiagnosticKind::Inconsistent`](crate::diagnostics::DiagnosticKind::Inconsistent) write
+/// error with the [`TopologyMismatch::Perception`](crate::diagnostics::TopologyMismatch::Perception)
+/// as its source.
+#[doc(hidden)]
+pub fn check_perception(
+    format: crate::diagnostics::Format,
+    topology: &crate::topology::Topology,
+    perception: Option<&Perception>,
+) -> Result<(), crate::diagnostics::FormatError> {
+    match perception {
+        Some(perception) => Perceived::new(topology, perception)
+            .map(|_| ())
+            .map_err(|mismatch| {
+                crate::diagnostics::FormatError::write(
+                    format,
+                    crate::diagnostics::DiagnosticKind::Inconsistent,
+                    "",
+                )
+                .with_source(mismatch)
+            }),
+        None => Ok(()),
+    }
+}

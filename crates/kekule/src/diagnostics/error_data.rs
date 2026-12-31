@@ -109,4 +109,5 @@ macro_rules! error_type {
     };
 }
 
-pub(crate) use crate::error_type;
+#[doc(hidden)]
+pub use crate::error_type;
