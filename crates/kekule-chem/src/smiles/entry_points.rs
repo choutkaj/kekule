@@ -52,8 +52,11 @@ pub enum SmilesWriteMode {
     /// these rules improve. Output does not depend on atom numbering and
     /// keeps the supported stereo, isotopes, formal charges and atom maps.
     /// Neutral, unmapped, nonisotopic terminal hydrogen atoms may become
-    /// hydrogen counts. Stated stereo is kept even where CIP perception finds
-    /// no stereogenic unit. Groups are numbered and listed canonically, and
+    /// hydrogen counts. Stereo that
+    /// [`cleanup_stereo`](crate::stereo::cleanup::cleanup_stereo) removes from
+    /// a molecule is not written, so the molecule and its cleaned copy give
+    /// one string; other stated stereo is kept even where CIP perception
+    /// finds no stereogenic unit. Groups are numbered and listed canonically, and
     /// inverting every member of a non-absolute group gives the same output.
     ///
     /// A molecule with a ring needs installed aromaticity perception, such

@@ -195,7 +195,11 @@ carrier only moved follows it, and an invalid element set in the editor fails
 `finish` does not decide:
 `kekule_chem::stereo::cleanup::prune_ineligible_stereo` removes and reports
 the source elements chemistry edits left without a stereo focus, and a caller
-that changed chemistry runs it before `finish`. Groups may span molecules; a
+that changed chemistry runs it before `finish`. Canonical SMILES and canonical
+tautomers read stereo without what
+`kekule_chem::stereo::cleanup::cleanup_stereo` removes, so they do not depend
+on whether a caller cleaned up; CIP labels each stated configuration on its
+own, so cleanup leaves the descriptors of the elements it keeps unchanged. Groups may span molecules; a
 `Molecule` and its copy restrict a group to their own members. CIP descriptors
 are perceived, transactional, and report what cannot be ranked rather than
 treating it as a tie. The [stereo support](docs/stereo-support.md) document

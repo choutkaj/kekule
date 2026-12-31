@@ -16,7 +16,9 @@ use kekule_core::topology::BondIndex;
 use kekule_core::topology::{EditMap, Topology};
 
 mod axis_geometry;
+mod chemical;
 pub(crate) use axis_geometry::atom_is_atropisomeric_sp2_endpoint;
+pub(crate) use chemical::{chemical_stereo, ChemicalStereo};
 mod edits;
 mod eligibility;
 pub(crate) mod error;

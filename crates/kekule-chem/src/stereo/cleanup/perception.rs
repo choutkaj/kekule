@@ -211,15 +211,24 @@ pub fn cleanup_stereo(
 ) -> Result<(Topology, EditMap, StereoCleanupReport), ChemistryError> {
     options.check()?;
     let report = plan_stereo_cleanup(molecule, options)?;
+    let (published, map) = apply_stereo_cleanup(molecule, &report)?;
+    Ok((published, map, report))
+}
+
+/// `molecule` without the elements `report` removes, as [`cleanup_stereo`]
+/// publishes it.
+pub(crate) fn apply_stereo_cleanup(
+    molecule: &Topology,
+    report: &StereoCleanupReport,
+) -> Result<(Topology, EditMap), ChemistryError> {
     let mut editor = molecule.edit();
     for &id in &report.removed_elements {
         editor
             .remove_stereo_element(id)
             .expect("collected live stereo element");
     }
-    let (published, map) = crate::normalization::finish_draft(editor)
-        .map_err(crate::stereo::cleanup::error::could_not_finish)?;
-    Ok((published, map, report))
+    crate::normalization::finish_draft(editor)
+        .map_err(crate::stereo::cleanup::error::could_not_finish)
 }
 
 /// What [`cleanup_stereo`] removes from `molecule` and what it leaves
@@ -249,14 +258,23 @@ pub fn plan_stereo_cleanup(
     options.check()?;
     let atom = |atom| atom;
     let snapshot_bond = |bond| bond;
+    // Detection's own checks come before perception, as they do there, so
+    // that detection can read the default perception computed here.
+    if molecule.atom_count() > options.max_atoms {
+        return Err(crate::stereo::cleanup::error::limit_exceeded(
+            LimitExceeded::new(Resource::Atoms, options.max_atoms, molecule.atom_count()),
+        ));
+    }
+    kekule_core::topology::validate_represented_stereo(molecule)
+        .map_err(crate::stereo::cleanup::error::invalid_stereo)?;
+    let perception = prepared(molecule)?;
     let candidates = detect_stereo_candidates(
         molecule,
         StereoDetectionOptions {
             search: options,
-            perception: None,
+            perception: Some(&perception),
         },
     )?;
-    let perception = prepared(molecule)?;
     let perceived = Perceived::unchecked(molecule, &perception);
     let mut unclassified_elements = Vec::new();
     let removed_elements: Vec<_> = molecule

@@ -30,6 +30,7 @@ use super::write::{
 
 mod labeling;
 use super::emit::Emission;
+use crate::stereo::cleanup::chemical_stereo;
 use labeling::CanonicalOrder;
 
 /// Maximum admission score `2*n*(n+2*m)` of canonical SMILES output, for `n`
@@ -94,6 +95,18 @@ fn write_canonical_emission_with_limits(
             ),
         ));
     }
+    // Identity reads the stereo that is chemistry, whether or not the caller
+    // cleaned it up.
+    let chemical = chemical_stereo(molecule.topology());
+    let chemical_perception;
+    let molecule = match &chemical.topology {
+        Cow::Borrowed(_) => molecule,
+        Cow::Owned(copy) => {
+            // Only stereo changed, so every section but CIP holds.
+            chemical_perception = molecule.perception().rebound_to(copy);
+            Perceived::unchecked(copy, &chemical_perception)
+        }
+    };
     let unmarked = without_unknown_stereo(&molecule);
     // Dropping stereo keeps atoms and bonds, and so every section but CIP.
     let perception = match &unmarked {

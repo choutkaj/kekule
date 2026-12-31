@@ -2084,6 +2084,15 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Fixed
 
+- Canonical SMILES and canonical tautomers (`tautomers::canonical_tautomer`,
+  `enumerate_tautomers`) no longer depend on whether the caller ran
+  `stereo::cleanup::cleanup_stereo`. They read stereo without what cleanup
+  removes, so a subset that leaves a center with two equal substituents
+  writes no configuration there and no tautomer carries it;
+  `TautomerSet::cleared_stereo` names it. A topology cleanup does not change
+  gives the same output as before. Canonical SMILES of molecules with stereo
+  costs more, since it runs the cleanup analysis. CIP descriptors already
+  agreed for every element cleanup keeps and are unchanged.
 - The PDB writer writes atoms in topology order again and fails with
   `PdbWriteErrorKind::NonContiguousResidue` for a residue whose atoms are
   not consecutive, as an edit that appends atoms to a residue leaves it,
