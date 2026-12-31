@@ -58,7 +58,8 @@ pub use dictionary_file::{
     COMPONENT_DICTIONARY_FILE_EXTENSION, COMPONENT_DICTIONARY_VERSION,
 };
 pub(crate) use element_symbol::{parse_structure_element_symbol, structure_element_symbol};
-pub(crate) use force_field::is_cysteine;
+#[doc(hidden)]
+pub use force_field::is_cysteine;
 pub use interpretation::{
     ComponentCoordinatePreference, ComponentInterpretOptions, ComponentInterpretation,
     ComponentInterpretationReport,

@@ -19,7 +19,8 @@ const CYSTEINES: [&str; 2] = ["CYS", "CYX"];
 
 /// Whether a residue named `component` is a cysteine that can form a
 /// disulfide ([`CYSTEINES`]), in any case.
-pub(crate) fn is_cysteine(component: &str) -> bool {
+#[doc(hidden)]
+pub fn is_cysteine(component: &str) -> bool {
     CYSTEINES
         .iter()
         .any(|name| component.eq_ignore_ascii_case(name))
