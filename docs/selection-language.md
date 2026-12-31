@@ -8,7 +8,7 @@ parsed once into a `select::SelectionExpr` and evaluated against a topology or a
 structure into a `topology::AtomSelection`.
 
 The API lives in [`kekule::select`](../crates/kekule/src/lib.rs); the
-implementation is in [`selection_language`](../crates/kekule/src/selection_language/mod.rs).
+implementation is in [`select`](../crates/kekule/src/select/mod.rs).
 
 ```rust
 use kekule::select::{self, SelectEvaluateOptions, SelectParseOptions};
@@ -220,4 +220,4 @@ corpus follows the language:
 - Every keyword and alias has a line where it acts as one, every unit a
   line after `property` and, for lengths, after `within`, every class name a
   line after `resclass` or `molclass`, and every comparison a line. Unit
-  tests in `selection_language::syntax` fail for one without.
+  tests in `select::syntax` fail for one without.
