@@ -117,7 +117,7 @@ impl Atom {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ImplicitHydrogens {
     /// The valence model supplies the complete implicit count. It is unknown
-    /// until valence perception is installed.
+    /// without a valence perception.
     #[default]
     Inferred,
     /// Exactly this many non-graph hydrogens, known without perception and

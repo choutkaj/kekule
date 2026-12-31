@@ -53,8 +53,7 @@ impl ResidueLabels {
     }
 
     /// These labels with other label and author component identifiers.
-    #[doc(hidden)]
-    pub fn with_component_ids(
+    pub(crate) fn with_component_ids(
         &self,
         label_comp_id: Option<String>,
         author_comp_id: Option<String>,

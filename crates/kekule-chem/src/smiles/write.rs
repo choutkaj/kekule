@@ -1492,7 +1492,7 @@ fn smiles_bond_between_with_direction(
     match atom_style {
         CanonicalAtomStyle::Aromatic => Ok(smiles_bond_between(mol, order, left, right)),
         // Uppercase Kekule atoms imply a single bond when no symbol is given,
-        // even when their source molecule has installed aromatic perception.
+        // even when the molecule's perception has aromaticity.
         CanonicalAtomStyle::StoredKekule => Ok(smiles_bond(order)),
     }
 }

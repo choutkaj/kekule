@@ -31,7 +31,7 @@ fn length_unit_factors_are_the_factors_of_lengths_and_property_units() {
     for unit in LENGTH_UNITS {
         assert_eq!(unit.nm_per_unit(), length(unit, 1.0).as_nm(), "{unit}");
         assert_eq!(unit.unit_per_nm(), value_in(unit, Length::from_nm(1.0)));
-        let property = PropertyUnit::from_symbol(unit.symbol()).unwrap();
+        let property = PropertyUnit::from_symbol(unit.name()).unwrap();
         let factor = |to| property.conversion_factor_to(to).unwrap();
         assert_eq!(unit.nm_per_unit(), factor(PropertyUnit::Nanometer));
         assert_eq!(unit.angstrom_per_unit(), factor(PropertyUnit::Angstrom));

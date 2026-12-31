@@ -212,8 +212,7 @@ impl GeometryError {
     }
 
     /// `atom` appears twice among the reference atoms of an edit.
-    #[doc(hidden)]
-    pub fn repeated_atom(atom: AtomIndex) -> Self {
+    pub(crate) fn repeated_atom(atom: AtomIndex) -> Self {
         Self::new(
             GeometryErrorKind::RepeatedAtom(atom),
             format!(
@@ -233,8 +232,7 @@ impl GeometryError {
     }
 
     /// Consecutive atoms `a` and `b` are not bonded.
-    #[doc(hidden)]
-    pub fn not_bonded(a: AtomIndex, b: AtomIndex) -> Self {
+    pub(crate) fn not_bonded(a: AtomIndex, b: AtomIndex) -> Self {
         Self::new(
             GeometryErrorKind::NotBonded { a, b },
             format!("Atom {} and {b} are not bonded.", a.index()),
@@ -242,8 +240,7 @@ impl GeometryError {
     }
 
     /// The moving fragment of an edit reaches a fixed reference atom.
-    #[doc(hidden)]
-    pub fn inseparable_fragment() -> Self {
+    pub(crate) fn inseparable_fragment() -> Self {
         Self::new(
             GeometryErrorKind::InseparableFragment,
             "The moving fragment reaches a fixed reference atom.",
@@ -251,8 +248,7 @@ impl GeometryError {
     }
 
     /// The moving selection lacks the last reference or holds the first.
-    #[doc(hidden)]
-    pub fn invalid_moving_selection() -> Self {
+    pub(crate) fn invalid_moving_selection() -> Self {
         Self::new(
             GeometryErrorKind::InvalidMovingSelection,
             "The moving selection lacks the last reference atom or contains the first.",
@@ -260,8 +256,7 @@ impl GeometryError {
     }
 
     /// An edit target outside its range.
-    #[doc(hidden)]
-    pub fn invalid_target() -> Self {
+    pub(crate) fn invalid_target() -> Self {
         Self::new(
             GeometryErrorKind::InvalidTarget,
             "The target is not finite, or its distance is not positive, or its angle is outside 0 to 180 degrees.",
@@ -269,8 +264,7 @@ impl GeometryError {
     }
 
     /// The distance cutoff of a spatial selection is invalid.
-    #[doc(hidden)]
-    pub fn invalid_distance_cutoff() -> Self {
+    pub(crate) fn invalid_distance_cutoff() -> Self {
         Self::new(
             GeometryErrorKind::InvalidCutoff,
             "The distance cutoff is negative or not finite.",
@@ -278,8 +272,7 @@ impl GeometryError {
     }
 
     /// A rigid-motion origin, axis or displacement is not finite.
-    #[doc(hidden)]
-    pub fn non_finite_motion() -> Self {
+    pub(crate) fn non_finite_motion() -> Self {
         Self::new(
             GeometryErrorKind::NonFinite,
             "The origin, axis or displacement is not finite.",
@@ -326,8 +319,7 @@ impl GeometryError {
     // Periodic cells and rigid transforms.
 
     /// No cell axis is periodic.
-    #[doc(hidden)]
-    pub fn no_periodic_axes() -> Self {
+    pub(crate) fn no_periodic_axes() -> Self {
         Self::new(
             GeometryErrorKind::NoPeriodicAxes,
             "The cell has no periodic axis.",
@@ -335,14 +327,12 @@ impl GeometryError {
     }
 
     /// A cell vector is not finite.
-    #[doc(hidden)]
-    pub fn non_finite_cell_vector() -> Self {
+    pub(crate) fn non_finite_cell_vector() -> Self {
         Self::new(GeometryErrorKind::NonFinite, "A cell vector is not finite.")
     }
 
     /// The cell origin is not finite.
-    #[doc(hidden)]
-    pub fn non_finite_cell_origin() -> Self {
+    pub(crate) fn non_finite_cell_origin() -> Self {
         Self::new(
             GeometryErrorKind::NonFinite,
             "The cell origin is not finite.",
@@ -350,8 +340,7 @@ impl GeometryError {
     }
 
     /// The cell vectors span no finite, nonzero volume.
-    #[doc(hidden)]
-    pub fn degenerate_cell() -> Self {
+    pub(crate) fn degenerate_cell() -> Self {
         Self::new(
             GeometryErrorKind::DegenerateCell,
             "The cell vectors span no finite, nonzero volume.",
@@ -359,8 +348,7 @@ impl GeometryError {
     }
 
     /// An orthorhombic length is not finite and positive.
-    #[doc(hidden)]
-    pub fn invalid_orthorhombic_lengths() -> Self {
+    pub(crate) fn invalid_orthorhombic_lengths() -> Self {
         Self::new(
             GeometryErrorKind::InvalidCellParameters,
             "An orthorhombic cell length is not finite and positive.",
@@ -368,8 +356,7 @@ impl GeometryError {
     }
 
     /// A cell length or angle out of range.
-    #[doc(hidden)]
-    pub fn invalid_cell_parameters() -> Self {
+    pub(crate) fn invalid_cell_parameters() -> Self {
         Self::new(
             GeometryErrorKind::InvalidCellParameters,
             "A cell length is not positive, or a cell angle is not between 0 and 180 degrees.",
@@ -386,8 +373,7 @@ impl GeometryError {
     }
 
     /// The nearest-image search exceeded `limit`.
-    #[doc(hidden)]
-    pub fn image_search_limit(limit: LimitExceeded) -> Self {
+    pub(crate) fn image_search_limit(limit: LimitExceeded) -> Self {
         Self::new(
             GeometryErrorKind::Limit(limit),
             format!(
@@ -398,8 +384,7 @@ impl GeometryError {
     }
 
     /// The cell is not periodic along all three axes.
-    #[doc(hidden)]
-    pub fn partially_periodic() -> Self {
+    pub(crate) fn partially_periodic() -> Self {
         Self::new(
             GeometryErrorKind::PartiallyPeriodic,
             "The cell is not periodic along all three axes.",
@@ -407,8 +392,7 @@ impl GeometryError {
     }
 
     /// The cell is not in the standard orientation.
-    #[doc(hidden)]
-    pub fn nonstandard_orientation() -> Self {
+    pub(crate) fn nonstandard_orientation() -> Self {
         Self::new(
             GeometryErrorKind::NonstandardOrientation,
             "Cell vector a is not along x, or b is not in the xy plane.",
@@ -416,8 +400,7 @@ impl GeometryError {
     }
 
     /// A rotation or translation is not finite.
-    #[doc(hidden)]
-    pub fn non_finite_transform() -> Self {
+    pub(crate) fn non_finite_transform() -> Self {
         Self::new(
             GeometryErrorKind::NonFinite,
             "The rotation or translation is not finite.",
@@ -425,8 +408,7 @@ impl GeometryError {
     }
 
     /// The rotation matrix is not a proper rotation.
-    #[doc(hidden)]
-    pub fn non_rigid_rotation() -> Self {
+    pub(crate) fn non_rigid_rotation() -> Self {
         Self::new(
             GeometryErrorKind::NonRigidRotation,
             "The rotation matrix is not orthonormal with determinant +1.",
@@ -445,8 +427,7 @@ impl GeometryError {
     }
 
     /// Imaging was requested with no anchor atom.
-    #[doc(hidden)]
-    pub fn empty_anchors() -> Self {
+    pub(crate) fn empty_anchors() -> Self {
         Self::new(
             GeometryErrorKind::EmptySelection,
             "No anchor atom is selected.",
@@ -454,8 +435,7 @@ impl GeometryError {
     }
 
     /// The images around `bond` in frame `frame` disagree.
-    #[doc(hidden)]
-    pub fn inconsistent_bond_images(frame: usize, bond: BondIndex) -> Self {
+    pub(crate) fn inconsistent_bond_images(frame: usize, bond: BondIndex) -> Self {
         Self::new(
             GeometryErrorKind::InconsistentBondImages { frame, bond },
             format!("The periodic images around {bond} in frame {frame} are inconsistent."),
@@ -463,8 +443,7 @@ impl GeometryError {
     }
 
     /// The nearest-image search in frame `frame` exceeded `limit`.
-    #[doc(hidden)]
-    pub fn frame_image_search_limit(frame: usize, limit: LimitExceeded) -> Self {
+    pub(crate) fn frame_image_search_limit(frame: usize, limit: LimitExceeded) -> Self {
         Self::new(
             GeometryErrorKind::Limit(limit),
             format!(
@@ -475,8 +454,7 @@ impl GeometryError {
     }
 
     /// A periodic coordinate of frame `frame` left the numerical range.
-    #[doc(hidden)]
-    pub fn frame_numerical_failure(frame: usize) -> Self {
+    pub(crate) fn frame_numerical_failure(frame: usize) -> Self {
         Self::new(
             GeometryErrorKind::NumericalFailure,
             format!(
@@ -486,8 +464,7 @@ impl GeometryError {
     }
 
     /// The positions of frame `frame` are invalid, for `source`.
-    #[doc(hidden)]
-    pub fn invalid_frame_positions(
+    pub(crate) fn invalid_frame_positions(
         frame: usize,
         source: impl Error + Send + Sync + 'static,
     ) -> Self {
@@ -593,8 +570,7 @@ impl GeometryError {
     }
 
     /// The weight of observation `index` is not finite and positive.
-    #[doc(hidden)]
-    pub fn invalid_weight(index: usize) -> Self {
+    pub(crate) fn invalid_weight(index: usize) -> Self {
         Self::new(
             GeometryErrorKind::InvalidWeight { index },
             format!("The weight of observation {index} is not positive or not finite."),
@@ -602,8 +578,7 @@ impl GeometryError {
     }
 
     /// The total weight overflows at observation `index`.
-    #[doc(hidden)]
-    pub fn weight_overflow(index: usize) -> Self {
+    pub(crate) fn weight_overflow(index: usize) -> Self {
         Self::new(
             GeometryErrorKind::WeightOverflow { index },
             format!("The total weight overflows at observation {index}."),
@@ -629,8 +604,7 @@ impl GeometryError {
     }
 
     /// The merged total weight overflows.
-    #[doc(hidden)]
-    pub fn merge_weight_overflow() -> Self {
+    pub(crate) fn merge_weight_overflow() -> Self {
         Self::new(
             GeometryErrorKind::MergeWeightOverflow,
             "The merged total weight overflows.",
@@ -647,8 +621,7 @@ impl GeometryError {
     }
 
     /// `log_weights` log weights for a set of `geometries` geometries.
-    #[doc(hidden)]
-    pub fn log_weight_count(geometries: usize, log_weights: usize) -> Self {
+    pub(crate) fn log_weight_count(geometries: usize, log_weights: usize) -> Self {
         let weights = if log_weights == 1 {
             "log weight"
         } else {
@@ -673,8 +646,7 @@ impl GeometryError {
     }
 
     /// The log weight of geometry `geometry` is not finite.
-    #[doc(hidden)]
-    pub fn non_finite_log_weight(geometry: usize) -> Self {
+    pub(crate) fn non_finite_log_weight(geometry: usize) -> Self {
         Self::new(
             GeometryErrorKind::NonFiniteLogWeight { geometry },
             format!("The log weight of geometry {geometry} is not finite."),
@@ -684,8 +656,7 @@ impl GeometryError {
     // Crystal symmetry.
 
     /// No space group setting is named `name`, already cut to length.
-    #[doc(hidden)]
-    pub fn unknown_space_group(name: &str) -> Self {
+    pub(crate) fn unknown_space_group(name: &str) -> Self {
         Self::new(
             GeometryErrorKind::UnknownSpaceGroup,
             format!("No space group setting is named {name:?}."),
@@ -693,8 +664,7 @@ impl GeometryError {
     }
 
     /// `text`, already cut to length, is not a symmetry operation.
-    #[doc(hidden)]
-    pub fn invalid_operation(text: &str) -> Self {
+    pub(crate) fn invalid_operation(text: &str) -> Self {
         Self::new(
             GeometryErrorKind::InvalidOperation,
             format!("{text:?} is not a symmetry operation."),
@@ -702,8 +672,7 @@ impl GeometryError {
     }
 
     /// The `operations` operations are not those of a space group.
-    #[doc(hidden)]
-    pub fn not_a_group(operations: usize) -> Self {
+    pub(crate) fn not_a_group(operations: usize) -> Self {
         Self::new(
             GeometryErrorKind::NotAGroup { operations },
             format!("The {operations} symmetry operations are not those of a space group."),
@@ -724,8 +693,7 @@ impl GeometryError {
     }
 
     /// Operation `operation` does not keep the cell's lengths and angles.
-    #[doc(hidden)]
-    pub fn cell_contradicts_space_group(operation: usize) -> Self {
+    pub(crate) fn cell_contradicts_space_group(operation: usize) -> Self {
         Self::new(
             GeometryErrorKind::CellContradictsSpaceGroup { operation },
             format!(
@@ -735,8 +703,7 @@ impl GeometryError {
     }
 
     /// Operation `operation` is not among the `operations` of the group.
-    #[doc(hidden)]
-    pub fn unknown_operation(operation: usize, operations: usize) -> Self {
+    pub(crate) fn unknown_operation(operation: usize, operations: usize) -> Self {
         Self::new(
             GeometryErrorKind::UnknownOperation {
                 operation,
@@ -749,8 +716,7 @@ impl GeometryError {
     }
 
     /// `text`, already cut to length, is not a symmetry copy.
-    #[doc(hidden)]
-    pub fn invalid_copy(text: &str) -> Self {
+    pub(crate) fn invalid_copy(text: &str) -> Self {
         Self::new(
             GeometryErrorKind::InvalidCopy,
             format!("{text:?} is not a symmetry copy such as \"2_655\"."),
@@ -758,8 +724,7 @@ impl GeometryError {
     }
 
     /// The search distance for symmetry mates is not a positive length.
-    #[doc(hidden)]
-    pub fn invalid_mate_distance() -> Self {
+    pub(crate) fn invalid_mate_distance() -> Self {
         Self::new(
             GeometryErrorKind::InvalidCutoff,
             "The distance is not a positive length.",
@@ -767,8 +732,7 @@ impl GeometryError {
     }
 
     /// Too many copies lie within the distance; `limit` is the source.
-    #[doc(hidden)]
-    pub fn copy_limit(limit: LimitExceeded) -> Self {
+    pub(crate) fn copy_limit(limit: LimitExceeded) -> Self {
         Self::new(
             GeometryErrorKind::Limit(limit),
             "Too many copies of the structure lie within the distance.",
@@ -777,8 +741,7 @@ impl GeometryError {
     }
 
     /// Operation `operation` gives a mirror image, which is not built.
-    #[doc(hidden)]
-    pub fn improper_copy(operation: usize) -> Self {
+    pub(crate) fn improper_copy(operation: usize) -> Self {
         Self::new(
             GeometryErrorKind::ImproperCopy { operation },
             format!("Symmetry operation {operation} gives a mirror image, which is not built."),
@@ -786,8 +749,7 @@ impl GeometryError {
     }
 
     /// The structure of the symmetry mates could not be built, for `source`.
-    #[doc(hidden)]
-    pub fn mate_structure(source: impl Error + Send + Sync + 'static) -> Self {
+    pub(crate) fn mate_structure(source: impl Error + Send + Sync + 'static) -> Self {
         Self::new(
             GeometryErrorKind::MateStructure,
             "Cannot build the structure of the symmetry mates.",
