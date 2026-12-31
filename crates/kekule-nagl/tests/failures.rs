@@ -163,8 +163,7 @@ mod ash {
         let explicit = |text: &str| {
             let mut molecule = molecule(text);
             let perception = kekule::perception::Perception::of(&molecule).unwrap();
-            molecule
-                .add_hydrogens(&perception, Default::default())
+            kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
                 .unwrap();
             molecule
         };

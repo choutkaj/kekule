@@ -1023,7 +1023,7 @@ messages are sentences, and breaking changes run through the workspace.
   &PerceptionOptions)` compute it, and every analysis that reads
   derived chemistry takes it: `perceive_valence`, `perceive_rings`,
   `perceive_aromaticity`, `perceive_conjugation` and `perceive_resonance`
-  take `(&Topology, &mut Perception, ...)`; `Topology::add_hydrogens` and
+  take `(&Topology, &mut Perception, ...)`; `hydrogens::add_hydrogens` and
   `remove_hydrogens`, `assign_cip_descriptors`, `bond_dihedral` and
   `BondDihedral::new` take `&Perception`; `canonical_atom_ranking`,
   `average_mass`, `monoisotopic_mass` and `atom_hybridizations` take a
@@ -1276,7 +1276,7 @@ messages are sentences, and breaking changes run through the workspace.
   counts atom lines from 1 (`Atom line 1 ...` for the first atom line, which
   was `Atom line 0`).
 - Builder placement reports hydrogens in the vocabulary of
-  `Topology::add_hydrogens` and `remove_hydrogens`: `Placement::add_hydrogens`
+  `hydrogens::add_hydrogens` and `remove_hydrogens`: `Placement::add_hydrogens`
   and `remove_hydrogens` return `AddHydrogensReport` and
   `RemoveHydrogensReport`, naming atoms by draft index.
   `AddHydrogensReport::hydrogens_of(parent)` lists one parent's new

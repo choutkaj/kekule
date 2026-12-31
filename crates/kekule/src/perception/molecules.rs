@@ -56,93 +56,95 @@ impl Perception {
         if topology.molecule_count() <= 1 {
             return perceive_molecule_under(topology, options);
         }
-        topology.merged_perception(options)
+        merged_perception(topology, options)
     }
 }
 
-impl Topology {
-    /// The perception of each unique molecule, copied to its members.
-    fn merged_perception(&self, options: &PerceptionOptions) -> Result<Perception, ChemistryError> {
-        let unique = self.unique_molecules();
-        let perceived = self.perceive_classes(&unique, options)?;
-        // Each molecule's class and membership, found in one pass over the
-        // classes, so expansion stays linear in the number of molecules.
-        let mut members = vec![None; self.molecule_count()];
-        for (class, unique_class) in unique.classes().iter().enumerate() {
-            for member in unique_class.members() {
-                members[member.molecule()] = Some((class, member));
-            }
+/// The perception of each unique molecule, copied to its members.
+fn merged_perception(
+    topology: &Topology,
+    options: &PerceptionOptions,
+) -> Result<Perception, ChemistryError> {
+    let unique = topology.unique_molecules();
+    let perceived = perceive_classes(topology, &unique, options)?;
+    // Each molecule's class and membership, found in one pass over the
+    // classes, so expansion stays linear in the number of molecules.
+    let mut members = vec![None; topology.molecule_count()];
+    for (class, unique_class) in unique.classes().iter().enumerate() {
+        for member in unique_class.members() {
+            members[member.molecule()] = Some((class, member));
         }
-        let mut maps = Vec::with_capacity(self.molecule_count());
-        for molecule in self.molecules() {
-            let (class, member) = members[molecule.index()].expect("every molecule has a class");
-            let (copy, _) = &perceived[class];
-            let atoms = member.atoms().to_vec();
-            let bonds = copy
-                .bonds()
-                .map(|(_, bond)| {
-                    self.bond_between(atoms[bond.a().index()], atoms[bond.b().index()])
-                        .expect("a member has the representative's bonds")
-                })
-                .collect::<Vec<_>>();
-            let stereo = member_stereo(copy, molecule, &atoms, &bonds);
-            maps.push((class, atoms, bonds, stereo));
-        }
-        let parts = maps
-            .iter()
-            .map(|(class, atoms, bonds, stereo)| PerceptionPart {
-                perception: &perceived[*class].1,
-                atoms,
-                bonds,
-                stereo,
+    }
+    let mut maps = Vec::with_capacity(topology.molecule_count());
+    for molecule in topology.molecules() {
+        let (class, member) = members[molecule.index()].expect("every molecule has a class");
+        let (copy, _) = &perceived[class];
+        let atoms = member.atoms().to_vec();
+        let bonds = copy
+            .bonds()
+            .map(|(_, bond)| {
+                topology
+                    .bond_between(atoms[bond.a().index()], atoms[bond.b().index()])
+                    .expect("a member has the representative's bonds")
             })
             .collect::<Vec<_>>();
-        Ok(Perception::merge(self, &parts))
+        let stereo = member_stereo(copy, molecule, &atoms, &bonds);
+        maps.push((class, atoms, bonds, stereo));
     }
+    let parts = maps
+        .iter()
+        .map(|(class, atoms, bonds, stereo)| PerceptionPart {
+            perception: &perceived[*class].1,
+            atoms,
+            bonds,
+            stereo,
+        })
+        .collect::<Vec<_>>();
+    Ok(Perception::merge(topology, &parts))
+}
 
-    /// Perceives a copy of each class representative of `unique`, in work
-    /// items of about equal atom counts, and returns the copies in class
-    /// order, or the error of the first failing class.
-    fn perceive_classes(
-        &self,
-        unique: &UniqueMolecules,
-        options: &PerceptionOptions,
-    ) -> Result<Vec<(Topology, Perception)>, ChemistryError> {
-        let classes = unique.classes();
-        let failure = FirstFailure::new();
-        let weights = classes
-            .iter()
-            .map(|class| class.members()[0].atoms().len())
-            .collect::<Vec<_>>();
-        let ranges = par::map_weighted_ranges(&weights, |range| {
-            let mut copies = Vec::with_capacity(range.len());
-            for position in range {
-                if failure.precedes(position) {
-                    return Err(Stop::Superseded);
-                }
-                let index = classes[position].representative();
-                let representative = self.molecule(index).expect("a class names a molecule");
-                let (copy, _) = representative.to_topology();
-                match perceive_molecule_under(&copy, options) {
-                    Ok(perception) => copies.push((copy, perception)),
-                    Err(error) => {
-                        failure.record(position);
-                        return Err(Stop::Error(error.in_molecule(
-                            index,
-                            representative.atoms(),
-                            representative.bonds(),
-                        )));
-                    }
+/// Perceives a copy of each class representative of `unique`, in work
+/// items of about equal atom counts, and returns the copies in class
+/// order, or the error of the first failing class.
+fn perceive_classes(
+    topology: &Topology,
+    unique: &UniqueMolecules,
+    options: &PerceptionOptions,
+) -> Result<Vec<(Topology, Perception)>, ChemistryError> {
+    let classes = unique.classes();
+    let failure = FirstFailure::new();
+    let weights = classes
+        .iter()
+        .map(|class| class.members()[0].atoms().len())
+        .collect::<Vec<_>>();
+    let ranges = par::map_weighted_ranges(&weights, |range| {
+        let mut copies = Vec::with_capacity(range.len());
+        for position in range {
+            if failure.precedes(position) {
+                return Err(Stop::Superseded);
+            }
+            let index = classes[position].representative();
+            let representative = topology.molecule(index).expect("a class names a molecule");
+            let (copy, _) = representative.to_topology();
+            match perceive_molecule_under(&copy, options) {
+                Ok(perception) => copies.push((copy, perception)),
+                Err(error) => {
+                    failure.record(position);
+                    return Err(Stop::Error(error.in_molecule(
+                        index,
+                        representative.atoms(),
+                        representative.bonds(),
+                    )));
                 }
             }
-            Ok(copies)
-        });
-        let mut copies = Vec::with_capacity(classes.len());
-        for range in ranges {
-            copies.extend(range.map_err(Stop::into_error)?);
         }
         Ok(copies)
+    });
+    let mut copies = Vec::with_capacity(classes.len());
+    for range in ranges {
+        copies.extend(range.map_err(Stop::into_error)?);
     }
+    Ok(copies)
 }
 
 /// For each stereo element of `copy`, the element of `molecule` on the same

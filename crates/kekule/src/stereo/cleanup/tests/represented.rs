@@ -294,9 +294,7 @@ fn terminal_ligand_equivalence_is_hydrogen_representation_invariant() {
         );
         assert_eq!(molecule, before, "candidate detection must be read-only");
         let perception = perceive(&molecule).unwrap();
-        molecule
-            .add_hydrogens(&perception, Default::default())
-            .unwrap();
+        crate::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
         assert_eq!(
             stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default())
                 .unwrap()

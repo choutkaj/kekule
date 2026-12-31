@@ -25,8 +25,7 @@ fn topology(smiles: &str, hydrogens: bool) -> Arc<Topology> {
             let (mut molecule, _) = molecule.to_topology();
             if hydrogens {
                 let perception = kekule::perception::Perception::of(&molecule).unwrap();
-                molecule
-                    .add_hydrogens(&perception, Default::default())
+                kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
                     .unwrap();
             }
             molecule

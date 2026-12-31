@@ -9,14 +9,17 @@
 //! the edit leaves stale.
 //!
 //! ```
+//! use kekule::hydrogens::{add_hydrogens, remove_hydrogens};
 //! use kekule::{perception::Perception, smiles};
 //!
 //! let mut ethanol = smiles::read("CCO", &Default::default())?.topology;
-//! let added = ethanol.add_hydrogens(&Perception::of(&ethanol)?, Default::default())?;
+//! let perception = Perception::of(&ethanol)?;
+//! let added = add_hydrogens(&mut ethanol, &perception, Default::default())?;
 //! assert_eq!(added.added.len(), 6);
 //! assert_eq!(ethanol.atom_count(), 9);
 //!
-//! let removed = ethanol.remove_hydrogens(&Perception::of(&ethanol)?)?;
+//! let perception = Perception::of(&ethanol)?;
+//! let removed = remove_hydrogens(&mut ethanol, &perception)?;
 //! assert_eq!(removed.removed.len(), 6);
 //! assert_eq!(ethanol.atom_count(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -34,7 +37,7 @@ use crate::{
     stereo::{AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind},
 };
 
-/// Which implicit hydrogen counts [`Topology::add_hydrogens`] materializes.
+/// Which implicit hydrogen counts [`hydrogens::add_hydrogens`] materializes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AddHydrogensScope {
     /// Fixed and inferred counts; inferred counts need installed valence.
@@ -181,58 +184,56 @@ fn edit_failed(error: impl std::error::Error + Send + Sync + 'static) -> Chemist
     ChemistryError::new(ChemistryErrorKind::Edit, "Cannot edit the topology.").with_source(error)
 }
 
-impl Topology {
-    /// Convert resolved implicit hydrogens into explicit graph atoms under the
-    /// count and growth policy of `options`. Each added hydrogen joins its
-    /// parent's residue. Fixed counts require no perception; inferred counts
-    /// are read from `perception`'s valence. Success preserves composition
-    /// and mints a new layout, so `perception` no longer fits.
-    ///
-    /// # Errors
-    ///
-    /// A [`ChemistryError`]: of kind
-    /// [`TopologyMismatch`](ChemistryErrorKind::TopologyMismatch) when
-    /// `perception` was computed for another topology layout,
-    /// [`MissingPerception`](ChemistryErrorKind::MissingPerception) when an
-    /// inferred count needs valence that is not perceived,
-    /// [`HydrogenCountOverflow`](ChemistryErrorKind::HydrogenCountOverflow),
-    /// [`InconsistentStereoHydrogen`](ChemistryErrorKind::InconsistentStereoHydrogen),
-    /// [`UnsupportedImplicitAxisHydrogen`](ChemistryErrorKind::UnsupportedImplicitAxisHydrogen),
-    /// [`Edit`](ChemistryErrorKind::Edit), and for adding,
-    /// [`Limit`](ChemistryErrorKind::Limit).
-    pub fn add_hydrogens(
-        &mut self,
-        perception: &Perception,
-        options: AddHydrogensOptions,
-    ) -> Result<AddHydrogensReport, ChemistryError> {
-        add_hydrogens_to_molecule(self, perception, options)
-    }
+/// Convert resolved implicit hydrogens into explicit graph atoms under the
+/// count and growth policy of `options`. Each added hydrogen joins its
+/// parent's residue. Fixed counts require no perception; inferred counts
+/// are read from `perception`'s valence. Success preserves composition
+/// and mints a new layout, so `perception` no longer fits.
+///
+/// # Errors
+///
+/// A [`ChemistryError`]: of kind
+/// [`TopologyMismatch`](ChemistryErrorKind::TopologyMismatch) when
+/// `perception` was computed for another topology layout,
+/// [`MissingPerception`](ChemistryErrorKind::MissingPerception) when an
+/// inferred count needs valence that is not perceived,
+/// [`HydrogenCountOverflow`](ChemistryErrorKind::HydrogenCountOverflow),
+/// [`InconsistentStereoHydrogen`](ChemistryErrorKind::InconsistentStereoHydrogen),
+/// [`UnsupportedImplicitAxisHydrogen`](ChemistryErrorKind::UnsupportedImplicitAxisHydrogen),
+/// [`Edit`](ChemistryErrorKind::Edit), and for adding,
+/// [`Limit`](ChemistryErrorKind::Limit).
+pub fn add_hydrogens(
+    topology: &mut Topology,
+    perception: &Perception,
+    options: AddHydrogensOptions,
+) -> Result<AddHydrogensReport, ChemistryError> {
+    add_hydrogens_to_molecule(topology, perception, options)
+}
 
-    /// Collapse ordinary graph hydrogens and report retained protected atoms.
-    /// Parents that permit inference read their count from `perception`'s
-    /// valence; fixed declarations need no perception. A topology with nothing removable is
-    /// unchanged. The result has dense indices, so atoms after a removed
-    /// hydrogen are renumbered; [`RemoveHydrogensReport::edit_map`] translates
-    /// the input indices.
-    ///
-    /// # Errors
-    ///
-    /// A [`ChemistryError`]: of kind
-    /// [`TopologyMismatch`](ChemistryErrorKind::TopologyMismatch) when
-    /// `perception` was computed for another topology layout,
-    /// [`MissingPerception`](ChemistryErrorKind::MissingPerception) when an
-    /// inferred count needs valence that is not perceived,
-    /// [`HydrogenCountOverflow`](ChemistryErrorKind::HydrogenCountOverflow),
-    /// [`InconsistentStereoHydrogen`](ChemistryErrorKind::InconsistentStereoHydrogen),
-    /// [`UnsupportedImplicitAxisHydrogen`](ChemistryErrorKind::UnsupportedImplicitAxisHydrogen),
-    /// [`Edit`](ChemistryErrorKind::Edit), and for adding,
-    /// [`Limit`](ChemistryErrorKind::Limit).
-    pub fn remove_hydrogens(
-        &mut self,
-        perception: &Perception,
-    ) -> Result<RemoveHydrogensReport, ChemistryError> {
-        remove_hydrogens_keeping(self, perception, &BTreeSet::new())
-    }
+/// Collapse ordinary graph hydrogens and report retained protected atoms.
+/// Parents that permit inference read their count from `perception`'s
+/// valence; fixed declarations need no perception. A topology with nothing removable is
+/// unchanged. The result has dense indices, so atoms after a removed
+/// hydrogen are renumbered; [`RemoveHydrogensReport::edit_map`] translates
+/// the input indices.
+///
+/// # Errors
+///
+/// A [`ChemistryError`]: of kind
+/// [`TopologyMismatch`](ChemistryErrorKind::TopologyMismatch) when
+/// `perception` was computed for another topology layout,
+/// [`MissingPerception`](ChemistryErrorKind::MissingPerception) when an
+/// inferred count needs valence that is not perceived,
+/// [`HydrogenCountOverflow`](ChemistryErrorKind::HydrogenCountOverflow),
+/// [`InconsistentStereoHydrogen`](ChemistryErrorKind::InconsistentStereoHydrogen),
+/// [`UnsupportedImplicitAxisHydrogen`](ChemistryErrorKind::UnsupportedImplicitAxisHydrogen),
+/// [`Edit`](ChemistryErrorKind::Edit), and for adding,
+/// [`Limit`](ChemistryErrorKind::Limit).
+pub fn remove_hydrogens(
+    topology: &mut Topology,
+    perception: &Perception,
+) -> Result<RemoveHydrogensReport, ChemistryError> {
+    remove_hydrogens_keeping(topology, perception, &BTreeSet::new())
 }
 
 fn add_hydrogens_to_molecule(
@@ -296,7 +297,7 @@ fn add_hydrogens_to_molecule(
     Ok(report)
 }
 
-/// Removes hydrogens as [`Topology::remove_hydrogens`] does, but retains
+/// Removes hydrogens as [`hydrogens::remove_hydrogens`] does, but retains
 /// those in `keep` (reported as [`RetainedHydrogenReason::UnsupportedStereoRole`]).
 pub(crate) fn remove_hydrogens_keeping(
     molecule: &mut Topology,

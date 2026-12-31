@@ -302,7 +302,7 @@ impl Placement<'_> {
 
     /// Makes the implicit hydrogens of each distinct atom in `atoms` explicit,
     /// bonded at the ideal length along its free directions, as
-    /// [`Topology::add_hydrogens`](crate::topology::Topology::add_hydrogens)
+    /// [`hydrogens::add_hydrogens`](crate::topology::hydrogens::add_hydrogens)
     /// does. Inferred counts come from the valence model on the draft's
     /// current graph, so earlier edits in the draft count; no perception is
     /// needed. A fixed count becomes zero. Represented stereo naming an
@@ -411,7 +411,7 @@ impl Placement<'_> {
 
     /// Collapses the ordinary explicit hydrogens bonded to each distinct atom
     /// in `atoms` into its implicit count, as
-    /// [`Topology::remove_hydrogens`](crate::topology::Topology::remove_hydrogens)
+    /// [`hydrogens::remove_hydrogens`](crate::topology::hydrogens::remove_hydrogens)
     /// does: hydrogens with information a count cannot hold (isotopes, maps,
     /// charges, topology or structure atom properties, stereo roles that
     /// cannot become implicit) are kept and reported. The atom keeps inference

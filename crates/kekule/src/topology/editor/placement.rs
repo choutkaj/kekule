@@ -502,14 +502,14 @@ impl TopologyEditor {
     }
 
     /// Collapses the ordinary explicit hydrogens bonded to each parent into
-    /// its implicit count, as [`Topology::remove_hydrogens`] does, and
+    /// its implicit count, as [`hydrogens::remove_hydrogens`] does, and
     /// reports one entry per parent in input order, leaving out selected
     /// hydrogens that the collapse deletes. `annotated` tells, from a
     /// hydrogen and its bond, whether the caller holds annotations on either
     /// that the draft does not see; such hydrogens are kept. The report's
     /// map is from draft indices to draft indices. Nothing changes on error.
     ///
-    /// [`Topology::remove_hydrogens`]: crate::topology::Topology::remove_hydrogens
+    /// [`hydrogens::remove_hydrogens`]: crate::topology::hydrogens::remove_hydrogens
     pub(crate) fn collapse_hydrogens(
         &mut self,
         parents: &[AtomIndex],

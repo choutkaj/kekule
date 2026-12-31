@@ -115,7 +115,7 @@ pub(crate) fn onium_hydrogens(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -
     let default = usize::from(rdkit_default_valence(atom)?);
     let neighbors = mol
         .incident_bonds(atom_id)?
-        .filter(|(_, bond)| bond_order_valence(bond.order) > 0)
+        .filter(|(_, bond)| bond_order_valence(bond.order()) > 0)
         .count();
     if neighbors <= default {
         return None;
@@ -195,10 +195,10 @@ fn charge_partner(
     for (_, bond) in mol.incident_bonds(atom_id)? {
         let neighbor_id = bond.other_atom(atom_id);
         let neighbor = mol.atom(neighbor_id)?;
-        if bond.order != BondOrder::Single
-            || neighbor.formal_charge != 0
-            || neighbor.radical.is_some()
-            || !neighbor.hydrogens.is_inferred()
+        if bond.order() != BondOrder::Single
+            || neighbor.formal_charge() != 0
+            || neighbor.radical().is_some()
+            || !neighbor.hydrogens().is_inferred()
             || !may_charge(neighbor_id)
         {
             continue;
@@ -210,7 +210,7 @@ fn charge_partner(
         {
             continue;
         }
-        match neighbor.element.atomic_number() {
+        match neighbor.element().atomic_number() {
             8 | 16 | 34 | 52 if non_metal_neighbors(mol, neighbor_id)? == 1 => {
                 chalcogen = chalcogen.or(Some(neighbor_id));
             }
@@ -224,7 +224,7 @@ fn charge_partner(
 fn non_metal_neighbors(mol: &Topology, atom_id: AtomIndex) -> Option<usize> {
     let mut count = 0;
     for neighbor in mol.neighbors(atom_id)? {
-        if !is_metal(mol.atom(neighbor)?.element) {
+        if !is_metal(mol.atom(neighbor)?.element()) {
             count += 1;
         }
     }
@@ -248,9 +248,9 @@ pub(crate) fn is_metal_donor(mol: &Topology, atom_id: AtomIndex, atom: &Atom) ->
     for (_, bond) in bonds {
         if mol
             .atom(bond.other_atom(atom_id))
-            .is_some_and(|neighbor| is_metal(neighbor.element))
+            .is_some_and(|neighbor| is_metal(neighbor.element()))
         {
-            metal_valence += bond_order_valence(bond.order);
+            metal_valence += bond_order_valence(bond.order());
         }
     }
     let valence = explicit_valence(mol, atom_id);

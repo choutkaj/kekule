@@ -84,7 +84,7 @@ pub(crate) fn tetrahedral_orientation_at(
     }
     let protium = |atom: AtomIndex| {
         mol.atom(atom).is_some_and(|atom| {
-            atom.element.atomic_number() == 1 && atom.isotope.is_none_or(|mass| mass.get() == 1)
+            atom.element().atomic_number() == 1 && atom.isotope().is_none_or(|mass| mass.get() == 1)
         })
     };
     let ligands = carriers
@@ -240,7 +240,7 @@ fn agreed_reading(
     let substituents = |endpoint: AtomIndex, other: AtomIndex, carrier: StereoCarrier| {
         let mut atoms: Vec<AtomIndex> = mol
             .incident_bonds(endpoint)?
-            .filter(|(_, bond)| bond.order == BondOrder::Single)
+            .filter(|(_, bond)| bond.order() == BondOrder::Single)
             .map(|(_, bond)| bond.other_atom(endpoint))
             .filter(|&atom| atom != other)
             .collect();

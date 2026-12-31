@@ -10,9 +10,7 @@ fn typed(smiles: &str) -> (Vec<String>, Vec<(usize, String)>) {
         .unwrap()
         .topology;
     let perception = kekule::perception::Perception::of(&molecule).unwrap();
-    molecule
-        .add_hydrogens(&perception, Default::default())
-        .unwrap();
+    kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
     let mut heavy = Vec::new();
     let mut hydrogens = Vec::new();
     let types = types(&mut molecule);

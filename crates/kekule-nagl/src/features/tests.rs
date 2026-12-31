@@ -6,9 +6,7 @@ fn explicit_hydrogens(smiles: &str) -> Topology {
         .unwrap()
         .topology;
     let perception = kekule::perception::Perception::of(&molecule).unwrap();
-    molecule
-        .add_hydrogens(&perception, Default::default())
-        .unwrap();
+    kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
     molecule
 }
 

@@ -188,7 +188,7 @@ fn interpret_smiles_program(
         }
         let graph = working_topology(&mut editor);
         let atom = graph.atom(atom_id).expect("source atom is live");
-        if let ImplicitHydrogens::Fixed(hydrogens) = atom.hydrogens {
+        if let ImplicitHydrogens::Fixed(hydrogens) = atom.hydrogens() {
             let electrons = crate::molecule::valence_model::rdkit_bracket_radical_electrons(
                 atom,
                 crate::molecule::valence_model::explicit_valence(graph, atom_id),
@@ -624,7 +624,7 @@ fn multiple_bond_partner(molecule: &Topology, atom: AtomIndex) -> Option<AtomInd
         .incident_bonds(atom)?
         .find(|(_, bond)| {
             matches!(
-                bond.order,
+                bond.order(),
                 BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple
             )
         })
@@ -749,7 +749,7 @@ fn smiles_tetrahedral_center_can_have_lone_pair(mol: &Topology, center: AtomInde
     mol.atom(center)
         .map(|atom| {
             matches!(
-                atom.element.symbol(),
+                atom.element().symbol(),
                 "N" | "P" | "As" | "Sb" | "O" | "S" | "Se" | "Te"
             )
         })

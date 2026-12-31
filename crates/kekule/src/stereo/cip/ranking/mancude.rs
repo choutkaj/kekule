@@ -82,7 +82,7 @@ pub(super) fn cip_mancude_atoms(mol: Perceived<'_>) -> Vec<Option<MancudeAtom>> 
 }
 
 fn seed_types(mol: Perceived<'_>, ring_membership: &RingMembership) -> Vec<MancudeAtomType> {
-    let mut types = vec![MancudeAtomType::Other; mol.graph.atom_count()];
+    let mut types = vec![MancudeAtomType::Other; mol.atom_count()];
     for (atom_id, atom) in mol.atoms() {
         let mut bond_types = u32::from(atom_hydrogen_count(mol, atom_id));
         let mut in_ring = false;
@@ -166,7 +166,7 @@ fn remove_chain_atoms(
     ring_membership: &RingMembership,
     types: &mut [MancudeAtomType],
 ) {
-    let mut counts = vec![0usize; mol.graph.atom_count()];
+    let mut counts = vec![0usize; mol.atom_count()];
     let mut queue = Vec::new();
     for (atom_id, _) in mol.atoms() {
         if !types[atom_id.index()].is_mancude() {
@@ -211,7 +211,7 @@ fn parts(
     types: &[MancudeAtomType],
     ring_membership: &RingMembership,
 ) -> Vec<usize> {
-    let mut parts = vec![0usize; mol.graph.atom_count()];
+    let mut parts = vec![0usize; mol.atom_count()];
     let mut part = 0usize;
     for (atom_id, _) in mol.atoms() {
         if parts[atom_id.index()] != 0 || !types[atom_id.index()].is_mancude() {
@@ -250,7 +250,7 @@ fn mancude_atoms(
     parts: &[usize],
     ring_membership: &RingMembership,
 ) -> Vec<Option<MancudeAtom>> {
-    let mut atoms = vec![None; mol.graph.atom_count()];
+    let mut atoms = vec![None; mol.atom_count()];
     let mut charged_parts = Vec::<usize>::new();
     for (atom_id, _) in mol.atoms() {
         let part = parts[atom_id.index()];

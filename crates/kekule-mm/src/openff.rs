@@ -13,7 +13,7 @@
 //!
 //! let mut topology = smiles::read("CCO", &Default::default())?.topology;
 //! let perception = kekule::perception::Perception::of(&topology)?;
-//! topology.add_hydrogens(&perception, Default::default())?;
+//! kekule::hydrogens::add_hydrogens(&mut topology, &perception, Default::default())?;
 //! let atoms = topology.atom_count();
 //! let model = NaglModel::ash()?;
 //! let parameters = ForceField::rosemary()?.parameterize(topology, &model)?;

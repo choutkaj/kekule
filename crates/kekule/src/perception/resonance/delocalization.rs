@@ -113,14 +113,14 @@ pub(super) fn delocalized_groups(
         Some(rings) => Cow::Borrowed(rings.membership()),
         None => Cow::Owned(compute_ring_membership(&mol)),
     };
-    let slots = mol.graph.atom_count() + mol.graph.bond_count();
+    let slots = mol.atom_count() + mol.bond_count();
     let limit = MIN_WORK.max(slots.saturating_mul(WORK_PER_SLOT));
     let mut search = Search {
         mol,
         aromaticity,
         rings,
-        atoms: vec![None; mol.graph.atom_count()],
-        orders: vec![UNREAD; mol.graph.bond_count()],
+        atoms: vec![None; mol.atom_count()],
+        orders: vec![UNREAD; mol.bond_count()],
         left: limit,
         limit,
     };
@@ -189,9 +189,12 @@ impl Search<'_> {
         if !matches!(state.number, P | AS | S | SE) || state.charge <= 0 || state.radical {
             return Ok(());
         }
-        let mut bonds: Vec<_> = self.mol.graph.adjacency[center]
-            .iter()
-            .map(|bond| bond.index())
+        let mut bonds: Vec<_> = self
+            .mol
+            .incident_bonds(AtomIndex::from_index(center))
+            .into_iter()
+            .flatten()
+            .map(|(bond, _)| bond.index())
             .collect();
         bonds.sort_unstable();
         for bond in bonds {
@@ -312,7 +315,10 @@ impl Search<'_> {
         let mut marked = 0;
         while let Some(frame) = frames.last_mut() {
             let (atom, step, cursor) = *frame;
-            let Some(&bond) = mol.graph.adjacency[atom].get(cursor) else {
+            let Some((bond, _)) = mol
+                .incident_bonds(AtomIndex::from_index(atom))
+                .and_then(|mut bonds| bonds.nth(cursor))
+            else {
                 visited[atom] = false;
                 frames.pop();
                 path.pop();
@@ -367,7 +373,12 @@ impl Search<'_> {
                         continue;
                     }
                     atoms.push(atom);
-                    for &next in &self.mol.graph.adjacency[atom] {
+                    for (next, _) in self
+                        .mol
+                        .incident_bonds(AtomIndex::from_index(atom))
+                        .into_iter()
+                        .flatten()
+                    {
                         let next = next.index();
                         if delocalized[next] && !seen[next] {
                             seen[next] = true;

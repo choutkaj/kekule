@@ -297,9 +297,12 @@ fn stating_is_transactional_on_mismatched_positions() {
 fn coordinate_stereo_infers_three_explicit_ligands_and_preserves_handedness() {
     let implicit = read_smiles("C(F)(Cl)Br").unwrap();
     let mut explicit = implicit.clone();
-    explicit
-        .add_hydrogens(&Perception::of(&implicit).unwrap(), Default::default())
-        .unwrap();
+    kekule::hydrogens::add_hydrogens(
+        &mut explicit,
+        &Perception::of(&implicit).unwrap(),
+        Default::default(),
+    )
+    .unwrap();
     for scale in [1.0e-100, 1.0, 1.0e100] {
         for sign in [-1.0, 1.0] {
             let points = vec![

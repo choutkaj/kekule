@@ -87,7 +87,7 @@ impl Emission {
             let group = source
                 .stereo_element(element)
                 .expect("a center names a live element")
-                .group;
+                .group();
             let Some(group) = group else {
                 self.ungrouped.push(position);
                 continue;

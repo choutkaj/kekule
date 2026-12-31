@@ -91,8 +91,7 @@ fn resonance_restriction_does_not_require_a_neutral_double_bond_partner() {
         for materialize in [false, true] {
             if materialize {
                 let perception = Perception::of(&molecule).expect("valid valence");
-                molecule
-                    .add_hydrogens(&perception, Default::default())
+                crate::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
                     .expect("materialize hydrogens");
             }
             assert!(
@@ -224,8 +223,7 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
     assert_eq!(expected, vec![BondIndex::new(1), BondIndex::new(2)]);
 
     let perception = Perception::of(&molecule).expect("ether should perceive");
-    molecule
-        .add_hydrogens(&perception, Default::default())
+    crate::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
         .expect("ether hydrogens should materialize");
     assert_eq!(
         descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
@@ -235,8 +233,7 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
     );
 
     let perception = Perception::of(&molecule).expect("materialized ether should reperceive");
-    molecule
-        .remove_hydrogens(&perception)
+    crate::hydrogens::remove_hydrogens(&mut molecule, &perception)
         .expect("ether hydrogens should collapse");
     assert_eq!(
         descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)

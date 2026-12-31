@@ -286,10 +286,10 @@ fn try_localize_aromatic_component_with_limit(
             baseline_bond_valence += if source_aromatic {
                 1
             } else {
-                represented_bond_valence(bond.order)
+                represented_bond_valence(bond.order())
             };
             stated_multiple_bond |=
-                !source_aromatic && matches!(bond.order, BondOrder::Double | BondOrder::Triple);
+                !source_aromatic && matches!(bond.order(), BondOrder::Double | BondOrder::Triple);
         }
         let Some(target_valence) =
             aromatic_localization_target_valence(atom, baseline_bond_valence)

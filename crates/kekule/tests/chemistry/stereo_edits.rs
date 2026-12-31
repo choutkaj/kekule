@@ -757,13 +757,15 @@ fn hydrogen_transforms_keep_stereo() {
     ] {
         let source = molecule(text);
         let mut explicit = source.clone();
-        explicit
-            .add_hydrogens(&Perception::of(&source).unwrap(), Default::default())
-            .unwrap();
+        kekule::hydrogens::add_hydrogens(
+            &mut explicit,
+            &Perception::of(&source).unwrap(),
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(canonical(&explicit), canonical(&source), "{text}");
         let mut implicit = explicit.clone();
-        implicit
-            .remove_hydrogens(&Perception::of(&explicit).unwrap())
+        kekule::hydrogens::remove_hydrogens(&mut implicit, &Perception::of(&explicit).unwrap())
             .unwrap();
         assert_eq!(canonical(&implicit), canonical(&source), "{text}");
     }

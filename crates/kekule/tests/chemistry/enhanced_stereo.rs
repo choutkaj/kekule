@@ -260,8 +260,8 @@ fn hydrogen_transforms_preserve_membership_and_configuration() {
             .stereo_groups()
             .map(|(id, g)| (id, g.clone()))
             .collect::<Vec<_>>();
-        mol.add_hydrogens(&Perception::of(&mol).unwrap(), Default::default())
-            .unwrap();
+        let perception = Perception::of(&mol).unwrap();
+        kekule::hydrogens::add_hydrogens(&mut mol, &perception, Default::default()).unwrap();
         assert_eq!(
             write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap(),
             expected
@@ -272,8 +272,8 @@ fn hydrogen_transforms_preserve_membership_and_configuration() {
                 .collect::<Vec<_>>(),
             groups
         );
-        mol.remove_hydrogens(&Perception::of(&mol).unwrap())
-            .unwrap();
+        let perception = Perception::of(&mol).unwrap();
+        kekule::hydrogens::remove_hydrogens(&mut mol, &perception).unwrap();
         assert_eq!(
             write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap(),
             expected

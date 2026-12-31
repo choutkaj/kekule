@@ -15,7 +15,7 @@ impl Perception {
     /// perception steps one at a time.
     pub fn empty(topology: &Topology) -> Self {
         Self {
-            layout: topology.layout,
+            layout: topology.layout_id(),
             atom_count: topology.atom_count(),
             bond_count: topology.bond_count(),
             valence: None,
@@ -32,7 +32,7 @@ impl Perception {
     /// edits changed ([`Topology::shares_layout`]). A topology of equal
     /// content built separately has another layout and does not fit.
     pub fn fits(&self, topology: &Topology) -> bool {
-        let fits = self.layout == topology.layout;
+        let fits = self.layout == topology.layout_id();
         debug_assert!(
             !fits
                 || (self.atom_count == topology.atom_count()
@@ -95,7 +95,7 @@ impl Perception {
             "a rebound perception keeps its atoms and bonds"
         );
         let mut rebound = self.clone();
-        rebound.layout = copy.layout;
+        rebound.layout = copy.layout_id();
         rebound.invalidate_cip();
         rebound
     }

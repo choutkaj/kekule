@@ -93,7 +93,7 @@ pub fn canonical_atom_ranking(mol: Perceived<'_>) -> CanonicalAtomRanking {
 /// Each of `atoms`' bonds as its bond code and the neighbor's position in
 /// `atoms`.
 fn bonded_neighbors(mol: Perceived<'_>, atoms: &[AtomIndex]) -> Vec<Vec<((u8, bool), usize)>> {
-    let mut dense = vec![usize::MAX; mol.graph.atom_count()];
+    let mut dense = vec![usize::MAX; mol.atom_count()];
     for (index, atom) in atoms.iter().enumerate() {
         dense[atom.index()] = index;
     }
@@ -246,7 +246,7 @@ fn should_refine_ring_topology(mol: Perceived<'_>, atoms: &[AtomIndex], ranks: &
             .and_then(|rings| rings.ring_set())
             .expect("rings installed")
     };
-    let mut ring_counts = vec![0usize; mol.graph.atom_count()];
+    let mut ring_counts = vec![0usize; mol.atom_count()];
     for ring in ring_set.rings() {
         for atom in &ring.atoms {
             ring_counts[atom.index()] += 1;
@@ -259,7 +259,7 @@ fn should_refine_ring_topology(mol: Perceived<'_>, atoms: &[AtomIndex], ranks: &
 
 fn ring_topology_signatures(mol: &Topology, atoms: &[AtomIndex]) -> Vec<RingTopologySignature> {
     let membership = compute_ring_membership(mol);
-    let mut signatures = vec![RingTopologySignature::default(); mol.graph.atom_count()];
+    let mut signatures = vec![RingTopologySignature::default(); mol.atom_count()];
     for &root in atoms {
         if membership.atom_in_ring(root) {
             signatures[root.index()] = ring_topology_signature(mol, root, &membership);
@@ -274,13 +274,13 @@ fn ring_topology_signature(
     membership: &crate::perception::RingMembership,
 ) -> RingTopologySignature {
     let mut signature = RingTopologySignature::default();
-    let mut visited = vec![false; mol.graph.atom_count()];
+    let mut visited = vec![false; mol.atom_count()];
     let mut frontier = VecDeque::from([root]);
     visited[root.index()] = true;
 
     while !frontier.is_empty() {
         let current_level = frontier.drain(..).collect::<Vec<_>>();
-        let mut current_flags = vec![false; mol.graph.atom_count()];
+        let mut current_flags = vec![false; mol.atom_count()];
         for atom in &current_level {
             current_flags[atom.index()] = true;
         }
@@ -301,11 +301,11 @@ fn ring_topology_signature(
             }
         }
 
-        let mut next_flags = vec![false; mol.graph.atom_count()];
+        let mut next_flags = vec![false; mol.atom_count()];
         for atom in &next_level {
             next_flags[atom.index()] = true;
         }
-        let mut revisits = vec![0usize; mol.graph.atom_count()];
+        let mut revisits = vec![0usize; mol.atom_count()];
         for atom in &next_level {
             for (_, bond) in mol
                 .incident_bonds(*atom)

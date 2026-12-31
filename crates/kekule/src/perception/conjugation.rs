@@ -42,7 +42,7 @@ pub fn perceive_conjugation(
         .aromaticity()
         .ok_or(PerceptionStep::Conjugation.missing(PerceptionStep::Aromaticity))?;
     let mut bonds: BTreeSet<_> = aromaticity.bonds().collect();
-    let mut profiles = vec![(false, 0); mol.graph.atom_count()];
+    let mut profiles = vec![(false, 0); mol.atom_count()];
     for (id, atom) in mol.atoms() {
         let h = mol
             .implicit_hydrogens(id)

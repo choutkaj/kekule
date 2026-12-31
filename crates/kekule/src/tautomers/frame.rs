@@ -313,7 +313,7 @@ impl Frame {
     /// without stereo.
     pub(super) fn project(&self, state: &State) -> Topology {
         let mut projected = self.project_with_stereo(state);
-        projected.graph.clear_stereo();
+        projected.clear_stereo_unchecked();
         projected
     }
 
@@ -326,8 +326,7 @@ impl Frame {
         let mut projected = self.molecule.clone();
         for atom in atoms {
             let site: &mut Atom = projected
-                .graph
-                .atom_mut(AtomIndex::new(atom as u32))
+                .atom_mut_unchecked(AtomIndex::new(atom as u32))
                 .expect("live atom");
             site.formal_charge = state.charges[atom];
             site.hydrogens = ImplicitHydrogens::Fixed(state.hydrogens[atom]);

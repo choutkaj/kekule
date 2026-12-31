@@ -405,7 +405,7 @@ pub(crate) fn stereogenic_axis_candidates(
 pub(crate) fn nitrogen_lone_pair_is_stereogenic(mol: &Topology, center: AtomIndex) -> bool {
     if mol
         .atom(center)
-        .is_none_or(|atom| atom.element.symbol() != "N")
+        .is_none_or(|atom| atom.element().symbol() != "N")
     {
         return false;
     }
@@ -426,7 +426,7 @@ pub(crate) fn nitrogen_exchanges_hydrogen(
 ) -> bool {
     if mol
         .atom(center)
-        .is_none_or(|atom| atom.element.symbol() != "N" || atom.formal_charge != 1)
+        .is_none_or(|atom| atom.element().symbol() != "N" || atom.formal_charge() != 1)
     {
         return false;
     }

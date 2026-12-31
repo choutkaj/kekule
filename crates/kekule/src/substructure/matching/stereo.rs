@@ -37,7 +37,7 @@ impl GroupMatches {
             .find(|(_, g)| g.members.contains(&query_center));
         let qkind = qgroup.map_or(K::Absolute, |(_, g)| g.kind);
         let tgroup = element
-            .group
+            .group()
             .map(|id| (id, target.stereo_group(id).expect("validated stereo group")));
         let tkind = tgroup.map_or(K::Absolute, |(_, g)| g.kind);
         let compatible = match qkind {

@@ -67,7 +67,7 @@ fn write_canonical_emission_with_limits(
     let slots = molecule
         .graph
         .atom_count()
-        .checked_add(molecule.graph.bond_count());
+        .checked_add(molecule.bond_count());
     if slots.is_none_or(|slots| slots > max_graph_slots) {
         return Err(SMILES_WRITE.resource_limit(
             "The molecule",
@@ -238,8 +238,7 @@ fn canonical_projection_graph(
         let (payload, _, inferred_hydrogens) =
             canonical_smiles_atom_representation(mol, atom_id, atom, atom_style)?;
         *projected
-            .graph
-            .atom_mut(atom_id)
+            .atom_mut_unchecked(atom_id)
             .expect("projected atom is live") = payload;
         perception.set_inferred_hydrogens(atom_id, inferred_hydrogens);
     }

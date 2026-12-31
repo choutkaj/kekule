@@ -16,7 +16,7 @@ pub(crate) fn atom_is_atropisomeric_sp2_endpoint(
     let Some(atom) = mol.atom(center) else {
         return false;
     };
-    if hydrogens != 0 || atom.radical.is_some() {
+    if hydrogens != 0 || atom.radical().is_some() {
         return false;
     }
     let Some(outer) = main_group_outer_electrons(atom) else {
@@ -31,7 +31,7 @@ pub(crate) fn atom_is_atropisomeric_sp2_endpoint(
     }
     let Some(valence) = bonds.iter().try_fold(0_i16, |sum, bond| {
         Some(
-            sum + match bond.order {
+            sum + match bond.order() {
                 BondOrder::Single => 1,
                 BondOrder::Double => 2,
                 _ => return None,
@@ -40,7 +40,7 @@ pub(crate) fn atom_is_atropisomeric_sp2_endpoint(
     }) else {
         return false;
     };
-    let nonbonding = outer - i16::from(atom.formal_charge) - valence;
+    let nonbonding = outer - i16::from(atom.formal_charge()) - valence;
     if nonbonding == 0 && valence <= 4 {
         return true;
     }
@@ -50,19 +50,19 @@ pub(crate) fn atom_is_atropisomeric_sp2_endpoint(
     // about geometry and would accept saturated rings.
     nonbonding == 2
         && valence == 3
-        && atom.element.atomic_number() <= 10
+        && atom.element().atomic_number() <= 10
         && bonds.iter().any(|bond| {
             let neighbor = bond.other_atom(center);
             let Some(other) = mol.atom(neighbor) else {
                 return false;
             };
-            other.radical.is_none()
+            other.radical().is_none()
                 && main_group_outer_electrons(other)
-                    .is_some_and(|outer| other.element.atomic_number() <= 10 || outer <= 4)
+                    .is_some_and(|outer| other.element().atomic_number() <= 10 || outer <= 4)
                 && mol.incident_bonds(neighbor).is_some_and(|mut incident| {
                     incident.any(|(_, next)| {
                         next.other_atom(neighbor) != center
-                            && matches!(next.order, BondOrder::Double | BondOrder::Triple)
+                            && matches!(next.order(), BondOrder::Double | BondOrder::Triple)
                     })
                 })
         })

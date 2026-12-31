@@ -82,7 +82,7 @@ pub fn state_coordinate_stereo(
     for &id in &inferred.disagreements {
         let relative = molecule
             .stereo_element(id)
-            .and_then(|element| element.group)
+            .and_then(|element| element.group())
             .and_then(|group| molecule.stereo_group(group))
             .is_some_and(|group| group.kind != StereoGroupKind::Absolute);
         if !relative {

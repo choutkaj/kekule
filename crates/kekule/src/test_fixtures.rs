@@ -496,7 +496,7 @@ pub(crate) fn represented_molecule_snapshot(molecule: &Topology) -> RepresentedM
             .map(|(_, element)| {
                 Some(RepresentedStereoElementSnapshot {
                     kind: element.kind.clone(),
-                    group: element.group,
+                    group: element.group(),
                 })
             })
             .collect(),

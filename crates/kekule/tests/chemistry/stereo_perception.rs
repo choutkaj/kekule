@@ -346,9 +346,7 @@ fn hydrogen_storage_does_not_change_heteroatom_stereogenicity() {
     ] {
         let mut molecule = smiles(source);
         let perception = Perception::of(&molecule).unwrap();
-        molecule
-            .add_hydrogens(&perception, Default::default())
-            .unwrap();
+        kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
         Perception::of(&molecule).unwrap();
         let count = candidates(&molecule)
             .iter()
@@ -777,9 +775,7 @@ fn strained_centers_read_from_3d_with_and_without_hydrogens() {
         assert!(!expected.is_empty(), "{name} {variant} {hydrogens}");
         assert_eq!(labels(&read), expected, "{name} {variant} {hydrogens}");
         let mut heavy = read.clone();
-        heavy
-            .remove_hydrogens(&Perception::of(&read).unwrap())
-            .unwrap();
+        kekule::hydrogens::remove_hydrogens(&mut heavy, &Perception::of(&read).unwrap()).unwrap();
         forms
             .entry((name, variant))
             .or_default()
@@ -855,8 +851,7 @@ fn candidate_counts(source: &str) -> [(usize, usize, usize); 2] {
     [false, true].map(|expanded| {
         if expanded {
             let perception = Perception::of(&molecule).unwrap();
-            molecule
-                .add_hydrogens(&perception, Default::default())
+            kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
                 .unwrap();
         }
         let before = molecule.clone();
@@ -1073,8 +1068,7 @@ const CAGE_FAMILIES: &str = include_str!("../fixtures/stereo/cage_families.tsv")
 fn cage_stereoisomers_have_one_canonical_smiles_by_every_route() {
     let canonical = |molecule: &Topology| {
         let mut heavy = molecule.clone();
-        heavy
-            .remove_hydrogens(&Perception::of(molecule).unwrap())
+        kekule::hydrogens::remove_hydrogens(&mut heavy, &Perception::of(molecule).unwrap())
             .unwrap();
         canonical_smiles(&heavy)
     };

@@ -8,7 +8,7 @@ use super::hierarchy::Hierarchy;
 use super::molecules::Components;
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
 use super::{AtomIndex, TopologyEditor};
-use crate::molecule::BondOrder;
+use crate::molecule::{Atom, BondOrder};
 
 /// The represented chemistry of a system: atoms, bonds, represented stereo,
 /// and an optional residue and chain hierarchy.
@@ -82,6 +82,21 @@ impl Topology {
     #[doc(hidden)]
     pub fn layout_id(&self) -> LayoutId {
         self.layout
+    }
+
+    /// kekule-internal, for projections of a private copy that keep its
+    /// layout so a perception can be carried onto them: the stored atom,
+    /// changed in place without any check. Not part of the API.
+    #[doc(hidden)]
+    pub fn atom_mut_unchecked(&mut self, atom: AtomIndex) -> Option<&mut Atom> {
+        self.graph.atom_mut(atom)
+    }
+
+    /// kekule-internal, as [`Self::atom_mut_unchecked`]: drops every stereo
+    /// element and group in place. Not part of the API.
+    #[doc(hidden)]
+    pub fn clear_stereo_unchecked(&mut self) {
+        self.graph.clear_stereo();
     }
 }
 

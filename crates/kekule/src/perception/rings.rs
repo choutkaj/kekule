@@ -20,8 +20,8 @@ pub(crate) fn compute_ring_membership(mol: &Topology) -> RingMembership {
         if matches!(bond.order(), BondOrder::Zero | BondOrder::Dative) {
             continue;
         }
-        graph[bond.a.index()].push((bond.b, bond_id));
-        graph[bond.b.index()].push((bond.a, bond_id));
+        graph[bond.a().index()].push((bond.b(), bond_id));
+        graph[bond.b().index()].push((bond.a(), bond_id));
         live_bonds.push(bond_id);
     }
 
@@ -50,8 +50,8 @@ pub(crate) fn compute_ring_membership(mol: &Topology) -> RingMembership {
         if !bridge[bond_id.index()] {
             let bond = mol.bond(bond_id).expect("live bond should be readable");
             membership.bond_flags[bond_id.index()] = true;
-            membership.atom_flags[bond.a.index()] = true;
-            membership.atom_flags[bond.b.index()] = true;
+            membership.atom_flags[bond.a().index()] = true;
+            membership.atom_flags[bond.b().index()] = true;
         }
     }
     membership
@@ -65,7 +65,7 @@ pub(crate) fn bond_in_ring_smaller_than(
     let Some(bond) = mol.bond(bond_id) else {
         return false;
     };
-    if ring_size <= 1 || matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
+    if ring_size <= 1 || matches!(bond.order(), BondOrder::Zero | BondOrder::Dative) {
         return false;
     }
     let max_path_edges = ring_size - 2;
@@ -83,7 +83,7 @@ pub(crate) fn bond_in_ring_smaller_than(
             continue;
         };
         for (next_bond, next) in incident
-            .filter(|(_, edge)| !matches!(edge.order, BondOrder::Zero | BondOrder::Dative))
+            .filter(|(_, edge)| !matches!(edge.order(), BondOrder::Zero | BondOrder::Dative))
             .map(|(next_bond, edge)| (next_bond, edge.other_atom(atom)))
         {
             if next_bond == bond_id || seen.get(next.index()).copied().unwrap_or(true) {
@@ -269,7 +269,7 @@ impl RingPerceptionOptions {
     /// chemistry bound and is kept. Explicitly supplied options are always
     /// absolute.
     pub fn for_molecule(molecule: &Topology) -> Self {
-        Self::for_graph(molecule.graph.atom_count(), molecule.graph.bond_count())
+        Self::for_graph(molecule.atom_count(), molecule.bond_count())
     }
 }
 

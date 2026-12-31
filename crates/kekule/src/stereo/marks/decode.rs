@@ -249,7 +249,7 @@ pub(crate) fn molfile_double_bond_geometry_marks(
         .collect::<BTreeSet<_>>();
     molecule
         .bonds()
-        .filter(|(id, bond)| bond.order == BondOrder::Double && !already_marked.contains(id))
+        .filter(|(id, bond)| bond.order() == BondOrder::Double && !already_marked.contains(id))
         .map(|(bond, value)| BondMark {
             bond,
             from: value.a(),
@@ -399,12 +399,12 @@ pub(crate) fn source_tetrahedral_carriers(
     center: AtomIndex,
 ) -> Option<Vec<StereoCarrier>> {
     let atom = molecule.atom(center)?;
-    if atom.element.symbol() == "H" {
+    if atom.element().symbol() == "H" {
         return None;
     }
     let mut carriers = Vec::new();
     for (_, bond) in molecule.incident_bonds(center)? {
-        if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
+        if matches!(bond.order(), BondOrder::Zero | BondOrder::Dative) {
             return None;
         }
         carriers.push(StereoCarrier::Atom(bond.other_atom(center)));
@@ -415,10 +415,10 @@ pub(crate) fn source_tetrahedral_carriers(
     // Installed implicit-H assignments are deliberately invisible to this
     // normalization kernel. A nitrogen lone pair is a carrier only where the
     // shared eligibility model makes it stereogenic.
-    let declared_hydrogens = atom.hydrogens.represented_count();
+    let declared_hydrogens = atom.hydrogens().represented_count();
     if declared_hydrogens == 0
         && carriers.len() == 3
-        && (stable_tetrahedral_lone_pair_center(atom.element.symbol())
+        && (stable_tetrahedral_lone_pair_center(atom.element().symbol())
             || crate::stereo::cleanup::nitrogen_lone_pair_is_stereogenic(molecule, center))
     {
         carriers.push(StereoCarrier::ImplicitLonePair);
@@ -654,7 +654,7 @@ pub(crate) fn allene_end_substituents(
         .incident_bonds(end)
         .into_iter()
         .flatten()
-        .filter(|(_, bond)| bond.order == BondOrder::Single)
+        .filter(|(_, bond)| bond.order() == BondOrder::Single)
         .map(|(id, bond)| (id, bond.other_atom(end)))
         .filter(|(_, atom)| *atom != inner)
         .collect()
@@ -933,7 +933,7 @@ fn atropisomeric_axis_candidate(
             molecule
                 .atom(atom)
                 .expect("live axis endpoint")
-                .hydrogens
+                .hydrogens()
                 .represented_count(),
         )
     };
@@ -1178,7 +1178,7 @@ fn assemble_unknown_double_bonds(
         let Some(bond) = molecule.bond(mark.bond) else {
             continue;
         };
-        if bond.order != BondOrder::Double {
+        if bond.order() != BondOrder::Double {
             continue;
         }
         // A crossed bond anywhere in a cumulated chain leaves the chain's
@@ -1321,7 +1321,7 @@ fn assemble_molfile_double_bonds(
             if neighbors.len() > 2
                 || neighbors
                     .iter()
-                    .any(|(_, bond)| bond.order != BondOrder::Single)
+                    .any(|(_, bond)| bond.order() != BondOrder::Single)
             {
                 return None;
             }
@@ -1393,7 +1393,7 @@ fn source_double_bond_endpoint_carriers(
     let mut carriers = Vec::new();
     if let Some(incident) = molecule.incident_bonds(endpoint) {
         for (bond_id, bond) in incident {
-            if bond_id == focus_bond || bond.order != BondOrder::Single {
+            if bond_id == focus_bond || bond.order() != BondOrder::Single {
                 continue;
             }
             let other = bond.other_atom(endpoint);
@@ -1407,7 +1407,7 @@ fn source_double_bond_endpoint_carriers(
     // explicitly declares exactly one hydrogen.
     if molecule
         .atom(endpoint)
-        .is_some_and(|atom| atom.hydrogens.represented_count() == 1)
+        .is_some_and(|atom| atom.hydrogens().represented_count() == 1)
     {
         carriers.push(StereoCarrier::ImplicitHydrogen);
     }
@@ -1530,9 +1530,9 @@ fn unrepresentable_wedge_stereo(
         return Some(UnrepresentableStereoReason::SeveralCandidateAxes);
     }
     let atom = molecule.atom(mark.from)?;
-    let mut neighbors = usize::from(atom.hydrogens.represented_count());
+    let mut neighbors = usize::from(atom.hydrogens().represented_count());
     for (_, bond) in molecule.incident_bonds(mark.from)? {
-        if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
+        if matches!(bond.order(), BondOrder::Zero | BondOrder::Dative) {
             return Some(UnrepresentableStereoReason::ZeroOrDativeBond);
         }
         neighbors += 1;
@@ -1558,7 +1558,7 @@ fn directional_marks_for_endpoint(
         return marks;
     };
     for (bond_id, bond) in incident {
-        if bond_id == focus_bond || bond.order != BondOrder::Single {
+        if bond_id == focus_bond || bond.order() != BondOrder::Single {
             continue;
         }
         let Some(mark) = source_marks.iter().find(|mark| mark.bond == bond_id) else {

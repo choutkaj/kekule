@@ -365,7 +365,7 @@ fn explicit_hydrogens_and_atom_renumbering_preserve_membership() {
             .unwrap()
             .contributors()
             .len();
-        explicit.add_hydrogens(&p, Default::default()).unwrap();
+        kekule::hydrogens::add_hydrogens(&mut explicit, &p, Default::default()).unwrap();
         let p = Perception::of(&explicit).unwrap();
         assert_eq!(
             p.conjugation().unwrap().bonds().collect::<Vec<_>>(),

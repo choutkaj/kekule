@@ -43,7 +43,7 @@ impl CanonicalOrder {
         max_work: usize,
     ) -> Result<Self, FormatError> {
         let atoms = molecule.atom_ids().collect::<Vec<_>>();
-        let slots = molecule.graph.atom_count();
+        let slots = molecule.atom_count();
         let mut dense = vec![usize::MAX; slots];
         for (index, atom) in atoms.iter().enumerate() {
             dense[atom.index()] = index;
@@ -101,7 +101,7 @@ impl CanonicalOrder {
         let absolute: Vec<_> = molecule
             .stereo_elements()
             .filter_map(|(id, element)| {
-                let is_absolute = element.group.is_some_and(|g| {
+                let is_absolute = element.group().is_some_and(|g| {
                     molecule
                         .stereo_group(g)
                         .expect("a stereo element's group is in its molecule")
@@ -110,7 +110,7 @@ impl CanonicalOrder {
                 });
                 (is_absolute
                     || (relative
-                        && element.group.is_none()
+                        && element.group().is_none()
                         && matches!(
                             &element.kind,
                             StereoElementKind::Tetrahedral(_) | StereoElementKind::Allene(_)

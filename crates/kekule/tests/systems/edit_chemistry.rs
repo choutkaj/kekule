@@ -186,7 +186,7 @@ fn deleted_and_collapsed(text: &str, hydrogen: usize) -> (Topology, Topology) {
     let deleted = edited;
     let mut collapsed = molecule(text);
     let perception = Perception::of(&collapsed).unwrap();
-    collapsed.remove_hydrogens(&perception).unwrap();
+    kekule::hydrogens::remove_hydrogens(&mut collapsed, &perception).unwrap();
     (deleted, collapsed)
 }
 
@@ -841,7 +841,7 @@ fn collapsed(structure: &Structure) -> String {
     assert_eq!(structure.topology().molecule_count(), 1);
     let mut molecule = structure.topology().clone();
     let perception = Perception::of(&molecule).unwrap();
-    molecule.remove_hydrogens(&perception).unwrap();
+    kekule::hydrogens::remove_hydrogens(&mut molecule, &perception).unwrap();
     canonical_perceived(&molecule)
 }
 

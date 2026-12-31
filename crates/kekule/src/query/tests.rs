@@ -477,10 +477,7 @@ fn smarts_hydrogen_primitive_disambiguation_matches_rdkit() {
     }
 
     let mut methane = perceived("C");
-    methane
-        .0
-        .add_hydrogens(&methane.1, Default::default())
-        .unwrap();
+    crate::hydrogens::add_hydrogens(&mut methane.0, &methane.1, Default::default()).unwrap();
     methane.1 = perceive(&methane.0).unwrap();
     let elemental_hydrogen = smarts::parse_str("[H]", Default::default()).unwrap();
     assert_eq!(
@@ -731,10 +728,7 @@ fn connectivity_and_hydrogen_queries_survive_hydrogen_materialization() {
                     .unwrap()
             })
             .collect();
-        molecule
-            .0
-            .add_hydrogens(&molecule.1, Default::default())
-            .unwrap();
+        crate::hydrogens::add_hydrogens(&mut molecule.0, &molecule.1, Default::default()).unwrap();
         molecule.1 = perceive(&molecule.0).unwrap();
         for (smarts, expected) in queries.into_iter().zip(before) {
             let actual = prepared(&molecule)

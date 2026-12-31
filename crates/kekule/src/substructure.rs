@@ -24,6 +24,7 @@
 
 mod matching;
 
+pub use matching::{selection_of_matches, selection_of_topology_matches};
 pub use matching::{
     MatchCompletion, PreparedTarget, PreparedTopologyTarget, QueryMatch, QueryPerception,
     SubstructureMatchOptions, SubstructureMatchWork, TaggedQuery, TopologyQueryMatch, TupleMode,

@@ -136,7 +136,7 @@ pub(super) fn canonical_key(
     for index in 0..frame.atom_count() {
         let id = AtomIndex::new(index as u32);
         let valence = explicit_valence(&projected, id);
-        let atom = projected.graph.atom_mut(id).expect("live atom");
+        let atom = projected.atom_mut_unchecked(id).expect("live atom");
         if let Some(radical) = atom.radical {
             atom.radical = AtomRadical::new(radical.electron_count(), None);
         }
@@ -205,15 +205,18 @@ pub(super) fn canonical_key(
     match write(&projected, &perception) {
         Err(_) if has_directions => {
             let heavy = projected.atom_count();
-            projected
-                .add_hydrogens(&perception, AddHydrogensOptions::default())
-                .map_err(error::hydrogens)?;
+            crate::hydrogens::add_hydrogens(
+                &mut projected,
+                &perception,
+                AddHydrogensOptions::default(),
+            )
+            .map_err(error::hydrogens)?;
             perception = perceive_hydrogens(&projected)?;
             restore_aromaticity(&projected, &mut perception, &ends);
             // Ordinary hydrogen atoms would be written as counts again.
             for index in heavy..projected.atom_count() {
                 let id = AtomIndex::new(index as u32);
-                let atom = projected.graph.atom_mut(id).expect("live atom");
+                let atom = projected.atom_mut_unchecked(id).expect("live atom");
                 atom.isotope = NonZeroU16::new(999);
             }
             let text = write(&projected, &perception)?;

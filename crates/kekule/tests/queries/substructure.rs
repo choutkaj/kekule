@@ -147,7 +147,7 @@ fn hydrogen_valence_and_ring_primitives_are_distinct() {
         assert_eq!(count(s, q), n, "{s} {q}");
     }
     let (mut m, perception) = molecule("C");
-    m.add_hydrogens(&perception, Default::default()).unwrap();
+    kekule::hydrogens::add_hydrogens(&mut m, &perception, Default::default()).unwrap();
     let perception = Perception::of(&m).unwrap();
     let m = (m, perception);
     for (q, n) in [("[h0]", 5), ("[H4]", 1), ("[H:1]", 4), ("[v4]", 1)] {

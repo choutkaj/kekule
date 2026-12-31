@@ -1179,7 +1179,7 @@ pub(super) fn write_smiles_component(
     let grouped_centers: BTreeMap<_, _> = mol
         .stereo_elements()
         .filter_map(|(_, e)| {
-            let group = e.group?;
+            let group = e.group()?;
             if mol
                 .stereo_group(group)
                 .expect("validated stereo group is live")

@@ -13,6 +13,7 @@ mod selection;
 mod stereo;
 mod topology;
 pub use prepared::{PreparedTarget, TaggedQuery, TupleMode};
+pub use selection::{selection_of_matches, selection_of_topology_matches};
 pub use topology::{PreparedTopologyTarget, TopologyQueryMatch};
 
 /// Absolute query-size ceiling for the recursive bounded matcher.

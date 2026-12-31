@@ -67,9 +67,7 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
         .unwrap()
         .topology;
     let perception = kekule::perception::Perception::of(&ethanol).unwrap();
-    ethanol
-        .add_hydrogens(&perception, Default::default())
-        .unwrap();
+    kekule::hydrogens::add_hydrogens(&mut ethanol, &perception, Default::default()).unwrap();
     assert_eq!(
         loaded.infer_charges(ethanol.molecule(0).unwrap()).unwrap(),
         bundled.infer_charges(ethanol.molecule(0).unwrap()).unwrap()
@@ -130,9 +128,7 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
         .unwrap()
         .topology;
     let perception = kekule::perception::Perception::of(&methane).unwrap();
-    methane
-        .add_hydrogens(&perception, Default::default())
-        .unwrap();
+    kekule::hydrogens::add_hydrogens(&mut methane, &perception, Default::default()).unwrap();
     let methane = bundled
         .lookup_key(methane.molecule(0).unwrap())
         .unwrap()
@@ -148,9 +144,7 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
         .unwrap()
         .topology;
     let perception = kekule::perception::Perception::of(&molecule).unwrap();
-    molecule
-        .add_hydrogens(&perception, Default::default())
-        .unwrap();
+    kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
     let error = broken
         .assign_charges(molecule.molecule(0).unwrap())
         .unwrap_err();
