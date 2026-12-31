@@ -387,7 +387,9 @@ pub const fn is_s_block_metal(atomic_number: u8) -> bool {
 }
 
 /// Whether atoms of this element are alkali, alkaline-earth, or p-block
-/// metals, on which [`ValenceModel::RdkitLike`] infers no hydrogens.
+/// metals, on which
+/// [`ValenceModel::RdkitLike`](crate::perception::valence::ValenceModel::RdkitLike)
+/// infers no hydrogens.
 pub const fn is_main_group_metal(atomic_number: u8) -> bool {
     is_s_block_metal(atomic_number) || matches!(atomic_number, 13 | 31 | 49 | 50 | 81..=84)
 }

@@ -265,7 +265,7 @@ impl TopologyEditor {
 }
 
 /// Removal: what an edit removes stays in the graph, marked, until
-/// [`TopologyEditor::into_dense`] drops it.
+/// finishing the draft drops it.
 impl TopologyEditor {
     /// Marks an atom whose bonds are already removed.
     pub(super) fn remove_atom_row(&mut self, id: AtomIndex) -> Option<Atom> {

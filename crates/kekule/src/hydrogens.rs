@@ -37,7 +37,7 @@ use crate::{
     stereo::{AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind},
 };
 
-/// Which implicit hydrogen counts [`hydrogens::add_hydrogens`] materializes.
+/// Which implicit hydrogen counts [`add_hydrogens`] materializes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AddHydrogensScope {
     /// Fixed and inferred counts; inferred counts need installed valence.

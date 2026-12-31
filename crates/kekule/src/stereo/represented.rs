@@ -264,7 +264,7 @@ impl TetrahedralStereo {
 /// in one plane as an alkene's do. Each chain atom between the ends has
 /// exactly two bonds, both double.
 ///
-/// Checked insertion requires a [`BondOrder::Double`] focus bond and stores
+/// Checked insertion requires a [`BondOrder::Double`](crate::molecule::BondOrder::Double) focus bond and stores
 /// the ends in ascending ID order, exchanging the carriers with them.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DoubleBondStereo {

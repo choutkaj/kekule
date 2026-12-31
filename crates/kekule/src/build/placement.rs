@@ -8,8 +8,8 @@
 //! - [`Placement::add_hydrogens`] makes the implicit hydrogens of chosen
 //!   atoms explicit at ideal positions, and [`Placement::remove_hydrogens`]
 //!   collapses explicit hydrogens back into implicit counts, reporting as
-//!   [`hydrogens::add_hydrogens`](crate::topology::hydrogens::add_hydrogens)
-//!   and [`hydrogens::remove_hydrogens`](crate::topology::hydrogens::remove_hydrogens)
+//!   [`hydrogens::add_hydrogens`](crate::hydrogens::add_hydrogens)
+//!   and [`hydrogens::remove_hydrogens`](crate::hydrogens::remove_hydrogens)
 //!   do, by draft index
 //!   ([`AddHydrogensReport`](crate::hydrogens::AddHydrogensReport),
 //!   [`RemoveHydrogensReport`](crate::hydrogens::RemoveHydrogensReport)).

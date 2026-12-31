@@ -167,8 +167,9 @@ impl TopologyEditor {
         }
     }
 
-    /// Whether graph edits settle fixed implicit-hydrogen counts; see
-    /// [`Self::unsettled`].
+    /// Whether graph edits settle fixed implicit-hydrogen counts. A new draft
+    /// settles them; a transform that states every count itself turns
+    /// settling off.
     pub fn set_settles(&mut self, settles: bool) {
         self.settles = settles;
         if !settles {

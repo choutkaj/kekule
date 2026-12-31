@@ -258,7 +258,7 @@ impl StructureProvenance {
     /// The biological assemblies the source states, in source order: mmCIF
     /// `_pdbx_struct_assembly`, PDB `REMARK 350` biomolecules. Assemblies
     /// that cannot be read are left out, with an issue each.
-    /// [`Assembly::to_structure`] builds one.
+    /// [`assembly::assemble`](crate::assembly::assemble) builds one.
     pub fn assemblies(&self) -> &[Assembly] {
         &self.assemblies
     }

@@ -85,7 +85,7 @@ impl Default for PreparationPolicy {
 /// - The perception failure itself if the copy cannot be perceived.
 /// - [`ChemistryErrorKind::ImplicitHydrogens`] naming every atom with
 ///   implicit hydrogens; add them as atoms, for example with
-///   [`hydrogens::add_hydrogens`].
+///   [`hydrogens::add_hydrogens`](crate::hydrogens::add_hydrogens).
 /// - [`ChemistryErrorKind::Radicals`] naming every radical, when the policy
 ///   rejects them.
 pub fn prepare(

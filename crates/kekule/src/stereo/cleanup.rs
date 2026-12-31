@@ -22,7 +22,8 @@ mod eligibility;
 pub(crate) mod error;
 mod geometry;
 mod nitrogen;
-mod perception;
+pub(super) mod perception;
+pub(crate) use perception::StereoSearchOptions;
 mod recheck;
 pub use recheck::prune_ineligible_stereo;
 pub(crate) use recheck::stereo_is_stale;
@@ -41,7 +42,7 @@ pub(crate) use perception::prepared as perceived_for_stereo;
 use perception::prepared;
 pub use perception::{
     cleanup_stereo, detect_stereo_candidates, plan_stereo_cleanup, StereoCleanupReport,
-    StereoDetectionOptions, StereoSearchOptions,
+    StereoDetectionOptions,
 };
 
 /// A stereogenic site found by [`detect_stereo_candidates`], with the

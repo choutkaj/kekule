@@ -150,7 +150,7 @@ impl AtomHybridizations {
 /// from valence perception. [`Perception::of`](crate::perception::Perception::of) perceives both.
 /// Explicit and implicit hydrogens count alike, so a molecule assigns the
 /// same hybridizations to its atoms before and after
-/// [`hydrogens::add_hydrogens`].
+/// [`hydrogens::add_hydrogens`](crate::hydrogens::add_hydrogens).
 ///
 /// ```
 /// use kekule::perception::hybridization::{atom_hybridizations, Hybridization};
