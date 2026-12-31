@@ -3,7 +3,7 @@
 
 use std::error::Error;
 
-use super::{error_type, Cancelled, Count, LimitExceeded, TopologyMismatch};
+use super::{error_type, Count, LimitExceeded, TopologyMismatch};
 use crate::structure::MergeMismatch;
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -56,8 +56,6 @@ pub enum GeometryErrorKind {
     /// A work limit was reached, such as the lattice images of a
     /// nearest-image search or the copies of a symmetry search.
     Limit(LimitExceeded),
-    /// The run's cancellation was requested; the source is the [`Cancelled`].
-    Cancelled,
     /// No cell axis is marked periodic.
     NoPeriodicAxes,
     /// The cell vectors span zero or non-finite volume.
@@ -735,14 +733,5 @@ impl GeometryError {
             "Cannot build the structure of the symmetry mates.",
         )
         .with_source(source)
-    }
-
-    /// The search for symmetry mates was cancelled.
-    pub(crate) fn mates_cancelled(cancelled: Cancelled) -> Self {
-        Self::new(
-            GeometryErrorKind::Cancelled,
-            "The search for symmetry mates stopped.",
-        )
-        .with_source(cancelled)
     }
 }

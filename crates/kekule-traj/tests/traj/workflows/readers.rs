@@ -78,7 +78,8 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
     assert!(sequential.read_next(&mut destination).unwrap());
     assert!(!sequential.read_next(&mut destination).unwrap());
 
-    let mut indexed = open_indexed_trajectory(&path, Arc::clone(&topology), options).unwrap();
+    let mut indexed =
+        open_indexed_trajectory(&path, Arc::clone(&topology), options.into()).unwrap();
     assert_eq!(indexed.frame_count(), Some(1));
     assert_eq!(
         indexed.metadata().random_access,
@@ -137,7 +138,7 @@ fn path_readers_apply_the_limits_and_name_the_path_unless_labelled() {
             open_trajectory(&path, Arc::clone(&topology), options.clone())
                 .err()
                 .unwrap(),
-            open_indexed_trajectory(&path, Arc::clone(&topology), options)
+            open_indexed_trajectory(&path, Arc::clone(&topology), options.into())
                 .err()
                 .unwrap(),
         ];

@@ -5,7 +5,7 @@
 //! of the formal charges.
 use super::super::rings::compute_ring_membership;
 use crate::diagnostics::ChemistryError;
-use crate::diagnostics::{Cancellation, LimitExceeded, Resource};
+use crate::diagnostics::{LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::{allowed_valences_with_charge, explicit_valence};
 use crate::molecule::Perceived;
@@ -88,14 +88,12 @@ struct Search<'a> {
     orders: Vec<u8>,
     left: usize,
     limit: usize,
-    cancellation: Option<&'a Cancellation>,
 }
 
 /// Groups of resonance-delocalized bonds, as installed by
 /// [`perceive_resonance`](super::perceive_resonance).
-pub(super) fn delocalized_groups<'a>(
-    mol: Perceived<'a>,
-    cancellation: Option<&'a Cancellation>,
+pub(super) fn delocalized_groups(
+    mol: Perceived<'_>,
 ) -> Result<Vec<ResonanceGroup>, ChemistryError> {
     let aromaticity = mol
         .perception()
@@ -123,7 +121,6 @@ pub(super) fn delocalized_groups<'a>(
         orders: vec![UNREAD; mol.graph.bond_count()],
         left: limit,
         limit,
-        cancellation,
     };
     for &atom in &charged {
         search.normalize_ylides(atom)?;
@@ -292,8 +289,7 @@ impl Search<'_> {
         self.left = self.left.checked_sub(1).ok_or_else(|| {
             PerceptionStep::Resonance.limit(LimitExceeded::first_beyond(Resource::Work, self.limit))
         })?;
-        Cancellation::poll_every(self.cancellation, self.left)
-            .map_err(|_| PerceptionStep::Resonance.cancelled())
+        Ok(())
     }
 
     /// Marks every bond of every simple alternating path that moves the

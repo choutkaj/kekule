@@ -17,7 +17,8 @@ beside it.
 sets read lazily from trajectory files, including files still being
 written. It adds a native binary format, a selection language, a PDB
 writer, XYZ interpretation, builder geometry, non-covalent interactions,
-sequences and assemblies, and parallel, cancellable analyses. Error
+sequences and assemblies, and analyses that run on rayon with the
+`parallel` feature. Error
 messages are sentences, and breaking changes run through the workspace.
 
 ### Added
@@ -123,11 +124,8 @@ messages are sentences, and breaking changes run through the workspace.
   `MmPotential::with_fixed_atoms` leaves out the pairs of atoms that do not
   move. Defaults are unchanged, and lists and threads change no bit of any
   energy or gradient.
-- `kekule-potentials`: `Potential::evaluate_into_with` evaluates under a
-  `Run`, whose executor a potential may use; `MmPotential` spreads its
-  nonbonded pairs over it. The minimizers pass on their run's executor and
-  cancellation. A cancelled evaluation is `EvaluationError::Cancelled`, and
-  `MinimizationError::Cancelled` from a minimizer.
+- `kekule-mm`: with the `parallel` feature, `MmPotential` spreads its
+  nonbonded pairs over rayon threads.
 - `kekule_mm::openff`: `ForceField::parameterize_partially` leaves out the
   bonds, angles and proper torsions that match no rule and returns them as
   `UnassignedInteractions`.
@@ -155,8 +153,7 @@ messages are sentences, and breaking changes run through the workspace.
   the archive's `REMARK 290` numbers them, and `SpaceGroup::from_operations`
   takes a list that is a group. A `Crystal` is a periodic cell with a space
   group that keeps its lengths and angles, and a `SymmetryCopy` an operation
-  followed by whole cells, written `2_655`. `symmetry_mates` and
-  `symmetry_mates_with` find every atom of another copy within a distance of
+  followed by whole cells, written `2_655`. `symmetry_mates` finds every atom of another copy within a distance of
   a structure, each with its source atom, copy and position
   (`SymmetryMates`, `SymmetryMate`), the same on any number of threads;
   atoms on special positions are not their own mates and are listed
@@ -317,8 +314,7 @@ messages are sentences, and breaking changes run through the workspace.
   optional log weights, one natural log per geometry
   (`Option<&[Option<f64>]>`), leave out a geometry without one, and weigh
   every geometry 1 without them; `structure::LogWeightError` refuses log
-  weights of another geometry count or one that is not finite. Errors of
-  those that run on an executor gain `Cancelled`.
+  weights of another geometry count or one that is not finite.
 - `interpret_structure_set` on `pdb::PdbDocument`, mmCIF documents and blocks,
   and `xyz::XyzDocument`; `sdf::structure_set` assembles records into a set;
   `kekule_traj::io::read_structure_set` reads a trajectory file as a set, each
@@ -373,8 +369,8 @@ messages are sentences, and breaking changes run through the workspace.
   keep their meaning. A conformance corpus pins every keyword, operator, unit, and
   class name in its role, and tests fail for one without a corpus line.
 - `SelectionResolver` resolves host `#...`, `$name`, and keyword terms and adds
-  `select::ReferencePoints` from other structures to `within`;
-  `evaluate_with` and `evaluate_structure_with` run `within` in parallel.
+  `select::ReferencePoints` from other structures to `within`, which runs
+  in parallel with the `parallel` feature.
 - `AtomSelection::from_sorted_indices`, `from_mask`, `to_mask`, and `ranges`
   convert selections in linear time, and `from_indices` is faster.
 - `FormatError::span` returns the byte range a failure concerns.
@@ -400,8 +396,8 @@ messages are sentences, and breaking changes run through the workspace.
 - The PDB writer states metal coordination as `LINK` records
   (`PdbSource::with_provenance`, `WriteOmission::Coordination`).
 - `diagnostics::Cancellation` (`from_flag`, `check`) cancels mmCIF and PDB
-  interpretation (`with_cancellation`, `DiagnosticKind::Cancelled`) and
-  perception (`perceive_with`, `PerceptionError::Cancelled`).
+  interpretation (`DiagnosticKind::Cancelled`), and tautomer and resonance
+  enumeration, minimization and trajectory indexing through their options.
 - `MmcifBlockSource::with_block_name` names a data block; duplicate names fail
   with `MmcifWriteErrorKind::DuplicateBlockName`.
 - `XyzWriter::report` and `FileTrajectoryWriter::report` list what XYZ leaves
@@ -418,7 +414,8 @@ messages are sentences, and breaking changes run through the workspace.
   `TrajectoryOpenOptions::with_frame_index` opens a file without scanning it, and scans it instead when the index is damaged, of
   another version, or of other content. The open report notes
   `TrajectoryOpenNote::IndexImported` or `IndexVerified`.
-- `open_indexed_trajectory_with` reports and cancels the scan (`TrajectoryIoErrorKind::Cancelled`).
+- `open_indexed_trajectory` reports and cancels the scan through
+  `IndexedOpenOptions` (`TrajectoryIoErrorKind::Cancelled`).
 - `TrajectoryFileFingerprint` (`of_path`, `matches_path`, `same_content`,
   `is_prefix_of_path`, `Display`/`FromStr`) identifies a file, and
   `TrajectoryFrameIndex::prefix_fingerprint` its first frames. Its sampling
@@ -449,16 +446,11 @@ messages are sentences, and breaking changes run through the workspace.
   and report `GeometryField::CellOrigin`.
 - `create_trajectory_stream_writer` writes into any `Write + Seek` stream, and
   `TrajectoryStreamWriter::finish` finalizes and returns it.
-- `kekule::parallel` (`Executor`, `ScopedThreads`, `Run`, `Progress`) runs
-  long operations on an executor with progress and cancellation; DSSP
-  (`dssp::assign_with`) and clustering (`cluster_by_radius_with`) give
-  exactly the serial result, and
-  `dssp::DsspPlan` prepares DSSP once per topology layout, on an executor
-  with `DsspPlan::new_with`.
-- `Progress::items` counts whole items beside an operation's unit: indexing
-  a trajectory (`open_indexed_trajectory_with`, `append_trajectory_with`)
-  counts bytes and reports the frames indexed so
-  far as items (`Progress::with_items`).
+- `dssp::DsspPlan` prepares DSSP once per topology layout.
+- `diagnostics::Progress::items` counts whole items beside an operation's
+  unit: indexing a trajectory (`open_indexed_trajectory`,
+  `append_trajectory`) counts bytes and reports the frames indexed so far as
+  items.
 - `RmsfAccumulator::merge`, `ContactOccupancyAccumulator::merge`, and
   `GroupContactOccupancyAccumulator::merge` combine partial accumulators
   (`ObservationError::MergeMismatch`); the accumulators are `Clone`.
@@ -865,6 +857,53 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** Parallel work runs on rayon behind an optional `parallel`
+  feature (off by default) of `kekule`, forwarded by `kekule-traj`,
+  `kekule-potentials`, `kekule-mm`, `kekule-solvation` and `kekule-nagl`.
+  With it, independent work (the unique molecules of a perception,
+  clustering fits, hierarchical clustering, DSSP, symmetry mates, selection
+  distances, MM nonbonded pairs) runs on the current rayon pool, collected in
+  item order, so every result and every reported error equals the
+  single-threaded one, bit for bit, for every thread count; a host picks the
+  threads with its own `rayon::ThreadPool::install`. The `kekule::parallel`
+  module is removed (`Executor`, `ScopedThreads`, `Run`, `Progress`), and so
+  is every `*_with` twin: each operation has one form. Cancellation and
+  progress remain only where a user waits, as option fields
+  `cancellation: Option<diagnostics::Cancellation>` and
+  `progress: Option<diagnostics::ProgressCallback>`: tautomer enumeration
+  (`TautomerOptions`), resonance enumeration (`ResonanceOptions`, newly
+  cancellable), minimization (`MinimizeOptions`), and trajectory indexing
+  and appending; mmCIF and PDB interpretation keep their `cancellation`
+  option. Cancelling fails with the operation's error for
+  `diagnostics::Cancelled` and leaves its receiver unchanged.
+  `diagnostics::Progress` is plain data (`completed`, `total`, `items`).
+  Removed: `Perception::of_with` (now `Perception::new(&topology,
+  &options)`), `tautomers::enumerate_tautomers_with`, `rmsd_with`,
+  `fitted_rmsd_with`, `aligned_rmsd_with`,
+  `StructureSet::cluster_by_radius_with`, `dssp::assign_with`,
+  `DsspPlan::new_with`, `DsspPlan::assign_with`,
+  `crystal::symmetry_mates_with`, `Assembly::to_structure_with`,
+  `SelectionExpr::evaluate_with`, `SelectionExpr::evaluate_structure_with`,
+  `AnalysisErrorKind::Cancelled`, `GeometryErrorKind::Cancelled`;
+  `kekule_potentials::minimize_with` and `Potential::evaluate_into_with`
+  (`Potential::compute` takes no run, evaluations are not cancellable, and
+  `EvaluationErrorKind::Cancelled` is removed); and `kekule_traj`'s
+  `open_indexed_trajectory_with` and `append_trajectory_with`. Added:
+  `TautomerOptions` (also read by `canonical_tautomer`) and
+  `ResonanceOptions` gain `cancellation` and `progress`, and
+  `ResonanceOptions` is no longer `Copy`; `MinimizeOptions` gains
+  `cancellation`, `progress` and `observer`, a `MinimizationObserver` that
+  sees each accepted step and may stop the run with the result so far (it
+  is `Fn`, where the `minimize_with` observer was `FnMut`);
+  `open_indexed_trajectory` takes `IndexedOpenOptions { open, cancellation,
+  progress }` and `append_trajectory` takes `AppendOptions { write,
+  cancellation, progress }`, each `From` the plain open or write options.
+  Perception, alignment, clustering, DSSP, symmetry mates, assemblies,
+  selections and potential evaluation are no longer cancellable and report
+  no progress.
+- The native format and the component dictionary file compute their
+  CRC-32 with `crc32fast` in place of a home-grown table; every checksum is
+  unchanged.
 - **Breaking:** Each crate has few error types, one per kind of failure a
   caller handles differently. Each has a `kind()` that a caller matches on,
   a `Display` text that is its message, and a typed `source()`; texts are
@@ -928,8 +967,8 @@ messages are sentences, and breaking changes run through the workspace.
   `MmSystem`, prepared potentials, documents, readers and writers) keep
   private fields and checked constructors.
 - **Breaking:** Perception is a value beside the topology, never stored on
-  it. `Perception::of(&topology)` and `Perception::of_with(&topology,
-  &PerceptionOptions, Run)` compute it, and every analysis that reads
+  it. `Perception::of(&topology)` and `Perception::new(&topology,
+  &PerceptionOptions)` compute it, and every analysis that reads
   derived chemistry takes it: `perceive_valence`, `perceive_rings`,
   `perceive_aromaticity`, `perceive_conjugation` and `perceive_resonance`
   take `(&Topology, &mut Perception, ...)`; `Topology::add_hydrogens` and
@@ -962,7 +1001,7 @@ messages are sentences, and breaking changes run through the workspace.
   assignment with `StereoError::TopologyMismatch`. Perception equality
   ignores the layout.
 - **Breaking:** `perception::PerceptionOptions` (`valence`, `rings`,
-  `aromaticity`) selects the models `Perception::of_with` perceives with,
+  `aromaticity`) selects the models `Perception::new` perceives with,
   instead of positional arguments. `ResonanceModel`, `ConjugationModel` and
   `HybridizationModel`, which had one value each, are removed, as are every
   `revision()`, `CipPerception::REVISION`, the `model()` accessors of the
@@ -1192,7 +1231,7 @@ messages are sentences, and breaking changes run through the workspace.
   hydrogens.
 - **Breaking:** RMSD and superposition are one family of free functions in
   `alignment`. `rmsd`, `fitted_rmsd` (new: the post-fit RMSD over the fitted
-  pairs) and `aligned_rmsd`, each with a `_with` form taking a `Run`, take a
+  pairs) and `aligned_rmsd` take a
   scope: `alignment::Pair` (two views, one value), `alignment::Geometries`
   (listed geometries of a `StructureSet` against a reference, one value
   each) or `clustering::AllPairs` (every pair of listed geometries, a
@@ -1260,7 +1299,7 @@ messages are sentences, and breaking changes run through the workspace.
   `DeclaredChargeModel` replaces the force field's model record.
 - **Breaking:** A `Potential` implements one required `compute` into a
   `Workspace` and optionally `compute_energy`; the provided `evaluate`,
-  `energy`, `evaluate_into` and `evaluate_into_with` check the layout and cell
+  `energy` and `evaluate_into` check the layout and cell
   first, which `check_structure` exposes.
 - **Breaking:** Every interpretation report states its findings as one
   `diagnostics::Issue`: a `Severity` (`Note` or `Warning`), a message, the
@@ -1609,9 +1648,8 @@ messages are sentences, and breaking changes run through the workspace.
   it, and writing a specified E/Z on another bond fails.
 - mmCIF and PDB interpretation of large entries, and DSSP on one thread, are
   several times faster, with unchanged results.
-- **Breaking:** `kekule-potentials`' `minimize_with_observer` is
-  `minimize_with(potential, structure, options, observer, run)`, whose
-  `parallel::Run` can cancel (`MinimizationError::Cancelled`).
+- **Breaking:** `kekule-potentials`' `minimize_with_observer` is removed:
+  `MinimizeOptions::observer` takes a `MinimizationObserver`.
 - **Breaking:** OpenFF energies move from `kekule-potentials` to `kekule-mm`.
   `kekule_mm::openff::ParameterizedTopology::to_mm_system` lowers a
   parameterization to a `kekule_mm::MmSystem`, keeping the order of the bonds,
@@ -1794,9 +1832,8 @@ messages are sentences, and breaking changes run through the workspace.
   does. GROMACS reads only the lower triangle of the box. All three writers
   take elements above the diagonal within a billionth of the longest
   vector, such as a fit's rounding, as zeros.
-- `Perception::of_with` perceives the definitions on the run's executor in parallel. The
-  result, the error and a panic are those of one thread, except that a
-  cancellation names one of the definitions being perceived.
+- With the `parallel` feature, perception perceives the unique molecules
+  in parallel; the result and the error are those of one thread.
 - Edits publish faster, with the same result. The fragments of a split
   molecule are built over per-atom arrays. Appended residues and sites share
   their source's labels, or copies of them when the source's tables hold many

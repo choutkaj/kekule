@@ -85,6 +85,18 @@ jobs:
           done
           exit $status
 
+  # The --all-features runs above use rayon (`parallel`); this job runs the
+  # default, single-threaded path, whose results the parallel one must equal.
+  serial:
+    name: Without the parallel feature
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
   deny:
     name: Licences, advisories, bans and sources
     runs-on: ubuntu-latest

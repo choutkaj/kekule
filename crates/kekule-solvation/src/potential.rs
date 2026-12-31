@@ -5,7 +5,6 @@ use std::sync::Arc;
 use kekule::charges::PartialCharges;
 use kekule::diagnostics::ChemistryError;
 use kekule::math::Vector3;
-use kekule::parallel::Run;
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
 use kekule::perception::{prepare, Perceived, PreparationPolicy};
 use kekule::structure::StructureView;
@@ -245,7 +244,6 @@ impl Potential for AlpbPotential {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let parts = workspace.begin_split::<Scratch>(structure.atom_count());
         let energies = self.run(

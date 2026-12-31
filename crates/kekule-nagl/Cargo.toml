@@ -38,6 +38,8 @@ workspace = true
 default = ["ash"]
 # Bundles the Ash charge model (`NaglModel::ash`, about 10 MB).
 ash = ["dep:kekule-openff-ash", "dep:flate2"]
+# Runs independent work on rayon, in kekule.
+parallel = ["kekule/parallel"]
 
 [dependencies]
 kekule.workspace = true

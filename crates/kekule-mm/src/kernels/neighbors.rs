@@ -3,9 +3,7 @@
 use std::ops::{Range, RangeInclusive};
 use std::sync::{Arc, Mutex, Weak};
 
-use kekule::diagnostics::Cancelled;
 use kekule::math::Point3;
-use kekule::parallel::Run;
 
 use super::nonbonded::{item_atoms, lock, spread_items, Nonbonded};
 
@@ -70,10 +68,9 @@ impl NeighborList {
         reach: f64,
         skin: f64,
         full: bool,
-        run: Run<'_>,
-    ) -> Result<(), Cancelled> {
+    ) {
         if self.serves(nonbonded, x, skin, full) {
-            return Ok(());
+            return;
         }
         // Until the rebuild is complete the list serves nothing.
         self.owner = Weak::new();
@@ -100,14 +97,13 @@ impl NeighborList {
                 .resize_with(n.div_ceil(self.atoms), Rows::default);
             let (atoms, grid) = (self.atoms, &self.grid);
             let items: Vec<_> = self.items.iter_mut().map(Mutex::new).collect();
-            spread_items(run, items.len(), &|item| {
+            spread_items(items.len(), &|item| {
                 let first = item * atoms;
                 let last = (first + atoms).min(n);
                 lock(&items[item]).fill(nonbonded, grid, x, first..last, radius, full);
-            })?;
+            });
         }
         self.owner = Arc::downgrade(nonbonded);
-        Ok(())
     }
 
     fn serves(&self, nonbonded: &Arc<Nonbonded>, x: &[Point3], skin: f64, full: bool) -> bool {

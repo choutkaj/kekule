@@ -50,7 +50,7 @@ pub(super) fn limit(limit: LimitExceeded) -> ChemistryError {
     )
 }
 
-/// The run's cancellation stopped the enumeration.
+/// The options' cancellation stopped the enumeration.
 pub(super) fn cancelled(cancelled: Cancelled) -> ChemistryError {
     ChemistryError::new(
         ChemistryErrorKind::Cancelled,

@@ -2,19 +2,17 @@
 //! listed geometries of a set through one loop.
 
 use crate::diagnostics::{
-    AnalysisError, AnalysisErrorKind, Cancellation, Countable, IndexOutOfRange, TopologyMismatch,
+    AnalysisError, AnalysisErrorKind, Countable, IndexOutOfRange, TopologyMismatch,
 };
 use crate::math::RigidTransform;
-use crate::parallel::{Progress, Run};
 use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use crate::topology::{AtomSelection, Topology};
 
 use super::scope::sealed::{self, Token};
 use super::scope::Superpose;
 use super::{
-    alignment_cancelled, best_kabsch, best_measure, check_fit_count, check_measurement_count,
-    AlignmentOptions, Coordinates, FitAtoms, NormalizedWeights, Pairs, PeriodicPolicy,
-    RigidAlignment, Weighting,
+    best_kabsch, best_measure, check_fit_count, check_measurement_count, AlignmentOptions,
+    Coordinates, FitAtoms, NormalizedWeights, Pairs, PeriodicPolicy, RigidAlignment, Weighting,
 };
 
 /// The reference of a collection-wide fit or RMSD.
@@ -294,17 +292,14 @@ impl<'r, 'w> Measurement<'r, 'w> {
     }
 }
 
-/// The RMSD of each of `geometries` of `set` to the reference, polling
-/// `run`'s cancellation before starting, while listing the geometries, and
-/// before each, and reporting the geometries measured.
+/// The RMSD of each of `geometries` of `set` to the reference, reading the
+/// list lazily.
 pub(super) fn geometry_values(
     set: &StructureSet,
     geometries: impl IntoIterator<Item = usize>,
     reference: AlignmentReference<'_>,
     measured: Measured<'_, '_>,
-    run: Run<'_>,
 ) -> Result<Vec<f64>, AnalysisError> {
-    run.check().map_err(alignment_cancelled)?;
     let out_of_range = |index| IndexOutOfRange::new(Countable::Structure, index, set.len());
     let reference = match reference {
         AlignmentReference::View(view) => view,
@@ -313,24 +308,9 @@ pub(super) fn geometry_values(
             .ok_or_else(|| AnalysisError::index_out_of_range(out_of_range(index)))?,
     };
     let topology = set.topology();
-    // Collected to count progress; polling lets an endless list be cancelled.
-    let cancellation = run.cancellation();
-    let geometries = geometries
-        .into_iter()
-        .enumerate()
-        .map(|(step, index)| Cancellation::poll_every(cancellation, step).map(|()| index))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(alignment_cancelled)?;
-    if geometries.is_empty() {
-        Measurement::new(topology, None, reference, measured)?;
-        run.report(Progress::of(0, 0));
-        return Ok(Vec::new());
-    }
     let mut measurement = None;
-    let mut values = Vec::with_capacity(geometries.len());
-    for (done, &index) in geometries.iter().enumerate() {
-        run.report(Progress::of(done, geometries.len()));
-        run.check().map_err(alignment_cancelled)?;
+    let mut values = Vec::new();
+    for index in geometries {
         let moving = set
             .get(index)
             .ok_or_else(|| AnalysisError::index_out_of_range(out_of_range(index)))?;
@@ -348,7 +328,9 @@ pub(super) fn geometry_values(
             .map_err(|source| item_error(index, source))?;
         values.push(value);
     }
-    run.report(Progress::of(values.len(), values.len()));
+    if measurement.is_none() {
+        Measurement::new(topology, None, reference, measured)?;
+    }
     Ok(values)
 }
 

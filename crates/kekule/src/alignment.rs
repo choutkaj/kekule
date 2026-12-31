@@ -31,7 +31,6 @@
 //! | [`Geometries`]: listed geometries of a [`StructureSet`](crate::structure::StructureSet) against an [`AlignmentReference`] | one value per geometry |
 //! | [`AllPairs`](crate::clustering::AllPairs): every pair of listed geometries | a [`DistanceMatrix`](crate::clustering::DistanceMatrix) |
 //!
-//! Each has a `_with` form that runs under a [`Run`](crate::parallel::Run).
 //! Options are [`AlignmentOptions`] or [`AlignedRmsdOptions`]. The returned
 //! transform maps moving coordinates into reference coordinates:
 //!
@@ -103,8 +102,8 @@ pub use correspondence::{
 };
 pub use pruning::{fit_pruned, PrunedAlignment, PruningOptions};
 pub(crate) use rigid::{
-    alignment_cancelled, best_kabsch, best_measure, check_fit_count, check_measurement_count,
-    Coordinates, NormalizedWeights, Pairs,
+    best_kabsch, best_measure, check_fit_count, check_measurement_count, Coordinates,
+    NormalizedWeights, Pairs,
 };
 pub use rigid::{
     fit, AlignmentGeometry, AlignmentOptions, FitAtoms, PeriodicPolicy, RigidAlignment, Weighting,
@@ -112,8 +111,7 @@ pub use rigid::{
 pub use rmsf::{RmsfAccumulator, RmsfResult};
 pub(crate) use scope::sealed;
 pub use scope::{
-    aligned_rmsd, aligned_rmsd_with, fitted_rmsd, fitted_rmsd_with, rmsd, rmsd_with, superpose,
-    Geometries, Pair, RmsdScope, Superpose,
+    aligned_rmsd, fitted_rmsd, rmsd, superpose, Geometries, Pair, RmsdScope, Superpose,
 };
 pub use symmetry::{SymmetricSelection, SymmetryLimits};
 

@@ -7,7 +7,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kekule::diagnostics::{Cancellation, GeometryField, UnsupportedContent};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::parallel::Run;
 use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::topology::Topology;
 use kekule::units::Time;
@@ -17,8 +16,8 @@ use kekule_traj::io::trr::{
 };
 use kekule_traj::io::TrajectoryWriteOptions;
 use kekule_traj::io::{
-    open_indexed_trajectory, open_indexed_trajectory_with, open_trajectory, CoordinateEncoding,
-    IndexedFileTrajectoryReader, ScalarPrecision, TrajectoryFormatHint, TrajectoryIoLimits,
+    open_indexed_trajectory, open_trajectory, CoordinateEncoding, IndexedFileTrajectoryReader,
+    IndexedOpenOptions, ScalarPrecision, TrajectoryFormatHint, TrajectoryIoLimits,
     TrajectoryOpenNote, TrajectoryOpenOptions, ZeroBoxPolicy,
 };
 use kekule_traj::{
@@ -973,7 +972,7 @@ fn format_agnostic_trr_metadata_tracks_mixed_precision_sequentially_and_indexed(
         }
     );
 
-    let indexed = open_indexed_trajectory(&path, Arc::clone(&topology), options).unwrap();
+    let indexed = open_indexed_trajectory(&path, Arc::clone(&topology), options.into()).unwrap();
     assert_eq!(
         indexed.metadata().coordinate_encoding,
         CoordinateEncoding::Lossless {
@@ -1203,7 +1202,7 @@ fn trr_frames_without_positions_are_skipped_when_the_options_report_them() {
         std::process::id()
     ));
     fs::write(&path, &bytes).unwrap();
-    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options);
+    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options.into());
     fs::remove_file(&path).unwrap();
     let reader = reader.unwrap();
     assert_eq!(reader.frame_count(), Some(2));
@@ -1294,7 +1293,7 @@ fn trr_frames_without_positions_after_a_full_index_need_no_entry() {
     let path =
         std::env::temp_dir().join(format!("kekule-trr-full-index-{}.trr", std::process::id()));
     fs::write(&path, &bytes).unwrap();
-    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options.clone());
+    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options.clone().into());
     fs::remove_file(&path).unwrap();
     let reader = reader.unwrap();
     assert_eq!(reader.frame_count(), Some(1));
@@ -1331,18 +1330,24 @@ fn a_cancelled_trr_scan_stops_in_frames_without_positions() {
     let polls = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&polls);
     let cancellation = Cancellation::new(move || counted.fetch_add(1, Ordering::Relaxed) >= 2);
-    let cancelled = open_indexed_trajectory_with(
+    let cancelled = open_indexed_trajectory(
         &path,
         Arc::clone(&topology),
-        skipping_options(),
-        Run::new().with_cancellation(&cancellation),
+        IndexedOpenOptions {
+            open: skipping_options(),
+            cancellation: Some(cancellation),
+            ..Default::default()
+        },
     );
     let never = Cancellation::new(|| false);
-    let finished = open_indexed_trajectory_with(
+    let finished = open_indexed_trajectory(
         &path,
         Arc::clone(&topology),
-        skipping_options(),
-        Run::new().with_cancellation(&never),
+        IndexedOpenOptions {
+            open: skipping_options(),
+            cancellation: Some(never),
+            ..Default::default()
+        },
     );
     fs::remove_file(&path).unwrap();
     let error = cancelled.err().unwrap();
@@ -1375,7 +1380,7 @@ fn a_growing_trr_with_a_full_index_keeps_an_unfinished_tail_pending() {
         let mut bytes = complete.clone();
         bytes.extend(&tail[..cut]);
         fs::write(&path, &bytes).unwrap();
-        let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options.clone());
+        let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options.clone().into());
         opened.push((
             cut,
             reader.map(|reader| (reader.frame_count(), reader.pending_byte_count())),
@@ -1402,7 +1407,7 @@ fn a_trr_reopened_from_its_index_keeps_the_frames_without_positions_it_covers() 
     };
     let path = std::env::temp_dir().join(format!("kekule-trr-reopened-{}.trr", std::process::id()));
     fs::write(&path, &bytes).unwrap();
-    let index = open_indexed_trajectory(&path, Arc::clone(&topology), limited(3))
+    let index = open_indexed_trajectory(&path, Arc::clone(&topology), limited(3).into())
         .unwrap()
         .to_frame_index()
         .to_bytes();
@@ -1413,7 +1418,8 @@ fn a_trr_reopened_from_its_index_keeps_the_frames_without_positions_it_covers() 
             TrajectoryOpenOptions {
                 frame_index: Some(index.as_slice().into()),
                 ..options
-            },
+            }
+            .into(),
         )
     };
     // The reopened reader notes the skipped frame and reads the frame after it.
@@ -1430,13 +1436,13 @@ fn a_trr_reopened_from_its_index_keeps_the_frames_without_positions_it_covers() 
     // limit below the three frames it covers refuses it as it fails a scan.
     let strict = reopen(TrajectoryOpenOptions::default()).err();
     let covered = [
-        open_indexed_trajectory(&path, Arc::clone(&topology), limited(2)).err(),
+        open_indexed_trajectory(&path, Arc::clone(&topology), limited(2).into()).err(),
         reopen(limited(2)).err(),
     ];
     // A frame appended past the limit fails the reopen as it fails a scan.
     bytes.extend(raw_frame(15, None, true, true));
     fs::write(&path, &bytes).unwrap();
-    let scanned = open_indexed_trajectory(&path, Arc::clone(&topology), limited(3)).err();
+    let scanned = open_indexed_trajectory(&path, Arc::clone(&topology), limited(3).into()).err();
     let grown = reopen(limited(3)).err();
     fs::remove_file(&path).unwrap();
     assert_eq!(reopened.unwrap(), (true, Some(10)));
@@ -1470,7 +1476,7 @@ fn a_shared_indexed_trr_trajectory_refreshes_with_the_frames_its_index_skipped()
         },
         ..skipping_options()
     };
-    let mut trajectory = open_indexed_trajectory(&path, Arc::clone(&topology), options)
+    let mut trajectory = open_indexed_trajectory(&path, Arc::clone(&topology), options.into())
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap();
     let shared = trajectory.clone();

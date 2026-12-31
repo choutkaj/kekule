@@ -1,12 +1,10 @@
 //! Space groups, symmetry operations, and the symmetry mates of a structure.
 
 use std::error::Error;
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use kekule::crystal::{
-    symmetry_mates, symmetry_mates_with, Crystal, MateScope, SpaceGroup, SymmetryCopy,
-    SymmetryMates, SymmetryOperation,
+    symmetry_mates, Crystal, MateScope, SpaceGroup, SymmetryCopy, SymmetryMates, SymmetryOperation,
 };
 use kekule::diagnostics::GeometryErrorKind;
 use kekule::formats::StructureInterpretOptions;
@@ -14,9 +12,10 @@ use kekule::interactions::{
     find_interactions_within, InteractionCriteria, InteractionFeatures, InteractionKind,
 };
 use kekule::math::{CellParameters, PeriodicCell, Point3};
-use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::Structure;
 use kekule::units::Length;
+
+use crate::support::on_threads;
 
 fn operation(text: &str) -> SymmetryOperation {
     text.parse().unwrap()
@@ -569,17 +568,11 @@ fn the_search_does_not_depend_on_the_threads() {
     assert_eq!(structure.atom_count(), 6000);
     let crystal = crystal_of([64.0, 64.0, 49.0], [90.0, 90.0, 120.0], "P 61 2 2");
     let distance = Length::from_angstrom(8.0);
-    let single = symmetry_mates(&structure, &crystal, distance).unwrap();
+    let search = || symmetry_mates(&structure, &crystal, distance).unwrap();
+    let single = on_threads(1, search);
     assert!(single.atom_count() > 1000);
-    for threads in [1, 2, 12] {
-        let executor = ScopedThreads::new(NonZeroUsize::new(threads).unwrap());
-        let threaded = symmetry_mates_with(
-            &structure,
-            &crystal,
-            distance,
-            Run::new().with_executor(&executor),
-        )
-        .unwrap();
+    for threads in [2, 4, 12] {
+        let threaded = on_threads(threads, search);
         assert_eq!(threaded.copies(), single.copies(), "{threads} threads");
         assert_eq!(threaded.atoms(), single.atoms(), "{threads} threads");
         assert_eq!(

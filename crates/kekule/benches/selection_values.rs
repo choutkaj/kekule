@@ -12,7 +12,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kekule::mmcif;
-use kekule::parallel::Run;
 use kekule::select::{
     self, HostRequest, HostTerm, HostTermError, HostValue, SelectEvaluateOptions,
     SelectParseOptions, SelectionResolver,
@@ -94,7 +93,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let time = median(|| {
             let started = Instant::now();
             let atoms = expression
-                .evaluate_with(Arc::clone(&topology), evaluate, Run::new())
+                .evaluate(Arc::clone(&topology), evaluate)
                 .expect("evaluates");
             let elapsed = started.elapsed();
             selected = black_box(atoms).len();

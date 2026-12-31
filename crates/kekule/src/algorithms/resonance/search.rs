@@ -1,21 +1,51 @@
 // Rust adaptation of RDKit 2026.03.3 Resonance.cpp, Copyright (C) 2015
 // Paolo Tosco. BSD 3-Clause; see LICENSE-RDKit in the crate root.
 use super::*;
-use crate::diagnostics::{LimitExceeded, Resource};
+use crate::diagnostics::{LimitExceeded, Progress, Resource};
 use crate::molecule::valence_model::{explicit_valence, rdkit_outer_electrons};
 use crate::molecule::Perceived;
 use std::collections::VecDeque;
 
-pub(super) struct Work {
+/// The work budget of a search, and the cancellation it polls and the
+/// progress it reports every [`Cancellation::POLL_STRIDE`] charges.
+pub(super) struct Work<'a> {
     left: usize,
     limit: usize,
+    charges: usize,
+    cancellation: Option<&'a Cancellation>,
+    progress: Option<&'a ProgressCallback>,
 }
-impl Work {
+impl<'a> Work<'a> {
     pub(super) const fn new(limit: usize) -> Self {
-        Self { left: limit, limit }
+        Self {
+            left: limit,
+            limit,
+            charges: 0,
+            cancellation: None,
+            progress: None,
+        }
+    }
+
+    fn of(options: &'a ResonanceOptions) -> Self {
+        Self {
+            cancellation: options.cancellation.as_ref(),
+            progress: options.progress.as_ref(),
+            ..Self::new(options.max_total_work)
+        }
+    }
+
+    fn report(&self) {
+        let progress = Progress::of(self.limit - self.left, self.limit);
+        ProgressCallback::report_to(self.progress, progress);
     }
 
     pub(super) fn charge(&mut self, n: usize) -> Result<(), ChemistryError> {
+        if self.charges.is_multiple_of(Cancellation::POLL_STRIDE) {
+            Cancellation::poll(self.cancellation)
+                .map_err(|_| PerceptionStep::ResonanceStructures.cancelled())?;
+            self.report();
+        }
+        self.charges = self.charges.wrapping_add(1);
         self.left = self
             .left
             .checked_sub(n)
@@ -373,7 +403,7 @@ fn nonbonded(
     map: &mut BTreeMap<Vec<i32>, Candidate>,
     stats: &mut Stats,
     flags: ResonanceFlags,
-    work: &mut Work,
+    work: &mut Work<'_>,
     diversity: &mut BTreeSet<[i64; 5]>,
 ) -> Result<(), ChemistryError> {
     let slots: Vec<_> = (0..g.atoms.len()).filter(|&a| s.needed(a) > 0).collect();
@@ -423,8 +453,8 @@ fn nonbonded(
 
 fn enumerate_group(
     g: &Group,
-    options: ResonanceOptions,
-    work: &mut Work,
+    options: &ResonanceOptions,
+    work: &mut Work<'_>,
 ) -> Result<Vec<Candidate>, ChemistryError> {
     let flags = options.flags;
     let all = flags.contains(ResonanceFlags::KEKULE_ALL);
@@ -522,7 +552,7 @@ fn prepare(
     group: &ResonanceGroup,
     orders: &BTreeMap<BondIndex, BondOrder>,
     charge: i32,
-    work: &mut Work,
+    work: &mut Work<'_>,
 ) -> Result<Group, ChemistryError> {
     let index: BTreeMap<_, _> = group
         .atoms
@@ -623,12 +653,9 @@ fn prepare(
 pub(super) fn enumerate(
     mol: Perceived<'_>,
     groups: &[ResonanceGroup],
-    options: ResonanceOptions,
+    options: &ResonanceOptions,
 ) -> Result<Vec<ResonanceContributor>, ChemistryError> {
-    let mut work = Work {
-        left: options.max_total_work,
-        limit: options.max_total_work,
-    };
+    let mut work = Work::of(options);
     if options.max_structures == 0 {
         return Ok(Vec::new());
     }
@@ -728,6 +755,7 @@ pub(super) fn enumerate(
         }
         result.push(c);
     }
+    work.report();
     Ok(result)
 }
 
@@ -737,7 +765,7 @@ fn build_permutations(
     family_sizes: &[usize],
     depths: &[Vec<usize>],
     len: usize,
-    work: &mut Work,
+    work: &mut Work<'_>,
 ) -> Result<Vec<Permutation>, ChemistryError> {
     // Reserve work before allocating any permutations: three group-sized
     // vectors, two depth reductions, all depth scans, and an n log n sorting

@@ -1,6 +1,7 @@
 //! Informational cost of clustering a set of geometries in memory: the pairwise
 //! fitted RMSD matrix, hierarchical clustering on it, and leader clustering.
-//! Run: cargo bench -p kekule --bench clustering_fits -- SYSTEM.cif [GEOMETRIES] [THREADS]
+//! Run: cargo bench -p kekule --features parallel --bench clustering_fits -- SYSTEM.cif [GEOMETRIES] [THREADS]
+//! THREADS sizes the rayon pool; without the `parallel` feature it is one.
 //! The geometries are an external mmCIF structure's coordinates, each turned,
 //! moved, and perturbed by a fixed pseudo-random amount, and fitted on the
 //! structure's alpha carbons; this measures fitting cost, not sampling.
@@ -11,11 +12,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::num::NonZeroUsize;
 use std::time::Instant;
 
-use kekule::alignment::fitted_rmsd_with;
+use kekule::alignment::fitted_rmsd;
 use kekule::clustering::{AllPairs, Clustering, Cut, Linkage};
 use kekule::math::Point3;
 use kekule::mmcif;
-use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::{Geometry, Positions, StructureSet};
 use kekule::topology::AtomSelection;
 use kekule::units::Length;
@@ -37,6 +37,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let threads: NonZeroUsize = match arguments.next() {
         Some(threads) => threads.parse()?,
         None => std::thread::available_parallelism()?,
+    };
+    let threads = if cfg!(feature = "parallel") {
+        threads
+    } else {
+        NonZeroUsize::MIN
     };
     let structure = mmcif::parse_str(&std::fs::read_to_string(cif_path)?, Default::default())?
         .interpret(Default::default())?
@@ -71,8 +76,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         set.push(Geometry::new(Positions::from_angstrom(moved)?))?;
     }
 
-    let executor = ScopedThreads::new(threads);
-    let run = || Run::default().with_executor(&executor);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads.get())
+        .build()?;
     let radius = Length::from_angstrom(1.0);
     let mut checksum = DefaultHasher::new();
 
@@ -80,7 +86,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut matrix = None;
     for _ in 0..RUNS {
         let start = Instant::now();
-        let distances = fitted_rmsd_with(AllPairs::new(&set), &atoms, Default::default(), run())?;
+        let distances =
+            pool.install(|| fitted_rmsd(AllPairs::new(&set), &atoms, Default::default()))?;
         matrix_ms = matrix_ms.min(start.elapsed().as_secs_f64() * 1e3);
         matrix = Some(distances);
     }
@@ -93,7 +100,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut hierarchical_clusters = 0;
     for _ in 0..RUNS {
         let start = Instant::now();
-        let distances = fitted_rmsd_with(AllPairs::new(&set), &atoms, Default::default(), run())?;
+        let distances =
+            pool.install(|| fitted_rmsd(AllPairs::new(&set), &atoms, Default::default()))?;
         let clustering =
             set.cluster_hierarchical(&distances, None, Linkage::Average, Cut::Height(radius))?;
         hierarchical_ms = hierarchical_ms.min(start.elapsed().as_secs_f64() * 1e3);
@@ -106,7 +114,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for _ in 0..RUNS {
         let start = Instant::now();
         let clustering =
-            set.cluster_by_radius_with(radius, &atoms, None, Default::default(), run())?;
+            pool.install(|| set.cluster_by_radius(radius, &atoms, None, Default::default()))?;
         leader_ms = leader_ms.min(start.elapsed().as_secs_f64() * 1e3);
         leader_clusters = clustering.cluster_count();
         hash_clustering(&clustering, &mut checksum);

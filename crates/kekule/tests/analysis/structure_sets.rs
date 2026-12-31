@@ -6,20 +6,17 @@
 use kekule::diagnostics::Countable;
 use kekule::diagnostics::IndexOutOfRange;
 use std::fmt::Debug;
-use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use kekule::alignment::RmsfResult;
 use kekule::alignment::{
-    self, aligned_rmsd, fitted_rmsd, fitted_rmsd_with, rmsd, superpose, AlignedRmsdOptions,
-    AlignmentGeometry, AlignmentOptions, Geometries, Pair, Weighting,
+    self, aligned_rmsd, fitted_rmsd, rmsd, superpose, AlignedRmsdOptions, AlignmentGeometry,
+    AlignmentOptions, Geometries, Pair, Weighting,
 };
 use kekule::clustering::{AllPairs, Clustering, Cut, DistanceMatrix, Linkage};
-use kekule::diagnostics::{AnalysisError, AnalysisErrorKind, Cancellation, GeometryErrorKind};
+use kekule::diagnostics::{AnalysisError, AnalysisErrorKind, GeometryErrorKind};
 use kekule::interactions::{ContactOccupancyResult, GroupContactOccupancyResult};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
-use kekule::parallel::{Progress, Run, ScopedThreads};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
@@ -1373,70 +1370,6 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
             geometry: AlignmentGeometry::Reference,
         }
     );
-}
-
-#[test]
-fn weighted_clustering_runs_on_threads_report_progress_and_cancel() {
-    let (set, weights) = equilibrated();
-    let members = samples(&weights);
-    let weights = Some(weights.as_slice());
-    let atoms = all(set.shared_topology());
-    let threads = ScopedThreads::new(NonZeroUsize::new(3).unwrap());
-    let fitted = AtomicU64::new(0);
-    let progress = |progress: Progress| {
-        fitted.store(progress.completed(), Ordering::Relaxed);
-    };
-    let run = Run::default()
-        .with_executor(&threads)
-        .with_progress(&progress);
-    let matrix = fitted_rmsd_with(
-        AllPairs::new(&set).indices(members.clone()),
-        &atoms,
-        Default::default(),
-        run,
-    )
-    .unwrap();
-    assert_eq!(
-        matrix,
-        fitted_rmsd(
-            AllPairs::new(&set).indices(members.clone()),
-            &atoms,
-            Default::default()
-        )
-        .unwrap()
-    );
-    // Five samples make ten pairs.
-    assert_eq!(fitted.load(Ordering::Relaxed), 10);
-    let radius = Length::from_nm(0.08);
-    assert_eq!(
-        set.cluster_by_radius_with(radius, &atoms, weights, Default::default(), run)
-            .unwrap(),
-        set.cluster_by_radius(radius, &atoms, weights, Default::default())
-            .unwrap()
-    );
-    assert_eq!(fitted.load(Ordering::Relaxed), 5);
-
-    let cancellation = Cancellation::new(|| true);
-    let cancelled = Run::default().with_cancellation(&cancellation);
-    assert!(matches!(
-        analysis_kind(fitted_rmsd_with(
-            AllPairs::new(&set).indices(members.clone()),
-            &atoms,
-            Default::default(),
-            cancelled
-        )),
-        AnalysisErrorKind::Cancelled
-    ));
-    assert!(matches!(
-        analysis_kind(set.cluster_by_radius_with(
-            radius,
-            &atoms,
-            weights,
-            Default::default(),
-            cancelled
-        )),
-        AnalysisErrorKind::Cancelled
-    ));
 }
 
 #[test]

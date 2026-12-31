@@ -2,12 +2,10 @@
 //! the mate search with the work of a thread set by the test.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroUsize;
 
 use super::mates::search;
 use super::{Crystal, SpaceGroup, SymmetryOperation};
 use crate::math::{PeriodicCell, Point3, Vector3};
-use crate::parallel::{Run, ScopedThreads};
 
 fn settings() -> Vec<SpaceGroup> {
     SpaceGroup::tabulated_settings().collect()
@@ -157,15 +155,11 @@ fn the_search_is_the_same_however_threads_share_the_copies() {
         })
         .collect::<Vec<_>>();
     let found = |threads: usize, min_atoms_per_thread: usize| {
-        let executor = ScopedThreads::new(NonZeroUsize::new(threads).unwrap());
-        search(
-            &points,
-            &crystal,
-            0.4,
-            Run::new().with_executor(&executor),
-            min_atoms_per_thread,
-        )
-        .unwrap()
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap()
+            .install(|| search(&points, &crystal, 0.4, min_atoms_per_thread).unwrap())
     };
     let serial = found(1, usize::MAX);
     assert!(serial.len() >= 8, "{} copies", serial.len());

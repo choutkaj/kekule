@@ -1,21 +1,20 @@
 //! L-BFGS minimization: convergence, observers, limits, line-search failures,
 //! options, fixed atoms and position restraints.
 
-use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use kekule::diagnostics::{Cancellation, TopologyMismatch};
+use kekule::diagnostics::{Cancellation, Cancelled, Progress, ProgressCallback, TopologyMismatch};
 use kekule::math::{Point3, Vector3};
-use kekule::parallel::{Progress, Run, ScopedThreads};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
-    minimize, minimize_with, Energy, EvaluationError, EvaluationErrorKind, MinimizationError,
-    MinimizationErrorKind, MinimizationScope, MinimizationStatus, MinimizeOption, MinimizeOptions,
-    PositionRestraint, Potential, RestraintProblem, SingularGeometry, TermKey, Workspace,
+    minimize, Energy, EvaluationError, EvaluationErrorKind, MinimizationError,
+    MinimizationErrorKind, MinimizationObserver, MinimizationScope, MinimizationStatus,
+    MinimizeOption, MinimizeOptions, PositionRestraint, Potential, RestraintProblem,
+    SingularGeometry, TermKey, Workspace,
 };
 
 /// `sum_i sum_axis k_axis * scale * (x - center_i)^2`, optionally singular
@@ -51,7 +50,6 @@ impl Potential for Bowl {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let x = structure.positions().values();
         let mut energy = 0.0;
@@ -159,24 +157,25 @@ fn lbfgs_converges_on_an_ill_conditioned_bowl() {
 fn every_accepted_step_is_observed_and_observers_can_stop() {
     let structure = start();
     let bowl = Bowl::new(&structure, centers());
-    let mut energies = Vec::new();
-    let result = minimize_with(
-        &bowl,
-        structure.as_structure_view(),
-        &tight(1e-6),
-        |step| {
-            energies.push(step.energy.total().as_kj_per_mol());
-            assert_eq!(step.iteration, energies.len());
-            assert_eq!(step.positions.len(), 3);
-            if step.iteration == 3 {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        },
-        Run::default(),
-    )
-    .unwrap();
+    let energies = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&energies);
+    let observer = MinimizationObserver::new(move |step| {
+        let mut energies = seen.lock().unwrap();
+        energies.push(step.energy.total().as_kj_per_mol());
+        assert_eq!(step.iteration, energies.len());
+        assert_eq!(step.positions.len(), 3);
+        if step.iteration == 3 {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    let options = MinimizeOptions {
+        observer: Some(observer),
+        ..tight(1e-6)
+    };
+    let result = minimize(&bowl, structure.as_structure_view(), &options).unwrap();
+    let energies = energies.lock().unwrap();
     assert_eq!(result.status, MinimizationStatus::Stopped);
     assert_eq!(result.iterations, 3);
     assert!(energies.windows(2).all(|w| w[1] < w[0]));
@@ -202,10 +201,9 @@ impl Potential for Counted {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        run: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         self.compute.fetch_add(1, Ordering::Relaxed);
-        self.bowl.compute(structure, workspace, run)
+        self.bowl.compute(structure, workspace)
     }
 
     fn compute_energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
@@ -415,7 +413,6 @@ impl Potential for Chain {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let x = structure.positions().values();
         let mut energy = 0.0;
@@ -582,26 +579,25 @@ fn scoped_observers_see_restraint_energies_and_can_stop() {
         Point3::new(0.3, -0.2, 0.1),
         100.0,
     );
-    let mut seen = Vec::new();
-    let result = minimize_with(
-        &bowl,
-        structure.as_structure_view(),
-        &scoped(1e-6, scope),
-        |step| {
-            seen.push((step.restraint_energy.as_kj_per_mol(), step.max_gradient));
-            assert_eq!(
-                step.positions.values()[2],
-                structure.positions().values()[2]
-            );
-            if step.iteration == 2 {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        },
-        Run::default(),
-    )
-    .unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let observed = Arc::clone(&seen);
+    let fixed = structure.positions().values()[2];
+    let observer = MinimizationObserver::new(move |step| {
+        let mut seen = observed.lock().unwrap();
+        seen.push((step.restraint_energy.as_kj_per_mol(), step.max_gradient));
+        assert_eq!(step.positions.values()[2], fixed);
+        if step.iteration == 2 {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    let options = MinimizeOptions {
+        observer: Some(observer),
+        ..scoped(1e-6, scope)
+    };
+    let result = minimize(&bowl, structure.as_structure_view(), &options).unwrap();
+    let seen = seen.lock().unwrap();
     assert_eq!(result.status, MinimizationStatus::Stopped);
     assert_eq!(result.iterations, 2);
     let (restraint, max_gradient) = seen[1];
@@ -694,66 +690,46 @@ fn invalid_scopes_and_restraints_are_rejected() {
     );
 }
 
-/// A bowl that notes the threads and the progress its runs report to.
-struct Observed {
-    bowl: Bowl,
-    threads: Mutex<Vec<usize>>,
-    /// Fails as cancelled at this evaluation, counted from one.
-    cancelled_at: usize,
-}
-
-impl Potential for Observed {
-    fn topology(&self) -> &Topology {
-        self.bowl.topology()
-    }
-
-    fn compute(
-        &self,
-        structure: StructureView<'_>,
-        workspace: &mut Workspace,
-        run: Run<'_>,
-    ) -> Result<Energy, EvaluationError> {
-        let mut threads = self.threads.lock().unwrap();
-        threads.push(run.executor().parallelism().get());
-        run.report(Progress::new(999, 999));
-        if threads.len() == self.cancelled_at {
-            let cancellation = Cancellation::new(|| true);
-            return Err(cancellation.check().unwrap_err().into());
-        }
-        self.bowl.compute(structure, workspace, run)
-    }
-}
-
 #[test]
-fn evaluations_share_the_executor_and_cancellation_but_not_the_progress() {
+fn options_cancel_before_an_evaluation_and_count_steps_as_progress() {
     let structure = start();
     let view = structure.as_structure_view();
-    let observed = |cancelled_at| Observed {
-        bowl: Bowl::new(&structure, centers()),
-        threads: Mutex::default(),
-        cancelled_at,
+    let bowl = Bowl::new(&structure, centers());
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&reports);
+    let options = MinimizeOptions {
+        progress: Some(ProgressCallback::new(move |progress| {
+            seen.lock().unwrap().push(progress);
+        })),
+        ..tight(1e-6)
     };
-    let executor = ScopedThreads::new(NonZeroUsize::new(3).unwrap());
-    let reports = Mutex::new(Vec::new());
-    let report = |progress: Progress| reports.lock().unwrap().push(progress.completed());
-    let run = Run::new().with_executor(&executor).with_progress(&report);
-    let minimize = |potential: &Observed| {
-        minimize_with(
-            potential,
-            view,
-            &tight(1e-6),
-            |_| ControlFlow::Continue(()),
-            run,
-        )
-    };
-    let potential = observed(0);
-    let result = minimize(&potential).unwrap();
-    let threads = potential.threads.into_inner().unwrap();
-    assert_eq!(threads, vec![3; result.evaluations]);
-    assert!(!reports.lock().unwrap().contains(&999));
-    // Cancelled in its first evaluation, and in one of the line search.
-    for evaluation in [1, 4] {
-        let error = minimize(&observed(evaluation)).unwrap_err();
+    let result = minimize(&bowl, view, &options).unwrap();
+    assert_eq!(result.status, MinimizationStatus::Converged);
+    // Before the first step, then after each accepted one, of the maximum.
+    let steps = |count: usize| u64::try_from(count).unwrap();
+    let expected: Vec<Progress> = (0..=result.iterations)
+        .map(|iteration| Progress::new(steps(iteration), steps(options.max_iterations)))
+        .collect();
+    assert_eq!(*reports.lock().unwrap(), expected);
+    // Cancelled before its first evaluation, and before one of the line search.
+    for polls in [1, 4] {
+        let counted = Counted {
+            bowl: Bowl::new(&structure, centers()),
+            compute: AtomicUsize::new(0),
+            compute_energy: AtomicUsize::new(0),
+        };
+        let asked = AtomicUsize::new(0);
+        let cancellation =
+            Cancellation::new(move || asked.fetch_add(1, Ordering::Relaxed) + 1 >= polls);
+        let options = MinimizeOptions {
+            cancellation: Some(cancellation),
+            ..tight(1e-6)
+        };
+        let error = minimize(&counted, view, &options).unwrap_err();
         assert_eq!(error.kind(), &MinimizationErrorKind::Cancelled, "{error}");
+        assert_eq!(error.to_string(), "The minimization stopped.");
+        let source = std::error::Error::source(&error).unwrap();
+        assert!(source.downcast_ref::<Cancelled>().is_some());
+        assert_eq!(counted.compute.load(Ordering::Relaxed), polls - 1);
     }
 }

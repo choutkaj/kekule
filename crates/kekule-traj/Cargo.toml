@@ -28,6 +28,10 @@ rustdoc-args = ["--cfg", "docsrs"]
 [lints]
 workspace = true
 
+[features]
+# Runs independent work on rayon, in this crate and in kekule.
+parallel = ["kekule/parallel"]
+
 [dependencies]
 kekule.workspace = true
 

@@ -2,13 +2,12 @@
 //! measured on external molecules by `tools/tautomer-reference`.
 use std::collections::BTreeSet;
 
-use kekule::diagnostics::{Cancellation, ChemistryErrorKind};
-use kekule::parallel::Run;
+use kekule::diagnostics::{Cancellation, ChemistryErrorKind, Progress, ProgressCallback};
 use kekule::perception::{Perceived, Perception};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::tautomers::{
-    canonical_tautomer, enumerate_tautomers, enumerate_tautomers_with, TautomerCompletion,
-    TautomerOptions, TautomerSet, TautomerTransform,
+    canonical_tautomer, enumerate_tautomers, TautomerCompletion, TautomerOptions, TautomerSet,
+    TautomerTransform,
 };
 use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
@@ -376,10 +375,40 @@ fn limits_and_cancellation_stop_the_enumeration() {
     assert_eq!(set.completion(), TautomerCompletion::MaxTransforms);
     assert_eq!(set.tautomers().len(), 1);
 
-    let cancellation = Cancellation::new(|| true);
-    let run = Run::default().with_cancellation(&cancellation);
-    let error = enumerate_tautomers_with(&input, &TautomerOptions::default(), run).unwrap_err();
+    let cancelled = TautomerOptions {
+        cancellation: Some(Cancellation::new(|| true)),
+        ..TautomerOptions::default()
+    };
+    let error = enumerate_tautomers(&input, &cancelled).unwrap_err();
     assert!(matches!(error.kind(), ChemistryErrorKind::Cancelled));
+    assert_eq!(error.to_string(), "Tautomer enumeration stopped.");
+    // The canonical tautomer enumerates too, so it honours the same fields.
+    let error = canonical_tautomer(&input, &cancelled).unwrap_err();
+    assert!(matches!(error.kind(), ChemistryErrorKind::Cancelled));
+}
+
+#[test]
+fn progress_counts_the_forms_found_of_the_tautomer_limit() {
+    use std::sync::{Arc, Mutex};
+
+    let input = parse("Oc1nc(N)nc2[nH]cnc12");
+    let seen = Arc::new(Mutex::new(Vec::<Progress>::new()));
+    let record = Arc::clone(&seen);
+    let options = TautomerOptions {
+        max_tautomers: 3,
+        progress: Some(ProgressCallback::new(move |progress| {
+            record.lock().unwrap().push(progress);
+        })),
+        ..TautomerOptions::default()
+    };
+    let set = enumerate_tautomers(&input, &options).unwrap();
+    assert_eq!(set.tautomers().len(), 3);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.first(), Some(&Progress::new(0, 3)));
+    assert_eq!(seen.last(), Some(&Progress::new(3, 3)));
+    assert!(seen
+        .windows(2)
+        .all(|pair| pair[0].completed <= pair[1].completed && pair[1].total == 3));
 }
 
 #[test]

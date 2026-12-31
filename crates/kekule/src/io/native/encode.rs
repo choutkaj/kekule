@@ -9,7 +9,6 @@ use super::{
     NativeContent, NativeKind, NativeSource, NativeWriteOptions, NATIVE_FORMAT_VERSION,
     NATIVE_MAGIC,
 };
-use crate::crc32::Crc32;
 use crate::diagnostics::{Count, DiagnosticKind, Format, FormatError};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
@@ -20,6 +19,7 @@ use crate::properties::{
     OwnerProperties, PropertyColumn, PropertyRow, PropertyTable, PropertyUnit, PropertyValue,
 };
 use crate::structure::{Geometry, GeometryProperties, Structure, StructureSet};
+use crc32fast::Hasher as Crc32;
 
 use crate::topology::Topology;
 
@@ -421,7 +421,7 @@ impl<W: Write> Encoder<'_, W> {
     fn finish(mut self) -> Result {
         self.bytes(&KEND)?;
         self.flush_stage()?;
-        let crc = self.crc.finish();
+        let crc = self.crc.clone().finalize();
         self.sink
             .write_all(&crc.to_le_bytes())
             .map_err(|error| FormatError::sink(Format::Native, error))

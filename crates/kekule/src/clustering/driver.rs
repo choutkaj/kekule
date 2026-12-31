@@ -1,7 +1,6 @@
 //! Leader clustering of structure sets, the members a clustering groups, and
 //! errors.
 
-use super::run::Tracker;
 use super::Clustering;
 use crate::alignment::{
     best_kabsch, check_fit_count, item_error, AlignmentOptions, Coordinates, FitAtoms,
@@ -10,7 +9,7 @@ use crate::alignment::{
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind, Count};
 use crate::fixed_u32_id::FixedId;
 use crate::math::Point3;
-use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
+use crate::par::{map_ranges, threads, FirstFailure, Stop};
 use crate::structure::observation::check_log_weights;
 use crate::structure::{StructureSet, StructureView};
 use crate::topology::AtomIndex;
@@ -131,7 +130,6 @@ impl Clustered {
         radius: Length,
         atoms: FitAtoms<'_>,
         options: AlignmentOptions<'_>,
-        run: Run<'_>,
     ) -> Result<Clustering, AnalysisError> {
         let atoms = undirected(atoms)?;
         let radius = radius.as_nm();
@@ -145,7 +143,6 @@ impl Clustered {
         let mut order = (0..self.len()).collect::<Vec<_>>();
         order.sort_by(|&a, &b| self.log_weights[b].total_cmp(&self.log_weights[a]));
         let Some(&first) = self.members.first() else {
-            Tracker::start(run, 0, 0)?;
             return Ok(self.clustering(&[], &[]));
         };
         let fitted = FittedAtoms::new(set, first, &[atoms])?;
@@ -153,8 +150,8 @@ impl Clustered {
         let weights =
             NormalizedWeights::new(options.weighting, atoms.pair_count()).map_err(fit_failure)?;
         let policy = options.periodic_policy;
-        let tracker = Tracker::start(run, self.len(), atoms.pair_count())?;
-        let loaded = fitted.load(set, &self.members, &tracker)?;
+        let fits_per_work_item = fits_per_work_item(atoms.pair_count());
+        let loaded = fitted.load(set, &self.members);
         let coordinates = FittedAtoms::coordinates(&loaded);
         let sets = fitted.sets[0].as_slice();
 
@@ -163,9 +160,6 @@ impl Clustered {
         let search = |member: usize, representatives: &[usize], first_cluster: usize| {
             let mut nearest: Option<(usize, f64)> = None;
             for (offset, representative) in representatives.iter().enumerate() {
-                if offset > 0 && offset % tracker.fits_per_checkpoint() == 0 {
-                    tracker.poll()?;
-                }
                 let rmsd = best_kabsch(
                     coordinates[member],
                     coordinates[*representative],
@@ -183,11 +177,9 @@ impl Clustered {
             Ok::<_, AnalysisError>(nearest)
         };
 
-        let parallelism = tracker.executor().parallelism().get();
+        let parallelism = threads();
         let mut assignments = vec![0; self.len()];
         let mut representatives: Vec<usize> = Vec::new();
-        // Members placed and fits made since the last checkpoint.
-        let (mut placed, mut fits) = (0, 0);
         let mut pending = order.as_slice();
         while !pending.is_empty() {
             // A batch is fitted in parallel against the `known`
@@ -195,34 +187,29 @@ impl Clustered {
             // no more members than representatives, so fits to those founded
             // within the batch stay the smaller share.
             let known = representatives.len();
-            let members_per_item = tracker.fits_per_work_item().div_ceil(known.max(1));
+            let members_per_item = fits_per_work_item.div_ceil(known.max(1));
             let size = (parallelism * members_per_item)
                 .min(known.max(parallelism))
                 .min(pending.len());
             let (batch, rest) = pending.split_at(size);
             pending = rest;
             let failure = FirstFailure::new();
-            let ranges = map_ranges(
-                tracker.executor(),
-                batch.len(),
-                members_per_item,
-                |positions| {
-                    let mut found = Vec::with_capacity(positions.len());
-                    for position in positions {
-                        if failure.precedes(position) {
-                            return (found, Some(Stop::Superseded));
-                        }
-                        match search(batch[position], &representatives[..known], 0) {
-                            Ok(nearest) => found.push(nearest),
-                            Err(error) => {
-                                failure.record(position);
-                                return (found, Some(Stop::Error(error)));
-                            }
+            let ranges = map_ranges(batch.len(), members_per_item, |positions| {
+                let mut found = Vec::with_capacity(positions.len());
+                for position in positions {
+                    if failure.precedes(position) {
+                        return (found, Some(Stop::Superseded));
+                    }
+                    match search(batch[position], &representatives[..known], 0) {
+                        Ok(nearest) => found.push(nearest),
+                        Err(error) => {
+                            failure.record(position);
+                            return (found, Some(Stop::Error(error)));
                         }
                     }
-                    (found, None)
-                },
-            );
+                }
+                (found, None)
+            });
             // Placing in visiting order, each member also fitted to the
             // representatives founded earlier in the batch, makes every
             // choice and error the serial one.
@@ -231,7 +218,6 @@ impl Clustered {
                 for nearest in found {
                     let member = *members.next().expect("one result per member");
                     let founded = search(member, &representatives[known..], known)?;
-                    fits += known.max(1) + (representatives.len() - known);
                     let nearest = match (nearest, founded) {
                         (Some(old), Some(new)) if new.1 < old.1 => Some(new),
                         (Some(old), _) => Some(old),
@@ -244,18 +230,12 @@ impl Clustered {
                             representatives.len() - 1
                         }
                     };
-                    placed += 1;
-                    if fits >= tracker.fits_per_checkpoint() {
-                        tracker.checkpoint(placed)?;
-                        (placed, fits) = (0, 0);
-                    }
                 }
                 if let Some(stop) = stop {
                     return Err(stop.into_error());
                 }
             }
         }
-        tracker.finish(placed);
         Ok(self.clustering(&assignments, &representatives))
     }
 }
@@ -263,6 +243,18 @@ impl Clustered {
 /// Members loaded by one work item at least: reading a geometry costs
 /// about as much as many fits.
 const MEMBERS_PER_WORK_ITEM: usize = 16;
+
+/// Atom pairs fitted in one unit of work: under a millisecond.
+const UNIT_WORK: usize = 1 << 14;
+
+/// Units of work one work item makes at least, so splitting pays for the
+/// threads.
+const UNITS_PER_WORK_ITEM: usize = 4;
+
+/// Fits one work item makes at least when each fit pairs `pair_count` atoms.
+pub(super) fn fits_per_work_item(pair_count: usize) -> usize {
+    (UNIT_WORK / pair_count.max(1)).max(1) * UNITS_PER_WORK_ITEM
+}
 
 /// The atoms fits between members read, and the pair sets over them.
 ///
@@ -322,39 +314,23 @@ impl FittedAtoms {
     }
 
     /// The fitted positions of geometries `members` of `set`, in that order,
-    /// loaded in ranges on the tracker's executor, polling cancellation
-    /// before each.
-    pub(super) fn load(
-        &self,
-        set: &StructureSet,
-        members: &[usize],
-        tracker: &Tracker<'_>,
-    ) -> Result<Vec<Loaded>, AnalysisError> {
-        let loaded = map_ranges(
-            tracker.executor(),
-            members.len(),
-            MEMBERS_PER_WORK_ITEM,
-            |positions| {
-                positions
-                    .map(|position| {
-                        tracker.poll()?;
-                        let view = member(set, members[position]);
-                        let points = view.positions().values();
-                        let points = self
-                            .fitted
-                            .iter()
-                            .map(|atom| points[*atom])
-                            .collect::<Vec<Point3>>();
-                        Ok((points, view.cell().is_some()))
-                    })
-                    .collect::<Result<Vec<_>, AnalysisError>>()
-            },
-        );
-        let mut all = Vec::with_capacity(members.len());
-        for range in loaded {
-            all.extend(range?);
-        }
-        Ok(all)
+    /// loaded in ranges.
+    pub(super) fn load(&self, set: &StructureSet, members: &[usize]) -> Vec<Loaded> {
+        let loaded = map_ranges(members.len(), MEMBERS_PER_WORK_ITEM, |positions| {
+            positions
+                .map(|position| {
+                    let view = member(set, members[position]);
+                    let points = view.positions().values();
+                    let points = self
+                        .fitted
+                        .iter()
+                        .map(|atom| points[*atom])
+                        .collect::<Vec<Point3>>();
+                    (points, view.cell().is_some())
+                })
+                .collect::<Vec<_>>()
+        });
+        loaded.into_iter().flatten().collect()
     }
 
     /// The coordinates the kernels read from loaded members.
@@ -394,6 +370,9 @@ impl StructureSet {
     /// rejected. Cost grows with members times clusters (times symmetry
     /// permutations). No members give no clusters.
     ///
+    /// With the `parallel` feature, the fits of a batch of members run on
+    /// rayon; the clustering or error equals the single-threaded one.
+    ///
     /// # Errors
     ///
     /// - [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
@@ -413,35 +392,11 @@ impl StructureSet {
         log_weights: Option<&[Option<f64>]>,
         options: AlignmentOptions<'_>,
     ) -> Result<Clustering, AnalysisError> {
-        self.cluster_by_radius_with(radius, atoms, log_weights, options, Run::default())
-    }
-
-    /// [`Self::cluster_by_radius`] under a [`Run`].
-    ///
-    /// Members are placed one at a time in visiting order, but their fits
-    /// run ahead in batches on `run`'s executor against the representatives
-    /// founded before the batch, then, as each is placed, against those
-    /// founded within it. The clustering or error is the one
-    /// [`Self::cluster_by_radius`] returns. Progress counts members placed.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::cluster_by_radius`], and [`AnalysisErrorKind::Cancelled`]
-    /// once `run`'s cancellation is requested.
-    pub fn cluster_by_radius_with<'a>(
-        &self,
-        radius: Length,
-        atoms: impl Into<FitAtoms<'a>>,
-        log_weights: Option<&[Option<f64>]>,
-        options: AlignmentOptions<'_>,
-        run: Run<'_>,
-    ) -> Result<Clustering, AnalysisError> {
         Clustered::new(self.len(), log_weights)?.cluster_by_radius(
             self,
             radius,
             atoms.into(),
             options,
-            run,
         )
     }
 }

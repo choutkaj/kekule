@@ -6,13 +6,12 @@ use crate::alignment::{
 };
 use crate::diagnostics::{Countable, IndexOutOfRange};
 use crate::math::DisjointSets;
-use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
+use crate::par::{map_ranges, FirstFailure, Stop};
 use crate::structure::StructureSet;
 use crate::units::Length;
 
 use super::driver::{fit_failure, invalid_cluster_count};
-use super::driver::{undirected, Clustered, FittedAtoms};
-use super::run::Tracker;
+use super::driver::{fits_per_work_item, undirected, Clustered, FittedAtoms};
 use super::Clustering;
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 
@@ -371,53 +370,39 @@ impl PairFits<'_, '_> {
         &self,
         members: &[Coordinates<'_>],
         geometries: &[usize],
-        tracker: &Tracker<'_>,
+        fits_per_work_item: usize,
     ) -> Result<Vec<f64>, AnalysisError> {
         let count = members.len();
         let expected = condensed_len(count)?;
         let failure = FirstFailure::new();
-        let ranges = map_ranges(
-            tracker.executor(),
-            expected,
-            tracker.fits_per_work_item(),
-            |pairs| {
-                let (mut moving, mut reference) = condensed_pair(count, pairs.start);
-                let mut values = Vec::with_capacity(pairs.len());
-                let mut fits = 0;
-                for pair in pairs {
-                    if failure.precedes(pair) {
-                        return Err(Stop::Superseded);
-                    }
-                    let value = self
-                        .kernel
-                        .measure(members[moving], members[reference])
-                        .map_err(|source| {
-                            failure.record(pair);
-                            let (first, second) = (geometries[moving], geometries[reference]);
-                            AnalysisError::new(
-                                AnalysisErrorKind::PairRmsd { first, second },
-                                format!(
-                                    "Cannot measure the RMSD of geometries {first} and {second}."
-                                ),
-                            )
-                            .with_source(source)
-                        })?;
-                    values.push(value);
-                    fits += 1;
-                    if fits == tracker.fits_per_checkpoint() {
-                        tracker.checkpoint(fits)?;
-                        fits = 0;
-                    }
-                    reference += 1;
-                    if reference == count {
-                        moving += 1;
-                        reference = moving + 1;
-                    }
+        let ranges = map_ranges(expected, fits_per_work_item, |pairs| {
+            let (mut moving, mut reference) = condensed_pair(count, pairs.start);
+            let mut values = Vec::with_capacity(pairs.len());
+            for pair in pairs {
+                if failure.precedes(pair) {
+                    return Err(Stop::Superseded);
                 }
-                tracker.finish(fits);
-                Ok(values)
-            },
-        );
+                let value = self
+                    .kernel
+                    .measure(members[moving], members[reference])
+                    .map_err(|source| {
+                        failure.record(pair);
+                        let (first, second) = (geometries[moving], geometries[reference]);
+                        AnalysisError::new(
+                            AnalysisErrorKind::PairRmsd { first, second },
+                            format!("Cannot measure the RMSD of geometries {first} and {second}."),
+                        )
+                        .with_source(source)
+                    })?;
+                values.push(value);
+                reference += 1;
+                if reference == count {
+                    moving += 1;
+                    reference = moving + 1;
+                }
+            }
+            Ok(values)
+        });
         let mut values = Vec::with_capacity(expected);
         for range in ranges {
             values.extend(range.map_err(Stop::into_error)?);
@@ -446,20 +431,14 @@ impl PairFits<'_, '_> {
 /// `n (n - 1) / 2` measurements (times symmetry permutations). Only each
 /// member's paired atoms are kept in memory.
 ///
-/// Under a [`Run`] (the `_with` functions), members load in ranges on its
-/// executor, and the pairs split, in condensed order, into contiguous ranges
-/// joined in order. A failure reports the first failing pair in condensed
-/// order, so the matrix and any error do not depend on the executor.
-/// Progress counts pairs measured; cancellation is also polled before each
-/// member is loaded.
+/// With the `parallel` feature, members load and pairs are measured on
+/// rayon; the matrix, or the error of the first failing pair in condensed
+/// order, equals the single-threaded one.
 ///
 /// ```
-/// use std::num::NonZeroUsize;
-/// use std::sync::atomic::{AtomicU64, Ordering};
-/// use kekule::alignment::{fitted_rmsd, fitted_rmsd_with};
+/// use kekule::alignment::fitted_rmsd;
 /// use kekule::clustering::{AllPairs, Cut, Linkage};
 /// use kekule::math::Point3;
-/// use kekule::parallel::{Progress, Run, ScopedThreads};
 /// use kekule::structure::{Geometry, Positions, StructureSet};
 /// use kekule::topology::AtomSelection;
 /// use kekule::units::Length;
@@ -480,7 +459,7 @@ impl PairFits<'_, '_> {
 ///
 /// let atoms = AtomSelection::all(topology);
 /// let pairs = AllPairs::new(&set).indices(weighted);
-/// let matrix = fitted_rmsd(pairs.clone(), &atoms, Default::default())?;
+/// let matrix = fitted_rmsd(pairs, &atoms, Default::default())?;
 /// assert_eq!(matrix.member_count(), 4);
 /// let cut = Cut::Height(Length::from_angstrom(0.1));
 /// let clustering =
@@ -489,16 +468,6 @@ impl PairFits<'_, '_> {
 /// assert_eq!(clustering.cluster_of(2), Some(0));
 /// assert_eq!(clustering.cluster_of(3), Some(1));
 /// assert_eq!(clustering.cluster_of(0), None);
-///
-/// // The same matrix on two threads, counting the pairs fitted.
-/// let threads = ScopedThreads::new(NonZeroUsize::new(2).unwrap());
-/// let fitted = AtomicU64::new(0);
-/// let progress = |progress: Progress| {
-///     fitted.store(progress.completed(), Ordering::Relaxed);
-/// };
-/// let run = Run::default().with_executor(&threads).with_progress(&progress);
-/// assert_eq!(fitted_rmsd_with(pairs, &atoms, Default::default(), run)?, matrix);
-/// assert_eq!(fitted.into_inner(), 6);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -511,8 +480,7 @@ impl PairFits<'_, '_> {
 ///   fit or measurement fails;
 /// - [`AnalysisErrorKind::MatrixTooLarge`] when the pair count overflows;
 /// - [`AnalysisErrorKind::IndexOutOfRange`] for the first listed index past
-///   the set's geometries;
-/// - [`AnalysisErrorKind::Cancelled`] once a run's cancellation is requested.
+///   the set's geometries.
 #[derive(Clone)]
 pub struct AllPairs<'a> {
     set: &'a StructureSet,
@@ -534,11 +502,7 @@ impl<'a> AllPairs<'a> {
     }
 
     /// The pairwise matrix of what `measured` measures.
-    fn matrix(
-        self,
-        measured: Measured<'_, '_>,
-        run: Run<'_>,
-    ) -> Result<DistanceMatrix, AnalysisError> {
+    fn matrix(self, measured: Measured<'_, '_>) -> Result<DistanceMatrix, AnalysisError> {
         let members = self
             .indices
             .unwrap_or_else(|| (0..self.set.len()).collect());
@@ -555,9 +519,8 @@ impl<'a> AllPairs<'a> {
             .map(undirected)
             .collect::<Result<Vec<_>, _>>()?;
         let count = members.len();
-        let expected = condensed_len(count)?;
+        condensed_len(count)?;
         let Some(&first) = members.first() else {
-            Tracker::start(run, 0, 0)?;
             return Ok(DistanceMatrix {
                 members: 0,
                 values: Vec::new(),
@@ -568,11 +531,10 @@ impl<'a> AllPairs<'a> {
         let kernel = measured
             .kernel(fitted.sets.iter().map(Vec::as_slice))
             .map_err(fit_failure)?;
-        let tracker = Tracker::start(run, expected, pair_count)?;
-        let loaded = fitted.load(self.set, &members, &tracker)?;
+        let loaded = fitted.load(self.set, &members);
         let coordinates = FittedAtoms::coordinates(&loaded);
         let fits = PairFits { kernel };
-        let values = fits.all_pairs(&coordinates, &members, &tracker)?;
+        let values = fits.all_pairs(&coordinates, &members, fits_per_work_item(pair_count))?;
         Ok(DistanceMatrix {
             members: count,
             values,
@@ -599,20 +561,18 @@ impl<'a> RmsdScope<'a> for AllPairs<'a> {
         self,
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
-        run: Run<'_>,
         _: sealed::Token,
     ) -> Result<DistanceMatrix, AnalysisError> {
-        self.matrix(Measured::Direct(atoms, options), run)
+        self.matrix(Measured::Direct(atoms, options))
     }
 
     fn fitted(
         self,
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
-        run: Run<'_>,
         _: sealed::Token,
     ) -> Result<DistanceMatrix, AnalysisError> {
-        self.matrix(Measured::Fitted(atoms, options), run)
+        self.matrix(Measured::Fitted(atoms, options))
     }
 
     fn aligned(
@@ -620,10 +580,9 @@ impl<'a> RmsdScope<'a> for AllPairs<'a> {
         fit: FitAtoms<'a>,
         measurement: FitAtoms<'a>,
         options: AlignedRmsdOptions<'_>,
-        run: Run<'_>,
         _: sealed::Token,
     ) -> Result<DistanceMatrix, AnalysisError> {
-        self.matrix(Measured::Aligned(fit, measurement, options), run)
+        self.matrix(Measured::Aligned(fit, measurement, options))
     }
 }
 

@@ -102,8 +102,6 @@ mod tests;
 
 pub use environment::{CrystalEnvironment, MateScope};
 pub use lattice::{Crystal, SymmetryCopy};
-pub use mates::{
-    symmetry_mates, symmetry_mates_with, SpecialPosition, SymmetryMate, SymmetryMates,
-};
+pub use mates::{symmetry_mates, SpecialPosition, SymmetryMate, SymmetryMates};
 pub use operation::SymmetryOperation;
 pub use space_group::SpaceGroup;

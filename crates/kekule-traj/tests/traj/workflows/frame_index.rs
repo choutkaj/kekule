@@ -4,9 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use kekule::diagnostics::{Cancellation, Cancelled};
+use kekule::diagnostics::{Cancellation, Cancelled, Progress, ProgressCallback};
 use kekule::math::Point3;
-use kekule::parallel::{Progress, Run};
 use kekule::structure::{Geometry, Positions};
 use kekule::topology::Topology;
 use kekule::units::Time;
@@ -14,9 +13,9 @@ use kekule_traj::io::dcd::{DcdReadOptions, DcdTimePolicy};
 use kekule_traj::io::trr::{TrrLambdaPolicy, TrrScalarPrecision, TrrWriteOptions, TrrWriter};
 use kekule_traj::io::TrajectoryWriteOptions;
 use kekule_traj::io::{
-    open_indexed_trajectory, open_indexed_trajectory_with, CoordinateEncoding,
-    IndexedFileTrajectoryReader, ScalarPrecision, TrajectoryFileFingerprint, TrajectoryFrameIndex,
-    TrajectoryIoLimits, TrajectoryOpenNote, TrajectoryOpenOptions,
+    open_indexed_trajectory, CoordinateEncoding, IndexedFileTrajectoryReader, IndexedOpenOptions,
+    ScalarPrecision, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits,
+    TrajectoryOpenNote, TrajectoryOpenOptions,
 };
 use kekule_traj::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
@@ -104,7 +103,8 @@ fn reopen(
         TrajectoryOpenOptions {
             frame_index: Some(bytes.into()),
             ..Default::default()
-        },
+        }
+        .into(),
     )
 }
 
@@ -188,18 +188,26 @@ fn kind<T>(result: Result<T, TrajectoryIoError>) -> TrajectoryIoErrorKind {
     }
 }
 
+/// A progress callback and the reports it records.
+fn recorder() -> (Arc<Mutex<Vec<Progress>>>, ProgressCallback) {
+    let steps = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&steps);
+    let record = ProgressCallback::new(move |step| recorded.lock().unwrap().push(step));
+    (steps, record)
+}
+
 #[test]
 fn exported_indexes_reopen_every_format_with_identical_frames_and_metadata() {
     let directory = Directory::new();
     for (name, topology) in fixtures() {
         let path = directory.fixture(name);
         let size = fs::metadata(&path).unwrap().len();
-        let steps = Mutex::new(Vec::<Progress>::new());
-        let record = |step| steps.lock().unwrap().push(step);
-        let run = Run::new().with_progress(&record);
-        let mut built =
-            open_indexed_trajectory_with(&path, Arc::clone(&topology), Default::default(), run)
-                .unwrap();
+        let (steps, record) = recorder();
+        let options = IndexedOpenOptions {
+            progress: Some(record),
+            ..Default::default()
+        };
+        let mut built = open_indexed_trajectory(&path, Arc::clone(&topology), options).unwrap();
         let expected = frames(&mut built);
         assert!(expected.len() >= 2, "{name}");
 
@@ -211,17 +219,17 @@ fn exported_indexes_reopen_every_format_with_identical_frames_and_metadata() {
         let starts = built.to_frame_index().frame_offsets().to_vec();
         for (count, step) in steps.iter().enumerate() {
             assert_eq!(
-                step.completed(),
+                step.completed,
                 starts.get(count).copied().unwrap_or(size),
                 "{name}: report {count}"
             );
-            assert_eq!(step.total(), size);
-            assert_eq!(step.items(), Some(count as u64), "{name}: report {count}");
+            assert_eq!(step.total, size);
+            assert_eq!(step.items, Some(count as u64), "{name}: report {count}");
         }
         assert!(steps
             .windows(2)
-            .all(|pair| pair[0].completed() < pair[1].completed()));
-        assert_eq!(steps.last().unwrap().completed(), size);
+            .all(|pair| pair[0].completed < pair[1].completed));
+        assert_eq!(steps.last().unwrap().completed, size);
 
         let index = built.to_frame_index();
         assert_eq!(index.format(), built.metadata().format);
@@ -385,26 +393,25 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
         );
         assert_eq!(expected.len(), starts.len() + 1, "{name}");
 
-        let steps = Mutex::new(Vec::<Progress>::new());
-        let record = |step| steps.lock().unwrap().push(step);
-        let result = open_indexed_trajectory_with(
+        let (steps, record) = recorder();
+        let result = open_indexed_trajectory(
             &path,
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
-                frame_index: Some(index.to_bytes().into()),
+            IndexedOpenOptions {
+                open: TrajectoryOpenOptions {
+                    frame_index: Some(index.to_bytes().into()),
+                    ..Default::default()
+                },
+                progress: Some(record),
                 ..Default::default()
             },
-            Run::new().with_progress(&record),
         );
         let mut reopened = result.unwrap();
         // Only the appended frame was scanned: from the end of the indexed
         // frames to the end of the file.
         let steps = steps.lock().unwrap().clone();
         assert_eq!(
-            steps
-                .iter()
-                .map(|step| step.completed())
-                .collect::<Vec<_>>(),
+            steps.iter().map(|step| step.completed).collect::<Vec<_>>(),
             [
                 index.fingerprint().byte_count(),
                 fs::metadata(&path).unwrap().len()
@@ -414,7 +421,7 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
         // The frames counted include the imported ones.
         let indexed = index.frame_count() as u64;
         assert_eq!(
-            steps.iter().map(|step| step.items()).collect::<Vec<_>>(),
+            steps.iter().map(|step| step.items).collect::<Vec<_>>(),
             [Some(indexed), Some(indexed + 1)],
             "{name}"
         );
@@ -448,7 +455,8 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
             TrajectoryOpenOptions {
                 frame_index: Some(extended.to_bytes().into()),
                 ..Default::default()
-            },
+            }
+            .into(),
         );
         match name.rsplit('.').next() {
             // XYZ accepts a last line without its line break.
@@ -466,7 +474,8 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
                 growing: true,
                 frame_index: Some(extended.to_bytes().into()),
                 ..Default::default()
-            },
+            }
+            .into(),
         )
         .unwrap();
         assert_eq!(growing.frame_count(), Some(expected.len()), "{name}");
@@ -693,7 +702,8 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
     let timed = with_policy(DcdTimePolicy::HeaderDelta {
         unit: Time::from_fs(1.0),
     });
-    let mut built = open_indexed_trajectory(&path, Arc::clone(&topology), timed.clone()).unwrap();
+    let mut built =
+        open_indexed_trajectory(&path, Arc::clone(&topology), timed.clone().into()).unwrap();
     let expected = frames(&mut built);
     let index = built.to_frame_index();
     assert!(index.times().is_some());
@@ -710,7 +720,8 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
         TrajectoryOpenOptions {
             frame_index: Some(bytes.as_slice().into()),
             ..timed
-        },
+        }
+        .into(),
     )
     .unwrap();
     assert!(!scanned(&reopened));
@@ -731,12 +742,14 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
             TrajectoryOpenOptions {
                 frame_index: Some(bytes.as_slice().into()),
                 ..with_policy(policy)
-            },
+            }
+            .into(),
         )
         .unwrap();
         assert!(scanned(&reopened));
         let mut fresh =
-            open_indexed_trajectory(&path, Arc::clone(&topology), with_policy(policy)).unwrap();
+            open_indexed_trajectory(&path, Arc::clone(&topology), with_policy(policy).into())
+                .unwrap();
         assert_eq!(frames(&mut reopened), frames(&mut fresh));
         assert_ne!(reopened.to_frame_index(), index);
     }
@@ -765,7 +778,8 @@ fn opening_from_an_index_respects_the_index_limits() {
             limits,
             frame_index: Some(index.to_bytes().into()),
             ..Default::default()
-        },
+        }
+        .into(),
     )
     .unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::LimitExceeded);
@@ -784,19 +798,20 @@ fn cancellation_stops_the_index_build_without_a_reader() {
             let observed = Arc::clone(&reports);
             let polls = Arc::new(AtomicUsize::new(0));
             let counted = Arc::clone(&polls);
-            let progress = |_| {
-                reports.fetch_add(1, Ordering::Relaxed);
-            };
+            let reported = Arc::clone(&reports);
+            let progress = ProgressCallback::new(move |_| {
+                reported.fetch_add(1, Ordering::Relaxed);
+            });
             let cancellation = Cancellation::new(move || {
                 counted.fetch_add(1, Ordering::Relaxed);
                 observed.load(Ordering::Relaxed) > after_frames
             });
-            let run = Run::new()
-                .with_progress(&progress)
-                .with_cancellation(&cancellation);
-            let error =
-                open_indexed_trajectory_with(&path, Arc::clone(&topology), Default::default(), run)
-                    .unwrap_err();
+            let options = IndexedOpenOptions {
+                cancellation: Some(cancellation),
+                progress: Some(progress),
+                ..Default::default()
+            };
+            let error = open_indexed_trajectory(&path, Arc::clone(&topology), options).unwrap_err();
             assert_eq!(error.kind(), TrajectoryIoErrorKind::Cancelled, "{name}");
             assert_eq!(error.operation(), Some(TrajectoryIoOperation::Index));
             assert_eq!(error.frame(), Some(after_frames));
@@ -807,10 +822,11 @@ fn cancellation_stops_the_index_build_without_a_reader() {
             assert_eq!(polls.load(Ordering::Relaxed), after_frames + 1);
         }
         // A cancellation that is never requested lets the build finish.
-        let never = Cancellation::new(|| false);
-        let run = Run::new().with_cancellation(&never);
-        open_indexed_trajectory_with(&path, Arc::clone(&topology), Default::default(), run)
-            .unwrap();
+        let options = IndexedOpenOptions {
+            cancellation: Some(Cancellation::new(|| false)),
+            ..Default::default()
+        };
+        open_indexed_trajectory(&path, Arc::clone(&topology), options).unwrap();
     }
 }
 
@@ -888,20 +904,23 @@ fn a_file_that_grows_while_indexed_keeps_the_frames_appended_meanwhile() {
     let topology = linear_carbon_topology(12);
     let original = fs::read(&path).unwrap();
     let reports = AtomicUsize::new(0);
-    let progress = |step: Progress| {
+    let written = path.clone();
+    let progress = ProgressCallback::new(move |step: Progress| {
         // The second report follows the first verified frame.
         if reports.fetch_add(1, Ordering::Relaxed) == 1 {
             // Append one more copy of the first frame's bytes after the scan
             // has passed the start, as a running simulation would.
-            let mut file = OpenOptions::new().write(true).open(&path).unwrap();
+            let mut file = OpenOptions::new().write(true).open(&written).unwrap();
             file.seek(SeekFrom::End(0)).unwrap();
-            file.write_all(&original[..usize::try_from(step.completed()).unwrap()])
+            file.write_all(&original[..usize::try_from(step.completed).unwrap()])
                 .unwrap();
         }
+    });
+    let options = IndexedOpenOptions {
+        progress: Some(progress),
+        ..Default::default()
     };
-    let run = Run::new().with_progress(&progress);
-    let mut reader =
-        open_indexed_trajectory_with(&path, topology, Default::default(), run).unwrap();
+    let mut reader = open_indexed_trajectory(&path, topology, options).unwrap();
     let frames = frames(&mut reader);
     assert_eq!(frames.first(), frames.last());
     let index = reader.to_frame_index();
@@ -917,17 +936,21 @@ fn a_file_whose_bytes_change_while_indexed_is_rejected() {
     let path = directory.fixture("mdanalysis-2.9.0-twelve-atoms.xtc");
     let topology = linear_carbon_topology(12);
     let reports = AtomicUsize::new(0);
-    let progress = |step: Progress| {
+    let written = path.clone();
+    let progress = ProgressCallback::new(move |step: Progress| {
         // The second report follows the first verified frame.
         if reports.fetch_add(1, Ordering::Relaxed) == 1 {
             // Rewrite a byte the scan has already verified.
-            let mut file = OpenOptions::new().write(true).open(&path).unwrap();
-            file.seek(SeekFrom::Start(step.completed() - 1)).unwrap();
+            let mut file = OpenOptions::new().write(true).open(&written).unwrap();
+            file.seek(SeekFrom::Start(step.completed - 1)).unwrap();
             file.write_all(&[0x5a]).unwrap();
         }
+    });
+    let options = IndexedOpenOptions {
+        progress: Some(progress),
+        ..Default::default()
     };
-    let run = Run::new().with_progress(&progress);
-    let error = open_indexed_trajectory_with(&path, topology, Default::default(), run).unwrap_err();
+    let error = open_indexed_trajectory(&path, topology, options).unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::IndexMismatch);
     assert_eq!(error.operation(), Some(TrajectoryIoOperation::Index));
 }

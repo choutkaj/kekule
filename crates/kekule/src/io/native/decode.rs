@@ -21,7 +21,6 @@ use super::{
     check_magic, NativeKind, NativeObject, NativeReadErrorKind, NativeReadOptions,
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
-use crate::crc32::Crc32;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
@@ -40,6 +39,7 @@ use crate::topology::{
     AtomIndex, BondIndex, ChainIndex, ResidueIndex, ResidueLabels, Topology, TopologyProperties,
 };
 use crate::units::Time;
+use crc32fast::Hasher as Crc32;
 
 mod provenance;
 mod rows;
@@ -703,7 +703,7 @@ impl<R: Read> Decoder<'_, R> {
             ));
         }
         self.peeked = None;
-        let computed = self.crc.finish();
+        let computed = self.crc.clone().finalize();
         let stored = u32::from_le_bytes(self.raw_array()?);
         if stored != computed {
             return Err(self

@@ -47,9 +47,18 @@ rustdoc-args = ["--cfg", "docsrs"]
 [lints]
 workspace = true
 
+[features]
+# Runs independent work on rayon. Every result equals the single-threaded one,
+# for every thread count.
+parallel = ["dep:rayon"]
+
 [dependencies]
+crc32fast.workspace = true
+rayon = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Determinism tests compare a one-thread pool with a pool of several threads.
+rayon.workspace = true
 sha2.workspace = true
 serde_json.workspace = true
 flate2.workspace = true

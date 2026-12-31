@@ -1,21 +1,29 @@
 //! Parallel and prepared DSSP acceptance: on every curated benchmark entry,
-//! and on the `pdb-1000` corpus when it is present, assignment on several
-//! threads, and through a [`DsspPlan`] on one or several, returns exactly the
-//! single-threaded result, or the same error.
+//! and on the `pdb-1000` corpus when it is present, assignment in rayon pools
+//! of several threads, and through a [`DsspPlan`] prepared on one thread or
+//! several, returns exactly the single-threaded result, or the same error.
+//! Without the `parallel` feature every pool runs on the calling thread.
 //!
 //! `pdb-1000` is read from `benchmarks/corpora/pdb-1000/data`, or from the
 //! directory `KEKULE_PDB_1000` names; it is not part of the repository.
 
 use std::io::Read;
-use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use kekule::dssp::{self, DsspOptions, DsspPlan};
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif;
-use kekule::parallel::{Run, ScopedThreads};
 
 const THREADS: [usize; 3] = [2, 3, 8];
+
+/// `work` on a rayon pool of `threads` threads.
+fn on_threads<T: Send>(threads: usize, work: impl FnOnce() -> T + Send) -> T {
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .expect("a rayon pool")
+        .install(work)
+}
 
 fn entries(root: &Path, suffix: &str) -> Vec<PathBuf> {
     let mut files = std::fs::read_dir(root)
@@ -41,20 +49,32 @@ fn check(path: &Path, text: &str) -> bool {
         return false;
     };
     let structure = interpretation.into_structure();
-    let serial = dssp::assign(&structure, DsspOptions::default());
-    let plan = DsspPlan::new(structure.shared_topology(), DsspOptions::default());
-    assert_eq!(plan.assign(&structure), serial, "{}: plan", path.display());
+    let assign = || dssp::assign(&structure, DsspOptions::default());
+    let prepare = || DsspPlan::new(structure.shared_topology(), DsspOptions::default());
+    let serial = on_threads(1, assign);
+    let plan = on_threads(1, prepare);
+    assert_eq!(
+        on_threads(1, || plan.assign(&structure)),
+        serial,
+        "{}: plan",
+        path.display()
+    );
     for threads in THREADS {
-        let executor = ScopedThreads::new(NonZeroUsize::new(threads).expect("nonzero"));
-        let run = Run::new().with_executor(&executor);
         assert_eq!(
-            dssp::assign_with(&structure, DsspOptions::default(), run),
+            on_threads(threads, assign),
             serial,
             "{}: {threads} threads",
             path.display()
         );
         assert_eq!(
-            plan.assign_with(&structure, run),
+            on_threads(threads, || plan.assign(&structure)),
+            serial,
+            "{}: serial plan on {threads} threads",
+            path.display()
+        );
+        let parallel = on_threads(threads, prepare);
+        assert_eq!(
+            on_threads(threads, || parallel.assign(&structure)),
             serial,
             "{}: plan on {threads} threads",
             path.display()
