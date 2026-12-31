@@ -17,7 +17,7 @@ use crate::{
 };
 use crate::{
     perception::valence::{is_metal, onium_hydrogens},
-    stereo::cleanup::AtomPositionSource,
+    stereo::marks::AtomPositionSource,
 };
 
 use crate::diagnostics::FormatError;

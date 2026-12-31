@@ -2,7 +2,7 @@
 //! atropisomeric axes and V3000 stereo groups.
 
 use crate::math::Point3;
-use crate::stereo::cleanup::AtomPositionSource;
+use crate::stereo::marks::AtomPositionSource;
 use crate::structure::Structure;
 use crate::test_fixtures::{
     carbon, element_atom, implicit_h_wedge_geometry_molblock, perceive,

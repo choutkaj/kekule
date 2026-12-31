@@ -1112,7 +1112,7 @@ pub(crate) fn interpret_molfile_document(
 fn install_v3000_atom_cfg(
     molecule: &mut TopologyEditor,
     declarations: &[(AtomIndex, MolfileAtomParity, SourceLocation)],
-    geometry: &dyn crate::stereo::cleanup::AtomPositionSource,
+    geometry: &dyn crate::stereo::marks::AtomPositionSource,
     contradicted: &mut Vec<(AtomIndex, SourceLocation)>,
 ) -> Result<Vec<StereoElementId>, FormatError> {
     let mut created = Vec::new();
@@ -1342,7 +1342,7 @@ pub(super) fn molfile_coordinates_are_flat(points: &[Point3]) -> bool {
 
 fn molfile_points(
     atoms: impl Iterator<Item = AtomIndex>,
-    geometry: &dyn crate::stereo::cleanup::AtomPositionSource,
+    geometry: &dyn crate::stereo::marks::AtomPositionSource,
 ) -> Result<Vec<Point3>, FormatError> {
     atoms
         .map(|atom| {
@@ -1367,7 +1367,7 @@ fn molfile_points(
 /// and writer planning share it.
 pub(super) fn molfile_coordinate_double_bonds(
     molecule: &Topology,
-    geometry: &dyn crate::stereo::cleanup::AtomPositionSource,
+    geometry: &dyn crate::stereo::marks::AtomPositionSource,
 ) -> Result<Option<BTreeSet<BondIndex>>, FormatError> {
     let flat = molfile_coordinates_are_flat(&molfile_points(molecule.atom_ids(), geometry)?);
     match crate::stereo::cleanup::locally_eligible_double_bonds(molecule) {
@@ -1389,7 +1389,7 @@ pub(super) fn molfile_coordinate_double_bonds(
 /// coordinate-stereo model, for which none is inferred.
 pub(super) fn molfile_coordinate_stereo(
     molecule: &Topology,
-    geometry: &dyn crate::stereo::cleanup::AtomPositionSource,
+    geometry: &dyn crate::stereo::marks::AtomPositionSource,
 ) -> Result<Result<Vec<StereoElement>, ChemistryError>, FormatError> {
     let points = molfile_points(molecule.atom_ids(), geometry)?;
     if molfile_coordinates_are_flat(&points) {

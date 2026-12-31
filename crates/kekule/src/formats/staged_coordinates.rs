@@ -2,7 +2,7 @@
 
 use crate::diagnostics::{CapacityExceeded, Countable, EditError, EditErrorKind};
 use crate::math::Point3;
-use crate::stereo::cleanup::AtomPositionSource;
+use crate::stereo::marks::AtomPositionSource;
 use crate::structure::Positions;
 use crate::topology::{AtomIndex, Topology};
 use crate::units::LengthUnit;

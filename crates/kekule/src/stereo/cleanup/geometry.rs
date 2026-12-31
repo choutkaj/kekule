@@ -2,6 +2,7 @@
 //! inference, source interpretation and writers share.
 use crate::math::{Point3, Vector3};
 use crate::molecule::*;
+use crate::stereo::marks::AtomPositionSource;
 use crate::stereo::AlleneStereo;
 use crate::stereo::AxisOrientation;
 use crate::stereo::AxisStereo;
@@ -11,18 +12,6 @@ use crate::stereo::StereoCarrier;
 use crate::stereo::StereoElementKind;
 use crate::stereo::TetrahedralOrientation;
 use crate::topology::Topology;
-
-/// Positions of a molecule's atoms, looked up by atom index, some perhaps
-/// missing: the coordinates a source states, which
-/// [`stereo_from_marks`](crate::stereo::marks::stereo_from_marks) reads
-/// wedges against. Only directions matter, so any length unit serves.
-///
-/// Readers implement it for their staged source coordinates; a structure's
-/// geometry is dense [`Positions`](crate::structure::Positions).
-pub trait AtomPositionSource {
-    /// The position of `atom`, if the source states one.
-    fn position_value(&self, atom: AtomIndex) -> Option<Point3>;
-}
 
 /// Whether the coordinates give an asserted configuration's own carriers the
 /// opposite configuration. Unknown configurations and degenerate geometry are

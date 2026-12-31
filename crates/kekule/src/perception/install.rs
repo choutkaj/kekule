@@ -8,7 +8,7 @@ use super::{
 };
 use crate::diagnostics::{ChemistryError, TopologyMismatch};
 use crate::stereo::{StereoDescriptor, StereoElementId};
-use crate::topology::{implicit_hydrogen_count, AtomIndex, BondIndex, Topology};
+use crate::topology::{AtomIndex, BondIndex, Topology};
 
 impl Perception {
     /// A perception of `topology` with no section installed, for running
@@ -59,7 +59,7 @@ impl Perception {
     /// no perception; for inferred counts, `None` means valence is not
     /// perceived. `None` also when `atom` names no atom.
     pub fn implicit_hydrogens(&self, topology: &Topology, atom: AtomIndex) -> Option<usize> {
-        implicit_hydrogen_count(topology.graph(), self, atom)
+        implicit_hydrogen_count(topology, self, atom)
     }
 
     /// Explicit plus implicit hydrogens; `None` when the implicit count is
@@ -332,4 +332,17 @@ impl std::ops::Deref for Perceived<'_> {
     fn deref(&self) -> &Topology {
         self.topology
     }
+}
+
+/// [`Perception::implicit_hydrogens`] for a topology and its perception.
+fn implicit_hydrogen_count(
+    topology: &Topology,
+    perception: &Perception,
+    atom: AtomIndex,
+) -> Option<usize> {
+    topology.atom(atom)?.hydrogens().resolve(
+        perception
+            .valence()
+            .and_then(|valence| valence.inferred_hydrogen_count(atom)),
+    )
 }

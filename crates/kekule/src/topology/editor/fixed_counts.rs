@@ -18,7 +18,6 @@ use super::{AtomIndex, TopologyEditor};
 use crate::diagnostics::EditError;
 use crate::molecule::valence_model::allowed_valences;
 use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens};
-use crate::perception::valence::is_metal;
 use std::collections::BTreeMap;
 
 /// The valence a bond of `order` gives each endpoint.
@@ -74,7 +73,7 @@ pub(crate) fn settle(
     let ImplicitHydrogens::Fixed(count) = atom.hydrogens else {
         return Ok(None);
     };
-    if is_metal(atom.element) || before == after {
+    if atom.element.is_metal() || before == after {
         return Ok(None);
     }
     let electrons = radical_electrons(atom);

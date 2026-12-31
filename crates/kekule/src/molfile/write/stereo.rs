@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::diagnostics::FormatError;
 use crate::formats::write_policy::MOLFILE_WRITE;
 use crate::math::Point3;
-use crate::stereo::cleanup::AtomPositionSource;
+use crate::stereo::marks::AtomPositionSource;
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use crate::{
     molecule::{BondOrder, Graph},

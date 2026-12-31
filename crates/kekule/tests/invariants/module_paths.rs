@@ -1,54 +1,67 @@
-//! The public modules of `kekule` are facades over private implementation
-//! modules.
+//! Code lives at its public path: a public module is the directory that
+//! implements it, never a file of re-exports over a private tree elsewhere in
+//! the crate.
 //!
 //! The test reads the crate's own sources: it follows the `pub mod`
-//! declarations from `lib.rs` and lists every item of a public module file
-//! other than docs, `mod` declarations, and `use` lists. `#[cfg(test)]` and
-//! `#[cfg(doc)]` items, which a library build does not have, are not counted.
+//! declarations from `lib.rs` and lists every public `use` of a public module
+//! file that reaches outside the module (`crate::` or `super::`) or is a glob.
+//! `#[cfg(test)]` and `#[cfg(doc)]` items, which a library build does not
+//! have, are not counted.
 
 use std::path::{Path, PathBuf};
 
-/// A public module's file holds only its docs, `mod` declarations and
-/// re-export lists; its implementation lives in private modules.
+/// Files that may repeat items defined elsewhere in the crate: the crate root
+/// and the prelude.
+const REPEATING_FILES: [&str; 2] = ["lib.rs", "prelude.rs"];
+
+/// A public module re-exports only items its own directory defines, and no
+/// public `use` is a glob.
 ///
 /// `SPEC.md` ("API rules", "Layout and names") states the rule. The test
 /// follows the `pub mod` declarations from `lib.rs`, inline ones included.
 #[test]
-fn public_module_files_hold_only_declarations() {
+fn public_modules_reexport_only_their_own_items() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut items = Vec::new();
     let mut pending = vec![(source.join("lib.rs"), Vec::new())];
     while let Some((file, module)) = pending.pop() {
         let text = std::fs::read_to_string(&file).unwrap();
-        let facade = Facade::text(&text, &module);
+        let module_file = ModuleFile::text(&text, &module);
         let name = file.strip_prefix(&source).unwrap().display().to_string();
-        items.extend((facade.items.iter()).map(|(line, item)| format!("{name}:{line}: `{item}`")));
-        pending.extend(child_files(&file, &module, facade.children));
+        let name = name.replace('\\', "/");
+        if !REPEATING_FILES.contains(&name.as_str()) {
+            items.extend(
+                (module_file.reexports.iter())
+                    .map(|(line, path)| format!("{name}:{line}: `pub use {path}`")),
+            );
+        }
+        pending.extend(child_files(&file, &module, module_file.children));
     }
     assert!(
         items.is_empty(),
-        "{} items are in public module files:\n{}",
+        "{} public re-exports reach outside their module:\n{}",
         items.len(),
         items.join("\n")
     );
 }
 
-/// What a public module file holds besides docs, `mod` declarations and
-/// `use` lists, and the public modules it declares.
+/// The public modules a module file declares and its public re-exports that
+/// reach outside it.
 #[derive(Debug, Default)]
-struct Facade {
+struct ModuleFile {
     /// Module paths of the `pub mod name;` declarations.
     children: Vec<Vec<String>>,
-    /// The line and the leading words of every other item.
-    items: Vec<(usize, String)>,
+    /// The line and the path of every public `use` that starts at `crate` or
+    /// `super`, or ends in a glob.
+    reexports: Vec<(usize, String)>,
 }
 
-impl Facade {
+impl ModuleFile {
     fn text(text: &str, module: &[String]) -> Self {
         let tokens = without_unbuilt_items(tokens(text));
-        let mut facade = Self::default();
-        facade.read(&tokens, 0, tokens.len(), module);
-        facade
+        let mut module_file = Self::default();
+        module_file.read(&tokens, 0, tokens.len(), module);
+        module_file
     }
 
     /// Reads the items of `tokens[at..end]`, the body of the public module
@@ -93,10 +106,16 @@ impl Facade {
             }
             match (word(at), word(at + 1), kind(at + 2)) {
                 (Some("use"), ..) => {
+                    at += 1;
+                    let path_start = at;
                     while kind(at) != Some(&Kind::Punctuation(';')) {
                         at += 1;
                     }
+                    let path = &tokens[path_start..at];
                     at += 1;
+                    if public && reaches_outside(path) {
+                        self.reexports.push((tokens[start].line, spelled(path)));
+                    }
                     continue;
                 }
                 (Some("mod"), Some(name), Some(Kind::Punctuation(';'))) => {
@@ -118,8 +137,6 @@ impl Facade {
                 }
                 _ => {}
             }
-            let words = (at..at + 2).filter_map(word).collect::<Vec<_>>();
-            self.items.push((tokens[start].line, words.join(" ")));
             while at < end {
                 let braced = kind(at) == Some(&Kind::Punctuation('{'));
                 let ends = kind(at) == Some(&Kind::Punctuation(';'));
@@ -133,6 +150,31 @@ impl Facade {
             }
         }
     }
+}
+
+/// Whether a `use` path starts outside the module or holds a glob.
+fn reaches_outside(path: &[Token]) -> bool {
+    let first = path.iter().find(|token| token.kind != Kind::PathSeparator);
+    let outside = matches!(
+        first.map(|token| &token.kind),
+        Some(Kind::Word(word)) if word == "crate" || word == "super"
+    );
+    outside
+        || path
+            .iter()
+            .any(|token| token.kind == Kind::Punctuation('*'))
+}
+
+/// A `use` path as text.
+fn spelled(path: &[Token]) -> String {
+    (path.iter())
+        .map(|token| match &token.kind {
+            Kind::Word(word) => word.clone(),
+            Kind::PathSeparator => "::".to_owned(),
+            Kind::Punctuation(c) => c.to_string(),
+            Kind::Literal => "_".to_owned(),
+        })
+        .collect()
 }
 
 /// The files of the modules declared in `file`, with their module paths.
@@ -355,10 +397,10 @@ fn is_unbuilt(attribute: &[Token]) -> bool {
 }
 
 #[test]
-fn the_facade_scan_names_items_and_follows_public_modules() {
+fn the_scan_names_outside_reexports_and_follows_public_modules() {
     let module = ["topology".to_owned()];
     let text = r#"
-        //! Docs with fn and struct in them.
+        //! Docs with pub use crate::x in them.
         #![allow(clippy::all)]
         mod private;
         pub mod public;
@@ -366,39 +408,36 @@ fn the_facade_scan_names_items_and_follows_public_modules() {
         #[cfg(test)]
         mod tests;
         pub use private::{Item, Other};
-        pub(crate) use private::helper;
-        /// A public inline module is a facade too.
+        pub use self::private::Third;
+        pub(crate) use crate::helper;
+        use super::Internal;
+        pub use crate::other::Elsewhere;
+        /// A public inline module is scanned too.
         pub mod inline {
             pub use super::private::Inner;
             pub mod nested;
-            fn implementation() {}
         }
-        mod sealed { pub trait Sealed {} }
-        pub fn entry(value: [u8; 2]) -> u8 { value[0] }
-        impl Item {}
-        pub const LIMIT: usize = 3;
+        pub use private::*;
         #[cfg(test)]
-        fn only_tests() {}
+        pub use crate::only_tests::Fixture;
     "#;
-    let facade = Facade::text(text, &module);
+    let module_file = ModuleFile::text(text, &module);
     assert_eq!(
-        facade.children,
+        module_file.children,
         [
             vec!["topology", "public"],
             vec!["topology", "inline", "nested"]
         ]
     );
-    let items = (facade.items.iter())
-        .map(|(line, item)| (*line, item.as_str()))
+    let reexports = (module_file.reexports.iter())
+        .map(|(line, path)| (*line, path.as_str()))
         .collect::<Vec<_>>();
     assert_eq!(
-        items,
+        reexports,
         [
-            (15, "fn implementation"),
-            (17, "mod sealed"),
-            (18, "fn entry"),
-            (19, "impl Item"),
-            (20, "const LIMIT"),
+            (13, "crate::other::Elsewhere"),
+            (16, "super::private::Inner"),
+            (19, "private::*"),
         ]
     );
 }

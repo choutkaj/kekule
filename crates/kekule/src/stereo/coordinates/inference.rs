@@ -20,9 +20,10 @@ use crate::molecule::*;
 use crate::stereo::cleanup::{
     allene_orientation_at, axis_orientation_in, coordinates_contradict, detect_stereo_candidates,
     double_bond_orientation_at, mapped_stereo_elements, perceived_for_stereo, plan_stereo_cleanup,
-    stereogenic_axes, tetrahedral_orientation_at, AtomPositionSource, StereoCandidate,
-    StereoDetectionOptions, StereoSearchOptions,
+    stereogenic_axes, tetrahedral_orientation_at, StereoCandidate, StereoDetectionOptions,
+    StereoSearchOptions,
 };
+use crate::stereo::marks::AtomPositionSource;
 use crate::structure::Positions;
 use crate::topology::{EditMap, Topology, TopologyEditor};
 

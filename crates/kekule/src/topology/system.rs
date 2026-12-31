@@ -8,7 +8,7 @@ use super::hierarchy::Hierarchy;
 use super::molecules::Components;
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
 use super::{AtomIndex, TopologyEditor};
-use crate::{molecule::BondOrder, perception::Perception};
+use crate::molecule::BondOrder;
 
 /// The represented chemistry of a system: atoms, bonds, represented stereo,
 /// and an optional residue and chain hierarchy.
@@ -186,19 +186,5 @@ pub(crate) fn explicit_hydrogen_count(graph: &Graph, atom: AtomIndex) -> Option<
                         == 1
             })
             .count(),
-    )
-}
-
-/// [`Perception::implicit_hydrogens`] for a published or draft graph and its
-/// perception.
-pub(crate) fn implicit_hydrogen_count(
-    graph: &Graph,
-    perception: &Perception,
-    atom: AtomIndex,
-) -> Option<usize> {
-    graph.atom(atom)?.hydrogens.resolve(
-        perception
-            .valence()
-            .and_then(|valence| valence.inferred_hydrogen_count(atom)),
     )
 }

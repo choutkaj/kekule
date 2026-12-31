@@ -7,7 +7,7 @@ mod contract;
 mod support;
 
 mod corpus;
-mod module_facades;
+mod module_paths;
 mod molfile;
 mod perception;
 mod smiles;

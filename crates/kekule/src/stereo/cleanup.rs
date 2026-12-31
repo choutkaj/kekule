@@ -27,7 +27,6 @@ mod symmetry;
 use eligibility::{
     has_repeated_terminal_ligands, tetrahedral_carriers, unclassified_tetrahedral_geometry,
 };
-pub use geometry::AtomPositionSource;
 pub(crate) use geometry::{
     allene_orientation_at, axis_orientation_in, coordinates_are_planar, coordinates_contradict,
     double_bond_orientation_at, tetrahedral_orientation_at, tetrahedral_orientation_from_points,

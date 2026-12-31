@@ -23,7 +23,7 @@ use crate::diagnostics::{ChemistryError, ChemistryErrorKind, EditError, EditErro
 use crate::math::{Point3, Vector3};
 use crate::molecule::*;
 use crate::perception::RingMembership;
-use crate::stereo::cleanup::AtomPositionSource;
+use crate::stereo::marks::AtomPositionSource;
 use crate::topology::Topology;
 use crate::{
     perception::rings::compute_ring_membership,
