@@ -34,8 +34,7 @@ messages are sentences, and breaking changes run through the workspace.
   `topology::validate_represented_stereo` checks a topology's stereo;
   `Topology` and `Perceived` read cumulated chains (`is_cumulated_interior`,
   `allene_chain_ends`, `odd_cumulene_ends`, `allene_stereo_ends`) and
-  canonicalize a stereo element; `hydrogens::collapse` holds the hydrogen
-  removal report types with `removable_hydrogen`,
+  canonicalize a stereo element; `hydrogens` has `removable_hydrogen`,
   `stereo_hydrogen_is_collapsible`, and `stereo_hydrogen_parents`;
   `TopologyEditor` gains `collapse_hydrogens_into_counts`,
   `add_hydrogens_from_counts`, `validate_stereo`, `set_settles`,
