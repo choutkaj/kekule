@@ -1399,3 +1399,43 @@ fn equal_molecules_share_their_stereo_check_and_others_keep_their_own() {
         .collect::<Vec<_>>();
     assert_eq!(centers, [5]);
 }
+
+/// A subset that cuts a bond keeps a stereo element on a center the cut made
+/// degenerate: the core crate judges no symmetry. Stereo cleanup, the
+/// chemistry step for a topology a core operation returns, removes and
+/// reports it.
+#[test]
+fn a_cutting_subset_keeps_a_degenerate_center_for_cleanup_to_remove() {
+    use kekule::smiles::SmilesWriteOptions;
+    use kekule::stereo::cleanup::{cleanup_stereo, plan_stereo_cleanup};
+    use kekule::topology::AtomSelection;
+
+    // (R)-butan-2-ol without its last methyl is propan-2-ol, whose
+    // carbinol carbon holds two methyl groups.
+    let butanol = molecule("C[C@@H](O)CC");
+    let kept = AtomSelection::from_atoms(butanol.clone(), (0..4).map(AtomIndex::new)).unwrap();
+    let (subset, _) = butanol.subset(&kept).unwrap();
+    let stereo = subset.stereo_elements().collect::<Vec<_>>();
+    assert_eq!(stereo.len(), 1);
+    let (id, element) = stereo[0];
+    assert_eq!(
+        element.kind.focus(),
+        butanol.stereo_elements().next().unwrap().1.kind.focus()
+    );
+
+    let plan = plan_stereo_cleanup(&subset, Default::default()).unwrap();
+    assert_eq!(plan.removed_elements, [id]);
+    assert!(plan.unclassified_elements.is_empty());
+    let (cleaned, _, report) = cleanup_stereo(&subset, Default::default()).unwrap();
+    assert_eq!(report, plan);
+    assert_eq!(cleaned.stereo_elements().count(), 0);
+
+    let canonical = |topology: &Topology| {
+        let perception = Perception::of(topology).unwrap();
+        let perceived = Perceived::new(topology, &perception).unwrap();
+        kekule::smiles::write(perceived, SmilesWriteOptions::canonical())
+            .unwrap()
+            .0
+    };
+    assert_eq!(canonical(&cleaned), canonical(&molecule("CC(C)O")));
+}

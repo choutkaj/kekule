@@ -906,10 +906,11 @@ messages are sentences, and breaking changes run through the workspace.
   reports the rest, before `finish`. The editor's `stereo_recheck` gives
   the pending comparison (`topology::StereoRecheck`) and
   `complete_stereo_recheck` applies it; `trade_stereo_carriers` is public. The library's own edits call the step,
-  so its results are unchanged. Operations of the core crate that edit a
-  topology without handing out an editor (subsets, hierarchy views, appends)
-  keep stereo a cut makes non-stereogenic without removing its carriers; run
-  `stereo::cleanup::cleanup_stereo` on their results.
+  so its results are unchanged. Operations of the core crate that build a
+  topology without handing out an editor (`Topology::subset`,
+  `Structure::subset`, `StructureSet::subset`, appends, crystal environments)
+  keep the stereo they carry, as before, including a center a cut makes
+  degenerate; run `stereo::cleanup::cleanup_stereo` on their results.
 - **Breaking:** The structure-set analyses are free functions of their
   domain modules, taking the set first, instead of `StructureSet` methods:
   `StructureSet::rmsf` is `alignment::rmsf(set, selection, log_weights)`;
