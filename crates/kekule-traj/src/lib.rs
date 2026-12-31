@@ -50,7 +50,8 @@
 //! # }
 //! ```
 #[macro_use]
-mod named_enum;
+extern crate kekule_core;
+
 mod trajectory;
 
 pub mod io;

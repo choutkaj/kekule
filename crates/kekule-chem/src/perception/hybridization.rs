@@ -136,10 +136,10 @@ impl AtomHybridizations {
 /// a fixed count of zero hydrogens and no declared radical is sp2 here,
 /// where RDKit makes it a radical and sp3. Chiral tags, which RDKit lets
 /// fix the hybridization of some centers, are not read. Implicit
-/// hydrogens and conjugation come from installed perception, so the
+/// hydrogens and conjugation come from the perception, so the
 /// documented differences of their models from RDKit carry over.
 ///
-/// Hybridization reads installed perception and installs nothing: it is not
+/// Hybridization reads the perception and stores nothing in it: it is not
 /// a perception section, and the result is not tied to the molecule, so a
 /// chemical edit leaves an earlier result stale.
 /// It needs installed conjugation and a known

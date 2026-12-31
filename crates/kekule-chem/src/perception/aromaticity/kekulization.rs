@@ -266,7 +266,7 @@ pub fn localize_aromatic_bonds(
 /// Aromatic source bonds contribute one unit of baseline valence. The fixed
 /// rules below reserve source-form implicit hydrogens before matching atoms
 /// that require one additional bond-order unit. They intentionally do not
-/// consult installed perception or any selectable chemical model. The atom
+/// consult a perception or any selectable chemical model. The atom
 /// with the fewest unpaired neighbors is paired first, with the lowest atom
 /// and bond IDs first among equals.
 fn try_localize_aromatic_component_with_limit(

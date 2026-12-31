@@ -132,8 +132,8 @@ impl TautomerSet {
 ///
 /// The transforms are applied to the molecule and to every new tautomer until
 /// nothing new appears or a limit of `options` is reached;
-/// [`TautomerSet::completion`] says which. The result does not depend on
-/// installed perception, and its members do not depend on atom numbering.
+/// [`TautomerSet::completion`] says which. The result does not depend on a
+/// perception the caller holds, and its members do not depend on atom numbering.
 ///
 /// # Errors
 ///

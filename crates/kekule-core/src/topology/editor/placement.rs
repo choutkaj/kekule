@@ -87,7 +87,7 @@ pub enum DraftHydrogenError {
 impl TopologyEditor {
     /// The implicit hydrogens `atom` would make explicit, with their origin:
     /// its fixed count, or the valence model's inference on the draft graph,
-    /// which needs no installed perception.
+    /// which needs no perception.
     #[doc(hidden)]
     pub fn materializable_hydrogens(
         &self,
