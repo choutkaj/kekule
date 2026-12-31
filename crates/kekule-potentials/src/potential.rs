@@ -17,7 +17,6 @@ use kekule_core::structure::StructureView;
 use kekule_core::topology::{AtomIndex, Topology};
 use kekule_core::units::MolarEnergy;
 
-use crate::key::{ComponentKey, TermKey};
 use crate::workspace::{check_gradient, Workspace};
 use kekule_core::error_type;
 
@@ -47,7 +46,7 @@ use kekule_core::error_type;
 /// implementation must keep this contract:
 ///
 /// - [`Self::topology`] returns the snapshot the potential was prepared for,
-///   unchanged for the potential's whole life. [`Self::component_keys`] is
+///   unchanged for the potential's whole life. [`Self::component_names`] is
 ///   fixed for its life as well.
 /// - [`Self::compute`] and [`Self::compute_energy`] are called only with a
 ///   view that shares that layout and has no periodic cell.
@@ -62,7 +61,7 @@ use kekule_core::error_type;
 /// - Energies are built with [`Energy`], so they are finite; gradients are
 ///   exact derivatives.
 /// - Every returned [`Energy`] has exactly the components of
-///   [`Self::component_keys`], in that order, or none when that list is
+///   [`Self::component_names`], in that order, or none when that list is
 ///   empty.
 /// - [`Self::compute`] and [`Self::compute_energy`] agree: the same structure
 ///   gives the same energy through each, bit for bit on any number of
@@ -111,10 +110,10 @@ pub trait Potential: Send + Sync {
     /// accepts any snapshot sharing its layout.
     fn topology(&self) -> &Topology;
 
-    /// The keys of the components of every [`Energy`] this potential
+    /// The names of the components of every [`Energy`] this potential
     /// returns, in order. The default, an empty list, means the energy is
-    /// not decomposed.
-    fn component_keys(&self) -> &[ComponentKey] {
+    /// not decomposed. Shared names are in [`names::components`](crate::names::components).
+    fn component_names(&self) -> &[&'static str] {
         &[]
     }
 
@@ -234,8 +233,8 @@ macro_rules! forward_potential {
                 (**self).topology()
             }
 
-            fn component_keys(&self) -> &[ComponentKey] {
-                (**self).component_keys()
+            fn component_names(&self) -> &[&'static str] {
+                (**self).component_names()
             }
 
             fn compute(
@@ -259,20 +258,20 @@ macro_rules! forward_potential {
 forward_potential!(Arc);
 forward_potential!(Box);
 
-/// One component of an [`Energy`]: a key and its energy.
-#[derive(Debug, Clone, PartialEq)]
+/// One component of an [`Energy`]: a name and its energy.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EnergyComponent {
     /// Which contribution this is.
-    pub key: ComponentKey,
+    pub name: &'static str,
     /// The contribution's energy, finite when part of an [`Energy`].
     pub energy: MolarEnergy,
 }
 
 impl EnergyComponent {
-    /// A component of `energy` named `key`, for [`Energy::from_components`],
+    /// A component of `energy` named `name`, for [`Energy::from_components`],
     /// which checks it.
-    pub fn new(key: ComponentKey, energy: MolarEnergy) -> Self {
-        Self { key, energy }
+    pub fn new(name: &'static str, energy: MolarEnergy) -> Self {
+        Self { name, energy }
     }
 }
 
@@ -307,26 +306,26 @@ impl Energy {
     /// # Errors
     ///
     /// [`EvaluationErrorKind::NonFiniteEnergy`] if a component or the total is not
-    /// finite, and [`EvaluationErrorKind::DuplicateComponent`] if a key repeats.
+    /// finite, and [`EvaluationErrorKind::DuplicateComponent`] if a name repeats.
     pub fn from_components(
         components: impl IntoIterator<Item = EnergyComponent>,
     ) -> Result<Self, EvaluationError> {
         let components = components.into_iter();
         let mut total = 0.0;
         let mut checked: Vec<EnergyComponent> = Vec::with_capacity(components.size_hint().0);
-        for EnergyComponent { key, energy } in components {
+        for EnergyComponent { name, energy } in components {
             if !energy.is_finite() {
                 return Err(EvaluationError::non_finite_energy());
             }
-            if checked.iter().any(|c| c.key == key) {
-                let message = format!("The energy decomposition repeats the {key} component.");
+            if checked.iter().any(|c| c.name == name) {
+                let message = format!("The energy decomposition repeats the \"{name}\" component.");
                 return Err(EvaluationError::new(
-                    EvaluationErrorKind::DuplicateComponent(key),
+                    EvaluationErrorKind::DuplicateComponent(name),
                     message,
                 ));
             }
             total += energy.as_kj_per_mol();
-            checked.push(EnergyComponent { key, energy });
+            checked.push(EnergyComponent { name, energy });
         }
         if !total.is_finite() {
             return Err(EvaluationError::non_finite_energy());
@@ -349,11 +348,11 @@ impl Energy {
     }
 
     /// The energy of one component, or `None` if the decomposition does not
-    /// contain `key`.
-    pub fn component(&self, key: &ComponentKey) -> Option<MolarEnergy> {
+    /// contain `name`.
+    pub fn component(&self, name: &str) -> Option<MolarEnergy> {
         self.components
             .iter()
-            .find(|c| c.key == *key)
+            .find(|c| c.name == name)
             .map(|c| c.energy)
     }
 }
@@ -489,8 +488,9 @@ pub enum EvaluationErrorKind {
     UnsupportedPeriodicCell,
     /// The coordinates are singular for a required term.
     InvalidGeometry {
-        /// The term that is undefined.
-        term: TermKey,
+        /// The name of the term that is undefined, such as
+        /// [`names::terms::HARMONIC_BOND`](crate::names::terms::HARMONIC_BOND).
+        term: &'static str,
         /// The atoms of the term.
         atoms: Vec<AtomIndex>,
         /// Why the term is undefined.
@@ -499,13 +499,13 @@ pub enum EvaluationErrorKind {
     /// The potential produced a non-finite energy.
     NonFiniteEnergy,
     /// An energy decomposition named one component twice.
-    DuplicateComponent(ComponentKey),
+    DuplicateComponent(&'static str),
     /// A part of a [`Sum`](crate::Sum) returned energy components other
-    /// than the ones its [`Potential::component_keys`] declares, which
+    /// than the ones its [`Potential::component_names`] declares, which
     /// breaks the trait contract.
     UndeclaredComponents {
         /// The part's label in the sum.
-        part: ComponentKey,
+        part: &'static str,
     },
     /// The potential produced a number of
     /// [`Countable::Gradient`](kekule_core::diagnostics::Countable::Gradient)s other than
@@ -532,10 +532,14 @@ impl EvaluationError {
         .with_source(error)
     }
 
-    /// The `term` of `atoms` is undefined at the evaluated coordinates, for
-    /// the reason `kind`.
-    pub fn invalid_geometry(term: TermKey, atoms: Vec<AtomIndex>, kind: SingularGeometry) -> Self {
-        let mut message = format!("The {term} of ");
+    /// The term named `term` of `atoms` is undefined at the evaluated
+    /// coordinates, for the reason `kind`.
+    pub fn invalid_geometry(
+        term: &'static str,
+        atoms: Vec<AtomIndex>,
+        kind: SingularGeometry,
+    ) -> Self {
+        let mut message = format!("The \"{term}\" term of ");
         for (index, atom) in atoms.iter().enumerate() {
             if index + 1 == atoms.len() && index != 0 {
                 message.push_str(" and ");
@@ -576,7 +580,7 @@ impl EvaluationError {
 /// The energy and gradient of one component of a decomposed potential.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComponentEvaluation {
-    key: ComponentKey,
+    name: &'static str,
     energy: MolarEnergy,
     gradient: Vec<Vector3>,
 }
@@ -596,7 +600,7 @@ impl ComponentEvaluation {
     ///   gradient is not finite.
     pub fn new(
         structure: StructureView<'_>,
-        key: ComponentKey,
+        name: &'static str,
         energy: MolarEnergy,
         gradient: Vec<Vector3>,
     ) -> Result<Self, EvaluationError> {
@@ -605,15 +609,15 @@ impl ComponentEvaluation {
         }
         check_gradient(structure, &gradient)?;
         Ok(Self {
-            key,
+            name,
             energy,
             gradient,
         })
     }
 
     /// Which component this is.
-    pub fn key(&self) -> &ComponentKey {
-        &self.key
+    pub const fn name(&self) -> &'static str {
+        self.name
     }
 
     /// The component's finite energy.

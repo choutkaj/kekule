@@ -1,4 +1,5 @@
 use super::*;
+use kekule_potentials::names::terms;
 
 fn p(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(x, y, z)
@@ -57,7 +58,7 @@ fn signed_dihedral_and_phase_are_preserved() {
     let points = [p(1., 0., 0.), p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.)];
     let energy = torsions(
         0,
-        &TermKey::PROPER_TORSION,
+        terms::PROPER_TORSION,
         &[torsion],
         &points,
         &mut Gradients::None,
@@ -107,7 +108,7 @@ fn analytic_gradients_differentiate_every_bonded_kernel() {
     let kernels: [Kernel; 3] = [
         Box::new(|x, g| bonds(&bond, x, g).unwrap()),
         Box::new(|x, g| angles(&angle, x, g).unwrap()),
-        Box::new(|x, g| torsions(0, &TermKey::PROPER_TORSION, &torsion, x, g).unwrap()),
+        Box::new(|x, g| torsions(0, terms::PROPER_TORSION, &torsion, x, g).unwrap()),
     ];
     for kernel in kernels {
         let mut buffer = vec![Vector3::zero(); x.len()];
@@ -215,7 +216,7 @@ fn undefined_quantities_are_rejected_only_when_requested() {
     };
     let energy = torsions(
         0,
-        &TermKey::PROPER_TORSION,
+        terms::PROPER_TORSION,
         &torsion(0.0),
         &collinear,
         &mut Gradients::None,
@@ -226,7 +227,7 @@ fn undefined_quantities_are_rejected_only_when_requested() {
     let mut gradients = Gradients::Total(&mut buffer);
     let energy = torsions(
         0,
-        &TermKey::PROPER_TORSION,
+        terms::PROPER_TORSION,
         &torsion(0.0),
         &collinear,
         &mut gradients,
@@ -237,7 +238,7 @@ fn undefined_quantities_are_rejected_only_when_requested() {
     for mut gradients in [Gradients::None, Gradients::Total(&mut [Vector3::zero(); 4])] {
         let error = torsions(
             0,
-            &TermKey::PROPER_TORSION,
+            terms::PROPER_TORSION,
             &torsion(1.0),
             &collinear,
             &mut gradients,
@@ -246,7 +247,7 @@ fn undefined_quantities_are_rejected_only_when_requested() {
         assert_eq!(
             (error.interaction, error.atoms, error.kind),
             (
-                TermKey::PROPER_TORSION,
+                terms::PROPER_TORSION,
                 vec![0, 1, 2, 3],
                 SingularGeometry::DegenerateDihedral
             )

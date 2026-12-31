@@ -104,7 +104,7 @@ messages are sentences, and breaking changes run through the workspace.
   `PreparationError` naming every atom. NAGL, UFF, OpenFF, ALPB, GBSA and
   EEQ-graph use it instead of private copies.
 - `properties::NamespacedName` is the one validated name of open vocabularies:
-  `ChargeModelName` and the custom keys of `kekule-potentials` wrap it.
+  `ChargeModelName` wraps it.
 - **Breaking:** `diagnostics` names no format's own terms.
   `FormatError::format_detail::<T>()` returns the detail only one format
   has, by its type: `mmcif::MmcifWriteErrorKind`, `pdb::PdbWriteErrorKind`,
@@ -2013,6 +2013,47 @@ messages are sentences, and breaking changes run through the workspace.
     decomposed energy must declare those keys, in order, in
     `Potential::component_keys`; `Sum` rejects a part whose energy has
     undeclared components.
+- **Breaking:** `kekule-potentials` names energy components, `Sum` part
+  labels, and singular terms with plain `&'static str` names that each
+  potential defines, as `SPEC.md` states. `ComponentKey`, `TermKey`,
+  `MAX_KEY_LEN`, and `PotentialErrorKind::InvalidKey` are removed, and nothing
+  validates a name. The well-known names are constants of the new
+  `names::components` (`BONDS`, `ANGLES`, `PROPER_TORSIONS`,
+  `IMPROPER_TORSIONS`, `VAN_DER_WAALS`, `ELECTROSTATICS`, `SOLVATION`) and
+  `names::terms` (`HARMONIC_BOND`, `HARMONIC_ANGLE`, `COSINE_ANGLE`,
+  `PROPER_TORSION`, `IMPROPER_TORSION`, `INVERSION`, `NONBONDED_PAIR`,
+  `SOLVATION`) modules, whose values are their former texts (`"bonds"`,
+  `"harmonic_bond"`). `Potential::component_keys` is `component_names`,
+  returning `&[&'static str]`; `EnergyComponent::key` is `name` and
+  `EnergyComponent` is `Copy` again; `ComponentEvaluation::key` is `name`;
+  `Energy::component` takes `&str`; `Sum::parts` yields `&'static str`
+  labels and `SumBuilder::with_part` takes one. The payloads of
+  `EvaluationErrorKind::InvalidGeometry::term`, `DuplicateComponent`,
+  `UndeclaredComponents::part`, and `PotentialErrorKind::DuplicateLabel`,
+  `PartTopologyMismatch::part`, and `DuplicateComponent` are `&'static str`;
+  `PotentialErrorKind::DuplicateComponent::key` is `name`, and the variant
+  gains `first`, the label of the earlier part that has the component.
+  `SumBuilder::with_prefixed_components` and `PotentialErrorKind::PrefixedKey`
+  are removed: a prefixed `<label>.<name>` cannot be a `&'static str`. The
+  component names of a sum's parts must stay distinct; a caller who needs
+  each part's own energy evaluates the parts of `Sum::parts`. `AlpbPotential`
+  and `GbsaPotential` keep their component names (`alpb.shift`,
+  `gbsa.surface`), now `&'static str` constants.
+  - Messages quote a name instead of showing a phrase: `The harmonic bond of
+    atom 0 and atom 1 has coincident atoms.` is `The "harmonic_bond" term of
+    atom 0 and atom 1 has coincident atoms.`, and `The solvation term of …`
+    is `The "solvation" term of …`; `Two parts of the sum are labeled
+    bonds.`, `The solvation part has a different topology layout.`, `The
+    energy decomposition repeats the van der Waals component.`, and `The
+    solvation part returned energy components other than the ones it
+    declares.` quote `"bonds"`, `"solvation"`, and `"van_der_waals"`.
+    Messages that named a custom name already quoted it and are otherwise
+    unchanged. A repeated component of a sum also names the part that has it
+    first: `The "alpb.model" part repeats the van der Waals component.` is
+    `The "alpb.model" part repeats the "van_der_waals" component of the
+    "test.vdw" part.` The messages `"…" is
+    not a valid component key.`, `"…" is not a valid term key.`, and `Cannot
+    prefix the components of the … part.` are gone with their errors.
 - **Breaking:** `ForceField::rosemary` compiles `openff-3.0.0-rc1.offxml`, not
   `openff_no_water-3.0.0-alpha2b.offxml`. It adds rigid OPC3 water and xenon,
   gives the nine monatomic ions their OPC3 parameters, and keeps every other

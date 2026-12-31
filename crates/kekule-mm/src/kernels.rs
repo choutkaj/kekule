@@ -9,7 +9,8 @@
 //! requested quantity is undefined.
 
 use kekule_core::math::{Point3, Vector3};
-use kekule_potentials::{SingularGeometry, TermKey};
+use kekule_potentials::names::terms;
+use kekule_potentials::SingularGeometry;
 
 mod neighbors;
 mod nonbonded;
@@ -32,12 +33,12 @@ pub(crate) const COMPONENTS: usize = 6;
 /// A singular interaction, reported with dense atom indices.
 #[derive(Debug)]
 pub(crate) struct Singular {
-    pub interaction: TermKey,
+    pub interaction: &'static str,
     pub atoms: Vec<usize>,
     pub kind: SingularGeometry,
 }
 
-fn singular(interaction: TermKey, atoms: &[usize], kind: SingularGeometry) -> Singular {
+fn singular(interaction: &'static str, atoms: &[usize], kind: SingularGeometry) -> Singular {
     Singular {
         interaction,
         atoms: atoms.to_vec(),
@@ -121,7 +122,7 @@ pub(crate) fn bonds(
         if gradients.enabled() {
             if r2 < MIN_DISTANCE_SQUARED {
                 return Err(singular(
-                    TermKey::HARMONIC_BOND,
+                    terms::HARMONIC_BOND,
                     &term.atoms,
                     SingularGeometry::CoincidentAtoms,
                 ));
@@ -152,7 +153,7 @@ pub(crate) fn angles(
         // cosine terms underflow are indistinguishable from zero.
         if r1 == 0.0 || r2 == 0.0 || (normal == Vector3::zero() && cosine == 0.0) {
             return Err(singular(
-                TermKey::HARMONIC_ANGLE,
+                terms::HARMONIC_ANGLE,
                 &term.atoms,
                 SingularGeometry::DegenerateAngle,
             ));
@@ -168,7 +169,7 @@ pub(crate) fn angles(
         if norm == 0.0 {
             if offset.abs() > 1e-12 && term.k != 0.0 {
                 return Err(singular(
-                    TermKey::HARMONIC_ANGLE,
+                    terms::HARMONIC_ANGLE,
                     &term.atoms,
                     SingularGeometry::LinearAngle,
                 ));
@@ -222,7 +223,7 @@ pub(crate) fn cosine_angles(
         let (lu, lv) = (u.norm_squared().sqrt(), v.norm_squared().sqrt());
         if lu == 0.0 || lv == 0.0 || !(lu * lv).is_normal() {
             return Err(singular(
-                TermKey::COSINE_ANGLE,
+                terms::COSINE_ANGLE,
                 &term.atoms,
                 SingularGeometry::DegenerateAngle,
             ));
@@ -262,7 +263,7 @@ pub(crate) fn cosine_angles(
                     // d(theta)/d(cos) = -1 / sin(theta), undefined at zero.
                     if sin2 <= 0.0 {
                         return Err(singular(
-                            TermKey::COSINE_ANGLE,
+                            terms::COSINE_ANGLE,
                             &term.atoms,
                             SingularGeometry::LinearAngle,
                         ));
@@ -310,7 +311,7 @@ pub(crate) fn inversions(
         // Without a plane or an out-of-plane bond the angle is undefined.
         if ln < 1e-18 || ld < 1e-12 {
             return Err(singular(
-                TermKey::INVERSION,
+                terms::INVERSION,
                 &term.atoms,
                 SingularGeometry::DegenerateOutOfPlane,
             ));
@@ -329,7 +330,7 @@ pub(crate) fn inversions(
         if sin_y == 0.0 {
             if d_sin != 0.0 {
                 return Err(singular(
-                    TermKey::INVERSION,
+                    terms::INVERSION,
                     &term.atoms,
                     SingularGeometry::DegenerateOutOfPlane,
                 ));
@@ -353,7 +354,7 @@ pub(crate) fn inversions(
 
 pub(crate) fn torsions(
     component: usize,
-    interaction: &TermKey,
+    interaction: &'static str,
     terms: &[PeriodicTorsion],
     x: &[Point3],
     gradients: &mut Gradients<'_>,
@@ -368,7 +369,7 @@ pub(crate) fn torsions(
         let points = term.atoms.map(|atom| x[atom]);
         let Some(phi) = dihedral(points) else {
             return Err(singular(
-                interaction.clone(),
+                interaction,
                 &term.atoms,
                 SingularGeometry::DegenerateDihedral,
             ));

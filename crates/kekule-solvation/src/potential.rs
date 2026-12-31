@@ -12,16 +12,17 @@ use kekule_core::math::Vector3;
 use kekule_core::structure::StructureView;
 use kekule_core::topology::{AtomIndex, Molecule, Topology};
 use kekule_core::units::MolarEnergy;
+use kekule_potentials::names::terms;
 use kekule_potentials::{
-    check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
-    Potential, SingularGeometry, TermKey, Workspace,
+    check_structure, ComponentEvaluation, Energy, EnergyComponent, EvaluationError, Potential,
+    SingularGeometry, Workspace,
 };
 
 use crate::model::{Gradients, Model, Scratch, TERMS};
 use crate::{parameters, typing, AlpbParameters, SolvationError, SolvationErrorKind};
 
 /// The components in the order of the model's terms.
-static KEYS: [ComponentKey; TERMS] = [
+static NAMES: [&str; TERMS] = [
     AlpbPotential::GENERALIZED_BORN,
     AlpbPotential::SHAPE,
     AlpbPotential::SURFACE_TENSION,
@@ -62,17 +63,17 @@ pub struct AlpbPotential {
 
 impl AlpbPotential {
     /// The generalized Born energy of the charges, `alpb.generalized_born`.
-    pub const GENERALIZED_BORN: ComponentKey = ComponentKey::from_static("alpb.generalized_born");
+    pub const GENERALIZED_BORN: &'static str = "alpb.generalized_born";
     /// The correction for the solute's shape, `alpb.shape`; 0 for a solute
     /// without net charge.
-    pub const SHAPE: ComponentKey = ComponentKey::from_static("alpb.shape");
+    pub const SHAPE: &'static str = "alpb.shape";
     /// The surface tension of the accessible surface, `alpb.surface_tension`.
-    pub const SURFACE_TENSION: ComponentKey = ComponentKey::from_static("alpb.surface_tension");
+    pub const SURFACE_TENSION: &'static str = "alpb.surface_tension";
     /// The correction for exposed charges, `alpb.charge_surface`: each atom's
     /// squared charge times the exposed fraction of its surface.
-    pub const CHARGE_SURFACE: ComponentKey = ComponentKey::from_static("alpb.charge_surface");
+    pub const CHARGE_SURFACE: &'static str = "alpb.charge_surface";
     /// The constant shift of the parameter set, `alpb.shift`.
-    pub const SHIFT: ComponentKey = ComponentKey::from_static("alpb.shift");
+    pub const SHIFT: &'static str = "alpb.shift";
 
     /// Prepares the solvation model of the topology that `charges` belong to.
     ///
@@ -179,13 +180,14 @@ impl AlpbPotential {
             &mut Scratch::default(),
             &mut Gradients::Terms(&mut gradients),
         )?;
-        KEYS.iter()
+        NAMES
+            .iter()
             .zip(energies)
             .zip(gradients)
-            .map(|((key, energy), gradient)| {
+            .map(|((&name, energy), gradient)| {
                 ComponentEvaluation::new(
                     structure,
-                    key.clone(),
+                    name,
                     MolarEnergy::from_kj_per_mol(energy),
                     gradient,
                 )
@@ -209,7 +211,7 @@ impl AlpbPotential {
 /// The failure for two atoms, by index, at the same place.
 pub(crate) fn coincident(atoms: [usize; 2]) -> EvaluationError {
     EvaluationError::invalid_geometry(
-        TermKey::SOLVATION,
+        terms::SOLVATION,
         atoms
             .map(|i| {
                 AtomIndex::new(u32::try_from(i).expect("atom positions fit the atom index width"))
@@ -220,9 +222,11 @@ pub(crate) fn coincident(atoms: [usize; 2]) -> EvaluationError {
 }
 
 fn energy_from(energies: [f64; TERMS]) -> Result<Energy, EvaluationError> {
-    Energy::from_components(KEYS.iter().zip(energies).map(|(key, energy)| {
-        EnergyComponent::new(key.clone(), MolarEnergy::from_kj_per_mol(energy))
-    }))
+    Energy::from_components(
+        NAMES.iter().zip(energies).map(|(&name, energy)| {
+            EnergyComponent::new(name, MolarEnergy::from_kj_per_mol(energy))
+        }),
+    )
 }
 
 impl Potential for AlpbPotential {
@@ -236,8 +240,8 @@ impl Potential for AlpbPotential {
     }
 
     /// The five components named by this type's constants, in their order.
-    fn component_keys(&self) -> &[ComponentKey] {
-        &KEYS
+    fn component_names(&self) -> &[&'static str] {
+        &NAMES
     }
 
     /// Accumulates the gradient in the workspace's buffer, and keeps the

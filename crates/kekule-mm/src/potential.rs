@@ -6,9 +6,10 @@ use kekule_core::diagnostics::TopologyMismatch;
 use kekule_core::structure::StructureView;
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
 use kekule_core::units::{Length, MolarEnergy};
+use kekule_potentials::names::{components, terms};
 use kekule_potentials::{
-    check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
-    Potential, TermKey, Workspace,
+    check_structure, ComponentEvaluation, Energy, EnergyComponent, EvaluationError, Potential,
+    Workspace,
 };
 
 use crate::error::{non_negative, MmParameter, MmSystemError, MmSystemErrorKind};
@@ -21,13 +22,13 @@ const LIST_SKIN: f64 = 0.15;
 /// Every component an [`MmPotential`] can report, in [`Energy::components`]
 /// order and in kernel index order. A system without charges reports the
 /// first five.
-static KEYS: [ComponentKey; kernels::COMPONENTS] = [
-    ComponentKey::BONDS,
-    ComponentKey::ANGLES,
-    ComponentKey::PROPER_TORSIONS,
-    ComponentKey::IMPROPER_TORSIONS,
-    ComponentKey::VAN_DER_WAALS,
-    ComponentKey::ELECTROSTATICS,
+static NAMES: [&str; kernels::COMPONENTS] = [
+    components::BONDS,
+    components::ANGLES,
+    components::PROPER_TORSIONS,
+    components::IMPROPER_TORSIONS,
+    components::VAN_DER_WAALS,
+    components::ELECTROSTATICS,
 ];
 
 /// An [`MmSystem`] prepared for evaluation as a [`Potential`].
@@ -90,7 +91,7 @@ static KEYS: [ComponentKey; kernels::COMPONENTS] = [
 #[derive(Debug, Clone)]
 pub struct MmPotential {
     system: Arc<MmSystem>,
-    keys: &'static [ComponentKey],
+    names: &'static [&'static str],
     bonds: Vec<kernels::HarmonicBond>,
     harmonic_angles: Vec<kernels::HarmonicAngle>,
     cosine_angles: Vec<kernels::CosineAngle>,
@@ -214,14 +215,14 @@ impl MmPotential {
             fixed: Vec::new(),
             skin: LIST_SKIN,
         });
-        let keys = if system.charges().is_some() {
-            &KEYS[..]
+        let names = if system.charges().is_some() {
+            &NAMES[..]
         } else {
-            &KEYS[..kernels::ELECTROSTATICS]
+            &NAMES[..kernels::ELECTROSTATICS]
         };
         Self {
             system,
-            keys,
+            names,
             bonds,
             harmonic_angles,
             cosine_angles,
@@ -307,14 +308,14 @@ impl MmPotential {
         let Gradients::Components(gradients) = gradients else {
             unreachable!("component gradients were requested");
         };
-        self.keys
+        self.names
             .iter()
             .zip(energies)
             .zip(gradients)
-            .map(|((key, energy), gradient)| {
+            .map(|((&name, energy), gradient)| {
                 ComponentEvaluation::new(
                     structure,
-                    key.clone(),
+                    name,
                     MolarEnergy::from_kj_per_mol(energy),
                     gradient,
                 )
@@ -351,7 +352,7 @@ impl MmPotential {
         energies[kernels::ANGLES] = harmonic + cosine;
         energies[kernels::PROPER_TORSIONS] = kernels::torsions(
             kernels::PROPER_TORSIONS,
-            &TermKey::PROPER_TORSION,
+            terms::PROPER_TORSION,
             &self.proper_torsions,
             x,
             gradients,
@@ -359,7 +360,7 @@ impl MmPotential {
         .map_err(located)?;
         let impropers = kernels::torsions(
             kernels::IMPROPER_TORSIONS,
-            &TermKey::IMPROPER_TORSION,
+            terms::IMPROPER_TORSION,
             &self.improper_torsions,
             x,
             gradients,
@@ -377,8 +378,8 @@ impl MmPotential {
     }
 
     fn energy_from(&self, energies: [f64; kernels::COMPONENTS]) -> Result<Energy, EvaluationError> {
-        Energy::from_components(self.keys.iter().zip(energies).map(|(key, energy)| {
-            EnergyComponent::new(key.clone(), MolarEnergy::from_kj_per_mol(energy))
+        Energy::from_components(self.names.iter().zip(energies).map(|(&name, energy)| {
+            EnergyComponent::new(name, MolarEnergy::from_kj_per_mol(energy))
         }))
     }
 }
@@ -397,8 +398,8 @@ impl Potential for MmPotential {
 
     /// Bonds, angles, proper torsions, improper torsions, van der Waals and,
     /// for a system with charges, electrostatics.
-    fn component_keys(&self) -> &[ComponentKey] {
-        self.keys
+    fn component_names(&self) -> &[&'static str] {
+        self.names
     }
 
     /// Accumulates the gradient in the workspace's buffer, keeps the
