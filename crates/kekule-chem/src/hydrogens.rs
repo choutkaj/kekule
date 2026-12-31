@@ -260,7 +260,7 @@ fn add_hydrogens_to_molecule(
                 }
                 ImplicitHydrogens::Inferred => (
                     perception
-                        .implicit_hydrogens(molecule, parent)
+                        .implicit_hydrogens(parent)
                         .ok_or_else(missing_valence)?,
                     AddedHydrogenOrigin::Inferred,
                 ),
@@ -350,7 +350,7 @@ pub(crate) fn remove_hydrogens_keeping(
     for (hydrogen, parent, _) in &candidates {
         let stereo_is_collapsible = stereo_hydrogen_is_collapsible(
             molecule,
-            &|atom| perception.implicit_hydrogens(molecule, atom),
+            &|atom| perception.implicit_hydrogens(atom),
             *hydrogen,
             *parent,
             &candidate_ids,
@@ -380,7 +380,7 @@ pub(crate) fn remove_hydrogens_keeping(
     let mut expected_totals = BTreeMap::<AtomIndex, usize>::new();
     for (parent, hydrogens) in &by_parent {
         let implicit = perception
-            .implicit_hydrogens(molecule, *parent)
+            .implicit_hydrogens(*parent)
             .ok_or_else(missing_valence)?;
         expected_totals.insert(*parent, implicit + hydrogens.len());
     }

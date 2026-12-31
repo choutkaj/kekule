@@ -88,11 +88,13 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
         let mut editor = TopologyEditor::new();
         editor.add_atom(atom).unwrap();
         let (original, _) = editor.finish().unwrap();
+        let empty = Perception::empty(&original);
+        let unperceived = Perceived::new(&original, &empty).unwrap();
         for options in [
             smiles::SmilesWriteOptions::ordinary(),
             smiles::SmilesWriteOptions::isomeric(),
         ] {
-            let error = smiles::write(&original, options)
+            let error = smiles::write(unperceived, options)
                 .map(|(text, _)| text)
                 .unwrap_err();
             assert_eq!(
@@ -101,7 +103,7 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
             );
         }
         if map.is_some() || charge != 0 {
-            let error = smiles::write(&original, smiles::SmilesWriteOptions::canonical())
+            let error = smiles::write(unperceived, smiles::SmilesWriteOptions::canonical())
                 .map(|(text, _)| text)
                 .unwrap_err();
             assert_eq!(
@@ -141,7 +143,9 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
 #[test]
 fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
     let inferred = molecule("[H]C");
-    let error = smiles::write(&inferred, smiles::SmilesWriteOptions::canonical())
+    let empty = Perception::empty(&inferred);
+    let unperceived = Perceived::new(&inferred, &empty).unwrap();
+    let error = smiles::write(unperceived, smiles::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap_err();
     assert_eq!(
@@ -150,13 +154,7 @@ fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
     );
     assert_eq!(
         error.message(),
-        "Cannot normalize the hydrogens of the molecule."
-    );
-    assert_eq!(
-        std::error::Error::source(&error)
-            .expect("the hydrogen transform failure is the source")
-            .to_string(),
-        "Hydrogen counts are not perceived. Perceive valence first."
+        "The molecule has no valence perception. Perceive it first."
     );
     // The perceived molecule, and one whose counts are fixed.
     let fixed = molecule("[H][CH3]");
@@ -187,11 +185,13 @@ fn canonical_bracket_hydrogens_are_materialized_after_explicit_perception() {
     let carbon = Atom::new(Element::from_symbol("C").unwrap()).with_atom_map(NonZeroU32::new(7));
     editor.add_atom(carbon).unwrap();
     let (methane, _) = editor.finish().unwrap();
-    assert!(
-        smiles::write(&methane, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .is_err()
-    );
+    let empty = Perception::empty(&methane);
+    assert!(smiles::write(
+        Perceived::new(&methane, &empty).unwrap(),
+        smiles::SmilesWriteOptions::canonical()
+    )
+    .map(|(text, _)| text)
+    .is_err());
     let perception = Perception::of(&methane).unwrap();
     let methane = Perceived::new(&methane, &perception).unwrap();
     let written = smiles::write(methane, smiles::SmilesWriteOptions::canonical())

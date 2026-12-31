@@ -764,11 +764,13 @@ fn choose_directional_bonds(
                 .filter(|(id, bond)| *id != value.bond && bond.order() == BondOrder::Single)
                 .map(|(id, bond)| {
                     (
-                        rank(bond.other_atom(endpoint)),
+                        rank(bond.other_atom(endpoint).expect("the bond joins the atom")),
                         DoubleBondPrintableCarrierBond {
                             bond: id,
                             invert_direction: carrier
-                                != StereoCarrier::Atom(bond.other_atom(endpoint)),
+                                != StereoCarrier::Atom(
+                                    bond.other_atom(endpoint).expect("the bond joins the atom"),
+                                ),
                         },
                     )
                 })
@@ -873,7 +875,7 @@ fn implicit_double_bond_printable_carrier_bond(
         if bond_id == focus_bond || bond.order() != BondOrder::Single {
             continue;
         }
-        let other = bond.other_atom(endpoint);
+        let other = bond.other_atom(endpoint).expect("the bond joins the atom");
         if other != other_endpoint {
             candidates.push(bond_id);
         }
@@ -1408,7 +1410,11 @@ pub(super) fn smiles_incident_bonds_for_style(
                 smiles_bond_order(bond.order())?
             }
         };
-        incident.push((bond_id, order, bond.other_atom(atom_id)));
+        incident.push((
+            bond_id,
+            order,
+            bond.other_atom(atom_id).expect("the bond joins the atom"),
+        ));
     }
     incident.sort_by_key(|(bond_id, _, atom)| (*atom, *bond_id));
     Ok(incident)

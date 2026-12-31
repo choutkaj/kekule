@@ -227,7 +227,7 @@ fn is_rdkit_oxohalogen(graph: &Graph, atom_id: AtomIndex, atom: &Atom) -> bool {
         .flatten()
         .all(|(_, bond)| {
             graph
-                .atom(bond.other_atom(atom_id))
+                .atom(bond.other_atom(atom_id).expect("the bond joins the atom"))
                 .is_some_and(|neighbor| neighbor.element.symbol() == "O")
         })
 }
@@ -241,7 +241,7 @@ fn oxo_bonds_to_oxygen(graph: &Graph, atom_id: AtomIndex) -> Vec<(AtomIndex, Bon
             if bond.order != BondOrder::Double {
                 return None;
             }
-            let oxygen_id = bond.other_atom(atom_id);
+            let oxygen_id = bond.other_atom(atom_id).expect("the bond joins the atom");
             let oxygen = graph.atom(oxygen_id)?;
             (oxygen.element.symbol() == "O").then_some((oxygen_id, bond_id))
         })

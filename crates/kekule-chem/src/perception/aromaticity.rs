@@ -374,7 +374,7 @@ fn atom_noncyclic_pi_neighbor(mol: Perceived<'_>, atom_id: AtomIndex) -> Option<
                 bond.order(),
                 BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple
             ))
-        .then_some(bond.other_atom(atom_id))
+        .then_some(bond.other_atom(atom_id).expect("the bond joins the atom"))
     })
 }
 

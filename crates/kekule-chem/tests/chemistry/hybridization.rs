@@ -147,7 +147,7 @@ fn implicit_and_explicit_hydrogens_count_alike() {
         assert!(
             molecule
                 .atom_ids()
-                .all(|atom| perception.implicit_hydrogens(&molecule, atom) == Some(0)),
+                .all(|atom| perception.implicit_hydrogens(atom) == Some(0)),
             "{text}"
         );
         let explicit = of(&molecule, &perception);

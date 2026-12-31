@@ -182,7 +182,7 @@ pub(crate) fn removable_hydrogen_in(
         return Ok(Err(RetainedHydrogenReason::MultipleNeighbors));
     }
     let (bond_id, bond) = incident[0];
-    let parent = bond.other_atom(hydrogen);
+    let parent = bond.other_atom(hydrogen).expect("the bond joins the atom");
     if molecule.require_atom(parent)?.element.atomic_number() == 1 {
         return Ok(Err(RetainedHydrogenReason::HydrogenNeighbor));
     }

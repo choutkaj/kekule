@@ -33,9 +33,10 @@ use kekule_core::molecule::valence_model::{
     allowed_valences_with_charge, bond_order_valence, is_rdkit_early_element,
     rdkit_valence_violation,
 };
-use kekule_core::molecule::{Atom, Bond, BondOrder, Element, ImplicitHydrogens};
-use kekule_core::topology::Topology;
+use kekule_core::molecule::{BondOrder, Element, ImplicitHydrogens};
+use kekule_core::stereo::StereoElementId;
 use kekule_core::topology::{AtomIndex, BondIndex};
+use kekule_core::topology::{EditMap, Topology, TopologyEditor};
 
 /// Most branches one kekulization may take. Fused systems of ligands need a
 /// handful.
@@ -63,6 +64,15 @@ pub(super) struct Site {
 pub(super) struct Frame {
     /// The molecule without ordinary hydrogen atoms, with rings perceived.
     molecule: Topology,
+    /// [`Self::molecule`] without stereo.
+    unstereo: Topology,
+    /// [`Self::unstereo`] with the hydrogen counts and charges of the input
+    /// state, which projections start from so that they change only the
+    /// atoms whose state differs.
+    stated: Topology,
+    /// [`Self::molecule`] with the counts and charges of the input state,
+    /// when stating them changes none of its stereo.
+    stated_stereo: Option<Topology>,
     /// The ring basis of `molecule`, which every projection shares.
     perception: Perception,
     sites: Vec<Site>,
@@ -104,7 +114,7 @@ impl Frame {
             let mut counts = Perception::empty(heavy);
             if heavy
                 .atom_ids()
-                .any(|atom| counts.implicit_hydrogens(heavy, atom).is_none())
+                .any(|atom| counts.implicit_hydrogens(atom).is_none())
             {
                 perceive_valence(heavy, &mut counts, permissive).map_err(perception)?;
             }
@@ -117,7 +127,7 @@ impl Frame {
         let hydrogens = heavy
             .atom_ids()
             .map(|atom| {
-                let count = (after.implicit_hydrogens(&heavy, atom)).expect("counts are resolved");
+                let count = (after.implicit_hydrogens(atom)).expect("counts are resolved");
                 u8::try_from(count).expect("a hydrogen count fits its declaration")
             })
             .collect::<Vec<_>>();
@@ -129,7 +139,7 @@ impl Frame {
         let mut rings = Perception::empty(&heavy);
         perceive_rings(&heavy, &mut rings, options).map_err(perception)?;
 
-        let frame = Self::of_heavy(heavy, rings)?;
+        let mut frame = Self::of_heavy(heavy, rings)?;
         let mut state = State {
             hydrogens,
             charges: frame
@@ -141,6 +151,7 @@ impl Frame {
             aromatic_atoms: vec![false; frame.atom_count()],
             aromatic_bonds: vec![false; frame.bond_count()],
         };
+        frame.state_bases(&state)?;
         state.canonicalize(&frame)?;
         Ok((frame, state, removal))
     }
@@ -171,7 +182,14 @@ impl Frame {
                 let mut neighbors = molecule
                     .incident_bonds(atom)
                     .expect("live atom")
-                    .map(|(id, bond)| (bond.other_atom(atom).index(), id.index()))
+                    .map(|(id, bond)| {
+                        (
+                            bond.other_atom(atom)
+                                .expect("the bond joins the atom")
+                                .index(),
+                            id.index(),
+                        )
+                    })
                     .collect::<Vec<_>>();
                 neighbors.sort_unstable();
                 neighbors
@@ -216,6 +234,7 @@ impl Frame {
             .iter()
             .map(|ring| ring.bonds().iter().map(|bond| bond.index()).collect())
             .collect();
+        let unstereo = without_stereo(&molecule)?;
         let mut frame = Self {
             sites,
             neighbors,
@@ -223,6 +242,9 @@ impl Frame {
             bond_in_ring,
             skeleton_ranks: Vec::new(),
             canonicalized: RefCell::default(),
+            stated: unstereo.clone(),
+            unstereo,
+            stated_stereo: None,
             molecule,
             perception,
         };
@@ -233,19 +255,17 @@ impl Frame {
             aromatic_atoms: Vec::new(),
             aromatic_bonds: Vec::new(),
         };
-        let skeleton = frame.project(&bare);
-        frame.skeleton_ranks = kekule_ranks(Perceived::unchecked(&skeleton, &frame.perception))?;
+        frame.skeleton_ranks = frame.read_projection(&bare, |skeleton| {
+            kekule_ranks(Perceived::unchecked(
+                skeleton,
+                &frame.perception_of(skeleton),
+            ))
+        })?;
         Ok(frame)
     }
 
     pub(super) fn molecule(&self) -> &Topology {
         &self.molecule
-    }
-
-    /// The ring basis of the frame, which holds for every projection: they
-    /// change no connectivity.
-    pub(super) fn perception(&self) -> &Perception {
-        &self.perception
     }
 
     pub(super) fn atom_count(&self) -> usize {
@@ -300,46 +320,123 @@ impl Frame {
 
     /// Whether the valence of one of `atoms` breaks the valence model.
     fn has_invalid_valence(&self, state: &State, atoms: &[usize]) -> bool {
-        let projected = self.project_atoms(state, atoms.iter().copied());
+        let mut draft = self.unstereo.edit();
+        self.apply(&mut draft, state, atoms.iter().copied());
+        let projected = draft.as_topology().expect("a projection removes nothing");
         atoms.iter().any(|&atom| {
             let id = AtomIndex::new(atom as u32);
             let site = projected.atom(id).expect("live atom");
-            rdkit_valence_violation(&projected, id, site).is_some()
+            rdkit_valence_violation(projected, id, site).is_some()
         })
     }
 
-    /// A private copy with the chemistry of `state`, its rings installed and
-    /// without stereo.
-    pub(super) fn project(&self, state: &State) -> Topology {
-        let mut projected = self.project_with_stereo(state);
-        projected.clear_stereo_unchecked();
-        projected
+    /// `read` of the chemistry of `state` without stereo, for kernels that
+    /// only read it: the working state of [`Self::draft`], lent unpublished.
+    /// Nothing is removed from it, so its atoms and bonds are the frame's and
+    /// [`Self::perception_of`] holds for it.
+    fn read_projection<R>(&self, state: &State, read: impl FnOnce(&Topology) -> R) -> R {
+        let mut draft = self.draft(state, None);
+        read(draft.as_topology().expect("a projection removes nothing"))
     }
 
-    /// [`Self::project`] with the stereo of the input.
-    pub(super) fn project_with_stereo(&self, state: &State) -> Topology {
-        self.project_atoms(state, 0..self.atom_count())
+    /// A draft of the frame's molecule with the chemistry of `state`. It
+    /// keeps the input's stereo but `cleared` with `Some(cleared)`, and none
+    /// with `None`. The draft states every hydrogen count itself.
+    pub(super) fn draft(
+        &self,
+        state: &State,
+        cleared: Option<&BTreeSet<StereoElementId>>,
+    ) -> TopologyEditor {
+        let mut editor = match cleared {
+            None => self.stated.edit(),
+            Some(cleared) => {
+                let mut editor = self.stated_stereo.as_ref().unwrap_or(&self.molecule).edit();
+                // Stereo goes before the orders change, which would prune the
+                // elements on changed bonds.
+                for &id in cleared {
+                    editor
+                        .remove_stereo_element(id)
+                        .expect("a cleared element is live");
+                }
+                editor
+            }
+        };
+        self.apply(&mut editor, state, 0..self.atom_count());
+        editor
     }
 
-    fn project_atoms(&self, state: &State, atoms: impl IntoIterator<Item = usize>) -> Topology {
-        let mut projected = self.molecule.clone();
+    /// Gives the draft `editor` of the frame's molecule the charges and
+    /// hydrogens of `state` on `atoms` and every bond order of `state`, and
+    /// stops it settling hydrogen counts.
+    fn apply(
+        &self,
+        editor: &mut TopologyEditor,
+        state: &State,
+        atoms: impl IntoIterator<Item = usize>,
+    ) {
+        editor.set_settles(false);
         for atom in atoms {
-            let site: &mut Atom = projected
-                .atom_mut_unchecked(AtomIndex::new(atom as u32))
-                .expect("live atom");
-            *site = site
+            let id = AtomIndex::new(atom as u32);
+            let site = editor.atom(id).expect("live atom");
+            let stated = site
                 .clone()
                 .with_formal_charge(state.charges[atom])
                 .with_hydrogens(ImplicitHydrogens::Fixed(state.hydrogens[atom]));
+            if &stated != site {
+                editor.replace_atom(id, stated).expect("live atom");
+            }
         }
         for (bond, order) in state.orders.iter().enumerate() {
-            let stored = projected
-                .bond_mut_unchecked(BondIndex::new(bond as u32))
-                .expect("live bond");
-            *stored = Bond::new(stored.a(), stored.b(), *order);
+            editor
+                .set_bond_order(BondIndex::new(bond as u32), *order)
+                .expect("an unsettled draft changes the order of a live bond");
         }
-        projected
     }
+
+    /// Makes projections start from the counts and charges of `input`.
+    fn state_bases(&mut self, input: &State) -> Result<(), ChemistryError> {
+        let mut stated = self.unstereo.edit();
+        self.apply(&mut stated, input, 0..self.atom_count());
+        self.stated = publish(stated)?;
+        if self.molecule.stereo_elements().next().is_some() {
+            let mut stated = self.molecule.edit();
+            self.apply(&mut stated, input, 0..self.atom_count());
+            let stated = publish(stated)?;
+            let same_stereo = stated.stereo_elements().eq(self.molecule.stereo_elements())
+                && stated.stereo_groups().eq(self.molecule.stereo_groups());
+            self.stated_stereo = same_stereo.then_some(stated);
+        }
+        Ok(())
+    }
+
+    /// The frame's ring basis for `projected`, a projection of this frame:
+    /// projections change no connectivity, so the basis holds for each.
+    pub(super) fn perception_of(&self, projected: &Topology) -> Perception {
+        self.perception.rebound_to(projected)
+    }
+}
+
+/// `molecule` without its stereo.
+fn without_stereo(molecule: &Topology) -> Result<Topology, ChemistryError> {
+    let mut editor = molecule.edit();
+    editor.clear_stereo();
+    publish(editor)
+}
+
+/// Publishes a projection draft, whose atoms and bonds keep their indices.
+pub(super) fn publish(editor: TopologyEditor) -> Result<Topology, ChemistryError> {
+    publish_mapped(editor).map(|(projected, _)| projected)
+}
+
+/// [`publish`] with its map, which keeps every atom and bond.
+pub(super) fn publish_mapped(
+    editor: TopologyEditor,
+) -> Result<(Topology, EditMap), ChemistryError> {
+    let (projected, map) = editor
+        .finish()
+        .map_err(|error| error::publication(error.into_parts().0))?;
+    debug_assert!(map.is_identity(), "a projection keeps every atom and bond");
+    Ok((projected, map))
 }
 
 impl State {
@@ -546,9 +643,12 @@ impl State {
         if frame.rings.is_empty() {
             return Ok(());
         }
-        let projected = frame.project(self);
-        let mut perceived = frame.perception.clone();
-        perceive_aromatic_perimeters_in_place(&projected, &mut perceived).map_err(perception)?;
+        let perceived = frame.read_projection(self, |projected| {
+            let mut perceived = frame.perception_of(projected);
+            perceive_aromatic_perimeters_in_place(projected, &mut perceived)
+                .map_err(perception)
+                .map(|()| perceived)
+        })?;
         let aromaticity = perceived.aromaticity().expect("aromaticity is perceived");
         for atom in aromaticity.atoms() {
             self.aromatic_atoms[atom.index()] = true;
@@ -575,10 +675,11 @@ impl State {
                 demand[b] = true;
             }
         }
-        let projected = frame.project(self);
-        let mut perceived = frame.perception.clone();
-        install_aromaticity(self, &mut perceived);
-        let ranks = kekule_ranks(Perceived::unchecked(&projected, &perceived))?;
+        let ranks = frame.read_projection(self, |projected| {
+            let mut perceived = frame.perception_of(projected);
+            install_aromaticity(self, &mut perceived);
+            kekule_ranks(Perceived::unchecked(projected, &perceived))
+        })?;
         let localized = self.kekulize(frame, &free, demand, &ranks);
         debug_assert!(localized, "a localized state has a Kekulé form");
         Ok(())

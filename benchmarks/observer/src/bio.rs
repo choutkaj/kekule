@@ -341,7 +341,7 @@ fn superposition(document: &MmcifDocument) -> Result<Facts, Failure> {
     )
     .map_err(|e| Failure::new("superposition", e))?
     .into_iter()
-    .map(|value| Length::from_nm(value).as_angstrom())
+    .map(|value| value.as_angstrom())
     .collect::<Vec<_>>();
     let mut facts = vec![json!(["alpha", "count", count])];
     for (provenance, value) in interpretation.provenance().iter().zip(rmsd) {

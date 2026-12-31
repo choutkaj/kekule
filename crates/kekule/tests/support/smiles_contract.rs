@@ -79,7 +79,7 @@ pub(crate) fn check_molecule(source: Perceived<'_>) -> usize {
     // Unsupported content and resource exhaustion are valid writer outcomes.
     // Once a writer succeeds, every subsequent round-trip check is mandatory.
     for written in [
-        smiles::write(source, smiles::SmilesWriteOptions::default()).map(|(text, _)| text),
+        smiles::write(source, smiles::SmilesWriteOptions::ordinary()).map(|(text, _)| text),
         smiles::write(source, smiles::SmilesWriteOptions::isomeric()).map(|(text, _)| text),
         canonical.clone(),
     ]

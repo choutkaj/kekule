@@ -197,7 +197,7 @@ fn charge_partner(
 ) -> Option<AtomIndex> {
     let (mut chalcogen, mut acceptor) = (None, None);
     for (_, bond) in mol.incident_bonds(atom_id)? {
-        let neighbor_id = bond.other_atom(atom_id);
+        let neighbor_id = bond.other_atom(atom_id).expect("the bond joins the atom");
         let neighbor = mol.atom(neighbor_id)?;
         if bond.order() != BondOrder::Single
             || neighbor.formal_charge() != 0
@@ -252,7 +252,7 @@ pub fn is_metal_donor(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> bool {
     let mut metal_valence = 0;
     for (_, bond) in bonds {
         if mol
-            .atom(bond.other_atom(atom_id))
+            .atom(bond.other_atom(atom_id).expect("the bond joins the atom"))
             .is_some_and(|neighbor| is_metal(neighbor.element()))
         {
             metal_valence += bond_order_valence(bond.order());

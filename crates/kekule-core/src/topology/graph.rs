@@ -126,7 +126,7 @@ impl Graph {
     ) -> Option<impl ExactSizeIterator<Item = AtomIndex> + '_> {
         Some(
             self.incident_bonds(id)?
-                .map(move |(_, bond)| bond.other_atom(id)),
+                .map(move |(_, bond)| bond.other_atom(id).expect("the bond joins the atom")),
         )
     }
 

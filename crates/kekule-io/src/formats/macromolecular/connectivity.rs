@@ -924,7 +924,15 @@ impl<'r> Resolver<'r, '_> {
                 .incident_bonds(site.atom)
                 .into_iter()
                 .flatten()
-                .map(|(bond, state)| (bond, state.other_atom(site.atom), state.order()))
+                .map(|(bond, state)| {
+                    (
+                        bond,
+                        state
+                            .other_atom(site.atom)
+                            .expect("the bond joins the atom"),
+                        state.order(),
+                    )
+                })
                 .collect::<Vec<_>>();
             for (bond, other, order) in incident {
                 if bond_ids.contains(&bond) {
@@ -1666,7 +1674,7 @@ impl<'r> Resolver<'r, '_> {
                     .require_incident_bonds(donor)
                     .map_err(graph_error)?
                 {
-                    let partner = bond.other_atom(donor);
+                    let partner = bond.other_atom(donor).expect("the bond joins the atom");
                     if pairs.contains(&[donor.min(partner), donor.max(partner)]) {
                         bonds.add_undecided();
                     } else {
@@ -2073,7 +2081,7 @@ impl<'r> Resolver<'r, '_> {
             .require_incident_bonds(atom)
             .map_err(graph_error)?
             .filter(|(_, bond)| bond.order() != BondOrder::Dative)
-            .map(|(_, bond)| bond.other_atom(atom))
+            .map(|(_, bond)| bond.other_atom(atom).expect("the bond joins the atom"))
             .any(|neighbor| neighbor != partner && residue.site(neighbor).is_none()))
     }
 
@@ -2522,7 +2530,7 @@ impl<'r> Resolver<'r, '_> {
             .require_incident_bonds(site.atom)
             .map_err(graph_error)?
             .map(|(_, bond)| {
-                let neighbor = bond.other_atom(site.atom);
+                let neighbor = bond.other_atom(site.atom).expect("the bond joins the atom");
                 let inside = residue.site(neighbor);
                 let hydrogen = inside
                     .filter(|site| is_hydrogen(site.element))

@@ -428,7 +428,7 @@ impl TopologyEditor {
         let mut changes = ValenceChanges::default();
         for &atom in &atoms {
             for (_, bond) in self.require_incident_bonds(atom)? {
-                let other = bond.other_atom(atom);
+                let other = bond.other_atom(atom).expect("the bond joins the atom");
                 if !atoms.contains(&other) {
                     changes.change(other, Some(bond.order), None);
                 }

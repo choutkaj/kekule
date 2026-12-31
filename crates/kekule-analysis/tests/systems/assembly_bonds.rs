@@ -119,7 +119,7 @@ fn a_disulfide_to_a_symmetry_mate_bonds_the_copies() {
     let perception = Perception::of(topology).unwrap();
     for (index, atom) in topology.atoms() {
         if atom.element().symbol() == "S" {
-            assert_eq!(perception.total_hydrogens(topology, index), Some(0));
+            assert_eq!(perception.total_hydrogens(index), Some(0));
         }
     }
 }

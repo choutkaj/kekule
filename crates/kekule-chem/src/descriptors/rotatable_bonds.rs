@@ -288,7 +288,7 @@ fn atom_profiles(
                 if !is_ordinary_covalent(bond.order()) {
                     continue;
                 }
-                let neighbor = bond.other_atom(atom);
+                let neighbor = bond.other_atom(atom).expect("the bond joins the atom");
                 if molecule
                     .atom(neighbor)
                     .is_some_and(|neighbor| neighbor.element().atomic_number() != HYDROGEN)
@@ -313,7 +313,7 @@ fn atom_profiles(
             .incident_bonds(atom)
             .expect("live atoms have valid adjacency")
             .filter(|(_, bond)| bond.order() == BondOrder::Single)
-            .map(|(_, bond)| bond.other_atom(atom))
+            .map(|(_, bond)| bond.other_atom(atom).expect("the bond joins the atom"))
             .filter(|neighbor| is_methyl_like(&molecule, *neighbor, &profiles))
             .take(3)
             .count()
@@ -349,7 +349,8 @@ fn is_trihalomethyl_center(molecule: &Topology, atom: AtomIndex) -> bool {
         if bond.order() != BondOrder::Single {
             continue;
         }
-        let Some(neighbor) = molecule.atom(bond.other_atom(atom)) else {
+        let Some(neighbor) = molecule.atom(bond.other_atom(atom).expect("the bond joins the atom"))
+        else {
             continue;
         };
         match neighbor.element().atomic_number() {
@@ -389,7 +390,9 @@ fn is_methyl_like(
         if !is_ordinary_covalent(bond.order()) {
             continue;
         }
-        let Some(neighbor) = molecule.atom(bond.other_atom(atom_id)) else {
+        let Some(neighbor) =
+            molecule.atom(bond.other_atom(atom_id).expect("the bond joins the atom"))
+        else {
             continue;
         };
         if neighbor.element().atomic_number() == HYDROGEN {
@@ -443,7 +446,7 @@ fn resonance_restricted_atoms(
             .incident_bonds(center)
             .expect("live atoms have valid adjacency")
         {
-            let neighbor_id = bond.other_atom(center);
+            let neighbor_id = bond.other_atom(center).expect("the bond joins the atom");
             let Some(neighbor) = molecule.atom(neighbor_id) else {
                 continue;
             };

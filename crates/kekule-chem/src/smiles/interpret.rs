@@ -625,7 +625,7 @@ fn multiple_bond_partner(molecule: &Topology, atom: AtomIndex) -> Option<AtomInd
                 BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple
             )
         })
-        .map(|(_, bond)| bond.other_atom(atom))
+        .map(|(_, bond)| bond.other_atom(atom).expect("the bond joins the atom"))
 }
 
 /// Adds the allene element of the mark `pending` at `center`, or returns

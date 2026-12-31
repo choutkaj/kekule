@@ -1,6 +1,7 @@
 //! The section installers perception steps call, and the reads of perceived
 //! state that need the topology it describes.
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use super::{
     AromaticityPerception, CipPerception, Perception, PerceptionStep, RingBasisState,
@@ -8,6 +9,7 @@ use super::{
 };
 use crate::diagnostics::ChemistryError;
 use kekule_core::diagnostics::TopologyMismatch;
+use kekule_core::molecule::ImplicitHydrogens;
 use kekule_core::stereo::{StereoDescriptor, StereoElementId};
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
 
@@ -19,6 +21,7 @@ impl Perception {
             layout: topology.layout_id(),
             atom_count: topology.atom_count(),
             bond_count: topology.bond_count(),
+            stated_hydrogens: StatedHydrogens::of(topology),
             valence: None,
             rings: None,
             aromaticity: None,
@@ -56,17 +59,24 @@ impl Perception {
         }
     }
 
-    /// Counts implicit hydrogens of `topology`'s `atom`. Fixed counts need
-    /// no perception; for inferred counts, `None` means valence is not
-    /// perceived. `None` also when `atom` names no atom.
-    pub fn implicit_hydrogens(&self, topology: &Topology, atom: AtomIndex) -> Option<usize> {
-        implicit_hydrogen_count(topology, self, atom)
+    /// The implicit hydrogens of `atom`: its fixed count, which needs no
+    /// valence, or the inferred one. `None` when the count is inferred and
+    /// valence is not perceived, or when `atom` names no atom.
+    pub fn implicit_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
+        let stated = self.stated_hydrogens.atom(atom)?;
+        stated.implicit.resolve(self.inferred_hydrogens(atom))
     }
 
-    /// Explicit plus implicit hydrogens; `None` when the implicit count is
-    /// unresolved or `atom` names no atom.
-    pub fn total_hydrogens(&self, topology: &Topology, atom: AtomIndex) -> Option<usize> {
-        Some(topology.explicit_hydrogens(atom)? + self.implicit_hydrogens(topology, atom)?)
+    /// Explicit plus implicit hydrogens of `atom`; `None` as
+    /// [`Self::implicit_hydrogens`] is.
+    pub fn total_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
+        let stated = self.stated_hydrogens.atom(atom)?;
+        Some(stated.explicit + self.implicit_hydrogens(atom)?)
+    }
+
+    fn inferred_hydrogens(&self, atom: AtomIndex) -> Option<u8> {
+        self.valence()
+            .and_then(|valence| valence.inferred_hydrogen_count(atom))
     }
 
     /// Whether perception found `atom` aromatic; `None` without installed
@@ -97,6 +107,7 @@ impl Perception {
         );
         let mut rebound = self.clone();
         rebound.layout = copy.layout_id();
+        rebound.stated_hydrogens = StatedHydrogens::of(copy);
         rebound.invalidate_cip();
         rebound
     }
@@ -309,12 +320,12 @@ impl<'a> Perceived<'a> {
 
     /// See [`Perception::implicit_hydrogens`].
     pub fn implicit_hydrogens(self, atom: AtomIndex) -> Option<usize> {
-        self.perception.implicit_hydrogens(self.topology, atom)
+        implicit_hydrogen_count(self.topology, self.perception, atom)
     }
 
     /// See [`Perception::total_hydrogens`].
     pub fn total_hydrogens(self, atom: AtomIndex) -> Option<usize> {
-        self.perception.total_hydrogens(self.topology, atom)
+        Some(self.topology.explicit_hydrogens(atom)? + self.implicit_hydrogens(atom)?)
     }
 
     /// See [`Perception::atom_is_aromatic`].
@@ -336,7 +347,34 @@ impl std::ops::Deref for Perceived<'_> {
     }
 }
 
-/// [`Perception::implicit_hydrogens`] for a topology and its perception.
+/// The hydrogens a topology itself states for its atoms, which with the
+/// inferred counts of a perception give every hydrogen count without the
+/// topology at hand.
+#[derive(Debug, Clone)]
+pub(crate) struct StatedHydrogens(Arc<[AtomHydrogens]>);
+
+#[derive(Debug, Clone, Copy)]
+struct AtomHydrogens {
+    explicit: usize,
+    implicit: ImplicitHydrogens,
+}
+
+impl StatedHydrogens {
+    fn of(topology: &Topology) -> Self {
+        let atoms = topology.atoms().map(|(id, atom)| AtomHydrogens {
+            explicit: topology.explicit_hydrogens(id).unwrap_or(0),
+            implicit: atom.hydrogens(),
+        });
+        Self(atoms.collect())
+    }
+
+    fn atom(&self, atom: AtomIndex) -> Option<AtomHydrogens> {
+        self.0.get(atom.index()).copied()
+    }
+}
+
+/// [`Perceived::implicit_hydrogens`], reading fixed counts from `topology`
+/// as it is now, so it also serves a draft lent as a topology.
 fn implicit_hydrogen_count(
     topology: &Topology,
     perception: &Perception,

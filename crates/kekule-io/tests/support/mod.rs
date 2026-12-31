@@ -333,7 +333,7 @@ pub(crate) fn stated_hydrogen_smiles(molecule: &Topology) -> String {
     let perception = Perception::of(&molecule).unwrap();
     let counts = molecule
         .atoms()
-        .map(|(id, _)| (id, perception.implicit_hydrogens(&molecule, id).unwrap()))
+        .map(|(id, _)| (id, perception.implicit_hydrogens(id).unwrap()))
         .collect::<Vec<_>>();
     let mut editor = molecule.edit();
     for (id, count) in counts {

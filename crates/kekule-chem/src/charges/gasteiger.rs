@@ -287,7 +287,10 @@ pub fn gasteiger_charges(
                 .incident_bonds(atom)
                 .expect("atom indices come from this topology")
             {
-                let neighbour = bond.other_atom(atom).index();
+                let neighbour = bond
+                    .other_atom(atom)
+                    .expect("the bond joins the atom")
+                    .index();
                 let dx = electronegativity[neighbour] - electronegativity[index];
                 let sign = if dx < 0.0 { 0.0 } else { 1.0 };
                 let (_, other) = parameters(neighbour);
@@ -374,7 +377,7 @@ fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> 
             if !conjugation.bond_is_conjugated(first) {
                 continue;
             }
-            let middle = bond.other_atom(atom);
+            let middle = bond.other_atom(atom).expect("the bond joins the atom");
             for (second, bond) in molecule
                 .incident_bonds(middle)
                 .expect("bonds join atoms of the topology")
@@ -382,7 +385,7 @@ fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> 
                 if second == first || !conjugation.bond_is_conjugated(second) {
                     continue;
                 }
-                let end = bond.other_atom(middle);
+                let end = bond.other_atom(middle).expect("the bond joins the atom");
                 let end_data = molecule
                     .atom(end)
                     .expect("bonds join atoms of the topology");

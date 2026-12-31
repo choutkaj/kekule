@@ -1212,7 +1212,12 @@ fn fragment_attachment_shape(molecule: &Topology, atom: AtomIndex) -> Option<Ato
         .incident_bonds(atom)
         .into_iter()
         .flatten()
-        .map(|(_, bond)| (bond.order(), bond.other_atom(atom)));
+        .map(|(_, bond)| {
+            (
+                bond.order(),
+                bond.other_atom(atom).expect("the bond joins the atom"),
+            )
+        });
     let Ok(input) = domain_input::<std::convert::Infallible>(
         value,
         DomainCounts::default(),

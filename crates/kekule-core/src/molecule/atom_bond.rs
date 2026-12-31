@@ -268,13 +268,15 @@ impl Bond {
         (self.a == a && self.b == b) || (self.a == b && self.b == a)
     }
 
-    /// The end of the bond that is not `atom`; the first end, `a`, when
-    /// `atom` is not an end.
-    pub fn other_atom(&self, atom: AtomIndex) -> AtomIndex {
+    /// The end of the bond that is not `atom`; `None` when `atom` is not an
+    /// end.
+    pub fn other_atom(&self, atom: AtomIndex) -> Option<AtomIndex> {
         if self.a == atom {
-            self.b
+            Some(self.b)
+        } else if self.b == atom {
+            Some(self.a)
         } else {
-            self.a
+            None
         }
     }
 }

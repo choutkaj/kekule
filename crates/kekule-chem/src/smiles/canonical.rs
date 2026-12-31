@@ -187,7 +187,7 @@ fn double_bond_reference_hydrogens(mol: &Topology) -> BTreeSet<AtomIndex> {
             };
             let only_hydrogens = mol.incident_bonds(endpoint).is_some_and(|mut bonds| {
                 bonds.all(|(_, bond)| {
-                    let neighbor = bond.other_atom(endpoint);
+                    let neighbor = bond.other_atom(endpoint).expect("the bond joins the atom");
                     neighbor == other || bond.order() != BondOrder::Single || is_hydrogen(neighbor)
                 })
             });
@@ -228,14 +228,28 @@ fn canonical_projection_graph(
 ) -> Result<(Topology, Perception), FormatError> {
     // Ranking and labeling must see the same isotope and hydrogen projection
     // as the output; only this private copy adopts the exported representation.
-    let mut projected = mol.topology().clone();
-    let mut perception = mol.perception().clone();
+    let mut editor = mol.topology().edit();
+    // The projection states every hydrogen count itself.
+    editor.set_settles(false);
+    let mut inferred = Vec::with_capacity(mol.atom_count());
     for (atom_id, atom) in mol.atoms() {
         let (payload, _, inferred_hydrogens) =
             canonical_smiles_atom_representation(mol, atom_id, atom, atom_style)?;
-        *projected
-            .atom_mut_unchecked(atom_id)
-            .expect("projected atom is live") = payload;
+        editor
+            .replace_atom(atom_id, payload)
+            .expect("projected atom is live");
+        inferred.push((atom_id, inferred_hydrogens));
+    }
+    let (projected, map) = editor.finish().map_err(|error| {
+        SMILES_WRITE
+            .invalid_structure("Cannot normalize the atoms of the molecule.")
+            .with_source(error.into_parts().0)
+    })?;
+    debug_assert!(map.is_identity(), "the projection removes nothing");
+    // The projection keeps every atom and bond; its counts replace the
+    // perceived ones.
+    let mut perception = mol.perception().rebound_to(&projected);
+    for (atom_id, inferred_hydrogens) in inferred {
         perception.set_inferred_hydrogens(atom_id, inferred_hydrogens);
     }
     // Moving an unchanged hydrogen count invalidates aromaticity; keep the
@@ -552,7 +566,7 @@ fn atom_has_metal_neighbor(mol: &Topology, atom_id: AtomIndex) -> bool {
         .expect("the writer visits live atoms")
         .any(|(_, bond)| {
             let neighbor = mol
-                .atom(bond.other_atom(atom_id))
+                .atom(bond.other_atom(atom_id).expect("the bond joins the atom"))
                 .expect("the writer visits live atoms");
             is_smiles_metal_like(neighbor.element().symbol())
         })
