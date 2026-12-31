@@ -879,6 +879,13 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** `LengthUnit` and `LabelScheme` take their texts from the
+  shared `named_enum!`, so each gains `name`, `ALL` and `FromStr`;
+  `LengthUnit::symbol` is now `LengthUnit::name`, with the same texts.
+  kekule-traj uses kekule-core's `named_enum!` rather than a copy of its
+  own.
+- Fifty-two hidden helpers of kekule-core that no other crate calls are
+  crate-private, and its hidden-item cap drops from 276 to 224.
 - **Breaking:** The library is five crates, each built only on the ones below
   it: `kekule-core` (topologies and their editor, molecules, the hierarchy,
   represented stereo, properties, selections, geometries, structures and

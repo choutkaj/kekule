@@ -79,7 +79,7 @@ impl AlpbPotential {
     ///
     /// Atom types come from a private copy of each unique molecule,
     /// prepared with [`kekule::perception::prepare`](kekule_chem::perception::prepare) and perceived with MDL
-    /// aromaticity, so the topology needs no installed perception and is not
+    /// aromaticity, so the topology needs no perception and is not
     /// changed. Nitrogen and phosphorus drawn with five bonds, as in
     /// `[H]C([H])([H])N(=O)=O`, take the types of their charge-separated
     /// form.
