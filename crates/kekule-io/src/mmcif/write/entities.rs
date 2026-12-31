@@ -761,7 +761,7 @@ fn residue_chemistry(residue: ResidueView<'_>) -> ResidueChemistry {
                 .into_iter()
                 .flatten()
                 .map(|(_, bond)| {
-                    let other = bond.other_atom(atom);
+                    let other = bond.other_atom(atom).expect("the bond joins the atom");
                     let in_residue = topology
                         .residue_of(other)
                         .is_some_and(|other| other.index() == residue.index());
@@ -784,7 +784,7 @@ fn residue_chemistry(residue: ResidueView<'_>) -> ResidueChemistry {
                 value.element().atomic_number(),
                 value.isotope().map(std::num::NonZero::get),
                 value.formal_charge(),
-                unperceived.total_hydrogens(topology, atom),
+                unperceived.total_hydrogens(atom),
                 bonds,
             )
         })

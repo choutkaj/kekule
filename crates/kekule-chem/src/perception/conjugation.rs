@@ -74,12 +74,19 @@ pub fn perceive_conjugation(
                     bond.order(),
                     BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple
                 ))
-                || !profiles[bond.other_atom(id).index()].0
+                || !profiles[bond
+                    .other_atom(id)
+                    .expect("the bond joins the atom")
+                    .index()]
+                .0
             {
                 continue;
             }
             for (second, other) in mol.incident_bonds(id).expect("live atom") {
-                let (eligible, degree) = profiles[other.other_atom(id).index()];
+                let (eligible, degree) = profiles[other
+                    .other_atom(id)
+                    .expect("the bond joins the atom")
+                    .index()];
                 if first != second && eligible && degree <= 3 {
                     bonds.extend([first, second]);
                 }

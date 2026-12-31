@@ -79,23 +79,26 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
         let moving = views[index];
         let reference = views[2];
         let pair = Pair::new(&views[index], &views[2]);
-        assert_eq!(direct[index], rmsd(pair, &all, options).unwrap().as_nm());
+        assert_eq!(
+            direct[index].as_nm(),
+            rmsd(pair, &all, options).unwrap().as_nm()
+        );
         // The fitted RMSD is the post-fit RMSD of the fit, bit for bit.
         let expected = fit(moving, reference, &backbone, options).unwrap();
-        assert_eq!(fitted[index], expected.rmsd.as_nm());
+        assert_eq!(fitted[index].as_nm(), expected.rmsd.as_nm());
         assert_eq!(
-            fitted[index],
+            fitted[index].as_nm(),
             fitted_rmsd(pair, &backbone, options).unwrap().as_nm()
         );
         assert_eq!(
-            moved[index],
+            moved[index].as_nm(),
             aligned_rmsd(pair, &backbone, &hydroxyl, aligned)
                 .unwrap()
                 .as_nm()
         );
     }
-    assert_eq!(direct[2], 0.0);
-    assert!(fitted[0] > 0.0 && moved[0] > 0.0);
+    assert_eq!(direct[2].as_nm(), 0.0);
+    assert!(fitted[0].as_nm() > 0.0 && moved[0].as_nm() > 0.0);
 
     // Every pair of listed geometries, lower member moving.
     let listed = [4, 0, 3];

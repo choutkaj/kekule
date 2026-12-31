@@ -93,13 +93,13 @@ fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_orde
     assert_eq!(topology.unique_molecules().len(), 2);
 
     assert_eq!(
-        smiles::write(&water, SmilesWriteOptions::default())
+        smiles::write(&water, SmilesWriteOptions::ordinary())
             .map(|(text, _)| text)
             .unwrap(),
         "O"
     );
     assert_eq!(
-        smiles::write(&topology, SmilesWriteOptions::default())
+        smiles::write(&topology, SmilesWriteOptions::ordinary())
             .map(|(text, _)| text)
             .unwrap(),
         "O.O.[Na+]"
@@ -2410,7 +2410,7 @@ fn streaming_writers_report_structured_io_failures() {
             smiles::write_to(
                 &mut FailingWriter,
                 &molecule("C"),
-                SmilesWriteOptions::default()
+                SmilesWriteOptions::ordinary()
             )
             .unwrap_err()
         ),
@@ -2473,7 +2473,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
 
     let mut named = smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap());
     named.name = Some("ethanol 1");
-    let line = smiles::write(named, SmilesWriteOptions::default())
+    let line = smiles::write(named, SmilesWriteOptions::ordinary())
         .map(|(text, _)| text)
         .unwrap();
     assert_eq!(line, "CCO ethanol 1");
@@ -2483,7 +2483,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
     let mut named2 = smiles::SmilesSource::topology(&topology);
     named2.name = Some("solution");
     assert_eq!(
-        smiles::write(named2, SmilesWriteOptions::default())
+        smiles::write(named2, SmilesWriteOptions::ordinary())
             .map(|(text, _)| text)
             .unwrap(),
         "CCO.O solution"
@@ -2498,7 +2498,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
                         source.name = Some(name);
                         source
                     },
-                    SmilesWriteOptions::default()
+                    SmilesWriteOptions::ordinary()
                 )
                 .map(|(text, _)| text)
                 .unwrap_err()

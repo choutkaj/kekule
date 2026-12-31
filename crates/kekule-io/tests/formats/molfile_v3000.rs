@@ -531,7 +531,7 @@ fn mol_writers_encode_single_electron_radicals_as_doublets() {
         let reread = read_molfile(&text).unwrap();
         assert_eq!(reread.atoms().next().unwrap().1.radical(), doublet);
         assert_eq!(
-            smiles_api::write(&reread, smiles_api::SmilesWriteOptions::default())
+            smiles_api::write(&reread, smiles_api::SmilesWriteOptions::ordinary())
                 .map(|(text, _)| text)
                 .unwrap(),
             "[CH3] |^1:0|"

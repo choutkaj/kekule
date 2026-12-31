@@ -117,7 +117,7 @@ impl Topology {
             let mut after = 0;
             for (_, bond) in self.require_incident_bonds(atom)? {
                 before += bond_valence(bond.order);
-                if selected(bond.other_atom(atom)) {
+                if selected(bond.other_atom(atom).expect("the bond joins the atom")) {
                     after += bond_valence(bond.order);
                 }
             }
@@ -135,7 +135,7 @@ impl Topology {
         let mut bonds = Vec::new();
         for &atom in atoms {
             for (bond, value) in self.require_incident_bonds(atom)? {
-                let other = value.other_atom(atom);
+                let other = value.other_atom(atom).expect("the bond joins the atom");
                 if other > atom && selected(other) {
                     bonds.push(bond);
                 }

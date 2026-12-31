@@ -11,7 +11,6 @@ use std::{error::Error, fs};
 
 use kekule::alignment::{rmsd, superpose, Geometries};
 use kekule::structure::periodic;
-use kekule::units::Length;
 use kekule::{mmcif, topology::AtomSelection};
 use kekule_traj::io::{read_structure_set, write_structure_set};
 use kekule_traj::periodic::unwrap_trajectory;
@@ -88,7 +87,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     superpose(&mut trajectory, 0, &fit, Default::default())?;
     let rmsd: Vec<f64> = rmsd(Geometries::new(&trajectory, 0), &fit, Default::default())?
         .into_iter()
-        .map(|value| Length::from_nm(value).as_angstrom())
+        .map(|value| value.as_angstrom())
         .collect();
 
     for (index, (frame, rmsd)) in trajectory.iter().zip(rmsd).enumerate() {

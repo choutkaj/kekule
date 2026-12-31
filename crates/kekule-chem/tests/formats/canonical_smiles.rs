@@ -63,30 +63,70 @@ fn canonical_smiles_matches_rdkit_charge_closures_stereo_and_cx_radicals() {
 }
 
 #[test]
-fn canonical_smiles_requires_installed_aromaticity() {
+fn canonical_smiles_rejects_a_perception_without_the_sections_it_reads() {
     // Without aromaticity the two Kekule forms of o-xylene were written as two
-    // different "canonical" strings. Any ring needs it; acyclic CCO does not.
-    for source in ["CC1=C(C)C=CC=C1", "CC1=CC=CC=C1C", "C1CC1"] {
+    // different "canonical" strings, and without hydrogen counts the two
+    // oxygens of an acid were not told apart.
+    for (source, message) in [
+        (
+            "CC1=C(C)C=CC=C1",
+            "The molecule has no valence perception. Perceive it first.",
+        ),
+        (
+            "C[C@@H](C(=O)O)N",
+            "The molecule has no valence perception. Perceive it first.",
+        ),
+        (
+            "[CH2]1[CH2][CH2]1",
+            "The molecule has no aromaticity perception. Perceive it first.",
+        ),
+    ] {
         let molecule = smiles::read(source, &Default::default()).unwrap().topology;
-        let error = smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap_err();
+        let empty = Perception::empty(&molecule);
+        let error = smiles::write(
+            Perceived::new(&molecule, &empty).unwrap(),
+            smiles::SmilesWriteOptions::canonical(),
+        )
+        .unwrap_err();
         assert_eq!(
             (error.kind(), error.message()),
-            (
-                DiagnosticKind::MissingPerception,
-                "The molecule has no aromaticity perception. Perceive it first."
-            ),
+            (DiagnosticKind::MissingPerception, message),
             "{source}"
         );
     }
-    let acyclic = smiles::read("OCC", &Default::default()).unwrap().topology;
-    assert_eq!(
-        smiles::write(&acyclic, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap(),
-        "CCO"
-    );
+}
+
+#[test]
+fn canonical_smiles_is_the_default_and_the_same_with_and_without_a_perception() {
+    for (source, expected) in [
+        ("OCC", "CCO"),
+        ("C[C@@H](C(=O)O)N", "C[C@H](N)C(=O)O"),
+        ("CC1=C(C)C=CC=C1", "Cc1ccccc1C"),
+        ("CC1=CC=CC=C1C", "Cc1ccccc1C"),
+        ("C1CC1", "C1CC1"),
+        ("O.c1ccccc1.O", "O.O.c1ccccc1"),
+    ] {
+        let molecule = smiles::read(source, &Default::default()).unwrap().topology;
+        let perception = Perception::of(&molecule).unwrap();
+        let perceived = Perceived::new(&molecule, &perception).unwrap();
+        let written = [
+            smiles::write(&molecule, Default::default()),
+            smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()),
+            smiles::write(perceived, Default::default()),
+        ]
+        .map(|written| written.unwrap().0);
+        assert_eq!(written, [expected; 3], "{source}");
+    }
+}
+
+#[test]
+fn a_molecule_strict_valence_rejects_is_still_written() {
+    let molecule = smiles::read("CC(C)(C)(C)C", &Default::default())
+        .unwrap()
+        .topology;
+    assert!(Perception::of(&molecule).is_err());
+    let (written, _) = smiles::write(&molecule, Default::default()).unwrap();
+    assert_eq!(written, "CC(C)(C)(C)C");
 }
 
 #[test]
@@ -96,7 +136,7 @@ fn cx_radical_emission_preserves_occupancy_and_rejects_explicit_spin() {
         let perception = Perception::of(&original).unwrap();
         let original = Perceived::new(&original, &perception).unwrap();
         for text in [
-            smiles::write(original, smiles::SmilesWriteOptions::default())
+            smiles::write(original, smiles::SmilesWriteOptions::ordinary())
                 .map(|(text, _)| text)
                 .unwrap(),
             smiles::write(original, smiles::SmilesWriteOptions::isomeric())
@@ -619,7 +659,7 @@ fn smiles_uses_all_one_hundred_ring_labels_and_bounds_live_labels() {
         .collect::<Vec<_>>();
     let order = (0..21).collect::<Vec<_>>();
     let molecule = carbon_graph(21, &bounded, &order, false);
-    let written = smiles::write(&molecule, smiles::SmilesWriteOptions::default())
+    let written = smiles::write(&molecule, smiles::SmilesWriteOptions::ordinary())
         .map(|(text, _)| text)
         .unwrap();
     assert!(written.contains('0'), "{written}");
@@ -629,7 +669,7 @@ fn smiles_uses_all_one_hundred_ring_labels_and_bounds_live_labels() {
     assert_eq!(restored.bond_count(), molecule.bond_count());
     let error = smiles::write(
         &carbon_graph(21, &complete, &order, false),
-        smiles::SmilesWriteOptions::default(),
+        smiles::SmilesWriteOptions::ordinary(),
     )
     .map(|(text, _)| text)
     .unwrap_err();

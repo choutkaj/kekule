@@ -771,7 +771,7 @@ fn dipeptide_chemistry(structure: &Structure) -> Vec<(String, String, i8, Option
                     residue.to_owned(),
                     topology.label_atom_name(index).unwrap().to_owned(),
                     atom.formal_charge(),
-                    perception.total_hydrogens(topology, index),
+                    perception.total_hydrogens(index),
                 )
             })
         })

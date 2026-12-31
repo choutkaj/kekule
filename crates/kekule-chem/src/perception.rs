@@ -98,6 +98,9 @@ pub struct Perception {
     /// That topology's atom and bond counts, checked in debug builds.
     pub(crate) atom_count: usize,
     pub(crate) bond_count: usize,
+    /// The hydrogens that topology states; follows from the layout, so
+    /// equality leaves it out.
+    pub(crate) stated_hydrogens: install::StatedHydrogens,
     pub(crate) valence: Option<ValencePerception>,
     pub(crate) rings: Option<RingPerception>,
     pub(crate) aromaticity: Option<AromaticityPerception>,

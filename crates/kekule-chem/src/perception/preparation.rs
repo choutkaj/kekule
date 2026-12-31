@@ -108,7 +108,7 @@ pub fn prepare(
     let perception = perceived.map_err(|error| error.mapped(atoms, molecule.bonds()))?;
     let implicit: Vec<AtomIndex> = copy
         .atom_ids()
-        .filter(|&atom| perception.implicit_hydrogens(&copy, atom) != Some(0))
+        .filter(|&atom| perception.implicit_hydrogens(atom) != Some(0))
         .map(|atom| atoms[atom.index()])
         .collect();
     if !implicit.is_empty() {

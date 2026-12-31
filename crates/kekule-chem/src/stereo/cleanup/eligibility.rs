@@ -24,7 +24,9 @@ pub(super) fn tetrahedral_carriers(
             // These coordination environments are outside this tetrahedral model.
             _ => return None,
         };
-        carriers.push(StereoCarrier::Atom(bond.other_atom(center)));
+        carriers.push(StereoCarrier::Atom(
+            bond.other_atom(center).expect("the bond joins the atom"),
+        ));
     }
     let hydrogens = atom_hydrogen_count(mol, center);
     if hydrogens > 1 {
@@ -139,7 +141,7 @@ fn terminal_ligand(
     let mut hydrogens: Vec<_> = (0..count).map(|_| AtomIdentity::hydrogen()).collect();
     let mut attachment = None;
     for (_, bond) in mol.incident_bonds(carrier)? {
-        let neighbor = bond.other_atom(carrier);
+        let neighbor = bond.other_atom(carrier).expect("the bond joins the atom");
         if neighbor == center {
             attachment = Some(bond.order());
             continue;
@@ -194,7 +196,7 @@ pub(super) fn interchangeable_chalcogen(
     let mut hydrogens = usize::from(atom_hydrogen_count(mol, ligand));
     let mut metals = 0;
     for (_, bond) in mol.incident_bonds(ligand)? {
-        let neighbor = bond.other_atom(ligand);
+        let neighbor = bond.other_atom(ligand).expect("the bond joins the atom");
         if neighbor == center {
             if !matches!(bond.order(), BondOrder::Single | BondOrder::Double) {
                 return None;

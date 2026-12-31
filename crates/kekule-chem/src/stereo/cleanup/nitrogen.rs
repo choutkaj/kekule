@@ -145,7 +145,7 @@ fn conjugated_neighbor(mol: Perceived<'_>, center: AtomIndex, neighbor: AtomInde
     mol.incident_bonds(neighbor)
         .expect("live neighbor")
         .any(|(id, bond)| {
-            let other = bond.other_atom(neighbor);
+            let other = bond.other_atom(neighbor).expect("the bond joins the atom");
             other != center
                 && (matches!(bond.order(), BondOrder::Double | BondOrder::Triple)
                     || mol

@@ -134,7 +134,7 @@ fn parse(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
         let topology = &component.topology;
         for (id, atom) in topology.atoms() {
             let i = component.atom(id);
-            let hydrogens = component.perception.total_hydrogens(topology, id);
+            let hydrogens = component.perception.total_hydrogens(id);
             let radicals = atom.radical().map(|r| r.electron_count()).unwrap_or(0);
             facts.push(json!(["atom", i, "element", atom.element().symbol()]));
             facts.push(json!(["atom", i, "isotope", atom.isotope()]));

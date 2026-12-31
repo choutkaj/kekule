@@ -1136,7 +1136,7 @@ impl Graph {
                 if Some(bond_id) == focus {
                     return None;
                 }
-                let atom = bond.other_atom(endpoint);
+                let atom = bond.other_atom(endpoint).expect("the bond joins the atom");
                 (atom != other_endpoint).then_some(StereoCarrier::Atom(atom))
             })
             .collect::<Vec<_>>();

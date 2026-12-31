@@ -245,10 +245,10 @@ fn wedge_points_along_z(
     bond: BondIndex,
     projection: &MolfileStereoBondProjection,
 ) -> bool {
-    let Some(far) = molecule
-        .bond(bond)
-        .map(|bond| bond.other_atom(projection.from))
-    else {
+    let Some(far) = molecule.bond(bond).map(|bond| {
+        bond.other_atom(projection.from)
+            .expect("the bond joins the atom")
+    }) else {
         return false;
     };
     let (Some(narrow), Some(far)) = (

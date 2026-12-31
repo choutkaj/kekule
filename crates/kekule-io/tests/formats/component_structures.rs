@@ -361,7 +361,7 @@ fn the_structure_is_one_residue_with_dictionary_names() {
     let perception = Perception::of(molecule).unwrap();
     assert!(molecule
         .atom_ids()
-        .all(|atom| perception.implicit_hydrogens(molecule, atom) == Some(0)));
+        .all(|atom| perception.implicit_hydrogens(atom) == Some(0)));
 }
 
 #[test]
