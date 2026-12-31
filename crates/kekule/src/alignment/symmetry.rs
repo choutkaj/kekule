@@ -1,9 +1,9 @@
 //! Symmetry-equivalent atom permutations for symmetry-corrected RMSD.
 
-use crate::algorithms::{dense_ranks, refine_infallibly};
+use crate::descriptors::{dense_ranks, refine_infallibly};
 use crate::diagnostics::{LimitExceeded, Resource};
-use crate::molecule::Perceived;
-use crate::molecule::Perception;
+use crate::perception::Perceived;
+use crate::perception::Perception;
 use std::collections::VecDeque;
 
 use crate::molecule::Element;
@@ -236,8 +236,8 @@ impl Search {
                 keys.push(AtomKey {
                     molecule: index,
                     selected: false,
-                    element: value.element,
-                    isotope: value.isotope.map(std::num::NonZero::get),
+                    element: value.element(),
+                    isotope: value.isotope().map(std::num::NonZero::get),
                     hydrogens: topology.total_hydrogens(atom).ok_or(atom)?,
                 });
             }

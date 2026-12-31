@@ -5,6 +5,7 @@ use kekule::math::{Point3, Vector3};
 use kekule::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens};
 use kekule::perception::valence::open_valences;
 use kekule::perception::{Perceived, Perception};
+use kekule::stereo::cleanup::prune_ineligible_stereo;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{
     AtomIndex, AtomSelection, BondIndex, PrunedStereo, Topology, TopologyEditor,
@@ -185,7 +186,7 @@ fn deleted_and_collapsed(text: &str, hydrogen: usize) -> (Topology, Topology) {
     let deleted = edited;
     let mut collapsed = molecule(text);
     let perception = Perception::of(&collapsed).unwrap();
-    collapsed.remove_hydrogens(&perception).unwrap();
+    kekule::hydrogens::remove_hydrogens(&mut collapsed, &perception).unwrap();
     (deleted, collapsed)
 }
 
@@ -695,6 +696,7 @@ fn deleting_a_deuterium_carrier_drops_the_stereo_it_told_apart() {
     let source = topology("[2H][C@]([H])(F)Cl");
     let mut editor = source.edit();
     editor.delete_atom(handle(&editor, 0)).unwrap();
+    prune_ineligible_stereo(&mut editor);
     let edited = editor.finish().unwrap().0;
     assert_eq!(edited.molecule_count(), 1);
     assert_eq!(edited.stereo_elements().count(), 0);
@@ -712,9 +714,11 @@ fn a_deleted_hydrogen_carrier_leaves_its_parent_count_as_settled() {
         .clone()
         .with_hydrogens(ImplicitHydrogens::Inferred);
     editor.replace_atom(carbon, inferred).unwrap();
+    prune_ineligible_stereo(&mut editor);
     let source = Arc::new(published(editor));
     let mut editor = source.edit();
     editor.delete_atom(handle(&editor, 0)).unwrap();
+    prune_ineligible_stereo(&mut editor);
     let edited = published(editor);
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Inferred);
     let perception = Perception::of(&edited).unwrap();
@@ -735,6 +739,7 @@ fn a_deleted_hydrogen_carrier_leaves_its_parent_count_as_settled() {
         .with_radical(AtomRadical::new(1, None));
     editor.replace_atom(carbon, radical).unwrap();
     editor.delete_atom(handle(&editor, 0)).unwrap();
+    prune_ineligible_stereo(&mut editor);
     let edited = published(editor);
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Fixed(0));
     assert_eq!(edited.stereo_elements().count(), 0);
@@ -750,10 +755,12 @@ fn an_alcohol_made_a_ketone_loses_its_center() {
     editor
         .set_bond_order(bond_of(&editor, 1, 2), BondOrder::Double)
         .unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
         [PrunedStereo::Tetrahedral { center }]
     );
+    prune_ineligible_stereo(&mut editor);
     let ketone = published(editor);
     assert_eq!(hydrogens(&ketone, 1), ImplicitHydrogens::Fixed(0));
     assert_eq!(ketone.stereo_elements().count(), 0);
@@ -775,10 +782,12 @@ fn a_center_made_nitrogen_loses_its_implicit_hydrogen_stereo() {
                 .with_hydrogens(ImplicitHydrogens::Fixed(0)),
         )
         .unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
         [PrunedStereo::Tetrahedral { center }]
     );
+    prune_ineligible_stereo(&mut editor);
     let amine = published(editor);
     assert_eq!(amine.stereo_elements().count(), 0);
 }
@@ -832,7 +841,7 @@ fn collapsed(structure: &Structure) -> String {
     assert_eq!(structure.topology().molecule_count(), 1);
     let mut molecule = structure.topology().clone();
     let perception = Perception::of(&molecule).unwrap();
-    molecule.remove_hydrogens(&perception).unwrap();
+    kekule::hydrogens::remove_hydrogens(&mut molecule, &perception).unwrap();
     canonical_perceived(&molecule)
 }
 
@@ -889,7 +898,9 @@ fn a_sulfoxide_with_implicit_hydrogens_made_a_sulfonium_oxide_in_published_steps
     let step = |topology: Arc<Topology>, edit: &dyn Fn(&mut TopologyEditor)| {
         let mut editor = topology.edit();
         edit(&mut editor);
+        prune_ineligible_stereo(&mut editor);
         let pruned = editor.take_pruned_stereo().len();
+        prune_ineligible_stereo(&mut editor);
         (Arc::new(published(editor)), pruned)
     };
     let charge = |index: usize, charge: i8, count: Option<u8>| {
@@ -935,7 +946,9 @@ fn a_quaternary_carbon_made_an_ammonium_in_one_command_keeps_its_stereo() {
         let mut editor = source.edit();
         let handle = handle(&editor, center);
         editor.replace_atom(handle, atom).unwrap();
+        prune_ineligible_stereo(&mut editor);
         let pruned = editor.take_pruned_stereo();
+        prune_ineligible_stereo(&mut editor);
         (editor.finish().unwrap().0, pruned)
     };
     let nitrogen = Atom::new(Element::from_symbol("N").unwrap());
@@ -1073,11 +1086,13 @@ fn topology_edits_prune_a_center_their_symmetry_removes() {
         } else {
             editor.delete_atom(deuterium).unwrap();
         }
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(
             editor.take_pruned_stereo(),
             [PrunedStereo::Tetrahedral { center }],
             "replace {replace}"
         );
+        prune_ineligible_stereo(&mut editor);
         let edited = editor.finish().unwrap().0;
         assert_eq!(edited.stereo_elements().count(), 0, "replace {replace}");
     }
@@ -1162,4 +1177,77 @@ fn an_added_bond_makes_an_edit_map_no_identity() {
         .enumerate()
         .all(|(old, new)| { *new == Some(AtomIndex::new(old as u32)) }));
     assert!(!map.is_identity());
+}
+
+#[test]
+fn finish_keeps_a_center_an_edit_made_degenerate_and_the_chemistry_step_prunes_it() {
+    // The deuterium of [2H]C[C@H](C)O made protium leaves two methyls on the
+    // center. The editor decides only what the topology can carry, so
+    // `finish` keeps the element; whether it is stereogenic is chemistry,
+    // which the cleanup step decides and reports.
+    let source = molecule("[2H]C[C@H](C)O");
+    let deuterium = AtomIndex::new(0);
+    let center = AtomIndex::new(2);
+    let protium = |editor: &mut TopologyEditor| {
+        editor.atom_mut(deuterium).unwrap().set_isotope(None);
+    };
+
+    let mut editor = source.edit();
+    protium(&mut editor);
+    assert!(editor.stereo_recheck().is_some());
+    assert_eq!(editor.take_pruned_stereo(), []);
+    let (kept, _) = editor.finish().unwrap();
+    assert_eq!(kept.stereo_elements().count(), 1);
+
+    let mut editor = source.edit();
+    protium(&mut editor);
+    assert_eq!(
+        prune_ineligible_stereo(&mut editor),
+        [PrunedStereo::Tetrahedral { center }]
+    );
+    assert!(editor.stereo_recheck().is_none());
+    assert_eq!(
+        editor.pruned_stereo(),
+        [PrunedStereo::Tetrahedral { center }]
+    );
+    let (pruned, _) = editor.finish().unwrap();
+    assert_eq!(pruned.stereo_elements().count(), 0);
+}
+
+#[test]
+fn a_stereo_recheck_compares_the_draft_with_its_source() {
+    let source = molecule("[2H]C[C@H](C)O");
+    let mut editor = source.edit();
+    assert!(editor.stereo_recheck().is_none());
+    editor
+        .atom_mut(AtomIndex::new(0))
+        .unwrap()
+        .set_isotope(None);
+    let recheck = editor.stereo_recheck().unwrap();
+    assert_eq!(recheck.elements.len(), 1);
+    assert_eq!(recheck.before_elements.len(), 1);
+    assert!(recheck.before_elements[0].is_some());
+    assert_eq!(
+        recheck.before.atom(AtomIndex::new(0)).unwrap().isotope(),
+        source.atom(AtomIndex::new(0)).unwrap().isotope()
+    );
+    assert_eq!(
+        recheck.after.atom(AtomIndex::new(0)).unwrap().isotope(),
+        None
+    );
+    // Completing it with no removals keeps the carriable element.
+    assert_eq!(editor.complete_stereo_recheck(&[]).unwrap(), []);
+    assert!(editor.stereo_recheck().is_none());
+    // A removal must name a live element.
+    let mut editor = source.edit();
+    editor
+        .atom_mut(AtomIndex::new(0))
+        .unwrap()
+        .set_isotope(None);
+    let missing = kekule::stereo::StereoElementId::new(7);
+    assert!(matches!(
+        editor.complete_stereo_recheck(&[missing]).unwrap_err().kind(),
+        kekule::diagnostics::EditErrorKind::MissingStereoElement(id) if *id == missing
+    ));
+    assert!(editor.stereo_recheck().is_some());
 }

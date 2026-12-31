@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use kekule::alignment::RmsfAccumulator;
-use kekule::interactions::ContactOccupancyAccumulator;
+use kekule::alignment::{self, RmsfAccumulator};
+use kekule::interactions::{contact_occupancy, ContactOccupancyAccumulator};
 use kekule::math::Point3;
 use kekule::structure::{Geometry, Positions, StructureView};
 use kekule::topology::AtomSelection;
@@ -37,13 +37,13 @@ fn reused_streaming_buffers_agree_with_loaded_trajectory_statistics() {
     }
     assert_eq!(
         rmsf.finish().unwrap().values(),
-        t.rmsf(&all, None).unwrap().values()
+        alignment::rmsf(&t, &all, None).unwrap().values()
     );
     let contacts = contacts.finish().unwrap();
     assert_eq!(contacts.contact_weights(), &[2.0, 0.0]);
     assert_eq!(
         contacts.contact_weights(),
-        t.contact_occupancy(pairs, cutoff, None)
+        contact_occupancy(&t, pairs, cutoff, None)
             .unwrap()
             .contact_weights()
     );

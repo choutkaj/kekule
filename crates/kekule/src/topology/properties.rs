@@ -60,19 +60,24 @@ impl TopologyProperties {
             && !self.residues.has_data()
     }
 
-    pub(crate) fn owner_mut(&mut self) -> &mut OwnerProperties {
+    #[doc(hidden)]
+    pub fn owner_mut(&mut self) -> &mut OwnerProperties {
         &mut self.owner
     }
-    pub(crate) fn atoms_mut(&mut self) -> &mut PropertyTable<AtomIndex> {
+    #[doc(hidden)]
+    pub fn atoms_mut(&mut self) -> &mut PropertyTable<AtomIndex> {
         &mut self.atoms
     }
-    pub(crate) fn bonds_mut(&mut self) -> &mut PropertyTable<BondIndex> {
+    #[doc(hidden)]
+    pub fn bonds_mut(&mut self) -> &mut PropertyTable<BondIndex> {
         &mut self.bonds
     }
-    pub(crate) fn chains_mut(&mut self) -> &mut PropertyTable<ChainIndex> {
+    #[doc(hidden)]
+    pub fn chains_mut(&mut self) -> &mut PropertyTable<ChainIndex> {
         &mut self.chains
     }
-    pub(crate) fn residues_mut(&mut self) -> &mut PropertyTable<ResidueIndex> {
+    #[doc(hidden)]
+    pub fn residues_mut(&mut self) -> &mut PropertyTable<ResidueIndex> {
         &mut self.residues
     }
 

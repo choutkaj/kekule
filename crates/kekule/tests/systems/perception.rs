@@ -237,11 +237,11 @@ fn publications_create_new_layouts_and_selections_bind_to_one() {
         .iter()
         .all(|m| Arc::ptr_eq(&m.shared_topology(), &source)));
     assert_eq!(
-        AtomSelection::from_topology_query_matches(Arc::clone(&source), &matches).unwrap(),
+        kekule::substructure::selection_of_topology_matches(Arc::clone(&source), &matches).unwrap(),
         ring
     );
     assert_eq!(
-        AtomSelection::from_topology_query_matches(Arc::clone(&rebuilt), &matches)
+        kekule::substructure::selection_of_topology_matches(Arc::clone(&rebuilt), &matches)
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::TopologyMismatch(TopologyMismatch::Selection))
     );
@@ -378,16 +378,14 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
 
     let mut edited = foreign.clone();
     assert!(matches!(
-        edited
-            .add_hydrogens(&perception, Default::default())
+        kekule::hydrogens::add_hydrogens(&mut edited, &perception, Default::default())
             .map_err(|error| error.kind().clone()),
         Err(ChemistryErrorKind::TopologyMismatch(
             TopologyMismatch::Perception
         ))
     ));
     assert!(matches!(
-        edited
-            .remove_hydrogens(&perception)
+        kekule::hydrogens::remove_hydrogens(&mut edited, &perception)
             .map_err(|error| error.kind().clone()),
         Err(ChemistryErrorKind::TopologyMismatch(
             TopologyMismatch::Perception

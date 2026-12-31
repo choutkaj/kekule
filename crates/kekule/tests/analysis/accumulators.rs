@@ -3,8 +3,11 @@ use kekule::diagnostics::{
 };
 use std::sync::Arc;
 
-use kekule::alignment::RmsfAccumulator;
-use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
+use kekule::alignment::{self, RmsfAccumulator};
+use kekule::interactions::{
+    contact_occupancy, group_contact_occupancy, ContactOccupancyAccumulator,
+    GroupContactOccupancyAccumulator,
+};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::{Geometry, Positions, StructureSet};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
@@ -134,9 +137,8 @@ fn weighted_statistics_observe_the_sample_probabilities() {
     let ids = top.atom_ids().collect::<Vec<_>>();
     let (ensemble, weights) = weighted(&top, weighted_structures(), ln([10.0, 20.0, 10.0]));
 
-    let rmsf = ensemble
-        .rmsf(&AtomSelection::all(top.clone()), Some(&weights))
-        .unwrap();
+    let rmsf =
+        alignment::rmsf(&ensemble, &AtomSelection::all(top.clone()), Some(&weights)).unwrap();
     for (value, expected) in rmsf.values().iter().zip(expected_weighted_rmsf()) {
         close(*value, expected);
     }
@@ -145,9 +147,13 @@ fn weighted_statistics_observe_the_sample_probabilities() {
     close(rmsf.total_weight(), 1.0);
 
     let pairs = [(ids[0], ids[1]), (ids[1], ids[2])];
-    let contacts = ensemble
-        .contact_occupancy(pairs, Length::from_angstrom(10.0), Some(&weights))
-        .unwrap();
+    let contacts = contact_occupancy(
+        &ensemble,
+        pairs,
+        Length::from_angstrom(10.0),
+        Some(&weights),
+    )
+    .unwrap();
     assert_eq!(contacts.contact_weights(), &[0.75, 0.0]);
     assert_eq!(
         contacts.contacts().collect::<Vec<_>>(),
@@ -161,19 +167,27 @@ fn weighted_statistics_observe_the_sample_probabilities() {
         weighted_structures(),
         WEIGHTS.map(|weight| weight.ln() + 1000.0).to_vec(),
     );
-    let extreme = extreme
-        .rmsf(&AtomSelection::all(top.clone()), Some(&extreme_weights))
-        .unwrap();
+    let extreme = alignment::rmsf(
+        &extreme,
+        &AtomSelection::all(top.clone()),
+        Some(&extreme_weights),
+    )
+    .unwrap();
     for (value, expected) in extreme.values().iter().zip(expected_weighted_rmsf()) {
         close(*value, expected);
     }
 
     assert!(matches!(
-        geometry_kind(StructureSet::new(top.clone()).rmsf(&AtomSelection::all(top.clone()), None)),
+        geometry_kind(alignment::rmsf(
+            &StructureSet::new(top.clone()),
+            &AtomSelection::all(top.clone()),
+            None
+        )),
         GeometryErrorKind::NoObservations
     ));
     assert!(matches!(
-        geometry_kind(StructureSet::new(top.clone()).contact_occupancy(
+        geometry_kind(contact_occupancy(
+            &StructureSet::new(top.clone()),
             pairs,
             Length::from_nm(1.0),
             None
@@ -181,7 +195,8 @@ fn weighted_statistics_observe_the_sample_probabilities() {
         GeometryErrorKind::NoObservations
     ));
     assert_eq!(
-        selection_cause(ensemble.rmsf(
+        selection_cause(alignment::rmsf(
+            &ensemble,
             &AtomSelection::all(linear_carbon_topology()),
             Some(&weights)
         ))
@@ -199,8 +214,8 @@ fn equal_weights_reproduce_frame_counting() {
     let cutoff = Length::from_nm(2.0);
     let rows = [[0.0, 1.0, 20.0], [2.0, 5.0, 20.0], [4.0, 6.0, 20.0]];
     let t = trajectory(&top, &rows);
-    let rmsf = t.rmsf(&all, None).unwrap();
-    let contacts = t.contact_occupancy(pairs, cutoff, None).unwrap();
+    let rmsf = alignment::rmsf(&t, &all, None).unwrap();
+    let contacts = contact_occupancy(&t, pairs, cutoff, None).unwrap();
     // Frame counts and population variances (division by N).
     assert_eq!(rmsf.total_weight(), 3.0);
     assert_eq!(contacts.contact_weights(), &[2.0, 0.0]);
@@ -231,8 +246,7 @@ fn equal_weights_reproduce_frame_counting() {
     // Equal weights of every frame keep every statistic.
     let weights = vec![Some(0.0); 3];
     let ensemble = t.clone();
-    for (geometry, frame) in ensemble
-        .rmsf(&all, Some(&weights))
+    for (geometry, frame) in alignment::rmsf(&ensemble, &all, Some(&weights))
         .unwrap()
         .values()
         .iter()
@@ -240,8 +254,7 @@ fn equal_weights_reproduce_frame_counting() {
     {
         close(*geometry, *frame);
     }
-    for ((_, geometry), (_, frame)) in ensemble
-        .contact_occupancy(pairs, cutoff, Some(&weights))
+    for ((_, geometry), (_, frame)) in contact_occupancy(&ensemble, pairs, cutoff, Some(&weights))
         .unwrap()
         .contacts()
         .zip(contacts.contacts())
@@ -264,10 +277,8 @@ fn trajectory_statistics_agree_with_independent_computation() {
     ];
     let t = trajectory(&top, &rows);
     let before = format!("{t:?}");
-    let rmsf = t.rmsf(&all, None).unwrap();
-    let contacts = t
-        .contact_occupancy(pairs, Length::from_nm(2.0), None)
-        .unwrap();
+    let rmsf = alignment::rmsf(&t, &all, None).unwrap();
+    let contacts = contact_occupancy(&t, pairs, Length::from_nm(2.0), None).unwrap();
     assert_eq!(rmsf.observation_count(), 3);
     assert_eq!(rmsf.selection(), &all);
     assert_eq!(contacts.pairs(), &pairs);
@@ -288,12 +299,12 @@ fn trajectory_statistics_agree_with_independent_computation() {
     close(rmsf.values()[0], (8.0_f64 / 3.0).sqrt());
     close(rmsf.values()[1], (14.0_f64 / 3.0).sqrt());
     close(rmsf.values()[2], 0.0);
-    let subset = t
-        .rmsf(
-            &AtomSelection::from_atoms(Arc::clone(&top), [ids[2], ids[0]]).unwrap(),
-            None,
-        )
-        .unwrap();
+    let subset = alignment::rmsf(
+        &t,
+        &AtomSelection::from_atoms(Arc::clone(&top), [ids[2], ids[0]]).unwrap(),
+        None,
+    )
+    .unwrap();
     assert_eq!(
         subset.atoms().map(|(atom, _)| atom).collect::<Vec<_>>(),
         [ids[0], ids[2]]
@@ -304,7 +315,7 @@ fn trajectory_statistics_agree_with_independent_computation() {
         (8.0_f64 / 3.0).sqrt() * 10.0,
     );
     assert_eq!(
-        t.contact_occupancy(pairs, Length::from_angstrom(21.0), None)
+        contact_occupancy(&t, pairs, Length::from_angstrom(21.0), None)
             .unwrap()
             .contact_weights(),
         &[2.0, 0.0]
@@ -442,24 +453,27 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
     }
     let none = StructureSet::new(top.clone());
     assert!(matches!(
-        geometry_kind(none.rmsf(&all, None)),
+        geometry_kind(alignment::rmsf(&none, &all, None)),
         GeometryErrorKind::NoObservations
     ));
     assert!(matches!(
-        geometry_kind(none.contact_occupancy([(ids[0], ids[1])], cutoff, None)),
+        geometry_kind(contact_occupancy(&none, [(ids[0], ids[1])], cutoff, None)),
         GeometryErrorKind::NoObservations
     ));
     let one = trajectory(&top, &[[0.0, 0.0, 1.0]]);
-    assert_eq!(one.rmsf(&all, None).unwrap().values(), &[0.0, 0.0, 0.0]);
     assert_eq!(
-        one.contact_occupancy([(ids[0], ids[1])], Length::from_nm(0.0), None)
+        alignment::rmsf(&one, &all, None).unwrap().values(),
+        &[0.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        contact_occupancy(&one, [(ids[0], ids[1])], Length::from_nm(0.0), None)
             .unwrap()
             .contact_weights(),
         &[1.0]
     );
     let foreign = AtomSelection::all(linear_carbon_topology());
     assert_eq!(
-        selection_cause(one.rmsf(&foreign, None)).kind(),
+        selection_cause(alignment::rmsf(&one, &foreign, None)).kind(),
         &EditErrorKind::TopologyMismatch(TopologyMismatch::Selection)
     );
 }
@@ -475,13 +489,12 @@ fn stored_coordinate_statistics_do_not_implicitly_image_or_align_periodic_frames
     }
     // A minimum-image contact would match; stored distance is nine nanometers.
     assert_eq!(
-        t.contact_occupancy([(ids[0], ids[1])], Length::from_nm(2.0), None)
+        contact_occupancy(&t, [(ids[0], ids[1])], Length::from_nm(2.0), None)
             .unwrap()
             .contact_weights(),
         &[0.0]
     );
-    for value in t
-        .rmsf(&AtomSelection::all(Arc::clone(&top)), None)
+    for value in alignment::rmsf(&t, &AtomSelection::all(Arc::clone(&top)), None)
         .unwrap()
         .values()
     {
@@ -632,12 +645,15 @@ fn group_contacts_keep_contacts_exactly_at_the_cutoff() {
             group(&top, [20]),
             group(&top, [0]),
         ];
-        let result = frame
-            .group_contact_occupancy(groups.clone(), [(0, 1), (2, 3), (4, 1)], quantity, None)
-            .unwrap();
-        let atom_pair = frame
-            .contact_occupancy([(ids[19], ids[20])], quantity, None)
-            .unwrap();
+        let result = group_contact_occupancy(
+            &frame,
+            groups.clone(),
+            [(0, 1), (2, 3), (4, 1)],
+            quantity,
+            None,
+        )
+        .unwrap();
+        let atom_pair = contact_occupancy(&frame, [(ids[19], ids[20])], quantity, None).unwrap();
         let expected = brute_group_contact(&points, &groups[0], &groups[1], cutoff);
         assert_eq!(result.contact_weights()[0], f64::from(u8::from(expected)));
         assert_eq!(result.contact_weights()[1], atom_pair.contact_weights()[0]);
@@ -662,18 +678,17 @@ fn group_contacts_weight_samples_by_probability_and_frames_equally() {
     );
     let groups = [group(&top, [0]), group(&top, [1, 2])];
     let cutoff = Length::from_nm(1.0);
-    let weighted = ensemble
-        .group_contact_occupancy(groups.clone(), [(1, 0)], cutoff, Some(&weights))
-        .unwrap();
+    let weighted =
+        group_contact_occupancy(&ensemble, groups.clone(), [(1, 0)], cutoff, Some(&weights))
+            .unwrap();
     close(weighted.total_weight(), 1.0);
     close(weighted.contacts().next().unwrap().1, 0.75);
     assert_eq!(weighted.pairs(), &[(1, 0)]);
     assert_eq!(weighted.groups(), &groups);
     assert_eq!(weighted.observation_count(), 3);
     assert_eq!(weighted.cutoff(), cutoff);
-    let frames = trajectory(&top, &rows)
-        .group_contact_occupancy(groups, [(0, 1)], cutoff, None)
-        .unwrap();
+    let frames =
+        group_contact_occupancy(&trajectory(&top, &rows), groups, [(0, 1)], cutoff, None).unwrap();
     assert_eq!(frames.contact_weights(), &[2.0]);
     assert_eq!(frames.total_weight(), 3.0);
     close(frames.contacts().next().unwrap().1, 2.0 / 3.0);
@@ -732,7 +747,8 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
         GeometryErrorKind::NoObservations
     ));
     assert!(matches!(
-        geometry_kind(StructureSet::new(top.clone()).group_contact_occupancy(
+        geometry_kind(group_contact_occupancy(
+            &StructureSet::new(top.clone()),
             groups(),
             [(0, 1)],
             cutoff,
@@ -761,7 +777,7 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
     );
     let ids = top.atom_ids().collect::<Vec<_>>();
     assert!(matches!(
-        geometry_kind(bad.contact_occupancy([(ids[0], ids[1])], cutoff, None)),
+        geometry_kind(contact_occupancy(&bad, [(ids[0], ids[1])], cutoff, None)),
         GeometryErrorKind::StatisticOverflow { index: 0, .. }
     ));
     for weight in [0.0, -1.0, f64::NAN, f64::INFINITY] {
@@ -786,7 +802,7 @@ fn set_reductions_leave_out_geometries_without_a_log_weight() {
     let t = trajectory(&top, &rows);
     // Geometry 1 has no log weight; 0 and 2 weigh 1 and 4.
     let log_weights = [Some(0.0), None, Some(4.0_f64.ln())];
-    let rmsf = t.rmsf(&all, Some(&log_weights)).unwrap();
+    let rmsf = alignment::rmsf(&t, &all, Some(&log_weights)).unwrap();
     assert_eq!(rmsf.observation_count(), 2);
     close(rmsf.total_weight(), 1.0);
     // Atom 0 at 0 and 4 with probabilities 0.2 and 0.8: mean 3.2, variance
@@ -794,18 +810,22 @@ fn set_reductions_leave_out_geometries_without_a_log_weight() {
     close(rmsf.values()[0], 1.6);
 
     assert_eq!(
-        geometry_kind(t.rmsf(&all, Some(&[Some(0.0), None]))),
+        geometry_kind(alignment::rmsf(&t, &all, Some(&[Some(0.0), None]))),
         GeometryErrorKind::LogWeightCount {
             geometries: 3,
             log_weights: 2
         }
     );
     assert_eq!(
-        geometry_kind(t.rmsf(&all, Some(&[Some(0.0), Some(f64::NAN), None]))),
+        geometry_kind(alignment::rmsf(
+            &t,
+            &all,
+            Some(&[Some(0.0), Some(f64::NAN), None])
+        )),
         GeometryErrorKind::NonFiniteLogWeight { geometry: 1 }
     );
     assert_eq!(
-        geometry_kind(t.rmsf(&all, Some(&[None, None, None]))),
+        geometry_kind(alignment::rmsf(&t, &all, Some(&[None, None, None]))),
         GeometryErrorKind::NoObservations
     );
 }

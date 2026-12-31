@@ -23,6 +23,26 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Added
 
+- The operations the higher crates of the workspace need from the lower ones
+  are public and checked: `molecule::valence_model` reads the RDKit valence
+  model of a topology (`explicit_valence`, `explicit_valence_of` for a draft,
+  `rdkit_inferred_hydrogen_count` and its strict form,
+  `rdkit_valence_violation`, the default and allowed valences); `stereo`
+  has `has_tetrahedral_stereo`, `has_double_bond_stereo`,
+  `has_allene_stereo`, and `has_axis_stereo`, `StereoFocus` with
+  `StereoElementKind::focus`, and `inverted` on the three orientations;
+  `topology::validate_represented_stereo` checks a topology's stereo;
+  `Topology` and `Perceived` read cumulated chains (`is_cumulated_interior`,
+  `allene_chain_ends`, `odd_cumulene_ends`, `allene_stereo_ends`) and
+  canonicalize a stereo element; `hydrogens` has `removable_hydrogen`,
+  `stereo_hydrogen_is_collapsible`, and `stereo_hydrogen_parents`;
+  `TopologyEditor` gains `collapse_hydrogens_into_counts`,
+  `add_hydrogens_from_counts`, `validate_stereo`, `set_settles`,
+  `clear_stereo`, and `residue_label_comp_id`; and `Bond::connects`,
+  `Bond::other_atom`, `AtomRadical::has_explicit_spin`,
+  `Molecule::stereo_ids`, `Molecule::chemistry`, `ValenceViolation::atom`,
+  `WriteReport::empty`, `topology::is_water`, `topology::is_ion`, and
+  `descriptors::most_abundant_isotope` are public.
 - Readers rewrite source chemistry through the public API, with public
   kernels that read a topology and return the rewrite:
   `perception::aromaticity::localize_aromatic_bonds` gives the Kekulé orders
@@ -857,6 +877,55 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** `ValenceViolation` moved from `perception::valence` to
+  `molecule::valence_model`, now a public module: the valence model of
+  represented chemistry defines it, and every public item has one path.
+- **Breaking:** `TopologyEditor::finish`, `validate`, and
+  `take_pruned_stereo` no longer prune stereo that chemistry edits left
+  non-stereogenic (a center an edit made degenerate, however far away, or a
+  focus outside its valences); they prune only what the draft can no longer
+  carry and trade a center's implicit hydrogen and lone pair. Call
+  `stereo::cleanup::prune_ineligible_stereo(&mut editor)`, which removes and
+  reports the rest, before `finish`. The editor's `stereo_recheck` gives
+  the pending comparison (`topology::StereoRecheck`) and
+  `complete_stereo_recheck` applies it; `trade_stereo_carriers` is public. The library's own edits call the step,
+  so its results are unchanged. Operations of the core crate that build a
+  topology without handing out an editor (`Topology::subset`,
+  `Structure::subset`, `StructureSet::subset`, appends, crystal environments)
+  keep the stereo they carry, as before, including a center a cut makes
+  degenerate; run `stereo::cleanup::cleanup_stereo` on their results.
+- **Breaking:** The structure-set analyses are free functions of their
+  domain modules, taking the set first, instead of `StructureSet` methods:
+  `StructureSet::rmsf` is `alignment::rmsf(set, selection, log_weights)`;
+  `cluster_by_radius`, `cluster_hierarchical`, and `cluster_k_medoids` are
+  `clustering::cluster_by_radius(set, ...)`,
+  `clustering::cluster_hierarchical(set, ...)`, and
+  `clustering::cluster_k_medoids(set, ...)`; and `contact_occupancy` and
+  `group_contact_occupancy` are `interactions::contact_occupancy(set, ...)`
+  and `interactions::group_contact_occupancy(set, ...)`. The other
+  parameters, results, and errors are unchanged. `StructureSet` stays a core
+  type, and the analyses that need higher crates move with them.
+- **Breaking:** Chemistry operations on core types are free functions of
+  their modules: `Topology::add_hydrogens(&perception, options)` and
+  `Topology::remove_hydrogens(&perception)` are
+  `hydrogens::add_hydrogens(&mut topology, &perception, options)` and
+  `hydrogens::remove_hydrogens(&mut topology, &perception)`;
+  `AtomSelection::from_query_matches` and `from_topology_query_matches` are
+  `substructure::selection_of_matches` and
+  `substructure::selection_of_topology_matches`; and
+  `Assembly::to_structure(&structure)` is
+  `assembly::assemble(&assembly, &structure)`. Parameters, results, and
+  errors are unchanged.
+- **Breaking:** `sdf::write` and `sdf::write_to` take records as an array, a
+  `Vec`, a borrowed slice, array or `Vec`, or a mapped iterator
+  (`iter.map(..)`) of anything that converts into an `SdfRecordSource`, or a
+  `&StructureSet`. Other iterators are collected into a `Vec` first: once
+  `StructureSet` and the SDF writer live in different crates, a blanket
+  implementation for every iterator would overlap the one for structure
+  sets.
+- Kekule-internal plumbing the workspace crates share (error constructors,
+  cancellation, the parallel helpers, reader steps, the point grid, editor
+  internals) is public but `#[doc(hidden)]` and not part of the API.
 - **Breaking:** The line formats read one record with one call,
   `read(text, &options)`, which returns the owner and its issues; reading is
   strict by default and an options field `lenient` allows what lenient
@@ -1007,7 +1076,7 @@ messages are sentences, and breaking changes run through the workspace.
   &PerceptionOptions)` compute it, and every analysis that reads
   derived chemistry takes it: `perceive_valence`, `perceive_rings`,
   `perceive_aromaticity`, `perceive_conjugation` and `perceive_resonance`
-  take `(&Topology, &mut Perception, ...)`; `Topology::add_hydrogens` and
+  take `(&Topology, &mut Perception, ...)`; `hydrogens::add_hydrogens` and
   `remove_hydrogens`, `assign_cip_descriptors`, `bond_dihedral` and
   `BondDihedral::new` take `&Perception`; `canonical_atom_ranking`,
   `average_mass`, `monoisotopic_mass` and `atom_hybridizations` take a
@@ -1260,7 +1329,7 @@ messages are sentences, and breaking changes run through the workspace.
   counts atom lines from 1 (`Atom line 1 ...` for the first atom line, which
   was `Atom line 0`).
 - Builder placement reports hydrogens in the vocabulary of
-  `Topology::add_hydrogens` and `remove_hydrogens`: `Placement::add_hydrogens`
+  `hydrogens::add_hydrogens` and `remove_hydrogens`: `Placement::add_hydrogens`
   and `remove_hydrogens` return `AddHydrogensReport` and
   `RemoveHydrogensReport`, naming atoms by draft index.
   `AddHydrogensReport::hydrogens_of(parent)` lists one parent's new

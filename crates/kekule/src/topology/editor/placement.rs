@@ -8,59 +8,74 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::fixed_counts::ValenceChanges;
 use super::{AtomIndex, BondIndex, TopologyEditor};
-use crate::algorithms::hydrogens::{
-    assign_collapsed_hydrogen_counts, collapse_stereo_hydrogen_carrier,
-    materialize_stereo_hydrogen_carriers, removable_hydrogen, stereo_hydrogen_bindings,
-    stereo_hydrogen_is_collapsible, stereo_hydrogen_parents,
+use crate::fixed_u32_id::FixedId;
+use crate::hydrogens::collapse::{
+    removable_hydrogen_in, stereo_hydrogen_bindings, stereo_hydrogen_is_collapsible_in,
+    stereo_hydrogen_parents_in,
 };
-use crate::algorithms::{
+use crate::hydrogens::collapse::{
     AddedHydrogenOrigin, HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen,
     RetainedHydrogen, RetainedHydrogenReason,
 };
-use crate::fixed_u32_id::FixedId;
-use crate::molecule::valence_model::{rdkit_inferred_hydrogen_count, rdkit_valence_violation};
-use crate::molecule::{
-    Atom, BondOrder, DoubleBondOrientation, Element, ImplicitHydrogens, StereoCarrier,
-    StereoElementKind, TetrahedralOrientation,
+use crate::molecule::valence_model::{
+    rdkit_inferred_hydrogen_count_in, rdkit_valence_violation_in,
 };
 use crate::topology::EditMap;
+use crate::{
+    molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
+    stereo::{DoubleBondOrientation, StereoCarrier, StereoElementKind, TetrahedralOrientation},
+};
 
 /// The specified tetrahedral stereo stored at a center.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct StoredCenter {
-    pub(crate) carriers: [StereoCarrier; 4],
-    pub(crate) orientation: TetrahedralOrientation,
+#[doc(hidden)]
+pub struct StoredCenter {
+    #[doc(hidden)]
+    pub carriers: [StereoCarrier; 4],
+    #[doc(hidden)]
+    pub orientation: TetrahedralOrientation,
 }
 
 /// One atom of the bond a ring fuses onto, in a [`FusionPlan`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct FusionEndPlan {
-    pub(crate) atom: AtomIndex,
+#[doc(hidden)]
+pub struct FusionEndPlan {
+    #[doc(hidden)]
+    pub atom: AtomIndex,
     /// The explicit hydrogen whose stereo place the atom's new ring bond
     /// takes and which is deleted; `None` takes an implicit hydrogen's.
-    pub(crate) replaced: Option<AtomIndex>,
+    #[doc(hidden)]
+    pub replaced: Option<AtomIndex>,
     /// Further explicit hydrogens the atom gives up.
-    pub(crate) removed: Vec<AtomIndex>,
+    #[doc(hidden)]
+    pub removed: Vec<AtomIndex>,
 }
 
 /// The edit [`TopologyEditor::fuse_ring`] applies.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct FusionPlan {
+#[doc(hidden)]
+pub struct FusionPlan {
     /// The atoms of the shared bond.
-    pub(crate) ends: [FusionEndPlan; 2],
+    #[doc(hidden)]
+    pub ends: [FusionEndPlan; 2],
     /// The shared bond and its order afterwards.
-    pub(crate) shared: BondIndex,
-    pub(crate) shared_order: BondOrder,
+    #[doc(hidden)]
+    pub shared: BondIndex,
+    #[doc(hidden)]
+    pub shared_order: BondOrder,
     /// The new atoms.
-    pub(crate) atoms: Vec<Atom>,
+    #[doc(hidden)]
+    pub atoms: Vec<Atom>,
     /// The new bonds, between indices into `atoms`; `atoms.len() + i` names
     /// end `i`, which has exactly one new bond.
-    pub(crate) bonds: Vec<(usize, usize, BondOrder)>,
+    #[doc(hidden)]
+    pub bonds: Vec<(usize, usize, BondOrder)>,
 }
 
 /// Why a hydrogen edit of a draft failed.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum DraftHydrogenError {
+#[doc(hidden)]
+pub enum DraftHydrogenError {
     /// An index is invalid or the draft rejected an edit.
     Topology(EditError),
     /// The atom's represented stereo cannot follow its hydrogens.
@@ -73,7 +88,8 @@ impl TopologyEditor {
     /// The implicit hydrogens `atom` would make explicit, with their origin:
     /// its fixed count, or the valence model's inference on the draft graph,
     /// which needs no installed perception.
-    pub(crate) fn materializable_hydrogens(
+    #[doc(hidden)]
+    pub fn materializable_hydrogens(
         &self,
         atom: AtomIndex,
     ) -> Result<(usize, AddedHydrogenOrigin), EditError> {
@@ -81,7 +97,7 @@ impl TopologyEditor {
         Ok(match value.hydrogens {
             ImplicitHydrogens::Fixed(count) => (usize::from(count), AddedHydrogenOrigin::Fixed),
             ImplicitHydrogens::Inferred => (
-                usize::from(rdkit_inferred_hydrogen_count(&self.graph, atom, value)),
+                usize::from(rdkit_inferred_hydrogen_count_in(&self.graph, atom, value)),
                 AddedHydrogenOrigin::Inferred,
             ),
         })
@@ -89,21 +105,24 @@ impl TopologyEditor {
 
     /// Whether `atom`'s represented valence breaks the valence model's
     /// strict rules.
-    pub(crate) fn exceeds_valence(&self, atom: AtomIndex) -> Result<bool, EditError> {
+    #[doc(hidden)]
+    pub fn exceeds_valence(&self, atom: AtomIndex) -> Result<bool, EditError> {
         let value = self.require_atom(atom)?;
-        Ok(rdkit_valence_violation(&self.graph, atom, value).is_some())
+        Ok(rdkit_valence_violation_in(&self.graph, atom, value).is_some())
     }
 
     /// Whether `atom` owes hydrogens: a fixed count that an edit gave more
     /// bond valence than its element allows.
-    pub(crate) fn owes_hydrogens(&self, atom: AtomIndex) -> bool {
+    #[doc(hidden)]
+    pub fn owes_hydrogens(&self, atom: AtomIndex) -> bool {
         self.hydrogen_deficits.contains_key(&atom)
     }
 
     /// Checks that making `count` hydrogens of `atom` explicit keeps its
     /// represented stereo complete: an implicit-hydrogen carrier needs
     /// exactly one new hydrogen, and an axis cannot name one.
-    pub(crate) fn check_hydrogen_stereo(
+    #[doc(hidden)]
+    pub fn check_hydrogen_stereo(
         &self,
         atom: AtomIndex,
         count: usize,
@@ -146,7 +165,8 @@ impl TopologyEditor {
     /// Adds `count` hydrogens bonded to `parent`, naming them in its
     /// implicit-hydrogen stereo carriers, and zeroes a fixed count. The
     /// caller has checked [`Self::check_hydrogen_stereo`].
-    pub(crate) fn materialize_hydrogens(
+    #[doc(hidden)]
+    pub fn materialize_hydrogens(
         &mut self,
         parent: AtomIndex,
         count: usize,
@@ -170,7 +190,7 @@ impl TopologyEditor {
             self.declare_transformed_hydrogens(parent, ImplicitHydrogens::Fixed(0))?;
         }
         let by_parent = BTreeMap::from([(parent, added.iter().map(|(atom, _)| *atom).collect())]);
-        materialize_stereo_hydrogen_carriers(self, &by_parent)?;
+        self.materialize_hydrogen_carriers(&by_parent)?;
         Ok(added)
     }
 
@@ -180,7 +200,8 @@ impl TopologyEditor {
     /// place of an implicit hydrogen there. The explicit hydrogens of the
     /// parent in `removed`, which a multiple bond takes, are deleted too.
     /// The parent's fixed count follows the bonds as edits make it follow.
-    pub(crate) fn attach_in_place(
+    #[doc(hidden)]
+    pub fn attach_in_place(
         &mut self,
         parent: AtomIndex,
         atom: Atom,
@@ -230,7 +251,8 @@ impl TopologyEditor {
     /// Checks that `atom` can give up its implicit hydrogens for `added`
     /// explicit ones: its represented stereo names an implicit hydrogen only
     /// when exactly one is added to take its place.
-    pub(crate) fn check_settled_stereo(
+    #[doc(hidden)]
+    pub fn check_settled_stereo(
         &self,
         atom: AtomIndex,
         added: usize,
@@ -264,7 +286,8 @@ impl TopologyEditor {
     /// inference gives none and is fixed at zero otherwise, and it owes
     /// none. Returns the new hydrogens. The caller has checked
     /// [`Self::check_settled_stereo`].
-    pub(crate) fn settle_hydrogens(
+    #[doc(hidden)]
+    pub fn settle_hydrogens(
         &mut self,
         atom: AtomIndex,
         removed: &[AtomIndex],
@@ -299,7 +322,8 @@ impl TopologyEditor {
     /// its place: a lone pair takes its place among the carriers of `atom`'s
     /// stereo, as it does when an implicit hydrogen goes. The stereo check
     /// judges whether that lone pair makes a center.
-    pub(crate) fn hand_carrier_to_lone_pair(
+    #[doc(hidden)]
+    pub fn hand_carrier_to_lone_pair(
         &mut self,
         atom: AtomIndex,
         hydrogen: AtomIndex,
@@ -344,7 +368,8 @@ impl TopologyEditor {
     /// it, and listed in [`Self::pruned_stereo`]; fixed counts follow the
     /// whole edit, at the ends even when the draft added them. Returns the new atoms in plan order. The caller has
     /// checked the plan, so nothing changes on error.
-    pub(crate) fn fuse_ring(&mut self, plan: &FusionPlan) -> Result<Vec<AtomIndex>, EditError> {
+    #[doc(hidden)]
+    pub fn fuse_ring(&mut self, plan: &FusionPlan) -> Result<Vec<AtomIndex>, EditError> {
         let shared = self.require_bond(plan.shared)?.clone();
         let count = plan.atoms.len();
         let end_of = |index: usize| index.checked_sub(count);
@@ -420,10 +445,8 @@ impl TopologyEditor {
     /// Whether the represented configuration of the double bond `bond` puts
     /// the bonds that take a hydrogen's place at its two atoms on opposite
     /// sides; `None` when the bond has no specified configuration.
-    pub(crate) fn hydrogen_places_opposite(
-        &self,
-        bond: BondIndex,
-    ) -> Result<Option<bool>, EditError> {
+    #[doc(hidden)]
+    pub fn hydrogen_places_opposite(&self, bond: BondIndex) -> Result<Option<bool>, EditError> {
         self.require_bond(bond)?;
         let is_hydrogen = |carrier: StereoCarrier| match carrier {
             StereoCarrier::ImplicitHydrogen => true,
@@ -455,7 +478,8 @@ impl TopologyEditor {
     /// tetrahedral element of an atom, or the double-bond element of a bond.
     /// Returns whether there was one; an explicitly unknown configuration
     /// stays unknown.
-    pub(crate) fn invert_stored_stereo(
+    #[doc(hidden)]
+    pub fn invert_stored_stereo(
         &mut self,
         focus: Result<AtomIndex, BondIndex>,
     ) -> Result<bool, EditError> {
@@ -483,7 +507,8 @@ impl TopologyEditor {
 
     /// The specified tetrahedral stereo stored at `atom`; `None` when it has
     /// none or its configuration is unknown.
-    pub(crate) fn stored_center(&self, atom: AtomIndex) -> Result<Option<StoredCenter>, EditError> {
+    #[doc(hidden)]
+    pub fn stored_center(&self, atom: AtomIndex) -> Result<Option<StoredCenter>, EditError> {
         self.require_atom(atom)?;
         for (_, element) in self.stereo_elements() {
             let StereoElementKind::Tetrahedral(stereo) = &element.kind else {
@@ -501,15 +526,16 @@ impl TopologyEditor {
     }
 
     /// Collapses the ordinary explicit hydrogens bonded to each parent into
-    /// its implicit count, as [`Topology::remove_hydrogens`] does, and
+    /// its implicit count, as [`hydrogens::remove_hydrogens`] does, and
     /// reports one entry per parent in input order, leaving out selected
     /// hydrogens that the collapse deletes. `annotated` tells, from a
     /// hydrogen and its bond, whether the caller holds annotations on either
     /// that the draft does not see; such hydrogens are kept. The report's
     /// map is from draft indices to draft indices. Nothing changes on error.
     ///
-    /// [`Topology::remove_hydrogens`]: crate::topology::Topology::remove_hydrogens
-    pub(crate) fn collapse_hydrogens(
+    /// [`hydrogens::remove_hydrogens`]: crate::topology::hydrogens::remove_hydrogens
+    #[doc(hidden)]
+    pub fn collapse_hydrogens(
         &mut self,
         parents: &[AtomIndex],
         annotated: impl Fn(AtomIndex, BondIndex) -> Option<RetainedHydrogenReason>,
@@ -542,7 +568,7 @@ impl TopologyEditor {
                 if atom.element.atomic_number() != 1 {
                     continue;
                 }
-                let outcome = removable_hydrogen(&self.graph, &self.properties, hydrogen, atom)
+                let outcome = removable_hydrogen_in(&self.graph, &self.properties, hydrogen, atom)
                     .map_err(DraftHydrogenError::Topology)?
                     .and_then(|(_, bond)| annotated(hydrogen, bond).map_or(Ok(()), Err));
                 match outcome {
@@ -558,7 +584,7 @@ impl TopologyEditor {
         for entry in &mut entries {
             let mut kept = Vec::new();
             for &hydrogen in &entry.removable {
-                if stereo_hydrogen_is_collapsible(
+                if stereo_hydrogen_is_collapsible_in(
                     &self.graph,
                     // The draft has no perception; infer counts as
                     // materialization does.
@@ -595,7 +621,7 @@ impl TopologyEditor {
             totals.insert(entry.parent, total);
             by_parent.insert(entry.parent, entry.removable.clone());
         }
-        let fixed = stereo_hydrogen_parents(&self.graph, &removable);
+        let fixed = stereo_hydrogen_parents_in(&self.graph, &removable);
         let bindings = stereo_hydrogen_bindings(&self.graph, &removable);
 
         let mut atoms = (0..self.atom_rows())
@@ -611,8 +637,7 @@ impl TopologyEditor {
             })
             .collect::<Vec<_>>();
         for &hydrogen in &removable {
-            collapse_stereo_hydrogen_carrier(
-                self,
+            self.collapse_stereo_hydrogen_carrier(
                 hydrogen,
                 bindings.get(&hydrogen).map(Vec::as_slice).unwrap_or(&[]),
             )
@@ -627,7 +652,8 @@ impl TopologyEditor {
             self.remove_atom(hydrogen)
                 .map_err(DraftHydrogenError::Topology)?;
         }
-        let adjustments = assign_collapsed_hydrogen_counts(self, &totals, &fixed)
+        let adjustments = self
+            .assign_collapsed_hydrogen_counts(&totals, &fixed)
             .expect("planned counts fit and name live parents")
             .into_iter()
             .map(|adjustment| (adjustment.parent, adjustment))

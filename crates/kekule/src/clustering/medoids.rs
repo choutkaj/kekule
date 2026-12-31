@@ -36,45 +36,43 @@ impl Clustered {
     }
 }
 
-impl StructureSet {
-    /// Partitions the members into `clusters` clusters around medoid
-    /// members, on `distances` indexed by member position
-    /// ([`AllPairs`](super::AllPairs) over the same members). Members are the
-    /// geometries with a log weight in `log_weights`, or every geometry with
-    /// equal weight without log weights.
-    ///
-    /// It minimizes the weighted total distance `sum_i w_i d(i, m(i))` from
-    /// each member to its nearest medoid.
-    ///
-    /// This is Partitioning Around Medoids (Kaufman and Rousseeuw): a greedy
-    /// BUILD adds, one at a time, the member that most lowers the total
-    /// distance, then SWAP repeatedly makes the single medoid exchange that
-    /// lowers it most, until none does. Swaps are evaluated as in FastPAM1
-    /// (Schubert and Rousseeuw 2019), which finds the same swaps as PAM in
-    /// `O(n^2)` time per swap instead of `O(k n^2)`; BUILD costs `O(k n^2)`.
-    /// The result is a local optimum, not necessarily the global one.
-    ///
-    /// Weights are relative. Each member joins its nearest medoid, a medoid
-    /// joins itself, and every tie goes to the lowest member position, so
-    /// the result is deterministic. Clusters are numbered in order of their
-    /// lowest member, and each is represented by its medoid. `clusters`
-    /// ranges from one to the member count (zero only for no members).
-    ///
-    /// # Errors
-    ///
-    /// [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
-    /// set, [`AnalysisErrorKind::MatrixMismatch`] when the matrix
-    /// covers a different member count, and
-    /// [`AnalysisErrorKind::InvalidClusterCount`] when `clusters` is out of
-    /// range.
-    pub fn cluster_k_medoids(
-        &self,
-        distances: &DistanceMatrix,
-        log_weights: Option<&[Option<f64>]>,
-        clusters: usize,
-    ) -> Result<Clustering, AnalysisError> {
-        Clustered::new(self.len(), log_weights)?.cluster_k_medoids(distances, clusters)
-    }
+/// Partitions the members of `set` into `clusters` clusters around medoid
+/// members, on `distances` indexed by member position
+/// ([`AllPairs`](super::AllPairs) over the same members). Members are the
+/// geometries with a log weight in `log_weights`, or every geometry with
+/// equal weight without log weights.
+///
+/// It minimizes the weighted total distance `sum_i w_i d(i, m(i))` from
+/// each member to its nearest medoid.
+///
+/// This is Partitioning Around Medoids (Kaufman and Rousseeuw): a greedy
+/// BUILD adds, one at a time, the member that most lowers the total
+/// distance, then SWAP repeatedly makes the single medoid exchange that
+/// lowers it most, until none does. Swaps are evaluated as in FastPAM1
+/// (Schubert and Rousseeuw 2019), which finds the same swaps as PAM in
+/// `O(n^2)` time per swap instead of `O(k n^2)`; BUILD costs `O(k n^2)`.
+/// The result is a local optimum, not necessarily the global one.
+///
+/// Weights are relative. Each member joins its nearest medoid, a medoid
+/// joins itself, and every tie goes to the lowest member position, so
+/// the result is deterministic. Clusters are numbered in order of their
+/// lowest member, and each is represented by its medoid. `clusters`
+/// ranges from one to the member count (zero only for no members).
+///
+/// # Errors
+///
+/// [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
+/// set, [`AnalysisErrorKind::MatrixMismatch`] when the matrix
+/// covers a different member count, and
+/// [`AnalysisErrorKind::InvalidClusterCount`] when `clusters` is out of
+/// range.
+pub fn cluster_k_medoids(
+    set: &StructureSet,
+    distances: &DistanceMatrix,
+    log_weights: Option<&[Option<f64>]>,
+    clusters: usize,
+) -> Result<Clustering, AnalysisError> {
+    Clustered::new(set.len(), log_weights)?.cluster_k_medoids(distances, clusters)
 }
 
 /// Greedy initialization: each step adds the non-medoid that leaves the

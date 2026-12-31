@@ -1,9 +1,5 @@
 //! Builder placement on a topology draft and its positions; see
 //! [`crate::build::placement`].
-use crate::algorithms::{
-    AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen, AddedHydrogenOrigin,
-    RemoveHydrogensReport, RetainedHydrogenReason,
-};
 use crate::build::placement::{
     builder_max_valence, domain_input, fragment_names, free_sites, ideal_bond_length,
     perceive_domains, residue_names, unit, AtomDomains, AtomShape, AttachedAtom, AttachedFragment,
@@ -14,18 +10,25 @@ use crate::build::placement::{
     invalid_valence, no_free_position, not_replaceable_hydrogen, stereo_hydrogen,
     unknown_bond_length, unsupported_geometry,
 };
-use crate::ccd::{ComponentLibrary, TemplateSources};
+use crate::components::{ComponentLibrary, TemplateSources};
 use crate::diagnostics::{
     AnalysisError, Countable, EditError, LengthMismatch, LimitExceeded, Resource,
 };
 use crate::fixed_u32_id::FixedId;
+use crate::hydrogens::{
+    AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen, AddedHydrogenOrigin,
+    RemoveHydrogensReport, RetainedHydrogenReason,
+};
 use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
-use crate::molecule::{Atom, BondOrder, Element, StereoCarrier};
 use crate::structure::{GeometryProperties, Structure};
-use crate::topology::editor::placement::DraftHydrogenError;
+use crate::topology::DraftHydrogenError;
 use crate::topology::{AtomIndex, BondIndex, EditMap, ResidueIndex, Topology, TopologyEditor};
 use crate::units::Length;
+use crate::{
+    molecule::{Atom, BondOrder, Element},
+    stereo::StereoCarrier,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(doc)]
@@ -158,7 +161,7 @@ pub fn finish(
             LengthMismatch::new(Countable::Position, slots, positions.len()),
         )));
     }
-    let (published, map) = topology.publish().map_err(AnalysisError::edit)?;
+    let (published, map) = finish_pruned(topology).map_err(AnalysisError::edit)?;
     // Draft atoms in the order of the published topology's.
     let draft = map
         .inverse_atoms()
@@ -254,7 +257,7 @@ impl Placement<'_> {
                     self.topology
                         .require_bond(bond)
                         .map_err(AnalysisError::edit)?
-                        .order
+                        .order()
                         .valence(),
                 );
             }
@@ -299,7 +302,7 @@ impl Placement<'_> {
 
     /// Makes the implicit hydrogens of each distinct atom in `atoms` explicit,
     /// bonded at the ideal length along its free directions, as
-    /// [`Topology::add_hydrogens`](crate::topology::Topology::add_hydrogens)
+    /// [`hydrogens::add_hydrogens`](crate::hydrogens::add_hydrogens)
     /// does. Inferred counts come from the valence model on the draft's
     /// current graph, so earlier edits in the draft count; no perception is
     /// needed. A fixed count becomes zero. Represented stereo naming an
@@ -408,7 +411,7 @@ impl Placement<'_> {
 
     /// Collapses the ordinary explicit hydrogens bonded to each distinct atom
     /// in `atoms` into its implicit count, as
-    /// [`Topology::remove_hydrogens`](crate::topology::Topology::remove_hydrogens)
+    /// [`hydrogens::remove_hydrogens`](crate::hydrogens::remove_hydrogens)
     /// does: hydrogens with information a count cannot hold (isotopes, maps,
     /// charges, topology or structure atom properties, stereo roles that
     /// cannot become implicit) are kept and reported. The atom keeps inference
@@ -488,7 +491,7 @@ impl Placement<'_> {
             .require_atom(parent)
             .map_err(AnalysisError::edit)?
             .clone();
-        let length = bond_length(parent_atom.element, atom.element, order)?;
+        let length = bond_length(parent_atom.element(), atom.element(), order)?;
         let center = self.point(parent);
         let (direction, replaced) = self.attachment_direction(parent, site, order)?;
         let (new, bond) = self.attach_first(parent, atom, order, &replaced)?;
@@ -553,7 +556,7 @@ impl Placement<'_> {
             .topology
             .require_atom(atom)
             .map_err(AnalysisError::edit)?
-            .element;
+            .element();
         let Some(residue) = self.topology.atom_residue(atom) else {
             return Ok(None);
         };
@@ -595,7 +598,7 @@ impl Placement<'_> {
         let attachment = fragment.attachment_atom();
         let attachment_atom = molecule.atom(attachment).expect("live").clone();
         let order = fragment.attachment_order();
-        let length = bond_length(parent_atom.element, attachment_atom.element, order)?;
+        let length = bond_length(parent_atom.element(), attachment_atom.element(), order)?;
         let (direction, replaced) = self.attachment_direction(parent, site, order)?;
         let center = self.point(parent);
         let anchor = center + direction * length;
@@ -696,7 +699,7 @@ impl Placement<'_> {
             if let (Some(a), Some(b)) = (handles.get(&bond.a()), handles.get(&bond.b())) {
                 // The fragment's counts already describe its own bonds.
                 self.topology
-                    .add_bond_unpruned(*a, *b, bond.order)
+                    .add_bond_unpruned(*a, *b, bond.order())
                     .map_err(AnalysisError::edit)?;
             }
         }
@@ -825,7 +828,7 @@ impl Placement<'_> {
                             self.topology
                                 .require_bond(bond)
                                 .map_err(AnalysisError::edit)?
-                                .order
+                                .order()
                                 .valence(),
                         );
                     }
@@ -964,7 +967,7 @@ impl Placement<'_> {
                 .map_err(AnalysisError::edit)?;
             let other = if bond.a() == atom { bond.b() } else { bond.a() };
             if !change.without.contains(&other) {
-                bonds.push((bond.order, other));
+                bonds.push((bond.order(), other));
             }
         }
         let input = domain_input(
@@ -982,7 +985,7 @@ impl Placement<'_> {
                     self.topology
                         .require_incident_bonds(other)
                         .map_err(AnalysisError::edit)?
-                        .any(|(_, bond)| bond.order.valence() > 1),
+                        .any(|(_, bond)| bond.order().valence() > 1),
                 )
             },
         )?;
@@ -997,7 +1000,7 @@ impl Placement<'_> {
         let Some(atom) = self.topology.atom(hydrogen) else {
             return Ok(false);
         };
-        if atom.element.atomic_number() != 1 {
+        if atom.element().atomic_number() != 1 {
             return Ok(false);
         }
         let bonds = self
@@ -1008,7 +1011,7 @@ impl Placement<'_> {
             .collect::<Vec<_>>();
         Ok(match bonds.as_slice() {
             [bond] => self.topology.require_bond(*bond).is_ok_and(|bond| {
-                bond.order == BondOrder::Single && (bond.a() == parent || bond.b() == parent)
+                bond.order() == BondOrder::Single && (bond.a() == parent || bond.b() == parent)
             }),
             _ => false,
         })
@@ -1120,7 +1123,7 @@ impl Placement<'_> {
     }
 
     fn element(&self, atom: AtomIndex) -> Element {
-        self.topology.atom(atom).expect("live atom").element
+        self.topology.atom(atom).expect("live atom").element()
     }
 }
 
@@ -1141,9 +1144,9 @@ struct DomainChange<'a> {
 /// valence model's strict rules. Radical electrons count against it.
 fn has_valence_room(atom: &Atom, valence: usize) -> bool {
     let radical = atom
-        .radical
+        .radical()
         .map_or(0, |radical| usize::from(radical.electron_count()));
-    match builder_max_valence(atom.element, atom.formal_charge) {
+    match builder_max_valence(atom.element(), atom.formal_charge()) {
         Some(largest) => valence + radical <= largest,
         None => rdkit_hydrogens_at_valence(atom, valence, true).is_some(),
     }
@@ -1173,7 +1176,7 @@ fn main_fragment_substituent(
     let heavy = |atom: AtomIndex| {
         molecule
             .atom(atom)
-            .is_some_and(|a| a.element.atomic_number() != 1)
+            .is_some_and(|a| a.element().atomic_number() != 1)
     };
     let mut best: Option<(usize, AtomIndex)> = None;
     for candidate in molecule
@@ -1208,18 +1211,18 @@ fn fragment_attachment_shape(molecule: &Topology, atom: AtomIndex) -> Option<Ato
         .incident_bonds(atom)
         .into_iter()
         .flatten()
-        .map(|(_, bond)| (bond.order, bond.other_atom(atom)));
+        .map(|(_, bond)| (bond.order(), bond.other_atom(atom)));
     let Ok(input) = domain_input::<std::convert::Infallible>(
         value,
         DomainCounts::default(),
         bonds,
-        |other| molecule.atom(other).map(|other| other.element),
+        |other| molecule.atom(other).map(|other| other.element()),
         |other| {
             Ok(molecule
                 .incident_bonds(other)
                 .into_iter()
                 .flatten()
-                .any(|(_, bond)| bond.order.valence() > 1))
+                .any(|(_, bond)| bond.order().valence() > 1))
         },
     );
     let (domains, _) = perceive_domains(input);
@@ -1262,4 +1265,13 @@ fn bond_length(a: Element, b: Element, order: BondOrder) -> Result<f64, Analysis
     ideal_bond_length(a, b, order)
         .map(Length::as_nm)
         .ok_or_else(|| unknown_bond_length(a, b))
+}
+
+/// Publishes a draft, after removing the stereo its chemistry edits left
+/// non-stereogenic.
+fn finish_pruned(
+    mut editor: crate::topology::TopologyEditor,
+) -> Result<(crate::topology::Topology, crate::topology::EditMap), crate::diagnostics::EditError> {
+    crate::stereo::cleanup::prune_ineligible_stereo(&mut editor);
+    editor.finish().map_err(|error| error.into_parts().0)
 }

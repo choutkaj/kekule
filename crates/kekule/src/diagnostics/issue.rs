@@ -41,7 +41,8 @@ pub struct Issue {
 }
 
 impl Issue {
-    pub(crate) fn new(severity: Severity, message: impl Into<String>) -> Self {
+    #[doc(hidden)]
+    pub fn new(severity: Severity, message: impl Into<String>) -> Self {
         Self {
             severity,
             message: message.into(),
@@ -51,27 +52,28 @@ impl Issue {
         }
     }
 
-    pub(crate) fn note(message: impl Into<String>) -> Self {
+    #[doc(hidden)]
+    pub fn note(message: impl Into<String>) -> Self {
         Self::new(Severity::Note, message)
     }
 
     #[must_use]
-    pub(crate) fn at(mut self, location: impl Into<Option<SourceLocation>>) -> Self {
+    #[doc(hidden)]
+    pub fn at(mut self, location: impl Into<Option<SourceLocation>>) -> Self {
         self.location = location.into();
         self
     }
 
     #[must_use]
-    pub(crate) fn at_line(self, line: impl Into<Option<usize>>) -> Self {
+    #[doc(hidden)]
+    pub fn at_line(self, line: impl Into<Option<usize>>) -> Self {
         let location = line.into().map(SourceLocation::at_line);
         self.at(location)
     }
 
     #[must_use]
-    pub(crate) fn with_residues(
-        mut self,
-        residues: impl IntoIterator<Item = ResidueIndex>,
-    ) -> Self {
+    #[doc(hidden)]
+    pub fn with_residues(mut self, residues: impl IntoIterator<Item = ResidueIndex>) -> Self {
         self.residues.extend(residues);
         self.residues.sort_unstable();
         self.residues.dedup();
@@ -79,7 +81,8 @@ impl Issue {
     }
 
     #[must_use]
-    pub(crate) fn with_atoms(mut self, atoms: impl IntoIterator<Item = AtomIndex>) -> Self {
+    #[doc(hidden)]
+    pub fn with_atoms(mut self, atoms: impl IntoIterator<Item = AtomIndex>) -> Self {
         self.atoms.extend(atoms);
         self.atoms.sort_unstable();
         self.atoms.dedup();

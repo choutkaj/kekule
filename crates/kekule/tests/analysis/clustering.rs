@@ -7,7 +7,10 @@ use std::sync::Arc;
 use kekule::alignment::{
     self, fitted_rmsd, AlignmentGeometry, AtomCorrespondence, FitAtoms, SymmetricSelection,
 };
-use kekule::clustering::{AllPairs, Clustering, Cut, Dendrogram, DistanceMatrix, Linkage};
+use kekule::clustering::{
+    cluster_by_radius, cluster_hierarchical, cluster_k_medoids, AllPairs, Clustering, Cut,
+    Dendrogram, DistanceMatrix, Linkage,
+};
 use kekule::diagnostics::{AnalysisErrorKind, Countable, GeometryErrorKind, IndexOutOfRange};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
@@ -153,9 +156,14 @@ fn radius_clustering_groups_members_around_the_heaviest_leaders() {
 
     // By descending weight the moved A (3) leads, then B (2) founds its own
     // cluster; the remaining members join the cluster of their shape.
-    let clusters = set
-        .cluster_by_radius(radius(0.5), &atoms, Some(&weights), Default::default())
-        .unwrap();
+    let clusters = cluster_by_radius(
+        &set,
+        radius(0.5),
+        &atoms,
+        Some(&weights),
+        Default::default(),
+    )
+    .unwrap();
     assert_eq!(clusters, clustering(&[0, 0, 1, 1], &[1, 2]));
     assert_eq!(clusters.members(1).collect::<Vec<_>>(), [2, 3]);
     // The clusters' populations sum their samples' weights: 1 + 3 and 2 + 1
@@ -167,28 +175,33 @@ fn radius_clustering_groups_members_around_the_heaviest_leaders() {
     // Unweighted, the set visits its geometries in geometry order: A leads,
     // then B founds the second cluster.
     assert_eq!(
-        set.cluster_by_radius(radius(0.5), &atoms, None, Default::default())
-            .unwrap(),
+        cluster_by_radius(&set, radius(0.5), &atoms, None, Default::default()).unwrap(),
         clustering(&[0, 0, 1, 1], &[0, 2])
     );
     // A radius reaching the other shape leaves one cluster.
     assert_eq!(
-        set.cluster_by_radius(radius(2.0), &atoms, Some(&weights), Default::default())
-            .unwrap(),
+        cluster_by_radius(
+            &set,
+            radius(2.0),
+            &atoms,
+            Some(&weights),
+            Default::default()
+        )
+        .unwrap(),
         clustering(&[0, 0, 0, 0], &[1])
     );
     // Geometries that are not samples are in no cluster.
     let some = restricted(&weights, &[0, 2, 3]);
-    let partial = set
-        .cluster_by_radius(radius(0.5), &atoms, Some(&some), Default::default())
-        .unwrap();
+    let partial =
+        cluster_by_radius(&set, radius(0.5), &atoms, Some(&some), Default::default()).unwrap();
     assert_eq!(
         partial,
         Clustering::new(vec![Some(1), None, Some(0), Some(0)], vec![2, 0]).unwrap()
     );
     // Weights of another set are refused.
     assert_eq!(
-        geometry_input_kind(set.cluster_by_radius(
+        geometry_input_kind(cluster_by_radius(
+            &set,
             radius(0.5),
             &atoms,
             Some(&[Some(0.0); 3]),
@@ -202,9 +215,7 @@ fn radius_clustering_groups_members_around_the_heaviest_leaders() {
 
     let empty = StructureSet::new(Arc::clone(&topology));
     assert_eq!(
-        empty
-            .cluster_by_radius(radius(0.5), &atoms, None, Default::default())
-            .unwrap(),
+        cluster_by_radius(&empty, radius(0.5), &atoms, None, Default::default()).unwrap(),
         clustering(&[], &[])
     );
 }
@@ -216,7 +227,13 @@ fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
     let weights = Some(weights.as_slice());
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         assert_analysis_error(
-            set.cluster_by_radius(Length::from_nm(value), &atoms, weights, Default::default()),
+            cluster_by_radius(
+                &set,
+                Length::from_nm(value),
+                &atoms,
+                weights,
+                Default::default(),
+            ),
             AnalysisErrorKind::InvalidOption,
             "The clustering radius is negative or not finite.",
         );
@@ -225,7 +242,14 @@ fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
     let two_atoms =
         AtomSelection::from_atoms(Arc::clone(&topology), topology.atom_ids().take(2)).unwrap();
     assert_eq!(
-        fit_failure(set.cluster_by_radius(radius, &two_atoms, weights, Default::default())).kind(),
+        fit_failure(cluster_by_radius(
+            &set,
+            radius,
+            &two_atoms,
+            weights,
+            Default::default()
+        ))
+        .kind(),
         &AnalysisErrorKind::InsufficientSelectedAtoms {
             selected: 2,
             minimum: 3,
@@ -242,7 +266,8 @@ fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
     );
     assert_eq!(
         item_cause(
-            &fit_failure(degenerate.cluster_by_radius(
+            &fit_failure(cluster_by_radius(
+                &degenerate,
                 radius,
                 &atoms,
                 Some(&weights),
@@ -281,14 +306,12 @@ fn symmetric_radius_clustering_merges_rotamers() {
     let all = AtomSelection::all(Arc::clone(&topology));
     let radius = Length::from_nm(0.01);
     assert_eq!(
-        set.cluster_by_radius(radius, &all, Some(&weights), Default::default())
-            .unwrap(),
+        cluster_by_radius(&set, radius, &all, Some(&weights), Default::default()).unwrap(),
         clustering(&[0, 1], &[0, 1])
     );
     let symmetric = SymmetricSelection::new(&all).unwrap();
-    let rotamers = set
-        .cluster_by_radius(radius, &symmetric, Some(&weights), Default::default())
-        .unwrap();
+    let rotamers =
+        cluster_by_radius(&set, radius, &symmetric, Some(&weights), Default::default()).unwrap();
     assert_eq!(rotamers, clustering(&[0, 0], &[0]));
     // The one cluster holds the whole population.
     assert_eq!(rotamers.log_populations(&weights).unwrap(), [Some(0.0)]);
@@ -697,22 +720,31 @@ fn hierarchical_clusters_are_represented_by_weighted_medoids() {
     // Uniformly weighted, member 1 is closest to the rest of {0, 1, 2}
     // (summed distances 5, 4, 7), and the tie in {3, 4} keeps member 3.
     let (set, uniform) = weighted_members([1.0; 5]);
-    let clusters = set
-        .cluster_hierarchical(&distances, Some(&uniform), Linkage::Average, Cut::Count(2))
-        .unwrap();
+    let clusters = cluster_hierarchical(
+        &set,
+        &distances,
+        Some(&uniform),
+        Linkage::Average,
+        Cut::Count(2),
+    )
+    .unwrap();
     assert_eq!(clusters, clustering(&[0, 0, 0, 1, 1], &[1, 3]));
     // Unweighted is the same as equal weights.
     assert_eq!(
-        set.cluster_hierarchical(&distances, None, Linkage::Average, Cut::Count(2))
-            .unwrap(),
+        cluster_hierarchical(&set, &distances, None, Linkage::Average, Cut::Count(2)).unwrap(),
         clusters
     );
     // Heavy members pull the medoid: weighted sums 4.1, 3.1, 0.7 and 0.3,
     // 0.15 after scaling by the largest weight.
     let (set, heavy) = weighted_members([1.0, 1.0, 10.0, 1.0, 2.0]);
-    let weighted = set
-        .cluster_hierarchical(&distances, Some(&heavy), Linkage::Average, Cut::Count(2))
-        .unwrap();
+    let weighted = cluster_hierarchical(
+        &set,
+        &distances,
+        Some(&heavy),
+        Linkage::Average,
+        Cut::Count(2),
+    )
+    .unwrap();
     assert_eq!(weighted.representatives(), [2, 4]);
     // The dendrogram cut alone, without the distances, gives the same
     // clusters, each represented by its heaviest member, the first of equal
@@ -728,7 +760,8 @@ fn hierarchical_clusters_are_represented_by_weighted_medoids() {
     );
 
     assert_eq!(
-        analysis_kind(set.cluster_hierarchical(
+        analysis_kind(cluster_hierarchical(
+            &set,
             &line_distances(&[0.0, 1.0]),
             Some(&heavy),
             Linkage::Average,
@@ -741,14 +774,14 @@ fn hierarchical_clusters_are_represented_by_weighted_medoids() {
     );
     // A matrix over the weighted geometries clusters them: geometry 2 is in none.
     let some = restricted(&heavy, &[0, 1, 3, 4]);
-    let partial = set
-        .cluster_hierarchical(
-            &line_distances(&[0.0, 1.0, 10.0, 11.5]),
-            Some(&some),
-            Linkage::Average,
-            Cut::Count(2),
-        )
-        .unwrap();
+    let partial = cluster_hierarchical(
+        &set,
+        &line_distances(&[0.0, 1.0, 10.0, 11.5]),
+        Some(&some),
+        Linkage::Average,
+        Cut::Count(2),
+    )
+    .unwrap();
     assert_eq!(
         partial,
         Clustering::new(vec![Some(0), Some(0), None, Some(1), Some(1)], vec![0, 4]).unwrap()
@@ -763,9 +796,14 @@ fn hierarchical_clusters_are_represented_by_weighted_medoids() {
         [1.0; 3].map(|weight| (shape(false, false), weight)),
     );
     assert_eq!(
-        three
-            .cluster_hierarchical(&huge_distances(), None, Linkage::Complete, Cut::Count(1))
-            .unwrap(),
+        cluster_hierarchical(
+            &three,
+            &huge_distances(),
+            None,
+            Linkage::Complete,
+            Cut::Count(1)
+        )
+        .unwrap(),
         clustering(&[0, 0, 0], &[2])
     );
 
@@ -779,14 +817,14 @@ fn hierarchical_clusters_are_represented_by_weighted_medoids() {
         Default::default(),
     )
     .unwrap();
-    let clusters = shapes
-        .cluster_hierarchical(
-            &matrix,
-            Some(&weights),
-            Linkage::Complete,
-            Cut::Height(Length::from_nm(distance / 2.0)),
-        )
-        .unwrap();
+    let clusters = cluster_hierarchical(
+        &shapes,
+        &matrix,
+        Some(&weights),
+        Linkage::Complete,
+        Cut::Height(Length::from_nm(distance / 2.0)),
+    )
+    .unwrap();
     assert_eq!(clusters, clustering(&[0, 0, 1, 1], &[1, 2]));
 }
 
@@ -832,7 +870,8 @@ fn member_distances_do_not_depend_on_member_order() {
         AnalysisErrorKind::DirectedCorrespondence
     );
     assert_eq!(
-        analysis_kind(set.cluster_by_radius(
+        analysis_kind(cluster_by_radius(
+            &set,
             Length::from_nm(0.1),
             &exchanged,
             None,
@@ -858,14 +897,12 @@ fn k_medoids_minimizes_the_weighted_distance_to_medoids() {
     // then 10; swapping 4 for 1 lowers the total from 8.5 to the optimum
     // 5.5, which {1, 11.5} only ties.
     let (set, uniform) = weighted_members([1.0; 5]);
-    let two = set
-        .cluster_k_medoids(&distances, Some(&uniform), 2)
-        .unwrap();
+    let two = cluster_k_medoids(&set, &distances, Some(&uniform), 2).unwrap();
     assert_eq!(two, clustering(&[0, 0, 0, 1, 1], &[1, 3]));
 
     // Weighting 4 by 10 and 11.5 by 2 makes {4, 11.5} optimal at 8.5.
     let (set, heavy) = weighted_members([1.0, 1.0, 10.0, 1.0, 2.0]);
-    let two = set.cluster_k_medoids(&distances, Some(&heavy), 2).unwrap();
+    let two = cluster_k_medoids(&set, &distances, Some(&heavy), 2).unwrap();
     assert_eq!(two, clustering(&[0, 0, 0, 1, 1], &[2, 4]));
     assert_close(
         &log_populations(&two, &heavy),
@@ -874,18 +911,18 @@ fn k_medoids_minimizes_the_weighted_distance_to_medoids() {
     // Unweighted, the set weighs its geometries equally, as the uniform
     // members.
     assert_eq!(
-        set.cluster_k_medoids(&distances, None, 2).unwrap(),
+        cluster_k_medoids(&set, &distances, None, 2).unwrap(),
         clustering(&[0, 0, 0, 1, 1], &[1, 3])
     );
 
     // One cluster gathers around the weighted medoid; one per member keeps
     // every member alone.
     assert_eq!(
-        set.cluster_k_medoids(&distances, None, 1).unwrap(),
+        cluster_k_medoids(&set, &distances, None, 1).unwrap(),
         clustering(&[0, 0, 0, 0, 0], &[2])
     );
     assert_eq!(
-        set.cluster_k_medoids(&distances, None, 5).unwrap(),
+        cluster_k_medoids(&set, &distances, None, 5).unwrap(),
         clustering(&[0, 1, 2, 3, 4], &[0, 1, 2, 3, 4])
     );
 
@@ -898,7 +935,7 @@ fn k_medoids_minimizes_the_weighted_distance_to_medoids() {
         [1.0; 3].map(|weight| (shape(false, false), weight)),
     );
     assert_eq!(
-        three.cluster_k_medoids(&huge_distances(), None, 1).unwrap(),
+        cluster_k_medoids(&three, &huge_distances(), None, 1).unwrap(),
         clustering(&[0, 0, 0], &[2])
     );
 }
@@ -915,9 +952,7 @@ fn k_medoids_keeps_each_medoid_in_its_own_cluster() {
     );
     let zeros = DistanceMatrix::from_condensed(3, vec![0.0; 3]).unwrap();
     assert_eq!(
-        identical
-            .cluster_k_medoids(&zeros, Some(&weights), 2)
-            .unwrap(),
+        cluster_k_medoids(&identical, &zeros, Some(&weights), 2).unwrap(),
         clustering(&[0, 1, 0], &[0, 1])
     );
 }
@@ -928,7 +963,12 @@ fn k_medoids_rejects_invalid_cluster_counts_and_matrices() {
     let distances = five_points();
     for requested in [0, 6] {
         assert_eq!(
-            analysis_kind(set.cluster_k_medoids(&distances, Some(&weights), requested)),
+            analysis_kind(cluster_k_medoids(
+                &set,
+                &distances,
+                Some(&weights),
+                requested
+            )),
             AnalysisErrorKind::InvalidClusterCount {
                 requested,
                 members: 5,
@@ -936,7 +976,12 @@ fn k_medoids_rejects_invalid_cluster_counts_and_matrices() {
         );
     }
     assert_eq!(
-        analysis_kind(set.cluster_k_medoids(&line_distances(&[0.0, 1.0]), Some(&weights), 1)),
+        analysis_kind(cluster_k_medoids(
+            &set,
+            &line_distances(&[0.0, 1.0]),
+            Some(&weights),
+            1
+        )),
         AnalysisErrorKind::MatrixMismatch {
             expected: 5,
             actual: 2,
@@ -949,7 +994,7 @@ fn k_medoids_rejects_invalid_cluster_counts_and_matrices() {
     );
     let none = DistanceMatrix::from_condensed(0, Vec::new()).unwrap();
     assert_eq!(
-        empty.cluster_k_medoids(&none, None, 0).unwrap(),
+        cluster_k_medoids(&empty, &none, None, 0).unwrap(),
         clustering(&[], &[])
     );
 
@@ -961,9 +1006,7 @@ fn k_medoids_rejects_invalid_cluster_counts_and_matrices() {
         Default::default(),
     )
     .unwrap();
-    let clusters = shapes
-        .cluster_k_medoids(&matrix, Some(&weights), 2)
-        .unwrap();
+    let clusters = cluster_k_medoids(&shapes, &matrix, Some(&weights), 2).unwrap();
     let assignments = (0..4)
         .map(|geometry| clusters.cluster_of(geometry))
         .collect::<Vec<_>>();

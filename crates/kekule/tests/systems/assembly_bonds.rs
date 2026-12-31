@@ -99,7 +99,7 @@ fn a_disulfide_to_a_symmetry_mate_bonds_the_copies() {
     );
     let interpretation = read(&text);
     let assembly = &interpretation.provenance().assemblies()[0];
-    let built = assembly.to_structure(interpretation.structure()).unwrap();
+    let built = kekule::assembly::assemble(assembly, interpretation.structure()).unwrap();
     assert_eq!(built.report().created_bonds.len(), 1);
     assert!(built.report().cut_bonds.is_empty());
     // The copies are one molecule, whose atoms still name theirs: the bond
@@ -133,7 +133,7 @@ fn bonds_between_generators_under_one_operation_stay() {
     assert_eq!(disulfides(interpretation.structure()).len(), 1);
     let assembly = &interpretation.provenance().assemblies()[0];
     assert_eq!(assembly.generators().len(), 2);
-    let built = assembly.to_structure(interpretation.structure()).unwrap();
+    let built = kekule::assembly::assemble(assembly, interpretation.structure()).unwrap();
     assert!(built.report().cut_bonds.is_empty());
     assert!(built.report().created_bonds.is_empty());
     let copies = built.correspondence().copies();
@@ -156,7 +156,7 @@ fn a_bond_to_a_chain_no_copy_holds_is_reported() {
     let a_to_b = "disulf1 disulf A CYS 1 SG 1_555 B CYS 1 SG 1_555\n";
     let interpretation = read(&block(&[("A", false), ("B", true)], a_to_b, "1 1 A"));
     let assembly = &interpretation.provenance().assemblies()[0];
-    let built = assembly.to_structure(interpretation.structure()).unwrap();
+    let built = kekule::assembly::assemble(assembly, interpretation.structure()).unwrap();
     let cut = &built.report().cut_bonds;
     assert_eq!(cut.len(), 1);
     assert_eq!(cut[0].operation, "1");
@@ -187,7 +187,7 @@ _struct_conn.id"
     );
     let interpretation = read(&text);
     let assembly = &interpretation.provenance().assemblies()[0];
-    let built = assembly.to_structure(interpretation.structure()).unwrap();
+    let built = kekule::assembly::assemble(assembly, interpretation.structure()).unwrap();
     assert_eq!(
         built.report().created_bonds.len(),
         disulfides(built.structure()).len()
@@ -237,7 +237,7 @@ fn stereo_across_generators_is_reported_lost() {
     let (stated, map) = editor.finish().unwrap();
     let stated = structure.edited(stated, &map, &[]).unwrap();
     let assembly = &interpretation.provenance().assemblies()[0];
-    let built = assembly.to_structure(&stated).unwrap();
+    let built = kekule::assembly::assemble(assembly, &stated).unwrap();
     assert!(built.report().cut_bonds.is_empty());
     // Each chain's copy loses it.
     let lost = &built.report().lost_stereo;

@@ -79,7 +79,8 @@ impl Positions {
     }
 
     /// Takes coordinates in a unit that `factor` converts to nm.
-    pub(crate) fn from_scaled(mut values: Vec<Point3>, factor: f64) -> Result<Self, EditError> {
+    #[doc(hidden)]
+    pub fn from_scaled(mut values: Vec<Point3>, factor: f64) -> Result<Self, EditError> {
         if factor == 1.0 {
             return Self::from_nm(values);
         }
@@ -206,7 +207,8 @@ impl Positions {
 impl EditError {
     /// The value at dense row `index` of positions, velocities, forces or
     /// per-atom scalars is not finite.
-    pub(crate) fn non_finite_row(index: usize) -> Self {
+    #[doc(hidden)]
+    pub fn non_finite_row(index: usize) -> Self {
         Self::new(
             EditErrorKind::NonFinite { index: Some(index) },
             format!("The value in row {index} is not finite."),

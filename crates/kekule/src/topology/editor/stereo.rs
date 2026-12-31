@@ -1,6 +1,19 @@
 //! Represented stereo: the one validator that explicit stereo edits,
 //! publication, and [`TopologyEditor::validate`] share, canonical carrier
 //! storage, and the pruning that graph edits apply.
+use crate::stereo::AxisOrientation;
+use crate::stereo::AxisStereo;
+use crate::stereo::DoubleBondOrientation;
+use crate::stereo::StereoGroup;
+use crate::stereo::StereoGroupId;
+use crate::stereo::StereoViolation;
+use crate::stereo::TetrahedralOrientation;
+use crate::topology::editor::AlleneStereo;
+use crate::topology::editor::DoubleBondStereo;
+use crate::topology::editor::StereoCarrier;
+use crate::topology::editor::StereoElement;
+use crate::topology::editor::StereoElementId;
+use crate::topology::editor::StereoElementKind;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::{Countable, EditError, EditErrorKind};
@@ -8,7 +21,10 @@ use crate::fixed_u32_id::checked_id;
 
 use super::super::graph::{Graph, Removals};
 use super::{AtomIndex, BondIndex, TopologyEditor};
-use crate::molecule::*;
+use crate::molecule::valence_model;
+use crate::molecule::Atom;
+use crate::molecule::BondOrder;
+use crate::molecule::ImplicitHydrogens;
 
 /// A represented stereo element an edit removed because it no longer
 /// describes valid stereo, named by the draft indices of what it was about.
@@ -40,7 +56,7 @@ pub enum PrunedStereo {
 }
 
 impl PrunedStereo {
-    fn of(element: &StereoElement) -> Self {
+    pub(super) fn of(element: &StereoElement) -> Self {
         match &element.kind {
             StereoElementKind::Tetrahedral(stereo) => Self::Tetrahedral {
                 center: stereo.center,
@@ -68,22 +84,25 @@ impl TopologyEditor {
     /// and a bond to an atom whose stereo has a lone pair takes the lone
     /// pair's place.
     ///
-    /// The stereo that chemistry edits made non-stereogenic is checked once
-    /// the edits are complete, by [`Self::take_pruned_stereo`] and at
-    /// publication ([`Self::prune_ineligible_stereo`]), so steps between two
-    /// checks through such a state, such as an S=O bond made single before
-    /// the charges of a sulfonium, keep it.
+    /// The stereo that chemistry edits left uncarriable is checked once the
+    /// edits are complete, by [`Self::take_pruned_stereo`] and at publication
+    /// ([`Self::complete_stereo_recheck`]), so steps between two checks
+    /// through such a state, such as an S=O bond made single before the
+    /// charges of a sulfonium, keep it. Stereo the edits made
+    /// non-stereogenic is chemistry, which
+    /// `kekule::stereo::cleanup::prune_ineligible_stereo` removes before the
+    /// draft is finished.
     pub fn pruned_stereo(&self) -> Vec<PrunedStereo> {
         self.pruned_values.iter().map(PrunedStereo::of).collect()
     }
 
-    /// Checks the stereo that chemistry edits made non-stereogenic
-    /// ([`Self::prune_ineligible_stereo`]), then returns
+    /// Completes a pending stereo recheck
+    /// ([`Self::complete_stereo_recheck`]), then returns
     /// [`Self::pruned_stereo`] and clears the record, so a caller can report
     /// one edit at a time.
     pub fn take_pruned_stereo(&mut self) -> Vec<PrunedStereo> {
         if self.has_pending_stereo_recheck() {
-            self.prune_ineligible_stereo();
+            self.complete_structural_recheck();
         }
         let pruned = self.pruned_stereo();
         self.take_pruned_record();
@@ -336,7 +355,8 @@ impl TopologyEditor {
 
     /// The four carriers of a tetrahedral assertion read from a source, or the
     /// error inserting an element with this many carriers reports.
-    pub(crate) fn tetrahedral_carriers(
+    #[doc(hidden)]
+    pub fn tetrahedral_carriers(
         &self,
         center: AtomIndex,
         carriers: Vec<StereoCarrier>,
@@ -524,7 +544,7 @@ impl TopologyEditor {
         let implicit = |value: &Atom| match value.hydrogens {
             ImplicitHydrogens::Fixed(count) => count,
             ImplicitHydrogens::Inferred => {
-                valence_model::rdkit_inferred_hydrogen_count(&self.graph, atom, value)
+                valence_model::rdkit_inferred_hydrogen_count_in(&self.graph, atom, value)
             }
         };
         before.element != after.element
@@ -614,8 +634,15 @@ impl TopologyEditor {
         )
     }
 
-    /// [`validate_represented_stereo`] of the kept stereo.
-    pub(crate) fn validate_stereo(&self) -> Result<(), EditError> {
+    /// Checks the kept stereo against the draft's graph as [`Self::finish`]
+    /// checks it, and nothing else: every element's focus and carriers fit,
+    /// and its groups are consistent.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo)
+    /// with every violation found.
+    pub fn validate_stereo(&self) -> Result<(), EditError> {
         let issues = self.stereo_violations();
         if issues.is_empty() {
             Ok(())
@@ -704,7 +731,7 @@ impl Graph {
         Ok(match value.hydrogens() {
             ImplicitHydrogens::Fixed(count) => Some(count),
             ImplicitHydrogens::Inferred => {
-                valence_model::rdkit_strict_inferred_hydrogen_count(self, atom, value)
+                valence_model::rdkit_strict_inferred_hydrogen_count_in(self, atom, value)
             }
         })
     }
@@ -1261,13 +1288,25 @@ fn validate_stereo_group<'a>(
 
 /// [`stereo_violations`] as a result for callers that need valid
 /// represented stereo.
-pub(crate) fn validate_represented_stereo(molecule: &Graph) -> Result<(), EditError> {
+pub(crate) fn validate_represented_stereo_in(molecule: &Graph) -> Result<(), EditError> {
     let issues = stereo_violations(molecule);
     if issues.is_empty() {
         Ok(())
     } else {
         Err(EditError::stereo_validation(issues))
     }
+}
+
+/// Checks the represented stereo of `topology` against its graph: every
+/// element's focus and carriers fit, as [`TopologyEditor::validate`] checks
+/// a draft's.
+///
+/// # Errors
+///
+/// [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo)
+/// with every violation found.
+pub fn validate_represented_stereo(topology: &crate::topology::Topology) -> Result<(), EditError> {
+    validate_represented_stereo_in(topology.graph())
 }
 
 /// Checks that a group's members are present and unique; `group` names it.

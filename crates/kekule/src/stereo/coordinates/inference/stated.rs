@@ -6,8 +6,11 @@ use super::{
     add_inferred, infer_coordinate_stereo, publish_stereo_edit, ChemistryError,
     CoordinateStereoOptions, MoleculePositions,
 };
-use crate::algorithms::coordinates_contradict;
-use crate::molecule::*;
+use crate::stereo::cleanup::coordinates_contradict;
+use crate::stereo::StereoElementId;
+use crate::stereo::StereoElementKind;
+use crate::stereo::StereoGroupId;
+use crate::stereo::StereoGroupKind;
 use crate::structure::Positions;
 use crate::topology::{EditMap, Topology};
 
@@ -79,7 +82,7 @@ pub fn state_coordinate_stereo(
     for &id in &inferred.disagreements {
         let relative = molecule
             .stereo_element(id)
-            .and_then(|element| element.group)
+            .and_then(|element| element.group())
             .and_then(|group| molecule.stereo_group(group))
             .is_some_and(|group| group.kind != StereoGroupKind::Absolute);
         if !relative {
@@ -124,16 +127,16 @@ pub fn state_coordinate_stereo(
         element.kind = inverted_kind(&element.kind).expect("a specified element");
         staged
             .replace_stereo_element(id, element)
-            .map_err(crate::algorithms::stereo_error::could_not_create_element)?;
+            .map_err(crate::stereo::cleanup::error::could_not_create_element)?;
     }
     // The inverted configurations decide which configurations the others
     // fix, so the new foci are inferred for the restated molecule.
-    let (restated, _) = staged.snapshot();
-    let inferred = infer_coordinate_stereo(&restated, positions, options)?;
+    let restated = staged.as_topology().expect("only stereo was replaced");
+    let inferred = infer_coordinate_stereo(restated, positions, options)?;
     let created_elements = add_inferred(&mut staged, inferred.elements)?;
     staged
         .validate_stereo()
-        .map_err(crate::algorithms::stereo_error::invalid_stereo)?;
+        .map_err(crate::stereo::cleanup::error::invalid_stereo)?;
     let (published, map, ids) = publish_stereo_edit(staged)?;
     Ok((
         published,

@@ -41,7 +41,8 @@ impl Progress {
     }
 
     /// The progress of `completed` units of `total`, counted as `usize`.
-    pub(crate) fn of(completed: usize, total: usize) -> Self {
+    #[doc(hidden)]
+    pub fn of(completed: usize, total: usize) -> Self {
         let wide = |count: usize| u64::try_from(count).unwrap_or(u64::MAX);
         Self::new(wide(completed), wide(total))
     }
@@ -93,7 +94,8 @@ impl ProgressCallback {
     /// Reports `progress` to `callback`, which is `None` for an operation
     /// whose caller follows no progress.
     #[inline]
-    pub(crate) fn report_to(callback: Option<&Self>, progress: Progress) {
+    #[doc(hidden)]
+    pub fn report_to(callback: Option<&Self>, progress: Progress) {
         if let Some(callback) = callback {
             callback.report(progress);
         }

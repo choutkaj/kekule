@@ -18,7 +18,7 @@ use super::AssemblyOperation;
 /// let document = mmcif::parse_str(&std::fs::read_to_string("4hhb.cif")?, Default::default())?;
 /// let entry = document.interpret(Default::default())?;
 /// let assembly = &entry.provenance().assemblies()[0];
-/// let built = assembly.to_structure(entry.structure())?;
+/// let built = kekule::assembly::assemble(&assembly, entry.structure())?;
 ///
 /// let colors = vec!["gray"; entry.structure().atom_count()];
 /// let correspondence = built.correspondence();

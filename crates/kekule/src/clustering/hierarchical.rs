@@ -419,8 +419,8 @@ impl PairFits<'_, '_> {
 ///
 /// Every geometry is a member unless [`Self::indices`] lists some; member
 /// `i` of the matrix is the `i`th listed geometry. To match
-/// [`StructureSet::cluster_hierarchical`] or
-/// [`StructureSet::cluster_k_medoids`] under log weights, list the
+/// [`cluster_hierarchical`] or
+/// [`cluster_k_medoids`](super::cluster_k_medoids) under log weights, list the
 /// geometries that have one, by increasing index.
 ///
 /// The pairing is a selection or a
@@ -437,7 +437,7 @@ impl PairFits<'_, '_> {
 ///
 /// ```
 /// use kekule::alignment::fitted_rmsd;
-/// use kekule::clustering::{AllPairs, Cut, Linkage};
+/// use kekule::clustering::{cluster_hierarchical, AllPairs, Cut, Linkage};
 /// use kekule::math::Point3;
 /// use kekule::structure::{Geometry, Positions, StructureSet};
 /// use kekule::topology::AtomSelection;
@@ -463,7 +463,7 @@ impl PairFits<'_, '_> {
 /// assert_eq!(matrix.member_count(), 4);
 /// let cut = Cut::Height(Length::from_angstrom(0.1));
 /// let clustering =
-///     set.cluster_hierarchical(&matrix, Some(&log_weights), Linkage::Complete, cut)?;
+///     cluster_hierarchical(&set, &matrix, Some(&log_weights), Linkage::Complete, cut)?;
 /// // By geometry: geometries 1 and 2, then 3 and 4.
 /// assert_eq!(clustering.cluster_of(2), Some(0));
 /// assert_eq!(clustering.cluster_of(3), Some(1));
@@ -617,33 +617,31 @@ fn weighted_medoids(
         .collect()
 }
 
-impl StructureSet {
-    /// Hierarchical clustering of the members on `distances` indexed by
-    /// member position ([`AllPairs`] over the same members), cut into flat
-    /// clusters. Members are the geometries with a log weight in
-    /// `log_weights`, or every geometry with equal weight without log weights.
-    ///
-    /// The dendrogram depends on distances only
-    /// ([`DistanceMatrix::dendrogram`]). Each cluster is represented by its
-    /// weighted medoid, the member minimizing `sum_j w_j d(i, j)` over the
-    /// cluster, ties to the lowest index. Clusters are numbered in order of
-    /// their lowest member.
-    ///
-    /// # Errors
-    ///
-    /// [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
-    /// set, [`AnalysisErrorKind::MatrixMismatch`] when the matrix
-    /// covers a different member count, and the errors of
-    /// [`Dendrogram::cut`] for `cut`.
-    pub fn cluster_hierarchical(
-        &self,
-        distances: &DistanceMatrix,
-        log_weights: Option<&[Option<f64>]>,
-        linkage: Linkage,
-        cut: Cut,
-    ) -> Result<Clustering, AnalysisError> {
-        Clustered::new(self.len(), log_weights)?.cluster_hierarchical(distances, linkage, cut)
-    }
+/// Hierarchical clustering of the members of `set` on `distances` indexed by
+/// member position ([`AllPairs`] over the same members), cut into flat
+/// clusters. Members are the geometries with a log weight in
+/// `log_weights`, or every geometry with equal weight without log weights.
+///
+/// The dendrogram depends on distances only
+/// ([`DistanceMatrix::dendrogram`]). Each cluster is represented by its
+/// weighted medoid, the member minimizing `sum_j w_j d(i, j)` over the
+/// cluster, ties to the lowest index. Clusters are numbered in order of
+/// their lowest member.
+///
+/// # Errors
+///
+/// [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
+/// set, [`AnalysisErrorKind::MatrixMismatch`] when the matrix
+/// covers a different member count, and the errors of
+/// [`Dendrogram::cut`] for `cut`.
+pub fn cluster_hierarchical(
+    set: &StructureSet,
+    distances: &DistanceMatrix,
+    log_weights: Option<&[Option<f64>]>,
+    linkage: Linkage,
+    cut: Cut,
+) -> Result<Clustering, AnalysisError> {
+    Clustered::new(set.len(), log_weights)?.cluster_hierarchical(distances, linkage, cut)
 }
 
 /// The number of unordered pairs of `members` members.

@@ -1,12 +1,14 @@
 use super::*;
 use crate::diagnostics::{LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::Perceived;
-use crate::molecule::{
-    DoubleBondOrientation, Element, RingBasisState, RingPerception, StereoElementKind,
-};
+use crate::perception::Perceived;
 use crate::query::{AtomPredicate, BondPredicate, QueryBond, QueryStereoConstraint};
 use crate::topology::BondIndex;
+use crate::{
+    molecule::Element,
+    perception::{RingBasisState, RingPerception},
+    stereo::{DoubleBondOrientation, StereoElementKind},
+};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -81,7 +83,7 @@ impl<'a> TargetData<'a> {
                                 .iter()
                                 .filter(|&&neighbor| {
                                     let element =
-                                        molecule.atom(neighbor).expect("neighbor").element;
+                                        molecule.atom(neighbor).expect("neighbor").element();
                                     element != Element::C && element != Element::H
                                 })
                                 .count(),
@@ -89,8 +91,7 @@ impl<'a> TargetData<'a> {
                             hydrogens: nongraph_hydrogens
                                 + molecule.explicit_hydrogens(local).expect("valid atom"),
                             valence: crate::molecule::valence_model::explicit_valence(
-                                molecule.graph(),
-                                local,
+                                &molecule, local,
                             ) + nongraph_hydrogens,
                             ring_count: rings.len(),
                             ring_size: rings.iter().map(|r| r.atoms.len()).min().unwrap_or(0),
@@ -299,9 +300,9 @@ impl Context<'_, '_> {
         let atom = m.atom(id).expect("target atom");
         let f = &target.facts;
         Ok(match p {
-            AtomPredicate::Element(e) => atom.element == *e,
-            AtomPredicate::Isotope(i) => atom.isotope.map_or(0, std::num::NonZero::get) == *i,
-            AtomPredicate::FormalCharge(c) => atom.formal_charge == *c,
+            AtomPredicate::Element(e) => atom.element() == *e,
+            AtomPredicate::Isotope(i) => atom.isotope().map_or(0, std::num::NonZero::get) == *i,
+            AtomPredicate::FormalCharge(c) => atom.formal_charge() == *c,
             AtomPredicate::Aromatic(a) => {
                 m.perception()
                     .aromaticity()
@@ -781,7 +782,7 @@ fn bond_predicate(target: Perceived<'_>, id: BondIndex, p: &BondPredicate) -> bo
     let bond = target.bond(id).expect("target bond");
     match p {
         BondPredicate::Direction(_) => unreachable!("direction requires a complete mapping"),
-        BondPredicate::Order(o) => bond.order == *o,
+        BondPredicate::Order(o) => bond.order() == *o,
         BondPredicate::Aromatic(a) => {
             target
                 .perception()

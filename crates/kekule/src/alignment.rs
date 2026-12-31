@@ -108,7 +108,7 @@ pub(crate) use rigid::{
 pub use rigid::{
     fit, AlignmentGeometry, AlignmentOptions, FitAtoms, PeriodicPolicy, RigidAlignment, Weighting,
 };
-pub use rmsf::{RmsfAccumulator, RmsfResult};
+pub use rmsf::{rmsf, RmsfAccumulator, RmsfResult};
 pub(crate) use scope::sealed;
 pub use scope::{
     aligned_rmsd, fitted_rmsd, rmsd, superpose, Geometries, Pair, RmsdScope, Superpose,

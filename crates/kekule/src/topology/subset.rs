@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use crate::diagnostics::{EditError, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{
-    ImplicitHydrogens, StereoCarrier, StereoElement, StereoElementKind, StereoGroup,
+use crate::{
+    molecule::ImplicitHydrogens,
+    stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup},
 };
 
 use super::editor::fixed_counts::{bond_valence, settle};
@@ -351,7 +352,7 @@ impl Molecule<'_> {
     /// own, in time proportional to the molecule: atom `i` is
     /// `self.atoms()[i]` and stereo element `k` is `self.stereo_ids()[k]`.
     /// Unlike [`Self::to_topology`], it carries no hierarchy or properties.
-    pub(crate) fn chemistry(self) -> Topology {
+    pub fn chemistry(self) -> Topology {
         let topology = self.topology();
         let atoms = self.atoms();
         let bonds = self.bonds();

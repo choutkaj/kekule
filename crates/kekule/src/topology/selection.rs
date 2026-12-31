@@ -13,7 +13,10 @@ use super::{
 mod bonds;
 mod expand;
 pub use bonds::{BondSelection, BondSelectionMode};
-pub(crate) use expand::{expand_mask, Expansion};
+#[doc(hidden)]
+pub use expand::expand_mask;
+#[doc(hidden)]
+pub use expand::Expansion;
 
 /// A topology-bound, sorted, unique atom selection.
 ///
@@ -35,7 +38,7 @@ pub(crate) use expand::{expand_mask, Expansion};
 /// | Chemistry or custom properties | [`Self::for_elements`], [`Self::for_molecule_classes`], [`Self::from_predicate`] |
 /// | Hierarchy | [`Self::for_chains`], [`Self::for_chain_label`], [`Self::for_residues`], [`Self::for_residue_classes`] |
 /// | Exact names in separate namespaces | [`Self::for_label_atom_names`], [`Self::for_author_atom_names`] |
-/// | Substructure matches | [`Self::from_query_matches`], [`Self::from_topology_query_matches`] |
+/// | Substructure matches | `substructure::selection_of_matches`, `substructure::selection_of_topology_matches` |
 /// | Cartesian distance in one structure | [`crate::structure::measure::within`] |
 ///
 /// Hierarchy constructors return atom sets, not independently selected hierarchy
@@ -659,7 +662,8 @@ impl AtomSelection {
 /// An atom or bond selection references something outside its topology.
 impl EditError {
     /// A molecule is not in the topology.
-    pub(crate) fn molecule_not_in_topology(index: usize) -> Self {
+    #[doc(hidden)]
+    pub fn molecule_not_in_topology(index: usize) -> Self {
         Self::new(
             EditErrorKind::MissingMolecule(index),
             format!("Molecule {index} is not in the topology."),
@@ -667,7 +671,8 @@ impl EditError {
     }
 
     /// An atom is not in the topology.
-    pub(crate) fn atom_not_in_topology(atom: AtomIndex) -> Self {
+    #[doc(hidden)]
+    pub fn atom_not_in_topology(atom: AtomIndex) -> Self {
         Self::new(
             EditErrorKind::MissingAtom(atom),
             format!("Atom {} is not in the topology.", atom.index()),
@@ -675,7 +680,8 @@ impl EditError {
     }
 
     /// A bond is not in the topology.
-    pub(crate) fn bond_not_in_topology(bond: BondIndex) -> Self {
+    #[doc(hidden)]
+    pub fn bond_not_in_topology(bond: BondIndex) -> Self {
         Self::new(
             EditErrorKind::MissingBond(bond),
             format!("Bond {} is not in the topology.", bond.index()),
@@ -683,7 +689,8 @@ impl EditError {
     }
 
     /// A chain is not in the topology's hierarchy.
-    pub(crate) fn chain_not_in_topology(chain: ChainIndex) -> Self {
+    #[doc(hidden)]
+    pub fn chain_not_in_topology(chain: ChainIndex) -> Self {
         Self::new(
             EditErrorKind::MissingChain(chain),
             format!("Chain {} is not in the topology.", chain.index()),
@@ -691,7 +698,8 @@ impl EditError {
     }
 
     /// A residue is not in the topology's hierarchy.
-    pub(crate) fn residue_not_in_topology(residue: ResidueIndex) -> Self {
+    #[doc(hidden)]
+    pub fn residue_not_in_topology(residue: ResidueIndex) -> Self {
         Self::new(
             EditErrorKind::MissingResidue(residue),
             format!("Residue {} is not in the topology.", residue.index()),
@@ -700,7 +708,8 @@ impl EditError {
 
     /// An atom is not greater than the one before it, in input that must be
     /// strictly increasing.
-    pub(crate) fn unsorted_atom(atom: AtomIndex) -> Self {
+    #[doc(hidden)]
+    pub fn unsorted_atom(atom: AtomIndex) -> Self {
         Self::new(
             EditErrorKind::UnsortedAtom(atom),
             format!(
@@ -712,7 +721,8 @@ impl EditError {
 
     /// An atom mask does not have one bit per atom, rounded up to whole
     /// words.
-    pub(crate) fn atom_mask_length(expected: usize, actual: usize) -> Self {
+    #[doc(hidden)]
+    pub fn atom_mask_length(expected: usize, actual: usize) -> Self {
         Self::new(
             EditErrorKind::AtomMaskLength { expected, actual },
             format!("The atom mask has {actual} words, but the topology needs {expected}."),

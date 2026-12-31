@@ -345,60 +345,53 @@ impl FittedAtoms {
     }
 }
 
-impl StructureSet {
-    /// Leader clustering on fitted RMSD within `radius`, a finite,
-    /// nonnegative length.
-    ///
-    /// With `log_weights`, one optional natural-log weight per geometry, it
-    /// clusters the geometries that have one, visited by descending weight,
-    /// so the heaviest member of a cluster leads it; the others are in no
-    /// cluster. Without, it clusters every geometry in index order. Ties keep
-    /// index order.
-    ///
-    /// Each member joins the cluster whose representative is nearest by
-    /// RMSD after a [`fit`](crate::alignment::fit) over `atoms` with the fit
-    /// weights of `options`, if that RMSD is at most `radius`; ties keep the
-    /// earlier cluster. Otherwise it founds and represents a new cluster.
-    /// Every member is within `radius` of its representative, and
-    /// representatives are farther than `radius` apart. Clusters are numbered
-    /// in order of founding.
-    ///
-    /// `atoms` is a selection or a
-    /// [`SymmetricSelection`](crate::alignment::SymmetricSelection) of this
-    /// set's layout, so each distance is the same whichever member moves; an
-    /// [`AtomCorrespondence`](crate::alignment::AtomCorrespondence) is
-    /// rejected. Cost grows with members times clusters (times symmetry
-    /// permutations). No members give no clusters.
-    ///
-    /// With the `parallel` feature, the fits of a batch of members run on
-    /// rayon; the clustering or error equals the single-threaded one.
-    ///
-    /// # Errors
-    ///
-    /// - [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
-    ///   set.
-    /// - [`AnalysisErrorKind::InvalidOption`] when `radius` is negative or not
-    ///   finite.
-    /// - [`AnalysisErrorKind::DirectedCorrespondence`] when `atoms` is an
-    ///   [`AtomCorrespondence`](crate::alignment::AtomCorrespondence).
-    /// - [`AnalysisErrorKind::Alignment`] when `atoms` does not belong to this
-    ///   set's layout, has fewer than three pairs, or the explicit weights of
-    ///   `options` are invalid. A failed fit is wrapped in
-    ///   [`AnalysisErrorKind::Item`] naming the geometry being placed.
-    pub fn cluster_by_radius<'a>(
-        &self,
-        radius: Length,
-        atoms: impl Into<FitAtoms<'a>>,
-        log_weights: Option<&[Option<f64>]>,
-        options: AlignmentOptions<'_>,
-    ) -> Result<Clustering, AnalysisError> {
-        Clustered::new(self.len(), log_weights)?.cluster_by_radius(
-            self,
-            radius,
-            atoms.into(),
-            options,
-        )
-    }
+/// Leader clustering of `set` on fitted RMSD within `radius`, a finite,
+/// nonnegative length.
+///
+/// With `log_weights`, one optional natural-log weight per geometry, it
+/// clusters the geometries that have one, visited by descending weight,
+/// so the heaviest member of a cluster leads it; the others are in no
+/// cluster. Without, it clusters every geometry in index order. Ties keep
+/// index order.
+///
+/// Each member joins the cluster whose representative is nearest by
+/// RMSD after a [`fit`](crate::alignment::fit) over `atoms` with the fit
+/// weights of `options`, if that RMSD is at most `radius`; ties keep the
+/// earlier cluster. Otherwise it founds and represents a new cluster.
+/// Every member is within `radius` of its representative, and
+/// representatives are farther than `radius` apart. Clusters are numbered
+/// in order of founding.
+///
+/// `atoms` is a selection or a
+/// [`SymmetricSelection`](crate::alignment::SymmetricSelection) of the
+/// layout of `set`, so each distance is the same whichever member moves; an
+/// [`AtomCorrespondence`](crate::alignment::AtomCorrespondence) is
+/// rejected. Cost grows with members times clusters (times symmetry
+/// permutations). No members give no clusters.
+///
+/// With the `parallel` feature, the fits of a batch of members run on
+/// rayon; the clustering or error equals the single-threaded one.
+///
+/// # Errors
+///
+/// - [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
+///   set.
+/// - [`AnalysisErrorKind::InvalidOption`] when `radius` is negative or not
+///   finite.
+/// - [`AnalysisErrorKind::DirectedCorrespondence`] when `atoms` is an
+///   [`AtomCorrespondence`](crate::alignment::AtomCorrespondence).
+/// - [`AnalysisErrorKind::Alignment`] when `atoms` does not belong to the
+///   layout of `set`, has fewer than three pairs, or the explicit weights of
+///   `options` are invalid. A failed fit is wrapped in
+///   [`AnalysisErrorKind::Item`] naming the geometry being placed.
+pub fn cluster_by_radius<'a>(
+    set: &StructureSet,
+    radius: Length,
+    atoms: impl Into<FitAtoms<'a>>,
+    log_weights: Option<&[Option<f64>]>,
+    options: AlignmentOptions<'_>,
+) -> Result<Clustering, AnalysisError> {
+    Clustered::new(set.len(), log_weights)?.cluster_by_radius(set, radius, atoms.into(), options)
 }
 
 /// Rejects correspondences: clustering distances must not depend on which

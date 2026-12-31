@@ -7,8 +7,8 @@ use super::graph::Graph;
 use super::hierarchy::Hierarchy;
 use super::molecules::Components;
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
-use super::{AtomIndex, TopologyEditor};
-use crate::molecule::{BondOrder, Perception};
+use super::{AtomIndex, BondIndex, TopologyEditor};
+use crate::molecule::{Atom, Bond, BondOrder};
 
 /// The represented chemistry of a system: atoms, bonds, represented stereo,
 /// and an optional residue and chain hierarchy.
@@ -75,7 +75,37 @@ impl Default for Topology {
 /// The identity of one topology layout: minted by each build or chemical
 /// edit and kept by property edits and clones; a perception records it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct LayoutId(u64);
+#[doc(hidden)]
+pub struct LayoutId(u64);
+
+impl Topology {
+    #[doc(hidden)]
+    pub fn layout_id(&self) -> LayoutId {
+        self.layout
+    }
+
+    /// kekule-internal, for projections of a private copy that keep its
+    /// layout so a perception can be carried onto them: the stored atom,
+    /// changed in place without any check. Not part of the API.
+    #[doc(hidden)]
+    pub fn atom_mut_unchecked(&mut self, atom: AtomIndex) -> Option<&mut Atom> {
+        self.graph.atom_mut(atom)
+    }
+
+    /// kekule-internal, as [`Self::atom_mut_unchecked`]: the stored bond,
+    /// changed in place without any check. Not part of the API.
+    #[doc(hidden)]
+    pub fn bond_mut_unchecked(&mut self, bond: BondIndex) -> Option<&mut Bond> {
+        self.graph.bond_mut(bond)
+    }
+
+    /// kekule-internal, as [`Self::atom_mut_unchecked`]: drops every stereo
+    /// element and group in place. Not part of the API.
+    #[doc(hidden)]
+    pub fn clear_stereo_unchecked(&mut self) {
+        self.graph.clear_stereo();
+    }
+}
 
 impl LayoutId {
     pub(crate) fn mint() -> Self {
@@ -186,19 +216,5 @@ pub(crate) fn explicit_hydrogen_count(graph: &Graph, atom: AtomIndex) -> Option<
                         == 1
             })
             .count(),
-    )
-}
-
-/// [`Perception::implicit_hydrogens`] for a published or draft graph and its
-/// perception.
-pub(crate) fn implicit_hydrogen_count(
-    graph: &Graph,
-    perception: &Perception,
-    atom: AtomIndex,
-) -> Option<usize> {
-    graph.atom(atom)?.hydrogens.resolve(
-        perception
-            .valence()
-            .and_then(|valence| valence.inferred_hydrogen_count(atom)),
     )
 }

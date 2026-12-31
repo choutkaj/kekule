@@ -41,6 +41,7 @@ mod edit;
 mod error_data;
 mod format;
 mod geometry;
+mod hydrogen_count;
 mod input;
 mod issue;
 mod limits;
@@ -53,24 +54,29 @@ pub use self::analysis::{AnalysisError, AnalysisErrorKind};
 pub use self::cancellation::{Cancellation, Cancelled};
 pub use self::chemistry::{ChemistryError, ChemistryErrorKind};
 pub use self::edit::{EditError, EditErrorKind};
+#[doc(hidden)]
+pub use self::format::WriteErrors;
 pub use self::format::{
     AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail, FormatStage,
     GeometryField, SourceLocation, UnsupportedContent,
 };
 pub use self::geometry::{GeometryError, GeometryErrorKind};
+pub use self::hydrogen_count::UnknownHydrogenCount;
 pub use self::issue::{Issue, Severity};
 pub use self::limits::{LimitExceeded, Resource};
 pub use self::payloads::{
     CapacityExceeded, Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch, UnknownName,
 };
 pub use self::progress::{Progress, ProgressCallback};
-pub use self::write_report::{UnrepresentablePolicy, WriteOmission, WriteReport};
-pub use crate::io::write_policy::{Carries, StatePolicies};
-pub use crate::molecule::error::UnknownHydrogenCount;
+pub use self::write_report::{
+    Carries, StatePolicies, UnrepresentablePolicy, WriteOmission, WriteReport,
+};
 
-pub(crate) use self::error_data::error_type;
 #[doc(hidden)]
-pub use self::error_data::ErrorData;
-pub(crate) use self::input::{normalize_line_endings, read_bounded, read_line};
-pub(crate) use self::wording::{bond_order_name, unrepresentable_state, Count, Signed};
-pub(crate) use self::write_report::Omissions;
+pub use self::error_data::{error_type, ErrorData};
+#[doc(hidden)]
+pub use self::input::{normalize_line_endings, read_bounded, read_line};
+#[doc(hidden)]
+pub use self::wording::{bond_order_name, unrepresentable_state, Count, Signed};
+#[doc(hidden)]
+pub use self::write_report::{frame_fields, property_fields, structure_omission, Omissions};

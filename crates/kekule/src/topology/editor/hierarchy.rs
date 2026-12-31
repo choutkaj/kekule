@@ -311,8 +311,15 @@ impl TopologyEditor {
         Some(&self.hierarchy.residues.get(residue.index())?.labels.name)
     }
 
-    pub(crate) fn residue_labels(&self, residue: ResidueIndex) -> Option<&ResidueLabels> {
-        Some(&self.hierarchy.residues.get(residue.index())?.labels)
+    /// The label component identifier of a residue, when its source states
+    /// one; `None` also when the residue is deleted or does not exist.
+    pub fn residue_label_comp_id(&self, residue: ResidueIndex) -> Option<&str> {
+        self.hierarchy
+            .residues
+            .get(residue.index())?
+            .labels
+            .label_comp_id
+            .as_deref()
     }
 
     /// The live atoms of a residue in atom order.
@@ -468,7 +475,8 @@ impl TopologyEditor {
 
     /// Adds a residue with `labels` to `chain`, at its end or `offset`
     /// places after an anchor residue of it.
-    pub(crate) fn insert_residue(
+    #[doc(hidden)]
+    pub fn insert_residue(
         &mut self,
         chain: ChainIndex,
         anchor: Option<(ResidueIndex, usize)>,

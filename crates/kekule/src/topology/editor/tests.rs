@@ -1,8 +1,9 @@
 use super::storage::{validate_graph, GraphValidationError};
 use super::*;
 use crate::diagnostics::EditError;
-use crate::molecule::{
-    BondOrder, StereoCarrier, StereoElementId, StereoElementKind, StereoGroupId, StereoViolation,
+use crate::{
+    molecule::BondOrder,
+    stereo::{StereoCarrier, StereoElementId, StereoElementKind, StereoGroupId, StereoViolation},
 };
 
 fn carbon() -> Atom {

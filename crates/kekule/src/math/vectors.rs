@@ -253,7 +253,8 @@ impl Matrix3 {
     /// 1e-3 per entry: its orthogonal polar factor, by Newton-Schulz steps
     /// X <- X(3I - XᵀX)/2. Four steps take such a matrix to machine
     /// precision, and an exactly orthonormal one stays exactly as it is.
-    pub(crate) fn nearest_rotation(mut self) -> Self {
+    #[doc(hidden)]
+    pub fn nearest_rotation(mut self) -> Self {
         let identity = Self::identity().columns;
         for _ in 0..4 {
             let gram = self.transpose().multiply(self).columns;

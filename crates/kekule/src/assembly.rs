@@ -6,8 +6,7 @@
 //! two-fold axis. Operations apply to the coordinates as they were read.
 //! mmCIF `_pdbx_struct_assembly` and PDB `REMARK 350` state assemblies;
 //! [`StructureProvenance::assemblies`](crate::provenance::StructureProvenance::assemblies)
-//! lists those of a structure read from them, and [`Assembly::to_structure`]
-//! builds one.
+//! lists those of a structure read from them, and [`assemble`] builds one.
 
 mod build;
 mod correspondence;
@@ -15,6 +14,7 @@ mod definition;
 mod error;
 mod report;
 
+pub use build::assemble;
 pub use correspondence::{AssemblyCopy, AssemblyCorrespondence};
 pub(crate) use definition::{is_rotation, ROTATION_TOLERANCE};
 pub use definition::{Assembly, AssemblyGenerator, AssemblyOperation};

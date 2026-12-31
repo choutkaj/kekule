@@ -38,14 +38,20 @@ mod error;
 mod formula;
 mod mass;
 
-pub use crate::algorithms::{
-    canonical_atom_ranking, rotatable_bonds, CanonicalAtomRanking, RotatableBondOptions,
-    RotatableBondSet,
-};
-pub(crate) use data::most_abundant_isotope;
+mod canonical;
+mod rotatable_bonds;
+
+#[doc(hidden)]
+pub use canonical::dense_ranks;
+#[doc(hidden)]
+pub use canonical::refine_infallibly;
+pub use canonical::{canonical_atom_ranking, CanonicalAtomRanking};
+pub(crate) use canonical::{canonical_labels, LabelStereo, LabelingGraph};
+pub use data::most_abundant_isotope;
 use formula::visit_constituents;
 pub use formula::{molecular_formula, MolecularFormula};
 pub use mass::{atomic_mass, average_mass, monoisotopic_mass};
+pub use rotatable_bonds::{rotatable_bonds, RotatableBondOptions, RotatableBondSet};
 
 #[cfg(test)]
 mod tests;

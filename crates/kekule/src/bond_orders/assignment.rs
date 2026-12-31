@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::algorithms::{
+use crate::bond_orders::{
     assign_orders_from_geometry, GeometryAlternative, GeometryAssignment, GeometryAtom,
     GeometryBond, GeometrySettings,
 };
@@ -13,7 +13,7 @@ use crate::diagnostics::{
 };
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
-use crate::molecule::{Atom, BondOrder, Element, Graph, ImplicitHydrogens};
+use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use crate::structure::Positions;
 use crate::topology::{AtomIndex, BondIndex, EditMap, Topology};
 use crate::units::{Angle, Length, ANGSTROM_PER_NM};
@@ -346,31 +346,42 @@ fn apply_failed(error: impl std::error::Error + Send + Sync + 'static) -> Chemis
 
 /// One atom handed to assignment.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct SiteAtom {
-    pub(crate) element: Element,
+#[doc(hidden)]
+pub struct SiteAtom {
+    #[doc(hidden)]
+    pub element: Element,
     /// The position in ångström.
-    pub(crate) position: [f64; 3],
+    #[doc(hidden)]
+    pub position: [f64; 3],
     /// Whether the atom is in scope. An atom out of scope only anchors the
     /// bonds that atoms in scope have to it.
-    pub(crate) in_scope: bool,
+    #[doc(hidden)]
+    pub in_scope: bool,
     /// The formal charge it has now.
-    pub(crate) charge: i8,
+    #[doc(hidden)]
+    pub charge: i8,
     /// A charge the source states, which assignment keeps.
-    pub(crate) stated_charge: Option<i8>,
+    #[doc(hidden)]
+    pub stated_charge: Option<i8>,
 }
 
 /// One bond handed to assignment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SiteBond {
-    pub(crate) atoms: [usize; 2],
-    pub(crate) order: BondOrder,
+#[doc(hidden)]
+pub struct SiteBond {
+    #[doc(hidden)]
+    pub atoms: [usize; 2],
+    #[doc(hidden)]
+    pub order: BondOrder,
     /// Whether the order is one to keep, as an order its source states is.
-    pub(crate) fixed: bool,
+    #[doc(hidden)]
+    pub fixed: bool,
 }
 
 /// What assignment found, by the indices of the atoms and bonds handed in.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct SiteAssignment {
+#[doc(hidden)]
+pub struct SiteAssignment {
     output: GeometryAssignment,
     /// Whether each bond's order was assigned.
     open: Vec<bool>,
@@ -382,27 +393,32 @@ pub(crate) struct SiteAssignment {
 
 impl SiteAssignment {
     /// Whether the atom was assigned a charge and a hydrogen count.
-    pub(crate) fn is_assigned(&self, atom: usize) -> bool {
+    #[doc(hidden)]
+    pub fn is_assigned(&self, atom: usize) -> bool {
         self.output.assigned[atom]
     }
 
     /// The charge of the atom.
-    pub(crate) fn charge(&self, atom: usize) -> i8 {
+    #[doc(hidden)]
+    pub fn charge(&self, atom: usize) -> i8 {
         self.output.charges[atom]
     }
 
     /// The implicit hydrogens of an assigned atom.
-    pub(crate) fn implicit_hydrogens(&self, atom: usize) -> u8 {
+    #[doc(hidden)]
+    pub fn implicit_hydrogens(&self, atom: usize) -> u8 {
         self.output.hydrogens[atom]
     }
 
     /// Whether no assignment gives the atom a valence.
-    pub(crate) fn is_unresolved(&self, atom: usize) -> bool {
+    #[doc(hidden)]
+    pub fn is_unresolved(&self, atom: usize) -> bool {
         self.output.unresolved.contains(&atom)
     }
 
     /// The number of other assignments within the margin.
-    pub(crate) fn alternative_count(&self) -> usize {
+    #[doc(hidden)]
+    pub fn alternative_count(&self) -> usize {
         self.output
             .alternatives
             .iter()
@@ -411,12 +427,14 @@ impl SiteAssignment {
     }
 
     /// The assigned order of the bond, or `None` when it keeps its own.
-    pub(crate) fn order(&self, bond: usize) -> Option<BondOrder> {
+    #[doc(hidden)]
+    pub fn order(&self, bond: usize) -> Option<BondOrder> {
         self.open[bond].then(|| order_of(self.output.orders[bond]))
     }
 
     /// The result with the caller's identifiers.
-    pub(crate) fn report<A: Copy, B: Copy>(
+    #[doc(hidden)]
+    pub fn report<A: Copy, B: Copy>(
         &self,
         atoms: &[SiteAtom],
         bonds: &[SiteBond],
@@ -513,7 +531,8 @@ const fn order_of(order: u8) -> BondOrder {
 }
 
 /// The valence a bond of `order` adds to each of its atoms.
-pub(crate) const fn kept_valence(order: BondOrder) -> u8 {
+#[doc(hidden)]
+pub const fn kept_valence(order: BondOrder) -> u8 {
     match order {
         BondOrder::Zero | BondOrder::Dative => 0,
         BondOrder::Single => 1,
@@ -561,7 +580,8 @@ fn hydrogen_penalty(hydrogens: HydrogenCompleteness, element: Element) -> f64 {
 /// # Errors
 ///
 /// [`Limit`](ChemistryErrorKind::Limit).
-pub(crate) fn assign_sites(
+#[doc(hidden)]
+pub fn assign_sites(
     atoms: &[SiteAtom],
     bonds: &[SiteBond],
     options: &BondOrderOptions,
@@ -683,7 +703,8 @@ pub(crate) fn assign_sites(
 /// The declaration that gives `atom` exactly `hydrogens` implicit hydrogens
 /// at `charge` and bond valence `valence`: the inferred one when the atom
 /// infers its count and the valence model infers this one.
-pub(crate) fn hydrogen_declaration(
+#[doc(hidden)]
+pub fn hydrogen_declaration(
     atom: &Atom,
     charge: i8,
     valence: usize,
@@ -708,7 +729,7 @@ struct GraphSites {
     bond_ids: Vec<BondIndex>,
 }
 
-fn graph_sites(graph: &Graph, positions: &Positions) -> Result<GraphSites, ChemistryError> {
+fn graph_sites(graph: &Topology, positions: &Positions) -> Result<GraphSites, ChemistryError> {
     if positions.len() != graph.atom_count() {
         return Err(ChemistryError::length_mismatch(LengthMismatch::new(
             Countable::Position,
@@ -780,7 +801,7 @@ pub fn infer_bond_orders(
     positions: &Positions,
     options: &BondOrderOptions,
 ) -> Result<BondOrderAssignment, ChemistryError> {
-    let sites = graph_sites(molecule.graph(), positions)?;
+    let sites = graph_sites(molecule, positions)?;
     let assignment = assign_sites(&sites.atoms, &sites.bonds, options)?;
     Ok(assignment.report(
         &sites.atoms,
@@ -811,7 +832,7 @@ pub fn assign_bond_orders(
     positions: &Positions,
     options: &BondOrderOptions,
 ) -> Result<(Topology, EditMap, BondOrderAssignment), ChemistryError> {
-    let sites = graph_sites(molecule.graph(), positions)?;
+    let sites = graph_sites(molecule, positions)?;
     let assignment = assign_sites(&sites.atoms, &sites.bonds, options)?;
     let mut staged = molecule.edit();
     let mut valence = vec![0_usize; sites.atoms.len()];
@@ -839,7 +860,7 @@ pub fn assign_bond_orders(
         atom.set_formal_charge(charge);
         atom.set_hydrogens(declaration);
     }
-    let (published, map) = staged.publish().map_err(apply_failed)?;
+    let (published, map) = crate::normalization::finish_draft(staged).map_err(apply_failed)?;
     let report = assignment.report(
         &sites.atoms,
         &sites.bonds,
@@ -877,7 +898,7 @@ pub fn assign_listed_bond_orders(
     atoms: &[AtomIndex],
     options: &BondOrderOptions,
 ) -> Result<(Topology, EditMap, BondOrderAssignment<AtomIndex, BondIndex>), ChemistryError> {
-    let graph = topology.graph();
+    let graph = topology;
     if positions.len() != graph.atom_count() {
         return Err(ChemistryError::length_mismatch(LengthMismatch::new(
             Countable::Position,
@@ -964,7 +985,7 @@ pub fn assign_listed_bond_orders(
         atom.set_formal_charge(charge);
         atom.set_hydrogens(declaration);
     }
-    let (published, map) = staged.publish().map_err(apply_failed)?;
+    let (published, map) = crate::normalization::finish_draft(staged).map_err(apply_failed)?;
     let report = assignment.report(&sites, &bonds, |atom| atom_ids[atom], |bond| bond_ids[bond]);
     Ok((published, map, report))
 }

@@ -3,8 +3,11 @@
 //! applies the removals at `finish`.
 use crate::diagnostics::EditError;
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{Atom, Bond, CumulatedChain, StereoElement, StereoElementId};
-use crate::molecule::{StereoGroup, StereoGroupId};
+use crate::stereo::{StereoGroup, StereoGroupId};
+use crate::{
+    molecule::{Atom, Bond},
+    stereo::{CumulatedChain, StereoElement, StereoElementId},
+};
 
 use super::super::graph::{Graph, Kept};
 use super::super::system::LayoutId;
@@ -183,15 +186,18 @@ impl TopologyEditor {
         self.graph.cumulated_chain(bond)
     }
 
-    pub(crate) fn require_atom(&self, id: AtomIndex) -> Result<&Atom, EditError> {
+    #[doc(hidden)]
+    pub fn require_atom(&self, id: AtomIndex) -> Result<&Atom, EditError> {
         self.atom(id).ok_or_else(|| EditError::missing_atom(id))
     }
 
-    pub(crate) fn require_bond(&self, id: BondIndex) -> Result<&Bond, EditError> {
+    #[doc(hidden)]
+    pub fn require_bond(&self, id: BondIndex) -> Result<&Bond, EditError> {
         self.bond(id).ok_or_else(|| EditError::missing_bond(id))
     }
 
-    pub(crate) fn require_neighbors(
+    #[doc(hidden)]
+    pub fn require_neighbors(
         &self,
         id: AtomIndex,
     ) -> Result<impl ExactSizeIterator<Item = AtomIndex> + '_, EditError> {
@@ -199,7 +205,8 @@ impl TopologyEditor {
             .ok_or_else(|| EditError::missing_atom(id))
     }
 
-    pub(crate) fn require_incident_bonds(
+    #[doc(hidden)]
+    pub fn require_incident_bonds(
         &self,
         id: AtomIndex,
     ) -> Result<impl ExactSizeIterator<Item = (BondIndex, &Bond)> + '_, EditError> {
@@ -207,7 +214,8 @@ impl TopologyEditor {
             .ok_or_else(|| EditError::missing_atom(id))
     }
 
-    pub(crate) fn require_bond_between(
+    #[doc(hidden)]
+    pub fn require_bond_between(
         &self,
         a: AtomIndex,
         b: AtomIndex,
@@ -235,7 +243,8 @@ impl TopologyEditor {
 
     /// Rows the editor's graph holds, removed ones included; per-atom
     /// scratch arrays indexed by editor index have this length.
-    pub(crate) fn atom_rows(&self) -> usize {
+    #[doc(hidden)]
+    pub fn atom_rows(&self) -> usize {
         self.graph.atom_count()
     }
 
@@ -256,7 +265,7 @@ impl TopologyEditor {
 }
 
 /// Removal: what an edit removes stays in the graph, marked, until
-/// [`TopologyEditor::into_dense`] drops it.
+/// finishing the draft drops it.
 impl TopologyEditor {
     /// Marks an atom whose bonds are already removed.
     pub(super) fn remove_atom_row(&mut self, id: AtomIndex) -> Option<Atom> {
@@ -303,7 +312,7 @@ impl TopologyEditor {
     }
 
     /// Removes every stereo element and group, restarting their IDs.
-    pub(crate) fn clear_stereo(&mut self) {
+    pub fn clear_stereo(&mut self) {
         self.chemistry_changed();
         self.graph.clear_stereo();
         self.removed.stereo_elements.clear();
@@ -334,13 +343,6 @@ impl TopologyEditor {
     #[cfg(test)]
     pub(crate) fn into_unchecked(self) -> Topology {
         self.into_dense().0
-    }
-
-    /// [`Self::snapshot`] of a draft that has removed no atoms or bonds, so
-    /// the copy keeps their indices.
-    pub(crate) fn snapshot_keeping_ids(&self) -> Topology {
-        debug_assert!(self.removed.atoms.is_empty() && self.removed.bonds.is_empty());
-        self.snapshot().0
     }
 
     /// Applies the removals and renumbers once.

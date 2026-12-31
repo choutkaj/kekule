@@ -10,26 +10,33 @@
 //! is perceived on the result. The choice of the atoms that need a double
 //! bond follows RDKit 2026.03.3 `Kekulize.cpp`, Copyright (C) 2001-2021 Greg
 //! Landrum and other RDKit contributors; BSD 3-Clause, see LICENSE-RDKit.
-use crate::molecule::Perceived;
-use crate::molecule::Perception;
+use crate::perception::Perceived;
+use crate::perception::Perception;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use super::error;
-use crate::algorithms::{
-    breadth_first_sequence, canonical_kekule_ranks, first_matching,
-    perceive_aromatic_perimeters_in_place, perceive_rings, perceive_valence,
-    remove_hydrogens_keeping, MatchOrder, RemoveHydrogensReport, RingPerceptionOptions,
-    RingPerceptionScope, SearchStep, ValenceOptions,
-};
 use crate::diagnostics::ChemistryError;
 use crate::molecule::valence_model::{
     allowed_valences_with_charge, bond_order_valence, is_rdkit_early_element,
     rdkit_valence_violation,
 };
-use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens, ValenceValidation};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
+use crate::{
+    hydrogens::{remove_hydrogens_keeping, RemoveHydrogensReport},
+    perception::aromaticity::kekulization::{
+        breadth_first_sequence, first_matching, MatchOrder, SearchStep,
+    },
+    perception::aromaticity::perceive_aromatic_perimeters_in_place,
+    perception::resonance::canonical_kekule_ranks,
+    perception::rings::{perceive_rings, RingPerceptionOptions, RingPerceptionScope},
+    perception::valence::{perceive_valence, ValenceOptions},
+};
+use crate::{
+    molecule::{Atom, Bond, BondOrder, Element, ImplicitHydrogens},
+    perception::ValenceValidation,
+};
 
 /// Most branches one kekulization may take. Fused systems of ligands need a
 /// handful.
@@ -298,7 +305,7 @@ impl Frame {
         atoms.iter().any(|&atom| {
             let id = AtomIndex::new(atom as u32);
             let site = projected.atom(id).expect("live atom");
-            rdkit_valence_violation(projected.graph(), id, site).is_some()
+            rdkit_valence_violation(&projected, id, site).is_some()
         })
     }
 
@@ -306,7 +313,7 @@ impl Frame {
     /// without stereo.
     pub(super) fn project(&self, state: &State) -> Topology {
         let mut projected = self.project_with_stereo(state);
-        projected.graph.clear_stereo();
+        projected.clear_stereo_unchecked();
         projected
     }
 
@@ -319,18 +326,18 @@ impl Frame {
         let mut projected = self.molecule.clone();
         for atom in atoms {
             let site: &mut Atom = projected
-                .graph
-                .atom_mut(AtomIndex::new(atom as u32))
+                .atom_mut_unchecked(AtomIndex::new(atom as u32))
                 .expect("live atom");
-            site.formal_charge = state.charges[atom];
-            site.hydrogens = ImplicitHydrogens::Fixed(state.hydrogens[atom]);
+            *site = site
+                .clone()
+                .with_formal_charge(state.charges[atom])
+                .with_hydrogens(ImplicitHydrogens::Fixed(state.hydrogens[atom]));
         }
         for (bond, order) in state.orders.iter().enumerate() {
-            projected
-                .graph
-                .bond_mut(BondIndex::new(bond as u32))
-                .expect("live bond")
-                .order = *order;
+            let stored = projected
+                .bond_mut_unchecked(BondIndex::new(bond as u32))
+                .expect("live bond");
+            *stored = Bond::new(stored.a(), stored.b(), *order);
         }
         projected
     }

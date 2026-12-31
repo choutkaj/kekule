@@ -8,7 +8,8 @@ use super::{Lattice, Point3};
 use crate::diagnostics::GeometryError;
 
 /// A grid cell, by its integer coordinates along each axis.
-pub(crate) type Cell = (i64, i64, i64);
+#[doc(hidden)]
+pub type Cell = (i64, i64, i64);
 
 /// A map keyed by cells.
 type CellMap<V> = HashMap<Cell, V, BuildHasherDefault<CellHasher>>;
@@ -38,7 +39,8 @@ const DIRECT_CELLS_PER_POINT: usize = 8;
 /// order they were added. The grid only finds candidates; its callers
 /// measure them.
 #[derive(Debug, Clone)]
-pub(crate) struct PointGrid<T> {
+#[doc(hidden)]
+pub struct PointGrid<T> {
     space: Space,
     index: Index<T>,
     /// The points of an open grid, in cell order.
@@ -132,7 +134,8 @@ impl<T> Default for PointGrid<T> {
 }
 
 /// The smallest box holding `points`; the origin for none.
-pub(crate) fn bounding_box(points: impl IntoIterator<Item = Point3>) -> (Point3, Point3) {
+#[doc(hidden)]
+pub fn bounding_box(points: impl IntoIterator<Item = Point3>) -> (Point3, Point3) {
     let mut points = points.into_iter();
     let Some(first) = points.next() else {
         return (Point3::origin(), Point3::origin());
@@ -153,7 +156,8 @@ impl<T: Copy> PointGrid<T> {
     /// Rebuilds the grid as an open grid over `points`, whose bounding box
     /// is `bounds`, for searches within `cutoff`; `queries` estimates the
     /// searches it will serve, which buys it a denser index.
-    pub(crate) fn build(
+    #[doc(hidden)]
+    pub fn build(
         &mut self,
         points: impl IntoIterator<Item = (Point3, T)>,
         (low, high): (Point3, Point3),
@@ -353,7 +357,8 @@ impl<T: Copy> PointGrid<T> {
     ///
     /// Fails with a [`GeometryError`] of kind `NumericalFailure` for a cutoff
     /// that is not positive or bins that are not finite.
-    pub(crate) fn periodic(lattice: &Lattice, cutoff: f64) -> Result<Self, GeometryError> {
+    #[doc(hidden)]
+    pub fn periodic(lattice: &Lattice, cutoff: f64) -> Result<Self, GeometryError> {
         let spans = lattice.reciprocal_norms().map(|norm| norm * cutoff);
         if cutoff <= 0.0 || spans.iter().any(|span| !span.is_finite() || *span <= 0.0) {
             return Err(GeometryError::cell_numerical_failure());
@@ -377,7 +382,8 @@ impl<T: Copy> PointGrid<T> {
     ///
     /// Fails with a [`GeometryError`] of kind `NumericalFailure` when its
     /// fractional coordinates are not finite or too large to wrap exactly.
-    pub(crate) fn insert(&mut self, point: Point3, payload: T) -> Result<(), GeometryError> {
+    #[doc(hidden)]
+    pub fn insert(&mut self, point: Point3, payload: T) -> Result<(), GeometryError> {
         let cell = self.locate(&point)?;
         let Index::Lists(lists) = &mut self.index else {
             unreachable!("only a periodic grid grows a point at a time");
@@ -388,29 +394,34 @@ impl<T: Copy> PointGrid<T> {
     }
 
     /// The number of points.
-    pub(crate) fn len(&self) -> usize {
+    #[doc(hidden)]
+    pub fn len(&self) -> usize {
         self.len
     }
 
     /// Whether the grid holds no points.
-    pub(crate) fn is_empty(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_empty(&self) -> bool {
         self.len == 0
     }
 
     /// Whether the grid indexes every cell of its box.
     #[cfg(test)]
-    pub(crate) fn is_dense(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_dense(&self) -> bool {
         matches!(self.index, Index::Direct { .. } | Index::Dense { .. })
     }
 
     /// Whether the grid keeps the first entry of every cell of its box.
     #[cfg(test)]
-    pub(crate) fn is_direct(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_direct(&self) -> bool {
         matches!(self.index, Index::Direct { .. })
     }
 
     /// The cell of `point`; `None` when a periodic grid cannot wrap it.
-    pub(crate) fn cell(&self, point: &Point3) -> Option<Cell> {
+    #[doc(hidden)]
+    pub fn cell(&self, point: &Point3) -> Option<Cell> {
         self.locate(point).ok()
     }
 
@@ -599,7 +610,8 @@ impl<T: Copy> PointGrid<T> {
     ///
     /// Fails as `test` does, or with a [`GeometryError`] of kind
     /// `NumericalFailure` when a periodic grid cannot wrap `candidate`.
-    pub(crate) fn try_any_near<E: From<GeometryError>>(
+    #[doc(hidden)]
+    pub fn try_any_near<E: From<GeometryError>>(
         &self,
         candidate: &Point3,
         test: impl FnMut(&Point3, T) -> Result<bool, E>,
@@ -611,11 +623,8 @@ impl<T: Copy> PointGrid<T> {
     /// Whether `test` holds for a point around `candidate`, passing the
     /// points to it in grid order until it does. A candidate a periodic
     /// grid cannot wrap has none.
-    pub(crate) fn any_near(
-        &self,
-        candidate: &Point3,
-        mut test: impl FnMut(&Point3, T) -> bool,
-    ) -> bool {
+    #[doc(hidden)]
+    pub fn any_near(&self, candidate: &Point3, mut test: impl FnMut(&Point3, T) -> bool) -> bool {
         let Ok(cell) = self.locate(candidate) else {
             return false;
         };
@@ -627,7 +636,8 @@ impl<T: Copy> PointGrid<T> {
 
     /// Passes every point around `candidate`, with its payload, to `each`,
     /// in grid order. A candidate a periodic grid cannot wrap has none.
-    pub(crate) fn for_each_near(&self, candidate: &Point3, mut each: impl FnMut(&Point3, T)) {
+    #[doc(hidden)]
+    pub fn for_each_near(&self, candidate: &Point3, mut each: impl FnMut(&Point3, T)) {
         self.any_near(candidate, |point, payload| {
             each(point, payload);
             false
@@ -638,7 +648,8 @@ impl<T: Copy> PointGrid<T> {
     /// `cell` that can lie within the cutoff of a point an open grid places
     /// in `cell`, stopping at the first for which `each` returns true;
     /// returns whether one did. A periodic grid has none.
-    pub(crate) fn near_cell(&self, cell: Cell, mut each: impl FnMut(&Point3) -> bool) -> bool {
+    #[doc(hidden)]
+    pub fn near_cell(&self, cell: Cell, mut each: impl FnMut(&Point3) -> bool) -> bool {
         let Space::Open {
             low,
             high,
@@ -758,8 +769,9 @@ impl CellFilter {
 }
 
 /// A fast hash of cells, whose coordinates are small integers.
-#[derive(Default)]
-pub(crate) struct CellHasher(u64);
+#[derive(Debug, Default)]
+#[doc(hidden)]
+pub struct CellHasher(u64);
 
 impl Hasher for CellHasher {
     fn finish(&self) -> u64 {

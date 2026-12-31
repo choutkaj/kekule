@@ -3826,7 +3826,10 @@ pub(super) fn standard_atomic_weight(element: Element) -> Option<f64> {
     STANDARD_ATOMIC_WEIGHTS[usize::from(element.atomic_number())]
 }
 
-pub(crate) fn most_abundant_isotope(element: Element) -> Option<u16> {
+/// The mass number of the most abundant natural isotope of `element`, the
+/// reference RDKit uses for V2000 mass differences; `None` for an element the
+/// reference gives no such isotope.
+pub fn most_abundant_isotope(element: Element) -> Option<u16> {
     MOST_ABUNDANT_ISOTOPES[usize::from(element.atomic_number())]
 }
 

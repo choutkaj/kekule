@@ -103,8 +103,8 @@ macro_rules! graph_reads {
             /// element.
             pub fn stereo_element(
                 &self,
-                id: $crate::molecule::StereoElementId,
-            ) -> Option<&$crate::molecule::StereoElement> {
+                id: $crate::stereo::StereoElementId,
+            ) -> Option<&$crate::stereo::StereoElement> {
                 self.graph.stereo_element(id)
             }
 
@@ -113,7 +113,7 @@ macro_rules! graph_reads {
             pub fn stereo_elements(
                 &self,
             ) -> impl ExactSizeIterator<
-                Item = ($crate::molecule::StereoElementId, &$crate::molecule::StereoElement),
+                Item = ($crate::stereo::StereoElementId, &$crate::stereo::StereoElement),
             > + DoubleEndedIterator
                    + '_ {
                 self.graph.stereo_elements()
@@ -122,7 +122,7 @@ macro_rules! graph_reads {
             /// Represented stereo element IDs in ascending order.
             pub fn stereo_element_ids(
                 &self,
-            ) -> impl ExactSizeIterator<Item = $crate::molecule::StereoElementId>
+            ) -> impl ExactSizeIterator<Item = $crate::stereo::StereoElementId>
                    + DoubleEndedIterator
                    + '_ {
                 self.graph.stereo_element_ids()
@@ -131,8 +131,8 @@ macro_rules! graph_reads {
             /// One enhanced stereo group, or `None` when `id` names no group.
             pub fn stereo_group(
                 &self,
-                id: $crate::molecule::StereoGroupId,
-            ) -> Option<&$crate::molecule::StereoGroup> {
+                id: $crate::stereo::StereoGroupId,
+            ) -> Option<&$crate::stereo::StereoGroup> {
                 self.graph.stereo_group(id)
             }
 
@@ -140,7 +140,7 @@ macro_rules! graph_reads {
             pub fn stereo_groups(
                 &self,
             ) -> impl ExactSizeIterator<
-                Item = ($crate::molecule::StereoGroupId, &$crate::molecule::StereoGroup),
+                Item = ($crate::stereo::StereoGroupId, &$crate::stereo::StereoGroup),
             > + DoubleEndedIterator
                    + '_ {
                 self.graph.stereo_groups()
@@ -172,12 +172,57 @@ macro_rules! graph_reads {
             pub fn cumulated_chain(
                 &self,
                 bond: $crate::topology::BondIndex,
-            ) -> Option<$crate::molecule::CumulatedChain> {
+            ) -> Option<$crate::stereo::CumulatedChain> {
                 self.graph.cumulated_chain(bond)
             }
 
+            /// Whether `atom` lies inside a cumulated chain: it has exactly
+            /// two bonds, both double.
+            pub fn is_cumulated_interior(&self, atom: $crate::topology::AtomIndex) -> bool {
+                self.graph.is_cumulated_interior(atom)
+            }
+
+            /// The ends of the cumulated chain whose middle atom is `center`,
+            /// each with its chain neighbor, in chain order: `Some` when the
+            /// chain has an even number of double bonds, as an allene does.
+            pub fn allene_chain_ends(
+                &self,
+                center: $crate::topology::AtomIndex,
+            ) -> Option<[($crate::topology::AtomIndex, $crate::topology::AtomIndex); 2]> {
+                self.graph.allene_chain_ends(center)
+            }
+
+            /// The ends of the cumulated chain whose middle bond is `bond`,
+            /// each with its chain neighbor, in chain order: `Some` when the
+            /// chain has an odd number, at least three, of double bonds, as a
+            /// butatriene does.
+            pub fn odd_cumulene_ends(
+                &self,
+                bond: $crate::topology::BondIndex,
+            ) -> Option<[($crate::topology::AtomIndex, $crate::topology::AtomIndex); 2]> {
+                self.graph.odd_cumulene_ends(bond)
+            }
+
+            /// The ends of the chain of the allene assertion `stereo`, `left`
+            /// then `right`, each with its chain neighbor; `None` when they
+            /// are not the ends of the cumulated chain centered at its center.
+            pub fn allene_stereo_ends(
+                &self,
+                stereo: &$crate::stereo::AlleneStereo,
+            ) -> Option<[($crate::topology::AtomIndex, $crate::topology::AtomIndex); 2]> {
+                self.graph.allene_stereo_ends(stereo)
+            }
+
+            /// Puts `element` in the canonical form this topology stores:
+            /// carriers in canonical order, the orientation following, as
+            /// an editor stores an added element.
+            pub fn canonicalize_stereo_element(&self, element: &mut $crate::stereo::StereoElement) {
+                self.graph.canonicalize_stereo_element(element);
+            }
+
             #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn require_atom(
+            #[doc(hidden)]
+            pub fn require_atom(
                 &self,
                 id: $crate::topology::AtomIndex,
             ) -> Result<&$crate::molecule::Atom, $crate::diagnostics::EditError> {
@@ -185,7 +230,8 @@ macro_rules! graph_reads {
             }
 
             #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn require_bond(
+            #[doc(hidden)]
+            pub fn require_bond(
                 &self,
                 id: $crate::topology::BondIndex,
             ) -> Result<&$crate::molecule::Bond, $crate::diagnostics::EditError> {
@@ -193,7 +239,8 @@ macro_rules! graph_reads {
             }
 
             #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn require_neighbors(
+            #[doc(hidden)]
+            pub fn require_neighbors(
                 &self,
                 id: $crate::topology::AtomIndex,
             ) -> Result<
@@ -204,7 +251,8 @@ macro_rules! graph_reads {
             }
 
             #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn require_incident_bonds(
+            #[doc(hidden)]
+            pub fn require_incident_bonds(
                 &self,
                 id: $crate::topology::AtomIndex,
             ) -> Result<
@@ -216,7 +264,8 @@ macro_rules! graph_reads {
             }
 
             #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn require_bond_between(
+            #[doc(hidden)]
+            pub fn require_bond_between(
                 &self,
                 a: $crate::topology::AtomIndex,
                 b: $crate::topology::AtomIndex,
@@ -227,8 +276,8 @@ macro_rules! graph_reads {
             #[allow(dead_code, reason = "each owner uses a different subset")]
             pub(crate) fn require_stereo_element(
                 &self,
-                id: $crate::molecule::StereoElementId,
-            ) -> Result<&$crate::molecule::StereoElement, $crate::diagnostics::EditError> {
+                id: $crate::stereo::StereoElementId,
+            ) -> Result<&$crate::stereo::StereoElement, $crate::diagnostics::EditError> {
                 self.graph.require_stereo_element(id)
             }
         }

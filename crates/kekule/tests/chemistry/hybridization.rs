@@ -141,9 +141,7 @@ fn implicit_and_explicit_hydrogens_count_alike() {
     ] {
         let (mut molecule, perception) = perceived(text);
         let implicit = of(&molecule, &perception);
-        molecule
-            .add_hydrogens(&perception, Default::default())
-            .unwrap();
+        kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
         let perception = Perception::of(&molecule).unwrap();
         assert!(
             molecule

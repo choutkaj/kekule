@@ -6,18 +6,22 @@
 use crate::diagnostics::ChemistryError;
 use crate::diagnostics::DiagnosticKind;
 use crate::diagnostics::FormatStage;
-use crate::io::{canonicalize_molecule_for_publication, BondMark, NormalizationReport};
 use crate::math::Point3;
-use crate::molecule::{
-    Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perceived, Perception, StereoElement,
-    StereoElementId, StereoElementKind, StereoGroup, StereoGroupId,
-};
 use crate::molfile::MolfileRead;
 use crate::sdf::{SdfRead, SdfReadOptions};
 use crate::smiles::SmilesRead;
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
+use crate::{
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    perception::{Perceived, Perception},
+    stereo::{StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId},
+};
 use crate::{molfile, sdf, smiles as smiles_api};
+use crate::{
+    normalization::{canonicalize_molecule_for_publication, NormalizationReport},
+    stereo::marks::BondMark,
+};
 use std::sync::Arc;
 
 /// The typed detail of a failed format operation.
@@ -107,13 +111,13 @@ pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::E
 pub(crate) fn read_smiles_asserting(
     input: &str,
     center: u32,
-    carriers: [crate::molecule::StereoCarrier; 4],
-    orientation: crate::molecule::TetrahedralOrientation,
+    carriers: [crate::stereo::StereoCarrier; 4],
+    orientation: crate::stereo::TetrahedralOrientation,
 ) -> Topology {
     let mut editor = read_smiles(input).expect("test SMILES reads").into_editor();
     editor
         .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
-            crate::molecule::TetrahedralStereo {
+            crate::stereo::TetrahedralStereo {
                 center: AtomIndex::new(center),
                 carriers,
                 orientation: Some(orientation),
@@ -313,13 +317,13 @@ pub(crate) fn element_atom(symbol: &str) -> Atom {
 
 pub(crate) fn aromatic_carbon_no_hydrogens() -> Atom {
     let mut atom = carbon();
-    atom.hydrogens = ImplicitHydrogens::Fixed(0);
+    atom = atom.with_hydrogens(ImplicitHydrogens::Fixed(0));
     atom
 }
 
 pub(crate) fn charged_atom(symbol: &str, formal_charge: i8) -> Atom {
     let mut atom = element_atom(symbol);
-    atom.formal_charge = formal_charge;
+    atom = atom.with_formal_charge(formal_charge);
     atom
 }
 
@@ -458,12 +462,12 @@ pub(crate) fn represented_molecule_snapshot(molecule: &Topology) -> RepresentedM
             .atoms()
             .map(|(_, atom)| {
                 Some(RepresentedAtomSnapshot {
-                    element: atom.element,
-                    isotope: atom.isotope.map(std::num::NonZero::get),
-                    formal_charge: atom.formal_charge,
-                    radical: atom.radical,
-                    hydrogens: atom.hydrogens,
-                    atom_map: atom.atom_map.map(std::num::NonZero::get),
+                    element: atom.element(),
+                    isotope: atom.isotope().map(std::num::NonZero::get),
+                    formal_charge: atom.formal_charge(),
+                    radical: atom.radical(),
+                    hydrogens: atom.hydrogens(),
+                    atom_map: atom.atom_map().map(std::num::NonZero::get),
                 })
             })
             .collect(),
@@ -473,7 +477,7 @@ pub(crate) fn represented_molecule_snapshot(molecule: &Topology) -> RepresentedM
                 Some(RepresentedBondSnapshot {
                     a: bond.a(),
                     b: bond.b(),
-                    order: bond.order,
+                    order: bond.order(),
                 })
             })
             .collect(),
@@ -492,7 +496,7 @@ pub(crate) fn represented_molecule_snapshot(molecule: &Topology) -> RepresentedM
             .map(|(_, element)| {
                 Some(RepresentedStereoElementSnapshot {
                     kind: element.kind.clone(),
-                    group: element.group,
+                    group: element.group(),
                 })
             })
             .collect(),

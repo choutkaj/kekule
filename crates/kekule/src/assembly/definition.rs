@@ -25,14 +25,19 @@ pub(crate) fn is_rotation(rotation: Matrix3, tolerance: f64) -> bool {
 }
 
 /// One biological assembly a source states: copies of its chains, each
-/// placed by an operation. [`Self::to_structure`] builds it.
+/// placed by an operation. [`assemble`](super::assemble) builds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Assembly {
-    pub(crate) id: String,
-    pub(crate) details: Option<String>,
-    pub(crate) oligomeric_details: Option<String>,
-    pub(crate) oligomeric_count: Option<usize>,
-    pub(crate) generators: Vec<AssemblyGenerator>,
+    #[doc(hidden)]
+    pub id: String,
+    #[doc(hidden)]
+    pub details: Option<String>,
+    #[doc(hidden)]
+    pub oligomeric_details: Option<String>,
+    #[doc(hidden)]
+    pub oligomeric_count: Option<usize>,
+    #[doc(hidden)]
+    pub generators: Vec<AssemblyGenerator>,
 }
 
 impl Assembly {
@@ -66,7 +71,7 @@ impl Assembly {
         &self.generators
     }
 
-    /// The number of atoms [`Self::to_structure`] places from `topology`: the
+    /// The number of atoms [`assemble`](super::assemble) places from `topology`: the
     /// atoms of each generator's chains, once per operation.
     pub fn atom_count(&self, topology: &Topology) -> usize {
         let mut per_chain = BTreeMap::<&str, usize>::new();
@@ -99,8 +104,10 @@ impl Assembly {
 /// the copies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyGenerator {
-    pub(crate) chains: Vec<String>,
-    pub(crate) operations: Vec<AssemblyOperation>,
+    #[doc(hidden)]
+    pub chains: Vec<String>,
+    #[doc(hidden)]
+    pub operations: Vec<AssemblyOperation>,
 }
 
 impl AssemblyGenerator {
@@ -121,10 +128,13 @@ impl AssemblyGenerator {
 /// stated operator or the product of several.
 #[derive(Debug, Clone)]
 pub struct AssemblyOperation {
-    pub(crate) operators: Vec<String>,
-    pub(crate) rotation: Matrix3,
+    #[doc(hidden)]
+    pub operators: Vec<String>,
+    #[doc(hidden)]
+    pub rotation: Matrix3,
     /// In nm.
-    pub(crate) translation: Vector3,
+    #[doc(hidden)]
+    pub translation: Vector3,
 }
 
 impl AssemblyOperation {
@@ -158,7 +168,8 @@ impl AssemblyOperation {
 
     /// Whether it is finite and its rotation proper, within the tolerance
     /// reading allows a stated operator.
-    pub(crate) fn is_rigid(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_rigid(&self) -> bool {
         let columns = self.rotation.columns();
         columns
             .iter()

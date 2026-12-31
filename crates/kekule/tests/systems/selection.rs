@@ -416,16 +416,16 @@ fn topology_query_match_conversion_checks_provenance_before_selecting() {
         .all(&query, SubstructureMatchOptions::default())
         .unwrap();
     assert_eq!(
-        AtomSelection::from_topology_query_matches(Arc::clone(&top), &matches).unwrap(),
+        kekule::substructure::selection_of_topology_matches(Arc::clone(&top), &matches).unwrap(),
         atoms(&top, 0b110110)
     );
     assert_eq!(
-        AtomSelection::from_topology_query_matches(Arc::clone(&top), &[]).unwrap(),
+        kekule::substructure::selection_of_topology_matches(Arc::clone(&top), &[]).unwrap(),
         AtomSelection::empty(Arc::clone(&top))
     );
     let foreign = topology();
     assert_eq!(
-        edit_result(AtomSelection::from_topology_query_matches(
+        edit_result(kekule::substructure::selection_of_topology_matches(
             Arc::clone(&foreign),
             &matches
         )),

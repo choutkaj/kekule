@@ -7,7 +7,8 @@ use crate::topology::{AtomIndex, Topology};
 
 /// The entity an expansion completes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Expansion {
+#[doc(hidden)]
+pub enum Expansion {
     /// Every atom placed in a touched residue.
     Residues,
     /// Every atom placed in a residue of a touched chain.
@@ -20,7 +21,8 @@ pub(crate) enum Expansion {
 /// [`AtomSelection::to_mask`](super::AtomSelection::to_mask) over
 /// `topology`, every atom of each entity at `level` that holds a set atom.
 /// Set atoms stay set, including atoms outside every residue.
-pub(crate) fn expand_mask(topology: &Topology, mask: &mut [u64], level: Expansion) {
+#[doc(hidden)]
+pub fn expand_mask(topology: &Topology, mask: &mut [u64], level: Expansion) {
     match level {
         Expansion::Molecules => {
             let mut molecules = vec![false; topology.molecule_count()];

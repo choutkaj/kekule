@@ -36,11 +36,18 @@
 //! What the source states beyond the structure, such as its crystal and
 //! assemblies, is its [`provenance`](crate::provenance).
 
-pub use crate::io::{
-    detect_structure_format, AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue,
-    AltLocSelection, AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector,
-    ConnectivityOptions, CoordinationReading, EntityMetadataPolicy, ModelSelection,
-    SourceResidueId, SourceResiduePosition, StructureFormat, StructureInterpretOptions,
-    StructureInterpretation, StructureInterpretationReport, StructureSetInterpretOptions,
-    StructureSetInterpretation, UnknownElementPolicy,
+mod detect;
+pub(crate) mod macromolecular;
+pub(crate) mod residue_bonds;
+pub(crate) mod staged_coordinates;
+pub(crate) mod write_policy;
+
+pub use detect::{detect_structure_format, StructureFormat};
+pub use macromolecular::{
+    AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
+    AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions,
+    CoordinationReading, EntityMetadataPolicy, ModelSelection, SourceResidueId,
+    SourceResiduePosition, StructureInterpretOptions, StructureInterpretation,
+    StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
+    UnknownElementPolicy,
 };

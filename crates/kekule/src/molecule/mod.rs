@@ -4,7 +4,8 @@
 //! An [`Atom`] holds element, isotope, formal charge, [`AtomRadical`],
 //! [`ImplicitHydrogens`], and atom map; a [`Bond`] joins two atoms with a
 //! localized [`BondOrder`]. A [`Topology`](crate::topology::Topology) stores
-//! them in flat columns addressed by [`AtomIndex`] and [`BondIndex`], and
+//! them in flat columns addressed by [`AtomIndex`](crate::topology::AtomIndex) and
+//! [`BondIndex`](crate::topology::BondIndex), and
 //! its connected components are [`Molecule`](crate::topology::Molecule)
 //! views. [`Element`] provides
 //! element identity and reference data, including van der Waals radii
@@ -27,38 +28,13 @@
 //! ```
 
 mod atom_bond;
-pub(crate) mod delocalization;
 mod element;
 mod element_reference;
-pub(crate) mod error;
-pub(crate) mod ids;
-pub(crate) mod perception;
-pub(crate) mod stereo;
-pub(crate) mod valence_model;
+pub mod valence_model;
 
-pub(crate) use crate::topology::graph::Graph;
-pub(crate) use crate::topology::validate_represented_stereo;
-pub(crate) use crate::topology::{AtomIndex, BondIndex};
 pub use atom_bond::{Atom, AtomRadical, Bond, BondOrder, ImplicitHydrogens};
-pub(crate) use delocalization::{ConjugationPerception, ResonanceGroup, ResonancePerception};
 pub use element::Element;
 pub use element_reference::VanDerWaalsRadiusSource;
-pub(crate) use error::UnknownHydrogenCount;
-pub(crate) use ids::{StereoElementId, StereoGroupId};
-pub(crate) use perception::{
-    AromaticityModel, AromaticityPerception, Ring, RingBasisModel, RingBasisState, RingMembership,
-    RingPerception, RingSet, ValenceModel, ValenceValidation,
-};
-pub(crate) use perception::{CipPerception, Perceived, Perception, PerceptionStep};
-pub(crate) use stereo::{
-    has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,
-};
-pub(crate) use stereo::{
-    AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter,
-    DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementKind, StereoFocus, StereoGroup, StereoGroupKind, StereoViolation,
-    TetrahedralOrientation, TetrahedralStereo,
-};
 
 #[cfg(test)]
 mod tests;

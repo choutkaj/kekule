@@ -10,8 +10,8 @@ use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 ///
 /// It lives beside its set, indexed by geometry. Clusters are numbered from
 /// zero, and each contains its representative, so none is empty. The
-/// clustering methods of a structure set return one
-/// ([`StructureSet::cluster_by_radius`](crate::structure::StructureSet::cluster_by_radius));
+/// clustering functions of a structure set return one
+/// ([`cluster_by_radius`](crate::clustering::cluster_by_radius));
 /// [`Self::new`] builds one from parts. Clusterings are not persisted.
 ///
 /// A cluster's population, given per-geometry log weights, is the exact sum

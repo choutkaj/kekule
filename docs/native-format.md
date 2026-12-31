@@ -7,8 +7,8 @@ carry the provenance of its source, which makes it a `SourcedStructure` or a
 not native objects: the host that computes them persists them. Scientific
 formats (SMILES, Molfile, mmCIF, PDB, trajectory codecs) are interchange
 formats, not native persistence; see [Formats](../SPEC.md#formats). The API
-lives in [`kekule::native`](../crates/kekule/src/native.rs); the codec is in
-[`io/native`](../crates/kekule/src/io/native/mod.rs).
+lives in [`kekule::native`](../crates/kekule/src/native/mod.rs), beside its
+codec.
 
 A file in the native format has the extension `.kekule`
 (`NATIVE_FILE_EXTENSION`). Readers identify the format by its magic bytes,
@@ -530,7 +530,7 @@ cargo run -p kekule --example native_inspect -- structure.kekule
 
 The reader builds every topology as other readers do: through a fresh
 `TopologyEditor`, published with its checks
-([`io/native/restore.rs`](../crates/kekule/src/io/native/restore.rs)). The
+([`native/restore.rs`](../crates/kekule/src/native/restore.rs)). The
 decoder checks each field as it reads it: codes are known, values are in
 range and finite where the type requires it, counts agree, and limits hold.
 Restoring then adds, in stored order, the atoms, the bonds, the stereo

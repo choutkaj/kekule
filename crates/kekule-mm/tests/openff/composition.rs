@@ -23,7 +23,7 @@ const WATER: &str = r#"<SMIRNOFF version="0.3" aromaticity_model="OEAroModel_MDL
 fn molecule(text: &str) -> Topology {
     let mut m = smiles::read(text, &Default::default()).unwrap().topology;
     let perception = kekule::perception::Perception::of(&m).unwrap();
-    m.add_hydrogens(&perception, Default::default()).unwrap();
+    kekule::hydrogens::add_hydrogens(&mut m, &perception, Default::default()).unwrap();
     m
 }
 

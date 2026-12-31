@@ -10,25 +10,44 @@ use super::EntityKind;
 /// type symbol and the label and author chain identifiers, are kept here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtomProvenance {
-    pub(crate) type_symbol: String,
-    pub(crate) source_line: usize,
-    pub(crate) source_order: usize,
-    pub(crate) atom_site_id: Option<String>,
-    pub(crate) atom_name: String,
-    pub(crate) label_component_id: Option<String>,
-    pub(crate) component_id: String,
-    pub(crate) auth_component_id: Option<String>,
-    pub(crate) label_asym_id: Option<String>,
-    pub(crate) asym_id: String,
-    pub(crate) auth_asym_id: Option<String>,
-    pub(crate) entity_id: Option<String>,
-    pub(crate) entity_kind: EntityKind,
-    pub(crate) residue_key: String,
-    pub(crate) label_sequence_id: Option<i32>,
-    pub(crate) author_sequence_id: Option<String>,
-    pub(crate) insertion_code: Option<String>,
-    pub(crate) occurrence: Option<usize>,
-    pub(crate) selected_alternate_location: Option<String>,
+    #[doc(hidden)]
+    pub type_symbol: String,
+    #[doc(hidden)]
+    pub source_line: usize,
+    #[doc(hidden)]
+    pub source_order: usize,
+    #[doc(hidden)]
+    pub atom_site_id: Option<String>,
+    #[doc(hidden)]
+    pub atom_name: String,
+    #[doc(hidden)]
+    pub label_component_id: Option<String>,
+    #[doc(hidden)]
+    pub component_id: String,
+    #[doc(hidden)]
+    pub auth_component_id: Option<String>,
+    #[doc(hidden)]
+    pub label_asym_id: Option<String>,
+    #[doc(hidden)]
+    pub asym_id: String,
+    #[doc(hidden)]
+    pub auth_asym_id: Option<String>,
+    #[doc(hidden)]
+    pub entity_id: Option<String>,
+    #[doc(hidden)]
+    pub entity_kind: EntityKind,
+    #[doc(hidden)]
+    pub residue_key: String,
+    #[doc(hidden)]
+    pub label_sequence_id: Option<i32>,
+    #[doc(hidden)]
+    pub author_sequence_id: Option<String>,
+    #[doc(hidden)]
+    pub insertion_code: Option<String>,
+    #[doc(hidden)]
+    pub occurrence: Option<usize>,
+    #[doc(hidden)]
+    pub selected_alternate_location: Option<String>,
 }
 
 impl AtomProvenance {

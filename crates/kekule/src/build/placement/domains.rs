@@ -4,7 +4,6 @@
 use super::lengths;
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use crate::topology::graph::Graph;
 use crate::topology::{AtomIndex, Topology};
 use crate::units::Length;
 
@@ -114,12 +113,12 @@ pub struct AtomDomains {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn atom_domains(topology: &Topology, atom: AtomIndex) -> Option<AtomDomains> {
-    let graph = topology.graph();
+    let graph = topology;
     let value = graph.atom(atom)?;
     let implicit = implicit_hydrogen_count(graph, atom)?;
     let bonds = graph
         .incident_bonds(atom)?
-        .map(|(_, bond)| (bond.order, bond.other_atom(atom)));
+        .map(|(_, bond)| (bond.order(), bond.other_atom(atom)));
     let Ok(input) = domain_input::<std::convert::Infallible>(
         value,
         DomainCounts {
@@ -128,13 +127,13 @@ pub fn atom_domains(topology: &Topology, atom: AtomIndex) -> Option<AtomDomains>
             ..DomainCounts::default()
         },
         bonds,
-        |other| graph.atom(other).map(|other| other.element),
+        |other| graph.atom(other).map(|other| other.element()),
         |other| {
             Ok(graph
                 .incident_bonds(other)
                 .into_iter()
                 .flatten()
-                .any(|(_, bond)| bond.order.valence() > 1))
+                .any(|(_, bond)| bond.order().valence() > 1))
         },
     );
     let (domains, lone_pairs) = perceive_domains(input);
@@ -148,9 +147,9 @@ pub fn atom_domains(topology: &Topology, atom: AtomIndex) -> Option<AtomDomains>
 
 /// The implicit hydrogens of graph atom `atom`: its fixed count, or those
 /// the valence model infers from its bonds, as a draft counts them.
-pub(crate) fn implicit_hydrogen_count(graph: &Graph, atom: AtomIndex) -> Option<usize> {
+pub(crate) fn implicit_hydrogen_count(graph: &Topology, atom: AtomIndex) -> Option<usize> {
     let value = graph.atom(atom)?;
-    Some(match value.hydrogens {
+    Some(match value.hydrogens() {
         ImplicitHydrogens::Fixed(count) => usize::from(count),
         ImplicitHydrogens::Inferred => {
             usize::from(rdkit_inferred_hydrogen_count(graph, atom, value))
@@ -179,7 +178,7 @@ pub(crate) fn domain_input<E>(
 ) -> Result<DomainInput, E> {
     let mut counts = base;
     let mut conjugated = false;
-    let nitrogen = atom.element.atomic_number() == 7;
+    let nitrogen = atom.element().atomic_number() == 7;
     for (order, other) in bonds {
         counts.substituents += 1;
         counts.bond_valence += usize::from(order.valence());
@@ -194,15 +193,15 @@ pub(crate) fn domain_input<E>(
         }
     }
     Ok(DomainInput {
-        element: atom.element,
-        formal_charge: atom.formal_charge,
+        element: atom.element(),
+        formal_charge: atom.formal_charge(),
         radical_electrons: atom
-            .radical
+            .radical()
             .map_or(0, |radical| usize::from(radical.electron_count())),
         substituents: counts.substituents,
         bond_valence: counts.bond_valence,
         coordinate_bonds: counts.coordinate_bonds,
-        conjugated_nitrogen: conjugated && !counts.multiple && atom.formal_charge == 0,
+        conjugated_nitrogen: conjugated && !counts.multiple && atom.formal_charge() == 0,
     })
 }
 

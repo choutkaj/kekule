@@ -8,14 +8,17 @@ use super::frame::State;
 use super::options::TautomerOptions;
 use super::score::score;
 use super::transforms::TautomerTransform;
-use crate::algorithms::mapped_stereo_elements;
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::EditError;
 use crate::diagnostics::{Cancellation, ChemistryError};
-use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{BondOrder, ImplicitHydrogens, StereoElement};
+use crate::molecule::valence_model::{explicit_valence, explicit_valence_of};
+use crate::stereo::cleanup::mapped_stereo_elements;
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
+use crate::{
+    molecule::{BondOrder, ImplicitHydrogens},
+    stereo::StereoElement,
+};
 
 /// Whether an enumeration found every tautomer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -264,9 +267,9 @@ impl<'a> Publisher<'a> {
             .collect()
     }
 
-    fn cleared_ids(&self) -> impl Iterator<Item = crate::molecule::StereoElementId> + '_ {
+    fn cleared_ids(&self) -> impl Iterator<Item = crate::stereo::StereoElementId> + '_ {
         mapped_stereo_elements(
-            self.input.graph().stereo_elements(),
+            self.input.stereo_elements(),
             &self.closure.removal.edit_map,
             self.closure.frame.molecule(),
         )
@@ -376,10 +379,10 @@ impl<'a> Publisher<'a> {
                 let implicit = state.hydrogens[atom]
                     - u8::try_from(graph_hydrogens).expect("a hydrogen count fits");
                 let charge = state.charges[atom];
-                let valence = explicit_valence(editor.stored_graph(), id);
+                let valence = explicit_valence_of(&editor, id);
                 let changed = input.hydrogens[atom] != state.hydrogens[atom]
                     || input.charges[atom] != charge
-                    || explicit_valence(self.input.graph(), id) != valence;
+                    || explicit_valence(self.input, id) != valence;
                 if changed {
                     // A count the input declares no longer applies.
                     let current = editor.atom(id).expect("an input atom").clone();
@@ -391,7 +394,7 @@ impl<'a> Publisher<'a> {
                 }
             }
         }
-        let (molecule, map) = editor.publish()?;
+        let (molecule, map) = crate::normalization::finish_draft(editor)?;
         let mut atom_map = vec![None; molecule.atom_count()];
         for (source, published) in map.atoms().iter().enumerate() {
             if let (Some(published), true) = (published, source < self.input.atom_count()) {

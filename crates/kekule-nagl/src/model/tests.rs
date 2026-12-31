@@ -8,9 +8,7 @@ fn lookup_preparation_drops_isotopes_without_mutating_input() {
         .unwrap()
         .topology;
     let perception = kekule::perception::Perception::of(&input).unwrap();
-    input
-        .add_hydrogens(&perception, Default::default())
-        .unwrap();
+    kekule::hydrogens::add_hydrogens(&mut input, &perception, Default::default()).unwrap();
     let before = input.clone();
     let prepared = lookup_molecule(input.molecule(0).unwrap()).unwrap();
     assert!(prepared

@@ -5,7 +5,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use kekule::alignment::{self, fitted_rmsd, AlignmentGeometry};
-use kekule::clustering::{AllPairs, Clustering};
+use kekule::clustering::{cluster_by_radius, AllPairs, Clustering};
 use kekule::diagnostics::AnalysisErrorKind;
 use kekule::math::Point3;
 use kekule::structure::{Geometry, Positions, StructureSet};
@@ -239,7 +239,7 @@ fn radius_clustering_is_the_same_on_every_thread_count() {
     let (set, weights) = conformer_set(9, 2, &[]);
     let atoms = AtomSelection::all(set.shared_topology());
     let clustering = same_on_every_thread_count(|| {
-        set.cluster_by_radius(radius(), &atoms, Some(&weights), Default::default())
+        cluster_by_radius(&set, radius(), &atoms, Some(&weights), Default::default())
     })
     .unwrap();
     assert_eq!(clustering, naive_leaders(&set, &weights, &atoms, radius()));
@@ -250,7 +250,7 @@ fn radius_clustering_is_the_same_on_every_thread_count() {
     for value in [0.0, 0.4, 0.8, 1.5, 100.0] {
         let radius = Length::from_angstrom(value);
         let clustering = same_on_every_thread_count(|| {
-            set.cluster_by_radius(radius, &atoms, Some(&weights), Default::default())
+            cluster_by_radius(&set, radius, &atoms, Some(&weights), Default::default())
         });
         assert_eq!(
             clustering.unwrap(),
@@ -262,7 +262,7 @@ fn radius_clustering_is_the_same_on_every_thread_count() {
     let (set, weights) = conformer_set(9, 0, &[4, 7]);
     let atoms = AtomSelection::all(set.shared_topology());
     fit_failure(same_on_every_thread_count(|| {
-        set.cluster_by_radius(radius(), &atoms, Some(&weights), Default::default())
+        cluster_by_radius(&set, radius(), &atoms, Some(&weights), Default::default())
     }));
 }
 
@@ -276,8 +276,7 @@ fn radius_clustering_places_members_as_one_fit_at_a_time_would() {
         let expected = naive_leaders(&set, &weights, &atoms, radius);
         cluster_counts.push(expected.representatives().len());
         assert_eq!(
-            set.cluster_by_radius(radius, &atoms, Some(&weights), Default::default())
-                .unwrap(),
+            cluster_by_radius(&set, radius, &atoms, Some(&weights), Default::default()).unwrap(),
             expected,
             "{value} A"
         );
@@ -336,16 +335,15 @@ fn adenylate_kinase_geometries() -> (StructureSet, LogWeights, AtomSelection) {
 #[test]
 #[ignore = "timing of 1,000 geometries of 352 atoms; run in release with --ignored --nocapture"]
 fn clustering_timing_on_a_thousand_geometries_of_352_atoms() {
-    use kekule::clustering::{Cut, Linkage};
+    use kekule::clustering::{cluster_hierarchical, Cut, Linkage};
     use std::time::Instant;
 
     let (set, weights, atoms) = adenylate_kinase_geometries();
     let available = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
     let serial = fitted_rmsd(weighted(&set, &weights), &atoms, Default::default()).unwrap();
     let radius = Length::from_angstrom(1.0);
-    let leaders = set
-        .cluster_by_radius(radius, &atoms, Some(&weights), Default::default())
-        .unwrap();
+    let leaders =
+        cluster_by_radius(&set, radius, &atoms, Some(&weights), Default::default()).unwrap();
     let mut report = format!(
         "1,000 geometries of 352 atoms, {} leader clusters within 1 A:",
         leaders.representatives().len()
@@ -357,13 +355,19 @@ fn clustering_timing_on_a_thousand_geometries_of_352_atoms() {
             let pairs = start.elapsed();
             assert_eq!(matrix, serial, "{threads} threads");
             let start = Instant::now();
-            set.cluster_hierarchical(&matrix, Some(&weights), Linkage::Average, Cut::Count(10))
-                .unwrap();
+            cluster_hierarchical(
+                &set,
+                &matrix,
+                Some(&weights),
+                Linkage::Average,
+                Cut::Count(10),
+            )
+            .unwrap();
             let hierarchical = start.elapsed();
             let start = Instant::now();
-            let clustering = set
-                .cluster_by_radius(radius, &atoms, Some(&weights), Default::default())
-                .unwrap();
+            let clustering =
+                cluster_by_radius(&set, radius, &atoms, Some(&weights), Default::default())
+                    .unwrap();
             let leader = start.elapsed();
             assert_eq!(clustering, leaders, "{threads} threads");
             report += &format!(

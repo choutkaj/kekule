@@ -28,63 +28,197 @@
 //! [`prepare`] returns the perceived copy of one molecule, every hydrogen
 //! explicit, that atom typing and charge models read, under one
 //! [`PreparationPolicy`].
+use std::fmt;
 
-/// Resonance delocalization perception, a section of default perception,
-/// and explicit RDKit-like contributor enumeration.
-pub mod resonance {
-    pub use crate::algorithms::{
-        enumerate_resonance, perceive_resonance, ResonanceContributor, ResonanceFlags,
-        ResonanceOptions, ResonanceStructures,
-    };
-    pub use crate::molecule::delocalization::{ResonanceGroup, ResonancePerception};
-}
-/// Bond conjugation, including aromatic bonds, without contributor enumeration.
-pub mod conjugation {
-    pub use crate::algorithms::perceive_conjugation;
-    pub use crate::molecule::delocalization::ConjugationPerception;
-}
-/// RDKit-like atom hybridization, read from installed conjugation and
-/// implicit hydrogens.
-///
-/// Hybridization is computed on request and never installed, so a chemical
-/// edit leaves an earlier result stale rather than invalidating it.
-pub mod hybridization {
-    pub use crate::algorithms::{atom_hybridizations, AtomHybridizations, Hybridization};
-}
-pub use crate::algorithms::{prepare, PerceptionOptions, PreparationPolicy};
-pub use crate::molecule::perception::{Perceived, Perception, PerceptionStep, PerceptionWarning};
+use crate::topology::LayoutId;
+pub(crate) mod error;
+mod install;
+mod merge;
+pub use error::PerceptionStep;
+pub use install::Perceived;
+pub(crate) use merge::PerceptionPart;
 
-/// Expert valence perception for canonical represented chemistry.
+pub mod aromaticity;
+mod compute;
+pub mod conjugation;
+pub mod hybridization;
+mod molecules;
+mod preparation;
+pub mod resonance;
+pub mod rings;
+pub mod valence;
+
+pub(crate) use crate::stereo::cip::CipPerception;
+pub(crate) use aromaticity::{AromaticityModel, AromaticityPerception};
+#[doc(hidden)]
+pub use compute::complete_ring_set;
+#[doc(hidden)]
+pub use compute::perceive_molecule;
+pub(crate) use compute::perceive_molecule_under;
+pub use compute::PerceptionOptions;
+pub(crate) use conjugation::ConjugationPerception;
+pub(crate) use preparation::{atom_list, implicit_hydrogens_message, radicals_message};
+pub use preparation::{prepare, PreparationPolicy};
+pub(crate) use resonance::{ResonanceGroup, ResonancePerception};
+pub(crate) use rings::{
+    Ring, RingBasisModel, RingBasisState, RingMembership, RingPerception, RingSet,
+};
+pub(crate) use valence::{ValenceModel, ValencePerception, ValenceValidation};
+
+/// Reconstructible chemistry derived from a molecule's represented graph.
 ///
-/// The RDKit-like model derives the inferred contribution to implicit H
-/// from ordinary localized bond orders and represented atom state. It does
-/// not require installed ring or aromaticity perception. Source aromatic
-/// bonds are localized during format interpretation before this layer is
-/// reached.
-pub mod valence {
-    pub use crate::algorithms::{open_valences, perceive_valence, OpenValence, ValenceOptions};
-    pub use crate::molecule::perception::{ValenceModel, ValencePerception, ValenceValidation};
-    pub use crate::molecule::valence_model::ValenceViolation;
+/// A perception is computed from a topology ([`Self::of`]) and kept beside
+/// it. It records the layout of that topology
+/// ([`Topology::shares_layout`](crate::topology::Topology::shares_layout))
+/// and is read only with a topology of that layout ([`Self::fits`]); it
+/// records no model, because whoever holds it chose the
+/// [`PerceptionOptions`] it was
+/// computed under. Each perception step installs one section, and each
+/// section owns its queries:
+/// [`Self::valence`], [`Self::rings`], [`Self::aromaticity`],
+/// [`Self::conjugation`], [`Self::resonance`], and the CIP state
+/// [`Self::cip`]. An absent section has not been perceived.
+///
+/// ```
+/// use kekule::{perception::Perception, smiles};
+/// let benzene = smiles::read("c1ccccc1", &Default::default())?.topology;
+/// let perception = Perception::of(&benzene)?;
+/// let aromaticity = perception.aromaticity().expect("perceived");
+/// assert_eq!(aromaticity.atoms().len(), 6);
+/// assert_eq!(perception.rings().and_then(|rings| rings.ring_set()).map(|set| set.len()), Some(1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Equality compares the sections and the atom and bond counts, not the
+/// layout, as topology equality compares content.
+#[derive(Debug, Clone)]
+pub struct Perception {
+    /// The layout of the topology this perception describes.
+    pub(crate) layout: LayoutId,
+    /// That topology's atom and bond counts, checked in debug builds.
+    pub(crate) atom_count: usize,
+    pub(crate) bond_count: usize,
+    pub(crate) valence: Option<ValencePerception>,
+    pub(crate) rings: Option<RingPerception>,
+    pub(crate) aromaticity: Option<AromaticityPerception>,
+    pub(crate) conjugation: Option<ConjugationPerception>,
+    pub(crate) resonance: Option<ResonancePerception>,
+    pub(crate) cip: Option<CipPerception>,
 }
 
-/// Ring membership and deterministic ring-basis perception.
-///
-/// Ring perception installs derived state and never changes represented
-/// bond orders.
-pub mod rings {
-    pub use crate::algorithms::{perceive_rings, RingPerceptionOptions, RingPerceptionScope};
-    pub use crate::molecule::perception::{
-        Ring, RingBasisModel, RingBasisState, RingMembership, RingPerception, RingSet,
-    };
+impl PartialEq for Perception {
+    fn eq(&self, other: &Self) -> bool {
+        self.atom_count == other.atom_count
+            && self.bond_count == other.bond_count
+            && self.valence == other.valence
+            && self.rings == other.rings
+            && self.aromaticity == other.aromaticity
+            && self.conjugation == other.conjugation
+            && self.resonance == other.resonance
+            && self.cip == other.cip
+    }
 }
 
-/// Aromaticity perception over canonical localized bond orders.
-///
-/// Aromatic membership is derived state; Kekule does not store an aromatic
-/// bond order in represented graph chemistry.
-pub mod aromaticity {
-    pub use crate::algorithms::{
-        localize_aromatic_bonds, perceive_aromaticity, AromaticityOptions,
-    };
-    pub use crate::molecule::perception::{AromaticityModel, AromaticityPerception};
+impl Eq for Perception {}
+
+impl Perception {
+    /// Installed valence, or `None` before valence perception.
+    pub const fn valence(&self) -> Option<&ValencePerception> {
+        self.valence.as_ref()
+    }
+
+    /// Installed ring membership and basis, or `None` before ring perception.
+    pub const fn rings(&self) -> Option<&RingPerception> {
+        self.rings.as_ref()
+    }
+
+    /// Installed aromaticity, or `None` before aromaticity perception.
+    pub const fn aromaticity(&self) -> Option<&AromaticityPerception> {
+        self.aromaticity.as_ref()
+    }
+
+    /// Installed conjugation, including a successfully computed empty set.
+    pub const fn conjugation(&self) -> Option<&ConjugationPerception> {
+        self.conjugation.as_ref()
+    }
+
+    /// Installed resonance delocalization, or `None` before resonance
+    /// perception: the bonds whose order differs between contributors, in
+    /// connected groups. Default perception installs it.
+    pub const fn resonance(&self) -> Option<&ResonancePerception> {
+        self.resonance.as_ref()
+    }
+
+    /// Installed CIP state, including a successful derivation that assigned
+    /// no descriptors.
+    pub const fn cip(&self) -> Option<&CipPerception> {
+        self.cip.as_ref()
+    }
+
+    /// The limits of the installed sections: perception that succeeded but
+    /// is less complete than its model intends. Empty for complete
+    /// perception. Applications show these beside the perceived results.
+    pub fn warnings(&self) -> Vec<PerceptionWarning> {
+        let mut warnings = Vec::new();
+        if self
+            .rings
+            .as_ref()
+            .and_then(RingPerception::basis)
+            .is_some_and(RingBasisState::used_depth_first_fallback)
+        {
+            warnings.push(PerceptionWarning::RingBasisFallback);
+        }
+        warnings
+    }
+}
+
+/// A limit of installed perception that leaves it valid but incomplete, as
+/// [`Perception::warnings`] reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PerceptionWarning {
+    /// The smallest-ring search was incomplete, as in some cage compounds,
+    /// and the ring set is depth-first cycles
+    /// ([`RingBasisState::used_depth_first_fallback`]). RDKit-like
+    /// aromaticity, canonical ranking, and stereo perception read that set,
+    /// so a ring outside it is not perceived aromatic. MDL aromaticity and
+    /// SMARTS ring counts refuse the set.
+    RingBasisFallback,
+}
+
+impl fmt::Display for PerceptionWarning {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RingBasisFallback => formatter.write_str(
+                "The smallest-ring search did not finish. The ring set is depth-first cycles.",
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+/// Fails unless `perception`, when a writer's source names one, was computed
+/// for the layout of `topology`: an [`DiagnosticKind::Inconsistent`](crate::diagnostics::DiagnosticKind::Inconsistent) write
+/// error with the [`TopologyMismatch::Perception`](crate::diagnostics::TopologyMismatch::Perception)
+/// as its source.
+#[doc(hidden)]
+pub fn check_perception(
+    format: crate::diagnostics::Format,
+    topology: &crate::topology::Topology,
+    perception: Option<&Perception>,
+) -> Result<(), crate::diagnostics::FormatError> {
+    match perception {
+        Some(perception) => Perceived::new(topology, perception)
+            .map(|_| ())
+            .map_err(|mismatch| {
+                crate::diagnostics::FormatError::write(
+                    format,
+                    crate::diagnostics::DiagnosticKind::Inconsistent,
+                    "",
+                )
+                .with_source(mismatch)
+            }),
+        None => Ok(()),
+    }
 }

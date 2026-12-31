@@ -43,9 +43,15 @@ mod transform;
 mod vectors;
 
 pub use cell::{CellParameters, PeriodicCell};
-pub(crate) use disjoint_sets::DisjointSets;
+#[doc(hidden)]
+pub use disjoint_sets::DisjointSets;
 pub use eigen::SymmetricEigen;
-pub(crate) use grid::{bounding_box, Cell, CellHasher, PointGrid};
+#[doc(hidden)]
+pub use grid::Cell;
+#[doc(hidden)]
+pub use grid::CellHasher;
+#[doc(hidden)]
+pub use grid::{bounding_box, PointGrid};
 pub use periodic::{Lattice, MAX_LATTICE_IMAGES};
 pub use points::{
     angle, centroid, dihedral, fit_plane, principal_axes, weighted_centroid, Plane, PrincipalAxes,

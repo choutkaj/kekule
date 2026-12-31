@@ -43,9 +43,9 @@ owner, the vocabulary, or a rule below.
 | --- | --- | --- |
 | `kekule-core` | Units, math, diagnostics, elements, atoms and bonds, `Topology` and its editor, molecules, hierarchy and polymer vocabulary, represented stereo, properties, selections, geometries, structures and structure sets, crystal symmetry | — |
 | `kekule-chem` | Perception (valence, rings, aromaticity, conjugation, resonance, CIP), kekulization and normalization of source chemistry, stereo perception and stereo from coordinates, bond orders from coordinates, hydrogens, canonical labels, SMILES, SMARTS and substructure search, tautomers, standardization, descriptors, preparation, charges (`ChargeModel`, Gasteiger, EEQ) | `kekule-core` |
-| `kekule-io` | File formats: Molfile and SDF, XYZ, CIF and mmCIF, PDB, chemical component dictionary files and templates, the macromolecular bond resolver, structure provenance and assemblies | `kekule-core`, `kekule-chem` |
-| `kekule-analysis` | Work on coordinates: building (placement, hydrogens, solvent and ion boxes), alignment and RMSD, sequence alignment, clustering, DSSP, interactions, structure validation, the selection language | `kekule-core`, `kekule-chem`, `kekule-io` |
-| `kekule-native` | The native format | `kekule-core`, `kekule-io` |
+| `kekule-io` | File formats: Molfile and SDF, XYZ, CIF and mmCIF, PDB, chemical component dictionary files, templates and residue naming, the macromolecular bond resolver, structure provenance and assembly definitions | `kekule-core`, `kekule-chem` |
+| `kekule-analysis` | Work on coordinates: building (placement, hydrogens, solvent and ion boxes, assemblies), alignment and RMSD, sequence alignment, clustering, DSSP, interactions, structure validation, the selection language | `kekule-core`, `kekule-chem`, `kekule-io` |
+| `kekule-native` | The native format, and format detection, which names every format and reads the native format's magic | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule` | Re-exports the crates above under one path per module, and `prelude` | the crates above |
 | `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, unwrapping | `kekule-core`, `kekule-io` |
 | `kekule-potentials` | The potential contract and geometry optimization | `kekule-core` |
@@ -56,15 +56,22 @@ owner, the vocabulary, or a rule below.
 
 Dependencies point one way. A crate uses only the public API of the crates
 below it: an item a higher crate needs is a public, checked operation of the
-lower one, and an operation that needs a higher crate moves up (alignment is
-a function of `kekule-analysis`, not a method of `StructureSet`). Readers build
-topologies with the public editor and call the public kernels of
-`kekule-chem`. SMILES and SMARTS live in `kekule-chem` because canonical labels,
-tautomers, and standardization use them. Trajectories are a separate crate
-because their codecs need only a geometry and a frame grammar; multi-frame XYZ
-is read only there, with the frame grammar of `kekule_io::xyz`. Potentials are
-a contract crate so that molecular mechanics, implicit solvent, and later
-quantum or machine-learned potentials stay separate crates of their own.
+lower one, and an operation that needs a higher crate moves up (alignment is a
+function of `kekule-analysis`, not a method of `StructureSet`). Plumbing that
+only the workspace's own crates share, such as error constructors,
+cancellation and parallel helpers, reader steps, editor internals, and the
+fields native persistence reads, is public but `#[doc(hidden)]`, outside the
+API, and may change in any release; it is never a second path to a documented
+item. Hidden plumbing only shrinks: an invariant test holds each crate's
+count of `#[doc(hidden)]` items at a checked-in number, a change that hides
+fewer lowers it, and no change raises it. Readers build topologies with the public editor and call the public
+kernels of `kekule-chem`. SMILES and SMARTS live in `kekule-chem` because
+canonical labels, tautomers, and standardization use them. Trajectories are a
+separate crate because their codecs need only a geometry and a frame grammar;
+multi-frame XYZ is read only there, with the frame grammar of
+`kekule_io::xyz`. Potentials are a contract crate so that molecular mechanics,
+implicit solvent, and later quantum or machine-learned potentials stay
+separate crates of their own.
 
 Optional features are `parallel` in `kekule-core` and the crates above it,
 which runs independent work on `rayon`, and `kekule-nagl`'s `ash`, which bundles
@@ -175,16 +182,20 @@ composition and stereo.
 ### Represented stereo
 
 Represented stereo is configurational: tetrahedral centers, double bonds,
-cumulenes, and atropisomeric axes, each specified or unknown, optionally in
-an enhanced stereo group. One validator checks every stereo element against
-its focus and carriers. `finish` compares the result with the source: a
-source element the result can no longer carry is pruned and reported, one
-whose carrier only moved follows it, and an invalid element set in the editor
-fails `finish`. Groups may span molecules; a `Molecule` and its copy restrict
-a group to their own members. CIP
-descriptors are perceived, transactional, and report what cannot be ranked
-rather than treating it as a tie. The [stereo support](docs/stereo-support.md)
-document lists what each format reads and writes.
+cumulenes, and atropisomeric axes, each specified or unknown, optionally in an
+enhanced stereo group. One validator checks every stereo element against its
+focus and carriers. `finish` compares the result with the source: a source
+element the result can no longer carry is pruned and reported, one whose
+carrier only moved follows it, and an invalid element set in the editor fails
+`finish`. Whether a carried element is still stereogenic is chemistry, which
+`finish` does not decide:
+`kekule_chem::stereo::cleanup::prune_ineligible_stereo` removes and reports
+the source elements chemistry edits left without a stereo focus, and a caller
+that changed chemistry runs it before `finish`. Groups may span molecules; a
+`Molecule` and its copy restrict a group to their own members. CIP descriptors
+are perceived, transactional, and report what cannot be ranked rather than
+treating it as a tie. The [stereo support](docs/stereo-support.md) document
+lists what each format reads and writes.
 
 ### Hierarchy
 
@@ -273,11 +284,14 @@ appends other topologies, and finishes into a new topology and its `EditMap`.
 Source atoms keep their indices and added atoms take the next ones; removals
 take effect in `finish`, which renumbers once. `finish` checks structural
 invariants and the canonical representation of source chemistry (bond
-endpoints, hierarchy, stereo carriers, owed hydrogens, oxohalogens as
-`[X+n]` with `[O-]`) and returns the editor with the error on failure;
-chemistry it does not check (stated valence) is reported by perception under
-strict valence validation. Appending fails as a whole on conflicting property
-types.
+endpoints, hierarchy, stereo carriers, owed hydrogens, oxohalogens as `[X+n]`
+with `[O-]`) and returns the editor with the error on failure; chemistry it
+does not check (stated valence, stereo an edit left non-stereogenic) is
+reported by perception under strict valence validation or removed, before
+`finish`, by `prune_ineligible_stereo` of `kekule-chem`, which every chemistry
+edit of the library runs. Operations of `kekule-core` that edit without an
+editor (subsets, hierarchy views, appends) keep the stereo they carry.
+Appending fails as a whole on conflicting property types.
 
 Chemistry kernels read topologies, never an editor. A kernel that rewrites
 represented chemistry (kekulizing source aromaticity, decoding source stereo

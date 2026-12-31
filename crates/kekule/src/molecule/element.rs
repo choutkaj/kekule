@@ -304,7 +304,8 @@ impl Element {
     }
 
     /// The tabulated covalent radius in ångström, for internal geometry.
-    pub(crate) const fn covalent_radius_angstrom(self) -> Option<f64> {
+    #[doc(hidden)]
+    pub const fn covalent_radius_angstrom(self) -> Option<f64> {
         match self.atomic_number {
             1 => Some(0.31),
             2 => Some(0.28),

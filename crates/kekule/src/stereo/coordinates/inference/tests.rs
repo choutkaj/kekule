@@ -1,15 +1,18 @@
 //! Stereo inferred from 2D drawings and 3D coordinates.
 
 use crate::math::Point3;
-use crate::molecule::{
-    AxisOrientation, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens,
-    StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
-};
 use crate::test_fixtures::{
     carbon, coordinate_axis_graph, element_atom, insert_unchecked_stereo, test_positions,
     tetrahedral_marked_graph,
 };
 use crate::topology::AtomIndex;
+use crate::{
+    molecule::{BondOrder, ImplicitHydrogens},
+    stereo::{
+        AxisOrientation, DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement,
+        StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
+    },
+};
 use crate::{stereo as stereo_api, stereo::coordinates::CoordinateStereoOptions};
 
 #[test]

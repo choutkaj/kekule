@@ -12,11 +12,14 @@ use super::options::TautomerOptions;
 use super::pattern::BondView;
 use super::set::TautomerCompletion;
 use super::transforms::{compiled, CompiledTransform, TautomerTransform};
-use crate::algorithms::RemoveHydrogensReport;
 use crate::diagnostics::{Cancellation, ChemistryError, Progress, ProgressCallback};
-use crate::molecule::{BondOrder, Element, StereoElementId};
+use crate::hydrogens::RemoveHydrogensReport;
 use crate::topology::AtomIndex;
 use crate::topology::Topology;
+use crate::{
+    molecule::{BondOrder, Element},
+    stereo::StereoElementId,
+};
 
 /// One tautomer found by the closure.
 #[derive(Debug)]

@@ -176,10 +176,8 @@ impl Element {
 
     /// The radius in ångström. Charry–Tkatchenko radii are converted from
     /// bohr as solvation has always converted them.
-    pub(crate) fn van_der_waals_radius_angstrom(
-        self,
-        source: VanDerWaalsRadiusSource,
-    ) -> Option<f64> {
+    #[doc(hidden)]
+    pub fn van_der_waals_radius_angstrom(self, source: VanDerWaalsRadiusSource) -> Option<f64> {
         let index = usize::from(self.atomic_number());
         match source {
             VanDerWaalsRadiusSource::FreeAtom | VanDerWaalsRadiusSource::Reference => self

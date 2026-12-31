@@ -20,18 +20,30 @@ use super::{AtomProvenance, EntityKind, PolymerEntity, SymmetryLink};
 /// it for an edited structure.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StructureProvenance {
-    pub(crate) block_name: String,
-    pub(crate) entity_definitions: usize,
-    pub(crate) coordinate_models: usize,
-    pub(crate) selected_model: Option<String>,
-    pub(crate) ignored_coordinate_models: Vec<String>,
-    pub(crate) space_group: Option<String>,
-    pub(crate) crystal: Option<Crystal>,
-    pub(crate) atoms: Vec<Option<AtomProvenance>>,
-    pub(crate) coordination: Vec<[AtomIndex; 2]>,
-    pub(crate) symmetry_links: Vec<SymmetryLink>,
-    pub(crate) polymer_entities: Vec<PolymerEntity>,
-    pub(crate) assemblies: Vec<Assembly>,
+    #[doc(hidden)]
+    pub block_name: String,
+    #[doc(hidden)]
+    pub entity_definitions: usize,
+    #[doc(hidden)]
+    pub coordinate_models: usize,
+    #[doc(hidden)]
+    pub selected_model: Option<String>,
+    #[doc(hidden)]
+    pub ignored_coordinate_models: Vec<String>,
+    #[doc(hidden)]
+    pub space_group: Option<String>,
+    #[doc(hidden)]
+    pub crystal: Option<Crystal>,
+    #[doc(hidden)]
+    pub atoms: Vec<Option<AtomProvenance>>,
+    #[doc(hidden)]
+    pub coordination: Vec<[AtomIndex; 2]>,
+    #[doc(hidden)]
+    pub symmetry_links: Vec<SymmetryLink>,
+    #[doc(hidden)]
+    pub polymer_entities: Vec<PolymerEntity>,
+    #[doc(hidden)]
+    pub assemblies: Vec<Assembly>,
 }
 
 impl StructureProvenance {
@@ -246,7 +258,7 @@ impl StructureProvenance {
     /// The biological assemblies the source states, in source order: mmCIF
     /// `_pdbx_struct_assembly`, PDB `REMARK 350` biomolecules. Assemblies
     /// that cannot be read are left out, with an issue each.
-    /// [`Assembly::to_structure`] builds one.
+    /// [`assembly::assemble`](crate::assembly::assemble) builds one.
     pub fn assemblies(&self) -> &[Assembly] {
         &self.assemblies
     }
@@ -379,7 +391,9 @@ fn residue_occurrences(topology: &Topology) -> HashMap<ResidueIndex, usize> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CoordinationMatch {
     /// The partners of each matching record, in record order.
-    pub(crate) records: Vec<[AtomIndex; 2]>,
+    #[doc(hidden)]
+    pub records: Vec<[AtomIndex; 2]>,
     /// The records that do not match.
-    pub(crate) unmatched: usize,
+    #[doc(hidden)]
+    pub unmatched: usize,
 }

@@ -22,39 +22,19 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-pub use crate::algorithms::StereoSearchOptions;
-pub use crate::molecule::ids::{StereoElementId, StereoGroupId};
-pub use crate::molecule::stereo::{
+pub mod cip;
+pub mod cleanup;
+pub mod coordinates;
+mod ids;
+pub mod marks;
+mod represented;
+
+pub use cleanup::perception::StereoSearchOptions;
+pub use ids::{StereoElementId, StereoGroupId};
+pub use represented::{
+    has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,
     AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter,
     DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementKind, StereoGroup, StereoGroupKind, StereoViolation, TetrahedralOrientation,
-    TetrahedralStereo,
+    StereoElementKind, StereoFocus, StereoGroup, StereoGroupKind, StereoViolation,
+    TetrahedralOrientation, TetrahedralStereo,
 };
-
-/// CIP descriptor assignment and its installed perception state.
-///
-/// CIP descriptors remain opt-in derived state. Assignment requires known
-/// implicit hydrogen counts: run valence perception first, or it reports
-/// [`CipAssignmentFailure::UnknownHydrogenCount`](crate::stereo::cip::CipAssignmentFailure::UnknownHydrogenCount)
-/// instead of ranking with
-/// none.
-pub mod cip {
-    pub use crate::algorithms::{
-        assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignment,
-        CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport, CipSkipped,
-        CipSkippedReason,
-    };
-    pub use crate::molecule::perception::CipPerception;
-}
-
-pub mod coordinates;
-pub mod marks;
-
-/// Stereogenic candidate detection and chemical cleanup of represented
-/// stereo assertions.
-pub mod cleanup {
-    pub use crate::algorithms::{
-        cleanup_stereo, detect_stereo_candidates, plan_stereo_cleanup, StereoCandidate,
-        StereoCleanupReport, StereoDetectionOptions,
-    };
-}

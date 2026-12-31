@@ -63,7 +63,8 @@ impl ChainMonomer {
 
     /// Whether its code is the unknown of its kind: `X` for a peptide, `N`
     /// for a nucleotide.
-    pub(super) fn is_unknown(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_unknown(&self) -> bool {
         self.code.as_str() == unknown_code(self.kind)
     }
 }

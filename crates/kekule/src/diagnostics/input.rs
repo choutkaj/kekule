@@ -4,7 +4,7 @@ use super::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource};
 ///
 /// Every terminator (`\r\n`, `\r`, `\n`) counts as one line, so line numbers in
 /// the normalized text equal line numbers in the original input.
-pub(crate) fn normalize_line_endings(input: &str) -> String {
+pub fn normalize_line_endings(input: &str) -> String {
     if !input.contains('\r') {
         return input.to_owned();
     }
@@ -25,7 +25,7 @@ pub(crate) fn normalize_line_endings(input: &str) -> String {
 
 /// Reads at most `max_bytes` of UTF-8 text from `reader`, failing with a
 /// parse-stage [`FormatError`] of `format` without a location.
-pub(crate) fn read_bounded(
+pub fn read_bounded(
     reader: impl std::io::Read,
     max_bytes: usize,
     format: Format,
@@ -58,7 +58,7 @@ pub(crate) fn read_bounded(
 /// Reads one line ended by `\n`, `\r\n`, or `\r` into `line`, keeping at most
 /// `limit` bytes. Returns `None` at the end of input, or whether bytes were
 /// dropped.
-pub(crate) fn read_line(
+pub fn read_line(
     reader: &mut impl std::io::BufRead,
     line: &mut Vec<u8>,
     limit: usize,

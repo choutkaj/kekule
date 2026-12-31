@@ -275,7 +275,8 @@ pub enum GeometryField {
 impl GeometryField {
     /// The verb for the field as the subject: "have" for a plural field,
     /// "has" otherwise.
-    pub(crate) const fn verb(self) -> &'static str {
+    #[doc(hidden)]
+    pub const fn verb(self) -> &'static str {
         match self {
             GeometryField::Velocities
             | GeometryField::Forces
@@ -331,7 +332,8 @@ pub enum AtomField {
 impl AtomField {
     /// The verb for the field as the subject: "have" for a plural field,
     /// "has" otherwise.
-    pub(crate) const fn verb(self) -> &'static str {
+    #[doc(hidden)]
+    pub const fn verb(self) -> &'static str {
         match self {
             Self::Radical => "have",
             _ => "has",
@@ -419,6 +421,53 @@ trait FormatDetail: Any + fmt::Debug + Send + Sync {}
 
 impl<T: Any + fmt::Debug + Send + Sync> FormatDetail for T {}
 
+/// Constructors of write-stage [`FormatError`]s for one format, following the
+/// writer failure taxonomy: cannot encode, missing perception, limit,
+/// inconsistent source, and sink.
+#[derive(Debug, Clone, Copy)]
+#[doc(hidden)]
+pub struct WriteErrors(Format);
+
+impl WriteErrors {
+    /// The constructors for `format`.
+    pub const fn new(format: Format) -> Self {
+        Self(format)
+    }
+
+    /// The format, or the requested format version, cannot encode valid
+    /// source content without losing or changing it.
+    pub fn unsupported(self, message: impl Into<String>) -> FormatError {
+        FormatError::write(self.0, DiagnosticKind::Unsupported, message)
+    }
+
+    /// The source lacks perception the writer requires.
+    pub fn missing_perception(self, message: impl Into<String>) -> FormatError {
+        FormatError::write(self.0, DiagnosticKind::MissingPerception, message)
+    }
+
+    /// A bounded writer calculation could not complete within `limit`;
+    /// `subject` starts the sentence, such as `Canonical labeling`.
+    pub fn resource_limit(self, subject: &str, limit: LimitExceeded) -> FormatError {
+        FormatError::write(
+            self.0,
+            DiagnosticKind::Limit,
+            format!("{subject} exceeded its {}.", limit.describe()),
+        )
+        .exceeding(limit)
+    }
+
+    /// The source is internally inconsistent or incomplete, for example a
+    /// structure without positions for every atom.
+    pub fn invalid_structure(self, message: impl Into<String>) -> FormatError {
+        FormatError::write(self.0, DiagnosticKind::Inconsistent, message)
+    }
+
+    /// The output sink failed.
+    pub fn io(self, error: std::io::Error) -> FormatError {
+        FormatError::sink(self.0, error)
+    }
+}
+
 impl FormatError {
     fn new(
         format: Format,
@@ -441,42 +490,45 @@ impl FormatError {
         }))
     }
 
-    pub(crate) fn parse(format: Format, kind: DiagnosticKind, message: impl Into<String>) -> Self {
+    #[doc(hidden)]
+    pub fn parse(format: Format, kind: DiagnosticKind, message: impl Into<String>) -> Self {
         Self::new(format, FormatStage::Parse, kind, message)
     }
 
-    pub(crate) fn interpret(
-        format: Format,
-        kind: DiagnosticKind,
-        message: impl Into<String>,
-    ) -> Self {
+    #[doc(hidden)]
+    pub fn interpret(format: Format, kind: DiagnosticKind, message: impl Into<String>) -> Self {
         Self::new(format, FormatStage::Interpret, kind, message)
     }
 
-    pub(crate) fn write(format: Format, kind: DiagnosticKind, message: impl Into<String>) -> Self {
+    #[doc(hidden)]
+    pub fn write(format: Format, kind: DiagnosticKind, message: impl Into<String>) -> Self {
         Self::new(format, FormatStage::Write, kind, message)
     }
 
     /// A failure of the output sink, keeping `error` as the source.
-    pub(crate) fn sink(format: Format, error: std::io::Error) -> Self {
+    #[doc(hidden)]
+    pub fn sink(format: Format, error: std::io::Error) -> Self {
         Self::write(format, DiagnosticKind::Io, "").with_source(error)
     }
 
     #[must_use]
-    pub(crate) fn at(mut self, location: SourceLocation) -> Self {
+    #[doc(hidden)]
+    pub fn at(mut self, location: SourceLocation) -> Self {
         self.0.location = Some(location);
         self
     }
 
     #[must_use]
-    pub(crate) fn with_location(mut self, location: Option<SourceLocation>) -> Self {
+    #[doc(hidden)]
+    pub fn with_location(mut self, location: Option<SourceLocation>) -> Self {
         self.0.location = location;
         self
     }
 
     /// Moves the location to `line`, keeping its column.
     #[must_use]
-    pub(crate) fn on_line(mut self, line: usize) -> Self {
+    #[doc(hidden)]
+    pub fn on_line(mut self, line: usize) -> Self {
         self.0.location = Some(match self.0.location.and_then(|location| location.column) {
             Some(column) => SourceLocation::at_column(line, column),
             None => SourceLocation::at_line(line),
@@ -487,7 +539,8 @@ impl FormatError {
     /// Shifts the column by `offset` bytes, for an error located within a
     /// nested part of its record.
     #[must_use]
-    pub(crate) fn shift_column(mut self, offset: usize) -> Self {
+    #[doc(hidden)]
+    pub fn shift_column(mut self, offset: usize) -> Self {
         if let Some(SourceLocation {
             line,
             column: Some(column),
@@ -500,32 +553,37 @@ impl FormatError {
 
     /// Locates the failure at a byte offset of binary input.
     #[must_use]
-    pub(crate) fn at_byte(mut self, offset: u64) -> Self {
+    #[doc(hidden)]
+    pub fn at_byte(mut self, offset: u64) -> Self {
         self.0.byte_offset = Some(offset);
         self
     }
 
     /// Records the byte range of the input the failure concerns.
     #[must_use]
-    pub(crate) fn with_span(mut self, span: std::ops::Range<usize>) -> Self {
+    #[doc(hidden)]
+    pub fn with_span(mut self, span: std::ops::Range<usize>) -> Self {
         self.0.span = Some(span);
         self
     }
 
     #[must_use]
-    pub(crate) fn in_record(mut self, record: usize) -> Self {
+    #[doc(hidden)]
+    pub fn in_record(mut self, record: usize) -> Self {
         self.0.record = Some(record);
         self
     }
 
     #[must_use]
-    pub(crate) fn in_format(mut self, format: Format) -> Self {
+    #[doc(hidden)]
+    pub fn in_format(mut self, format: Format) -> Self {
         self.0.format = format;
         self
     }
 
     #[must_use]
-    pub(crate) fn with_detail(mut self, detail: FormatErrorDetail) -> Self {
+    #[doc(hidden)]
+    pub fn with_detail(mut self, detail: FormatErrorDetail) -> Self {
         self.0.detail = Some(detail);
         self
     }
@@ -533,17 +591,16 @@ impl FormatError {
     /// Attaches the detail that only this format's failures have, such as
     /// a writer's `*WriteErrorKind`.
     #[must_use]
-    pub(crate) fn with_format_detail(
-        mut self,
-        detail: impl Any + fmt::Debug + Send + Sync,
-    ) -> Self {
+    #[doc(hidden)]
+    pub fn with_format_detail(mut self, detail: impl Any + fmt::Debug + Send + Sync) -> Self {
         self.0.format_detail = Some(Arc::new(detail));
         self
     }
 
     /// Marks the error as exhaustion of `limit`.
     #[must_use]
-    pub(crate) fn exceeding(self, limit: LimitExceeded) -> Self {
+    #[doc(hidden)]
+    pub fn exceeding(self, limit: LimitExceeded) -> Self {
         self.with_detail(FormatErrorDetail::LimitExceeded(limit))
     }
 
@@ -557,10 +614,8 @@ impl FormatError {
     }
 
     #[must_use]
-    pub(crate) fn with_source(
-        mut self,
-        source: impl std::error::Error + Send + Sync + 'static,
-    ) -> Self {
+    #[doc(hidden)]
+    pub fn with_source(mut self, source: impl std::error::Error + Send + Sync + 'static) -> Self {
         self.0.source = Some(Arc::new(source));
         self
     }

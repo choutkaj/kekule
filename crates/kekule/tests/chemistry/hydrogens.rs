@@ -142,8 +142,7 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
         let formula = molecular_formula(view(&molecule, &p)).unwrap();
         let original_implicit = p.implicit_hydrogens(&molecule, c).unwrap();
         assert_eq!(
-            molecule
-                .add_hydrogens(&p, Default::default())
+            kekule::hydrogens::add_hydrogens(&mut molecule, &p, Default::default())
                 .unwrap()
                 .added
                 .len(),
@@ -152,7 +151,7 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
         let p = Perception::of(&molecule).unwrap();
         assert_eq!(molecule.explicit_hydrogens(c).unwrap(), 4);
         assert_eq!(p.implicit_hydrogens(&molecule, c), Some(0));
-        let report = molecule.remove_hydrogens(&p).unwrap();
+        let report = kekule::hydrogens::remove_hydrogens(&mut molecule, &p).unwrap();
         let retained = usize::from(source.contains("2H") || source.contains(":7"));
         assert_eq!(report.retained.len(), retained);
         assert_eq!(report.adjustments[0].explicit_hydrogens, retained);
@@ -170,8 +169,7 @@ fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail_atomic
     let mut fixed = parse("[CH4]");
     let unperceived = Perception::empty(&fixed);
     assert_eq!(
-        fixed
-            .add_hydrogens(&unperceived, Default::default())
+        kekule::hydrogens::add_hydrogens(&mut fixed, &unperceived, Default::default())
             .unwrap()
             .added
             .len(),
@@ -183,8 +181,7 @@ fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail_atomic
         .unwrap();
     let unperceived = Perception::empty(&inferred);
     assert_eq!(
-        inferred
-            .add_hydrogens(&unperceived, Default::default())
+        kekule::hydrogens::add_hydrogens(&mut inferred, &unperceived, Default::default())
             .map_err(|error| (error.kind().clone(), error.to_string())),
         Err(missing_valence())
     );
@@ -206,9 +203,9 @@ fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
             .unwrap()
             .assigned
             .to_vec();
-        molecule.add_hydrogens(&p, Default::default()).unwrap();
+        kekule::hydrogens::add_hydrogens(&mut molecule, &p, Default::default()).unwrap();
         let p = Perception::of(&molecule).unwrap();
-        molecule.remove_hydrogens(&p).unwrap();
+        kekule::hydrogens::remove_hydrogens(&mut molecule, &p).unwrap();
         let mut p = Perception::of(&molecule).unwrap();
         assert_eq!(
             stereo::cip::assign_cip_descriptors(&molecule, &mut p, Default::default())
@@ -330,9 +327,8 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
     let p = Perception::of(&molecule).unwrap();
     let carbon = carbon(&molecule);
 
-    let removed = molecule
-        .remove_hydrogens(&p)
-        .expect("collapse graph methane");
+    let removed =
+        kekule::hydrogens::remove_hydrogens(&mut molecule, &p).expect("collapse graph methane");
     assert_eq!(removed.removed.len(), 4);
     let carbon = removed.edit_map.atom(carbon).expect("carbon survives");
     assert_eq!(carbon, AtomIndex::new(0));
@@ -342,8 +338,7 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
     );
 
     let p = Perception::of(&molecule).expect("collapsed methane perceives");
-    let added = molecule
-        .add_hydrogens(&p, Default::default())
+    let added = kekule::hydrogens::add_hydrogens(&mut molecule, &p, Default::default())
         .expect("methane materializes");
     assert_eq!(added.added.len(), 4);
     assert_eq!(added.hydrogens_of(carbon).len(), 4);
@@ -359,7 +354,8 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
 #[test]
 fn hydrogen_collapse_requires_only_the_affected_parent_counts() {
     let mut fixed = unperceived("[H][CH2]C");
-    let report = fixed.remove_hydrogens(&Perception::empty(&fixed)).unwrap();
+    let perception = Perception::empty(&fixed);
+    let report = kekule::hydrogens::remove_hydrogens(&mut fixed, &perception).unwrap();
     assert_eq!(report.removed.len(), 1);
     let parent = report.edit_map.atom(report.removed[0].parent).unwrap();
     assert_eq!(
@@ -368,19 +364,21 @@ fn hydrogen_collapse_requires_only_the_affected_parent_counts() {
     );
     let mut unknown = unperceived("[H]C");
     let before = unknown.clone();
+    let perception = Perception::empty(&unknown);
     assert_eq!(
-        unknown
-            .remove_hydrogens(&Perception::empty(&unknown))
+        kekule::hydrogens::remove_hydrogens(&mut unknown, &perception)
             .map_err(|error| (error.kind().clone(), error.to_string())),
         Err(missing_valence())
     );
     assert_eq!(unknown, before);
     let mut unchanged = unperceived("[H][H]");
     let before = unchanged.clone();
-    assert!(unchanged
-        .remove_hydrogens(&Perception::empty(&unchanged))
-        .unwrap()
-        .removed
-        .is_empty());
+    let perception = Perception::empty(&unchanged);
+    assert!(
+        kekule::hydrogens::remove_hydrogens(&mut unchanged, &perception)
+            .unwrap()
+            .removed
+            .is_empty()
+    );
     assert_eq!(unchanged, before);
 }

@@ -7,10 +7,10 @@
 use super::error::{implicit_hydrogens, unparameterized};
 use super::{ChargeDetail, ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges};
 use crate::diagnostics::ChemistryError;
-use crate::molecule::ConjugationPerception;
-use crate::molecule::Perceived;
-use crate::molecule::Perception;
 use crate::perception::hybridization::{atom_hybridizations, Hybridization};
+use crate::perception::ConjugationPerception;
+use crate::perception::Perceived;
+use crate::perception::Perception;
 use crate::topology::{AtomIndex, Molecule, Topology};
 use crate::units::Charge;
 

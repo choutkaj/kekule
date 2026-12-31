@@ -64,7 +64,8 @@ impl Cancellation {
     /// Polls `cancellation`, which is `None` for an operation that cannot be
     /// cancelled.
     #[inline]
-    pub(crate) fn poll(cancellation: Option<&Self>) -> Result<(), Cancelled> {
+    #[doc(hidden)]
+    pub fn poll(cancellation: Option<&Self>) -> Result<(), Cancelled> {
         match cancellation {
             Some(cancellation) if cancellation.is_cancelled() => Err(Cancelled),
             _ => Ok(()),
@@ -74,7 +75,8 @@ impl Cancellation {
     /// Polls `cancellation` on every [`Self::POLL_STRIDE`]th step of a loop
     /// whose steps are too cheap to poll each.
     #[inline]
-    pub(crate) fn poll_every(cancellation: Option<&Self>, step: usize) -> Result<(), Cancelled> {
+    #[doc(hidden)]
+    pub fn poll_every(cancellation: Option<&Self>, step: usize) -> Result<(), Cancelled> {
         if cancellation.is_some() && step.is_multiple_of(Self::POLL_STRIDE) {
             Self::poll(cancellation)
         } else {
@@ -83,7 +85,8 @@ impl Cancellation {
     }
 
     /// Steps between polls of a loop with cheap steps.
-    pub(crate) const POLL_STRIDE: usize = 1024;
+    #[doc(hidden)]
+    pub const POLL_STRIDE: usize = 1024;
 }
 
 impl fmt::Debug for Cancellation {

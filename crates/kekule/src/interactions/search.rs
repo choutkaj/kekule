@@ -5,9 +5,9 @@ use crate::fixed_u32_id::FixedId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::algorithms::is_metal;
 use crate::math::{self, Point3, PointGrid, Vector3};
 use crate::molecule::Element;
+use crate::perception::valence::is_metal;
 use crate::structure::{AsStructureView, StructureView};
 use crate::topology::{AtomIndex, AtomSelection, ResidueIndex, Topology};
 use crate::units::{Angle, Length};

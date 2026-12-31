@@ -115,18 +115,16 @@
 #![warn(rustdoc::broken_intra_doc_links)]
 
 #[macro_use]
-mod fixed_u32_id;
+#[doc(hidden)]
+pub mod fixed_u32_id;
 #[macro_use]
 mod named_enum;
 
-mod algorithms;
 pub mod alignment;
 pub mod assembly;
 pub mod bond_orders;
 pub mod build;
-mod ccd;
 pub mod charges;
-mod cif;
 pub mod clustering;
 pub mod components;
 pub mod crystal;
@@ -137,13 +135,15 @@ pub mod dssp;
 pub mod formats;
 pub mod hydrogens;
 pub mod interactions;
-mod io;
 pub mod math;
 pub mod mmcif;
 pub mod molecule;
 pub mod molfile;
 pub mod native;
-mod par;
+#[doc(hidden)]
+pub mod normalization;
+#[doc(hidden)]
+pub mod par;
 pub mod pdb;
 pub mod perception;
 pub mod prelude;
@@ -152,7 +152,6 @@ pub mod provenance;
 pub mod query;
 pub mod sdf;
 pub mod select;
-mod selection_language;
 pub mod sequence;
 pub mod smarts;
 pub mod smiles;

@@ -1,26 +1,30 @@
 //! The components of a record while the steps change them, and the result.
-use crate::molecule::{Perceived, Perception};
+use crate::perception::{Perceived, Perception};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::charges::{neutralize, reionize};
 use super::fragments::{keep_largest_fragment, remove_salts_and_solvents};
 use super::normalize::{normalize, NormalizationRule};
 use super::options::{StandardizationOptions, StandardizationStep};
-use crate::algorithms::{
-    canonical_atom_ranking, perceive_aromaticity, perceive_rings, perceive_valence,
-    remove_hydrogens_keeping, AromaticityOptions, RingPerceptionOptions, ValenceOptions,
-};
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::ChemistryError;
-use crate::io::smiles::{self, SmilesWriteOptions};
-use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{
-    Atom, BondOrder, Element, ImplicitHydrogens, StereoElement, StereoElementId, StereoElementKind,
-    StereoFocus, ValenceValidation,
-};
+use crate::molecule::valence_model::explicit_valence_of;
 use crate::query::QueryGraph;
+use crate::smiles::{self, SmilesWriteOptions};
 use crate::substructure::{PreparedTarget, SubstructureMatchOptions};
 use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
+use crate::{
+    descriptors::canonical_atom_ranking,
+    hydrogens::remove_hydrogens_keeping,
+    perception::aromaticity::{perceive_aromaticity, AromaticityOptions},
+    perception::rings::{perceive_rings, RingPerceptionOptions},
+    perception::valence::{perceive_valence, ValenceOptions},
+};
+use crate::{
+    molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
+    perception::ValenceValidation,
+    stereo::{StereoElement, StereoElementId, StereoElementKind, StereoFocus},
+};
 
 /// Something [`standardize`] did, in terms of the atoms and molecules of the
 /// topology it was given.
@@ -150,8 +154,7 @@ pub fn standardize(
             .map_err(|error| super::error::publication(part.source, error))?;
         source_atoms.extend(part.atom_map);
     }
-    let (standard, _) = editor
-        .publish()
+    let (standard, _) = crate::normalization::finish_draft(editor)
         .map_err(|error| super::error::publication(0, error))?;
     Ok(Standardization {
         topology: standard,
@@ -460,7 +463,7 @@ impl Part {
         }
         for atom in touched {
             let charge = editor.atom(atom).expect("live atom").formal_charge();
-            let valence = explicit_valence(editor.stored_graph(), atom);
+            let valence = explicit_valence_of(&editor, atom);
             // A count the input declares no longer applies.
             let current = editor.atom(atom).expect("live atom").clone();
             let current = current.with_hydrogens(ImplicitHydrogens::Inferred);
@@ -468,8 +471,7 @@ impl Part {
             (editor.atom_mut(atom).expect("live atom")).set_hydrogens(declared);
         }
 
-        let (edited, map) = editor
-            .publish()
+        let (edited, map) = crate::normalization::finish_draft(editor)
             .map_err(|error| super::error::publication(self.source, error))?;
         let cleared = (molecule.stereo_elements())
             .filter(|(id, _)| !survives(&molecule, &map, &edited, *id))

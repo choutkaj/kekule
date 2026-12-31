@@ -2,7 +2,7 @@
 //! representation it requires.
 use crate::diagnostics::EditError;
 use crate::draft::{Draft, DraftError};
-use crate::molecule::valence_model::explicit_valence;
+use crate::molecule::valence_model::explicit_valence_in;
 use crate::molecule::{Atom, BondOrder};
 
 use super::super::graph::Graph;
@@ -10,7 +10,8 @@ use super::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
 
 impl TopologyEditor {
     /// Validates the draft and publishes it with dense indices, after
-    /// [`Self::prune_ineligible_stereo`], with the [`EditMap`] from draft
+    /// completing a pending stereo recheck
+    /// ([`Self::complete_stereo_recheck`]), with the [`EditMap`] from draft
     /// indices to published ones; on failure, returns the draft as it was
     /// with the error, for repair through [`DraftError::into_draft`].
     ///
@@ -47,8 +48,8 @@ impl TopologyEditor {
     }
 
     /// The error [`Self::finish`] would return, leaving the draft unchanged:
-    /// the draft is checked as [`Self::prune_ineligible_stereo`] would leave
-    /// it.
+    /// the draft is checked as completing a pending stereo recheck
+    /// ([`Self::complete_stereo_recheck`]) would leave it.
     ///
     /// # Errors
     ///
@@ -60,7 +61,7 @@ impl TopologyEditor {
     /// [`Self::finish`] for internal callers, which drop the draft on
     /// failure.
     pub(crate) fn publish(mut self) -> Result<(Topology, EditMap), EditError> {
-        self.prune_ineligible_stereo();
+        self.complete_structural_recheck();
         self.check()?;
         Ok(self.publish_validated())
     }
@@ -144,9 +145,9 @@ impl Draft for TopologyEditor {
     }
 
     fn check(&self) -> Result<(), EditError> {
-        if self.stereo_check_changes() {
+        if self.structural_recheck_changes() {
             let mut pruned = self.clone();
-            pruned.prune_ineligible_stereo();
+            pruned.complete_structural_recheck();
             return pruned.check();
         }
         self.debug_assert_storage();
@@ -165,7 +166,7 @@ impl Draft for TopologyEditor {
         // returns the draft as it was, its pending recheck included.
         if self.has_pending_stereo_recheck() {
             let mut pruned = self.clone();
-            pruned.prune_ineligible_stereo();
+            pruned.complete_structural_recheck();
             return match pruned.check() {
                 Ok(()) => Ok(pruned.publish_validated()),
                 Err(error) => Err(DraftError::new(error, self)),
@@ -181,6 +182,15 @@ impl Draft for TopologyEditor {
 /// Each neutral in-model oxohalogen, in atom order, with its oxo oxygens
 /// and their bonds in the order of the halogen's bonds: the rewrite of
 /// [`TopologyEditor::normalize_oxohalogens`].
+/// Each neutral in-model oxohalogen of `topology` with its oxo oxygens and
+/// their bonds: the kernel of
+/// [`oxohalogen_rewrites`](crate::standardization::oxohalogen_rewrites).
+#[doc(hidden)]
+pub fn oxohalogen_oxo_bonds(topology: &Topology) -> Vec<(AtomIndex, Vec<(AtomIndex, BondIndex)>)> {
+    oxohalogen_rewrites(topology.graph())
+}
+
+/// [`oxohalogen_oxo_bonds`] of a graph.
 pub(crate) fn oxohalogen_rewrites(graph: &Graph) -> Vec<(AtomIndex, Vec<(AtomIndex, BondIndex)>)> {
     unnormalized_oxohalogens(graph)
         .into_iter()
@@ -207,7 +217,7 @@ fn is_rdkit_oxohalogen(graph: &Graph, atom_id: AtomIndex, atom: &Atom) -> bool {
     // explicit valence 3, 5 or 7. Bridging ester oxygen is allowed. This reads
     // represented bond/H contributions, never installed perception.
     let explicit =
-        explicit_valence(graph, atom_id) + usize::from(atom.hydrogens.represented_count());
+        explicit_valence_in(graph, atom_id) + usize::from(atom.hydrogens.represented_count());
     if !matches!(explicit, 3 | 5 | 7) {
         return false;
     }

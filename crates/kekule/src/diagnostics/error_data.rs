@@ -34,7 +34,8 @@ macro_rules! error_type {
         #[allow(dead_code)]
         impl $name {
             /// An error of `kind` whose `Display` text is `message`.
-            pub(crate) fn new(kind: $kind, message: impl Into<String>) -> Self {
+            #[doc(hidden)]
+            pub fn new(kind: $kind, message: impl Into<String>) -> Self {
                 Self(Box::new($crate::diagnostics::ErrorData {
                     kind,
                     message: message.into(),
@@ -44,7 +45,8 @@ macro_rules! error_type {
 
             /// Keeps `source` as the cause that `source()` returns.
             #[must_use]
-            pub(crate) fn with_source(
+            #[doc(hidden)]
+            pub fn with_source(
                 mut self,
                 source: impl std::error::Error + Send + Sync + 'static,
             ) -> Self {
@@ -57,7 +59,8 @@ macro_rules! error_type {
             /// displays transparently, so the `source()` chain is the inner
             /// error's own.
             #[must_use]
-            pub(crate) fn with_shared_source(
+            #[doc(hidden)]
+            pub fn with_shared_source(
                 mut self,
                 source: Option<std::sync::Arc<dyn std::error::Error + Send + Sync>>,
             ) -> Self {
@@ -106,4 +109,5 @@ macro_rules! error_type {
     };
 }
 
-pub(crate) use crate::error_type;
+#[doc(hidden)]
+pub use crate::error_type;

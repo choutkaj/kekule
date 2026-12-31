@@ -13,9 +13,14 @@ use kekule::alignment::{
     self, aligned_rmsd, fitted_rmsd, rmsd, superpose, AlignedRmsdOptions, AlignmentGeometry,
     AlignmentOptions, Geometries, Pair, Weighting,
 };
-use kekule::clustering::{AllPairs, Clustering, Cut, DistanceMatrix, Linkage};
+use kekule::clustering::{
+    cluster_by_radius, cluster_hierarchical, cluster_k_medoids, AllPairs, Clustering, Cut,
+    DistanceMatrix, Linkage,
+};
 use kekule::diagnostics::{AnalysisError, AnalysisErrorKind, GeometryErrorKind};
-use kekule::interactions::{ContactOccupancyResult, GroupContactOccupancyResult};
+use kekule::interactions::{
+    contact_occupancy, group_contact_occupancy, ContactOccupancyResult, GroupContactOccupancyResult,
+};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
@@ -392,13 +397,9 @@ impl Statistics {
                 all(Arc::clone(&topology)),
                 selection(&topology, &RMSF_ATOMS),
             ]
-            .map(|atoms| set.rmsf(&atoms, weights).unwrap()),
-            contacts: set
-                .contact_occupancy(contact_pairs(&topology), cutoff, weights)
-                .unwrap(),
-            groups: set
-                .group_contact_occupancy(groups, pairs, cutoff, weights)
-                .unwrap(),
+            .map(|atoms| alignment::rmsf(set, &atoms, weights).unwrap()),
+            contacts: contact_occupancy(set, contact_pairs(&topology), cutoff, weights).unwrap(),
+            groups: group_contact_occupancy(set, groups, pairs, cutoff, weights).unwrap(),
         }
     }
 
@@ -743,7 +744,11 @@ fn set_statistics_weigh_every_geometry_or_their_samples() {
     equal.check(&set, &probabilities(&(0..8).collect::<Vec<_>>(), &[1.0; 8]));
     // Weights of another set are refused.
     assert_eq!(
-        geometry_kind(set.rmsf(&all(set.shared_topology()), Some(&[Some(0.0); 3]))),
+        geometry_kind(alignment::rmsf(
+            &set,
+            &all(set.shared_topology()),
+            Some(&[Some(0.0); 3])
+        )),
         GeometryErrorKind::LogWeightCount {
             geometries: 8,
             log_weights: 3
@@ -754,16 +759,16 @@ fn set_statistics_weigh_every_geometry_or_their_samples() {
     let set = trajectory();
     let statistics = Statistics::of(&set, None);
     statistics.check(&set, &unweighted(8));
-    let rmsf = set.rmsf(&all(set.shared_topology()), None).unwrap();
+    let rmsf = alignment::rmsf(&set, &all(set.shared_topology()), None).unwrap();
     assert_eq!(rmsf.total_weight(), 8.0);
 
     let empty = StructureSet::new(self::topology());
     assert_eq!(
-        geometry_kind(empty.rmsf(&all(empty.shared_topology()), None)),
+        geometry_kind(alignment::rmsf(&empty, &all(empty.shared_topology()), None)),
         GeometryErrorKind::NoObservations
     );
     assert!(matches!(
-        geometry_kind(set.rmsf(&all(another_topology()), None)),
+        geometry_kind(alignment::rmsf(&set, &all(another_topology()), None)),
         GeometryErrorKind::InvalidSelection
     ));
 }
@@ -798,9 +803,7 @@ fn statistics_over_part_of_a_time_ordered_set_observe_its_samples_alone() {
     observed.check(&set, &probabilities(&EQUILIBRATED, &EQUILIBRATED_WEIGHTS));
     let (alone, alone_weights) = samples_alone(&set, &weights);
     assert!(observed.values() == Statistics::of(&alone, Some(&alone_weights)).values());
-    let rmsf = set
-        .rmsf(&all(set.shared_topology()), Some(&weights))
-        .unwrap();
+    let rmsf = alignment::rmsf(&set, &all(set.shared_topology()), Some(&weights)).unwrap();
     assert_eq!(rmsf.observation_count(), 5);
 
     // Moving a geometry that is not a sample changes nothing.
@@ -820,16 +823,12 @@ fn statistics_over_part_of_a_time_ordered_set_observe_its_samples_alone() {
     // Equal weights observe each sample with probability one in five.
     let equal = given(8, &EQUILIBRATED, &[1.0; 5]);
     let topology = set.shared_topology();
-    let rmsf = set.rmsf(&all(Arc::clone(&topology)), Some(&equal)).unwrap();
+    let rmsf = alignment::rmsf(&set, &all(Arc::clone(&topology)), Some(&equal)).unwrap();
     assert!((rmsf.total_weight() - 1.0).abs() < 1.0e-15);
     let cutoff = Length::from_nm(CUTOFF);
-    let contacts = set
-        .contact_occupancy(contact_pairs(&topology), cutoff, Some(&equal))
-        .unwrap();
+    let contacts = contact_occupancy(&set, contact_pairs(&topology), cutoff, Some(&equal)).unwrap();
     let frames = set.select(EQUILIBRATED).unwrap();
-    let counts = frames
-        .contact_occupancy(contact_pairs(&topology), cutoff, None)
-        .unwrap();
+    let counts = contact_occupancy(&frames, contact_pairs(&topology), cutoff, None).unwrap();
     for (probability, count) in contacts
         .contact_weights()
         .iter()
@@ -921,14 +920,14 @@ impl Clustered<'_> {
     }
 
     fn by_radius(&self, radius: f64, atoms: &AtomSelection) -> Result<Grouped, AnalysisError> {
-        self.set
-            .cluster_by_radius(
-                Length::from_nm(radius),
-                atoms,
-                self.weights,
-                Default::default(),
-            )
-            .map(|clustering| self.grouped(&clustering))
+        cluster_by_radius(
+            self.set,
+            Length::from_nm(radius),
+            atoms,
+            self.weights,
+            Default::default(),
+        )
+        .map(|clustering| self.grouped(&clustering))
     }
 
     fn matrix(&self, atoms: &AtomSelection) -> DistanceMatrix {
@@ -940,10 +939,8 @@ impl Clustered<'_> {
     }
 
     fn hierarchical(&self, matrix: &DistanceMatrix, linkage: Linkage, cut: Cut) -> Grouped {
-        let clustering = self
-            .set
-            .cluster_hierarchical(matrix, self.weights, linkage, cut)
-            .unwrap();
+        let clustering =
+            cluster_hierarchical(self.set, matrix, self.weights, linkage, cut).unwrap();
         self.grouped(&clustering)
     }
 
@@ -952,8 +949,7 @@ impl Clustered<'_> {
         matrix: &DistanceMatrix,
         clusters: usize,
     ) -> Result<Grouped, AnalysisError> {
-        self.set
-            .cluster_k_medoids(matrix, self.weights, clusters)
+        cluster_k_medoids(self.set, matrix, self.weights, clusters)
             .map(|clustering| self.grouped(&clustering))
     }
 }
@@ -1197,14 +1193,15 @@ fn structure_set_clusterings_follow_their_definitions() {
     )
     .unwrap();
     assert_eq!(
-        analysis_kind(set.cluster_k_medoids(&matrix, Some(&weights), 0)),
+        analysis_kind(cluster_k_medoids(&set, &matrix, Some(&weights), 0)),
         AnalysisErrorKind::InvalidClusterCount {
             requested: 0,
             members: 8
         }
     );
     let smaller = set.select(0..3).unwrap();
-    let mismatch = smaller.cluster_hierarchical(
+    let mismatch = cluster_hierarchical(
+        &smaller,
         &matrix,
         Some(&select(&weights, 0..3)),
         Linkage::Single,
@@ -1222,8 +1219,7 @@ fn structure_set_clusterings_follow_their_definitions() {
         "The distance matrix covers 8 members, but there are 3 to cluster."
     );
     let radius = Length::from_nm(0.1);
-    let refusal = smaller
-        .cluster_by_radius(radius, &atoms, Some(&weights), Default::default())
+    let refusal = cluster_by_radius(&smaller, radius, &atoms, Some(&weights), Default::default())
         .unwrap_err();
     assert_eq!(
         refusal.to_string(),
@@ -1285,7 +1281,7 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
 
     // Even and odd geometries have different shapes: two medoids group the
     // samples by shape; the other geometries are in no cluster.
-    let clusters = set.cluster_k_medoids(&matrix, Some(&weights), 2).unwrap();
+    let clusters = cluster_k_medoids(&set, &matrix, Some(&weights), 2).unwrap();
     for geometry in 0..8 {
         match clusters.cluster_of(geometry) {
             Some(cluster) => {
@@ -1361,7 +1357,8 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
     // to fit onto it.
     assert_eq!(
         item_cause(
-            &fit_failure(broken.cluster_by_radius(
+            &fit_failure(cluster_by_radius(
+                &broken,
                 Length::from_nm(0.05),
                 &atoms,
                 Some(&weights),
@@ -1382,9 +1379,8 @@ fn hierarchical_clusters_of_a_trajectory_group_frames_by_shape() {
     let atoms = all(set.shared_topology());
     let matrix = fitted_rmsd(AllPairs::new(&set), &atoms, Default::default()).unwrap();
     assert_eq!(matrix.member_count(), 8);
-    let clusters = set
-        .cluster_hierarchical(&matrix, None, Linkage::Average, Cut::Count(2))
-        .unwrap();
+    let clusters =
+        cluster_hierarchical(&set, &matrix, None, Linkage::Average, Cut::Count(2)).unwrap();
     assert_eq!(clusters.cluster_count(), 2);
     assert_eq!(clusters.sizes(), [4, 4]);
     // Frames of one shape share a cluster.

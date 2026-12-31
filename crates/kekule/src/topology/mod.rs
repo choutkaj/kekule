@@ -36,15 +36,17 @@
 
 mod classes;
 mod classification;
-pub(crate) use classification::{is_ion, is_water};
+pub use classification::is_ion;
+pub use classification::is_water;
 pub(crate) mod editor;
+#[doc(hidden)]
+pub use editor::{DraftHydrogenError, FusionEndPlan, FusionPlan, StoredCenter};
 pub(crate) mod graph;
 pub(crate) mod hierarchy;
 mod hierarchy_views;
 mod ids;
 mod lookup;
 mod molecules;
-mod perception;
 pub mod polymer;
 mod properties;
 pub(crate) mod reads;
@@ -53,17 +55,29 @@ mod subset;
 mod system;
 
 pub use classes::{MoleculeClass, ResidueClass};
-pub(crate) use editor::oxohalogen_rewrites;
-pub(crate) use editor::validate_represented_stereo;
-pub use editor::{AtomMut, EditMap, PrunedStereo, RepeatedSeparation, TopologyEditor};
+#[doc(hidden)]
+pub use editor::oxohalogen_oxo_bonds;
+pub use editor::validate_represented_stereo;
+#[cfg(test)]
+pub(crate) use editor::validate_represented_stereo_in;
+pub use editor::{
+    AtomMut, EditMap, PrunedStereo, RepeatedSeparation, StereoRecheck, TopologyEditor,
+};
+pub(crate) use hierarchy::Hierarchy;
 pub use hierarchy::HierarchyIdKind;
-pub(crate) use hierarchy::{Hierarchy, ResidueLabels};
+#[doc(hidden)]
+pub use hierarchy::ResidueLabels;
 pub use hierarchy_views::{ChainView, ResidueView};
 pub use ids::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
-pub(crate) use molecules::ExactKey;
+#[doc(hidden)]
+pub use molecules::ExactKey;
 pub use molecules::{Molecule, UniqueMember, UniqueMolecule, UniqueMolecules};
 pub use properties::{TopologyProperties, TopologyPropertiesMut};
-pub(crate) use selection::{expand_mask, Expansion};
+#[doc(hidden)]
+pub use selection::expand_mask;
+#[doc(hidden)]
+pub use selection::Expansion;
 pub use selection::{AtomSelection, BondSelection, BondSelectionMode};
+#[doc(hidden)]
+pub use system::LayoutId;
 pub use system::Topology;
-pub(crate) use system::{implicit_hydrogen_count, LayoutId};

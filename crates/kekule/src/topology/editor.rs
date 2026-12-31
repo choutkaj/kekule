@@ -15,9 +15,12 @@ use std::ops::Deref;
 use crate::diagnostics::{Countable, EditError};
 use crate::fixed_u32_id::checked_id;
 use crate::molecule::valence_model;
-use crate::molecule::{
-    AlleneStereo, Atom, AtomRadical, Bond, BondOrder, DoubleBondStereo, Element, ImplicitHydrogens,
-    StereoCarrier, StereoElement, StereoElementId, StereoElementKind,
+use crate::{
+    molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens},
+    stereo::{
+        AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementId,
+        StereoElementKind,
+    },
 };
 use std::num::{NonZeroU16, NonZeroU32};
 
@@ -31,10 +34,14 @@ mod edit_map;
 mod error;
 pub(crate) mod fixed_counts;
 mod hierarchy;
+mod hydrogen_collapse;
 pub(crate) mod placement;
+#[doc(hidden)]
+pub use placement::{DraftHydrogenError, FusionEndPlan, FusionPlan, StoredCenter};
 mod pnictogens;
 mod publication;
 mod stereo;
+mod stereo_recheck;
 mod storage;
 mod working;
 
@@ -42,9 +49,12 @@ pub use edit_map::EditMap;
 use fixed_counts::ValenceChanges;
 pub(crate) use hierarchy::DraftHierarchy;
 pub use pnictogens::RepeatedSeparation;
-pub(crate) use publication::oxohalogen_rewrites;
-pub(crate) use stereo::validate_represented_stereo;
+pub use publication::oxohalogen_oxo_bonds;
+pub use stereo::validate_represented_stereo;
+#[cfg(test)]
+pub(crate) use stereo::validate_represented_stereo_in;
 pub use stereo::PrunedStereo;
+pub use stereo_recheck::StereoRecheck;
 
 /// Transactional construction and editing of a [`Topology`].
 ///
@@ -157,9 +167,10 @@ impl TopologyEditor {
         }
     }
 
-    /// Whether graph edits settle fixed implicit-hydrogen counts; see
-    /// [`Self::unsettled`].
-    pub(crate) fn set_settles(&mut self, settles: bool) {
+    /// Whether graph edits settle fixed implicit-hydrogen counts. A new draft
+    /// settles them; a transform that states every count itself turns
+    /// settling off.
+    pub fn set_settles(&mut self, settles: bool) {
         self.settles = settles;
         if !settles {
             self.hydrogen_deficits.clear();
@@ -190,6 +201,7 @@ impl TopologyEditor {
     /// until [`Self::finish`], so it is a faithful graph only while nothing is
     /// removed, which debug builds check; [`Self::stored_graph`] serves
     /// reads that follow bonds from a kept atom.
+    #[cfg(test)]
     pub(crate) fn graph(&self) -> &Graph {
         debug_assert!(
             self.removed.is_empty(),
@@ -260,7 +272,8 @@ impl TopologyEditor {
     }
 
     /// Whole-table access for interpreters that assemble draft annotations.
-    pub(crate) fn properties_storage_mut(&mut self) -> &mut TopologyProperties {
+    #[doc(hidden)]
+    pub fn properties_storage_mut(&mut self) -> &mut TopologyProperties {
         &mut self.properties
     }
 
@@ -319,7 +332,8 @@ impl TopologyEditor {
         })
     }
 
-    pub(crate) fn require_atom_mut(&mut self, atom: AtomIndex) -> Result<AtomMut<'_>, EditError> {
+    #[doc(hidden)]
+    pub fn require_atom_mut(&mut self, atom: AtomIndex) -> Result<AtomMut<'_>, EditError> {
         self.atom_mut(atom)
             .ok_or_else(|| EditError::missing_atom(atom))
     }
@@ -340,7 +354,8 @@ impl TopologyEditor {
     /// # Errors
     ///
     /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when they do not.
-    pub(crate) fn check_room(&self, atoms: usize, bonds: usize) -> Result<(), EditError> {
+    #[doc(hidden)]
+    pub fn check_room(&self, atoms: usize, bonds: usize) -> Result<(), EditError> {
         if let Some(last) = atoms.checked_sub(1) {
             checked_id::<AtomIndex>(self.atom_rows() + last, Countable::Atom)
                 .map_err(EditError::capacity)?;
@@ -606,7 +621,7 @@ impl TopologyEditor {
             let implicit = match value.hydrogens {
                 ImplicitHydrogens::Fixed(count) => count,
                 ImplicitHydrogens::Inferred => {
-                    valence_model::rdkit_inferred_hydrogen_count(&self.graph, atom, value)
+                    valence_model::rdkit_inferred_hydrogen_count_in(&self.graph, atom, value)
                 }
             };
             implicit == 1
@@ -663,7 +678,8 @@ impl TopologyEditor {
     /// Adds a bond leaving existing stereo and hydrogen counts as they are,
     /// for transforms that rewrite the carriers of the new bond's endpoints
     /// themselves.
-    pub(crate) fn add_bond_unpruned(
+    #[doc(hidden)]
+    pub fn add_bond_unpruned(
         &mut self,
         a: AtomIndex,
         b: AtomIndex,
@@ -815,7 +831,7 @@ impl TopologyEditor {
     /// order removes stereo assertions focused on this bond, and cumulene
     /// and allene assertions whose chain it breaks or lengthens; other
     /// stored stereo is rechecked when the draft is checked
-    /// ([`Self::prune_ineligible_stereo`]). Assigning the current order
+    /// ([`Self::stereo_recheck`]). Assigning the current order
     /// leaves the draft unchanged.
     ///
     /// # Errors

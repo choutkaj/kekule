@@ -1,9 +1,9 @@
 //! Structures and structure sets joined with their source's provenance.
-use crate::diagnostics::{EditError, EditErrorKind};
+use crate::diagnostics::EditError;
 
 use crate::fixed_u32_id::FixedId;
 use crate::structure::{Structure, StructureSet};
-use crate::topology::{AtomIndex, ChainIndex, ResidueIndex, Topology};
+use crate::topology::{AtomIndex, Topology};
 
 use super::{PolymerEntity, StructureProvenance};
 
@@ -11,8 +11,10 @@ use super::{PolymerEntity, StructureProvenance};
 /// report, and what the [native format](crate::native) stores of one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourcedStructure {
-    pub(crate) structure: Structure,
-    pub(crate) provenance: StructureProvenance,
+    #[doc(hidden)]
+    pub structure: Structure,
+    #[doc(hidden)]
+    pub provenance: StructureProvenance,
 }
 
 impl SourcedStructure {
@@ -70,7 +72,8 @@ impl StructureProvenance {
     /// Whether every atom, chain, residue, and symmetry operation this
     /// provenance names exists in `topology` and in its crystal; see
     /// [`SourcedStructure::from_parts`].
-    pub(crate) fn check(&self, topology: &Topology) -> Result<(), EditError> {
+    #[doc(hidden)]
+    pub fn check(&self, topology: &Topology) -> Result<(), EditError> {
         let recorded = (self.atoms.iter().enumerate())
             .filter(|(_, atom)| atom.is_some())
             .map(|(index, _)| AtomIndex::from_index(index));
@@ -112,59 +115,15 @@ impl StructureProvenance {
     }
 }
 
-/// A structure and a provenance that [`SourcedStructure::from_parts`] does
-/// not join: the provenance names something the structure's topology does
-/// not have, so it describes another structure. A provenance read with a
-/// structure names that structure as read; after an edit,
-/// [`StructureProvenance::follow_edit`] gives the provenance of the edited
-/// structure.
-impl EditError {
-    /// The provenance names this atom: one with source identity, a partner
-    /// of a coordination record, or a partner of a link to a symmetry mate.
-    pub(crate) fn unknown_provenance_atom(atom: AtomIndex) -> Self {
-        Self::new(
-            EditErrorKind::MissingAtom(atom),
-            format!("The provenance names {atom}. The structure has no such atom."),
-        )
-    }
-
-    /// A link to a symmetry mate names this operation, which the
-    /// provenance's crystal does not have.
-    pub(crate) fn unknown_provenance_operation(operation: usize) -> Self {
-        Self::new(
-            EditErrorKind::MissingOperation(operation),
-            format!(
-                "The provenance names symmetry operation {operation}. Its crystal has no such operation."
-            ),
-        )
-    }
-
-    /// The provenance names this chain as the chain of a polymer entity's
-    /// instance.
-    pub(crate) fn unknown_provenance_chain(chain: ChainIndex) -> Self {
-        Self::new(
-            EditErrorKind::MissingChain(chain),
-            format!("The provenance names {chain}. The structure has no such chain."),
-        )
-    }
-
-    /// The provenance names this residue as the residue at a position of a
-    /// polymer entity's instance.
-    pub(crate) fn unknown_provenance_residue(residue: ResidueIndex) -> Self {
-        Self::new(
-            EditErrorKind::MissingResidue(residue),
-            format!("The provenance names {residue}. The structure has no such residue."),
-        )
-    }
-}
-
 /// A structure set with its source's provenance, one per geometry: an
 /// interpretation without its reports, and what the
 /// [native format](crate::native) stores of one.
 #[derive(Debug, Clone)]
 pub struct SourcedStructureSet {
-    pub(crate) set: StructureSet,
-    pub(crate) provenance: Vec<StructureProvenance>,
+    #[doc(hidden)]
+    pub set: StructureSet,
+    #[doc(hidden)]
+    pub provenance: Vec<StructureProvenance>,
 }
 
 impl SourcedStructureSet {

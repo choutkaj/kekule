@@ -1,25 +1,28 @@
 //! When two tautomers are the same: their canonical SMILES.
-use crate::molecule::{Perceived, Perception};
+use crate::perception::{Perceived, Perception};
 use std::collections::BTreeSet;
 use std::num::NonZeroU16;
 
 use super::error;
 use super::frame::{Frame, State};
-use crate::algorithms::{
-    mapped_stereo_elements, perceive_aromaticity_in_place, perceive_valence, stereo_is_stale,
-    AddHydrogensOptions, ValenceOptions,
-};
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::ChemistryError;
-use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{
-    AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, StereoElementId,
-    StereoElementKind, ValenceValidation,
-};
+use crate::smiles::{self, SmilesWriteOptions};
 use crate::topology::Topology;
 use crate::topology::TopologyEditor;
 use crate::topology::{AtomIndex, BondIndex};
+use crate::{
+    hydrogens::AddHydrogensOptions,
+    perception::aromaticity::perceive_aromaticity_in_place,
+    perception::valence::{perceive_valence, ValenceOptions},
+    stereo::cleanup::{mapped_stereo_elements, stereo_is_stale},
+};
+use crate::{
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    perception::{AromaticityModel, ValenceValidation},
+    stereo::{StereoElementId, StereoElementKind},
+};
 
 /// A represented stereo element and what must not change for it to stay.
 #[derive(Debug)]
@@ -78,9 +81,9 @@ pub(super) fn stale_stereo(
             .remove_stereo_element(id)
             .expect("a cleared element is live");
     }
-    let (molecule, map) = editor.publish().map_err(error::publication)?;
+    let (molecule, map) = crate::normalization::finish_draft(editor).map_err(error::publication)?;
     let (own, dense): (Vec<_>, Vec<_>) =
-        mapped_stereo_elements(projected.graph().stereo_elements(), &map, &molecule)
+        mapped_stereo_elements(projected.stereo_elements(), &map, &molecule)
             .into_iter()
             .unzip();
     // The published copy is unperceived.
@@ -132,19 +135,24 @@ pub(super) fn canonical_key(
     };
     for index in 0..frame.atom_count() {
         let id = AtomIndex::new(index as u32);
-        let valence = explicit_valence(projected.graph(), id);
-        let atom = projected.graph.atom_mut(id).expect("live atom");
-        if let Some(radical) = atom.radical {
-            atom.radical = AtomRadical::new(radical.electron_count(), None);
+        let valence = explicit_valence(&projected, id);
+        let atom = projected.atom_mut_unchecked(id).expect("live atom");
+        if let Some(radical) = atom.radical() {
+            *atom = atom
+                .clone()
+                .with_radical(AtomRadical::new(radical.electron_count(), None));
         }
         if mobile.get(index) == Some(&false) {
-            let isotope = atom.isotope.map_or(0, NonZeroU16::get);
-            atom.isotope = NonZeroU16::new(isotope.saturating_add(500));
+            let isotope = atom.isotope().map_or(0, NonZeroU16::get);
+            *atom = atom
+                .clone()
+                .with_isotope(NonZeroU16::new(isotope.saturating_add(500)));
         }
         // However the input declares its hydrogens, one form is written.
-        atom.hydrogens = ImplicitHydrogens::Inferred;
-        atom.hydrogens =
+        *atom = atom.clone().with_hydrogens(ImplicitHydrogens::Inferred);
+        let hydrogens =
             hydrogen_declaration(atom, state.charges[index], valence, state.hydrogens[index]);
+        *atom = atom.clone().with_hydrogens(hydrogens);
     }
     let permissive = ValenceOptions {
         validation: ValenceValidation::Permissive,
@@ -183,7 +191,9 @@ pub(super) fn canonical_key(
         if marked {
             mark_unwritable_bonds(&mut editor);
         }
-        projected = editor.publish().map_err(error::publication)?.0;
+        projected = crate::normalization::finish_draft(editor)
+            .map_err(error::publication)?
+            .0;
         perception = perceive_hydrogens(&projected)?;
         restore_aromaticity(&projected, &mut perception, &ends);
     }
@@ -200,16 +210,19 @@ pub(super) fn canonical_key(
     match write(&projected, &perception) {
         Err(_) if has_directions => {
             let heavy = projected.atom_count();
-            projected
-                .add_hydrogens(&perception, AddHydrogensOptions::default())
-                .map_err(error::hydrogens)?;
+            crate::hydrogens::add_hydrogens(
+                &mut projected,
+                &perception,
+                AddHydrogensOptions::default(),
+            )
+            .map_err(error::hydrogens)?;
             perception = perceive_hydrogens(&projected)?;
             restore_aromaticity(&projected, &mut perception, &ends);
             // Ordinary hydrogen atoms would be written as counts again.
             for index in heavy..projected.atom_count() {
                 let id = AtomIndex::new(index as u32);
-                let atom = projected.graph.atom_mut(id).expect("live atom");
-                atom.isotope = NonZeroU16::new(999);
+                let atom = projected.atom_mut_unchecked(id).expect("live atom");
+                *atom = atom.clone().with_isotope(NonZeroU16::new(999));
             }
             let text = write(&projected, &perception)?;
             Ok(Key {
@@ -250,7 +263,6 @@ fn has_unwritable_bonds(molecule: &Topology) -> bool {
 /// two that tell donor from acceptor.
 fn mark_unwritable_bonds(editor: &mut TopologyEditor) {
     let bonds = editor
-        .graph()
         .bonds()
         .filter(|(_, bond)| matches!(bond.order(), BondOrder::Zero | BondOrder::Dative))
         .map(|(id, bond)| (id, bond.a(), bond.b(), bond.order()))

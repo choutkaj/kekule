@@ -1,10 +1,10 @@
 //! Hill-ordered molecular formulas.
-use crate::molecule::Perceived;
+use crate::perception::Perceived;
 
 use super::error::count_overflow;
 use crate::diagnostics::ChemistryError;
-use crate::molecule::{Element, UnknownHydrogenCount};
 use crate::topology::AtomIndex;
+use crate::{diagnostics::UnknownHydrogenCount, molecule::Element};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -175,8 +175,8 @@ pub(super) fn visit_constituents(
     for (atom_id, atom) in graph.atoms() {
         visit(
             atom_id,
-            atom.element,
-            atom.isotope.map(std::num::NonZero::get),
+            atom.element(),
+            atom.isotope().map(std::num::NonZero::get),
             1,
         )?;
         let implicit = graph.implicit_hydrogens(atom_id).ok_or_else(|| {

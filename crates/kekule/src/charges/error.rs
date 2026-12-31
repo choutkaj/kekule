@@ -1,8 +1,8 @@
 //! Failures to assign partial charges, as [`ChemistryError`]s.
 
 use super::ChargeModelName;
-use crate::algorithms::{atom_list, implicit_hydrogens_message};
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
+use crate::perception::{atom_list, implicit_hydrogens_message};
 use crate::topology::AtomIndex;
 use crate::units::Charge;
 

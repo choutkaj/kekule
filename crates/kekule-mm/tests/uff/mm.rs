@@ -604,9 +604,7 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
             .unwrap()
             .topology;
         let perception = kekule::perception::Perception::of(&molecule).unwrap();
-        molecule
-            .add_hydrogens(&perception, Default::default())
-            .unwrap();
+        kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
         let mut points: Vec<[f64; 3]> = heavy.to_vec();
         let mut placed = vec![0; molecule.atom_count()];
         for atom in molecule.atom_ids().skip(heavy.len()) {
