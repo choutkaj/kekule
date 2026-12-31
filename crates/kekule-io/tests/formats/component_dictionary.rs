@@ -27,7 +27,7 @@ use crate::support::{fixture, issue_containing};
 
 pub(crate) fn document(name: &str) -> MmcifDocument {
     let text = std::fs::read_to_string(fixture("components").join(name)).unwrap();
-    mmcif::parse_str(&text, Default::default()).unwrap()
+    mmcif::parse(&text).unwrap()
 }
 
 /// The excerpt's entries, histidine with its protonation variants.
@@ -403,9 +403,9 @@ fn options(connectivity: ConnectivityOptions) -> StructureInterpretOptions {
 }
 
 pub(crate) fn read_pdb(text: &str, connectivity: ConnectivityOptions) -> StructureInterpretation {
-    pdb::parse_str(text, Default::default())
+    pdb::parse(text)
         .unwrap()
-        .interpret(options(connectivity))
+        .interpret_with(&options(connectivity))
         .unwrap()
 }
 
@@ -487,9 +487,9 @@ fn atom_site(residue: &str, atoms: &[(String, String, [f64; 3])]) -> String {
 }
 
 fn read_mmcif(text: &str, connectivity: ConnectivityOptions) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
+    mmcif::parse(text)
         .unwrap()
-        .interpret(options(connectivity))
+        .interpret_with(&options(connectivity))
         .unwrap()
 }
 
@@ -575,14 +575,14 @@ fn a_dictionary_template_never_replaces_the_hydrogens_of_a_model() {
         dictionary: Some(dictionary()),
         ..PdbWriteOptions::default()
     };
-    let (text, _) = pdb::write(with.structure(), options).unwrap();
+    let (text, _) = pdb::write_with(with.structure(), &options).unwrap();
     let again = read_pdb(&text, with_dictionary());
     assert_eq!(chemistry(&again), chemistry(&with));
     let options = MmcifWriteOptions {
         dictionary: Some(dictionary()),
         ..MmcifWriteOptions::default()
     };
-    let (text, _) = mmcif::write([with.structure()], options).unwrap();
+    let (text, _) = mmcif::write_with([with.structure()], &options).unwrap();
     let again = read_mmcif(&text, with_dictionary());
     assert_eq!(chemistry(&again), chemistry(&with));
 }
@@ -600,7 +600,7 @@ fn a_callers_library_and_the_bundled_one_come_before_the_dictionary() {
         .replace("ACN C  O   DOUB", "ACN C  O   SING")
         .replace("ACN C  C1  SING", "ACN C  C1  DOUB");
     let mut library = ComponentLibrary::new();
-    let enol = mmcif::parse_str(&enol, Default::default()).unwrap();
+    let enol = mmcif::parse(&enol).unwrap();
     library.insert(Component::from_mmcif_block(&enol.blocks()[0]).unwrap());
     let read = |options| chemistry(&read_pdb(&text, options)).1;
     let both = ConnectivityOptions {
@@ -658,9 +658,9 @@ fn a_dictionary_that_cannot_be_read_fails_the_interpretation() {
     // An entry in memory needs no file.
     read_pdb(&acetone, connectivity.clone());
     let text = acetone.replace("ACN", "TRS");
-    let error = pdb::parse_str(&text, Default::default())
+    let error = pdb::parse(&text)
         .unwrap()
-        .interpret(options(connectivity))
+        .interpret_with(&options(connectivity))
         .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Io);
     assert!(error
@@ -692,7 +692,7 @@ fn written_files_leave_out_what_a_dictionary_gives_back() {
         ..PdbWriteOptions::default()
     };
     for options in [PdbWriteOptions::default(), options] {
-        let (text, _) = pdb::write(structure, options).unwrap();
+        let (text, _) = pdb::write_with(structure, &options).unwrap();
         assert_eq!(
             chemistry(&read_pdb(&text, with_dictionary())),
             chemistry(&source)
@@ -704,7 +704,7 @@ fn written_files_leave_out_what_a_dictionary_gives_back() {
         ..MmcifWriteOptions::default()
     };
     for (options, states_bonds) in [(MmcifWriteOptions::default(), true), (options, false)] {
-        let (text, _) = mmcif::write([structure], options).unwrap();
+        let (text, _) = mmcif::write_with([structure], &options).unwrap();
         assert_eq!(text.contains("_chem_comp_bond."), states_bonds);
         assert_eq!(
             chemistry(&read_mmcif(&text, with_dictionary())),
@@ -799,7 +799,7 @@ fn a_boronic_acid_bound_to_a_serine_is_a_borate() {
         dictionary: Some(dictionary()),
         ..PdbWriteOptions::default()
     };
-    let (text, _) = pdb::write(read.structure(), options).unwrap();
+    let (text, _) = pdb::write_with(read.structure(), &options).unwrap();
     assert_eq!(
         chemistry(&read_pdb(&text, with_dictionary())),
         chemistry(&read)
@@ -819,7 +819,7 @@ fn a_ketone_bound_to_a_serine_is_a_hemiketal() {
         dictionary: Some(dictionary()),
         ..PdbWriteOptions::default()
     };
-    let (text, _) = pdb::write(read.structure(), options).unwrap();
+    let (text, _) = pdb::write_with(read.structure(), &options).unwrap();
     assert_eq!(
         chemistry(&read_pdb(&text, with_dictionary())),
         chemistry(&read)

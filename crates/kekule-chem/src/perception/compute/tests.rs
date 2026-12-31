@@ -121,7 +121,7 @@ fn default_perception_does_not_assign_coordinate_only_stereo() {
     let inferred = crate::stereo::coordinates::infer_coordinate_stereo(
         &molecule,
         &positions,
-        Default::default(),
+        &Default::default(),
     )
     .expect("direct coordinate inference should succeed");
     assert_eq!(inferred.elements.len(), 1);
@@ -130,7 +130,7 @@ fn default_perception_does_not_assign_coordinate_only_stereo() {
     let (molecule, _, materialized) = crate::stereo::coordinates::materialize_coordinate_stereo(
         &molecule,
         &positions,
-        Default::default(),
+        &Default::default(),
     )
     .expect("explicit coordinate materialization should succeed");
     assert_eq!(materialized.created_elements.len(), 1);
@@ -251,7 +251,7 @@ fn direct_aromaticity_perception_accepts_localized_aromatic_input() {
     aromaticity_api::perceive_aromaticity(
         &molecule,
         &mut perception,
-        AromaticityOptions::default(),
+        &AromaticityOptions::default(),
     )
     .expect("localized aromatic representation should be perceived");
 
@@ -327,7 +327,7 @@ fn valence_reports_excess_common_valence() {
 
     let mol = mol.into_unchecked();
     let mut perception = Perception::empty(&mol);
-    let error = valence_api::perceive_valence(&mol, &mut perception, Default::default())
+    let error = valence_api::perceive_valence(&mol, &mut perception, &Default::default())
         .expect_err("pentavalent carbon should fail strict perception");
 
     assert_eq!(violations(&error).len(), 1);
@@ -335,7 +335,7 @@ fn valence_reports_excess_common_valence() {
     valence_api::perceive_valence(
         &mol,
         &mut perception,
-        ValenceOptions {
+        &ValenceOptions {
             validation: crate::perception::ValenceValidation::Permissive,
             ..ValenceOptions::default()
         },
@@ -376,7 +376,7 @@ fn failed_strict_valence_perception_preserves_complete_previous_perception_state
     perception.begin_aromaticity();
     let previous = perception.clone();
 
-    let error = valence_api::perceive_valence(&mol, &mut perception, Default::default())
+    let error = valence_api::perceive_valence(&mol, &mut perception, &Default::default())
         .expect_err("pentavalent carbon should fail strict perception");
 
     assert!(matches!(
@@ -401,7 +401,7 @@ fn valence_charge_adjustment_clamps_to_the_rdkit_periodic_table() {
 
     let molecule = molecule.into_unchecked();
     let mut perception = Perception::empty(&molecule);
-    valence_api::perceive_valence(&molecule, &mut perception, Default::default())
+    valence_api::perceive_valence(&molecule, &mut perception, &Default::default())
         .expect("RDKit UpdatePropertyCache clamps the effective atomic number even when strict");
     assert_eq!(
         perception
@@ -413,7 +413,7 @@ fn valence_charge_adjustment_clamps_to_the_rdkit_periodic_table() {
     valence_api::perceive_valence(
         &molecule,
         &mut perception,
-        ValenceOptions {
+        &ValenceOptions {
             validation: crate::perception::ValenceValidation::Permissive,
             ..ValenceOptions::default()
         },
@@ -444,7 +444,7 @@ fn valence_counts_high_degree_atoms_without_narrowing_or_panicking() {
 
     let mol = mol.into_unchecked();
     let mut perception = Perception::empty(&mol);
-    let error = valence_api::perceive_valence(&mol, &mut perception, Default::default())
+    let error = valence_api::perceive_valence(&mol, &mut perception, &Default::default())
         .expect_err("high-degree carbon should fail strict perception");
 
     assert_eq!(
@@ -488,7 +488,7 @@ fn valence_keeps_rdkit_hypervalent_anion_limits() {
         let accepted_report = valence_api::perceive_valence(
             &accepted_mol,
             &mut accepted_mol_perception,
-            Default::default(),
+            &Default::default(),
         );
         assert!(
             accepted_report.is_ok(),
@@ -512,7 +512,7 @@ fn valence_keeps_rdkit_hypervalent_anion_limits() {
         let rejected_error = valence_api::perceive_valence(
             &rejected_mol,
             &mut rejected_mol_perception,
-            Default::default(),
+            &Default::default(),
         )
         .expect_err("excess hypervalent anion valence should fail");
         assert!(
@@ -544,7 +544,7 @@ fn valence_accepts_rdkit_phosphorus_minus_one_and_hydride_compatibility_cases() 
     assert!(valence_api::perceive_valence(
         &hexafluorophosphate,
         &mut hexafluorophosphate_perception,
-        Default::default(),
+        &Default::default(),
     )
     .is_ok());
 
@@ -571,7 +571,7 @@ fn valence_accepts_rdkit_phosphorus_minus_one_and_hydride_compatibility_cases() 
     assert!(valence_api::perceive_valence(
         &bridged_hydride,
         &mut bridged_hydride_perception,
-        Default::default(),
+        &Default::default(),
     )
     .is_ok());
 }
@@ -599,7 +599,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
 
         let mol = mol.into_unchecked();
         let mut perception = Perception::empty(&mol);
-        let report = valence_api::perceive_valence(&mol, &mut perception, Default::default());
+        let report = valence_api::perceive_valence(&mol, &mut perception, &Default::default());
 
         assert!(report.is_ok(), "{symbol}{charge:+} should be supported");
         assert_eq!(
@@ -619,7 +619,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
 
         let mol = mol.into_unchecked();
         let mut perception = Perception::empty(&mol);
-        let report = valence_api::perceive_valence(&mol, &mut perception, Default::default());
+        let report = valence_api::perceive_valence(&mol, &mut perception, &Default::default());
 
         assert!(
             report.is_ok(),
@@ -657,7 +657,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
     let report = valence_api::perceive_valence(
         &mercury_cyanide,
         &mut mercury_cyanide_perception,
-        Default::default(),
+        &Default::default(),
     );
     assert!(report.is_ok(), "tetracyanomercurate should be supported");
     assert_eq!(
@@ -685,7 +685,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
     let report = valence_api::perceive_valence(
         &covalent_aluminum,
         &mut covalent_aluminum_perception,
-        Default::default(),
+        &Default::default(),
     );
 
     assert!(
@@ -717,7 +717,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
     let report = valence_api::perceive_valence(
         &neutral_magnesium,
         &mut neutral_magnesium_perception,
-        Default::default(),
+        &Default::default(),
     );
 
     assert!(

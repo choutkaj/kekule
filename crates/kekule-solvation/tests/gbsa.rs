@@ -34,9 +34,7 @@ fn largest() -> &'static Golden {
 
 /// The potential of a SMILES string's molecules, with their formal charges.
 fn formal(smiles: &str) -> Result<GbsaPotential, SolvationError> {
-    let topology = kekule::smiles::read(smiles, &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule::smiles::read(smiles).unwrap();
     GbsaPotential::new(&assign(&FormalCharges, topology).unwrap())
 }
 
@@ -228,11 +226,7 @@ fn components_sum_to_the_total_on_every_route() {
 #[test]
 fn gradients_match_finite_differences_with_a_metal() {
     const STEP: f64 = 1e-6;
-    let topology = Arc::new(
-        kekule::smiles::read("Cl[Zn-2](Cl)(Cl)Br", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(kekule::smiles::read("Cl[Zn-2](Cl)(Cl)Br").unwrap());
     let charges = assign(&EeqGraph, Arc::clone(&topology)).unwrap();
     let potential = GbsaPotential::new(&charges).unwrap();
     let points = [

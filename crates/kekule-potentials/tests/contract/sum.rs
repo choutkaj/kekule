@@ -9,8 +9,8 @@ use kekule::topology::AtomIndex;
 use kekule::units::MolarEnergy;
 use kekule_potentials::{
     minimize, ComponentKey, Energy, EnergyComponent, EvaluationError, EvaluationErrorKind,
-    MinimizationStatus, MinimizeOptions, Potential, PotentialError, PotentialErrorKind,
-    SingularGeometry, Sum, TermKey, Workspace, MAX_KEY_LEN,
+    MinimizationStatus, Potential, PotentialError, PotentialErrorKind, SingularGeometry, Sum,
+    TermKey, Workspace, MAX_KEY_LEN,
 };
 
 use crate::support::{
@@ -181,9 +181,7 @@ fn builds_reject_inconsistent_parts() {
     );
     // An independently equal topology does not share the layout.
     let other = structure_of(
-        kekule::smiles::read("CCO", &Default::default())
-            .unwrap()
-            .topology,
+        kekule::smiles::read("CCO").unwrap(),
         &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
     );
     assert_eq!(
@@ -248,9 +246,7 @@ fn build_errors_are_sentences() {
         "Two parts of the sum are labeled \"test.bowl\"."
     );
     let other = structure_of(
-        kekule::smiles::read("CCO", &Default::default())
-            .unwrap()
-            .topology,
+        kekule::smiles::read("CCO").unwrap(),
         &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
     );
     assert_eq!(
@@ -425,9 +421,7 @@ fn the_first_failing_part_fails_the_sum() {
     );
     // A view of another topology is rejected by the sum itself.
     let other = structure_of(
-        kekule::smiles::read("CCO", &Default::default())
-            .unwrap()
-            .topology,
+        kekule::smiles::read("CCO").unwrap(),
         &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
     );
     let mismatch = Err(EvaluationErrorKind::TopologyMismatch(
@@ -470,7 +464,7 @@ fn sums_nest_and_minimize() {
     );
     let view = structure.as_structure_view();
     assert_into_matches(&outer, view, &mut Workspace::new());
-    let result = minimize(&outer, view, &MinimizeOptions::default()).unwrap();
+    let result = minimize(&outer, view).unwrap();
     assert_eq!(result.status, MinimizationStatus::Converged);
     let final_energy = result.final_evaluation.energy();
     assert_eq!(final_energy.components().len(), 4);

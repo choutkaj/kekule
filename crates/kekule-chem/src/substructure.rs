@@ -11,14 +11,14 @@
 //! use kekule::substructure::{PreparedTarget, SubstructureMatchOptions};
 //! use kekule::{smarts, smiles};
 //!
-//! let toluene = smiles::read("Cc1ccccc1", &Default::default())?.topology;
+//! let toluene = smiles::read("Cc1ccccc1")?;
 //! let perception = kekule::perception::Perception::of(&toluene)?;
-//! let aromatic_carbon = smarts::parse_str("c", Default::default())?;
+//! let aromatic_carbon = smarts::parse("c")?;
 //! let target = PreparedTarget::new(kekule::perception::Perceived::new(&toluene, &perception)?);
-//! let matches = target.all(&aromatic_carbon, SubstructureMatchOptions::default())?;
+//! let matches = target.all(&aromatic_carbon)?;
 //! assert_eq!(matches.len(), 6);
-//! let nitrogen = smarts::parse_str("N", Default::default())?;
-//! assert!(target.first(&nitrogen, Default::default())?.is_none());
+//! let nitrogen = smarts::parse("N")?;
+//! assert!(target.first(&nitrogen)?.is_none());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

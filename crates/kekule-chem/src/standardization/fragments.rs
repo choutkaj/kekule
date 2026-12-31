@@ -135,9 +135,7 @@ pub(super) fn remove_salts_and_solvents(mixture: &mut Mixture) -> Result<(), Che
     static QUERIES: OnceLock<Vec<QueryGraph>> = OnceLock::new();
     let queries = QUERIES.get_or_init(|| {
         (KNOWN.iter())
-            .map(|(_, pattern)| {
-                smarts::parse_str(pattern, Default::default()).expect("built-in SMARTS is valid")
-            })
+            .map(|(_, pattern)| smarts::parse(pattern).expect("built-in SMARTS is valid"))
             .collect()
     });
     for (&(name, _), query) in KNOWN.iter().zip(queries) {

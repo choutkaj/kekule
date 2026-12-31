@@ -22,7 +22,7 @@
 //!
 //! use kekule::perception::{Perceived, Perception};
 //!
-//! let ethanol = kekule::smiles::read("CCO", &Default::default())?.topology;
+//! let ethanol = kekule::smiles::read("CCO")?;
 //! // SMILES leaves ethanol's hydrogens to inference.
 //! let unperceived = Perception::empty(&ethanol);
 //! let error = molecular_formula(Perceived::new(&ethanol, &unperceived)?).unwrap_err();
@@ -51,7 +51,9 @@ pub use data::most_abundant_isotope;
 use formula::visit_constituents;
 pub use formula::{molecular_formula, MolecularFormula};
 pub use mass::{atomic_mass, average_mass, monoisotopic_mass};
-pub use rotatable_bonds::{rotatable_bonds, RotatableBondOptions, RotatableBondSet};
+pub use rotatable_bonds::{
+    rotatable_bonds, rotatable_bonds_with, RotatableBondOptions, RotatableBondSet,
+};
 
 #[cfg(test)]
 mod tests;

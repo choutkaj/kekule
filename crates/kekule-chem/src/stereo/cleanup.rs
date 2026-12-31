@@ -43,8 +43,8 @@ pub use geometry::{coordinates_contradict, tetrahedral_orientation_at};
 pub(crate) use perception::prepared as perceived_for_stereo;
 use perception::prepared;
 pub use perception::{
-    cleanup_stereo, detect_stereo_candidates, plan_stereo_cleanup, StereoCleanupReport,
-    StereoDetectionOptions,
+    cleanup_stereo, cleanup_stereo_with, detect_stereo_candidates, detect_stereo_candidates_with,
+    plan_stereo_cleanup, StereoCleanupReport, StereoDetectionOptions,
 };
 
 /// A stereogenic site found by [`detect_stereo_candidates`], with the

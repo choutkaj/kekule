@@ -3,7 +3,8 @@
 
 use kekule_analysis::diagnostics::AnalysisErrorKind;
 use kekule_analysis::structure::validation::{
-    validate, ValidationIssue, ValidationIssueKind, ValidationOption, ValidationOptions,
+    validate, validate_with, ValidationIssue, ValidationIssueKind, ValidationOption,
+    ValidationOptions,
 };
 use kekule_chem::smiles;
 use kekule_core::math::Point3;
@@ -20,11 +21,7 @@ fn structure(smiles: &str, points: &[[f64; 3]]) -> Structure {
         .map(|&[x, y, z]| Point3::new(x, y, z))
         .collect::<Vec<_>>();
     let positions = Positions::from_angstrom(points).unwrap();
-    Structure::new(
-        smiles::read(smiles, &Default::default()).unwrap().topology,
-        positions,
-    )
-    .unwrap()
+    Structure::new(smiles::read(smiles).unwrap(), positions).unwrap()
 }
 
 /// A fixture's first coordinate model, as read.
@@ -43,26 +40,22 @@ fn read(text: &str, pdb: bool) -> Structure {
         ..StructureInterpretOptions::default()
     };
     let interpretation = if pdb {
-        kekule_io::pdb::parse_str(text, Default::default())
+        kekule_io::pdb::parse(text)
             .unwrap()
-            .interpret(options)
+            .interpret_with(&options)
     } else {
-        kekule_io::mmcif::parse_str(text, Default::default())
+        kekule_io::mmcif::parse(text)
             .unwrap()
-            .interpret(options)
+            .interpret_with(&options)
     };
     interpretation.unwrap().into_structure()
 }
 
 fn issues(structure: &Structure, atoms: Option<&AtomSelection>) -> Vec<ValidationIssue> {
-    validate(
-        structure.as_structure_view(),
-        atoms,
-        &ValidationOptions::default(),
-    )
-    .unwrap()
-    .issues
-    .to_vec()
+    validate(structure.as_structure_view(), atoms)
+        .unwrap()
+        .issues
+        .to_vec()
 }
 
 fn kinds(issues: &[ValidationIssue]) -> Vec<ValidationIssueKind> {
@@ -94,7 +87,6 @@ fn ideal_molecules_have_no_issues() {
     let report = validate(
         structure("C([H])([H])([H])[H]", &methane()).as_structure_view(),
         None,
-        &ValidationOptions::default(),
     )
     .unwrap();
     assert_eq!(report.atom_count, 5);
@@ -273,12 +265,7 @@ fn issues_touching_validated_atoms_are_reported() {
         .iter()
         .all(|issue| issue.atoms().iter().any(|atom| atom.index() == 4)));
     // Every issue, each once, from the whole structure.
-    let report = validate(
-        both.as_structure_view(),
-        None,
-        &ValidationOptions::default(),
-    )
-    .unwrap();
+    let report = validate(both.as_structure_view(), None).unwrap();
     assert_eq!(report.atom_count, 6);
     assert_eq!(report.issues_of(ValidationIssueKind::Clash).len(), 4);
     assert_eq!(report.issues_of(ValidationIssueKind::BondLength).len(), 1);
@@ -369,7 +356,7 @@ fn open_valences(structure: &Structure) -> Vec<(String, String, usize, Vec<u8>)>
         ..ValidationOptions::default()
     };
     assert!(options.open_polymer_valences_reported);
-    let report = validate(structure.as_structure_view(), None, &options).unwrap();
+    let report = validate_with(structure.as_structure_view(), None, &options).unwrap();
     let rest = |issues: &[ValidationIssue]| {
         issues
             .iter()
@@ -448,7 +435,7 @@ fn open_polymer_valences_are_reported_on_request() {
 fn options_and_selections_are_checked() {
     let methane = structure("C", &[[0.0, 0.0, 0.0]]);
     let rejected = |options: ValidationOptions| {
-        validate(methane.as_structure_view(), None, &options).unwrap_err()
+        validate_with(methane.as_structure_view(), None, &options).unwrap_err()
     };
     assert_eq!(
         rejected(ValidationOptions {
@@ -489,17 +476,12 @@ fn options_and_selections_are_checked() {
         bond_tolerance: 0.05,
         ..ValidationOptions::default()
     };
-    let report = validate(long.as_structure_view(), None, &strict).unwrap();
+    let report = validate_with(long.as_structure_view(), None, &strict).unwrap();
     assert_eq!(kinds(&report.issues), [ValidationIssueKind::BondLength]);
 
     let other = structure("C", &[[0.0, 0.0, 0.0]]);
     let foreign = AtomSelection::all(other.shared_topology());
-    let error = validate(
-        long.as_structure_view(),
-        Some(&foreign),
-        &ValidationOptions::default(),
-    )
-    .unwrap_err();
+    let error = validate(long.as_structure_view(), Some(&foreign)).unwrap_err();
     assert_eq!(
         error.to_string(),
         "The atom selection has a different topology layout."
@@ -557,7 +539,7 @@ fn with_allowance(angstroms: f64) -> ValidationOptions {
 }
 
 fn clashes(structure: &Structure, options: &ValidationOptions) -> Vec<(Vec<usize>, f64, f64)> {
-    validate(structure.as_structure_view(), None, options)
+    validate_with(structure.as_structure_view(), None, options)
         .unwrap()
         .issues
         .iter()
@@ -656,7 +638,7 @@ fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
         ..ValidationOptions::default()
     };
     let pairs = |options: &ValidationOptions| {
-        validate(zinc_finger.as_structure_view(), None, options)
+        validate_with(zinc_finger.as_structure_view(), None, options)
             .unwrap()
             .issues_of(ValidationIssueKind::Clash)
             .iter()
@@ -707,7 +689,7 @@ fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
 fn the_hydrogen_bond_allowance_is_checked() {
     let methane = structure("C", &[[0.0, 0.0, 0.0]]);
     let checked = |angstroms: f64| {
-        validate(
+        validate_with(
             methane.as_structure_view(),
             None,
             &with_allowance(angstroms),

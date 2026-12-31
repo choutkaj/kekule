@@ -27,7 +27,7 @@ fn read_sdf_records_with_options(
     input: &str,
     options: SdfReadOptions,
 ) -> Result<Vec<SdfRead>, Box<dyn std::error::Error>> {
-    Ok(sdf::records(input.as_bytes(), &options).collect::<Result<_, _>>()?)
+    Ok(sdf::records_with(input.as_bytes(), &options).collect::<Result<_, _>>()?)
 }
 
 fn read_sdf_molecules_with_options(
@@ -143,17 +143,17 @@ One
 M  END
 ";
     let stray = format!("{molfile}orphan text\n$$$$\n");
-    let error = sdf::read(&stray, &Default::default())
-        .expect_err("unstructured post-CTAB content must not be discarded");
+    let error =
+        sdf::read_record(&stray).expect_err("unstructured post-CTAB content must not be discarded");
     assert!(error.message().contains("outside a data field"));
 
     let delimited_field = format!("{molfile}>  <FIELD>\nvalue\n$$$$\n");
-    let record = sdf::read(&delimited_field, &Default::default())
+    let record = sdf::read_record(&delimited_field)
         .expect("the record delimiter unambiguously terminates the final field");
     assert_eq!(record.data_fields[0].value(), "value");
 
     let unterminated_field = format!("{molfile}>  <FIELD>\nvalue\n");
-    let error = sdf::read(
+    let error = sdf::read_record_with(
         &unterminated_field,
         &SdfReadOptions {
             lenient: true,
@@ -177,7 +177,7 @@ $$$$
 ";
     let two_records = format!("{record}{record}");
 
-    let record_count_error = sdf::records(
+    let record_count_error = sdf::records_with(
         two_records.as_bytes(),
         &SdfReadOptions {
             max_records: 1,
@@ -189,7 +189,7 @@ $$$$
     assert_eq!(record_count_error.record(), Some(2));
     assert!(record_count_error.message().contains("record limit"));
 
-    let record_size_error = sdf::read(
+    let record_size_error = sdf::read_record_with(
         record,
         &SdfReadOptions {
             max_record_bytes: 1,
@@ -211,9 +211,9 @@ fn sdf_v2000_fields_round_trip_leading_greater_than_lines_and_reject_unsafe_meta
         data_fields: &fields,
         ..SdfRecordSource::structure(&structure)
     };
-    let written = sdf::write(
+    let written = sdf::write_with(
         [record],
-        sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+        &sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V2000,
             ..molfile::MolfileWriteOptions::default()
         }),
@@ -250,9 +250,9 @@ fn sdf_v2000_fields_round_trip_leading_greater_than_lines_and_reject_unsafe_meta
             data_fields: &fields,
             ..SdfRecordSource::structure(&structure)
         };
-        let error = sdf::write(
+        let error = sdf::write_with(
             [record],
-            sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+            &sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V2000,
                 ..molfile::MolfileWriteOptions::default()
             }),
@@ -275,14 +275,13 @@ fn record_locations_count_lines_of_the_original_input() {
         (lf.replace('\n', "\r\n"), known.replace('\n', "\r\n")),
         (lf.replace('\n', "\r"), known.replace('\n', "\r")),
     ] {
-        let reads =
-            kekule_io::sdf::records(unknown.as_bytes(), &Default::default()).collect::<Vec<_>>();
+        let reads = kekule_io::sdf::records(unknown.as_bytes()).collect::<Vec<_>>();
         let [Ok(_), Err(error)] = reads.as_slice() else {
             panic!("the first record reads and the second fails: {reads:?}");
         };
         assert_eq!(error.record(), Some(2));
         assert_eq!(error.location(), Some(SourceLocation::at_line(13)));
-        let reads = kekule_io::sdf::records(known.as_bytes(), &Default::default())
+        let reads = kekule_io::sdf::records(known.as_bytes())
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         let record = &reads[1].molfile;
@@ -387,9 +386,9 @@ $$$$
 ";
 
     let records = read_sdf_records(input).expect("sdf should parse");
-    let sdf = sdf::write(
+    let sdf = sdf::write_with(
         &records,
-        sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+        &sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V2000,
             ..molfile::MolfileWriteOptions::default()
         }),

@@ -28,7 +28,7 @@
 //! ```
 //! use kekule::diagnostics::{DiagnosticKind, Format, FormatStage};
 //!
-//! let error = kekule::smiles::read("C1CC", &Default::default()).unwrap_err();
+//! let error = kekule::smiles::read_record("C1CC").unwrap_err();
 //! assert_eq!(error.format(), Format::Smiles);
 //! assert_eq!(error.stage(), FormatStage::Parse);
 //! assert_eq!(error.kind(), DiagnosticKind::Syntax);

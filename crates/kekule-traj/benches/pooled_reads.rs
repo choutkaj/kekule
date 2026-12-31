@@ -140,7 +140,7 @@ fn benchmark(
     topology: &Arc<Topology>,
     threads: usize,
 ) -> Result<(), Box<dyn Error>> {
-    let trajectory = open_indexed_trajectory(path, Arc::clone(topology), Default::default())
+    let trajectory = open_indexed_trajectory(path, Arc::clone(topology))
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)?;
     let frames = trajectory.len();
     let reads = frames * PASSES;
@@ -220,10 +220,10 @@ fn write(
     let side = (atoms as f64).cbrt().ceil() as usize;
     let edge = side as f64 * 0.2 + 1.0;
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         file,
         Arc::clone(topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("bench.xtc".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
         },

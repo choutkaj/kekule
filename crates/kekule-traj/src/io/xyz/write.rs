@@ -37,16 +37,27 @@ impl<W> fmt::Debug for XyzWriter<W> {
 impl<W: Write> XyzWriter<W> {
     /// A writer of `topology` frames to `writer`. Nothing is written until the first frame.
     ///
+    /// Uses the default options; [`Self::new_with`] takes others.
+    ///
     /// # Errors
     ///
     /// Returns [`TrajectoryIoErrorKind::Unsupported`] for a topology without
     /// atoms.
-    pub fn new(
+    pub fn new(writer: W, topology: impl Into<Arc<Topology>>) -> Result<Self, TrajectoryIoError> {
+        Self::new_with(writer, topology, &Default::default())
+    }
+
+    /// [`Self::new`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn new_with(
         writer: W,
         topology: impl Into<Arc<Topology>>,
-        options: impl Into<TrajectoryWriteOptions>,
+        options: &TrajectoryWriteOptions,
     ) -> Result<Self, TrajectoryIoError> {
-        let options = options.into();
+        let options = options.clone();
         let source_label = options.stream_label(FORMAT);
         Self::open(writer, topology.into(), options.xyz_options, source_label)
     }
@@ -60,8 +71,8 @@ impl<W: Write> XyzWriter<W> {
         source_label: String,
     ) -> Result<Self, TrajectoryIoError> {
         require_atoms(FORMAT, topology.atom_count(), &source_label)?;
-        let frames =
-            XyzFrameWriter::new(Arc::clone(&topology), options.clone(), None).map_err(|error| {
+        let frames = XyzFrameWriter::new(Arc::clone(&topology), &options.clone(), None).map_err(
+            |error| {
                 codec_context(
                     TrajectoryIoErrorKind::InvalidFrame,
                     TrajectoryIoOperation::Open,
@@ -69,7 +80,8 @@ impl<W: Write> XyzWriter<W> {
                     &source_label,
                     Reason::owned(error.to_string()),
                 )
-            })?;
+            },
+        )?;
         Ok(Self {
             writer,
             options,

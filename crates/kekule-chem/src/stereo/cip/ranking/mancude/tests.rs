@@ -2,9 +2,7 @@ use super::*;
 use crate::perception::{Perceived, Perception};
 
 fn perceived(smiles: &str) -> (Topology, Perception) {
-    let molecule = crate::smiles::read(smiles, &Default::default())
-        .expect("read")
-        .topology;
+    let molecule = crate::smiles::read(smiles).expect("read");
     let perception = Perception::of(&molecule).expect("perceive");
     (molecule, perception)
 }

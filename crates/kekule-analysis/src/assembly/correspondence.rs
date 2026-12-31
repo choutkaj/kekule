@@ -15,8 +15,8 @@ use kekule_io::assembly::AssemblyOperation;
 /// ```no_run
 /// use kekule::mmcif;
 ///
-/// let document = mmcif::parse_str(&std::fs::read_to_string("4hhb.cif")?, Default::default())?;
-/// let entry = document.interpret(Default::default())?;
+/// let document = mmcif::parse(&std::fs::read_to_string("4hhb.cif")?)?;
+/// let entry = document.interpret()?;
 /// let assembly = &entry.provenance().assemblies()[0];
 /// let built = kekule::assembly::assemble(&assembly, entry.structure())?;
 ///

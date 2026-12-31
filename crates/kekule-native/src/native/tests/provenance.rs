@@ -1,7 +1,7 @@
 //! Native round trips of provenance that holds every variant of every field,
 //! and rejection of corrupt provenance.
 
-use crate::native::{self, NativeReadOptions, NativeSource, NativeWriteOptions};
+use crate::native::{self, NativeSource};
 use kekule_core::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use kekule_core::diagnostics::{DiagnosticKind, Format};
 use kekule_core::math::{Matrix3, PeriodicCell, Point3, Vector3};
@@ -270,16 +270,16 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
 
 /// The first coordinate model of [`MODELS`] and the set of both models.
 pub(super) fn parts() -> (Structure, StructureSet) {
-    let document = kekule_io::mmcif::parse_str(MODELS, Default::default()).unwrap();
+    let document = kekule_io::mmcif::parse(MODELS).unwrap();
     let structure = document
-        .interpret(kekule_io::formats::StructureInterpretOptions {
+        .interpret_with(&kekule_io::formats::StructureInterpretOptions {
             model_selection: kekule_io::formats::ModelSelection::First,
             ..Default::default()
         })
         .unwrap()
         .into_structure();
     let set = document
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .unwrap()
         .into_structure_set();
     (structure, set)
@@ -302,7 +302,7 @@ fn x_angstroms(set: &StructureSet) -> Vec<Vec<f64>> {
 pub(super) fn read(
     bytes: &[u8],
 ) -> Result<crate::native::NativeObject, kekule_core::diagnostics::FormatError> {
-    native::read(bytes, NativeReadOptions::default())
+    native::read(bytes)
 }
 
 #[test]
@@ -326,29 +326,21 @@ fn every_provenance_field_round_trips() {
         .iter()
         .all(|position| position.y == 0.0 && position.z == 0.0)));
     let provenance = provenance(false);
-    let bytes = native::write(
-        NativeSource::sourced_structure(&structure, &provenance),
-        NativeWriteOptions::default(),
-    )
-    .unwrap()
-    .0;
+    let bytes = native::write(NativeSource::sourced_structure(&structure, &provenance))
+        .unwrap()
+        .0;
     let decoded = read(&bytes).unwrap().into_sourced_structure().unwrap();
     assert_eq!(decoded.provenance(), &provenance);
     assert_eq!(decoded.structure().positions(), structure.positions());
-    let again = native::write(&decoded, NativeWriteOptions::default())
-        .unwrap()
-        .0;
+    let again = native::write(&decoded).unwrap().0;
     assert!(
         again == bytes,
         "re-encoding decoded provenance changed its bytes"
     );
     let provenances = vec![provenance, self::provenance(true)];
-    let bytes = native::write(
-        NativeSource::sourced_structure_set(&set, &provenances),
-        NativeWriteOptions::default(),
-    )
-    .unwrap()
-    .0;
+    let bytes = native::write(NativeSource::sourced_structure_set(&set, &provenances))
+        .unwrap()
+        .0;
     assert_eq!(bytes[12], 3, "a structure set");
     let decoded = read(&bytes).unwrap().into_sourced_structure_set().unwrap();
     assert_eq!(decoded.provenance(), provenances.as_slice());
@@ -363,9 +355,7 @@ fn every_provenance_field_round_trips() {
             (original.time(), original.step())
         );
     }
-    let again = native::write(&decoded, NativeWriteOptions::default())
-        .unwrap()
-        .0;
+    let again = native::write(&decoded).unwrap().0;
     assert!(
         again == bytes,
         "re-encoding decoded provenance changed its bytes"
@@ -414,12 +404,9 @@ fn decoded_assembly_operations_are_rigid() {
         Vector3::new(0.0, 1.0, 0.0),
         Vector3::new(0.0, 0.0, 1.0),
     );
-    let bytes = native::write(
-        NativeSource::sourced_structure(&structure, &provenance),
-        NativeWriteOptions::default(),
-    )
-    .unwrap()
-    .0;
+    let bytes = native::write(NativeSource::sourced_structure(&structure, &provenance))
+        .unwrap()
+        .0;
     let error = read(&bytes).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::InvalidValue, "{error}");
     assert!(
@@ -434,15 +421,10 @@ fn decoded_assembly_operations_are_rigid() {
 fn corrupt_provenance_fails_cleanly() {
     let (structure, _) = parts();
     let provenance = provenance(true);
-    let plain = native::write(&structure, NativeWriteOptions::default())
+    let plain = native::write(&structure).unwrap().0;
+    let bytes = native::write(NativeSource::sourced_structure(&structure, &provenance))
         .unwrap()
         .0;
-    let bytes = native::write(
-        NativeSource::sourced_structure(&structure, &provenance),
-        NativeWriteOptions::default(),
-    )
-    .unwrap()
-    .0;
     // The provenance's chunk follows the structure's, before the end marker.
     let start = plain.len() - 8;
     assert_eq!((plain[12], bytes[12]), (2, 2));
@@ -531,7 +513,7 @@ fn stored_indices_outside_the_structure_fail() {
     // The writer refuses such provenance, and the reader rejects the bytes
     // that encoding it anyway gives.
     let rejected = |source: NativeSource<'_>, message: &str| {
-        let error = native::write(source, NativeWriteOptions::default()).unwrap_err();
+        let error = native::write(source).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Inconsistent, "{error}");
         let chain = crate::test_fixtures::error_chain(&error);
         assert!(chain.contains(message), "{chain}");
@@ -560,12 +542,9 @@ fn stored_indices_outside_the_structure_fail() {
 fn trailing_bytes_of_an_entry_are_skipped() {
     let (structure, _) = parts();
     let provenance = provenance(true);
-    let bytes = native::write(
-        NativeSource::sourced_structure(&structure, &provenance),
-        NativeWriteOptions::default(),
-    )
-    .unwrap()
-    .0;
+    let bytes = native::write(NativeSource::sourced_structure(&structure, &provenance))
+        .unwrap()
+        .0;
     // An assembly's entry is its length, then its identifier "1", then its
     // details, each string after its length.
     let entry = find(&bytes, b"complete icosahedral") - 4 - 5;
@@ -589,11 +568,7 @@ fn trailing_bytes_of_an_entry_are_skipped() {
 fn sourced_structure_sets_need_one_provenance_per_geometry() {
     let (_, set) = parts();
     let provenances = vec![provenance(false)];
-    let error = native::write(
-        NativeSource::sourced_structure_set(&set, &provenances),
-        NativeWriteOptions::default(),
-    )
-    .unwrap_err();
+    let error = native::write(NativeSource::sourced_structure_set(&set, &provenances)).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
         error.to_string(),
@@ -604,7 +579,7 @@ fn sourced_structure_sets_need_one_provenance_per_geometry() {
         set,
         provenance: Vec::new(),
     };
-    assert!(native::write(&sourced, NativeWriteOptions::default()).is_err());
+    assert!(native::write(&sourced).is_err());
 }
 
 /// The provenance of the fixture `sourced_structure_every_code`: that of
@@ -658,12 +633,9 @@ fn record_every_code() {
     );
     let (structure, _) = parts();
     let provenance = every_code_provenance();
-    let bytes = native::write(
-        NativeSource::sourced_structure(&structure, &provenance),
-        NativeWriteOptions::default(),
-    )
-    .unwrap()
-    .0;
+    let bytes = native::write(NativeSource::sourced_structure(&structure, &provenance))
+        .unwrap()
+        .0;
     let generation = directory.file_name().unwrap().to_str().unwrap().to_owned();
     let seeds =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/native");

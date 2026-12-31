@@ -36,10 +36,7 @@ C C2 GLY A 1 1 1.0 0.0 0.0
 /// cell is orthorhombic, and the messages of the report's issues about the
 /// unit cell.
 fn orthorhombic_cell(text: &str) -> (Option<[f64; 3]>, Vec<String>) {
-    let interpreted = mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let interpreted = mmcif::parse(text).unwrap().interpret().unwrap();
     let omissions = interpreted
         .report()
         .issues
@@ -101,10 +98,7 @@ fn mmcif_cell_is_the_structure_cell_only_for_a_whole_unit_cell() {
         let text = MINIMAL_MMCIF.replacen("data_demo\n", &format!("data_demo\n{header}"), 1);
         let (actual, omissions) = orthorhombic_cell(&text);
         assert_eq!(omissions, Vec::<String>::new(), "{header}");
-        let interpreted = mmcif::parse_str(&text, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
+        let interpreted = mmcif::parse(&text).unwrap().interpret().unwrap();
         assert_eq!(interpreted.provenance().space_group(), stated, "{header}");
         match (actual, expected) {
             (Some(actual), Some(expected)) => {
@@ -120,10 +114,7 @@ fn mmcif_cell_is_the_structure_cell_only_for_a_whole_unit_cell() {
         &format!("data_demo\n{}", cell("20 abc 40")),
         1,
     );
-    let error = mmcif::parse_str(&malformed, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap_err();
+    let error = mmcif::parse(&malformed).unwrap().interpret().unwrap_err();
     assert_eq!(
         error.message(),
         "The _cell.length_b value \"abc\" is not a number."
@@ -148,31 +139,24 @@ duplicate covale A C1 A C2 {order}
 
 #[test]
 fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std::error::Error>> {
-    use kekule_io::formats::StructureInterpretOptions;
     use kekule_io::mmcif::{
         self, MmcifBlock, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
     };
     use kekule_io::provenance::EntityKind;
 
-    let document = mmcif::parse_str(MINIMAL_MMCIF, Default::default())?;
-    assert_eq!(
-        document,
-        mmcif::parse_str(MINIMAL_MMCIF, mmcif::MmcifParseOptions::default())?
-    );
-    let interpreted = document.interpret(Default::default())?;
+    let document = mmcif::parse(MINIMAL_MMCIF)?;
+    assert_eq!(document, mmcif::parse(MINIMAL_MMCIF)?);
+    let interpreted = document.interpret()?;
     let block: &MmcifBlock = &document.blocks()[0];
-    let block_interpreted = block.interpret(Default::default())?;
-    let method_default = block.interpret(Default::default())?;
-    let method_explicit = block.interpret(StructureInterpretOptions::default())?;
+    let block_interpreted = block.interpret()?;
+    let method_default = block.interpret()?;
+    let method_explicit = block.interpret()?;
 
     assert_eq!(document.blocks().len(), 1);
     assert_eq!(interpreted.provenance().block_name(), "demo");
     assert_eq!(block_interpreted.report(), interpreted.report());
     assert_eq!(method_default.report(), method_explicit.report());
-    assert_eq!(
-        document.interpret(Default::default())?.report(),
-        method_default.report()
-    );
+    assert_eq!(document.interpret()?.report(), method_default.report());
     assert_eq!(block_interpreted.topology(), interpreted.topology());
     assert_eq!(
         block_interpreted.structure().positions(),
@@ -188,52 +172,33 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     let owned_structure = method_default.into_structure();
     assert!(owned_topology.shares_layout(owned_structure.topology()));
     assert_eq!(
-        *block.interpret(Default::default())?.into_topology(),
-        *block
-            .interpret(Default::default())?
-            .into_structure()
-            .topology()
+        *block.interpret()?.into_topology(),
+        *block.interpret()?.into_structure().topology()
     );
-    assert_eq!(
-        block
-            .interpret(Default::default())?
-            .into_topology()
-            .molecule_count(),
-        1
-    );
+    assert_eq!(block.interpret()?.into_topology().molecule_count(), 1);
     // Every format namespace pairs `interpret(document)` with
     // `interpret_with_options`, and a single-block document projects like
     // its block.
-    let explicit = document.interpret(StructureInterpretOptions::default())?;
+    let explicit = document.interpret()?;
     assert_eq!(explicit.report(), interpreted.report());
     for from_document in [
-        document.interpret(Default::default())?.into_structure(),
-        document
-            .interpret(StructureInterpretOptions::default())?
-            .into_structure(),
+        document.interpret()?.into_structure(),
+        document.interpret()?.into_structure(),
     ] {
-        let from_block = block.interpret(Default::default())?.into_structure();
+        let from_block = block.interpret()?.into_structure();
         assert_eq!(from_document.topology(), from_block.topology());
         assert_eq!(from_document.positions(), from_block.positions());
     }
     assert_eq!(
-        document.interpret(Default::default())?.into_topology(),
-        block.interpret(Default::default())?.into_topology()
+        document.interpret()?.into_topology(),
+        block.interpret()?.into_topology()
     );
     assert_eq!(
-        *document.interpret(Default::default())?.into_topology(),
-        *block
-            .interpret(Default::default())?
-            .into_structure()
-            .topology()
+        *document.interpret()?.into_topology(),
+        *block.interpret()?.into_structure().topology()
     );
-    let set = document.interpret_structure_set(Default::default())?;
-    assert_eq!(
-        set.reports(),
-        document
-            .interpret_structure_set(kekule_io::formats::StructureSetInterpretOptions::default())?
-            .reports()
-    );
+    let set = document.interpret_structure_set()?;
+    assert_eq!(set.reports(), document.interpret_structure_set()?.reports());
     // The one model is the set's one geometry: two carbons 1 A apart.
     assert_eq!(set.structure_set().len(), 1);
     assert!(set
@@ -253,23 +218,20 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     assert_eq!(x(0).x, 0.0);
     assert!((x(1).x - 1.0).abs() <= 1e-12);
     assert_eq!((x(1).y, x(1).z), (0.0, 0.0));
-    let two_blocks = mmcif::parse_str(
-        &format!("{MINIMAL_MMCIF}{}", MINIMAL_MMCIF.replace("demo", "other")),
-        Default::default(),
-    )?;
+    let two_blocks = mmcif::parse(&format!(
+        "{MINIMAL_MMCIF}{}",
+        MINIMAL_MMCIF.replace("demo", "other")
+    ))?;
     // The same failure, whichever projection follows interpretation.
     assert_eq!(
         format!(
             "{:?}",
             two_blocks
-                .interpret(Default::default())
+                .interpret()
                 .map(|interpretation| interpretation.into_structure())
                 .unwrap_err()
         ),
-        format!(
-            "{:?}",
-            two_blocks.interpret(Default::default()).unwrap_err()
-        )
+        format!("{:?}", two_blocks.interpret().unwrap_err())
     );
     assert_eq!(interpreted.provenance().selected_model(), Some("1"));
     assert_eq!(interpreted.topology().molecule_count(), 1);
@@ -287,24 +249,24 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     let mut block2 = mmcif::MmcifBlockSource::structure(interpreted.structure());
     block2.entities =
         mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance()));
-    let written = mmcif::write([block2], MmcifWriteOptions::default()).map(|(text, _)| text)?;
+    let written = mmcif::write([block2]).map(|(text, _)| text)?;
     assert!(written.starts_with("data_model\n"));
-    assert!(mmcif::parse_str(&written, Default::default()).is_ok());
+    assert!(mmcif::parse(&written).is_ok());
     let mut block3 = mmcif::MmcifBlockSource::structure(interpreted.structure());
     block3.entities =
         mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance()));
-    let custom_written = mmcif::write(
+    let custom_written = mmcif::write_with(
         [block3],
-        MmcifWriteOptions {
+        &MmcifWriteOptions {
             block_name: "custom".to_owned(),
             ..MmcifWriteOptions::default()
         },
     )
     .map(|(text, _)| text)?;
     assert!(custom_written.starts_with("data_custom\n"));
-    let unnamed = mmcif::write(
+    let unnamed = mmcif::write_with(
         [interpreted.structure()],
-        MmcifWriteOptions {
+        &MmcifWriteOptions {
             block_name: String::new(),
             ..MmcifWriteOptions::default()
         },
@@ -314,15 +276,14 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
         unnamed.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
         Some(&MmcifWriteErrorKind::InvalidBlockName(String::new()))
     );
-    let automatic = mmcif::write([interpreted.structure()], MmcifWriteOptions::default())
-        .map(|(text, _)| text)?;
+    let automatic = mmcif::write([interpreted.structure()]).map(|(text, _)| text)?;
     assert!(automatic.contains("1 non-polymer"));
     let mut classifications = MmcifEntityClassifications::new();
     let molecule = interpreted.topology().molecules().next().unwrap();
     classifications.insert(molecule.index(), EntityKind::Polymer)?;
     let mut block4 = mmcif::MmcifBlockSource::structure(interpreted.structure());
     block4.entities = mmcif::MmcifEntities::Classifications(&classifications);
-    let written = mmcif::write([block4], MmcifWriteOptions::default()).map(|(text, _)| text)?;
+    let written = mmcif::write([block4]).map(|(text, _)| text)?;
     assert!(written.contains("1 polymer"));
     let structure = interpreted.into_structure();
     assert_eq!(structure.topology().molecule_count(), 1);
@@ -335,10 +296,10 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
 fn duplicate_agreeing_authoritative_bond_evidence_is_idempotent() {
     use kekule_io::mmcif;
 
-    let document = mmcif::parse_str(&with_struct_conn("sing"), Default::default())
-        .expect("duplicate agreeing connectivity parses");
+    let document =
+        mmcif::parse(&with_struct_conn("sing")).expect("duplicate agreeing connectivity parses");
     let interpreted = document
-        .interpret(Default::default())
+        .interpret()
         .expect("duplicate agreeing connectivity is accepted");
     let graph = interpreted
         .structure()
@@ -355,10 +316,10 @@ fn duplicate_conflicting_authoritative_bond_evidence_is_rejected() {
     use kekule_core::diagnostics::FormatError;
     use kekule_io::mmcif;
 
-    let document = mmcif::parse_str(&with_struct_conn("doub"), Default::default())
-        .expect("duplicate conflicting connectivity parses");
+    let document =
+        mmcif::parse(&with_struct_conn("doub")).expect("duplicate conflicting connectivity parses");
     let error: FormatError = document
-        .interpret(Default::default())
+        .interpret()
         .expect_err("conflicting authoritative bond orders must be rejected");
 
     assert_eq!(error.location(), None);
@@ -378,7 +339,7 @@ fn mmcif_loop_accessors_reject_out_of_range_indices_in_all_build_profiles() {
         for column in 0..columns {
             input.push_str(&format!("v{column} "));
         }
-        let document = mmcif::parse_str(&input, Default::default()).unwrap();
+        let document = mmcif::parse(&input).unwrap();
         let table = document.blocks()[0].loop_with_tag("_x.c0").unwrap();
         assert_eq!(table.row_count(), 1);
         assert_eq!(table.row(0).unwrap().len(), columns);
@@ -400,7 +361,7 @@ fn mmcif_loop_accessors_reject_out_of_range_indices_in_all_build_profiles() {
         }
         assert!(table.value(0, "_x.missing").is_none());
     }
-    let document = mmcif::parse_str("data_empty\nloop_\n_x.a\n", Default::default()).unwrap();
+    let document = mmcif::parse("data_empty\nloop_\n_x.a\n").unwrap();
     let table = document.blocks()[0].loop_with_tag("_x.a").unwrap();
     assert_eq!(table.row_count(), 0);
     assert!(table.row(0).is_none());
@@ -465,9 +426,7 @@ fn mmcif_connectivity_matches_an_independent_reference() {
             } else {
                 text.to_owned()
             };
-            let interpreted = (mmcif::parse_str(&source, Default::default()).unwrap())
-                .interpret(Default::default())
-                .unwrap();
+            let interpreted = (mmcif::parse(&source).unwrap()).interpret().unwrap();
             let topology = interpreted.topology();
             let mut sizes = topology
                 .molecules()
@@ -579,10 +538,7 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
         "/../kekule/tests/fixtures/mmcif/9UOH.cif"
     );
     let text = std::fs::read_to_string(path).unwrap();
-    let interpreted = mmcif::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let interpreted = mmcif::parse(&text).unwrap().interpret().unwrap();
     let provenance = interpreted.provenance();
     let expected = [
         [
@@ -641,17 +597,11 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
 
     // Written with its report, the block states the coordination as
     // `metalc` again, and reading it back records the same partners.
-    let (written, write_report) = mmcif::write(
-        [mmcif::MmcifBlockSource::from(&interpreted)],
-        Default::default(),
-    )
-    .unwrap();
+    let (written, write_report) =
+        mmcif::write([mmcif::MmcifBlockSource::from(&interpreted)]).unwrap();
     assert!(write_report.omissions.is_empty());
     assert_eq!(written.matches(" metalc ").count(), 2);
-    let reread = mmcif::parse_str(&written, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let reread = mmcif::parse(&written).unwrap().interpret().unwrap();
     assert_eq!(coordination_labels(reread.provenance()), expected);
     assert_eq!(
         reread.topology().molecule_count(),
@@ -663,11 +613,8 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
     );
 
     // The structure alone carries no coordination.
-    let (structure_only, _) = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(interpreted.structure())],
-        Default::default(),
-    )
-    .unwrap();
+    let (structure_only, _) =
+        mmcif::write([mmcif::MmcifBlockSource::structure(interpreted.structure())]).unwrap();
     assert!(!structure_only.contains("metalc"));
 }
 
@@ -727,7 +674,7 @@ fn polymer_links(result: &kekule_io::formats::StructureInterpretation) -> Vec<[S
 #[test]
 fn stated_coordination_reads_as_records_or_as_dative_bonds() {
     use kekule_core::topology::MoleculeClass;
-    use kekule_io::sequence::{chain_sequences, SequenceOptions};
+    use kekule_io::sequence::chain_sequences;
 
     // 1EHZ, yeast tRNA-Phe: `metalc` rows bind Mg2+ and Mn2+ ions to the
     // RNA, to its O2' and phosphate oxygens among other atoms, and to
@@ -736,10 +683,9 @@ fn stated_coordination_reads_as_records_or_as_dative_bonds() {
         env!("CARGO_MANIFEST_DIR"),
         "/../kekule/tests/fixtures/mmcif/1EHZ.cif"
     );
-    let document =
-        mmcif::parse_str(&std::fs::read_to_string(path).unwrap(), Default::default()).unwrap();
-    let recorded = document.interpret(Default::default()).unwrap();
-    let dative = document.interpret(dative_coordination()).unwrap();
+    let document = mmcif::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let recorded = document.interpret().unwrap();
+    let dative = document.interpret_with(&dative_coordination()).unwrap();
     let metal_molecules = |result: &kekule_io::formats::StructureInterpretation| {
         let topology = result.topology();
         topology
@@ -793,7 +739,7 @@ fn stated_coordination_reads_as_records_or_as_dative_bonds() {
     // The RNA keeps its backbone links and its sequence.
     assert_eq!(polymer_links(&dative), polymer_links(&recorded));
     let sequences = |result: &kekule_io::formats::StructureInterpretation| {
-        chain_sequences(result.topology(), &SequenceOptions::default())
+        chain_sequences(result.topology())
             .into_iter()
             .map(|chain| chain.sequence().to_owned())
             .collect::<Vec<_>>()
@@ -802,8 +748,7 @@ fn stated_coordination_reads_as_records_or_as_dative_bonds() {
 
     // Written, the dative bonds are `metalc` rows again, and a reader that
     // takes them as dative bonds gives the same bonds back.
-    let (written, write_report) =
-        mmcif::write([mmcif::MmcifBlockSource::from(&dative)], Default::default()).unwrap();
+    let (written, write_report) = mmcif::write([mmcif::MmcifBlockSource::from(&dative)]).unwrap();
     assert_eq!(written.matches(" metalc ").count(), records.len());
     assert_eq!(
         write_report.omissions,
@@ -811,9 +756,9 @@ fn stated_coordination_reads_as_records_or_as_dative_bonds() {
             bonds: records.len()
         }]
     );
-    let reread = mmcif::parse_str(&written, Default::default())
+    let reread = mmcif::parse(&written)
         .unwrap()
-        .interpret(dative_coordination())
+        .interpret_with(&dative_coordination())
         .unwrap();
     assert_eq!(dative_pairs(&reread), dative_pairs(&dative));
     assert_eq!(
@@ -846,24 +791,20 @@ fn repeated_and_covalent_records_of_a_coordinated_pair_read_alike_both_ways() {
         let added = std::iter::once(row.as_str()).chain(rows.iter().copied());
         let edited = text.replacen(&row, &added.collect::<Vec<_>>().join("\n"), 1);
         assert_ne!(edited, text);
-        mmcif::parse_str(&edited, Default::default()).unwrap()
+        mmcif::parse(&edited).unwrap()
     };
-    let source = mmcif::parse_str(&text, Default::default()).unwrap();
-    let recorded = source.interpret(Default::default()).unwrap();
-    let dative = source.interpret(dative_coordination()).unwrap();
+    let source = mmcif::parse(&text).unwrap();
+    let recorded = source.interpret().unwrap();
+    let dative = source.interpret_with(&dative_coordination()).unwrap();
 
     // A repeated record is one coordination either way.
     let twice = document(&[&repeated]);
     assert_eq!(
-        twice
-            .interpret(Default::default())
-            .unwrap()
-            .provenance()
-            .coordination(),
+        twice.interpret().unwrap().provenance().coordination(),
         recorded.provenance().coordination()
     );
     assert_eq!(
-        dative_pairs(&twice.interpret(dative_coordination()).unwrap()),
+        dative_pairs(&twice.interpret_with(&dative_coordination()).unwrap()),
         dative_pairs(&dative)
     );
 
@@ -871,8 +812,8 @@ fn repeated_and_covalent_records_of_a_coordinated_pair_read_alike_both_ways() {
     // the covalent bond, and the report says the coordination is not read.
     let covalent = row.replacen("metalc1  metalc", "covale99 covale", 1);
     let both = document(&[&covalent]);
-    assert!(both.interpret(Default::default()).is_ok());
-    let read = both.interpret(dative_coordination()).unwrap();
+    assert!(both.interpret().is_ok());
+    let read = both.interpret_with(&dative_coordination()).unwrap();
     assert_eq!(dative_pairs(&read).len(), dative_pairs(&dative).len() - 1);
     assert_eq!(read.topology().bond_count(), dative.topology().bond_count());
     let messages = read
@@ -903,10 +844,7 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
         "/../kekule/tests/fixtures/mmcif/9UOH.cif"
     );
     let text = std::fs::read_to_string(path).unwrap();
-    let interpreted = mmcif::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let interpreted = mmcif::parse(&text).unwrap().interpret().unwrap();
     let provenance = interpreted.provenance();
     let topology = interpreted.topology();
     let component = |molecule: usize| {
@@ -1052,9 +990,9 @@ fn is_neighbour_unmodelled(message: &str) -> bool {
 }
 
 fn polymer_link_messages(text: &str) -> Vec<String> {
-    mmcif::parse_str(text, Default::default())
+    mmcif::parse(text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .report()
         .issues
@@ -1078,16 +1016,13 @@ fn an_unmodelled_neighbour_is_named_by_author_numbering() {
 
 #[test]
 fn a_pdb_residue_that_seqres_places_is_named_by_its_number() {
-    let interpreted = mmcif::parse_str(&tagged_glycines(0.0), Default::default())
+    let interpreted = mmcif::parse(&tagged_glycines(0.0))
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap();
-    let (text, _) = kekule_io::pdb::write(&interpreted, Default::default()).unwrap();
+    let (text, _) = kekule_io::pdb::write(&interpreted).unwrap();
     assert!(text.starts_with("SEQRES"), "{text}");
-    let reread = kekule_io::pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let reread = kekule_io::pdb::parse(&text).unwrap().interpret().unwrap();
     let messages = reread
         .report()
         .issues
@@ -1130,7 +1065,7 @@ fn mmcif_failures_carry_structured_kinds_and_original_lines() {
         ("data_x\nloop_\n_a.b\n_a.c\n1\n", DiagnosticKind::Syntax, 5),
         ("data_x\n_a.b\n;text\n", DiagnosticKind::Syntax, 3),
     ] {
-        let error = mmcif::parse_str(input, Default::default()).unwrap_err();
+        let error = mmcif::parse(input).unwrap_err();
         assert_eq!(
             (error.kind(), error.location()),
             (kind, Some(SourceLocation::at_line(line))),
@@ -1141,16 +1076,16 @@ fn mmcif_failures_carry_structured_kinds_and_original_lines() {
         max_tokens: 2,
         ..mmcif::MmcifParseOptions::default()
     };
-    let error = mmcif::parse_str("data_x\n_a.b 1\n_a.c 2\n", limited).unwrap_err();
+    let error = mmcif::parse_with("data_x\n_a.b 1\n_a.c 2\n", &limited).unwrap_err();
     assert_eq!(
         (error.kind(), error.location()),
         (DiagnosticKind::Limit, Some(SourceLocation::at_line(2)))
     );
 
     let unknown_element = ONE_WATER_SITE.replace("O O HOH", "Xx O HOH");
-    let error = mmcif::parse_str(&unknown_element, Default::default())
+    let error = mmcif::parse(&unknown_element)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap_err();
     assert_eq!(
         (error.kind(), error.location()),
@@ -1159,17 +1094,17 @@ fn mmcif_failures_carry_structured_kinds_and_original_lines() {
             Some(SourceLocation::at_line(19))
         )
     );
-    let error = mmcif::parse_str("data_x\n_cell.length_a 1\n", Default::default())
+    let error = mmcif::parse("data_x\n_cell.length_a 1\n")
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap_err();
     assert_eq!(
         (error.kind(), error.location()),
         (DiagnosticKind::Inconsistent, None)
     );
-    let error = mmcif::parse_str(ONE_WATER_SITE, Default::default())
+    let error = mmcif::parse(ONE_WATER_SITE)
         .unwrap()
-        .interpret_structure_set(kekule_io::formats::StructureSetInterpretOptions {
+        .interpret_structure_set_with(&kekule_io::formats::StructureSetInterpretOptions {
             model_ids: Some(vec!["9".into()]),
             ..kekule_io::formats::StructureSetInterpretOptions::default()
         })
@@ -1183,7 +1118,7 @@ fn mmcif_failures_carry_structured_kinds_and_original_lines() {
 #[test]
 fn mmcif_1ake_preserves_declared_sequence_and_polymer_connectivity() {
     const SOURCE: &str = include_str!("../../../kekule/tests/fixtures/mmcif/1AKE.cif");
-    let doc = mmcif::parse_str(SOURCE, Default::default()).unwrap();
+    let doc = mmcif::parse(SOURCE).unwrap();
     let sequence = doc.blocks()[0]
         .item("_entity_poly.pdbx_seq_one_letter_code_can")
         .unwrap();
@@ -1227,11 +1162,8 @@ fn mmcif_1ake_preserves_declared_sequence_and_polymer_connectivity() {
         values.join("\n"),
         &SOURCE[end..]
     );
-    let a = doc.interpret(Default::default()).unwrap();
-    let b = mmcif::parse_str(&looped, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let a = doc.interpret().unwrap();
+    let b = mmcif::parse(&looped).unwrap().interpret().unwrap();
     assert_eq!(a.structure().atom_count(), 3804);
     assert_eq!(a.topology().bond_count(), 3484);
     assert_eq!(a.topology().molecule_count(), 382);
@@ -1276,7 +1208,7 @@ fn mmcif_atom_site_row_limit_stops_at_the_first_excess_row() {
         ),
         ("data_x\nloop_\n_atom_site.id\n1\n'open\n", 0, 4),
     ] {
-        let error = mmcif::parse_str(input, options(max_rows)).unwrap_err();
+        let error = mmcif::parse_with(input, &options(max_rows)).unwrap_err();
         assert_eq!(
             (error.kind(), error.location(), error.message()),
             (
@@ -1302,7 +1234,7 @@ fn mmcif_atom_site_row_limit_stops_at_the_first_excess_row() {
         ("data_x\nloop_\n_atom_site.id\n", 0, "_atom_site.id", 0),
         ("data_x\nloop_\n_x.id\n1\n2\n", 1, "_x.id", 2),
     ] {
-        let document = mmcif::parse_str(input, options(max_rows)).unwrap();
+        let document = mmcif::parse_with(input, &options(max_rows)).unwrap();
         let table = document.blocks()[0].loop_with_tag(tag).unwrap();
         assert_eq!(table.row_count(), rows, "{input:?}");
     }
@@ -1312,18 +1244,18 @@ fn mmcif_atom_site_row_limit_stops_at_the_first_excess_row() {
 fn mmcif_readers_enforce_limits_while_reading_and_match_string_parsing() {
     use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
     assert_eq!(
-        mmcif::parse_reader(SINGLE_SITE.as_bytes(), Default::default()).unwrap(),
-        mmcif::parse_str(SINGLE_SITE, Default::default()).unwrap()
+        mmcif::parse_reader(SINGLE_SITE.as_bytes()).unwrap(),
+        mmcif::parse(SINGLE_SITE).unwrap()
     );
     let limited = MmcifParseOptions {
         max_input_bytes: 8,
         ..MmcifParseOptions::default()
     };
-    let error = mmcif::parse_reader(SINGLE_SITE.as_bytes(), limited).unwrap_err();
+    let error = mmcif::parse_reader_with(SINGLE_SITE.as_bytes(), &limited).unwrap_err();
     assert_eq!(
         (error.kind(), error.location()),
         (DiagnosticKind::Limit, Some(SourceLocation::at_line(1)))
     );
-    let error = mmcif::parse_reader([b'd', b'a', 0xff].as_slice(), Default::default()).unwrap_err();
+    let error = mmcif::parse_reader([b'd', b'a', 0xff].as_slice()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Io);
 }

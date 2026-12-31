@@ -22,7 +22,7 @@ fn entry_text(id: &str) -> String {
 }
 
 fn component(text: &str) -> Component {
-    let document = mmcif::parse_str(text, Default::default()).expect("entry parses");
+    let document = mmcif::parse(text).expect("entry parses");
     Component::from_mmcif_block(&document.blocks()[0]).expect("entry reads")
 }
 
@@ -53,7 +53,7 @@ fn descriptors(
         .map(|atom| (atom, molecule.label_atom_name(atom).unwrap().to_owned()))
         .collect::<BTreeMap<_, _>>();
     let mut perception = Perception::of(molecule).unwrap();
-    cip::assign_cip_descriptors(molecule, &mut perception, Default::default()).unwrap();
+    cip::assign_cip_descriptors(molecule, &mut perception).unwrap();
     let ranked = perception.cip().unwrap();
     molecule
         .stereo_elements()
@@ -215,7 +215,7 @@ fn ideal_coordinates_give_the_stated_stereo() {
         ("CLA", 6, 0),
     ] {
         let component = component(&entry_text(id));
-        let interpretation = component.interpret(Default::default()).unwrap();
+        let interpretation = component.interpret().unwrap();
         assert_eq!(
             interpretation.report().coordinates,
             ComponentCoordinates::Ideal,
@@ -258,7 +258,7 @@ fn the_stated_configurations_are_read() {
 fn bundled_entries_differ_from_their_stated_stereo_only_where_known() {
     let mut mismatches = Vec::new();
     for component in ComponentLibrary::bundled().components() {
-        let interpretation = component.interpret(Default::default()).unwrap();
+        let interpretation = component.interpret().unwrap();
         assert_eq!(
             interpretation.report().coordinates,
             ComponentCoordinates::Ideal
@@ -316,12 +316,12 @@ fn variants_keep_only_the_coordinates_their_bonds_fit() {
         let (_, atom) = variant.atom(hydrogen).unwrap();
         assert_eq!(atom.position(ComponentCoordinates::Ideal), None);
         assert_eq!(atom.position(ComponentCoordinates::Model), None);
-        let error = variant.interpret(Default::default()).unwrap_err();
+        let error = variant.interpret().unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
     }
     // The histidine tautomers only lose a hydrogen.
     for variant in library.variants("HIS") {
-        let interpretation = variant.interpret(Default::default()).unwrap();
+        let interpretation = variant.interpret().unwrap();
         assert_eq!(seen(variant, &interpretation), []);
     }
 }
@@ -329,7 +329,7 @@ fn variants_keep_only_the_coordinates_their_bonds_fit() {
 #[test]
 fn the_structure_is_one_residue_with_dictionary_names() {
     let component = component(&entry_text("ATP"));
-    let interpretation = component.interpret(Default::default()).unwrap();
+    let interpretation = component.interpret().unwrap();
     let structure = interpretation.structure();
     let topology = structure.topology();
     assert_eq!(topology.molecule_count(), 1);
@@ -369,7 +369,7 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
     let text = entry_text("ATP");
     let atp = component(&text);
     let model = atp
-        .interpret(options(ComponentCoordinatePreference::Model))
+        .interpret_with(&options(ComponentCoordinatePreference::Model))
         .unwrap();
     assert_eq!(model.report().coordinates, ComponentCoordinates::Model);
     let (stated_elsewhere, phosphorus) = stated_without_phosphorus(&atp);
@@ -392,7 +392,7 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
     assert!(flagged.atoms()[0]
         .position(ComponentCoordinates::Ideal)
         .is_none());
-    let interpretation = flagged.interpret(Default::default()).unwrap();
+    let interpretation = flagged.interpret().unwrap();
     assert_eq!(
         interpretation.report().coordinates,
         ComponentCoordinates::Model
@@ -406,7 +406,7 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
     expected.extend(phosphorus.iter().cloned());
     assert_eq!(seen(&atp, &interpretation), expected);
     let error = flagged
-        .interpret(options(ComponentCoordinatePreference::Ideal))
+        .interpret_with(&options(ComponentCoordinatePreference::Ideal))
         .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
 
@@ -414,7 +414,7 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
     let ideal = "-0.830  -0.418   3.647";
     assert!(text.contains(ideal));
     let partial = component(&text.replace(ideal, "?       ?        ?    "));
-    let interpretation = partial.interpret(Default::default()).unwrap();
+    let interpretation = partial.interpret().unwrap();
     let mut expected = vec![(
         Severity::Note,
         "Atom \"C1'\" has no ideal coordinates. The structure has the model coordinates."
@@ -424,7 +424,7 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
     expected.extend(phosphorus);
     assert_eq!(seen(&atp, &interpretation), expected);
     let error = partial
-        .interpret(options(ComponentCoordinatePreference::Ideal))
+        .interpret_with(&options(ComponentCoordinatePreference::Ideal))
         .unwrap_err();
     assert!(
         error
@@ -438,7 +438,7 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
 fn heme_is_one_molecule_with_dative_iron_bonds() {
     let heme = component(&entry_text("HEM"));
     assert_eq!(heme.model_coordinates_source(), Some("3IA3"));
-    let interpretation = heme.interpret(Default::default()).unwrap();
+    let interpretation = heme.interpret().unwrap();
     let topology = interpretation.topology();
     assert_eq!(topology.molecule_count(), 1);
     let molecule = topology;
@@ -492,7 +492,7 @@ fn a_contradicted_configuration_is_reported_and_not_replaced() {
         alanine.atom("CA").unwrap().1.stereo(),
         Some(StereoDescriptor::R)
     );
-    let interpretation = alanine.interpret(Default::default()).unwrap();
+    let interpretation = alanine.interpret().unwrap();
     assert_eq!(
         seen(&alanine, &interpretation),
         [(
@@ -522,7 +522,7 @@ fn an_invalid_valence_leaves_the_structure_without_stereo() {
 "
         ),
     ));
-    let interpretation = alanine.interpret(Default::default()).unwrap();
+    let interpretation = alanine.interpret().unwrap();
     assert_eq!(
         seen(&alanine, &interpretation),
         [(
@@ -558,7 +558,7 @@ fn invalid_coordinates_and_stereo_fail_to_read() {
         ),
     ] {
         assert!(text.contains(from), "{from}");
-        let document = mmcif::parse_str(&text.replace(from, to), Default::default()).unwrap();
+        let document = mmcif::parse(&text.replace(from, to)).unwrap();
         let error = Component::from_mmcif_block(&document.blocks()[0]).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
         assert!(error.to_string().contains(message), "{error}");
@@ -581,7 +581,7 @@ fn issue_texts_name_atoms_and_configurations() {
     let text = entry_text("CLA");
     assert!(text.contains(row));
     let chlorophyll = component(&text.replace(row, "CLA C2  C3   DOUB N Z"));
-    let interpretation = chlorophyll.interpret(Default::default()).unwrap();
+    let interpretation = chlorophyll.interpret().unwrap();
     let issues = seen(&chlorophyll, &interpretation);
     let expected = (
         Severity::Warning,
@@ -596,7 +596,7 @@ fn issue_texts_name_atoms_and_configurations() {
     let text = entry_text("ALA");
     assert!(text.contains(row));
     let alanine = component(&text.replace(row, "ALA CA  CA  C 0 1 N N N"));
-    let interpretation = alanine.interpret(Default::default()).unwrap();
+    let interpretation = alanine.interpret().unwrap();
     assert_eq!(
         seen(&alanine, &interpretation),
         [(

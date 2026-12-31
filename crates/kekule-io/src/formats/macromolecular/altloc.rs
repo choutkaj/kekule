@@ -101,7 +101,7 @@ pub enum AltLocPreference {
 /// {
 ///     selection.overrides.insert(residue.residue, "B".into());
 /// }
-/// block.interpret(StructureInterpretOptions {
+/// block.interpret_with(&StructureInterpretOptions {
 ///     altloc_policy: AltLocPolicy::Configured(selection),
 ///     ..StructureInterpretOptions::default()
 /// })

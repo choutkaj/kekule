@@ -11,11 +11,7 @@ use kekule_core::structure::{Geometry, GeometryBuilder, Positions};
 use kekule_core::units::{LengthUnit, Time};
 
 fn water() -> Arc<kekule_core::topology::Topology> {
-    Arc::new(
-        smiles::read("[H]O[H]", &Default::default())
-            .unwrap()
-            .topology,
-    )
+    Arc::new(smiles::read("[H]O[H]").unwrap())
 }
 
 const POINTS: [Point3; 3] = [

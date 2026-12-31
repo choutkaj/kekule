@@ -12,10 +12,7 @@ use kekule_core::molecule::{Atom, BondOrder, Element};
 use kekule_core::topology::TopologyEditor;
 
 fn assign(text: &str) -> Result<PartialCharges, ChemistryError> {
-    charges::assign(
-        &EeqGraph,
-        smiles::read(text, &Default::default()).unwrap().topology,
-    )
+    charges::assign(&EeqGraph, smiles::read(text).unwrap())
 }
 
 fn values(text: &str) -> Vec<f64> {

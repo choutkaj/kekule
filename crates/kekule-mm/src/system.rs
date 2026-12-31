@@ -221,7 +221,7 @@ impl MmSystem {
     /// use kekule::units::Length;
     /// use kekule_mm::{CoulombCutoff, Dielectric, MmSystem, VdwCutoff};
     ///
-    /// let system = MmSystem::builder(smiles::read("[Na+].[Cl-]", &Default::default())?.topology).build()?;
+    /// let system = MmSystem::builder(smiles::read("[Na+].[Cl-]")?).build()?;
     /// let system = system
     ///     .with_vdw_cutoff(VdwCutoff::Switched {
     ///         start: Length::from_nm(1.0),
@@ -301,7 +301,7 @@ impl MmSystem {
     /// use kekule_potentials::{ComponentKey, Potential};
     ///
     /// // Two ions 1 nm apart, with no terms of their own.
-    /// let topology = smiles::read("[Na+].[Cl-]", &Default::default())?.topology;
+    /// let topology = smiles::read("[Na+].[Cl-]")?;
     /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)];
     /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     /// let system = MmSystem::builder(structure.shared_topology())

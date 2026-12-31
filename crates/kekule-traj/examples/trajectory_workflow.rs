@@ -44,9 +44,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    let document = mmcif::parse_str(&fs::read_to_string(topology_path)?, Default::default())?;
-    let topology = document.interpret(Default::default())?.into_topology();
-    let mut trajectory = read_structure_set(trajectory_path, topology.clone(), Default::default())?;
+    let document = mmcif::parse(&fs::read_to_string(topology_path)?)?;
+    let topology = document.interpret()?.into_topology();
+    let mut trajectory = read_structure_set(trajectory_path, topology.clone())?;
 
     println!("Frames: {}", trajectory.len());
     println!("Atoms: {}", topology.atom_count());
@@ -84,8 +84,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // Fit all atoms; substitute a protein/backbone selection for a solvated system.
     let fit = AtomSelection::all(topology.clone());
-    superpose(&mut trajectory, 0, &fit, Default::default())?;
-    let rmsd: Vec<f64> = rmsd(Geometries::new(&trajectory, 0), &fit, Default::default())?
+    superpose(&mut trajectory, 0, &fit)?;
+    let rmsd: Vec<f64> = rmsd(Geometries::new(&trajectory, 0), &fit)?
         .into_iter()
         .map(|value| value.as_angstrom())
         .collect();
@@ -96,7 +96,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("Frame {index}: time_ps={time_ps:?}, step={step:?}, fitted RMSD={rmsd:.3} A");
     }
     if let Some(path) = output {
-        write_structure_set(path, &trajectory, Default::default())?;
+        write_structure_set(path, &trajectory)?;
     }
     Ok(())
 }

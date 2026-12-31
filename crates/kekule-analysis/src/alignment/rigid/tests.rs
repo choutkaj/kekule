@@ -133,7 +133,6 @@ fn identity_fit_reports_canonical_units_and_preserves_inputs() {
         moving.as_structure_view(),
         reference.as_structure_view(),
         &selection,
-        Default::default(),
     )
     .unwrap();
 
@@ -156,7 +155,6 @@ fn translation_fit_maps_moving_to_reference_not_the_inverse() {
         moving_structure.as_structure_view(),
         reference_structure.as_structure_view(),
         &all(&topology),
-        Default::default(),
     )
     .unwrap();
 
@@ -178,7 +176,6 @@ fn asymmetric_non_axis_rotation_and_translation_are_recovered() {
         moving.as_structure_view(),
         reference_structure.as_structure_view(),
         &all(&topology),
-        Default::default(),
     )
     .unwrap();
 
@@ -201,7 +198,6 @@ fn subset_fit_ignores_unselected_atoms() {
         moving_structure.as_structure_view(),
         reference_structure.as_structure_view(),
         &selection,
-        Default::default(),
     )
     .unwrap();
 
@@ -229,7 +225,6 @@ fn noisy_fit_has_expected_nonzero_improved_rmsd() {
         moving_structure.as_structure_view(),
         reference_structure.as_structure_view(),
         &selection,
-        Default::default(),
     )
     .unwrap();
     let unaligned = moving
@@ -258,26 +253,25 @@ fn explicit_weights_change_fit_and_common_scale_does_not() {
         moving_structure.as_structure_view(),
         reference_structure.as_structure_view(),
         &selection,
-        Default::default(),
     )
     .unwrap();
     let weights = [10.0, 10.0, 10.0, 10.0, 0.1];
     let scaled_weights = [30.0, 30.0, 30.0, 30.0, 0.3];
-    let weighted = crate::alignment::fit(
+    let weighted = crate::alignment::fit_with(
         moving_structure.as_structure_view(),
         reference_structure.as_structure_view(),
         &selection,
-        AlignmentOptions {
+        &AlignmentOptions {
             weighting: Weighting::Explicit(&weights),
             ..AlignmentOptions::default()
         },
     )
     .unwrap();
-    let scaled = crate::alignment::fit(
+    let scaled = crate::alignment::fit_with(
         moving_structure.as_structure_view(),
         reference_structure.as_structure_view(),
         &selection,
-        AlignmentOptions {
+        &AlignmentOptions {
             weighting: Weighting::Explicit(&scaled_weights),
             ..AlignmentOptions::default()
         },
@@ -320,21 +314,21 @@ fn explicit_weights_follow_selection_indices_order_not_semantic_id_insertion_ord
     // inserted semantic ID (dense index 4) dominant.
     let selection_order_weights = [100.0, 1.0, 1.0, 0.1];
     let insertion_order_interpretation = [0.1, 1.0, 1.0, 100.0];
-    let selection_order_fit = crate::alignment::fit(
+    let selection_order_fit = crate::alignment::fit_with(
         moving_structure.as_structure_view(),
         reference_structure.as_structure_view(),
         &selection,
-        AlignmentOptions {
+        &AlignmentOptions {
             weighting: Weighting::Explicit(&selection_order_weights),
             ..AlignmentOptions::default()
         },
     )
     .unwrap();
-    let insertion_order_fit = crate::alignment::fit(
+    let insertion_order_fit = crate::alignment::fit_with(
         moving_structure.as_structure_view(),
         reference_structure.as_structure_view(),
         &selection,
-        AlignmentOptions {
+        &AlignmentOptions {
             weighting: Weighting::Explicit(&insertion_order_interpretation),
             ..AlignmentOptions::default()
         },
@@ -397,11 +391,11 @@ fn weighted_noisy_fit_matches_high_precision_svd_golden() {
     .unwrap();
     let expected_rmsd = 0.029397741136029633_f64;
 
-    let result = crate::alignment::fit(
+    let result = crate::alignment::fit_with(
         moving_structure.as_structure_view(),
         reference_structure.as_structure_view(),
         &all(&topology),
-        AlignmentOptions {
+        &AlignmentOptions {
             weighting: Weighting::Explicit(&weights),
             ..AlignmentOptions::default()
         },
@@ -423,7 +417,6 @@ fn mirrored_coordinates_keep_a_proper_nonzero_residual() {
         moving.as_structure_view(),
         reference.as_structure_view(),
         &all(&topology),
-        Default::default(),
     )
     .unwrap();
 
@@ -448,7 +441,6 @@ fn planar_non_collinear_selection_succeeds() {
         moving.as_structure_view(),
         reference.as_structure_view(),
         &all(&topology),
-        Default::default(),
     )
     .unwrap();
 
@@ -476,8 +468,7 @@ fn rank_two_point_sets_with_rank_one_cross_covariance_are_rejected() {
         crate::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
-            &all(&topology),
-            Default::default()
+            &all(&topology)
         )
         .map_err(kind),
         Err(AnalysisErrorKind::DegenerateGeometry {
@@ -497,8 +488,7 @@ fn fewer_than_three_selected_atoms_are_structured_failures() {
             crate::alignment::fit(
                 moving.as_structure_view(),
                 reference.as_structure_view(),
-                &selection,
-                Default::default()
+                &selection
             )
             .map_err(kind),
             Err(AnalysisErrorKind::InsufficientSelectedAtoms {
@@ -529,8 +519,7 @@ fn coincident_and_collinear_geometry_are_rejected() {
         crate::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
-            &all(&topology),
-            Default::default()
+            &all(&topology)
         )
         .map_err(kind),
         Err(AnalysisErrorKind::DegenerateGeometry {
@@ -542,8 +531,7 @@ fn coincident_and_collinear_geometry_are_rejected() {
         crate::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
-            &all(&topology),
-            Default::default()
+            &all(&topology)
         )
         .map_err(kind),
         Err(AnalysisErrorKind::DegenerateGeometry {
@@ -568,8 +556,7 @@ fn near_collinear_rank_test_is_scale_relative_and_thresholded() {
         assert!(crate::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
-            &all(&topology),
-            Default::default()
+            &all(&topology)
         )
         .is_ok());
 
@@ -579,8 +566,7 @@ fn near_collinear_rank_test_is_scale_relative_and_thresholded() {
             crate::alignment::fit(
                 moving.as_structure_view(),
                 reference.as_structure_view(),
-                &all(&topology),
-                Default::default()
+                &all(&topology)
             )
             .map_err(kind),
             Err(AnalysisErrorKind::DegenerateGeometry {
@@ -605,8 +591,7 @@ fn exact_shared_topology_is_required_for_views_and_selection() {
         crate::alignment::fit(
             moving_a.as_structure_view(),
             reference_b.as_structure_view(),
-            &all(&topology_a),
-            Default::default()
+            &all(&topology_a)
         )
         .map_err(kind),
         Err(AnalysisErrorKind::TopologyMismatch(
@@ -617,8 +602,7 @@ fn exact_shared_topology_is_required_for_views_and_selection() {
         crate::alignment::fit(
             moving_a.as_structure_view(),
             reference_a.as_structure_view(),
-            &all(&topology_b),
-            Default::default()
+            &all(&topology_b)
         )
         .map_err(kind),
         Err(AnalysisErrorKind::TopologyMismatch(
@@ -633,11 +617,11 @@ fn invalid_explicit_weights_are_structured_failures() {
     let (topology, moving, reference) = structures(&points, &points);
     let selection = all(&topology);
     let fit = |weights: &[f64]| {
-        crate::alignment::fit(
+        crate::alignment::fit_with(
             moving.as_structure_view(),
             reference.as_structure_view(),
             &selection,
-            AlignmentOptions {
+            &AlignmentOptions {
                 weighting: Weighting::Explicit(weights),
                 ..AlignmentOptions::default()
             },
@@ -687,11 +671,11 @@ fn periodic_policy_fits_stored_coordinates_by_default_and_can_reject() {
     let moving_before = moving.positions().values().to_vec();
 
     assert_eq!(
-        crate::alignment::fit(
+        crate::alignment::fit_with(
             moving.as_structure_view(),
             reference.as_structure_view(),
             &selection,
-            AlignmentOptions {
+            &AlignmentOptions {
                 periodic_policy: PeriodicPolicy::RejectPeriodic,
                 ..Default::default()
             }
@@ -706,7 +690,6 @@ fn periodic_policy_fits_stored_coordinates_by_default_and_can_reject() {
         moving.as_structure_view(),
         reference.as_structure_view(),
         &selection,
-        Default::default(),
     )
     .unwrap();
     assert_transform_close(result.transform, expected, 3.0e-12);
@@ -728,7 +711,6 @@ fn large_coordinate_offsets_retain_small_internal_geometry() {
         moving.as_structure_view(),
         reference_structure.as_structure_view(),
         &all(&topology),
-        Default::default(),
     )
     .unwrap();
 

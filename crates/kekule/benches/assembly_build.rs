@@ -32,8 +32,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     };
     let text = std::fs::read_to_string(&path)?;
-    let interpretation =
-        mmcif::parse_str(&text, Default::default())?.interpret(Default::default())?;
+    let interpretation = mmcif::parse(&text)?.interpret()?;
     let structure = interpretation.structure();
     println!(
         "informational only; target={}-{}; deposited atoms={}; minimum and median of {ROUNDS} \

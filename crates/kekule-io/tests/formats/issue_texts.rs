@@ -51,14 +51,16 @@ fn star(symbols: &[&str]) -> String {
 
 /// The issues of a Molfile record, in order.
 fn molfile_issues(text: &str) -> Vec<Issue> {
-    kekule_io::molfile::read(text, &Default::default())
+    kekule_io::molfile::read_record(text)
         .unwrap_or_else(|error| panic!("{error}\n{text}"))
         .issues
 }
 
 /// The issues of one XYZ frame.
 fn xyz_issues(text: &str, options: XyzReadOptions) -> Vec<Issue> {
-    kekule_io::xyz::read(text, &options).unwrap().issues
+    kekule_io::xyz::read_record_with(text, &options)
+        .unwrap()
+        .issues
 }
 
 /// Bromochlorofluoromethane with a wedge from carbon to fluorine, and
@@ -249,11 +251,8 @@ fn xyz_issues_number_atoms_from_one() {
 
 #[test]
 fn interpreted_xyz_reports_carry_displayable_issues() {
-    let read = kekule_io::xyz::read(
-        "3\nwater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n",
-        &Default::default(),
-    )
-    .unwrap();
+    let read =
+        kekule_io::xyz::read_record("3\nwater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n").unwrap();
     let issues = &read.issues;
     let unknown = issue_containing(issues, "states no bond orders or charges");
     assert_eq!(
@@ -293,7 +292,7 @@ M  END
 
 #[test]
 fn unsupported_coordinate_valence_names_the_atom_by_its_line() {
-    let read = kekule_io::molfile::read(UNSUPPORTED_VALENCE, &Default::default()).unwrap();
+    let read = kekule_io::molfile::read_record(UNSUPPORTED_VALENCE).unwrap();
     let [issue] = read.issues.as_slice() else {
         panic!("{:?}", read.issues);
     };

@@ -61,7 +61,7 @@
 //!     structure::{Positions, Structure},
 //! };
 //!
-//! let ethanol = smiles::read("CCO", &Default::default())?.topology;
+//! let ethanol = smiles::read("CCO")?;
 //!
 //! let positions = Positions::from_angstrom(vec![
 //!         Point3::new(0.0, 0.0, 0.0),
@@ -186,8 +186,8 @@ pub mod hydrogens {
     //! document them.
 
     pub use kekule_chem::hydrogens::{
-        add_hydrogens, remove_hydrogens, AddHydrogensOptions, AddHydrogensReport,
-        AddHydrogensScope, AddedHydrogen,
+        add_hydrogens, add_hydrogens_with, remove_hydrogens, AddHydrogensOptions,
+        AddHydrogensReport, AddHydrogensScope, AddedHydrogen,
     };
     pub use kekule_core::hydrogens::{
         removable_hydrogen, stereo_hydrogen_is_collapsible, stereo_hydrogen_parents,
@@ -220,8 +220,8 @@ pub mod sequence {
 
     pub use kekule_analysis::sequence::{align, SequenceAlignment, SequenceScoring};
     pub use kekule_io::sequence::{
-        chain_sequences, component_code, residue_code, ChainMonomer, ChainSequence, CodeOrigin,
-        ResidueCode, SequenceOptions,
+        chain_sequences, chain_sequences_with, component_code, component_code_with, residue_code,
+        residue_code_with, ChainMonomer, ChainSequence, CodeOrigin, ResidueCode, SequenceOptions,
     };
 }
 pub use kekule_chem::smarts;

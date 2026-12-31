@@ -103,21 +103,21 @@ assignment. SMIRNOFF uses MDL aromaticity and explicit hydrogen vertices:
 ```rust
 use kekule::{smarts, smiles, substructure::*};
 use kekule::perception::{aromaticity::{self, AromaticityModel, AromaticityOptions}, Perceived, Perception};
-let mut molecule = smiles::read("CO", &Default::default())?.topology;
+let mut molecule = smiles::read("CO")?;
 let perception = Perception::of(&molecule)?;
-kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())?;
+kekule::hydrogens::add_hydrogens(&mut molecule, &perception)?;
 let mut perception = Perception::of(&molecule)?;
 let mdl = AromaticityOptions { model: AromaticityModel::Mdl, ..AromaticityOptions::default() };
-aromaticity::perceive_aromaticity(&molecule, &mut perception, mdl)?;
+aromaticity::perceive_aromaticity(&molecule, &mut perception, &mdl)?;
 let target = PreparedTarget::new(Perceived::new(&molecule, &perception)?);
-let query = smarts::parse_str("[#6:1]-[#8:2]", Default::default())?;
+let query = smarts::parse("[#6:1]-[#8:2]")?;
 let tagged = TaggedQuery::new(&query)?;
 let options = SubstructureMatchOptions {
     max_matches: 100_000,
     uniquify: false,
     ..SubstructureMatchOptions::default()
 };
-let matches = tagged.find_matches(&target, options, TupleMode::Distinct)?;
+let matches = tagged.find_matches(&target, &options, TupleMode::Distinct)?;
 assert_eq!(matches.len(), 1);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

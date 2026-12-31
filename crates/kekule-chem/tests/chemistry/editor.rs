@@ -16,9 +16,7 @@ fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
 fn molecule(smiles: &str) -> Topology {
-    kekule_chem::smiles::read(smiles, &Default::default())
-        .unwrap()
-        .topology
+    kekule_chem::smiles::read(smiles).unwrap()
 }
 fn snapshot(editor: &TopologyEditor) -> String {
     format!("{editor:#?}")
@@ -816,10 +814,7 @@ fn normalized_pnictogens(
     smiles: &str,
     repeated: RepeatedSeparation,
 ) -> (Vec<i8>, Vec<BondOrder>, Vec<u32>) {
-    let mut editor = kekule_chem::smiles::read(smiles, &Default::default())
-        .unwrap()
-        .topology
-        .edit();
+    let mut editor = kekule_chem::smiles::read(smiles).unwrap().edit();
     let rewritten = editor.normalize_pnictogens(repeated);
     let (molecule, _) = editor.finish().unwrap();
     (

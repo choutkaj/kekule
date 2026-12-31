@@ -21,7 +21,7 @@
 //! [`XyzReadOptions::lenient`] reports them as omitted.
 //!
 //! [`read`] reads one frame as a [`Structure`](kekule_core::structure::Structure);
-//! [`parse_str`] and [`XyzDocument::interpret_structure_set`] read several
+//! [`parse`] and [`XyzDocument::interpret_structure_set`] read several
 //! frames of the same atoms as a
 //! [`StructureSet`](kekule_core::structure::StructureSet) without an order, and
 //! every frame must infer the same bonds. Atom lines keep their source
@@ -41,7 +41,7 @@
 //! use kekule::xyz;
 //!
 //! let text = "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n";
-//! let read = xyz::read(text, &Default::default())?;
+//! let read = xyz::read_record(text)?;
 //! assert_eq!(read.structure.topology().molecule_count(), 1);
 //! assert_eq!(read.comment, "water");
 //! assert_eq!(read.inferred_bonds.len(), 2);
@@ -67,9 +67,9 @@ pub use interpret::{
 };
 pub use write::{XyzFrameWriter, XyzSource, XyzWriteOptions};
 
-pub use entry_points::frames;
-pub use entry_points::parse_reader;
-pub use entry_points::parse_str;
-pub use entry_points::read;
-pub use entry_points::write;
-pub use entry_points::write_to;
+pub use entry_points::{frames, frames_with};
+pub use entry_points::{parse, parse_with};
+pub use entry_points::{parse_reader, parse_reader_with};
+pub use entry_points::{read, read_record, read_record_with};
+pub use entry_points::{write, write_with};
+pub use entry_points::{write_to, write_to_with};

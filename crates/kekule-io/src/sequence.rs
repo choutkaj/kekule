@@ -50,19 +50,22 @@
 //! use kekule::sequence::{self, CodeOrigin, SequenceOptions};
 //!
 //! let options = SequenceOptions::default();
-//! let threonine = sequence::component_code("TPO", &options).expect("phosphothreonine");
+//! let threonine = sequence::component_code_with("TPO", &options).expect("phosphothreonine");
 //! assert_eq!(threonine.as_str(), "T");
 //! assert_eq!(threonine.origin(), CodeOrigin::Component);
 //! assert!(threonine.is_modified());
 //! assert_eq!(threonine.parents().collect::<Vec<_>>(), ["THR"]);
-//! assert!(sequence::component_code("HOH", &options).is_none());
+//! assert!(sequence::component_code_with("HOH", &options).is_none());
 //! ```
 
 mod chains;
 mod codes;
 
-pub use chains::{chain_sequences, ChainMonomer, ChainSequence};
-pub use codes::{component_code, residue_code, CodeOrigin, ResidueCode, SequenceOptions};
+pub use chains::{chain_sequences, chain_sequences_with, ChainMonomer, ChainSequence};
+pub use codes::{
+    component_code, component_code_with, residue_code, residue_code_with, CodeOrigin, ResidueCode,
+    SequenceOptions,
+};
 pub(crate) use codes::{CodeSources, StatedComponent};
 
 #[cfg(test)]

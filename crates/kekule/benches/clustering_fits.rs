@@ -45,8 +45,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         NonZeroUsize::MIN
     };
-    let structure = mmcif::parse_str(&std::fs::read_to_string(cif_path)?, Default::default())?
-        .interpret(Default::default())?
+    let structure = mmcif::parse(&std::fs::read_to_string(cif_path)?)?
+        .interpret()?
         .into_structure();
     let topology = structure.shared_topology();
     let atoms = AtomSelection::for_label_atom_names(topology.clone(), ["CA"]);
@@ -88,8 +88,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut matrix = None;
     for _ in 0..RUNS {
         let start = Instant::now();
-        let distances =
-            pool.install(|| fitted_rmsd(AllPairs::new(&set), &atoms, Default::default()))?;
+        let distances = pool.install(|| fitted_rmsd(AllPairs::new(&set), &atoms))?;
         matrix_ms = matrix_ms.min(start.elapsed().as_secs_f64() * 1e3);
         matrix = Some(distances);
     }
@@ -102,8 +101,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut hierarchical_clusters = 0;
     for _ in 0..RUNS {
         let start = Instant::now();
-        let distances =
-            pool.install(|| fitted_rmsd(AllPairs::new(&set), &atoms, Default::default()))?;
+        let distances = pool.install(|| fitted_rmsd(AllPairs::new(&set), &atoms))?;
         let clustering = cluster_hierarchical(
             &set,
             &distances,
@@ -120,8 +118,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut leader_clusters = 0;
     for _ in 0..RUNS {
         let start = Instant::now();
-        let clustering =
-            pool.install(|| cluster_by_radius(&set, radius, &atoms, None, Default::default()))?;
+        let clustering = pool.install(|| cluster_by_radius(&set, radius, &atoms, None))?;
         leader_ms = leader_ms.min(start.elapsed().as_secs_f64() * 1e3);
         leader_clusters = clustering.cluster_count();
         hash_clustering(&clustering, &mut checksum);

@@ -179,7 +179,7 @@ fn molecule_standing(topology: &Topology, elements: &[StereoElementId]) -> Vec<S
         held = editor;
         held.as_topology().expect("only stereo was removed")
     };
-    let Ok(candidates) = super::detect_stereo_candidates(analyzed_mol, Default::default()) else {
+    let Ok(candidates) = super::detect_stereo_candidates(analyzed_mol) else {
         return standing;
     };
     // The analysis holds a stored axis's frame fixed, so each axis is

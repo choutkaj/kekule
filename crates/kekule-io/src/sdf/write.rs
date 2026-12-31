@@ -50,7 +50,7 @@ const SDF_CARRIES: Carries = Carries {
 /// Convert from `&Structure` or `&SdfRead`, which keeps its title and data
 /// fields, or build one with [`Self::structure`] or, for a
 /// view such as a geometry of a structure set, [`Self::view`];
-/// `sdf::write(&set, options)` writes a record per geometry.
+/// `sdf::write_with(&set, &options)` writes a record per geometry.
 ///
 /// The geometry's own properties follow the data fields, a field per value
 /// named by its key: an integer or a boolean (`true`, `false`) as text, a

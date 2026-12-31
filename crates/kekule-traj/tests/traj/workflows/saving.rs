@@ -12,7 +12,8 @@ use kekule::structure::{Forces, Positions, StructureSet, StructureView, Velociti
 use kekule_traj::io::dcd::DcdWriteOptions;
 use kekule_traj::io::trr::{TrrScalarPrecision, TrrWriteOptions};
 use kekule_traj::io::{
-    create_trajectory_writer, read_structure_set, write_structure_set, OverwritePolicy,
+    create_trajectory_writer, create_trajectory_writer_with, read_structure_set,
+    read_structure_set_with, write_structure_set, write_structure_set_with, OverwritePolicy,
     TrajectoryFormatHint, TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule_traj::{
@@ -164,14 +165,13 @@ fn saving_round_trips_all_codecs_using_defaults_or_explicit_native_options() {
             }),
         ),
     ] {
-        let trajectory =
-            read_structure_set(fixture(source), topology.clone(), Default::default()).unwrap();
+        let trajectory = read_structure_set(fixture(source), topology.clone()).unwrap();
         let path = directory.file(&format!("output.{extension}"));
         match options {
-            Some(options) => write_structure_set(&path, &trajectory, options).unwrap(),
-            None => write_structure_set(&path, &trajectory, Default::default()).unwrap(),
+            Some(options) => write_structure_set_with(&path, &trajectory, &options).unwrap(),
+            None => write_structure_set(&path, &trajectory).unwrap(),
         };
-        let read = read_structure_set(&path, topology, Default::default()).unwrap();
+        let read = read_structure_set(&path, topology).unwrap();
         assert_eq!(read.len(), trajectory.len());
         for (actual, expected) in read.iter().zip(trajectory.iter()) {
             same_frame(actual, expected, 1.0e-6);
@@ -190,7 +190,6 @@ fn explicit_format_overrides_extension_and_precision_is_preserved() {
     let trajectory = read_structure_set(
         fixture("mdanalysis-2.9.0-three-atoms.trr"),
         topology.clone(),
-        Default::default(),
     )
     .unwrap();
     let path = directory.file("trajectory.data");
@@ -203,26 +202,18 @@ fn explicit_format_overrides_extension_and_precision_is_preserved() {
         "The destination's extension names no supported format. Choose the format explicitly.",
     );
     assert_eq!(
-        write_structure_set(&path, &trajectory, Default::default()).map_err(seen),
+        write_structure_set(&path, &trajectory).map_err(seen),
         Err(unknown.clone())
     );
     // Default options take the path writer's format from the extension too.
     assert_eq!(
-        seen(
-            create_trajectory_writer(&path, topology.clone(), TrajectoryWriteOptions::default())
-                .unwrap_err()
-        ),
+        seen(create_trajectory_writer(&path, topology.clone()).unwrap_err()),
         unknown
     );
     let saved = directory.file("saved.trr");
-    write_structure_set(&saved, &trajectory, Default::default()).unwrap();
+    write_structure_set(&saved, &trajectory).unwrap();
     let streamed = directory.file("streamed.trr");
-    let mut writer = create_trajectory_writer(
-        &streamed,
-        topology.clone(),
-        TrajectoryWriteOptions::default(),
-    )
-    .unwrap();
+    let mut writer = create_trajectory_writer(&streamed, topology.clone()).unwrap();
     for geometry in &trajectory {
         writer.write_frame(geometry).unwrap();
     }
@@ -235,11 +226,11 @@ fn explicit_format_overrides_extension_and_precision_is_preserved() {
         },
         ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
     };
-    write_structure_set(&path, &trajectory, options).unwrap();
-    let read = read_structure_set(
+    write_structure_set_with(&path, &trajectory, &options).unwrap();
+    let read = read_structure_set_with(
         path,
         topology,
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             format_hint: TrajectoryFormatHint::Explicit(TrajectoryFormat::Trr),
             ..Default::default()
         },
@@ -252,7 +243,7 @@ fn explicit_format_overrides_extension_and_precision_is_preserved() {
 
 #[test]
 fn every_empty_path_writer_rejects_publication_and_removes_temporary_files() {
-    use kekule_traj::io::create_trajectory_writer;
+    use kekule_traj::io::create_trajectory_writer_with;
 
     let directory = Directory::new();
     let topology = linear_carbon_topology(3);
@@ -263,9 +254,12 @@ fn every_empty_path_writer_rejects_publication_and_removes_temporary_files() {
         (TrajectoryFormat::Xtc, "xtc"),
     ] {
         let path = directory.file(&format!("empty.{extension}"));
-        let empty =
-            create_trajectory_writer(&path, topology.clone(), TrajectoryWriteOptions::new(format))
-                .unwrap();
+        let empty = create_trajectory_writer_with(
+            &path,
+            topology.clone(),
+            &TrajectoryWriteOptions::new(format),
+        )
+        .unwrap();
         assert_eq!(
             empty.finish().map_err(seen),
             Err(codec_error(
@@ -329,7 +323,7 @@ fn rejected_saves_leave_no_destination_or_temporary_file() {
         ),
     ] {
         assert_eq!(
-            write_structure_set(&path, trajectory, Default::default()).map_err(seen),
+            write_structure_set(&path, trajectory).map_err(seen),
             Err(expected)
         );
         assert_eq!(directory.names(), Vec::<String>::new());
@@ -356,17 +350,17 @@ fn single(shift: f64) -> StructureSet {
 
 #[test]
 fn a_failed_frame_write_prevents_publication_of_the_frames_before_it() {
-    use kekule_traj::io::create_trajectory_writer;
+    use kekule_traj::io::create_trajectory_writer_with;
     use kekule_traj::TrajectoryWriter;
 
     let directory = Directory::new();
     let path = directory.file("poisoned.xyz");
     let topology = linear_carbon_topology(3);
     let mut frame = single_frame(0.0);
-    let mut writer = create_trajectory_writer(
+    let mut writer = create_trajectory_writer_with(
         &path,
         Arc::clone(&topology),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
+        &TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
     )
     .unwrap();
     writer.write_frame(frame.view(&topology)).unwrap();
@@ -399,17 +393,17 @@ fn a_failed_frame_write_prevents_publication_of_the_frames_before_it() {
 
 #[test]
 fn forbid_policy_never_replaces_an_existing_destination() {
-    use kekule_traj::io::create_trajectory_writer;
+    use kekule_traj::io::create_trajectory_writer_with;
     use kekule_traj::TrajectoryWriter;
 
     let directory = Directory::new();
     let path = directory.file("out.xyz");
-    write_structure_set(&path, &single(0.0), Default::default()).unwrap();
+    write_structure_set(&path, &single(0.0)).unwrap();
     let original = fs::read(&path).unwrap();
 
     // An existing destination is refused before any frame is written.
     assert_eq!(
-        write_structure_set(&path, &single(5.0), Default::default()),
+        write_structure_set(&path, &single(5.0)),
         Err(TrajectoryIoError::io(
             TrajectoryIoOperation::Open,
             io::Error::new(
@@ -426,10 +420,10 @@ fn forbid_policy_never_replaces_an_existing_destination() {
     // either: publication itself refuses to overwrite.
     let late = directory.file("late.xyz");
     let replacement = single(5.0);
-    let mut writer = create_trajectory_writer(
+    let mut writer = create_trajectory_writer_with(
         &late,
         replacement.shared_topology(),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
+        &TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
     )
     .unwrap();
     writer.write_frame(frame(&replacement, 0)).unwrap();
@@ -462,19 +456,18 @@ fn forbid_policy_never_replaces_an_existing_destination() {
 fn replace_policy_atomically_replaces_an_existing_destination() {
     let directory = Directory::new();
     let path = directory.file("out.xyz");
-    write_structure_set(&path, &single(0.0), Default::default()).unwrap();
+    write_structure_set(&path, &single(0.0)).unwrap();
     let replacement = single(5.0);
-    write_structure_set(
+    write_structure_set_with(
         &path,
         &replacement,
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             overwrite_policy: OverwritePolicy::Replace,
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
         },
     )
     .unwrap();
-    let read =
-        read_structure_set(&path, replacement.shared_topology(), Default::default()).unwrap();
+    let read = read_structure_set(&path, replacement.shared_topology()).unwrap();
     assert_eq!(read.len(), 1);
     // XYZ keeps six decimals of these exactly representable coordinates.
     same_frame(read.get(0).unwrap(), replacement.get(0).unwrap(), 0.0);
@@ -489,17 +482,14 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
         structure::Geometry,
         topology::AtomSelection,
     };
-    use kekule_traj::io::{create_trajectory_writer, open_trajectory, trr::TRR_LAMBDA_PROPERTY};
+    use kekule_traj::io::{
+        create_trajectory_writer_with, open_trajectory, trr::TRR_LAMBDA_PROPERTY,
+    };
     use kekule_traj::periodic::{unwrap_trajectory, TrajectoryUnwrapper};
     use kekule_traj::{TrajectoryReader, TrajectoryWriter};
     let directory = Directory::new();
     let topology = topology(&["O", "H", "H"], &[(0, 1), (0, 2)]);
-    let mut source = read_structure_set(
-        fixture("ase-3.26.0-water.xyz"),
-        topology.clone(),
-        Default::default(),
-    )
-    .unwrap();
+    let mut source = read_structure_set(fixture("ase-3.26.0-water.xyz"), topology.clone()).unwrap();
     let cell = PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap();
     let count = source.len();
     for index in 0..count {
@@ -546,13 +536,13 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
         },
         ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
     };
-    write_structure_set(&input, &selected, options.clone()).unwrap();
-    let loaded = read_structure_set(&input, topology.clone(), Default::default()).unwrap();
+    write_structure_set_with(&input, &selected, &options).unwrap();
+    let loaded = read_structure_set(&input, topology.clone()).unwrap();
     let atoms = AtomSelection::all(topology.clone());
     let mut expected = loaded;
     periodic::make_molecules_whole(&mut expected).unwrap();
     unwrap_trajectory(&mut expected).unwrap();
-    superpose(&mut expected, 0, &atoms, Default::default()).unwrap();
+    superpose(&mut expected, 0, &atoms).unwrap();
     // The fixture's water is whole in the 2 nm cell and moves by less than
     // half a cell, so making it whole and unwrapping keep it; each of its
     // frames is the first translated, so every frame fitted onto the first
@@ -588,9 +578,9 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     }
     assert_eq!(steps(&expected), [Some(0), Some(5), Some(5)]);
     let loaded_output = directory.file("loaded.trr");
-    write_structure_set(&loaded_output, &expected, options.clone()).unwrap();
+    write_structure_set_with(&loaded_output, &expected, &options).unwrap();
 
-    let mut reader = open_trajectory(&input, topology.clone(), Default::default()).unwrap();
+    let mut reader = open_trajectory(&input, topology.clone()).unwrap();
     let mut frame = Geometry::default();
     let imager = MoleculeImager::new(topology.clone());
     let mut unwrapper = TrajectoryUnwrapper::new(topology.clone());
@@ -599,16 +589,13 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     unwrapper.unwrap(0, &mut frame).unwrap();
     let reference = frame.view(&topology).to_structure();
     let streamed_output = directory.file("streamed.trr");
-    let mut writer = create_trajectory_writer(&streamed_output, topology.clone(), options).unwrap();
+    let mut writer =
+        create_trajectory_writer_with(&streamed_output, topology.clone(), &options).unwrap();
     let mut index = 0;
     loop {
-        let alignment = kekule::alignment::fit(
-            frame.view(&topology),
-            reference.as_structure_view(),
-            &atoms,
-            Default::default(),
-        )
-        .unwrap();
+        let alignment =
+            kekule::alignment::fit(frame.view(&topology), reference.as_structure_view(), &atoms)
+                .unwrap();
         frame.apply_rigid_transform(&alignment.transform).unwrap();
         writer.write_frame(frame.view(&topology)).unwrap();
         index += 1;
@@ -621,7 +608,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     writer.finish().unwrap();
     assert_eq!(index, selected.len());
     for path in [loaded_output, streamed_output] {
-        let reread = read_structure_set(path, topology.clone(), Default::default()).unwrap();
+        let reread = read_structure_set(path, topology.clone()).unwrap();
         assert_eq!(reread.len(), expected.len());
         for (actual, expected) in reread.iter().zip(expected.iter()) {
             same_frame(actual, expected, 1.0e-12);
@@ -674,7 +661,6 @@ fn dcd_fixture() -> StructureSet {
     read_structure_set(
         fixture("mdanalysis-2.9.0-three-atoms.dcd"),
         topology(&["C", "H", "O"], &[(0, 1), (0, 2)]),
-        Default::default(),
     )
     .unwrap()
 }
@@ -696,8 +682,8 @@ fn frames_without_times_save_as_every_format_by_omitting_or_numbering_state() {
         TrajectoryFormat::Xtc,
     ] {
         let path = directory.file(&format!("converted.{}", format.name()));
-        let report = write_structure_set(&path, &source, converting_options(format)).unwrap();
-        let read = read_structure_set(&path, source.shared_topology(), Default::default()).unwrap();
+        let report = write_structure_set_with(&path, &source, &converting_options(format)).unwrap();
+        let read = read_structure_set(&path, source.shared_topology()).unwrap();
         assert_eq!(read.len(), frames, "{format}");
         let times = frames_of(&read)
             .iter()
@@ -744,12 +730,13 @@ fn stream_writers_write_from_the_stream_position_what_path_writers_publish() {
         TrajectoryFormat::Xtc,
     ] {
         let path = directory.file(&format!("published.{}", format.name()));
-        let published = write_structure_set(&path, &source, converting_options(format)).unwrap();
+        let published =
+            write_structure_set_with(&path, &source, &converting_options(format)).unwrap();
         let prefix = b"host header";
         let mut stream = io::Cursor::new(prefix.to_vec());
         stream.set_position(prefix.len() as u64);
         let streamed =
-            write_structure_set_to(&mut stream, &source, converting_options(format)).unwrap();
+            write_structure_set_to(&mut stream, &source, &converting_options(format)).unwrap();
         assert_eq!(streamed, published, "{format}");
         assert_eq!(stream.position(), stream.get_ref().len() as u64, "{format}");
         let bytes = stream.into_inner();
@@ -777,16 +764,16 @@ fn structure_sets_save_and_load_as_every_format() {
         (TrajectoryFormat::Xtc, 5.0e-4),
     ] {
         let path = directory.file(&format!("geometries.{}", format.name()));
-        write_structure_set(&path, &set, converting_options(format)).unwrap();
+        write_structure_set_with(&path, &set, &converting_options(format)).unwrap();
         // Writing again gives the same bytes.
         let again = directory.file(&format!("again.{}", format.name()));
-        write_structure_set(&again, &set, converting_options(format)).unwrap();
+        write_structure_set_with(&again, &set, &converting_options(format)).unwrap();
         assert_eq!(
             fs::read(&path).unwrap(),
             fs::read(&again).unwrap(),
             "{format}"
         );
-        let read = read_structure_set(&path, set.shared_topology(), Default::default()).unwrap();
+        let read = read_structure_set(&path, set.shared_topology()).unwrap();
         assert_eq!(read.len(), set.len(), "{format}");
         assert!(read.properties().is_empty(), "{format}");
         for (index, (read, stored)) in read.iter().zip(&set).enumerate() {
@@ -817,7 +804,7 @@ fn stream_writers_need_a_format_and_refuse_to_finish_after_a_failed_frame() {
         create_trajectory_stream_writer(
             io::Cursor::new(Vec::new()),
             source.shared_topology(),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("host stream".into()),
                 ..Default::default()
             }
@@ -838,7 +825,7 @@ fn stream_writers_need_a_format_and_refuse_to_finish_after_a_failed_frame() {
     let mut writer = create_trajectory_stream_writer(
         io::Cursor::new(Vec::new()),
         source.shared_topology(),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("host stream".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
         },
@@ -880,11 +867,7 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
 
     // Ten thousand waters: 30,000 atoms and 20,000 bonds.
     let waters = 10_000;
-    let topology = Arc::new(
-        kekule::smiles::read(&vec!["[H]O[H]"; waters].join("."), &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(kekule::smiles::read(&vec!["[H]O[H]"; waters].join(".")).unwrap());
     assert_eq!(topology.bond_count(), 2 * waters);
     let points = (0..topology.atom_count())
         .map(|atom| {
@@ -900,10 +883,10 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     let time = Time::from_ps(10.0);
     let directory = Directory::new();
     let path = directory.file("water.xtc");
-    let mut writer = create_trajectory_writer(
+    let mut writer = create_trajectory_writer_with(
         &path,
         Arc::clone(&topology),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Xtc),
+        &TrajectoryWriteOptions::new(TrajectoryFormat::Xtc),
     )
     .unwrap();
     geometry.set_time(Some(time)).unwrap();
@@ -912,12 +895,7 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
         .write_frame(StructureView::new(&topology, &geometry).unwrap())
         .unwrap();
     writer.finish().unwrap();
-    let read = read_structure_set(
-        &path,
-        Arc::clone(&topology),
-        TrajectoryOpenOptions::default(),
-    )
-    .unwrap();
+    let read = read_structure_set(&path, Arc::clone(&topology)).unwrap();
     assert_eq!(read.len(), 1);
     let frame = read.get(0).unwrap();
     assert_eq!(frame.atom_count(), topology.atom_count());
@@ -954,21 +932,21 @@ fn writers_name_the_caller_label_or_else_the_path_or_the_format_stream() {
         ..Default::default()
     };
     assert_eq!(
-        write_structure_set(&path, &empty, labelled).map_err(seen),
+        write_structure_set_with(&path, &empty, &labelled).map_err(seen),
         Err(no_frame("custom"))
     );
     assert_eq!(directory.names(), Vec::<String>::new());
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xyz);
     let mut stream = io::Cursor::new(Vec::new());
     assert_eq!(
-        write_structure_set_to(&mut stream, &empty, options.clone()).map_err(seen),
+        write_structure_set_to(&mut stream, &empty, &options.clone()).map_err(seen),
         Err(no_frame("xyz stream"))
     );
     assert_eq!(
         write_structure_set_to(
             &mut stream,
             &empty,
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("custom".into()),
                 ..options
             }

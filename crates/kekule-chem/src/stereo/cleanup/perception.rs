@@ -71,7 +71,9 @@ pub(crate) fn prepared(mol: &Topology) -> Result<Perception, ChemistryError> {
 }
 
 /// Finds tetrahedral and double-bond candidates using exact symmetry checks
-/// bounded by `options`. This operation never modifies represented chemistry.
+/// bounded by the options. This operation never modifies represented chemistry.
+///
+/// Uses the default options; [`detect_stereo_candidates_with()`] takes others.
 ///
 /// Valence, rings and aromaticity are read from
 /// [`StereoDetectionOptions::perception`], or perceived with
@@ -139,9 +141,18 @@ pub(crate) fn prepared(mol: &Topology) -> Result<Perception, ChemistryError> {
 /// - [`ChemistryErrorKind::InvalidStereo`](crate::diagnostics::ChemistryErrorKind::InvalidStereo) when represented stereo fails
 ///   stereo validation.
 /// - [`ChemistryErrorKind::Perception`](crate::diagnostics::ChemistryErrorKind::Perception) when perceiving the molecule fails.
-pub fn detect_stereo_candidates(
+pub fn detect_stereo_candidates(mol: &Topology) -> Result<Vec<StereoCandidate>, ChemistryError> {
+    detect_stereo_candidates_with(mol, &Default::default())
+}
+
+/// [`detect_stereo_candidates()`] under `options`.
+///
+/// # Errors
+///
+/// As [`detect_stereo_candidates()`].
+pub fn detect_stereo_candidates_with(
     mol: &Topology,
-    options: StereoDetectionOptions<'_>,
+    options: &StereoDetectionOptions<'_>,
 ) -> Result<Vec<StereoCandidate>, ChemistryError> {
     options.search.check()?;
     let supplied = options
@@ -195,6 +206,8 @@ pub struct StereoCleanupReport {
 /// double-bond and allene assertions: a new topology without them, its
 /// [`EditMap`] from `molecule`, and what was removed.
 ///
+/// Uses the default options; [`cleanup_stereo_with()`] takes others.
+///
 /// Surviving assertions retain their carrier ordering and configuration. Group
 /// membership is pruned by the normal checked editor operations. Unsupported
 /// local geometries and axial assertions are reported as unclassified and
@@ -207,7 +220,18 @@ pub struct StereoCleanupReport {
 /// assertions cannot be finished.
 pub fn cleanup_stereo(
     molecule: &Topology,
-    options: StereoSearchOptions,
+) -> Result<(Topology, EditMap, StereoCleanupReport), ChemistryError> {
+    cleanup_stereo_with(molecule, &Default::default())
+}
+
+/// [`cleanup_stereo()`] under `options`.
+///
+/// # Errors
+///
+/// As [`cleanup_stereo()`].
+pub fn cleanup_stereo_with(
+    molecule: &Topology,
+    options: &StereoSearchOptions,
 ) -> Result<(Topology, EditMap, StereoCleanupReport), ChemistryError> {
     options.check()?;
     let report = plan_stereo_cleanup(molecule, options)?;
@@ -242,8 +266,8 @@ pub(crate) fn apply_stereo_cleanup(
 /// use kekule::stereo::cleanup::plan_stereo_cleanup;
 ///
 /// // Neopentane's central carbon has four methyl groups: no stereocenter.
-/// let neopentane = smiles::read("C[C@](C)(C)C", &Default::default())?.topology;
-/// let plan = plan_stereo_cleanup(&neopentane, Default::default())?;
+/// let neopentane = smiles::read("C[C@](C)(C)C")?;
+/// let plan = plan_stereo_cleanup(&neopentane, &Default::default())?;
 /// assert_eq!(plan.removed_elements.len(), neopentane.stereo_elements().count());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -253,8 +277,9 @@ pub(crate) fn apply_stereo_cleanup(
 /// The errors of [`detect_stereo_candidates`] for `molecule`.
 pub fn plan_stereo_cleanup(
     molecule: &Topology,
-    options: StereoSearchOptions,
+    options: &StereoSearchOptions,
 ) -> Result<StereoCleanupReport, ChemistryError> {
+    let options = *options;
     options.check()?;
     let atom = |atom| atom;
     let snapshot_bond = |bond| bond;
@@ -268,9 +293,9 @@ pub fn plan_stereo_cleanup(
     kekule_core::topology::validate_represented_stereo(molecule)
         .map_err(crate::stereo::cleanup::error::invalid_stereo)?;
     let perception = prepared(molecule)?;
-    let candidates = detect_stereo_candidates(
+    let candidates = detect_stereo_candidates_with(
         molecule,
-        StereoDetectionOptions {
+        &StereoDetectionOptions {
             search: options,
             perception: Some(&perception),
         },

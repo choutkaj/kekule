@@ -16,17 +16,14 @@ use kekule_solvation::{AlpbOptions, AlpbParameters, AlpbPotential, SolvationErro
 /// The molecules of a SMILES string, one after another, each perceived and
 /// with its hydrogens after its own atoms.
 fn topology(smiles: &str, hydrogens: bool) -> Arc<Topology> {
-    let read = kekule::smiles::read(smiles, &Default::default())
-        .unwrap()
-        .topology;
+    let read = kekule::smiles::read(smiles).unwrap();
     let molecules: Vec<Topology> = read
         .molecules()
         .map(|molecule| {
             let (mut molecule, _) = molecule.to_topology();
             if hydrogens {
                 let perception = kekule::perception::Perception::of(&molecule).unwrap();
-                kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
-                    .unwrap();
+                kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
             }
             molecule
         })
@@ -39,8 +36,7 @@ fn prepare(
     charges: &PartialCharges,
     parameters: &AlpbParameters,
 ) -> Result<AlpbPotential, SolvationErrorKind> {
-    AlpbPotential::new(charges, parameters, AlpbOptions::default())
-        .map_err(|error| error.kind().clone())
+    AlpbPotential::new(charges, parameters).map_err(|error| error.kind().clone())
 }
 
 #[test]
@@ -62,7 +58,7 @@ fn charges_must_come_from_the_model_of_the_parameters() {
     let options = AlpbOptions {
         any_charge_model: true,
     };
-    assert!(AlpbPotential::new(&gasteiger, &ash, options).is_ok());
+    assert!(AlpbPotential::new_with(&gasteiger, &ash, &options).is_ok());
 }
 
 /// Each shipped set refuses the charges of the other's model.
@@ -121,7 +117,7 @@ fn assert_ash_takes(origin: ChargeOrigin, refused: Option<&str>) {
     let options = AlpbOptions {
         any_charge_model: true,
     };
-    assert!(AlpbPotential::new(&charges, &ash, options).is_ok());
+    assert!(AlpbPotential::new_with(&charges, &ash, &options).is_ok());
 }
 
 #[test]
@@ -204,7 +200,7 @@ fn molecules_the_model_cannot_take_are_named() {
 
     let implicit = topology("CO", false);
     let values = charges(&implicit, vec![0.0, 0.0], "test.zero");
-    let error = AlpbPotential::new(&values, &ash, options).unwrap_err();
+    let error = AlpbPotential::new_with(&values, &ash, &options).unwrap_err();
     assert_eq!(
         error.kind(),
         &SolvationErrorKind::Preparation { molecule: 0 }
@@ -219,7 +215,7 @@ fn molecules_the_model_cannot_take_are_named() {
     let silane = topology("[Cl-].[SiH4]", true);
     let values = charges(&silane, vec![-1.0, 0.0, 0.0, 0.0, 0.0, 0.0], "test.zero");
     assert_eq!(
-        AlpbPotential::new(&values, &ash, options)
+        AlpbPotential::new_with(&values, &ash, &options)
             .unwrap_err()
             .kind(),
         &SolvationErrorKind::MissingParameter {
@@ -238,13 +234,9 @@ fn pentavalent_nitrogen_takes_the_types_of_its_charge_separated_form() {
     };
     let ash = AlpbParameters::ash();
     let types = |smiles: &str| {
-        let topology = Arc::new(
-            kekule::smiles::read(smiles, &Default::default())
-                .unwrap()
-                .topology,
-        );
+        let topology = Arc::new(kekule::smiles::read(smiles).unwrap());
         let values = charges(&topology, vec![0.0; 7], "test.zero");
-        let potential = AlpbPotential::new(&values, &ash, options).unwrap();
+        let potential = AlpbPotential::new_with(&values, &ash, &options).unwrap();
         (0..7)
             .map(|i| {
                 potential

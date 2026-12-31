@@ -23,14 +23,14 @@ use kekule_core::{
 use std::num::NonZeroU16;
 
 fn assign_cip(mol: &Topology, perception: &mut Perception) -> CipAssignmentReport {
-    crate::stereo::cip::assign_cip_descriptors(mol, perception, Default::default())
+    crate::stereo::cip::assign_cip_descriptors(mol, perception)
         .expect("CIP assignment should succeed")
 }
 
 /// Perceives inferred hydrogen counts, which CIP ranking requires to be known.
 fn perceive_hydrogens(mol: &Topology) -> Perception {
     let mut perception = Perception::empty(mol);
-    valence_api::perceive_valence(mol, &mut perception, Default::default())
+    valence_api::perceive_valence(mol, &mut perception, &Default::default())
         .expect("valence perceives");
     perception
 }
@@ -1610,11 +1610,7 @@ fn cip_requires_known_implicit_hydrogen_counts() {
         let mut perception = Perception::empty(&molecule);
         if !unknown.is_empty() {
             assert_eq!(
-                crate::stereo::cip::assign_cip_descriptors(
-                    &molecule,
-                    &mut perception,
-                    Default::default()
-                ),
+                crate::stereo::cip::assign_cip_descriptors(&molecule, &mut perception),
                 Err(crate::stereo::cleanup::error::cip_assignment(
                     unknown
                         .iter()
@@ -1641,10 +1637,10 @@ fn failed_cip_resource_limit_restores_previous_stereo_section() {
     let before = installed_cip_descriptors(&perception);
     let before_state = perception.cip().cloned();
 
-    let error = crate::stereo::cip::assign_cip_descriptors(
+    let error = crate::stereo::cip::assign_cip_descriptors_with(
         &molecule,
         &mut perception,
-        CipAssignmentOptions {
+        &CipAssignmentOptions {
             max_nodes: 1,
             ..CipAssignmentOptions::default()
         },
@@ -1672,10 +1668,10 @@ fn failed_cip_resource_limit_restores_previous_stereo_section() {
         ..Perception::empty(&molecule)
     };
     let mut perception = present_empty.clone();
-    crate::stereo::cip::assign_cip_descriptors(
+    crate::stereo::cip::assign_cip_descriptors_with(
         &molecule,
         &mut perception,
-        CipAssignmentOptions {
+        &CipAssignmentOptions {
             max_nodes: 1,
             ..CipAssignmentOptions::default()
         },
@@ -1699,10 +1695,10 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
             .expect("second stereo element exists");
     });
     let mut first_only_perception = perceive(&first_only).expect("fixture perceives");
-    let report = crate::stereo::cip::assign_cip_descriptors(
+    let report = crate::stereo::cip::assign_cip_descriptors_with(
         &first_only,
         &mut first_only_perception,
-        options,
+        &options,
     )
     .expect("the first center is assignable within the resource limit");
     assert_eq!(
@@ -1715,8 +1711,9 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
 
     let molecule = read_smiles(FIXTURE).expect("fixture parses");
     let mut perception = perceive(&molecule).expect("fixture perceives");
-    let error = crate::stereo::cip::assign_cip_descriptors(&molecule, &mut perception, options)
-        .expect_err("the later center should exceed the resource limit");
+    let error =
+        crate::stereo::cip::assign_cip_descriptors_with(&molecule, &mut perception, &options)
+            .expect_err("the later center should exceed the resource limit");
     assert!(matches!(
         cip_failures(&error),
         [CipAssignmentFailure::LimitExceeded { element, limit }]
@@ -1761,9 +1758,8 @@ fn failed_cip_validation_preserves_previous_stereo_section() {
     perception.install_cip_descriptor(element, StereoDescriptor::R);
     let before = installed_cip_descriptors(&perception);
 
-    let error =
-        crate::stereo::cip::assign_cip_descriptors(&mol, &mut perception, Default::default())
-            .expect_err("invalid stored stereo should reject CIP assignment");
+    let error = crate::stereo::cip::assign_cip_descriptors(&mol, &mut perception)
+        .expect_err("invalid stored stereo should reject CIP assignment");
 
     assert!(cip_failures(&error)
         .iter()
@@ -1779,7 +1775,7 @@ fn failed_cip_validation_preserves_previous_stereo_section() {
         ..Perception::empty(&mol)
     };
     let mut perception = present_empty.clone();
-    crate::stereo::cip::assign_cip_descriptors(&mol, &mut perception, Default::default())
+    crate::stereo::cip::assign_cip_descriptors(&mol, &mut perception)
         .expect_err("invalid stored stereo should still reject CIP assignment");
     assert_eq!(perception, present_empty);
     assert!(perception.cip().is_some());

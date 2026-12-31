@@ -453,16 +453,16 @@ impl IndexedFileTrajectoryReader {
     ///
     /// ```no_run
     /// use kekule::smiles;
-    /// use kekule_traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
+    /// use kekule_traj::io::{open_indexed_trajectory_with, TrajectoryOpenOptions};
     /// use kekule_traj::{SeekableTrajectoryReader, TrajectoryReader};
     ///
-    /// let topology = smiles::read("CC", &Default::default())?.topology;
+    /// let topology = smiles::read("CC")?;
     /// // The trajectory of a running simulation.
     /// let options = TrajectoryOpenOptions {
     ///     growing: true,
     ///     ..Default::default()
     /// };
-    /// let mut reader = open_indexed_trajectory("run.xtc", topology, options.into())?;
+    /// let mut reader = open_indexed_trajectory_with("run.xtc", topology, &options.into())?;
     /// let mut frame = kekule::structure::Geometry::default();
     /// loop {
     ///     let added = reader.refresh()?;
@@ -645,6 +645,8 @@ impl SeekableTrajectoryReader for IndexedFileTrajectoryReader {
 /// per frame in file frame order, each with the frame's positions, cell,
 /// properties, velocities, forces, time, and step.
 ///
+/// Uses the default options; [`read_structure_set_with()`] takes others.
+///
 /// Accepts an owned topology or a shared `Arc<Topology>` and detects the format
 /// automatically. File coordinates must follow the topology's dense atom order;
 /// counts and available format metadata are checked, but matching counts alone
@@ -658,7 +660,7 @@ impl SeekableTrajectoryReader for IndexedFileTrajectoryReader {
 /// [`IndexedFileTrajectoryReader::into_indexed_trajectory`] to read frames on
 /// demand.
 ///
-/// `options` sets the format policies and limits; frame limits cause an error
+/// The options set the format policies and limits; frame limits cause an error
 /// rather than truncating the result. These codec limits do not impose a total
 /// resident-memory budget for the loaded set. No random-access index is
 /// built.
@@ -674,18 +676,30 @@ impl SeekableTrajectoryReader for IndexedFileTrajectoryReader {
 /// use kekule::mmcif;
 /// use kekule_traj::io::read_structure_set;
 ///
-/// let document = mmcif::parse_str(&std::fs::read_to_string("system.cif")?, Default::default())?;
-/// let topology = document.interpret(Default::default())?.into_topology();
-/// let frames = read_structure_set("trajectory.xtc", topology, Default::default())?;
+/// let document = mmcif::parse(&std::fs::read_to_string("system.cif")?)?;
+/// let topology = document.interpret()?.into_topology();
+/// let frames = read_structure_set("trajectory.xtc", topology)?;
 /// println!("{} frames, {} atoms", frames.len(), frames.topology().atom_count());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn read_structure_set(
     path: impl AsRef<Path>,
     topology: impl Into<Arc<Topology>>,
-    options: TrajectoryOpenOptions,
 ) -> Result<StructureSet, TrajectoryIoError> {
-    let mut reader = open_trajectory(path, topology, options)?;
+    read_structure_set_with(path, topology, &Default::default())
+}
+
+/// [`read_structure_set()`] under `options`.
+///
+/// # Errors
+///
+/// As [`read_structure_set()`].
+pub fn read_structure_set_with(
+    path: impl AsRef<Path>,
+    topology: impl Into<Arc<Topology>>,
+    options: &TrajectoryOpenOptions,
+) -> Result<StructureSet, TrajectoryIoError> {
+    let mut reader = open_trajectory_with(path, topology, options)?;
     let mut set = StructureSet::new(reader.shared_topology());
     let mut frame = Geometry::default();
     while reader.read_next(&mut frame)? {
@@ -697,10 +711,12 @@ pub fn read_structure_set(
 
 /// Opens one fast sequential path-backed trajectory reader without loading all frames.
 ///
+/// Uses the default options; [`open_trajectory_with()`] takes others.
+///
 /// Accepts an owned topology or a shared `Arc<Topology>`. File coordinates must
 /// follow its dense atom order; counts and available format metadata are checked
 /// automatically. Matching counts alone cannot establish atom identity.
-/// `options` sets the format policies and limits. For a fully loaded in-memory
+/// The options set the format policies and limits. For a fully loaded in-memory
 /// structure set, use [`read_structure_set`] instead.
 ///
 /// # Errors
@@ -719,8 +735,8 @@ pub fn read_structure_set(
 /// use kekule::smiles;
 /// use kekule_traj::{io::open_trajectory, TrajectoryReader};
 ///
-/// let topology = std::sync::Arc::new(smiles::read("CC", &Default::default())?.topology);
-/// let mut reader = open_trajectory("ethane.xyz", topology.clone(), Default::default())?;
+/// let topology = std::sync::Arc::new(smiles::read("CC")?);
+/// let mut reader = open_trajectory("ethane.xyz", topology.clone())?;
 /// let mut frame = kekule::structure::Geometry::default();
 /// while reader.read_next(&mut frame)? {
 ///     let structure = kekule::structure::StructureView::new(&topology, &frame)?;
@@ -732,8 +748,21 @@ pub fn read_structure_set(
 pub fn open_trajectory(
     path: impl AsRef<Path>,
     topology: impl Into<Arc<Topology>>,
-    options: TrajectoryOpenOptions,
 ) -> Result<SequentialFileTrajectoryReader, TrajectoryIoError> {
+    open_trajectory_with(path, topology, &Default::default())
+}
+
+/// [`open_trajectory()`] under `options`.
+///
+/// # Errors
+///
+/// As [`open_trajectory()`].
+pub fn open_trajectory_with(
+    path: impl AsRef<Path>,
+    topology: impl Into<Arc<Topology>>,
+    options: &TrajectoryOpenOptions,
+) -> Result<SequentialFileTrajectoryReader, TrajectoryIoError> {
+    let options = options.clone();
     let topology = topology.into();
     let path = path.as_ref();
     let label = options.path_label(path);
@@ -879,10 +908,10 @@ pub fn open_trajectory(
 /// [`TrajectoryIoErrorKind::Cancelled`]: crate::TrajectoryIoErrorKind::Cancelled
 ///
 /// ```no_run
-/// use kekule_traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
+/// use kekule_traj::io::{open_indexed_trajectory, open_indexed_trajectory_with, TrajectoryOpenOptions};
 ///
-/// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
-/// let reader = open_indexed_trajectory("run.xtc", topology.clone(), Default::default())?;
+/// let topology = kekule::smiles::read("CC")?;
+/// let reader = open_indexed_trajectory("run.xtc", topology.clone())?;
 /// // Keep the index to open the file again without scanning it.
 /// let index = reader.to_frame_index().to_bytes();
 /// let options = TrajectoryOpenOptions {
@@ -890,7 +919,7 @@ pub fn open_trajectory(
 ///     ..Default::default()
 /// };
 /// let trajectory =
-///     open_indexed_trajectory("run.xtc", topology, options.into())?.into_indexed_trajectory();
+///     open_indexed_trajectory_with("run.xtc", topology, &options.into())?.into_indexed_trajectory();
 /// let geometry = trajectory.read(trajectory.len() - 1)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -903,9 +932,9 @@ pub fn open_trajectory(
 ///
 /// use kekule::diagnostics::{Cancellation, Progress, ProgressCallback};
 /// use kekule::smiles;
-/// use kekule_traj::io::{open_indexed_trajectory, IndexedOpenOptions};
+/// use kekule_traj::io::{open_indexed_trajectory_with, IndexedOpenOptions};
 ///
-/// let topology = smiles::read("CC", &Default::default())?.topology;
+/// let topology = smiles::read("CC")?;
 /// let cancel = Arc::new(AtomicBool::new(false));
 /// let (done, frames) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
 /// let (seen_done, seen_frames) = (Arc::clone(&done), Arc::clone(&frames));
@@ -919,15 +948,28 @@ pub fn open_trajectory(
 /// };
 /// // Another thread may read `done` and `frames` for a progress bar and set
 /// // `cancel`.
-/// let reader = open_indexed_trajectory("ethane.xtc", topology, options)?;
+/// let reader = open_indexed_trajectory_with("ethane.xtc", topology, &options)?;
 /// println!("{} frames", reader.to_frame_index().frame_count());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn open_indexed_trajectory(
     path: impl AsRef<Path>,
     topology: impl Into<Arc<Topology>>,
-    options: IndexedOpenOptions,
 ) -> Result<IndexedFileTrajectoryReader, TrajectoryIoError> {
+    open_indexed_trajectory_with(path, topology, &Default::default())
+}
+
+/// [`open_indexed_trajectory()`] under `options`.
+///
+/// # Errors
+///
+/// As [`open_indexed_trajectory()`].
+pub fn open_indexed_trajectory_with(
+    path: impl AsRef<Path>,
+    topology: impl Into<Arc<Topology>>,
+    options: &IndexedOpenOptions,
+) -> Result<IndexedFileTrajectoryReader, TrajectoryIoError> {
+    let options = options.clone();
     let (path, topology) = (path.as_ref(), topology.into());
     let cached = (options.open.frame_index.as_ref())
         .and_then(|index| TrajectoryFrameIndex::from_bytes(index, &options.open.limits).ok());

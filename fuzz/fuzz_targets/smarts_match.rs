@@ -14,9 +14,9 @@ fuzz_target!(|data: &[u8]| {
     if source.len() > 512 {
         return;
     }
-    let Ok(query) = smarts::parse_str(
+    let Ok(query) = smarts::parse_with(
         pattern,
-        smarts::SmartsParseOptions {
+        &smarts::SmartsParseOptions {
             max_input_bytes: 1024,
             max_atoms: 32,
             max_recursive_depth: 4,
@@ -25,7 +25,7 @@ fuzz_target!(|data: &[u8]| {
     ) else {
         return;
     };
-    let Ok(topology) = smiles::read(source, &Default::default()).map(|read| read.topology) else {
+    let Ok(topology) = smiles::read(source) else {
         return;
     };
     for (target, _) in topology.molecules().map(|molecule| molecule.to_topology()) {
@@ -40,9 +40,9 @@ fuzz_target!(|data: &[u8]| {
             uniquify: false,
             ..SubstructureMatchOptions::default()
         };
-        let collected = PreparedTarget::new(target).all(&query, options);
+        let collected = PreparedTarget::new(target).all_with(&query, &options);
         let mut streamed = Vec::new();
-        let completion = PreparedTarget::new(target).visit(&query, options, |m| {
+        let completion = PreparedTarget::new(target).visit(&query, &options, |m| {
             streamed.push(m.clone());
             ControlFlow::Continue(())
         });

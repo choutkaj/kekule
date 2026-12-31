@@ -4,23 +4,21 @@
 use std::sync::Arc;
 
 use kekule_analysis::alignment::{
-    fit_pruned, AtomCorrespondence, CorrespondenceSide, LabelScheme, PruningOptions,
-    SequenceCorrespondence,
+    fit_pruned, AtomCorrespondence, CorrespondenceSide, LabelScheme, SequenceCorrespondence,
 };
 use kekule_analysis::diagnostics::{AnalysisError, AnalysisErrorKind};
 use kekule_analysis::sequence::SequenceScoring;
 use kekule_core::structure::Structure;
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology, TopologyEditor};
 use kekule_io::pdb;
-use kekule_io::sequence::SequenceOptions;
 
 use crate::errors::analysis_kind;
 use crate::support::fixture;
 
 fn read_text(text: &str) -> Structure {
-    pdb::parse_str(text, Default::default())
+    pdb::parse(text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
@@ -61,7 +59,7 @@ fn from_sequence(
     moving: &AtomSelection,
     reference: &AtomSelection,
 ) -> Result<SequenceCorrespondence, AnalysisError> {
-    AtomCorrespondence::from_sequence(moving, reference, &SequenceOptions::default())
+    AtomCorrespondence::from_sequence(moving, reference)
 }
 
 /// The author number and name of the residue of a paired atom.
@@ -160,8 +158,7 @@ END
 ",
     );
     let reference = read_text(&traces(&[('C', 1, &["ASN", "ALA"])]));
-    let chains =
-        kekule_io::sequence::chain_sequences(moving.topology(), &SequenceOptions::default());
+    let chains = kekule_io::sequence::chain_sequences(moving.topology());
     assert_eq!(chains.len(), 2);
     for chain in &chains {
         assert_eq!(chain.sequence(), "NA");
@@ -214,9 +211,7 @@ fn a_selection_without_a_polymer_chain_is_refused_by_side() {
 /// A topology of lone carbons in chain A, one residue per name, with the
 /// residue's atoms named `CA`; residue 2 has `atoms_in_second` of them.
 fn carbons(names: &[&str], atoms_in_second: usize) -> Arc<Topology> {
-    let carbon = kekule_chem::smiles::read("C", &Default::default())
-        .unwrap()
-        .topology;
+    let carbon = kekule_chem::smiles::read("C").unwrap();
     let mut editor = TopologyEditor::new();
     let chain = editor.add_chain("A", None).unwrap();
     for (index, name) in names.iter().enumerate() {
@@ -339,13 +334,7 @@ fn abl_superposes_onto_src_by_sequence() {
     assert_eq!(partner(382), (405, "PHE".to_owned()));
     assert_eq!(partner(383), (406, "GLY".to_owned()));
 
-    let pruned = fit_pruned(
-        abl.as_structure_view(),
-        src.as_structure_view(),
-        &paired,
-        PruningOptions::default(),
-    )
-    .unwrap();
+    let pruned = fit_pruned(abl.as_structure_view(), src.as_structure_view(), &paired).unwrap();
     let kept = pruned.kept_pairs.len();
     let total = pruned.pair_count;
     let rmsd = pruned.alignment.rmsd.as_angstrom();

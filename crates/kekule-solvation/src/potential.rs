@@ -76,6 +76,8 @@ impl AlpbPotential {
 
     /// Prepares the solvation model of the topology that `charges` belong to.
     ///
+    /// Uses the default options; [`Self::new_with`] takes others.
+    ///
     /// Atom types come from a private copy of each unique molecule,
     /// prepared with [`kekule::perception::prepare`](kekule_chem::perception::prepare) and perceived with MDL
     /// aromaticity, so the topology needs no installed perception and is not
@@ -86,7 +88,7 @@ impl AlpbPotential {
     /// # Errors
     ///
     /// - [`SolvationErrorKind::ChargeModel`] if the charges of a molecule come from
-    ///   another model than the one `parameters` are for, unless `options`
+    ///   another model than the one `parameters` are for, unless the options
     ///   accept any. The check compares [`AlpbParameters::charge_model`] with
     ///   what the origin of the charges states, not the model's weights. A
     ///   lone atom is accepted from every model, since its charge is its
@@ -98,7 +100,19 @@ impl AlpbPotential {
     pub fn new(
         charges: &PartialCharges,
         parameters: &AlpbParameters,
-        options: AlpbOptions,
+    ) -> Result<Self, SolvationError> {
+        Self::new_with(charges, parameters, &Default::default())
+    }
+
+    /// [`Self::new`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn new_with(
+        charges: &PartialCharges,
+        parameters: &AlpbParameters,
+        options: &AlpbOptions,
     ) -> Result<Self, SolvationError> {
         if !options.any_charge_model {
             check_charge_model(charges, parameters)?;
@@ -289,7 +303,7 @@ fn atom_types(molecule: Molecule<'_>) -> Result<Vec<Arc<str>>, SolvationError> {
     perceive_aromaticity(
         &prepared,
         &mut perception,
-        AromaticityOptions {
+        &AromaticityOptions {
             model: AromaticityModel::Mdl,
             ..options
         },

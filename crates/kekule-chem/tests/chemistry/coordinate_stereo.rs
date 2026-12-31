@@ -46,9 +46,9 @@ fn scattered(molecule: &Topology) -> Positions {
     (0..64)
         .map(|seed| scattered_family(molecule.atom_count(), seed))
         .find(|positions| {
-            infer_coordinate_stereo(molecule, positions, Default::default()).is_ok_and(|inferred| {
-                inferred.disagreements.is_empty() && inferred.elements.len() == 3
-            })
+            infer_coordinate_stereo(molecule, positions, &Default::default()).is_ok_and(
+                |inferred| inferred.disagreements.is_empty() && inferred.elements.len() == 3,
+            )
         })
         .expect("a scattered placement reads every center")
 }
@@ -56,7 +56,7 @@ fn scattered(molecule: &Topology) -> Positions {
 /// The configurations the coordinates give the molecule's centers, by
 /// center atom order.
 fn coordinate_kinds(molecule: &Topology, positions: &Positions) -> Vec<StereoElementKind> {
-    let inferred = infer_coordinate_stereo(molecule, positions, Default::default()).unwrap();
+    let inferred = infer_coordinate_stereo(molecule, positions, &Default::default()).unwrap();
     assert!(inferred.disagreements.is_empty());
     let mut kinds = inferred
         .elements
@@ -159,7 +159,7 @@ fn a_relative_group_whose_members_the_coordinates_all_contradict_inverts_togethe
         let (molecule, ids) = asserted(&stored, 2, group);
 
         let (stated, _, statement) =
-            state_coordinate_stereo(&molecule, &positions, Default::default())
+            state_coordinate_stereo(&molecule, &positions, &Default::default())
                 .unwrap_or_else(|error| panic!("{group:?}: {error}"));
 
         assert_eq!(statement.inverted_elements, &ids[..], "{group:?}");
@@ -182,7 +182,7 @@ fn a_relative_group_the_coordinates_show_as_another_diastereomer_is_reported_and
     let group = molecule.stereo_groups().next().unwrap().0;
 
     let (stated, _, statement) =
-        state_coordinate_stereo(&molecule, &positions, Default::default()).unwrap();
+        state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements, []);
     assert_eq!(statement.contradicted_groups, [group]);
@@ -208,7 +208,7 @@ fn absolute_and_ungrouped_elements_follow_the_coordinates_one_by_one() {
     let (molecule, ids) = asserted(&stored, 2, StereoGroupKind::Absolute);
 
     let (stated, _, statement) =
-        state_coordinate_stereo(&molecule, &positions, Default::default()).unwrap();
+        state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements, [ids[0], ids[2]]);
     assert_eq!(statement.contradicted_groups, []);
@@ -230,7 +230,7 @@ fn unknown_configurations_stay_unknown_and_do_not_decide_a_group() {
     let (molecule, ids) = asserted(&stored, 2, StereoGroupKind::Or);
 
     let (stated, _, statement) =
-        state_coordinate_stereo(&molecule, &positions, Default::default()).unwrap();
+        state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements, [ids[0]]);
     assert_eq!(statement.contradicted_groups, []);
@@ -259,7 +259,7 @@ fn flat_coordinates_leave_stored_stereo_as_it_is() {
     );
 
     let (stated, _, statement) =
-        state_coordinate_stereo(&molecule, &flat, Default::default()).unwrap();
+        state_coordinate_stereo(&molecule, &flat, &Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements, []);
     assert_eq!(statement.created_elements, []);
@@ -280,7 +280,7 @@ fn stating_is_transactional_on_mismatched_positions() {
     let error = state_coordinate_stereo(
         &molecule,
         &scattered_family(bare.atom_count() - 1, 0),
-        Default::default(),
+        &Default::default(),
     )
     .unwrap_err();
 
@@ -297,12 +297,8 @@ fn stating_is_transactional_on_mismatched_positions() {
 fn coordinate_stereo_infers_three_explicit_ligands_and_preserves_handedness() {
     let implicit = read_smiles("C(F)(Cl)Br").unwrap();
     let mut explicit = implicit.clone();
-    kekule_chem::hydrogens::add_hydrogens(
-        &mut explicit,
-        &Perception::of(&implicit).unwrap(),
-        Default::default(),
-    )
-    .unwrap();
+    kekule_chem::hydrogens::add_hydrogens(&mut explicit, &Perception::of(&implicit).unwrap())
+        .unwrap();
     for scale in [1.0e-100, 1.0, 1.0e100] {
         for sign in [-1.0, 1.0] {
             let points = vec![
@@ -312,7 +308,7 @@ fn coordinate_stereo_infers_three_explicit_ligands_and_preserves_handedness() {
                 Point3::new(0.0, 0.0, sign * scale),
             ];
             let inferred =
-                infer_coordinate_stereo(&implicit, &positions(points.clone()), Default::default())
+                infer_coordinate_stereo(&implicit, &positions(points.clone()), &Default::default())
                     .unwrap();
             assert_eq!(inferred.elements.len(), 1);
             let StereoElementKind::Tetrahedral(stereo) = &inferred.elements[0].kind else {
@@ -328,9 +324,12 @@ fn coordinate_stereo_infers_three_explicit_ligands_and_preserves_handedness() {
 
             let mut explicit_points = points;
             explicit_points.push(Point3::new(-scale, -scale, -sign * scale));
-            let expanded =
-                infer_coordinate_stereo(&explicit, &positions(explicit_points), Default::default())
-                    .unwrap();
+            let expanded = infer_coordinate_stereo(
+                &explicit,
+                &positions(explicit_points),
+                &Default::default(),
+            )
+            .unwrap();
             assert_eq!(expanded.elements.len(), 1);
             let StereoElementKind::Tetrahedral(stereo) = &expanded.elements[0].kind else {
                 unreachable!()
@@ -345,7 +344,7 @@ fn coordinate_stereo_infers_three_explicit_ligands_and_preserves_handedness() {
         Point3::new(-1.0, -1.0, 0.0),
     ]);
     assert!(
-        infer_coordinate_stereo(&implicit, &flat, Default::default())
+        infer_coordinate_stereo(&implicit, &flat, &Default::default())
             .unwrap()
             .elements
             .is_empty()
@@ -355,9 +354,7 @@ fn coordinate_stereo_infers_three_explicit_ligands_and_preserves_handedness() {
 #[test]
 fn coordinate_stereo_skips_overcoordinated_double_bond_endpoints() {
     let molecule = read_smiles("CP(C)(C)=NC").unwrap();
-    assert!(detect_stereo_candidates(&molecule, Default::default())
-        .unwrap()
-        .is_empty());
+    assert!(detect_stereo_candidates(&molecule).unwrap().is_empty());
     let placed = positions(vec![
         Point3::new(0.0, 1.0, 0.0),
         Point3::origin(),
@@ -367,7 +364,7 @@ fn coordinate_stereo_skips_overcoordinated_double_bond_endpoints() {
         Point3::new(1.0, -1.0, 0.0),
     ]);
     let (materialized, _, _) =
-        materialize_coordinate_stereo(&molecule, &placed, Default::default()).unwrap();
+        materialize_coordinate_stereo(&molecule, &placed, &Default::default()).unwrap();
     assert_eq!(materialized.stereo_elements().count(), 0);
 }
 
@@ -385,7 +382,7 @@ fn coordinate_stereo_infers_fully_substituted_alkene_at_any_coordinate_scale() {
         ]
         .map(|(x, y)| Point3::new(x * scale, y * scale, 0.0));
         let result =
-            infer_coordinate_stereo(&molecule, &positions(points.to_vec()), Default::default())
+            infer_coordinate_stereo(&molecule, &positions(points.to_vec()), &Default::default())
                 .unwrap();
         assert_eq!(result.elements.len(), 1);
         let StereoElementKind::DoubleBond(stereo) = &result.elements[0].kind else {
@@ -410,7 +407,7 @@ fn coordinate_stereo_infers_a_tetrahedral_sulfoxide_lone_pair() {
             (3..molecule.atom_count()).map(|index| Point3::new(0.0, 0.0, (index - 2) as f64)),
         );
         let result =
-            infer_coordinate_stereo(&molecule, &positions(points), Default::default()).unwrap();
+            infer_coordinate_stereo(&molecule, &positions(points), &Default::default()).unwrap();
         let stereo = result
             .elements
             .iter()
@@ -439,7 +436,7 @@ fn coordinate_axis_inference_respects_pyramidal_lone_pair_endpoints() {
         let result = infer_coordinate_stereo(
             &molecule,
             &positions(points),
-            CoordinateStereoOptions { infer_axes: true },
+            &CoordinateStereoOptions { infer_axes: true },
         )
         .unwrap();
         assert!(result.elements.iter().any(|element| matches!(
@@ -469,7 +466,7 @@ fn coordinate_axis_inference_does_not_treat_saturated_rings_as_sp2() {
     let result = infer_coordinate_stereo(
         &molecule,
         &positions(points),
-        CoordinateStereoOptions { infer_axes: true },
+        &CoordinateStereoOptions { infer_axes: true },
     )
     .unwrap();
     assert!(result

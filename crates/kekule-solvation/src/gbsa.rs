@@ -101,7 +101,7 @@ const SURFACE_TENSION: f64 = 2.259_36;
 /// use kekule_solvation::GbsaPotential;
 /// use kekule_potentials::Potential;
 ///
-/// let topology = smiles::read("[H][Se][H]", &Default::default())?.topology;
+/// let topology = smiles::read("[H][Se][H]")?;
 /// let points = vec![
 ///     Point3::new(0.1033, 0.1032, 0.0),
 ///     Point3::new(0.0, 0.0, 0.0),

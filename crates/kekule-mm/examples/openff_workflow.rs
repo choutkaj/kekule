@@ -14,7 +14,7 @@ use kekule::sdf;
 use kekule_mm::openff::ForceField;
 use kekule_mm::MmPotential;
 use kekule_nagl::NaglModel;
-use kekule_potentials::{minimize, MinimizeOptions, Potential};
+use kekule_potentials::{minimize, Potential};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => NaglModel::ash()?,
     };
 
-    let structure = sdf::records(fs::File::open(path)?, &Default::default())
+    let structure = sdf::records(fs::File::open(path)?)
         .next()
         .ok_or("the SDF document has no records")??
         .molfile
@@ -49,11 +49,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     }
 
-    let result = minimize(
-        &potential,
-        structure.as_structure_view(),
-        &MinimizeOptions::default(),
-    )?;
+    let result = minimize(&potential, structure.as_structure_view())?;
     let final_energy = result.final_evaluation.energy().total().as_kj_per_mol();
     println!(
         "minimized energy: {final_energy:.4} kJ/mol after {} iterations ({:?})",

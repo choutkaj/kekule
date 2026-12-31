@@ -131,7 +131,7 @@ impl Golden {
         let options = AlpbOptions {
             any_charge_model: true,
         };
-        let potential = AlpbPotential::new(&charges, parameters, options).unwrap();
+        let potential = AlpbPotential::new_with(&charges, parameters, &options).unwrap();
         (potential, structure(&topology, self.points.clone()))
     }
 }

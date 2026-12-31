@@ -291,16 +291,14 @@ auth covale X LIG 50 C7 X LIG 50 O7
 "#;
 
 fn parse(input: &str) -> mmcif::MmcifDocument {
-    mmcif::parse_str(input, Default::default()).expect("mmCIF parses")
+    mmcif::parse(input).expect("mmCIF parses")
 }
 
 #[test]
 fn scalar_struct_conn_preserves_resolved_connection_and_coordinates() {
-    let looped = parse(AUTH_ONLY_CONNECTION_FUZZ_SEED)
-        .interpret(Default::default())
-        .unwrap();
+    let looped = parse(AUTH_ONLY_CONNECTION_FUZZ_SEED).interpret().unwrap();
     let source = singleton_loops_as_scalars(AUTH_ONLY_CONNECTION_FUZZ_SEED);
-    let scalar = parse(&source).interpret(Default::default()).unwrap();
+    let scalar = parse(&source).interpret().unwrap();
     assert_eq!(scalar.report().applied_connections, 1);
     assert_eq!(scalar.topology().bond_count(), 1);
     assert_eq!(scalar.topology().molecule_count(), 1);
@@ -384,9 +382,9 @@ fn deterministic_mmcif_parser_and_interpreters_fuzz_smoke_are_panic_free() {
     ] {
         for input in deterministic_text_mutations(seed) {
             std::panic::catch_unwind(|| {
-                let Ok(document) = mmcif::parse_str(
+                let Ok(document) = mmcif::parse_with(
                     &input,
-                    MmcifParseOptions {
+                    &MmcifParseOptions {
                         max_input_bytes: 64 * 1024,
                         max_tokens: 16 * 1024,
                         max_token_bytes: 16 * 1024,
@@ -395,11 +393,11 @@ fn deterministic_mmcif_parser_and_interpreters_fuzz_smoke_are_panic_free() {
                 ) else {
                     return;
                 };
-                let _ = document.interpret(StructureInterpretOptions {
+                let _ = document.interpret_with(&StructureInterpretOptions {
                     model_selection: ModelSelection::First,
                     ..StructureInterpretOptions::default()
                 });
-                let _ = document.interpret_structure_set(Default::default());
+                let _ = document.interpret_structure_set();
             })
             .expect("mmCIF parser or interpreter smoke mutation panicked");
         }
@@ -443,12 +441,12 @@ fn sibling_blocks_are_interpreted_independently() {
     let first = document
         .block("FIRST")
         .expect("first block")
-        .interpret(Default::default())
+        .interpret()
         .expect("first block interprets");
     let second = document
         .block("SECOND")
         .expect("second block")
-        .interpret(Default::default())
+        .interpret()
         .expect("second block interprets");
 
     assert_eq!(first.provenance().block_name(), "FIRST");
@@ -466,12 +464,10 @@ fn block_interpreters_reject_a_block_without_atom_site_data() {
     let document = parse("data_METADATA\n_entry.id metadata-only\n");
     let block = document.block("METADATA").expect("metadata block");
 
-    let structure_error = block
-        .interpret(Default::default())
-        .expect_err("metadata block has no model");
+    let structure_error = block.interpret().expect_err("metadata block has no model");
     assert!(structure_error.message().contains("no _atom_site category"));
     assert_eq!(
-        error_detail(block.interpret_structure_set(Default::default())),
+        error_detail(block.interpret_structure_set()),
         Some(FormatErrorDetail::NoCoordinateModels)
     );
 }
@@ -479,12 +475,8 @@ fn block_interpreters_reject_a_block_without_atom_site_data() {
 #[test]
 fn document_structure_interpretation_delegates_for_exactly_one_atom_site_block() {
     let document = parse(MIXED);
-    let from_document = document
-        .interpret(Default::default())
-        .expect("document interprets");
-    let from_block = document.blocks()[0]
-        .interpret(Default::default())
-        .expect("block interprets");
+    let from_document = document.interpret().expect("document interprets");
+    let from_block = document.blocks()[0].interpret().expect("block interprets");
 
     assert_eq!(from_document.report(), from_block.report());
     assert_eq!(from_document.topology(), from_block.topology());
@@ -555,7 +547,7 @@ _atom_site.pdbx_PDB_model_num
 ATOM 1 C C1 LIG A 2 1 0.0 0.0 0.0 1
 ATOM 2 C C1 LIG Z 1 1 1.0 0.0 0.0 1
 "#;
-    let result = (parse(input)).interpret(Default::default()).unwrap();
+    let result = (parse(input)).interpret().unwrap();
     assert_eq!(result.structure().topology().molecule_count(), 1);
     let topology = result.structure().topology();
     let chain_order = topology
@@ -570,10 +562,10 @@ ATOM 2 C C1 LIG Z 1 1 1.0 0.0 0.0 1
 
     let mut block = mmcif::MmcifBlockSource::structure(result.structure());
     block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(result.provenance()));
-    let written = mmcif::write([block], MmcifWriteOptions::default())
+    let written = mmcif::write([block])
         .map(|(text, _)| text)
         .expect("one connected molecule may retain two source asymmetries");
-    let round_trip = (parse(&written)).interpret(Default::default()).unwrap();
+    let round_trip = (parse(&written)).interpret().unwrap();
     assert_eq!(round_trip.topology().molecule_count(), 1);
     // Rows are written in dense order, which keeps the source atom-site order
     // (A before Z). Without a written polymer sequence scheme, the reread
@@ -605,7 +597,7 @@ ATOM 2 C C1 LIG Z 1 1 1.0 0.0 0.0 1
 
 #[test]
 fn interpretation_builds_connected_typed_instances_and_complete_positions() {
-    let interpreted = (parse(MIXED)).interpret(Default::default()).unwrap();
+    let interpreted = (parse(MIXED)).interpret().unwrap();
     let structure = interpreted.structure();
     assert_eq!(structure.topology().molecule_count(), 3);
     assert_eq!(structure.atom_count(), 4);
@@ -721,7 +713,7 @@ _atom_site.Cartn_y
 _atom_site.Cartn_z
 ATOM 1 C CA CAX GLY GLC A X 1 7 100 B 0.0 0.0 0.0
 "#;
-    let result = (parse(input)).interpret(Default::default()).unwrap();
+    let result = (parse(input)).interpret().unwrap();
     let chain = result.structure().topology().chains().next().unwrap();
     assert_eq!(chain.label_id(), "A");
     assert_eq!(chain.author_id(), Some("X"));
@@ -770,7 +762,7 @@ _atom_site.Cartn_y
 _atom_site.Cartn_z
 ATOM 1 C . CAX . GLC . X 1 . 100 0.0 0.0 0.0
 "#;
-    let interpreted = (parse(input)).interpret(Default::default()).unwrap();
+    let interpreted = (parse(input)).interpret().unwrap();
     let first = AtomIndex::new(0);
     let atom = interpreted.provenance().atom(first).unwrap();
     assert_eq!(atom.label_asym_id(), None);
@@ -790,10 +782,8 @@ ATOM 1 C . CAX . GLC . X 1 . 100 0.0 0.0 0.0
     let mut block = mmcif::MmcifBlockSource::structure(interpreted.structure());
     block.entities =
         mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance()));
-    let written = mmcif::write([block], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap();
-    let normalized = (parse(&written)).interpret(Default::default()).unwrap();
+    let written = mmcif::write([block]).map(|(text, _)| text).unwrap();
+    let normalized = (parse(&written)).interpret().unwrap();
     let atom = normalized.provenance().atom(first).unwrap();
     assert_eq!(atom.label_asym_id(), Some("X"));
     assert_eq!(normalized.topology().label_atom_name(first), Some("CAX"));
@@ -833,7 +823,7 @@ _atom_site.Cartn_z
 ATOM 1 N N GLY GLC A X 1 7 100 0.0 0.0 0.0
 ATOM 2 C CA GLY GLC A X 1 7 101 10.0 0.0 0.0
 "#;
-    let error = (parse(input)).interpret(Default::default()).unwrap_err();
+    let error = (parse(input)).interpret().unwrap_err();
     assert!(error
         .message()
         .contains("have two _atom_site.auth_seq_id values"));
@@ -843,7 +833,7 @@ ATOM 2 C CA GLY GLC A X 1 7 101 10.0 0.0 0.0
         "ATOM 2 C CA ALA GLC A X 1 7 100",
     );
     let error = (parse(&conflicting_label_component))
-        .interpret(Default::default())
+        .interpret()
         .unwrap_err();
     assert!(error.message().contains("different components"));
 
@@ -852,7 +842,7 @@ ATOM 2 C CA GLY GLC A X 1 7 101 10.0 0.0 0.0
         "ATOM 2 C CA GLY ALC A X 1 7 100",
     );
     let error = (parse(&conflicting_author_component))
-        .interpret(Default::default())
+        .interpret()
         .unwrap_err();
     assert!(error
         .message()
@@ -862,9 +852,7 @@ ATOM 2 C CA GLY GLC A X 1 7 101 10.0 0.0 0.0
         "ATOM 2 C CA GLY GLC A X 1 7 101",
         "ATOM 2 C CA GLY GLC A Y 1 7 100",
     );
-    let error = (parse(&conflicting_chain_alias))
-        .interpret(Default::default())
-        .unwrap_err();
+    let error = (parse(&conflicting_chain_alias)).interpret().unwrap_err();
     assert!(error
         .message()
         .contains("two _atom_site.auth_asym_id values"));
@@ -900,7 +888,7 @@ _atom_site.Cartn_z
 ATOM 1 N N GLY GLC A X 1 7 . 0.0 0.0 0.0
 ATOM 2 C CA GLY GLC A X 1 7 100 10.0 0.0 0.0
 "#;
-    let interpreted = (parse(input)).interpret(Default::default()).unwrap();
+    let interpreted = (parse(input)).interpret().unwrap();
     let chain = interpreted.topology().chains().next().unwrap();
     assert_eq!(chain.residues().len(), 1);
     let residue = chain.residues().next().unwrap();
@@ -934,7 +922,7 @@ _atom_site.Cartn_z
 HETATM 1 C C1 LIG A 1 0.0 0.0 0.0
 HETATM 2 C C1 ION A 1 10.0 0.0 0.0
 "#;
-    let interpreted = (parse(input)).interpret(Default::default()).unwrap();
+    let interpreted = (parse(input)).interpret().unwrap();
     assert_eq!(interpreted.topology().molecule_count(), 2);
     let chain = interpreted.topology().chains().next().unwrap();
     assert_eq!(chain.residues().len(), 2);
@@ -973,7 +961,7 @@ _atom_site.Cartn_z
 HETATM 1 O O HOH W 1 0.0 0.0 0.0
 HETATM 2 O O HOH W 1 5.0 0.0 0.0
 "#;
-    let result = (parse(input)).interpret(Default::default()).unwrap();
+    let result = (parse(input)).interpret().unwrap();
     assert_eq!(result.structure().topology().molecule_count(), 2);
     let topology = result.structure().topology();
     let chain = topology.chains().next().unwrap();
@@ -984,10 +972,8 @@ HETATM 2 O O HOH W 1 5.0 0.0 0.0
 
     let mut block = mmcif::MmcifBlockSource::structure(result.structure());
     block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(result.provenance()));
-    let written = mmcif::write([block], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap();
-    let round_trip = (parse(&written)).interpret(Default::default()).unwrap();
+    let written = mmcif::write([block]).map(|(text, _)| text).unwrap();
+    let round_trip = (parse(&written)).interpret().unwrap();
     assert_eq!(round_trip.topology().molecule_count(), 2);
     assert_eq!(round_trip.topology().chains().count(), 1);
     assert!(round_trip
@@ -1002,7 +988,7 @@ fn mmcif_connectivity_candidates_do_not_create_bonds() {
         "ATOM 2 C CA GLY A 1 1 1.0 0.0 0.0 1",
         "ATOM 2 C CA GLY A 1 1 1.45 0.0 0.0 1\nATOM 5 N N GLY A 1 3 1.45 1.6 0.0 1",
     );
-    let interpreted = (parse(&input)).interpret(Default::default()).unwrap();
+    let interpreted = (parse(&input)).interpret().unwrap();
     // Four molecules, each connected by construction.
     assert_eq!(interpreted.structure().topology().molecule_count(), 4);
     assert_eq!(interpreted.structure().topology().atom_count(), 5);
@@ -1028,7 +1014,7 @@ fn connectivity_diagnostic_cell_boundaries_are_finite_and_panic_free() {
 
     for coordinate in [near_positive, near_negative] {
         let document = parse(&with_coordinate(coordinate));
-        let result = std::panic::catch_unwind(|| document.interpret(Default::default()));
+        let result = std::panic::catch_unwind(|| document.interpret());
         assert!(
             matches!(result, Ok(Ok(_))),
             "supported finite coordinate {coordinate:e} must interpret without panicking"
@@ -1037,7 +1023,7 @@ fn connectivity_diagnostic_cell_boundaries_are_finite_and_panic_free() {
 
     for coordinate in [beyond_positive, beyond_negative] {
         let document = parse(&with_coordinate(coordinate));
-        let result = std::panic::catch_unwind(|| document.interpret(Default::default()));
+        let result = std::panic::catch_unwind(|| document.interpret());
         let error = result
             .expect("out-of-range finite coordinate must not panic")
             .expect_err("out-of-range finite coordinate must be rejected");
@@ -1053,11 +1039,11 @@ fn multiple_coordinate_models_require_explicit_selection() {
         "HETATM 4 O O HOH W 3 . 3.0 0.0 0.0 1\nHETATM 5 O O HOH W 3 . 8.0 0.0 0.0 2",
     );
     let document = parse(&input);
-    let error = document.interpret(Default::default()).unwrap_err();
+    let error = document.interpret().unwrap_err();
     assert!(error.message().contains("Select one."));
 
     let selected = document
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::Select("2".into()),
             ..StructureInterpretOptions::default()
         })
@@ -1068,7 +1054,7 @@ fn multiple_coordinate_models_require_explicit_selection() {
     assert_eq!(selected.provenance().ignored_coordinate_models(), vec!["1"]);
 
     let first = document
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         })
@@ -1078,11 +1064,12 @@ fn multiple_coordinate_models_require_explicit_selection() {
 
 #[test]
 fn structure_set_options_reject_an_empty_explicit_model_selection() {
-    let result =
-        parse(MIXED).interpret_structure_set(kekule_io::formats::StructureSetInterpretOptions {
+    let result = parse(MIXED).interpret_structure_set_with(
+        &kekule_io::formats::StructureSetInterpretOptions {
             model_ids: Some(Vec::new()),
             ..kekule_io::formats::StructureSetInterpretOptions::default()
-        });
+        },
+    );
     assert_eq!(
         result.err().and_then(|error| error.detail().cloned()),
         Some(FormatErrorDetail::EmptyModelSelection)
@@ -1092,14 +1079,12 @@ fn structure_set_options_reject_an_empty_explicit_model_selection() {
 #[test]
 fn document_interpreters_reject_multiple_atom_site_blocks() {
     let document = parse(MULTI_BLOCK);
-    let single_error = document
-        .interpret(Default::default())
-        .expect_err("ambiguous blocks");
+    let single_error = document.interpret().expect_err("ambiguous blocks");
     assert!(single_error
         .message()
         .contains("More than one data block has _atom_site data."));
     assert_eq!(
-        error_detail(document.interpret_structure_set(Default::default())),
+        error_detail(document.interpret_structure_set()),
         Some(FormatErrorDetail::MultipleAtomSiteBlocks)
     );
 }
@@ -1108,10 +1093,10 @@ fn document_interpreters_reject_multiple_atom_site_blocks() {
 fn structure_set_block_interpretation_matches_exactly_one_document_helper() {
     let document = parse(MULTI_MODEL);
     let from_document = document
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .expect("document structure set interprets");
     let from_block = document.blocks()[0]
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .expect("block structure set interprets");
     // Model 1 at 0 and 1.2 Å, model 2 at 5 and 6.2 Å.
     let models = [
@@ -1121,13 +1106,13 @@ fn structure_set_block_interpretation_matches_exactly_one_document_helper() {
     assert_eq!(geometry_atoms(from_document.structure_set()), models);
     assert_eq!(geometry_atoms(from_block.structure_set()), models);
     let method_default = document.blocks()[0]
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .expect("default block method interprets");
     let method_explicit = document.blocks()[0]
-        .interpret_structure_set(kekule_io::formats::StructureSetInterpretOptions::default())
+        .interpret_structure_set()
         .expect("explicit block method interprets");
     let document_method = document
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .expect("document method delegates to its structural block");
 
     assert_eq!(from_document.reports(), from_block.reports());
@@ -1162,7 +1147,7 @@ fn structure_set_block_interpretation_matches_exactly_one_document_helper() {
 #[test]
 fn multimodel_interpretation_builds_shared_topology_with_distinct_properties() {
     let interpreted = (parse(MULTI_MODEL))
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .expect("consistent coordinate models form a structure set");
     let set = interpreted.structure_set();
     assert_eq!(
@@ -1216,7 +1201,7 @@ fn structure_set_preparation_preserves_selected_order_reports_and_shared_connect
         (vec!["2"], vec![model(5.0)]),
     ] {
         let interpreted = document
-            .interpret_structure_set(kekule_io::formats::StructureSetInterpretOptions {
+            .interpret_structure_set_with(&kekule_io::formats::StructureSetInterpretOptions {
                 model_ids: Some(model_ids.iter().map(|id| (*id).to_owned()).collect()),
                 ..kekule_io::formats::StructureSetInterpretOptions::default()
             })
@@ -1237,7 +1222,7 @@ fn structure_set_preparation_preserves_selected_order_reports_and_shared_connect
             .zip(model_ids)
         {
             let single = document
-                .interpret(StructureInterpretOptions {
+                .interpret_with(&StructureInterpretOptions {
                     model_selection: ModelSelection::Select(model_id.to_owned()),
                     ..StructureInterpretOptions::default()
                 })
@@ -1255,14 +1240,14 @@ fn structure_set_preparation_preserves_selected_order_reports_and_shared_connect
 fn structure_set_preparation_rejects_changed_chemistry_and_invalid_omitted_rows() {
     let changed = MULTI_MODEL.replace("HETATM 3 C C1", "HETATM 3 N C1");
     assert_eq!(
-        error_detail(parse(&changed).interpret_structure_set(Default::default())),
+        error_detail(parse(&changed).interpret_structure_set()),
         Some(FormatErrorDetail::InconsistentTopology {
             model_id: "2".to_owned()
         })
     );
     let invalid = MULTI_MODEL.replace("HETATM 3 C C1", "HETATM 3 Xx C1");
     let error = (parse(&invalid))
-        .interpret_structure_set(kekule_io::formats::StructureSetInterpretOptions {
+        .interpret_structure_set_with(&kekule_io::formats::StructureSetInterpretOptions {
             model_ids: Some(vec!["1".into()]),
             ..kekule_io::formats::StructureSetInterpretOptions::default()
         })
@@ -1280,7 +1265,7 @@ fn structure_set_preparation_rejects_changed_chemistry_and_invalid_omitted_rows(
 fn multimodel_interpretation_rejects_inconsistent_atom_sets() {
     let inconsistent = MULTI_MODEL.replace("HETATM 4 O O1 LIG A 1 6.2 0.0 0.0 0.90 21.0 2\n", "");
     assert_eq!(
-        error_detail((parse(&inconsistent)).interpret_structure_set(Default::default())),
+        error_detail((parse(&inconsistent)).interpret_structure_set()),
         Some(FormatErrorDetail::InconsistentAtomSet {
             model_id: "2".to_owned()
         })
@@ -1290,7 +1275,7 @@ fn multimodel_interpretation_rejects_inconsistent_atom_sets() {
 #[test]
 fn structure_set_identity_distinguishes_repeated_residues_and_insertion_codes() {
     let interpreted = (parse(REPEATED_RESIDUE_MODELS))
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .expect("stable repeated-residue identities form a structure set");
     // Residues 7, 7A, and 8 at 0, 2, and 4 Å in model 1 and 10 Å further in
     // model 2.
@@ -1327,7 +1312,7 @@ fn structure_set_identity_distinguishes_repeated_residues_and_insertion_codes() 
 #[test]
 fn structure_set_identity_preserves_repeated_nonpolymer_occurrences() {
     let interpreted = (parse(REPEATED_NONPOLYMER_MODELS))
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .expect("stable occurrence discriminators form a structure set");
     // Two ligand occurrences 5 Å apart in model 1 and 10 Å further in model 2.
     let model = |x: f64| {
@@ -1388,7 +1373,7 @@ HETATM 3 C C1 LIG B XB 1 15.0 0.0 0.0 2
 HETATM 4 C C1 LIG A XA 1 10.0 0.0 0.0 2
 "#;
     assert_eq!(
-        error_detail((parse(reordered)).interpret_structure_set(Default::default())),
+        error_detail((parse(reordered)).interpret_structure_set()),
         Some(FormatErrorDetail::InconsistentDenseAtomOrder {
             model_id: "2".to_owned()
         })
@@ -1402,7 +1387,7 @@ fn structure_set_identity_detects_true_repeated_atom_set_mismatch() {
         "ATOM 6 C CA GLY A X 1 9 101 . . 14.0 0.0 0.0 2",
     );
     assert_eq!(
-        error_detail((parse(&mismatched)).interpret_structure_set(Default::default())),
+        error_detail((parse(&mismatched)).interpret_structure_set()),
         Some(FormatErrorDetail::InconsistentAtomSet {
             model_id: "2".to_owned()
         })
@@ -1438,7 +1423,7 @@ ATOM 3 C CA GLY A 1 1 A 0.1 10.0 0.0 0.0 2
 ATOM 4 C CA GLY A 1 1 B 0.9 11.0 0.0 0.0 2
 "#;
     let interpreted = (parse(input))
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .expect("selected altloc is provenance rather than atom identity");
     let set = interpreted.structure_set();
     // The most occupied site of each model: A at 0 Å, then B at 11 Å.
@@ -1490,7 +1475,7 @@ fn alternate_location_policy_is_explicit_and_reported() {
         .replace(" 2.0 0.0 0.0 1", " . 1.0 2.0 0.0 0.0 1")
         .replace(" 3.0 0.0 0.0 1", " . 1.0 3.0 0.0 0.0 1");
     let document = parse(&input);
-    let result = document.interpret(Default::default()).unwrap();
+    let result = document.interpret().unwrap();
     assert!((result.structure().positions().values()[0].x - 0.5).abs() < 1.0e-15);
     // The row of label A, the less occupied, is left out.
     let omitted = issue_containing(&result.report().issues, " of other alternate locations ");
@@ -1501,7 +1486,7 @@ fn alternate_location_policy_is_explicit_and_reported() {
     assert_eq!(omitted.severity(), Severity::Note);
     assert_eq!(omitted.residues().len(), 1);
     assert!(document
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             altloc_policy: AltLocPolicy::ErrorOnAlternateLocations,
             ..StructureInterpretOptions::default()
         })
@@ -1511,7 +1496,7 @@ fn alternate_location_policy_is_explicit_and_reported() {
 #[test]
 fn selected_model_requires_complete_positions() {
     let input = MIXED.replace("3.0 0.0 0.0 1", ". . . 1");
-    let error = (parse(&input)).interpret(Default::default()).unwrap_err();
+    let error = (parse(&input)).interpret().unwrap_err();
     assert!(error.message().contains("complete position"));
 }
 
@@ -1530,7 +1515,7 @@ _struct_conn.ptnr2_label_atom_id
 _struct_conn.pdbx_value_order"#,
         "label-sequence covale A GLY 1 CA A ALA 2 CA doub",
     );
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.report().applied_connections, 1);
     assert_declared_bond(
         &result,
@@ -1556,7 +1541,7 @@ _struct_conn.ptnr2_auth_atom_id
 _struct_conn.pdbx_ptnr2_PDB_ins_code"#,
         "insertion covale X CYS 20 SG A X CYS 20 SG B",
     );
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.report().applied_connections, 1);
     assert_declared_bond(
         &result,
@@ -1580,7 +1565,7 @@ _struct_conn.ptnr2_auth_seq_id
 _struct_conn.ptnr2_auth_atom_id"#,
         "author-only covale Y LIG 50 C7 Y LIG 50 O7",
     );
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.report().applied_connections, 1);
     assert_declared_bond(
         &result,
@@ -1612,7 +1597,7 @@ _struct_conn.ptnr2_auth_seq_id
 _struct_conn.ptnr2_auth_atom_id"#,
         "consistent covale A GLY 1 N X GLY 10 N A GLY 1 CA X GLY 10 CA",
     );
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.report().applied_connections, 1);
     assert_declared_bond(
         &result,
@@ -1640,7 +1625,7 @@ _struct_conn.ptnr2_label_seq_id
 _struct_conn.ptnr2_label_atom_id"#,
         "conflict covale A GLY 1 N X ALA 11 CA A GLY 1 CA",
     );
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.report().applied_connections, 0);
     assert!(has_connection_issue(
         &result.report().issues,
@@ -1661,7 +1646,7 @@ _struct_conn.ptnr2_label_seq_id
 _struct_conn.ptnr2_label_atom_id"#,
         "ambiguous covale A CA A GLY 1 N",
     );
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.report().applied_connections, 0);
     assert!(has_connection_issue(
         &result.report().issues,
@@ -1686,7 +1671,7 @@ saltbr1 saltbr A 1 N L . O1
 covale1 covale A 1 CA L . C1
 hydrog3 hydrog A 2 N L . O1"#,
     );
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.report().applied_connections, 1);
     // Nor are they reported: they are not bonds.
     let issues = &result.report().issues;
@@ -1706,7 +1691,7 @@ _struct_conn.ptnr2_label_seq_id
 _struct_conn.ptnr2_label_atom_id"#,
         "missing covale Z CA A GLY 1 N",
     );
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.report().applied_connections, 0);
     assert!(has_connection_issue(
         &result.report().issues,
@@ -1736,7 +1721,7 @@ _struct_conn.ptnr2_label_seq_id
 _struct_conn.ptnr2_label_atom_id"#,
         "omitted-alt covale A SER 5 OG B B X SER 30 OG B A GLY 1 N",
     );
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.report().applied_connections, 0);
     // The issue of the rows left out reports the record's partner, which
     // is one of them: the record has no issue of its own.
@@ -1764,10 +1749,10 @@ _struct_conn.ptnr2_label_atom_id"#;
         "ATOM 4 C CA ALA A CA ALA X 1 2 11 . . 1.0 6.0 0.0 0.0 1\nATOM 3 N N ALA A N ALA X 1 2 11 . . 1.0 4.0 0.0 0.0 1\nATOM 2 C CA GLY A CA GLY X 1 1 10 . . 1.0 2.0 0.0 0.0 1\nATOM 1 N N GLY A N GLY X 1 1 10 . . 1.0 0.0 0.0 0.0 1",
     );
     let original = (parse(&connection_input(CONNECTION_ATOMS, tags, values)))
-        .interpret(Default::default())
+        .interpret()
         .unwrap();
     let reordered = (parse(&connection_input(&reordered_atoms, tags, values)))
-        .interpret(Default::default())
+        .interpret()
         .unwrap();
     for interpretation in [&original, &reordered] {
         assert_eq!(interpretation.report().applied_connections, 1);
@@ -1795,7 +1780,7 @@ _struct_conn.ptnr2_label_atom_id
 _struct_conn.pdbx_value_order"#,
         "ordinary covale A CYS 3 SG A GLY 1 N sing",
     );
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.report().applied_connections, 1);
     assert_declared_bond(
         &result,
@@ -1819,7 +1804,7 @@ _struct_conn.ptnr2_label_seq_id
 _struct_conn.ptnr2_label_atom_id"#,
         "default-order covale A GLY 1 N A GLY 1 CA",
     );
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_declared_bond(
         &result,
         connection_atom(&result, "N", Some(1), None),
@@ -1843,7 +1828,7 @@ covale A CA 1 L C1 .
 hydrog A N 1 W O .
 "#;
     let input = format!("{MIXED}\n{connections}");
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.structure().topology().molecule_count(), 2);
     let merged = result
         .topology()
@@ -1858,10 +1843,10 @@ hydrog A N 1 W O .
 
     let mut block = mmcif::MmcifBlockSource::structure(result.structure());
     block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(result.provenance()));
-    let written = mmcif::write([block], MmcifWriteOptions::default())
+    let written = mmcif::write([block])
         .map(|(text, _)| text)
         .expect("one connected molecule may span distinct source entities and asymmetries");
-    let round_trip = (parse(&written)).interpret(Default::default()).unwrap();
+    let round_trip = (parse(&written)).interpret().unwrap();
     assert!(round_trip.topology().molecules().any(|molecule| {
         let kinds = round_trip.provenance().entity_kinds(molecule);
         kinds.contains(&EntityKind::Polymer) && kinds.contains(&EntityKind::NonPolymer)
@@ -1892,7 +1877,7 @@ _struct_conn.ptnr2_symmetry
 symmetry-link disulf A N 1 1_555 A N 1 15_545
 "#;
     let input = format!("{MIXED}\n{connection}");
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     assert_eq!(result.report().applied_connections, 0);
     let issues = &result.report().issues;
     assert!(has_connection_issue(
@@ -1921,14 +1906,14 @@ _struct_conn.pdbx_value_order
 covale A N 1 A CA 1 doub
 "#;
     let input = format!("{MIXED}\n{connection}");
-    let result = (parse(&input)).interpret(Default::default()).unwrap();
+    let result = (parse(&input)).interpret().unwrap();
     let topology = result.structure().topology();
     let first = topology.molecule(0).unwrap();
     let bond = *first.bonds().first().expect("declared bond");
     assert_eq!(topology.bond(bond).unwrap().order(), BondOrder::Double);
 
     let error = (parse(&input.replace("doub", "arom")))
-        .interpret(Default::default())
+        .interpret()
         .unwrap_err();
     assert!(error.location().is_some());
     assert!(error
@@ -1951,7 +1936,7 @@ _struct_conn.pdbx_value_order
 covale A N 1 A CA 1 doub
 "#;
     let (mut original, provenance, _) = (parse(&format!("{MIXED}\n{connection}")))
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_parts();
     let first_atom = AtomIndex::new(0);
@@ -1977,9 +1962,9 @@ covale A N 1 A CA 1 doub
         .unwrap();
     let mut block = mmcif::MmcifBlockSource::structure(&original);
     block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&provenance));
-    let written = mmcif::write(
+    let written = mmcif::write_with(
         [block],
-        MmcifWriteOptions {
+        &MmcifWriteOptions {
             block_name: "round_trip".to_owned(),
             coordinate_precision: 4,
             properties: UnrepresentablePolicy::Omit,
@@ -2006,7 +1991,7 @@ covale A N 1 A CA 1 doub
         .loop_with_tag("_atom_site.type_symbol")
         .expect("writer emits atom-site loop");
     assert_eq!(atom_sites.row_count(), 4);
-    let round_trip = document.interpret(Default::default()).unwrap();
+    let round_trip = document.interpret().unwrap();
     assert_eq!(round_trip.structure().topology().molecule_count(), 3);
     assert_eq!(
         round_trip.structure().positions().values(),
@@ -2042,10 +2027,8 @@ fn mmcif_writer_preserves_supported_bond_orders() {
         let classifications = classifications_for(&structure, EntityKind::NonPolymer);
         let mut block = mmcif::MmcifBlockSource::structure(&structure);
         block.entities = mmcif::MmcifEntities::Classifications(&classifications);
-        let written = mmcif::write([block], MmcifWriteOptions::default())
-            .map(|(text, _)| text)
-            .unwrap();
-        let interpreted = (parse(&written)).interpret(Default::default()).unwrap();
+        let written = mmcif::write([block]).map(|(text, _)| text).unwrap();
+        let interpreted = (parse(&written)).interpret().unwrap();
         let topology = interpreted.structure().topology();
         let molecule = topology.molecules().next().unwrap();
         let round_trip = topology.bond(molecule.bonds()[0]).unwrap().order();
@@ -2083,17 +2066,16 @@ const SINGLE_SITE: &str = "data_x\nloop_\n_entity.id\n_entity.type\n1 water\nloo
 
 #[test]
 fn mmcif_scalar_categories_support_document_block_and_structure_set_paths() {
-    let looped = mmcif::parse_str(SINGLE_SITE, Default::default()).unwrap();
-    let scalar =
-        mmcif::parse_str(&singleton_loops_as_scalars(SINGLE_SITE), Default::default()).unwrap();
+    let looped = mmcif::parse(SINGLE_SITE).unwrap();
+    let scalar = mmcif::parse(&singleton_loops_as_scalars(SINGLE_SITE)).unwrap();
     assert!(scalar.blocks()[0]
         .loop_with_tag("_atom_site.type_symbol")
         .is_none());
     assert!(scalar.blocks()[0].item("_atom_site.type_symbol").is_some());
-    let expected = looped.interpret(Default::default()).unwrap();
+    let expected = looped.interpret().unwrap();
     for actual in [
-        scalar.interpret(Default::default()).unwrap(),
-        scalar.blocks()[0].interpret(Default::default()).unwrap(),
+        scalar.interpret().unwrap(),
+        scalar.blocks()[0].interpret().unwrap(),
     ] {
         assert_eq!(expected.topology(), actual.topology());
         assert_eq!(
@@ -2105,7 +2087,7 @@ fn mmcif_scalar_categories_support_document_block_and_structure_set_paths() {
         assert_eq!(actual.provenance().solvent_molecules(actual.topology()), 1);
         assert_eq!(actual.structure().topology().residues().count(), 1);
     }
-    let interpreted = scalar.interpret_structure_set(Default::default()).unwrap();
+    let interpreted = scalar.interpret_structure_set().unwrap();
     // The one water oxygen at (1, 2, 3) Å.
     assert_eq!(
         crate::support::geometry_atoms(interpreted.structure_set()),
@@ -2131,7 +2113,7 @@ fn mmcif_scalar_categories_support_document_block_and_structure_set_paths() {
         SINGLE_SITE.to_owned(),
         singleton_loops_as_scalars(SINGLE_SITE),
     ] {
-        assert!(mmcif::parse_str(&input, options)
+        assert!(mmcif::parse_with(&input, &options)
             .unwrap_err()
             .message()
             .contains("row limit"));

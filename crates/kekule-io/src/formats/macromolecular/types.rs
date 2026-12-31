@@ -176,7 +176,7 @@ impl EntityMetadataPolicy {
 /// use kekule::formats::{StructureInterpretOptions, UnknownElementPolicy};
 /// use kekule::mmcif;
 ///
-/// let document = mmcif::parse_str(
+/// let document = mmcif::parse(
 ///     "data_example
 /// loop_
 /// _atom_site.id
@@ -191,14 +191,12 @@ impl EntityMetadataPolicy {
 /// 1 O O HOH A 1 0 0 0
 /// 2 X UNK UNX B 2 5 0 0
 /// ",
-///     Default::default(),
 /// )?;
-/// let options = StructureInterpretOptions::default();
-/// assert!(document.interpret(options.clone()).is_err());
+/// assert!(document.interpret().is_err());
 ///
-/// let read = document.interpret(StructureInterpretOptions {
+/// let read = document.interpret_with(&StructureInterpretOptions {
 ///     unknown_elements: UnknownElementPolicy::Omit,
-///     ..options
+///     ..StructureInterpretOptions::default()
 /// })?;
 /// assert_eq!(read.structure().atom_count(), 1);
 /// let mut issues = read.report().issues.iter().map(ToString::to_string);

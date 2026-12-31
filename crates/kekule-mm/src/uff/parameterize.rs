@@ -25,7 +25,7 @@ use crate::ForceFieldError;
 /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
 ///
 /// // Atoms C, O, H, H, H, H: methanol.
-/// let topology = smiles::read("[H]C([H])([H])O[H]", &Default::default())?.topology;
+/// let topology = smiles::read("[H]C([H])([H])O[H]")?;
 /// let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
 /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 ///

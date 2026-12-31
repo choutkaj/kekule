@@ -23,9 +23,7 @@ use kekule_io::provenance::EntityKind;
 use kekule_io::sdf::{self, SdfDataField, SdfRead, SdfWriteOptions};
 
 fn molecule(source: &str) -> Topology {
-    let topology = smiles::read(source, &Default::default())
-        .expect("SMILES interprets")
-        .topology;
+    let topology = smiles::read(source).expect("SMILES interprets");
     assert_eq!(topology.molecule_count(), 1);
     topology
 }
@@ -40,9 +38,7 @@ fn joined<'a>(parts: impl IntoIterator<Item = &'a Topology>) -> Topology {
 }
 
 fn structure(source: &str, points: &[[f64; 3]]) -> Structure {
-    let topology = smiles::read(source, &Default::default())
-        .expect("topology interprets")
-        .topology;
+    let topology = smiles::read(source).expect("topology interprets");
     let positions = Positions::from_angstrom(
         points
             .iter()
@@ -93,40 +89,32 @@ fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_orde
     assert_eq!(topology.unique_molecules().len(), 2);
 
     assert_eq!(
-        smiles::write(&water, SmilesWriteOptions::ordinary())
-            .map(|(text, _)| text)
-            .unwrap(),
+        smiles::write_with(&water, &SmilesWriteOptions::ordinary()).unwrap(),
         "O"
     );
     assert_eq!(
-        smiles::write(&topology, SmilesWriteOptions::ordinary())
-            .map(|(text, _)| text)
-            .unwrap(),
+        smiles::write_with(&topology, &SmilesWriteOptions::ordinary()).unwrap(),
         "O.O.[Na+]"
     );
 
     let chiral = molecule("F[C@H](Cl)Br");
     assert_eq!(
-        smiles::write(
+        smiles::write_with(
             &chiral,
-            SmilesWriteOptions {
+            &SmilesWriteOptions {
                 mode: SmilesWriteMode::Isomeric,
             }
         )
-        .map(|(text, _)| text)
         .unwrap(),
-        smiles::write(&chiral, smiles::SmilesWriteOptions::isomeric())
-            .map(|(text, _)| text)
-            .unwrap()
+        smiles::write_with(&chiral, &smiles::SmilesWriteOptions::isomeric()).unwrap()
     );
     assert_eq!(
-        smiles::write(
+        smiles::write_with(
             &molecule("OCC"),
-            SmilesWriteOptions {
+            &SmilesWriteOptions {
                 mode: SmilesWriteMode::Canonical,
             }
         )
-        .map(|(text, _)| text)
         .unwrap(),
         "CCO"
     );
@@ -136,13 +124,12 @@ fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_orde
 fn smiles_write_to_emits_each_record_as_one_line() {
     let mut output = Vec::new();
     for source in ["OCC", "[Na+].[Cl-]"] {
-        let report = smiles::write_to(
+        smiles::write_to_with(
             &mut output,
-            &smiles::read(source, &Default::default()).unwrap().topology,
-            SmilesWriteOptions::canonical(),
+            &smiles::read(source).unwrap(),
+            &SmilesWriteOptions::canonical(),
         )
         .unwrap();
-        assert!(report.is_empty());
     }
     assert_eq!(String::from_utf8(output).unwrap(), "CCO\n[Cl-].[Na+]\n");
 }
@@ -158,17 +145,17 @@ fn molfile_rejects_asserted_stereo_its_coordinates_contradict() {
         [-0.6, 0.6, -0.6],
     ];
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
-        molfile::write(
+        molfile::write_with(
             &structure("F[C@H](Cl)Br", &points),
-            MolfileWriteOptions {
+            &MolfileWriteOptions {
                 version,
                 ..MolfileWriteOptions::default()
             },
         )
         .unwrap();
-        let error = molfile::write(
+        let error = molfile::write_with(
             &structure("F[C@@H](Cl)Br", &points),
-            MolfileWriteOptions {
+            &MolfileWriteOptions {
                 version,
                 ..MolfileWriteOptions::default()
             },
@@ -210,15 +197,9 @@ fn molfile_3d_wedges_read_right_as_a_drawing() {
         [x * ay.cos() + z * ay.sin(), y, -x * ay.sin() + z * ay.cos()]
     };
     let canonical = |topology: &Topology| {
-        smiles::write(topology, SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap()
+        smiles::write_with(topology, &SmilesWriteOptions::canonical()).unwrap()
     };
-    let read = |text: &str| {
-        molfile::read(text, &Default::default())
-            .unwrap_or_else(|error| panic!("{error}\n{text}"))
-            .structure
-    };
+    let read = |text: &str| molfile::read(text).unwrap_or_else(|error| panic!("{error}\n{text}"));
     for mirror in [false, true] {
         for (ax, ay) in [(0.0, 0.0), (0.4, 0.7), (2.0, 0.3), (-1.0, 2.5), (1.3, -0.9)] {
             let mut text =
@@ -238,9 +219,9 @@ fn molfile_3d_wedges_read_right_as_a_drawing() {
             let expected = canonical(source.topology());
             assert!(expected.contains('@'), "{expected}");
             for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
-                let written = molfile::write(
+                let written = molfile::write_with(
                     &source,
-                    MolfileWriteOptions {
+                    &MolfileWriteOptions {
                         version,
                         ..MolfileWriteOptions::default()
                     },
@@ -300,9 +281,9 @@ fn molfile_v3000_continues_records_past_80_columns() {
         "[13CH3-]",
         &[[-1.2345678901234567, -2.345678901234568, -3.456789012345679]],
     );
-    let text = molfile::write(
+    let text = molfile::write_with(
         &charged,
-        MolfileWriteOptions {
+        &MolfileWriteOptions {
             version: MolfileWriteVersion::V3000,
             ..MolfileWriteOptions::default()
         },
@@ -328,7 +309,7 @@ fn molfile_v3000_continues_records_past_80_columns() {
         [first.as_str(), "M  V30 CHG=-1 MASS=13 VAL=3"],
         "{text}"
     );
-    let reread = molfile::read(&text, &Default::default()).unwrap();
+    let reread = molfile::read_record(&text).unwrap();
     let (_, atom) = reread.structure.topology().atoms().next().unwrap();
     assert_eq!(atom.formal_charge(), -1);
     assert_eq!(atom.isotope().map(|mass| mass.get()), Some(13));
@@ -359,16 +340,16 @@ fn molfile_chiral_flag_states_whether_stereo_is_absolute() {
         ("C[C@H](N)O |&1:1|", MolfileWriteVersion::V3000, false),
         ("C[C@H](N)O |o1:1|", MolfileWriteVersion::V3000, false),
     ] {
-        let text = molfile::write(
+        let text = molfile::write_with(
             &structure(source, &layout),
-            MolfileWriteOptions {
+            &MolfileWriteOptions {
                 version,
                 ..MolfileWriteOptions::default()
             },
         )
         .unwrap()
         .0;
-        let read = molfile::read(&text, &Default::default()).unwrap();
+        let read = molfile::read_record(&text).unwrap();
         assert_eq!(read.chiral_flag, chiral, "{source} {version:?}\n{text}");
     }
 }
@@ -389,21 +370,16 @@ fn automatic_molfile_version_writes_what_explicit_v3000_writes_when_v2000_cannot
     )
     .unwrap();
     for structure in [&enhanced, &large] {
-        let explicit = molfile::write(
+        let explicit = molfile::write_with(
             structure,
-            MolfileWriteOptions {
+            &MolfileWriteOptions {
                 version: MolfileWriteVersion::V3000,
                 ..MolfileWriteOptions::default()
             },
         )
         .unwrap()
         .0;
-        assert_eq!(
-            molfile::write(structure, MolfileWriteOptions::default())
-                .unwrap()
-                .0,
-            explicit
-        );
+        assert_eq!(molfile::write(structure).unwrap().0, explicit);
     }
 }
 
@@ -413,12 +389,10 @@ fn molfile_structure_flattens_disconnected_topology_and_preserves_coordinates() 
         "CO.O",
         &[[1.25, 2.5, 3.75], [2.0, 2.5, 3.75], [-4.0, 0.5, 8.0]],
     );
-    let text = molfile::write(&structure, MolfileWriteOptions::default())
-        .unwrap()
-        .0;
+    let text = molfile::write(&structure).unwrap().0;
     assert!(text.contains("V2000"));
 
-    let round_trip_structure = molfile::read(&text, &Default::default()).unwrap().structure;
+    let round_trip_structure = molfile::read(&text).unwrap();
     assert_eq!(round_trip_structure.topology().molecule_count(), 2);
     for (index, expected) in [
         Point3::new(1.25, 2.5, 3.75),
@@ -445,9 +419,9 @@ fn molfile_version_policy_promotes_counts_and_explicit_v2000_fails() {
     let topology = joined(std::iter::repeat_n(&sodium, 1_000));
     let structure = Structure::new(topology, Positions::zeros(1_000)).unwrap();
 
-    let error = molfile::write(
+    let error = molfile::write_with(
         &structure,
-        MolfileWriteOptions {
+        &MolfileWriteOptions {
             version: MolfileWriteVersion::V2000,
             ..MolfileWriteOptions::default()
         },
@@ -455,15 +429,12 @@ fn molfile_version_policy_promotes_counts_and_explicit_v2000_fails() {
     .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
 
-    let promoted = molfile::write(&structure, MolfileWriteOptions::default())
-        .unwrap()
-        .0;
+    let promoted = molfile::write(&structure).unwrap().0;
     assert!(promoted.contains("V3000"));
     assert!(promoted.contains("M  V30 COUNTS 1000 0 0 0 0"));
     assert_eq!(
-        molfile::read(&promoted, &Default::default())
+        molfile::read(&promoted)
             .unwrap()
-            .structure
             .topology()
             .molecule_count(),
         1_000
@@ -500,9 +471,9 @@ fn molfile_header_dimension_code_states_the_emitted_coordinate_kind() {
         ((&coordinate_free).into(), V2000, DRAWING_HEADER),
         ((&coordinate_free).into(), V3000, DRAWING_HEADER),
     ] {
-        let text = molfile::write(
+        let text = molfile::write_with(
             source,
-            MolfileWriteOptions {
+            &MolfileWriteOptions {
                 version,
                 ..MolfileWriteOptions::default()
             },
@@ -513,19 +484,16 @@ fn molfile_header_dimension_code_states_the_emitted_coordinate_kind() {
         assert_eq!(text.lines().nth(2), Some(""));
     }
 
-    let text = sdf::write(
-        [
-            sdf::SdfRecordSource {
-                title: "conformer",
-                ..sdf::SdfRecordSource::structure(&conformer)
-            },
-            sdf::SdfRecordSource {
-                title: "drawing",
-                ..sdf::SdfRecordSource::structure(&drawing)
-            },
-        ],
-        SdfWriteOptions::default(),
-    )
+    let text = sdf::write([
+        sdf::SdfRecordSource {
+            title: "conformer",
+            ..sdf::SdfRecordSource::structure(&conformer)
+        },
+        sdf::SdfRecordSource {
+            title: "drawing",
+            ..sdf::SdfRecordSource::structure(&drawing)
+        },
+    ])
     .unwrap()
     .0;
     let headers = text
@@ -554,15 +522,13 @@ fn molfile_writes_a_marked_flat_drawing_on_the_z_zero_plane() {
     ];
     let raised_drawing = structure("C[C@H](N)O", &layout);
     let canonical = |topology: &Topology| {
-        smiles::write(topology, SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap()
+        smiles::write_with(topology, &SmilesWriteOptions::canonical()).unwrap()
     };
     assert_eq!(canonical(raised_drawing.topology()), "C[C@H](N)O");
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
-        let text = molfile::write(
+        let text = molfile::write_with(
             &raised_drawing,
-            MolfileWriteOptions {
+            &MolfileWriteOptions {
                 version,
                 ..MolfileWriteOptions::default()
             },
@@ -574,7 +540,7 @@ fn molfile_writes_a_marked_flat_drawing_on_the_z_zero_plane() {
             Some(DRAWING_HEADER),
             "{version:?}\n{text}"
         );
-        let read = molfile::read(&text, &Default::default()).unwrap();
+        let read = molfile::read_record(&text).unwrap();
         // The bond mark is the fourth V2000 column and `CFG` in V3000.
         let marked = match version {
             MolfileWriteVersion::V2000 => text
@@ -608,7 +574,7 @@ fn molfile_writes_a_marked_flat_drawing_on_the_z_zero_plane() {
 }
 
 fn interpret_records(text: &str) -> Vec<SdfRead> {
-    sdf::records(text.as_bytes(), &Default::default())
+    sdf::records(text.as_bytes())
         .collect::<Result<Vec<_>, _>>()
         .unwrap()
 }
@@ -617,9 +583,7 @@ fn interpret_records(text: &str) -> Vec<SdfRead> {
 fn sdf_writes_independent_structures_and_set_geometries_in_order() {
     let first = structure("C", &[[1.0, 0.0, 0.0]]);
     let second = structure("O", &[[2.0, 0.0, 0.0]]);
-    let text = sdf::write(&[first.clone(), second.clone()], SdfWriteOptions::default())
-        .unwrap()
-        .0;
+    let text = sdf::write(&[first.clone(), second.clone()]).unwrap().0;
     let interpreted = interpret_records(&text);
     assert_eq!(interpreted.len(), 2);
     assert_eq!(
@@ -656,7 +620,7 @@ fn sdf_writes_independent_structures_and_set_geometries_in_order() {
     )
     .unwrap();
     let set = StructureSet::from_structures([first, later]).unwrap();
-    let set_text = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
+    let set_text = sdf::write(&set).unwrap().0;
     let records = interpret_records(&set_text);
     assert_eq!(records.len(), 2);
     // An unordered set's geometries carry no data fields.
@@ -718,24 +682,17 @@ fn data_fields(records: &[SdfRead]) -> Vec<Vec<(String, String)>> {
 fn sdf_writes_a_set_without_properties_without_fields() {
     // The geometries of a set without own properties write no field.
     let set = conformer_set();
-    let (text, report) = sdf::write(&set, SdfWriteOptions::default()).unwrap();
+    let (text, report) = sdf::write(&set).unwrap();
     assert!(report.is_empty());
     assert!(!text.contains("kekule."), "{text}");
     let records = interpret_records(&text);
     assert_eq!(data_fields(&records), [Vec::new(), Vec::new()]);
     // So does each geometry alone, and a Molfile of it loses nothing.
-    let (single, report) = sdf::write(
-        [sdf::SdfRecordSource::view(set.get(1).unwrap())],
-        SdfWriteOptions::default(),
-    )
-    .unwrap();
+    let (single, report) = sdf::write([sdf::SdfRecordSource::view(set.get(1).unwrap())]).unwrap();
     assert!(report.is_empty());
     assert!(!single.contains("kekule."), "{single}");
-    let (_, report) = molfile::write(
-        molfile::MolfileSource::structure(&set.get(1).unwrap()),
-        MolfileWriteOptions::default(),
-    )
-    .unwrap();
+    let (_, report) =
+        molfile::write(molfile::MolfileSource::structure(&set.get(1).unwrap())).unwrap();
     assert!(report.is_empty());
 }
 
@@ -772,7 +729,7 @@ fn sdf_reads_the_old_distribution_fields_as_ordinary_data() {
         },
     ];
     // The writer reserves none of the names: they are a caller's fields.
-    let (text, report) = sdf::write(records, SdfWriteOptions::default()).unwrap();
+    let (text, report) = sdf::write(records).unwrap();
     assert!(report.is_empty());
     let records = interpret_records(&text);
     let owned = |pairs: &[(&str, &str)]| {
@@ -826,7 +783,7 @@ fn sdf_reads_the_old_distribution_fields_as_ordinary_data() {
         })
     );
     // Writing the set again writes the properties as the fields.
-    let rewritten = sdf::write(&read, SdfWriteOptions::default()).unwrap().0;
+    let rewritten = sdf::write(&read).unwrap().0;
     assert_eq!(data_fields(&interpret_records(&rewritten)), {
         let mut sorted = [owned(&old), owned(&outside)];
         for record in &mut sorted {
@@ -887,7 +844,7 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
     // A key leaving just room for `.unit` round-trips with its unit.
     let fits = "e".repeat(MAX_PROPERTY_KEY_LEN - ".unit".len());
     let set = with_column(&fits, energies());
-    let (text, report) = sdf::write(&set, SdfWriteOptions::default()).unwrap();
+    let (text, report) = sdf::write(&set).unwrap();
     assert!(report.is_empty());
     let read = sdf::structure_set(&interpret_records(&text)).unwrap();
     assert_eq!(column_of(&read, &fits), Some(energies()));
@@ -895,7 +852,7 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
     // A longer one has no unit field the reader would take back.
     let long = format!("{fits}e");
     let set = with_column(&long, energies());
-    let error = sdf::write(&set, SdfWriteOptions::default()).unwrap_err();
+    let error = sdf::write(&set).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(
         error.detail(),
@@ -907,7 +864,7 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
         properties: UnrepresentablePolicy::Omit,
         ..MolfileWriteOptions::default()
     };
-    let (text, report) = sdf::write(&set, SdfWriteOptions::from(omit)).unwrap();
+    let (text, report) = sdf::write_with(&set, &SdfWriteOptions::from(omit)).unwrap();
     assert!(!text.contains(&long), "{text}");
     assert_eq!(
         report.omissions,
@@ -931,7 +888,7 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
         data_fields: &fields,
         ..sdf::SdfRecordSource::view(bare.get(0).unwrap())
     }];
-    let text = sdf::write(records, SdfWriteOptions::default()).unwrap().0;
+    let text = sdf::write(records).unwrap().0;
     let read = sdf::structure_set(&interpret_records(&text)).unwrap();
     assert_eq!(read.get(0).unwrap().properties().owner().len(), 1);
     assert_eq!(
@@ -955,7 +912,7 @@ fn sdf_energies_travel_in_the_energy_field_with_their_unit() {
         PropertyUnit::KilocaloriePerMole,
     ] {
         let set = with_column(sdf::ENERGY_FIELD, energies(unit));
-        let (text, report) = sdf::write(&set, SdfWriteOptions::default()).unwrap();
+        let (text, report) = sdf::write(&set).unwrap();
         assert!(report.is_empty());
         assert!(text.contains(">  <kekule.energy>\n"), "{text}");
         assert!(
@@ -980,7 +937,7 @@ fn sdf_carries_no_types_so_text_that_reads_as_a_number_comes_back_as_one() {
     ] {
         insert_column(&mut set, name, &column);
     }
-    let written = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
+    let written = sdf::write(&set).unwrap().0;
     let read = sdf::structure_set(&interpret_records(&written)).unwrap();
     assert_eq!(
         column_of(&read, "count"),
@@ -1029,7 +986,7 @@ fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
             data_fields: fields,
             ..sdf::SdfRecordSource::view(set.get(index % 2).unwrap())
         });
-    let text = sdf::write(records, SdfWriteOptions::default()).unwrap().0;
+    let text = sdf::write(records).unwrap().0;
     let read = sdf::structure_set(&interpret_records(&text)).unwrap();
     let reals = |values: Vec<Option<f64>>| PropertyColumn::Real {
         unit: PropertyUnit::Dimensionless,
@@ -1063,7 +1020,7 @@ fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
     );
 
     // A missing value writes no field, and the field stays numeric.
-    let written = sdf::write(&read, SdfWriteOptions::default()).unwrap().0;
+    let written = sdf::write(&read).unwrap().0;
     let records = interpret_records(&written);
     assert!(records[1]
         .data_fields
@@ -1093,7 +1050,7 @@ fn sdf_refuses_a_property_named_like_the_unit_field_of_a_real_property() {
         ..MolfileWriteOptions::default()
     };
     for options in [SdfWriteOptions::default(), SdfWriteOptions::from(omit)] {
-        let error = sdf::write(&set, options).unwrap_err();
+        let error = sdf::write_with(&set, &options).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
         assert_eq!(
             error.detail(),
@@ -1111,7 +1068,7 @@ fn sdf_refuses_a_property_named_like_the_unit_field_of_a_real_property() {
             .remove(&PropertyKey::new("x").unwrap())
             .unwrap();
     }
-    let written = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
+    let written = sdf::write(&set).unwrap().0;
     let read = sdf::structure_set(&interpret_records(&written)).unwrap();
     assert_eq!(owners(&read), owners(&set));
 }
@@ -1139,7 +1096,7 @@ fn sdf_a_field_repeated_in_a_record_is_no_geometry_property() {
             ..sdf::SdfRecordSource::view(set.get(1).unwrap())
         },
     ];
-    let text = sdf::write(records, SdfWriteOptions::default()).unwrap().0;
+    let text = sdf::write(records).unwrap().0;
     let records = interpret_records(&text);
     let read = sdf::structure_set(&records).unwrap();
     assert_eq!(column_of(&read, "score"), None);
@@ -1205,25 +1162,25 @@ fn write_structure(
     policy: UnrepresentablePolicy,
 ) -> [Result<String, FormatError>; 3] {
     [
-        molfile::write(
+        molfile::write_with(
             molfile::MolfileSource::structure(&view),
-            MolfileWriteOptions {
+            &MolfileWriteOptions {
                 geometry_metadata: policy,
                 ..MolfileWriteOptions::default()
             },
         )
         .map(|(text, _)| text),
-        sdf::write(
+        sdf::write_with(
             [sdf::SdfRecordSource::structure(&view)],
-            SdfWriteOptions::from(MolfileWriteOptions {
+            &SdfWriteOptions::from(MolfileWriteOptions {
                 geometry_metadata: policy,
                 ..MolfileWriteOptions::default()
             }),
         )
         .map(|(text, _)| text),
-        mmcif::write(
+        mmcif::write_with(
             [mmcif::MmcifBlockSource::structure(&view)],
-            MmcifWriteOptions {
+            &MmcifWriteOptions {
                 geometry_metadata: policy,
                 ..MmcifWriteOptions::default()
             },
@@ -1301,20 +1258,12 @@ fn structure_writers_fail_on_geometry_state_unless_told_to_omit_it() {
             }
         }
     }
-    let error = sdf::write(
-        frames.iter().copied().map(sdf::SdfRecordSource::view),
-        SdfWriteOptions::default(),
-    )
-    .unwrap_err();
+    let error = sdf::write(frames.iter().copied().map(sdf::SdfRecordSource::view)).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Cannot write the SDF output in record 2. The time of the structure has no SDF representation."
     );
-    let error = molfile::write(
-        molfile::MolfileSource::structure(&frames[2]),
-        MolfileWriteOptions::default(),
-    )
-    .unwrap_err();
+    let error = molfile::write(molfile::MolfileSource::structure(&frames[2])).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Cannot write the Molfile output. The MD step of the structure has no Molfile representation."
@@ -1369,7 +1318,7 @@ fn sdf_geometries_carry_their_own_properties_through_data_fields() {
              0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\nM  END\n{fields}$$$$\n"
         )
     };
-    let text = sdf::write(&history, SdfWriteOptions::default()).unwrap().0;
+    let text = sdf::write(&history).unwrap().0;
     assert_eq!(
         text,
         ["0", "4", "9"]
@@ -1384,7 +1333,7 @@ fn sdf_geometries_carry_their_own_properties_through_data_fields() {
             vec![field("step", "9")],
         ]
     );
-    let text = sdf::write(&scan, SdfWriteOptions::default()).unwrap().0;
+    let text = sdf::write(&scan).unwrap().0;
     assert_eq!(
         text,
         ["1.25", "1.5"]
@@ -1406,9 +1355,7 @@ fn sdf_geometries_carry_their_own_properties_through_data_fields() {
         data_fields: &energy,
         ..sdf::SdfRecordSource::view(history.get(1).unwrap())
     };
-    let text = sdf::write([geometry], SdfWriteOptions::default())
-        .unwrap()
-        .0;
+    let text = sdf::write([geometry]).unwrap().0;
     assert_eq!(text, record(&[("energy", "-3.5"), ("step", "4")]));
     assert_eq!(
         data_fields(&interpret_records(&text)),
@@ -1425,7 +1372,7 @@ fn sdf_geometries_carry_their_own_properties_through_data_fields() {
             ..sdf::SdfRecordSource::view(set.get(0).unwrap())
         };
         assert_eq!(
-            described(sdf::write([geometry], SdfWriteOptions::default()).unwrap_err()),
+            described(sdf::write([geometry]).unwrap_err()),
             (
                 DiagnosticKind::Inconsistent,
                 Some(FormatErrorDetail::DataField {
@@ -1463,7 +1410,7 @@ fn molfile_and_sdf_fail_on_a_periodic_cell_unless_told_to_omit_it() {
             version,
             ..MolfileWriteOptions::default()
         };
-        let error = molfile::write(&boxed, options).unwrap_err();
+        let error = molfile::write_with(&boxed, &options).unwrap_err();
         assert_eq!(
             (error.kind(), error.message()),
             (DiagnosticKind::Unsupported, message)
@@ -1473,11 +1420,11 @@ fn molfile_and_sdf_fail_on_a_periodic_cell_unless_told_to_omit_it() {
             ..options
         };
         assert_eq!(
-            molfile::write(&boxed, omitted).unwrap().0,
-            molfile::write(&open, options).unwrap().0
+            molfile::write_with(&boxed, &omitted).unwrap().0,
+            molfile::write_with(&open, &options).unwrap().0
         );
     }
-    let error = sdf::write([&boxed], SdfWriteOptions::default()).unwrap_err();
+    let error = sdf::write([&boxed]).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Cannot write the SDF output in record 1. \
@@ -1488,26 +1435,24 @@ fn molfile_and_sdf_fail_on_a_periodic_cell_unless_told_to_omit_it() {
         ..MolfileWriteOptions::default()
     });
     assert_eq!(
-        sdf::write([&boxed], omitted).unwrap().0,
-        sdf::write([&open], SdfWriteOptions::default()).unwrap().0
+        sdf::write_with([&boxed], &omitted).unwrap().0,
+        sdf::write([&open]).unwrap().0
     );
 }
 
 #[test]
 fn mmcif_writes_a_whole_periodic_cell_as_p1_and_reads_it_back() {
     let cell_of = |text: &str| {
-        mmcif::parse_str(text, Default::default())
+        mmcif::parse(text)
             .unwrap()
-            .interpret(Default::default())
+            .interpret()
             .unwrap()
             .structure()
             .cell()
             .copied()
     };
     let boxed = boxed_structure([true; 3]);
-    let text = mmcif::write([&boxed], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap();
+    let text = mmcif::write([&boxed]).map(|(text, _)| text).unwrap();
     assert!(text.starts_with(
         "data_model\n#\n_cell.length_a 20.000\n_cell.length_b 30.000\n_cell.length_c 40.000\n\
          _cell.angle_alpha 90.000\n_cell.angle_beta 90.000\n_cell.angle_gamma 90.000\n#\n\
@@ -1525,7 +1470,7 @@ fn mmcif_writes_a_whole_periodic_cell_as_p1_and_reads_it_back() {
 
     let slab = boxed_structure([true, true, false]);
     assert_eq!(
-        mmcif::write([&slab], MmcifWriteOptions::default())
+        mmcif::write([&slab])
             .map(|(text, _)| text)
             .unwrap_err()
             .to_string(),
@@ -1537,7 +1482,7 @@ fn mmcif_writes_a_whole_periodic_cell_as_p1_and_reads_it_back() {
     };
     assert_eq!(
         cell_of(
-            &mmcif::write([&slab], omit.clone())
+            &mmcif::write_with([&slab], &omit)
                 .map(|(text, _)| text)
                 .unwrap()
         ),
@@ -1545,9 +1490,7 @@ fn mmcif_writes_a_whole_periodic_cell_as_p1_and_reads_it_back() {
     );
 
     let mut set = StructureSet::from_structures([boxed.clone(), boxed]).unwrap();
-    let text = mmcif::write([&set], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap();
+    let text = mmcif::write([&set]).map(|(text, _)| text).unwrap();
     // One block states the shared cell once, before both models.
     assert_eq!(text.matches("data_").count(), 1, "{text}");
     assert_eq!(text.matches("_cell.length_a 20.000\n").count(), 1, "{text}");
@@ -1564,9 +1507,9 @@ fn mmcif_writes_a_whole_periodic_cell_as_p1_and_reads_it_back() {
             "HETATM 2 C C1 . MOL M1 1 . . 1.000 2.000 3.000 . . 0 . MOL M1 C1 2",
         ]
     );
-    let members = mmcif::parse_str(&text, Default::default())
+    let members = mmcif::parse(&text)
         .unwrap()
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .unwrap()
         .structure_set()
         .iter()
@@ -1575,7 +1518,7 @@ fn mmcif_writes_a_whole_periodic_cell_as_p1_and_reads_it_back() {
     assert_eq!(members, [true, true]);
     set.get_mut(1).unwrap().set_cell(None);
     assert_eq!(
-        mmcif::write([&set], MmcifWriteOptions::default())
+        mmcif::write([&set])
             .map(|(text, _)| text)
             .unwrap_err()
             .to_string(),
@@ -1586,10 +1529,10 @@ fn mmcif_writes_a_whole_periodic_cell_as_p1_and_reads_it_back() {
         ..PdbWriteOptions::default()
     };
     assert_eq!(
-        pdb::write(&set, pdb_options).unwrap_err().to_string(),
+        pdb::write_with(&set, &pdb_options).unwrap_err().to_string(),
         "Cannot write the PDB output. The geometries have different cells."
     );
-    let (text, report) = mmcif::write([&set], omit).unwrap();
+    let (text, report) = mmcif::write_with([&set], &omit).unwrap();
     assert!(!text.contains("_cell."), "{text}");
     assert!(!text.contains("_symmetry."), "{text}");
     assert_eq!(report.omissions, [WriteOmission::Cell { structures: 1 }]);
@@ -1680,7 +1623,7 @@ fn sdf_rejects_titles_and_data_fields_that_would_break_record_framing() {
             data_fields: &fields,
             ..sdf::SdfRecordSource::structure(&methane)
         };
-        let error = sdf::write([record], SdfWriteOptions::default()).unwrap_err();
+        let error = sdf::write([record]).unwrap_err();
         assert_eq!(error.record(), Some(1));
         assert_eq!(described(error), expected);
     }
@@ -1695,17 +1638,14 @@ fn sdf_explicit_records_preserve_title_and_data_fields() {
         data_fields: &fields,
         ..sdf::SdfRecordSource::structure(&structure)
     };
-    let text = sdf::write([record], SdfWriteOptions::default()).unwrap().0;
+    let text = sdf::write([record]).unwrap().0;
     let records = interpret_records(&text);
     assert_eq!(records[0].molfile.title, "named record");
     assert_eq!(records[0].data_fields[0].name(), "SOURCE");
     assert_eq!(records[0].data_fields[0].value(), "round trip");
     assert_eq!(records[0].molfile.structure.topology().molecule_count(), 2);
     // A read record writes back with its title and data fields.
-    assert_eq!(
-        sdf::write(&records, SdfWriteOptions::default()).unwrap().0,
-        text
-    );
+    assert_eq!(sdf::write(&records).unwrap().0, text);
 }
 
 #[test]
@@ -1721,19 +1661,16 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
 
     // Named blocks keep their names; an unnamed block keeps its position's
     // number.
-    let (text, report) = mmcif::write(
-        [
-            source(&first, Some("ligand")),
-            source(&second, None),
-            source(&third, Some("Water.1")),
-        ],
-        MmcifWriteOptions::default(),
-    )
+    let (text, report) = mmcif::write([
+        source(&first, Some("ligand")),
+        source(&second, None),
+        source(&third, Some("Water.1")),
+    ])
     .unwrap();
     assert!(report.is_empty());
     assert_eq!(source(&first, Some("ligand")).block_name, Some("ligand"));
     assert_eq!(source(&first, None).block_name, None);
-    let document = mmcif::parse_str(&text, Default::default()).unwrap();
+    let document = mmcif::parse(&text).unwrap();
     let names = document
         .blocks()
         .iter()
@@ -1745,7 +1682,7 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
         .iter()
         .map(|block| {
             block
-                .interpret(Default::default())
+                .interpret()
                 .unwrap()
                 .structure()
                 .topology()
@@ -1756,11 +1693,7 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
     assert!(document.block("water.1").is_some());
 
     // A lone named block takes its name rather than the options'.
-    let (lone, _) = mmcif::write(
-        [source(&first, Some("ligand"))],
-        MmcifWriteOptions::default(),
-    )
-    .unwrap();
+    let (lone, _) = mmcif::write([source(&first, Some("ligand"))]).unwrap();
     assert!(lone.starts_with(
         "data_ligand
 "
@@ -1769,7 +1702,7 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
     // Names must be valid block names.
     let mut invalid = mmcif::MmcifBlockSource::structure(&first);
     invalid.block_name = Some("two words");
-    let invalid = mmcif::write([invalid], MmcifWriteOptions::default()).unwrap_err();
+    let invalid = mmcif::write([invalid]).unwrap_err();
     assert_eq!(
         invalid.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
         Some(&MmcifWriteErrorKind::InvalidBlockName(
@@ -1793,7 +1726,7 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
         ),
     ] {
         let mut sink = Vec::new();
-        let error = mmcif::write_to(&mut sink, blocks, MmcifWriteOptions::default()).unwrap_err();
+        let error = mmcif::write_to(&mut sink, blocks).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
         assert_eq!(
             error.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
@@ -1816,17 +1749,14 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
                 block.entities = mmcif::MmcifEntities::Classifications(classifications);
                 block
             }),
-        MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)
     .unwrap();
-    let independent_document = mmcif::parse_str(&independent, Default::default()).unwrap();
+    let independent_document = mmcif::parse(&independent).unwrap();
     assert_eq!(independent_document.blocks().len(), 2);
     assert!(independent.starts_with("data_model_1\n"));
     assert!(independent.contains("data_model_2\n"));
-    assert!(independent_document
-        .interpret_structure_set(Default::default())
-        .is_err());
+    assert!(independent_document.interpret_structure_set().is_err());
 
     let shared = first.shared_topology();
     let second = Structure::new(
@@ -1839,9 +1769,7 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
     let first_classifications = classifications(&first);
     let mut block2 = mmcif::MmcifBlockSource::structure_set(&set);
     block2.entities = mmcif::MmcifEntities::Classifications(&first_classifications);
-    let set_text = mmcif::write([block2], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap();
+    let set_text = mmcif::write([block2]).map(|(text, _)| text).unwrap();
     // One block: both geometries' atoms under their model numbers, and the
     // shared C-O bond once, in the component's table.
     assert_eq!(set_text.matches("data_").count(), 1, "{set_text}");
@@ -1865,11 +1793,9 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
         ["MOL non-polymer", "MOL C1 O2 sing ? N"]
     );
     assert!(!set_text.contains("_struct_conn."), "{set_text}");
-    let set_document = mmcif::parse_str(&set_text, Default::default()).unwrap();
+    let set_document = mmcif::parse(&set_text).unwrap();
     assert_eq!(set_document.blocks().len(), 1);
-    let parsed = set_document
-        .interpret_structure_set(Default::default())
-        .unwrap();
+    let parsed = set_document.interpret_structure_set().unwrap();
     assert_eq!(parsed.reports().len(), 2);
     assert_eq!(parsed.structure_set().len(), 2);
     assert!(parsed
@@ -1914,12 +1840,10 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
             <= 1e-9
     );
 
-    let round_trip = mmcif::write([&parsed], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap();
+    let round_trip = mmcif::write([&parsed]).map(|(text, _)| text).unwrap();
     assert_eq!(round_trip, set_text);
-    let reparsed = (mmcif::parse_str(&round_trip, Default::default()).unwrap())
-        .interpret_structure_set(Default::default())
+    let reparsed = (mmcif::parse(&round_trip).unwrap())
+        .interpret_structure_set()
         .unwrap();
     assert_eq!(reparsed.structure_set().len(), 2);
 }
@@ -1927,23 +1851,13 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
 #[test]
 fn mmcif_structure_is_one_block_with_coordinate_model_one_and_automatic_classification() {
     let structure = structure("C", &[[4.0, 5.0, 6.0]]);
-    let automatic = mmcif::write([&structure], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap();
+    let automatic = mmcif::write([&structure]).map(|(text, _)| text).unwrap();
     assert!(automatic.contains("1 non-polymer"));
     let structure_classifications = classifications(&structure);
     let mut block = mmcif::MmcifBlockSource::structure(&structure);
     block.entities = mmcif::MmcifEntities::Classifications(&structure_classifications);
-    let text = mmcif::write([block], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap();
-    assert_eq!(
-        mmcif::parse_str(&text, Default::default())
-            .unwrap()
-            .blocks()
-            .len(),
-        1
-    );
+    let text = mmcif::write([block]).map(|(text, _)| text).unwrap();
+    assert_eq!(mmcif::parse(&text).unwrap().blocks().len(), 1);
     assert!(text.lines().any(|line| line.ends_with(" 1")));
 }
 
@@ -1986,10 +1900,8 @@ fn mmcif_export_writes_dense_order_with_repeated_molecules_and_unassigned_atoms(
             .set_occupancy(atom, Some((index + 1) as f64 / 10.0))
             .unwrap();
     }
-    let text = mmcif::write([&structure], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap();
-    let document = mmcif::parse_str(&text, Default::default()).unwrap();
+    let text = mmcif::write([&structure]).map(|(text, _)| text).unwrap();
+    let document = mmcif::parse(&text).unwrap();
     let rows = document.blocks()[0].loop_with_tag("_atom_site.id").unwrap();
     assert_eq!(rows.row_count(), 4);
     // Rows follow dense atom order, not hierarchy order, so coordinate files
@@ -2032,7 +1944,7 @@ fn mmcif_export_writes_dense_order_with_repeated_molecules_and_unassigned_atoms(
             .unwrap(),
         4.0
     );
-    let reread = document.interpret(Default::default()).unwrap();
+    let reread = document.interpret().unwrap();
     assert_eq!(
         reread
             .structure()
@@ -2095,9 +2007,9 @@ HETATM 12 O O2 EDO B 2 . 9.915 5.105 0.000 101 P
 
 #[test]
 fn mmcif_writes_appended_copies_as_chains_of_their_own_that_keep_author_names() {
-    let source = mmcif::parse_str(LINKED_DIPEPTIDE, Default::default())
+    let source = mmcif::parse(LINKED_DIPEPTIDE)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .structure()
         .clone();
@@ -2144,10 +2056,8 @@ fn mmcif_writes_appended_copies_as_chains_of_their_own_that_keep_author_names() 
         ["A", "B", "A", "B", "A", "B"]
     );
 
-    let text = mmcif::write([&merged], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap();
-    let document = mmcif::parse_str(&text, Default::default()).unwrap();
+    let text = mmcif::write([&merged]).map(|(text, _)| text).unwrap();
+    let document = mmcif::parse(&text).unwrap();
     let block = &document.blocks()[0];
     let asyms = block.loop_with_tag("_struct_asym.id").unwrap();
     assert_eq!(
@@ -2177,7 +2087,7 @@ fn mmcif_writes_appended_copies_as_chains_of_their_own_that_keep_author_names() 
 
     // The reader makes the written asyms its chains' labels, under the
     // author chain names the copies share.
-    let reread = document.interpret(Default::default()).unwrap();
+    let reread = document.interpret().unwrap();
     let reread = reread.structure();
     assert_eq!(
         labels(reread),
@@ -2217,7 +2127,7 @@ fn mmcif_export_still_rejects_a_partially_assigned_molecule() {
     let first = ids.atom(draft_first).unwrap();
     let structure = Structure::new(topology, Positions::zeros(2)).unwrap();
     assert_eq!(
-        mmcif_issue(mmcif::write([&structure], MmcifWriteOptions::default()).map(|(text, _)| text)),
+        mmcif_issue(mmcif::write([&structure]).map(|(text, _)| text)),
         Some(MmcifWriteErrorKind::MissingResidue(first))
     );
 }
@@ -2228,17 +2138,13 @@ fn mmcif_streaming_matches_string_output_for_structures_and_a_structure_set() {
     let unrelated = structure("N", &[[3.0, 0.0, 0.0]]);
     let structures = [first.clone(), unrelated.clone()];
     let structure_classifications = [classifications(&first), classifications(&unrelated)];
-    let expected_structures = mmcif::write(
-        structures
-            .iter()
-            .zip(&structure_classifications)
-            .map(|(structure, classifications)| {
-                let mut block = mmcif::MmcifBlockSource::structure(structure);
-                block.entities = mmcif::MmcifEntities::Classifications(classifications);
-                block
-            }),
-        MmcifWriteOptions::default(),
-    )
+    let expected_structures = mmcif::write(structures.iter().zip(&structure_classifications).map(
+        |(structure, classifications)| {
+            let mut block = mmcif::MmcifBlockSource::structure(structure);
+            block.entities = mmcif::MmcifEntities::Classifications(classifications);
+            block
+        },
+    ))
     .map(|(text, _)| text)
     .unwrap();
     let mut streamed_structures = BoundedChunkWriter {
@@ -2255,18 +2161,14 @@ fn mmcif_streaming_matches_string_output_for_structures_and_a_structure_set() {
                 block.entities = mmcif::MmcifEntities::Classifications(classifications);
                 block
             }),
-        MmcifWriteOptions::default(),
     )
     .unwrap();
     assert_eq!(streamed_structures.bytes, expected_structures.as_bytes());
     assert_eq!(
-        mmcif::parse_str(
-            std::str::from_utf8(&streamed_structures.bytes).unwrap(),
-            Default::default()
-        )
-        .unwrap()
-        .blocks()
-        .len(),
+        mmcif::parse(std::str::from_utf8(&streamed_structures.bytes).unwrap())
+            .unwrap()
+            .blocks()
+            .len(),
         2
     );
 
@@ -2280,9 +2182,7 @@ fn mmcif_streaming_matches_string_output_for_structures_and_a_structure_set() {
     let first_classifications = classifications(&first);
     let mut block = mmcif::MmcifBlockSource::structure_set(&set);
     block.entities = mmcif::MmcifEntities::Classifications(&first_classifications);
-    let expected_set = mmcif::write([block], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap();
+    let expected_set = mmcif::write([block]).map(|(text, _)| text).unwrap();
     assert_eq!(expected_set.matches("data_").count(), 1, "{expected_set}");
     let mut streamed_set = BoundedChunkWriter {
         bytes: Vec::new(),
@@ -2291,18 +2191,14 @@ fn mmcif_streaming_matches_string_output_for_structures_and_a_structure_set() {
     let first_classifications = classifications(&first);
     let mut block2 = mmcif::MmcifBlockSource::structure_set(&set);
     block2.entities = mmcif::MmcifEntities::Classifications(&first_classifications);
-    mmcif::write_to(&mut streamed_set, [block2], MmcifWriteOptions::default()).unwrap();
+    mmcif::write_to(&mut streamed_set, [block2]).unwrap();
     assert_eq!(streamed_set.bytes, expected_set.as_bytes());
 
-    let document = mmcif::parse_str(
-        std::str::from_utf8(&streamed_set.bytes).unwrap(),
-        Default::default(),
-    )
-    .unwrap();
+    let document = mmcif::parse(std::str::from_utf8(&streamed_set.bytes).unwrap()).unwrap();
     assert_eq!(document.blocks().len(), 1);
     assert_eq!(
         document
-            .interpret_structure_set(Default::default())
+            .interpret_structure_set()
             .unwrap()
             .structure_set()
             .len(),
@@ -2323,9 +2219,7 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
     // per block in the same shape as a structure set block's.
     let mut block2 = mmcif::MmcifBlockSource::structure(&first);
     block2.entities = mmcif::MmcifEntities::Provenance(&[]);
-    let structure_error = mmcif::write([block2], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap_err();
+    let structure_error = mmcif::write([block2]).map(|(text, _)| text).unwrap_err();
     assert_eq!(
         structure_error.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
         Some(&MmcifWriteErrorKind::ProvenanceCountMismatch(
@@ -2340,9 +2234,7 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
     let set = StructureSet::from_structures([first, second]).unwrap();
     let mut block3 = mmcif::MmcifBlockSource::structure_set(&set);
     block3.entities = mmcif::MmcifEntities::Provenance(&[]);
-    let set_error = mmcif::write([block3], MmcifWriteOptions::default())
-        .map(|(text, _)| text)
-        .unwrap_err();
+    let set_error = mmcif::write([block3]).map(|(text, _)| text).unwrap_err();
     assert_eq!(
         set_error.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
         Some(&MmcifWriteErrorKind::ProvenanceCountMismatch(
@@ -2407,41 +2299,28 @@ fn streaming_writers_report_structured_io_failures() {
     };
     assert_eq!(
         sink_failure(
-            smiles::write_to(
+            smiles::write_to_with(
                 &mut FailingWriter,
                 &molecule("C"),
-                SmilesWriteOptions::ordinary()
+                &SmilesWriteOptions::ordinary()
             )
             .unwrap_err()
         ),
         expected(Format::Smiles)
     );
     assert_eq!(
-        sink_failure(
-            molfile::write_to(
-                &mut FailingWriter,
-                &structure,
-                MolfileWriteOptions::default()
-            )
-            .unwrap_err()
-        ),
+        sink_failure(molfile::write_to(&mut FailingWriter, &structure).unwrap_err()),
         expected(Format::Molfile)
     );
     assert_eq!(
-        sink_failure(
-            sdf::write_to(&mut FailingWriter, [&structure], SdfWriteOptions::default())
-                .unwrap_err()
-        ),
+        sink_failure(sdf::write_to(&mut FailingWriter, [&structure]).unwrap_err()),
         expected(Format::Sdf)
     );
     let structure_classifications = classifications(&structure);
     let mut source = mmcif::MmcifBlockSource::structure(&structure);
     source.entities = mmcif::MmcifEntities::Classifications(&structure_classifications);
     assert_eq!(
-        sink_failure(
-            mmcif::write_to(&mut FailingWriter, [source], MmcifWriteOptions::default())
-                .unwrap_err()
-        ),
+        sink_failure(mmcif::write_to(&mut FailingWriter, [source]).unwrap_err()),
         expected(Format::Mmcif)
     );
 }
@@ -2456,13 +2335,13 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
     ] {
         let mut titled = source;
         titled.title = "ethanol 1";
-        let text = molfile::write(titled, Default::default()).unwrap().0;
-        let read = molfile::read(&text, &Default::default()).unwrap();
+        let text = molfile::write(titled).unwrap().0;
+        let read = molfile::read_record(&text).unwrap();
         assert_eq!(read.title, "ethanol 1");
         let mut titled = source;
         titled.title = "a\nb";
         assert_eq!(
-            described(molfile::write(titled, Default::default()).unwrap_err()),
+            described(molfile::write(titled).unwrap_err()),
             (
                 DiagnosticKind::Unsupported,
                 Some(FormatErrorDetail::Title),
@@ -2473,34 +2352,29 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
 
     let mut named = smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap());
     named.name = Some("ethanol 1");
-    let line = smiles::write(named, SmilesWriteOptions::ordinary())
-        .map(|(text, _)| text)
-        .unwrap();
+    let line = smiles::write_with(named, &SmilesWriteOptions::ordinary()).unwrap();
     assert_eq!(line, "CCO ethanol 1");
-    let read = smiles::read(&line, &Default::default()).unwrap();
+    let read = smiles::read_record(&line).unwrap();
     assert_eq!(read.name.as_deref(), Some("ethanol 1"));
-    let topology = smiles::read("CCO.O", &Default::default()).unwrap().topology;
+    let topology = smiles::read("CCO.O").unwrap();
     let mut named2 = smiles::SmilesSource::topology(&topology);
     named2.name = Some("solution");
     assert_eq!(
-        smiles::write(named2, SmilesWriteOptions::ordinary())
-            .map(|(text, _)| text)
-            .unwrap(),
+        smiles::write_with(named2, &SmilesWriteOptions::ordinary()).unwrap(),
         "CCO.O solution"
     );
     for name in ["", " padded", "two\nlines"] {
         assert_eq!(
             described(
-                smiles::write(
+                smiles::write_with(
                     {
                         let mut source =
                             smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap());
                         source.name = Some(name);
                         source
                     },
-                    SmilesWriteOptions::ordinary()
+                    &SmilesWriteOptions::ordinary()
                 )
-                .map(|(text, _)| text)
                 .unwrap_err()
             ),
             (
@@ -2535,33 +2409,33 @@ fn view_outcomes(
     policy: UnrepresentablePolicy,
 ) -> [Result<(String, Vec<WriteOmission>), FormatError>; 4] {
     [
-        written(molfile::write(
+        written(molfile::write_with(
             molfile::MolfileSource::structure(&view),
-            MolfileWriteOptions {
+            &MolfileWriteOptions {
                 geometry_metadata: policy,
                 properties: policy,
                 ..MolfileWriteOptions::default()
             },
         )),
-        written(sdf::write(
+        written(sdf::write_with(
             [sdf::SdfRecordSource::structure(&view)],
-            SdfWriteOptions::from(MolfileWriteOptions {
+            &SdfWriteOptions::from(MolfileWriteOptions {
                 geometry_metadata: policy,
                 properties: policy,
                 ..MolfileWriteOptions::default()
             }),
         )),
-        written(mmcif::write(
+        written(mmcif::write_with(
             [mmcif::MmcifBlockSource::structure(&view)],
-            MmcifWriteOptions {
+            &MmcifWriteOptions {
                 geometry_metadata: policy,
                 properties: policy,
                 ..MmcifWriteOptions::default()
             },
         )),
-        written(pdb::write(
+        written(pdb::write_with(
             pdb::PdbSource::structure(&view),
-            PdbWriteOptions {
+            &PdbWriteOptions {
                 geometry_metadata: policy,
                 properties: policy,
                 ..PdbWriteOptions::default()
@@ -2746,7 +2620,7 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
 
         // A set of bare geometries writes a model, a block's model number,
         // or a record per geometry, with nothing to omit.
-        let (text, omissions) = written(pdb::write(&plain, pdb_options.clone())).unwrap();
+        let (text, omissions) = written(pdb::write_with(&plain, &pdb_options)).unwrap();
         assert_eq!(
             text,
             "MODEL        1\n\
@@ -2758,7 +2632,7 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
              END\n"
         );
         assert!(omissions.is_empty());
-        let (text, omissions) = written(mmcif::write([&plain], mmcif_options.clone())).unwrap();
+        let (text, omissions) = written(mmcif::write_with([&plain], &mmcif_options)).unwrap();
         assert_eq!(text.matches("data_").count(), 1, "{text}");
         assert_eq!(
             atom_rows(&text),
@@ -2768,15 +2642,10 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
             ]
         );
         assert!(omissions.is_empty());
-        let (text, omissions) = written(sdf::write(&plain, sdf_options)).unwrap();
+        let (text, omissions) = written(sdf::write_with(&plain, &sdf_options)).unwrap();
         let records = interpret_records(&text);
         assert_eq!(data_fields(&records), [Vec::new(), Vec::new()]);
-        assert_eq!(
-            text,
-            sdf::write(&plain_structures(), SdfWriteOptions::default())
-                .unwrap()
-                .0
-        );
+        assert_eq!(text, sdf::write(&plain_structures()).unwrap().0);
         assert!(omissions.is_empty());
 
         // PDB cannot carry the geometries' own properties; SDF writes them
@@ -2801,7 +2670,7 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
                     .to_vec(),
             ),
         ] {
-            let outcome = written(pdb::write(set, pdb_options.clone()));
+            let outcome = written(pdb::write_with(set, &pdb_options));
             if policy == UnrepresentablePolicy::Fail {
                 let error = outcome.unwrap_err();
                 assert_eq!(error.kind(), DiagnosticKind::Unsupported);
@@ -2820,7 +2689,7 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
                 let (text, omissions) = outcome.unwrap();
                 assert_eq!(
                     text,
-                    pdb::write(&unordered(set), pdb_options.clone()).unwrap().0
+                    pdb::write_with(&unordered(set), &pdb_options).unwrap().0
                 );
                 assert_eq!(
                     omissions,
@@ -2830,8 +2699,8 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
                     }]
                 );
             }
-            let (text, omissions) = written(sdf::write(set, sdf_options)).unwrap();
-            let expected = sdf::write(&unordered(set), SdfWriteOptions::default())
+            let (text, omissions) = written(sdf::write_with(set, &sdf_options)).unwrap();
+            let expected = sdf::write(&unordered(set))
                 .unwrap()
                 .0
                 .split_inclusive("$$$$\n")
@@ -2845,7 +2714,7 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
         }
 
         // SDF cannot hold the times, steps, and velocities of frames.
-        let outcome = written(sdf::write(&timed, sdf_options));
+        let outcome = written(sdf::write_with(&timed, &sdf_options));
         if policy == UnrepresentablePolicy::Fail {
             let error = outcome.unwrap_err();
             assert_eq!(
@@ -2861,12 +2730,7 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
             );
         } else {
             let (text, omissions) = outcome.unwrap();
-            assert_eq!(
-                text,
-                sdf::write(&unordered(&timed), SdfWriteOptions::default())
-                    .unwrap()
-                    .0
-            );
+            assert_eq!(text, sdf::write(&unordered(&timed)).unwrap().0);
             let state = |field, geometries| WriteOmission::GeometryState { field, geometries };
             assert_eq!(
                 omissions,
@@ -2887,15 +2751,15 @@ fn structure_sets_report_or_refuse_the_state_pdb_and_mmcif_cannot_hold() {
         implicit_hydrogens: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    let error = pdb::write(&set, pdb_options.clone()).unwrap_err();
+    let error = pdb::write_with(&set, &pdb_options).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(
         error.to_string(),
         "Cannot write the PDB output. The time of geometry 1 has no PDB representation."
     );
-    let (text, report) = pdb::write(
+    let (text, report) = pdb::write_with(
         &set,
-        PdbWriteOptions {
+        &PdbWriteOptions {
             geometry_metadata: UnrepresentablePolicy::Omit,
             ..pdb_options.clone()
         },
@@ -2910,13 +2774,13 @@ fn structure_sets_report_or_refuse_the_state_pdb_and_mmcif_cannot_hold() {
     // The positions are the geometries' positions.
     let structures = set.iter().map(bare_structure).collect::<Vec<_>>();
     let bare = StructureSet::from_structures(structures).unwrap();
-    assert_eq!(text, pdb::write(&bare, pdb_options.clone()).unwrap().0);
+    assert_eq!(text, pdb::write_with(&bare, &pdb_options).unwrap().0);
 
     // A structure set without geometries writes nothing.
     let empty = StructureSet::new(bare.shared_topology());
     for error in [
-        pdb::write(&empty, pdb_options).unwrap_err(),
-        mmcif::write([&empty], MmcifWriteOptions::default()).unwrap_err(),
+        pdb::write_with(&empty, &pdb_options).unwrap_err(),
+        mmcif::write([&empty]).unwrap_err(),
     ] {
         assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
         assert!(
@@ -2941,12 +2805,9 @@ fn a_geometry_with_an_own_property_writes_only_that_field_in_sdf() {
         )
         .unwrap();
     let view = set.get(0).unwrap();
-    let text = sdf::write(
-        [sdf::SdfRecordSource::structure(&view)],
-        SdfWriteOptions::default(),
-    )
-    .unwrap()
-    .0;
+    let text = sdf::write([sdf::SdfRecordSource::structure(&view)])
+        .unwrap()
+        .0;
     // The property's field alone.
     let expected = "
   kekule            2D
@@ -2968,7 +2829,7 @@ fn mmcif_structure_sets_check_the_report_count_before_their_state() {
     let reports = Vec::new();
     let mut block = mmcif::MmcifBlockSource::structure_set(&set);
     block.entities = mmcif::MmcifEntities::Provenance(&reports);
-    let error = mmcif::write([block], MmcifWriteOptions::default()).unwrap_err();
+    let error = mmcif::write([block]).unwrap_err();
     assert!(matches!(
         mmcif_issue::<()>(Err(error)),
         Some(MmcifWriteErrorKind::ProvenanceCountMismatch(payload)) if payload == LengthMismatch::new(Countable::Provenance, 2, 0)
@@ -3000,19 +2861,15 @@ fn structure_fields_name_the_state_a_format_loses() {
 fn mmcif_geometries_share_the_first_geometry_s_entities() {
     // The PDB and mmCIF readings of one entry describe its entity
     // differently, so their provenance cannot share one block.
-    let from_pdb = pdb::parse_str(
-        include_str!("../../../kekule/tests/fixtures/pdb/1CRN.pdb"),
-        Default::default(),
-    )
+    let from_pdb = pdb::parse(include_str!("../../../kekule/tests/fixtures/pdb/1CRN.pdb"))
+        .unwrap()
+        .interpret()
+        .unwrap();
+    let from_mmcif = mmcif::parse(include_str!(
+        "../../../kekule/tests/fixtures/mmcif/1CRN.cif"
+    ))
     .unwrap()
-    .interpret(Default::default())
-    .unwrap();
-    let from_mmcif = mmcif::parse_str(
-        include_str!("../../../kekule/tests/fixtures/mmcif/1CRN.cif"),
-        Default::default(),
-    )
-    .unwrap()
-    .interpret(Default::default())
+    .interpret()
     .unwrap();
     let set =
         StructureSet::from_structures([from_pdb.structure().clone(), from_pdb.structure().clone()])
@@ -3023,7 +2880,7 @@ fn mmcif_geometries_share_the_first_geometry_s_entities() {
     ];
     let mut block2 = mmcif::MmcifBlockSource::structure_set(&set);
     block2.entities = mmcif::MmcifEntities::Provenance(&provenance);
-    let error = mmcif::write([block2], MmcifWriteOptions::default()).unwrap_err();
+    let error = mmcif::write([block2]).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
         error.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
@@ -3041,13 +2898,13 @@ fn mmcif_geometries_share_the_first_geometry_s_entities() {
 #[test]
 fn atom_field_messages_agree_with_their_subjects() {
     let message = |source: &str, mmcif: bool| {
-        let topology = smiles::read(source, &Default::default()).unwrap().topology;
+        let topology = smiles::read(source).unwrap();
         let atoms = topology.atom_count();
         let structure = Structure::new(topology, Positions::zeros(atoms)).unwrap();
         let error = if mmcif {
-            mmcif::write([&structure], MmcifWriteOptions::default()).map(|(text, _)| text)
+            mmcif::write([&structure]).map(|(text, _)| text)
         } else {
-            pdb::write(&structure, PdbWriteOptions::default()).map(|(text, _)| text)
+            pdb::write(&structure).map(|(text, _)| text)
         };
         error.unwrap_err().to_string()
     };
@@ -3079,11 +2936,11 @@ fn molfile_and_sdf_report_what_they_leave_out() {
     let omit = UnrepresentablePolicy::Omit;
     let state = |field, geometries| WriteOmission::GeometryState { field, geometries };
     let plain = structure("C", &[[0.0; 3]]);
-    let (_, report) = sdf::write([&plain, &plain], SdfWriteOptions::default()).unwrap();
+    let (_, report) = sdf::write([&plain, &plain]).unwrap();
     assert!(report.is_empty());
-    let (_, report) = molfile::write(&plain, MolfileWriteOptions::default()).unwrap();
+    let (_, report) = molfile::write(&plain).unwrap();
     assert!(report.is_empty());
-    let (_, report) = molfile::write(&molecule("CCO"), MolfileWriteOptions::default()).unwrap();
+    let (_, report) = molfile::write(&molecule("CCO")).unwrap();
     assert!(report.is_empty());
 
     // The cells of the records written without them.
@@ -3092,14 +2949,14 @@ fn molfile_and_sdf_report_what_they_leave_out() {
         cell: omit,
         ..MolfileWriteOptions::default()
     });
-    let (_, report) = sdf::write([&boxed, &plain, &boxed], open).unwrap();
+    let (_, report) = sdf::write_with([&boxed, &plain, &boxed], &open).unwrap();
     assert_eq!(report.omissions, [WriteOmission::Cell { structures: 2 }]);
     let mut stream = Vec::new();
-    let streamed = sdf::write_to(&mut stream, [&boxed, &plain, &boxed], open).unwrap();
+    let streamed = sdf::write_to_with(&mut stream, [&boxed, &plain, &boxed], &open).unwrap();
     assert_eq!(streamed, report);
-    let (_, report) = molfile::write(
+    let (_, report) = molfile::write_with(
         &boxed,
-        MolfileWriteOptions {
+        &MolfileWriteOptions {
             cell: omit,
             ..MolfileWriteOptions::default()
         },
@@ -3107,10 +2964,10 @@ fn molfile_and_sdf_report_what_they_leave_out() {
     .unwrap();
     assert_eq!(report.omissions, [WriteOmission::Cell { structures: 1 }]);
     let mut stream = Vec::new();
-    let streamed = molfile::write_to(
+    let streamed = molfile::write_to_with(
         &mut stream,
         &boxed,
-        MolfileWriteOptions {
+        &MolfileWriteOptions {
             cell: omit,
             ..MolfileWriteOptions::default()
         },
@@ -3125,9 +2982,9 @@ fn molfile_and_sdf_report_what_they_leave_out() {
         geometry_metadata: omit,
         ..MolfileWriteOptions::default()
     });
-    let (_, report) = sdf::write(
+    let (_, report) = sdf::write_with(
         frames.iter().copied().map(sdf::SdfRecordSource::view),
-        metadata,
+        &metadata,
     )
     .unwrap();
     assert_eq!(
@@ -3140,7 +2997,7 @@ fn molfile_and_sdf_report_what_they_leave_out() {
         ]
     );
     // Counted over a time-ordered set's geometries.
-    let (_, report) = sdf::write(&timed_set(), metadata).unwrap();
+    let (_, report) = sdf::write_with(&timed_set(), &metadata).unwrap();
     assert_eq!(
         report.omissions,
         [state(Time, 2), state(Step, 2), state(VelocityField, 1)]
@@ -3155,7 +3012,8 @@ fn molfile_and_sdf_report_what_they_leave_out() {
         .zip([Time, Step, VelocityField, ForceField])
     {
         let (_, report) =
-            molfile::write(molfile::MolfileSource::structure(frame), molfile_metadata).unwrap();
+            molfile::write_with(molfile::MolfileSource::structure(frame), &molfile_metadata)
+                .unwrap();
         assert_eq!(report.omissions, [state(field, 1)]);
     }
 }
@@ -3238,10 +3096,8 @@ fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmi
 fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
     let omit = UnrepresentablePolicy::Omit;
     let plain = structure("CO", &[[0.0; 3], [1.4, 0.0, 0.0]]);
-    let plain_molfile = molfile::write(&plain, MolfileWriteOptions::default())
-        .unwrap()
-        .0;
-    let plain_sdf = sdf::write([&plain], SdfWriteOptions::default()).unwrap().0;
+    let plain_molfile = molfile::write(&plain).unwrap().0;
+    let plain_sdf = sdf::write([&plain]).unwrap().0;
     for (structure, field, omission) in structures_with_unwritable_state() {
         let properties = !matches!(field, GeometryField::Occupancies | GeometryField::BFactors);
         // Each field follows its own policy, and the other one does not
@@ -3295,7 +3151,7 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
         let verb = "have";
         for options in [MolfileWriteOptions::default(), molfile_other] {
             assert_eq!(
-                described(molfile::write(&structure, options).unwrap_err()),
+                described(molfile::write_with(&structure, &options).unwrap_err()),
                 (
                     DiagnosticKind::Unsupported,
                     Some(FormatErrorDetail::UnrepresentableState(field)),
@@ -3304,7 +3160,7 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
                 "{field:?}"
             );
         }
-        let (text, report) = molfile::write(&structure, molfile_omit).unwrap();
+        let (text, report) = molfile::write_with(&structure, &molfile_omit).unwrap();
         assert_eq!(text, plain_molfile, "{field:?}");
         assert_eq!(report.omissions, [omission], "{field:?}");
         if field == GeometryField::Properties {
@@ -3312,7 +3168,7 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
             // record, under every policy, and reads them back as the
             // geometry's own properties.
             for options in [SdfWriteOptions::default(), sdf_other, sdf_omit] {
-                let (text, report) = sdf::write([&plain, &structure], options).unwrap();
+                let (text, report) = sdf::write_with([&plain, &structure], &options).unwrap();
                 assert!(report.is_empty(), "{report:?}");
                 assert_eq!(
                     text,
@@ -3331,7 +3187,7 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
             continue;
         }
         for options in [SdfWriteOptions::default(), sdf_other] {
-            let error = sdf::write([&plain, &structure], options).unwrap_err();
+            let error = sdf::write_with([&plain, &structure], &options).unwrap_err();
             assert_eq!(
                 error.to_string(),
                 format!(
@@ -3345,7 +3201,7 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
                 Some(&FormatErrorDetail::UnrepresentableState(field))
             );
         }
-        let (text, report) = sdf::write([&structure], sdf_omit).unwrap();
+        let (text, report) = sdf::write_with([&structure], &sdf_omit).unwrap();
         assert_eq!(text, plain_sdf, "{field:?}");
         assert_eq!(report.omissions, [omission], "{field:?}");
     }
@@ -3354,9 +3210,7 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
     let (structure, _, _) = structures_with_unwritable_state().remove(0);
     let set = StructureSet::from_structures([structure]).unwrap();
     assert_eq!(
-        sdf::write(&set, SdfWriteOptions::default())
-            .unwrap_err()
-            .to_string(),
+        sdf::write(&set).unwrap_err().to_string(),
         "Cannot write the SDF output in record 1. The occupancies of the structure have no SDF \
          representation."
     );
@@ -3371,11 +3225,11 @@ fn sdf_and_molfile_refuse_or_report_set_properties() {
 
     // The set's own properties, which every record of its geometries loses.
     let mut set = methane_set(2);
-    let bare = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
+    let bare = sdf::write(&set).unwrap().0;
     set.properties_mut()
         .insert(key(), PropertyValue::Int(1))
         .unwrap();
-    let error = sdf::write(&set, SdfWriteOptions::default()).unwrap_err();
+    let error = sdf::write(&set).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Cannot write the SDF output in record 1. The structure set properties have no SDF \
@@ -3387,9 +3241,9 @@ fn sdf_and_molfile_refuse_or_report_set_properties() {
             GeometryField::SetProperties
         ))
     );
-    let (text, report) = sdf::write(
+    let (text, report) = sdf::write_with(
         &set,
-        SdfWriteOptions::from(MolfileWriteOptions {
+        &SdfWriteOptions::from(MolfileWriteOptions {
             properties: omit,
             ..MolfileWriteOptions::default()
         }),
@@ -3399,18 +3253,14 @@ fn sdf_and_molfile_refuse_or_report_set_properties() {
     assert_eq!(report.omissions, [state(GeometryField::SetProperties, 2)]);
     // One geometry of the set, written on its own, holds no set properties
     // to lose.
-    let (text, report) = molfile::write(
-        molfile::MolfileSource::structure(&set.get(0).unwrap()),
-        MolfileWriteOptions::default(),
-    )
-    .unwrap();
+    let (text, report) =
+        molfile::write(molfile::MolfileSource::structure(&set.get(0).unwrap())).unwrap();
     assert!(report.is_empty());
     assert_eq!(
         text,
-        molfile::write(
-            molfile::MolfileSource::structure(&methane_set(2).get(0).unwrap()),
-            MolfileWriteOptions::default()
-        )
+        molfile::write(molfile::MolfileSource::structure(
+            &methane_set(2).get(0).unwrap()
+        ))
         .unwrap()
         .0
     );
@@ -3428,9 +3278,9 @@ fn writers_refuse_or_report_own_geometry_properties() {
     }];
 
     let mut set = methane_set(2);
-    let bare_sdf = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
-    let bare_pdb = pdb::write(&set, PdbWriteOptions::default()).unwrap().0;
-    let (bare_xyz, bare_report) = xyz::write(&set, XyzWriteOptions::default()).unwrap();
+    let bare_sdf = sdf::write(&set).unwrap().0;
+    let bare_pdb = pdb::write(&set).unwrap().0;
+    let (bare_xyz, bare_report) = xyz::write(&set).unwrap();
     insert_column(
         &mut set,
         "bias",
@@ -3446,7 +3296,7 @@ fn writers_refuse_or_report_own_geometry_properties() {
     // SDF writes a geometry's own values as data fields of its record, a
     // real with its unit, and reads them back as the geometries' own
     // properties.
-    let (text, report) = sdf::write(&set, SdfWriteOptions::default()).unwrap();
+    let (text, report) = sdf::write(&set).unwrap();
     assert!(report.is_empty());
     assert!(
         text.contains(">  <bias>\n1.5\n\n>  <bias.unit>\nkJ/mol\n"),
@@ -3461,16 +3311,16 @@ fn writers_refuse_or_report_own_geometry_properties() {
         "note",
         &PropertyColumn::String(vec![None, Some(" padded".to_owned())]),
     );
-    let error = sdf::write(&padded, SdfWriteOptions::default()).unwrap_err();
+    let error = sdf::write(&padded).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Cannot write the SDF output in record 2. SDF cannot represent the geometry property \
          \"note\"."
     );
     assert_eq!(error.detail(), detail.as_ref());
-    let (text, report) = sdf::write(
+    let (text, report) = sdf::write_with(
         &padded,
-        SdfWriteOptions::from(MolfileWriteOptions {
+        &SdfWriteOptions::from(MolfileWriteOptions {
             properties: omit,
             ..MolfileWriteOptions::default()
         }),
@@ -3480,40 +3330,34 @@ fn writers_refuse_or_report_own_geometry_properties() {
     assert_eq!(report.omissions, properties);
     // A value named like another field of its record is refused.
     let fields = [SdfDataField::new("bias", "2")];
-    let error = sdf::write(
-        [sdf::SdfRecordSource {
-            data_fields: &fields,
-            ..sdf::SdfRecordSource::view(set.get(0).unwrap())
-        }],
-        SdfWriteOptions::default(),
-    )
+    let error = sdf::write([sdf::SdfRecordSource {
+        data_fields: &fields,
+        ..sdf::SdfRecordSource::view(set.get(0).unwrap())
+    }])
     .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_ne!(bare_sdf, text);
     // A Molfile loses the own values of one geometry of the set, written on
     // its own.
     assert_eq!(
-        molfile::write(
-            molfile::MolfileSource::structure(&set.get(0).unwrap()),
-            MolfileWriteOptions::default()
-        )
-        .unwrap_err()
-        .to_string(),
+        molfile::write(molfile::MolfileSource::structure(&set.get(0).unwrap()))
+            .unwrap_err()
+            .to_string(),
         "Cannot write the Molfile output. The geometry properties of the structure have no \
          Molfile representation."
     );
 
     // A multi-model format checks the set once, naming the first geometry
     // with own values.
-    let error = pdb::write(&set, PdbWriteOptions::default()).unwrap_err();
+    let error = pdb::write(&set).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Cannot write the PDB output. The geometry properties of geometry 1 have no PDB \
          representation."
     );
-    let (text, report) = pdb::write(
+    let (text, report) = pdb::write_with(
         &set,
-        PdbWriteOptions {
+        &PdbWriteOptions {
             properties: omit,
             ..PdbWriteOptions::default()
         },
@@ -3524,16 +3368,16 @@ fn writers_refuse_or_report_own_geometry_properties() {
 
     // XYZ fails once at the first geometry with own values, or omits them
     // from every geometry.
-    let error = xyz::write(&set, XyzWriteOptions::default()).unwrap_err();
+    let error = xyz::write(&set).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Cannot write the XYZ output in record 1. The geometry properties of the structure \
          have no XYZ representation."
     );
     assert_eq!(error.detail(), detail.as_ref());
-    let (text, report) = xyz::write(
+    let (text, report) = xyz::write_with(
         &set,
-        XyzWriteOptions {
+        &XyzWriteOptions {
             properties: omit,
             ..XyzWriteOptions::default()
         },
@@ -3549,9 +3393,9 @@ fn writers_refuse_or_report_own_geometry_properties() {
     // trajectory XYZ writer's tests check it frame by frame.
     let mut last = methane_set(2);
     insert_column(&mut last, "bias", &PropertyColumn::Int(vec![None, Some(2)]));
-    let error = pdb::write(&last, PdbWriteOptions::default()).unwrap_err();
+    let error = pdb::write(&last).unwrap_err();
     assert!(error.to_string().contains("of geometry 2"), "{error}");
-    let error = xyz::write(&last, XyzWriteOptions::default()).unwrap_err();
+    let error = xyz::write(&last).unwrap_err();
     assert!(error.to_string().contains("in record 2"), "{error}");
 }
 
@@ -3573,50 +3417,48 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
         .insert(key(), PropertyValue::Int(1))
         .unwrap();
     assert_eq!(
-        pdb::write(&noted, PdbWriteOptions::default())
-            .unwrap_err()
-            .to_string(),
+        pdb::write(&noted).unwrap_err().to_string(),
         "Cannot write the PDB output. The geometry properties of the structure have no PDB \
          representation."
     );
-    let (text, report) = pdb::write(
+    let (text, report) = pdb::write_with(
         &noted,
-        PdbWriteOptions {
+        &PdbWriteOptions {
             properties: omit,
             ..PdbWriteOptions::default()
         },
     )
     .unwrap();
-    assert_eq!(
-        text,
-        pdb::write(&plain, PdbWriteOptions::default()).unwrap().0
-    );
+    assert_eq!(text, pdb::write(&plain).unwrap().0);
     assert_eq!(report.omissions, [state(GeometryField::Properties, 1)]);
     let mmcif_default = || MmcifWriteOptions::default();
     assert_eq!(
-        mmcif::write([&noted], mmcif_default())
+        mmcif::write_with([&noted], &mmcif_default())
             .unwrap_err()
             .to_string(),
         "Cannot write the mmCIF output. The geometry properties of the structure have no mmCIF \
          representation."
     );
-    let (text, report) = mmcif::write(
+    let (text, report) = mmcif::write_with(
         [&noted],
-        MmcifWriteOptions {
+        &MmcifWriteOptions {
             properties: omit,
             ..mmcif_default()
         },
     )
     .unwrap();
-    assert_eq!(text, mmcif::write([&plain], mmcif_default()).unwrap().0);
+    assert_eq!(
+        text,
+        mmcif::write_with([&plain], &mmcif_default()).unwrap().0
+    );
     assert!(report
         .omissions
         .contains(&state(GeometryField::Properties, 1)));
 
     // A set's properties and a geometry's.
     let mut set = StructureSet::from_structures([plain.clone(), plain.clone()]).unwrap();
-    let bare_pdb = pdb::write(&set, PdbWriteOptions::default()).unwrap().0;
-    let bare_mmcif = mmcif::write([&set], mmcif_default()).unwrap().0;
+    let bare_pdb = pdb::write(&set).unwrap().0;
+    let bare_mmcif = mmcif::write_with([&set], &mmcif_default()).unwrap().0;
     set.properties_mut()
         .insert(key(), PropertyValue::Int(2))
         .unwrap();
@@ -3626,7 +3468,7 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
         .atoms_mut()
         .set_value(key(), AtomIndex::new(0), Some(PropertyValue::Int(3)))
         .unwrap();
-    let error = pdb::write(&set, PdbWriteOptions::default()).unwrap_err();
+    let error = pdb::write(&set).unwrap_err();
     assert_eq!(
         error.format_detail::<kekule_io::pdb::PdbWriteErrorKind>(),
         Some(&pdb::PdbWriteErrorKind::UnrepresentableGeometry {
@@ -3642,9 +3484,9 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
         state(GeometryField::SetProperties, 2),
         state(GeometryField::AtomProperties, 1),
     ];
-    let (text, report) = pdb::write(
+    let (text, report) = pdb::write_with(
         &set,
-        PdbWriteOptions {
+        &PdbWriteOptions {
             properties: omit,
             ..PdbWriteOptions::default()
         },
@@ -3652,9 +3494,9 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
     .unwrap();
     assert_eq!(text, bare_pdb);
     assert_eq!(report.omissions, expected);
-    let (text, report) = mmcif::write(
+    let (text, report) = mmcif::write_with(
         [&set],
-        MmcifWriteOptions {
+        &MmcifWriteOptions {
             properties: omit,
             ..mmcif_default()
         },
@@ -3667,7 +3509,7 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
     // Without the set's properties, the geometry's name it.
     set.properties_mut().clear();
     assert_eq!(
-        mmcif_issue(mmcif::write([&set], mmcif_default())),
+        mmcif_issue(mmcif::write_with([&set], &mmcif_default())),
         Some(MmcifWriteErrorKind::UnrepresentableGeometry {
             geometry: 2,
             field: GeometryField::AtomProperties,
@@ -3675,7 +3517,7 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
     );
     // Occupancies are written, as PDB and mmCIF carry them.
     let (occupied, _, _) = structures_with_unwritable_state().remove(0);
-    assert!(pdb::write(&occupied, PdbWriteOptions::default()).is_ok());
+    assert!(pdb::write(&occupied).is_ok());
 }
 
 #[test]
@@ -3729,11 +3571,8 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
             SmilesWriteOptions::isomeric(),
             SmilesWriteOptions::canonical(),
         ] {
-            let written = smiles::write(original, options)
-                .map(|(text, _)| text)
-                .unwrap();
-            let restored = smiles::read(&written, &Default::default())
-                .map(|read| read.topology)
+            let written = smiles::write_with(original, &options).unwrap();
+            let restored = smiles::read(&written)
                 .unwrap_or_else(|error| panic!("{source} -> {written}: {error}"));
             let perception = Perception::of(&restored).unwrap();
             let restored = Perceived::new(&restored, &perception).unwrap();

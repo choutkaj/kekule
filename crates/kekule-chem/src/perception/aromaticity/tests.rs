@@ -24,10 +24,14 @@ fn neutral_carbon_radical_can_complete_an_aromatic_sextet() {
             .set_radical(AtomRadical::new(1, Some(2)));
     });
     let mut perception = Perception::empty(&molecule);
-    let valence = perceive_valence(&molecule, &mut perception, Default::default());
+    let valence = perceive_valence(&molecule, &mut perception, &Default::default());
     assert!(valence.is_ok(), "{valence:#?}");
-    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default())
-        .expect("ring perception");
+    perceive_rings(
+        &molecule,
+        &mut perception,
+        &RingPerceptionOptions::default(),
+    )
+    .expect("ring perception");
     let radical = molecule
         .atoms()
         .find_map(|(id, atom)| atom.radical().is_some().then_some(id))
@@ -46,7 +50,7 @@ fn neutral_carbon_radical_can_complete_an_aromatic_sextet() {
         donor,
     ));
 
-    perceive_aromaticity(&molecule, &mut perception, AromaticityOptions::default())
+    perceive_aromaticity(&molecule, &mut perception, &AromaticityOptions::default())
         .expect("aromaticity perception");
 
     assert_eq!(
@@ -168,7 +172,12 @@ fn zero_electron_carbon_with_exocyclic_multiple_bond_is_vacant() {
             .set_radical(AtomRadical::new(1, Some(2)));
     });
     let mut perception = Perception::empty(&molecule);
-    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).expect("rings");
+    perceive_rings(
+        &molecule,
+        &mut perception,
+        &RingPerceptionOptions::default(),
+    )
+    .expect("rings");
     let atom = molecule.atom(AtomIndex::new(0)).unwrap();
     assert_eq!(
         count_rdkit_like_atom_pi_electrons(
@@ -189,7 +198,7 @@ fn zero_electron_carbon_with_exocyclic_multiple_bond_is_vacant() {
 
     // Matches Kekulize(clearAromaticFlags=True), setting atom zero's
     // radical count to one, then SetAromaticity in RDKit 2026.03.3.
-    perceive_aromaticity(&molecule, &mut perception, AromaticityOptions::default())
+    perceive_aromaticity(&molecule, &mut perception, &AromaticityOptions::default())
         .expect("aromaticity");
     for atom in molecule.atom_ids() {
         assert_eq!(

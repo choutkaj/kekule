@@ -73,7 +73,7 @@ impl ParameterizedTopology {
     /// )?;
     ///
     /// // Atoms H, O, H: one bond at its 1 nm equilibrium, one stretched to 2 nm.
-    /// let topology = smiles::read("[H]O[H]", &Default::default())?.topology;
+    /// let topology = smiles::read("[H]O[H]")?;
     /// let points = [[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 2.0, 0.0]];
     /// let points = points.map(|[x, y, z]| Point3::new(x, y, z)).to_vec();
     /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;

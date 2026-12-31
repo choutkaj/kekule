@@ -137,7 +137,7 @@ impl Default for ResonanceOptions {
 /// ```
 /// use kekule::{perception::resonance::perceive_resonance, smiles};
 /// use kekule::perception::Perception;
-/// let acetate = smiles::read("CC(=O)[O-]", &Default::default())?.topology;
+/// let acetate = smiles::read("CC(=O)[O-]")?;
 /// let mut perception = Perception::of(&acetate)?;
 /// let resonance = perception.resonance().expect("default perception");
 /// assert_eq!(resonance.groups().len(), 1);
@@ -295,6 +295,8 @@ impl ResonanceStructures<'_> {
 
 /// Enumerates RDKit-like resonance contributors on an immutable source.
 ///
+/// Uses the default options; [`enumerate_resonance_with()`] takes others.
+///
 /// Requires installed conjugation; contributors vary over its connected
 /// groups, prepared here. All five RDKit flags are supported. Graph-indexed structures preserve localized
 /// bond orders, even on aromatic atoms. This operation is never run by default
@@ -321,19 +323,29 @@ impl ResonanceStructures<'_> {
 ///
 /// ```
 /// use kekule::{smiles, perception::resonance::{enumerate_resonance, ResonanceOptions}};
-/// let acetate = smiles::read("CC(=O)[O-]", &Default::default())?.topology;
+/// let acetate = smiles::read("CC(=O)[O-]")?;
 /// let perception = kekule::perception::Perception::of(&acetate)?;
 /// let acetate = kekule::perception::Perceived::new(&acetate, &perception)?;
-/// let forms = enumerate_resonance(acetate, ResonanceOptions::default())?;
+/// let forms = enumerate_resonance(acetate)?;
 /// assert_eq!(forms.contributors().len(), 2);
 /// let localized = forms.to_topology(0)?;
 /// assert_eq!(localized.atom_count(), acetate.atom_count());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn enumerate_resonance(
-    mol: Perceived<'_>,
-    mut options: ResonanceOptions,
-) -> Result<ResonanceStructures<'_>, ChemistryError> {
+pub fn enumerate_resonance(mol: Perceived<'_>) -> Result<ResonanceStructures<'_>, ChemistryError> {
+    enumerate_resonance_with(mol, &Default::default())
+}
+
+/// [`enumerate_resonance()`] under `options`.
+///
+/// # Errors
+///
+/// As [`enumerate_resonance()`].
+pub fn enumerate_resonance_with<'a>(
+    mol: Perceived<'a>,
+    options: &ResonanceOptions,
+) -> Result<ResonanceStructures<'a>, ChemistryError> {
+    let mut options = options.clone();
     options.flags = options.flags.effective();
     options.max_structures = options.max_structures.min(ResonanceOptions::MAX_STRUCTURES);
     let groups = conjugated_groups(mol)?;

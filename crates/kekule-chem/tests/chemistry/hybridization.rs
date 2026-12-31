@@ -22,7 +22,7 @@ use kekule_core::topology::AtomIndex;
 use Hybridization::{Sp, Sp2, Sp3, Sp3d, Sp3d2, Unspecified, S};
 
 fn perceived(text: &str) -> (Topology, Perception) {
-    let molecule = smiles::read(text, &Default::default()).unwrap().topology;
+    let molecule = smiles::read(text).unwrap();
     let perception = Perception::of(&molecule).unwrap();
     (molecule, perception)
 }
@@ -58,7 +58,7 @@ fn with_bonds(
     order: BondOrder,
     pick: impl Fn(Element, Element) -> bool,
 ) -> (Topology, Perception) {
-    let molecule = smiles::read(text, &Default::default()).unwrap().topology;
+    let molecule = smiles::read(text).unwrap();
     let mut editor = molecule.edit();
     for (id, bond) in molecule.bonds() {
         let (a, b) = bond.endpoints();
@@ -76,7 +76,7 @@ fn with_bonds(
 /// are all fixed, without valence perception.
 fn without_valence(molecule: &Topology) -> Perception {
     let mut perception = Perception::empty(molecule);
-    perceive_aromaticity(molecule, &mut perception, AromaticityOptions::default()).unwrap();
+    perceive_aromaticity(molecule, &mut perception, &AromaticityOptions::default()).unwrap();
     perceive_conjugation(molecule, &mut perception).unwrap();
     assert!(perception.valence().is_none());
     perception
@@ -141,8 +141,7 @@ fn implicit_and_explicit_hydrogens_count_alike() {
     ] {
         let (mut molecule, perception) = perceived(text);
         let implicit = of(&molecule, &perception);
-        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
-            .unwrap();
+        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
         let perception = Perception::of(&molecule).unwrap();
         assert!(
             molecule
@@ -275,9 +274,7 @@ fn a_zero_order_bond_is_left_out_of_the_orbital_count() {
 fn radicals_are_read_as_represented() {
     // A carbon with three bonds and a fixed count of zero hydrogens keeps
     // its open valence: three orbitals, where RDKit would make it a radical.
-    let molecule = smiles::read("CC(C)C", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = smiles::read("CC(C)C").unwrap();
     let mut editor = molecule.edit();
     editor
         .atom_mut(AtomIndex::new(1))
@@ -290,7 +287,7 @@ fn radicals_are_read_as_represented() {
 
 #[test]
 fn hybridization_needs_conjugation_and_hydrogen_counts() {
-    let molecule = smiles::read("CC", &Default::default()).unwrap().topology;
+    let molecule = smiles::read("CC").unwrap();
     let empty = Perception::empty(&molecule);
     let error = atom_hybridizations(Perceived::new(&molecule, &empty).unwrap()).unwrap_err();
     assert_eq!(
@@ -304,9 +301,7 @@ fn hybridization_needs_conjugation_and_hydrogen_counts() {
     assert!(error.source().is_none());
 
     // Fixed counts need no valence perception.
-    let molecule = smiles::read("[CH3][CH3]", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = smiles::read("[CH3][CH3]").unwrap();
     let perception = without_valence(&molecule);
     assert_eq!(of(&molecule, &perception), [Sp3, Sp3]);
 }

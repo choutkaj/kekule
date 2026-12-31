@@ -1,7 +1,9 @@
 use kekule::diagnostics::{AnalysisErrorKind, GeometryErrorKind, TopologyMismatch};
 use std::sync::Arc;
 
-use kekule::alignment::{fit, superpose, AlignmentOptions, AtomCorrespondence, Weighting};
+use kekule::alignment::{
+    fit, superpose, superpose_with, AlignmentOptions, AtomCorrespondence, Weighting,
+};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::periodic::{self, MoleculeImager};
@@ -282,7 +284,7 @@ fn superposition_streams_the_same_transforms_and_metadata_and_refuses_degenerate
     let topology = set.shared_topology();
     let selection = AtomSelection::all(Arc::clone(&topology));
     let mut expected = set.clone();
-    let reports = superpose(&mut expected, 0, &selection, Default::default()).unwrap();
+    let reports = superpose(&mut expected, 0, &selection).unwrap();
     // Every whole frame is frame 0 translated along x, so each superposes
     // exactly onto it, with zero RMSD.
     assert_positions(&expected, |_| {
@@ -298,13 +300,7 @@ fn superposition_streams_the_same_transforms_and_metadata_and_refuses_degenerate
     let reference = set.get(0).unwrap();
     for index in 0..set.len() {
         let mut buffer = frame_of(&set, index);
-        let report = fit(
-            buffer.view(&topology),
-            reference,
-            &selection,
-            Default::default(),
-        )
-        .unwrap();
+        let report = fit(buffer.view(&topology), reference, &selection).unwrap();
         assert_eq!(&report, reports.alignment(index).unwrap());
         buffer.apply_rigid_transform(&report.transform).unwrap();
         assert_eq!(buffer, expected.geometries()[index]);
@@ -312,13 +308,7 @@ fn superposition_streams_the_same_transforms_and_metadata_and_refuses_degenerate
     let mut buffer = frame_of(&set, 1);
     buffer.set_positions(&[Point3::origin(); 3]).unwrap();
     assert!(matches!(
-        fit(
-            buffer.view(&topology),
-            reference,
-            &selection,
-            Default::default()
-        )
-        .map_err(|error| error.kind().clone()),
+        fit(buffer.view(&topology), reference, &selection).map_err(|error| error.kind().clone()),
         Err(AnalysisErrorKind::DegenerateGeometry { .. })
     ));
 }
@@ -354,7 +344,7 @@ fn correspondence_streaming_matches_loaded_superposition_and_refuses_degenerate_
         ..Default::default()
     };
     let mut loaded = set.clone();
-    superpose(&mut loaded, &reference, &correspondence, options).unwrap();
+    superpose_with(&mut loaded, &reference, &correspondence, &options).unwrap();
     // Every whole frame is frame 0 translated, and the paired reference
     // atoms are frame 0 turned rigidly, so every frame lands on them.
     assert_positions(&loaded, |_| {
@@ -369,11 +359,11 @@ fn correspondence_streaming_matches_loaded_superposition_and_refuses_degenerate_
         let mut buffer = Frame::of_view(frame);
         let source = buffer.clone();
         let (time, step) = (buffer.time(), buffer.step());
-        let alignment = kekule::alignment::fit(
+        let alignment = kekule::alignment::fit_with(
             buffer.view(&moving),
             reference.as_structure_view(),
             &correspondence,
-            options,
+            &options,
         )
         .unwrap();
         buffer.apply_rigid_transform(&alignment.transform).unwrap();
@@ -393,11 +383,11 @@ fn correspondence_streaming_matches_loaded_superposition_and_refuses_degenerate_
 
     let collapsed = Geometry::new(Positions::zeros(3));
     assert!(matches!(
-        kekule::alignment::fit(
+        kekule::alignment::fit_with(
             collapsed.view(&moving),
             reference.as_structure_view(),
             &correspondence,
-            options
+            &options
         )
         .map_err(|error| error.kind().clone()),
         Err(AnalysisErrorKind::DegenerateGeometry { .. })

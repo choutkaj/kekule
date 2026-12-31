@@ -7,7 +7,7 @@ use super::{AmbiguousLabel, AtomCorrespondence, CorrespondenceSide};
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use crate::sequence::{align, scores_alike, SequenceAlignment};
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
-use kekule_io::sequence::{chain_sequences, ChainSequence, SequenceOptions};
+use kekule_io::sequence::{chain_sequences_with, ChainSequence, SequenceOptions};
 
 /// An [`AtomCorrespondence`] from [`AtomCorrespondence::from_sequence`],
 /// with the alignment, the two chains, and the selected atoms of each side it
@@ -64,8 +64,10 @@ impl AtomCorrespondence {
     /// Pairs the atoms of two selections by aligning the sequences of their
     /// polymer chains, as PyMOL's `align` and ChimeraX's `matchmaker` do.
     ///
+    /// Uses the default options; [`Self::from_sequence_with`] takes others.
+    ///
     /// Each side's chains are those whose monomers have selected atoms;
-    /// `options` supplies the codes ([`chain_sequences`]). Every
+    /// The options supply the codes ([`chain_sequences_with`]). Every
     /// moving chain is aligned with every reference chain
     /// ([`align`], on whole chains), and the best-scoring pair is
     /// used; of equal scores, the first moving chain, then the first
@@ -103,8 +105,8 @@ impl AtomCorrespondence {
     /// // Two Cα traces numbered differently; the reference lacks the first
     /// // residue and has a ligand.
     /// let read = |text: &str| -> Result<_, Box<dyn std::error::Error>> {
-    ///     Ok(pdb::parse_str(text, Default::default())?
-    ///         .interpret(Default::default())?
+    ///     Ok(pdb::parse(text)?
+    ///         .interpret()?
     ///         .into_structure())
     /// };
     /// let moving = read("\
@@ -125,7 +127,6 @@ impl AtomCorrespondence {
     /// let paired = AtomCorrespondence::from_sequence(
     ///     &AtomSelection::all(moving.shared_topology()),
     ///     &AtomSelection::all(reference.shared_topology()),
-    ///     &SequenceOptions::default(),
     /// )?;
     /// assert_eq!(paired.correspondence().len(), 3);
     /// assert_eq!(paired.alignment().identity(), 1.0);
@@ -135,6 +136,18 @@ impl AtomCorrespondence {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn from_sequence(
+        moving: &AtomSelection,
+        reference: &AtomSelection,
+    ) -> Result<SequenceCorrespondence, AnalysisError> {
+        Self::from_sequence_with(moving, reference, &Default::default())
+    }
+
+    /// [`Self::from_sequence`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::from_sequence`].
+    pub fn from_sequence_with(
         moving: &AtomSelection,
         reference: &AtomSelection,
         options: &SequenceOptions,
@@ -207,7 +220,7 @@ fn selected_chains(
     side: CorrespondenceSide,
 ) -> Result<Vec<ChainSequence>, AnalysisError> {
     let topology = selection.topology();
-    let chains: Vec<_> = chain_sequences(topology, options)
+    let chains: Vec<_> = chain_sequences_with(topology, options)
         .into_iter()
         .filter(|chain| {
             chain.monomers().iter().any(|monomer| {

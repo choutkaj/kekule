@@ -28,11 +28,7 @@ const OBSERVATIONS: usize = 240;
 const MERGED_RMSF_BOUNDS: [(f64, f64); 2] = [(0.0, 1e-14), (1000.0, 1e-11)];
 
 fn chain_topology() -> Arc<Topology> {
-    Arc::new(
-        kekule_chem::smiles::read("CCCCCCCC", &Default::default())
-            .unwrap()
-            .topology,
-    )
+    Arc::new(kekule_chem::smiles::read("CCCCCCCC").unwrap())
 }
 
 /// A xorshift generator of numbers in `[0, 1)`.
@@ -261,11 +257,7 @@ fn merged_contact_occupancy_depends_on_the_split_alone_and_matches_serial_observ
 /// ties must still follow the distance itself.
 #[test]
 fn contacts_near_the_cutoff_follow_the_distance() {
-    let top = Arc::new(
-        kekule_chem::smiles::read("CC", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let top = Arc::new(kekule_chem::smiles::read("CC").unwrap());
     let ids = top.atom_ids().collect::<Vec<_>>();
     let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
     for cutoff in [0.0, 1e-170, 0.3, 0.45, 2.0, 1e160] {

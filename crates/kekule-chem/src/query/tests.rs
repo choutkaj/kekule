@@ -77,12 +77,9 @@ fn tetrahedral_smarts_matches_local_carrier_order_and_partial_environments() {
         ("O1CCC[C@]1(F)Cl", "F[C@]1(Cl)CCCO1", true),
     ] {
         let target = perceived(target);
-        let query_graph = smarts::parse_str(query, Default::default()).unwrap();
+        let query_graph = smarts::parse(query).unwrap();
         assert_eq!(
-            prepared(&target)
-                .first(&query_graph, Default::default())
-                .unwrap()
-                .is_some(),
+            prepared(&target).first(&query_graph).unwrap().is_some(),
             expected,
             "{query}"
         );
@@ -115,12 +112,9 @@ fn directional_smarts_matches_selected_carriers_in_either_endpoint_order() {
         ("F/C=C/C=C/Cl", "F/C=C/C=C\\Cl", false),
     ] {
         let target = perceived(target);
-        let query_graph = smarts::parse_str(query, Default::default()).unwrap();
+        let query_graph = smarts::parse(query).unwrap();
         assert_eq!(
-            prepared(&target)
-                .first(&query_graph, Default::default())
-                .unwrap()
-                .is_some(),
+            prepared(&target).first(&query_graph).unwrap().is_some(),
             expected,
             "{query}"
         );
@@ -129,13 +123,13 @@ fn directional_smarts_matches_selected_carriers_in_either_endpoint_order() {
 
 #[test]
 fn stereo_mapping_filter_precedes_uniqueness_and_match_limit() {
-    let query = smarts::parse_str("[*@](*)(*)(*)*", Default::default()).unwrap();
+    let query = smarts::parse("[*@](*)(*)(*)*").unwrap();
     for input in ["[C@](N)(F)(Cl)Br", "[C@@](N)(F)(Cl)Br"] {
         let target = perceived(input);
         let all = prepared(&target)
-            .all(
+            .all_with(
                 &query,
-                SubstructureMatchOptions {
+                &SubstructureMatchOptions {
                     uniquify: false,
                     ..SubstructureMatchOptions::default()
                 },
@@ -146,20 +140,8 @@ fn stereo_mapping_filter_precedes_uniqueness_and_match_limit() {
             12,
             "half of the 24 carrier permutations satisfy parity"
         );
-        assert_eq!(
-            prepared(&target)
-                .all(&query, Default::default())
-                .unwrap()
-                .len(),
-            1
-        );
-        assert_eq!(
-            prepared(&target)
-                .first(&query, Default::default())
-                .unwrap()
-                .unwrap(),
-            all[0]
-        );
+        assert_eq!(prepared(&target).all(&query).unwrap().len(), 1);
+        assert_eq!(prepared(&target).first(&query).unwrap().unwrap(), all[0]);
     }
 }
 
@@ -224,10 +206,7 @@ fn query_stereo_builder_checks_ownership_and_revalidates_later_topology() {
     // Matching represented stereo needs no perception when other predicates do not.
     let query = builder.clone().build().unwrap();
     let target = bare(read_smiles("N[C@H](F)Cl").unwrap());
-    assert!(prepared(&target)
-        .first(&query, Default::default())
-        .unwrap()
-        .is_some());
+    assert!(prepared(&target).first(&query).unwrap().is_some());
     let extra = builder.add_atom(AtomExpression::always()).unwrap();
     builder
         .add_bond(center, extra, BondExpression::always())
@@ -279,11 +258,11 @@ fn double_bond_query_builder_requires_live_adjacent_carriers() {
         .unwrap();
     let query = builder.build().unwrap();
     assert!(prepared(&bare(read_smiles("F/C=C/Cl").unwrap()))
-        .first(&query, Default::default())
+        .first(&query)
         .unwrap()
         .is_some());
     assert!(prepared(&bare(read_smiles("F/C=C\\Cl").unwrap()))
-        .first(&query, Default::default())
+        .first(&query)
         .unwrap()
         .is_none());
 }
@@ -386,16 +365,16 @@ fn query_expressions_normalize_constants_and_enforce_depth_bounds() {
 
 #[test]
 fn bounded_smarts_builds_branches_rings_components_and_boolean_atoms() {
-    let carbonyl = smarts::parse_str("[#6](=[O,N])-[#7;+1]", Default::default()).unwrap();
+    let carbonyl = smarts::parse("[#6](=[O,N])-[#7;+1]").unwrap();
     assert_eq!((carbonyl.atom_count(), carbonyl.bond_count()), (3, 2));
 
-    let benzene = smarts::parse_str("c1ccccc1", Default::default()).unwrap();
+    let benzene = smarts::parse("c1ccccc1").unwrap();
     assert_eq!((benzene.atom_count(), benzene.bond_count()), (6, 6));
 
-    let salt = smarts::parse_str("[Na+].[Cl-]", Default::default()).unwrap();
+    let salt = smarts::parse("[Na+].[Cl-]").unwrap();
     assert_eq!((salt.atom_count(), salt.bond_count()), (2, 0));
 
-    let selenium = smarts::parse_str("[se]1cccc1", Default::default()).unwrap();
+    let selenium = smarts::parse("[se]1cccc1").unwrap();
     assert_eq!((selenium.atom_count(), selenium.bond_count()), (5, 5));
 }
 
@@ -404,18 +383,12 @@ fn smarts_logical_precedence_matches_daylight_operator_order() {
     let target = perceived("CN");
 
     // High-precedence &: C OR (N AND H2). Both atoms match in methylamine.
-    let high_and = smarts::parse_str("[C,N&H2]", Default::default()).unwrap();
-    assert_eq!(
-        prepared(&target)
-            .all(&high_and, Default::default())
-            .unwrap()
-            .len(),
-        2
-    );
+    let high_and = smarts::parse("[C,N&H2]").unwrap();
+    assert_eq!(prepared(&target).all(&high_and).unwrap().len(), 2);
 
     // Low-precedence ;: (C OR N) AND H2. Only nitrogen matches.
-    let low_and = smarts::parse_str("[C,N;H2]", Default::default()).unwrap();
-    let matches = prepared(&target).all(&low_and, Default::default()).unwrap();
+    let low_and = smarts::parse("[C,N;H2]").unwrap();
+    let matches = prepared(&target).all(&low_and).unwrap();
     assert_eq!(matches.len(), 1);
     assert_eq!(
         target
@@ -437,26 +410,16 @@ fn unbracketed_smarts_elements_do_not_consume_a_following_aromatic_atom() {
         ("Clc1ccccc1", 7),
         ("Brc1ccccc1", 7),
     ] {
-        let query = smarts::parse_str(input, Default::default()).unwrap();
+        let query = smarts::parse(input).unwrap();
         assert_eq!(query.atom_count(), atoms, "{input}");
         assert!(
-            prepared(&perceived(input))
-                .first(&query, Default::default())
-                .unwrap()
-                .is_some(),
+            prepared(&perceived(input)).first(&query).unwrap().is_some(),
             "{input}"
         );
     }
+    assert_eq!(smarts::parse("[Cn]").unwrap().atom_count(), 1);
     assert_eq!(
-        smarts::parse_str("[Cn]", Default::default())
-            .unwrap()
-            .atom_count(),
-        1
-    );
-    assert_eq!(
-        smarts::parse_str("Ca", Default::default())
-            .unwrap()
-            .atom_count(),
+        smarts::parse("Ca").unwrap().atom_count(),
         2,
         "a is an aromatic wildcard outside brackets"
     );
@@ -466,26 +429,20 @@ fn unbracketed_smarts_elements_do_not_consume_a_following_aromatic_atom() {
 fn smarts_hydrogen_primitive_disambiguation_matches_rdkit() {
     let ethanol = perceived("CCO");
     for (smarts, expected) in [("[H,D]", 2), ("[C,H]", 3), ("[!H]", 2)] {
-        let query = smarts::parse_str(smarts, Default::default()).unwrap();
+        let query = smarts::parse(smarts).unwrap();
         assert_eq!(
-            prepared(&ethanol)
-                .all(&query, Default::default())
-                .unwrap()
-                .len(),
+            prepared(&ethanol).all(&query).unwrap().len(),
             expected,
             "{smarts}"
         );
     }
 
     let mut methane = perceived("C");
-    crate::hydrogens::add_hydrogens(&mut methane.0, &methane.1, Default::default()).unwrap();
+    crate::hydrogens::add_hydrogens(&mut methane.0, &methane.1).unwrap();
     methane.1 = perceive(&methane.0).unwrap();
-    let elemental_hydrogen = smarts::parse_str("[H]", Default::default()).unwrap();
+    let elemental_hydrogen = smarts::parse("[H]").unwrap();
     assert_eq!(
-        prepared(&methane)
-            .all(&elemental_hydrogen, Default::default())
-            .unwrap()
-            .len(),
+        prepared(&methane).all(&elemental_hydrogen).unwrap().len(),
         4
     );
 }
@@ -499,7 +456,7 @@ fn bounded_smarts_rejects_unsupported_semantics_instead_of_approximating() {
         ("[^2]", "hybridization"),
         ("(C.C)", "Component-level"),
     ] {
-        let error = smarts::parse_str(input, Default::default()).expect_err(input);
+        let error = smarts::parse(input).expect_err(input);
         assert_eq!(error.kind(), DiagnosticKind::Unsupported, "{input}");
         assert!(
             error.message().contains(expected_fragment),
@@ -511,7 +468,7 @@ fn bounded_smarts_rejects_unsupported_semantics_instead_of_approximating() {
 
 #[test]
 fn malformed_smarts_returns_structured_syntax_errors() {
-    let empty = smarts::parse_str("", Default::default()).unwrap_err();
+    let empty = smarts::parse("").unwrap_err();
     assert_eq!(empty.kind(), DiagnosticKind::Syntax);
     assert_eq!(empty.location(), Some(SourceLocation::at_column(1, 1)));
 
@@ -530,7 +487,7 @@ fn malformed_smarts_returns_structured_syntax_errors() {
         "F/C(/Cl)(/Br)=C/I",
         "C/1CCCCC/1",
     ] {
-        let error = smarts::parse_str(input, Default::default()).expect_err(input);
+        let error = smarts::parse(input).expect_err(input);
         assert_eq!(error.kind(), DiagnosticKind::Syntax, "{input}: {error}");
     }
 }
@@ -545,7 +502,7 @@ fn smarts_parser_is_total_over_deterministic_text_mutations() {
         "F/C(Br)=C(/Cl)I",
     ] {
         for input in deterministic_text_mutations(seed) {
-            if let Err(error) = smarts::parse_str(&input, Default::default()) {
+            if let Err(error) = smarts::parse(&input) {
                 assert!(byte_offset(&error) <= input.len(), "{input:?}: {error}");
             }
         }
@@ -554,9 +511,9 @@ fn smarts_parser_is_total_over_deterministic_text_mutations() {
 
 #[test]
 fn smarts_limits_cover_input_topology_and_expressions() {
-    let input_error = smarts::parse_str(
+    let input_error = smarts::parse_with(
         "CC",
-        SmartsParseOptions {
+        &SmartsParseOptions {
             max_input_bytes: 1,
             ..SmartsParseOptions::default()
         },
@@ -564,9 +521,9 @@ fn smarts_limits_cover_input_topology_and_expressions() {
     .unwrap_err();
     assert_eq!(input_error.kind(), DiagnosticKind::Limit);
 
-    let atom_error = smarts::parse_str(
+    let atom_error = smarts::parse_with(
         "CC",
-        SmartsParseOptions {
+        &SmartsParseOptions {
             max_atoms: 1,
             ..SmartsParseOptions::default()
         },
@@ -578,9 +535,9 @@ fn smarts_limits_cover_input_topology_and_expressions() {
         Some(LimitExceeded::new(Resource::Atoms, 1, 2))
     );
 
-    let branch_error = smarts::parse_str(
+    let branch_error = smarts::parse_with(
         "C(C(C))",
-        SmartsParseOptions {
+        &SmartsParseOptions {
             max_branch_depth: 1,
             ..SmartsParseOptions::default()
         },
@@ -592,9 +549,9 @@ fn smarts_limits_cover_input_topology_and_expressions() {
         Some(LimitExceeded::new(Resource::BranchDepth, 1, 2))
     );
 
-    let expression_error = smarts::parse_str(
+    let expression_error = smarts::parse_with(
         "[!C]",
-        SmartsParseOptions {
+        &SmartsParseOptions {
             max_expression_depth: 2,
             ..SmartsParseOptions::default()
         },
@@ -610,9 +567,9 @@ fn smarts_limits_cover_input_topology_and_expressions() {
 
     // A bond expression within its node bound but beyond its depth bound
     // reports the depth bound.
-    let bond_depth_error = smarts::parse_str(
+    let bond_depth_error = smarts::parse_with(
         "C!-C",
-        SmartsParseOptions {
+        &SmartsParseOptions {
             max_expression_depth: 1,
             ..SmartsParseOptions::default()
         },
@@ -636,8 +593,8 @@ fn matcher_handles_elements_bonds_hydrogens_degree_and_negation() {
         ("[!#6]", 1),
         ("[#6]-[#8]", 1),
     ] {
-        let query = smarts::parse_str(smarts, Default::default()).unwrap();
-        let matches = prepared(&ethanol).all(&query, Default::default()).unwrap();
+        let query = smarts::parse(smarts).unwrap();
+        let matches = prepared(&ethanol).all(&query).unwrap();
         assert_eq!(matches.len(), expected, "{smarts}: {matches:?}");
     }
 }
@@ -662,8 +619,8 @@ fn total_connectivity_counts_graph_declared_and_inferred_hydrogens() {
         ("[Xe]", "[Xe;X0]", 1),
     ] {
         let molecule = perceived(target);
-        let query = smarts::parse_str(smarts, Default::default()).unwrap();
-        let matches = prepared(&molecule).all(&query, Default::default()).unwrap();
+        let query = smarts::parse(smarts).unwrap();
+        let matches = prepared(&molecule).all(&query).unwrap();
         assert_eq!(matches.len(), expected, "{target} / {smarts}");
     }
 }
@@ -684,20 +641,14 @@ fn connectivity_includes_zero_and_dative_graph_neighbors() {
         let molecule = (molecule, perception);
         for (smarts, expected) in [("[X4]", nitrogen), ("[X]", copper)] {
             let matches = prepared(&molecule)
-                .all(
-                    &smarts::parse_str(smarts, Default::default()).unwrap(),
-                    Default::default(),
-                )
+                .all(&smarts::parse(smarts).unwrap())
                 .unwrap();
             assert_eq!(matches.len(), 1, "{order:?} / {smarts}");
             assert_eq!(matches[0].atoms(), &[expected]);
         }
         assert_eq!(
             prepared(&molecule)
-                .all(
-                    &smarts::parse_str("[x0]", Default::default()).unwrap(),
-                    Default::default()
-                )
+                .all(&smarts::parse("[x0]").unwrap())
                 .unwrap()
                 .len(),
             2
@@ -722,21 +673,15 @@ fn connectivity_and_hydrogen_queries_survive_hydrogen_materialization() {
             .iter()
             .map(|smarts| {
                 prepared(&molecule)
-                    .all(
-                        &smarts::parse_str(smarts, Default::default()).unwrap(),
-                        Default::default(),
-                    )
+                    .all(&smarts::parse(smarts).unwrap())
                     .unwrap()
             })
             .collect();
-        crate::hydrogens::add_hydrogens(&mut molecule.0, &molecule.1, Default::default()).unwrap();
+        crate::hydrogens::add_hydrogens(&mut molecule.0, &molecule.1).unwrap();
         molecule.1 = perceive(&molecule.0).unwrap();
         for (smarts, expected) in queries.into_iter().zip(before) {
             let actual = prepared(&molecule)
-                .all(
-                    &smarts::parse_str(smarts, Default::default()).unwrap(),
-                    Default::default(),
-                )
+                .all(&smarts::parse(smarts).unwrap())
                 .unwrap();
             assert_eq!(actual, expected, "{target} / {smarts}");
         }
@@ -759,7 +704,7 @@ fn ring_bond_count_uses_cycle_membership_without_a_selected_ring_basis() {
         crate::perception::rings::perceive_rings(
             &molecule.0,
             &mut molecule.1,
-            RingPerceptionOptions::membership_only(),
+            &RingPerceptionOptions::membership_only(),
         )
         .expect("membership perception cannot fail");
         assert!(molecule
@@ -770,10 +715,7 @@ fn ring_bond_count_uses_cycle_membership_without_a_selected_ring_basis() {
         for (count, expected) in counts.into_iter().enumerate() {
             let smarts = format!("[x{count}]");
             let actual = prepared(&molecule)
-                .all(
-                    &smarts::parse_str(&smarts, Default::default()).unwrap(),
-                    Default::default(),
-                )
+                .all(&smarts::parse(&smarts).unwrap())
                 .unwrap();
             assert_eq!(actual.len(), expected, "{target} / {smarts}");
         }
@@ -782,10 +724,7 @@ fn ring_bond_count_uses_cycle_membership_without_a_selected_ring_basis() {
             ("[!x]", counts[0]),
         ] {
             let actual = prepared(&molecule)
-                .all(
-                    &smarts::parse_str(smarts, Default::default()).unwrap(),
-                    Default::default(),
-                )
+                .all(&smarts::parse(smarts).unwrap())
                 .unwrap();
             assert_eq!(actual.len(), expected, "{target} / {smarts}");
         }
@@ -800,34 +739,22 @@ fn connectivity_and_ring_count_overflow_are_errors() {
         "[X99999999999999999999]",
         "[x99999999999999999999]",
     ] {
-        assert!(
-            smarts::parse_str(smarts, Default::default()).is_err(),
-            "{smarts}"
-        );
+        assert!(smarts::parse(smarts).is_err(), "{smarts}");
     }
     for smarts in ["[X0]", "[x0]", "[X255]", "[x255]"] {
-        assert!(
-            smarts::parse_str(smarts, Default::default()).is_ok(),
-            "{smarts}"
-        );
+        assert!(smarts::parse(smarts).is_ok(), "{smarts}");
     }
 }
 
 #[test]
 fn matcher_handles_aromatic_cycles_ring_bonds_and_uniqueness() {
     let benzene = perceived("c1ccccc1");
-    let query = smarts::parse_str("c1ccccc1", Default::default()).unwrap();
-    assert_eq!(
-        prepared(&benzene)
-            .all(&query, Default::default())
-            .unwrap()
-            .len(),
-        1
-    );
+    let query = smarts::parse("c1ccccc1").unwrap();
+    assert_eq!(prepared(&benzene).all(&query).unwrap().len(), 1);
     let embeddings = prepared(&benzene)
-        .all(
+        .all_with(
             &query,
-            SubstructureMatchOptions {
+            &SubstructureMatchOptions {
                 uniquify: false,
                 ..SubstructureMatchOptions::default()
             },
@@ -836,43 +763,23 @@ fn matcher_handles_aromatic_cycles_ring_bonds_and_uniqueness() {
     assert_eq!(embeddings.len(), 12);
 
     let cyclohexane = perceived("C1CCCCC1");
-    let ring_atoms = smarts::parse_str("[#6;R]", Default::default()).unwrap();
-    assert_eq!(
-        prepared(&cyclohexane)
-            .all(&ring_atoms, Default::default())
-            .unwrap()
-            .len(),
-        6
-    );
-    let ring_bond = smarts::parse_str("C@C", Default::default()).unwrap();
-    assert_eq!(
-        prepared(&cyclohexane)
-            .all(&ring_bond, Default::default())
-            .unwrap()
-            .len(),
-        6
-    );
+    let ring_atoms = smarts::parse("[#6;R]").unwrap();
+    assert_eq!(prepared(&cyclohexane).all(&ring_atoms).unwrap().len(), 6);
+    let ring_bond = smarts::parse("C@C").unwrap();
+    assert_eq!(prepared(&cyclohexane).all(&ring_bond).unwrap().len(), 6);
 }
 
 #[test]
 fn matcher_supports_disconnected_queries_and_non_induced_subgraphs() {
     let connected_target = perceived("OCO");
-    let query = smarts::parse_str("[#8].[#8]", Default::default()).unwrap();
-    let matches = prepared(&connected_target)
-        .all(&query, Default::default())
-        .unwrap();
+    let query = smarts::parse("[#8].[#8]").unwrap();
+    let matches = prepared(&connected_target).all(&query).unwrap();
     assert_eq!(matches.len(), 1);
     assert_ne!(matches[0].atoms()[0], matches[0].atoms()[1]);
 
     let cyclopropane = perceived("C1CC1");
-    let edge = smarts::parse_str("C-C", Default::default()).unwrap();
-    assert_eq!(
-        prepared(&cyclopropane)
-            .all(&edge, Default::default())
-            .unwrap()
-            .len(),
-        3
-    );
+    let edge = smarts::parse("C-C").unwrap();
+    assert_eq!(prepared(&cyclopropane).all(&edge).unwrap().len(), 3);
 }
 
 #[test]
@@ -888,11 +795,11 @@ fn smarts_bonds_distinguish_aromatic_types_from_localized_orders() {
     ] {
         let target = perceived(source);
         for (smarts, count) in queries.into_iter().zip(expected) {
-            let query = smarts::parse_str(smarts, Default::default()).unwrap();
+            let query = smarts::parse(smarts).unwrap();
             let matches = prepared(&target)
-                .all(
+                .all_with(
                     &query,
-                    SubstructureMatchOptions {
+                    &SubstructureMatchOptions {
                         uniquify: false,
                         ..SubstructureMatchOptions::default()
                     },
@@ -903,23 +810,17 @@ fn smarts_bonds_distinguish_aromatic_types_from_localized_orders() {
     }
     let aryne = perceived("C1=CC=CC#C1");
     assert!(prepared(&aryne)
-        .all(
-            &smarts::parse_str("c1ccccc1", Default::default()).unwrap(),
-            Default::default()
-        )
+        .all(&smarts::parse("c1ccccc1").unwrap())
         .unwrap()
         .is_empty());
     let benzene = perceived("c1ccccc1");
     for smarts in ["c1ccccc-1", "c-1ccccc1"] {
         assert!(prepared(&benzene)
-            .all(
-                &smarts::parse_str(smarts, Default::default()).unwrap(),
-                Default::default()
-            )
+            .all(&smarts::parse(smarts).unwrap())
             .unwrap()
             .is_empty());
     }
-    assert!(smarts::parse_str("C=1CCCCC-1", Default::default()).is_err());
+    assert!(smarts::parse("C=1CCCCC-1").is_err());
 }
 
 #[test]
@@ -935,19 +836,10 @@ fn programmatic_bond_predicates_keep_their_represented_meaning() {
     };
     let mut raw = bare(read_smiles("CC").unwrap());
     let order = make_query(BondPredicate::Order(BondOrder::Single));
+    assert_eq!(prepared(&raw).all(&order).unwrap().len(), 1);
     assert_eq!(
         prepared(&raw)
-            .all(&order, Default::default())
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(
-        prepared(&raw)
-            .all(
-                &smarts::parse_str("*-*", Default::default()).unwrap(),
-                Default::default()
-            )
+            .all(&smarts::parse("*-*").unwrap())
             .map_err(|error| error.kind().clone()),
         Err(ChemistryErrorKind::MissingTargetPerception(
             QueryPerception::Aromaticity
@@ -956,10 +848,7 @@ fn programmatic_bond_predicates_keep_their_represented_meaning() {
     raw.1 = perceive(&raw.0).unwrap();
     assert_eq!(
         prepared(&raw)
-            .all(
-                &smarts::parse_str("*-*", Default::default()).unwrap(),
-                Default::default()
-            )
+            .all(&smarts::parse("*-*").unwrap())
             .unwrap()
             .len(),
         1
@@ -967,31 +856,16 @@ fn programmatic_bond_predicates_keep_their_represented_meaning() {
 
     let aryne = perceived("C1=CC=CC#C1");
     let membership = make_query(BondPredicate::Aromatic(true));
+    assert_eq!(prepared(&aryne).all(&membership).unwrap().len(), 6);
     assert_eq!(
         prepared(&aryne)
-            .all(&membership, Default::default())
-            .unwrap()
-            .len(),
-        6
-    );
-    assert_eq!(
-        prepared(&aryne)
-            .all(
-                &smarts::parse_str("*:*", Default::default()).unwrap(),
-                Default::default()
-            )
+            .all(&smarts::parse("*:*").unwrap())
             .unwrap()
             .len(),
         5
     );
     let benzene = perceived("c1ccccc1");
-    assert_eq!(
-        prepared(&benzene)
-            .all(&order, Default::default())
-            .unwrap()
-            .len(),
-        3
-    );
+    assert_eq!(prepared(&benzene).all(&order).unwrap().len(), 3);
 }
 
 #[test]
@@ -1002,13 +876,7 @@ fn matcher_requires_only_the_perception_used_by_the_ir() {
     raw.add_bond(first, second, BondOrder::Single).unwrap();
     let elemental = manual_element_query("C");
     let raw = bare(raw.into_unchecked());
-    assert_eq!(
-        prepared(&raw)
-            .all(&elemental, Default::default())
-            .unwrap()
-            .len(),
-        2
-    );
+    assert_eq!(prepared(&raw).all(&elemental).unwrap().len(), 2);
 
     for (smarts, perception) in [
         ("C", QueryPerception::Aromaticity),
@@ -1019,10 +887,10 @@ fn matcher_requires_only_the_perception_used_by_the_ir() {
         ("[x2]", QueryPerception::RingMembership),
         ("[!x0]", QueryPerception::RingMembership),
     ] {
-        let query = smarts::parse_str(smarts, Default::default()).unwrap();
+        let query = smarts::parse(smarts).unwrap();
         assert_eq!(
             prepared(&raw)
-                .all(&query, Default::default())
+                .all(&query)
                 .map_err(|error| error.kind().clone()),
             Err(ChemistryErrorKind::MissingTargetPerception(perception)),
             "{smarts}"
@@ -1033,11 +901,11 @@ fn matcher_requires_only_the_perception_used_by_the_ir() {
 #[test]
 fn matcher_search_and_candidate_limits_are_hard_failures() {
     let target = perceived("CCCC");
-    let query = smarts::parse_str("[#6]", Default::default()).unwrap();
+    let query = smarts::parse("[#6]").unwrap();
     let candidate_error = prepared(&target)
-        .all(
+        .all_with(
             &query,
-            SubstructureMatchOptions {
+            &SubstructureMatchOptions {
                 max_candidate_pairs: 3,
                 ..SubstructureMatchOptions::default()
             },
@@ -1052,9 +920,9 @@ fn matcher_search_and_candidate_limits_are_hard_failures() {
         .starts_with("The substructure search exceeded its "));
 
     let state_error = prepared(&target)
-        .all(
+        .all_with(
             &query,
-            SubstructureMatchOptions {
+            &SubstructureMatchOptions {
                 max_search_states: 1,
                 max_matches: 4,
                 ..SubstructureMatchOptions::default()
@@ -1067,9 +935,9 @@ fn matcher_search_and_candidate_limits_are_hard_failures() {
     ));
 
     let error = prepared(&target)
-        .all(
+        .all_with(
             &query,
-            SubstructureMatchOptions {
+            &SubstructureMatchOptions {
                 max_query_atoms: MAX_SUBSTRUCTURE_QUERY_ATOMS + 1,
                 ..SubstructureMatchOptions::default()
             },

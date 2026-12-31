@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::provenance::{read, resealed};
-use crate::native::{self, NativeReadOptions, NativeWriteOptions};
+use crate::native::{self};
 use kekule_core::diagnostics::Format;
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
@@ -54,18 +54,13 @@ fn waters(count: usize) -> Topology {
 #[test]
 fn decoded_residues_share_rows_of_equal_labels() {
     let source = waters(12);
-    let bytes = native::write(&source, NativeWriteOptions::default())
-        .unwrap()
-        .0;
-    let decoded = native::read(bytes.as_slice(), NativeReadOptions::default())
+    let bytes = native::write(&source).unwrap().0;
+    let decoded = native::read(bytes.as_slice())
         .unwrap()
         .into_topology()
         .unwrap();
     assert!(
-        native::write(&decoded, NativeWriteOptions::default())
-            .unwrap()
-            .0
-            == bytes,
+        native::write(&decoded).unwrap().0 == bytes,
         "re-encoding the decoded topology changed its bytes"
     );
     assert_eq!(decoded, source);
@@ -137,9 +132,7 @@ fn waters_structure() -> Structure {
 
 #[test]
 fn every_truncation_and_resealed_corruption_of_a_hierarchy_fails_cleanly() {
-    let bytes = native::write(&waters_structure(), NativeWriteOptions::default())
-        .unwrap()
-        .0;
+    let bytes = native::write(&waters_structure()).unwrap().0;
     for len in 0..bytes.len() {
         let error = read(&bytes[..len]).unwrap_err();
         assert_eq!(error.format(), Format::Native);

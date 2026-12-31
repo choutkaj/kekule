@@ -268,17 +268,26 @@ fn insufficient_ion_sites(requested: usize, placed: usize) -> AnalysisError {
 /// ```
 /// use kekule::{smiles, build::{self, BoxShape, BoxSizing, SolventOptions},
 ///     structure::{Structure, Positions}, units::Length};
-/// let mut structure = Structure::new(smiles::read("[Na+]", &Default::default())?.topology, Positions::zeros(1))?;
+/// let mut structure = Structure::new(smiles::read("[Na+]")?, Positions::zeros(1))?;
 /// build::add_periodic_box(&mut structure, &BoxSizing::Padding {
 ///     padding: Length::from_nm(1.0), shape: BoxShape::Cube,
 /// })?;
-/// build::solvate(
+/// build::solvate_with(
 ///     &mut structure,
 ///     &SolventOptions { ionic_strength: 0.15, ..SolventOptions::default() },
 /// )?; // The successful report can simply be discarded.
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn solvate(
+pub fn solvate(structure: &mut Structure) -> Result<SolventReport, AnalysisError> {
+    solvate_with(structure, &Default::default())
+}
+
+/// [`solvate()`] under `options`.
+///
+/// # Errors
+///
+/// As [`solvate()`].
+pub fn solvate_with(
     structure: &mut Structure,
     options: &SolventOptions,
 ) -> Result<SolventReport, AnalysisError> {

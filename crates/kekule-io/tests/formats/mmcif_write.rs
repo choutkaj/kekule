@@ -98,16 +98,13 @@ fn issue<T: std::fmt::Debug>(result: Result<T, FormatError>) -> MmcifWriteErrorK
 }
 
 fn glucoside() -> Structure {
-    sdf::read(GLUCOSIDE, &Default::default())
-        .unwrap()
-        .molfile
-        .structure
+    sdf::read(GLUCOSIDE).unwrap()
 }
 
 fn read_back(text: &str) -> Structure {
-    mmcif::parse_str(text, Default::default())
+    mmcif::parse(text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
@@ -126,13 +123,13 @@ fn chemistry_fails_by_default() {
         UnrepresentablePolicy::Fail
     );
     let structure = glucoside();
-    let error = mmcif::write([&structure], MmcifWriteOptions::default()).unwrap_err();
+    let error = mmcif::write([&structure]).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Cannot write the mmCIF output. The stereochemistry of molecule 0 has no mmCIF representation."
     );
     assert!(matches!(
-        issue(mmcif::write([&structure], MmcifWriteOptions::default())),
+        issue(mmcif::write([&structure])),
         MmcifWriteErrorKind::UnsupportedStereo(_)
     ));
 }
@@ -147,11 +144,11 @@ fn omitted_stereo_reads_back_from_the_coordinates() {
         coordinate_precision: 4,
         ..omit_chemistry()
     };
-    let (text, report) = mmcif::write([&structure], options).unwrap();
+    let (text, report) = mmcif::write_with([&structure], &options).unwrap();
     assert_eq!(report.omissions, [WriteOmission::Stereo { molecules: 1 }]);
     // Models share one topology, so a block reports its stereo once.
     let set = StructureSet::from_structures([structure.clone(), structure.clone()]).unwrap();
-    let (_, report) = mmcif::write([&set], omit_chemistry()).unwrap();
+    let (_, report) = mmcif::write_with([&set], &omit_chemistry()).unwrap();
     assert_eq!(report.omissions, [WriteOmission::Stereo { molecules: 1 }]);
 
     let read = read_back(&text);
@@ -172,7 +169,7 @@ fn omitted_stereo_reads_back_from_the_coordinates() {
     let inferred = infer_coordinate_stereo(
         molecule,
         read.positions(),
-        CoordinateStereoOptions::default(),
+        &CoordinateStereoOptions::default(),
     )
     .unwrap();
     assert_eq!(inferred.elements.len(), 5);
@@ -206,7 +203,7 @@ fn radicals_and_isotopes_fail_unless_omitted() {
         ),
     ] {
         assert!(matches!(
-            issue(mmcif::write([structure], MmcifWriteOptions::default())),
+            issue(mmcif::write([structure])),
             MmcifWriteErrorKind::UnsupportedAtomField { field: found, .. } if found == field
         ));
         // Omitting implicit hydrogens does not omit other chemistry.
@@ -214,8 +211,8 @@ fn radicals_and_isotopes_fail_unless_omitted() {
             implicit_hydrogens: UnrepresentablePolicy::Omit,
             ..MmcifWriteOptions::default()
         };
-        assert!(mmcif::write([structure], hydrogens).is_err());
-        let (text, report) = mmcif::write([structure], omit_chemistry()).unwrap();
+        assert!(mmcif::write_with([structure], &hydrogens).is_err());
+        let (text, report) = mmcif::write_with([structure], &omit_chemistry()).unwrap();
         assert_eq!(report.omissions, [omission]);
         // The atom reads back as plain carbon.
         let read = read_back(&text);
@@ -227,7 +224,7 @@ fn radicals_and_isotopes_fail_unless_omitted() {
     let deuterium = atom_structure(
         Atom::new(Element::from_symbol("H").unwrap()).with_isotope(std::num::NonZeroU16::new(2)),
     );
-    let (text, report) = mmcif::write([&deuterium], MmcifWriteOptions::default()).unwrap();
+    let (text, report) = mmcif::write([&deuterium]).unwrap();
     assert!(report.is_empty());
     assert!(text.contains(" D "), "{text}");
 }
@@ -238,13 +235,13 @@ fn atom_maps_and_zero_order_bonds_fail_unless_omitted() {
         Atom::new(Element::from_symbol("O").unwrap()).with_atom_map(std::num::NonZeroU32::new(1)),
     );
     assert!(matches!(
-        issue(mmcif::write([&mapped], MmcifWriteOptions::default())),
+        issue(mmcif::write([&mapped])),
         MmcifWriteErrorKind::UnsupportedAtomField {
             field: AtomField::AtomMap,
             ..
         }
     ));
-    let (_, report) = mmcif::write([&mapped], omit_chemistry()).unwrap();
+    let (_, report) = mmcif::write_with([&mapped], &omit_chemistry()).unwrap();
     assert_eq!(report.omissions, [WriteOmission::AtomMaps { atoms: 1 }]);
 
     let mut editor = TopologyEditor::new();
@@ -258,13 +255,13 @@ fn atom_maps_and_zero_order_bonds_fail_unless_omitted() {
     let positions = Positions::from_angstrom(positions.to_vec()).unwrap();
     let pair = Structure::new(topology, positions).unwrap();
     assert!(matches!(
-        issue(mmcif::write([&pair], MmcifWriteOptions::default())),
+        issue(mmcif::write([&pair])),
         MmcifWriteErrorKind::UnsupportedBondOrder {
             order: BondOrder::Zero,
             ..
         }
     ));
-    let (text, report) = mmcif::write([&pair], omit_chemistry()).unwrap();
+    let (text, report) = mmcif::write_with([&pair], &omit_chemistry()).unwrap();
     assert_eq!(report.omissions, [WriteOmission::Bonds { bonds: 1 }]);
     assert_eq!(read_back(&text).topology().bond_count(), 0);
 }
@@ -297,7 +294,7 @@ fn mmcif_writer_rejects_unsupported_chemistry() {
     let mut block2 = MmcifBlockSource::structure(&zero);
     block2.entities = mmcif::MmcifEntities::Classifications(&classifications);
     assert!(matches!(
-        issue(mmcif::write([block2], MmcifWriteOptions::default())),
+        issue(mmcif::write([block2])),
         MmcifWriteErrorKind::UnsupportedBondOrder {
             order: BondOrder::Zero,
             ..
@@ -308,8 +305,8 @@ fn mmcif_writer_rejects_unsupported_chemistry() {
     let (dative, classifications) = carbon_pair(BondOrder::Dative);
     let mut block3 = MmcifBlockSource::structure(&dative);
     block3.entities = mmcif::MmcifEntities::Classifications(&classifications);
-    let (written, _) = mmcif::write([block3], MmcifWriteOptions::default()).unwrap();
-    let document = mmcif::parse_str(&written, Default::default()).unwrap();
+    let (written, _) = mmcif::write([block3]).unwrap();
+    let document = mmcif::parse(&written).unwrap();
     // The dative bond joins two carbons, which a coordination flag would
     // misstate, so a `metalc` row states it rather than a component table.
     let block = &document.blocks()[0];
@@ -321,7 +318,7 @@ fn mmcif_writer_rejects_unsupported_chemistry() {
         table.value(0, "_struct_conn.conn_type_id").unwrap().text(),
         "metalc"
     );
-    let reread = document.interpret(Default::default()).unwrap();
+    let reread = document.interpret().unwrap();
     let topology = reread.structure().topology();
     let molecule = topology.molecule(0).unwrap();
     assert_eq!(
@@ -358,7 +355,7 @@ fn component_bond_rows(text: &str) -> Vec<Vec<String>> {
 fn component_bond_aromatic_flags_come_from_a_supplied_perception() {
     let structure = glucoside();
     let options = omit_chemistry();
-    let (unperceived, _) = mmcif::write([&structure], options.clone()).unwrap();
+    let (unperceived, _) = mmcif::write_with([&structure], &options).unwrap();
     let rows = component_bond_rows(&unperceived);
     assert_eq!(rows.len(), structure.topology().bond_count());
     // The aromatic flag is the fifth value.
@@ -367,7 +364,7 @@ fn component_bond_aromatic_flags_come_from_a_supplied_perception() {
     let perception = Perception::of(structure.topology()).unwrap();
     let mut source = MmcifBlockSource::structure(&structure);
     source.perception = Some(&perception);
-    let (perceived, _) = mmcif::write([source], options).unwrap();
+    let (perceived, _) = mmcif::write_with([source], &options).unwrap();
     let rows = component_bond_rows(&perceived);
     let aromatic = rows.iter().filter(|row| row[4] == "Y").count();
     let expected = structure
@@ -382,7 +379,7 @@ fn component_bond_aromatic_flags_come_from_a_supplied_perception() {
     let rebuilt = glucoside();
     let mut source = MmcifBlockSource::structure(&rebuilt);
     source.perception = Some(&perception);
-    let error = mmcif::write([source], omit_chemistry()).unwrap_err();
+    let error = mmcif::write_with([source], &omit_chemistry()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
         std::error::Error::source(&error)

@@ -48,6 +48,8 @@ pub struct PrunedAlignment {
 /// Fits `moving` onto `reference`, then leaves out the pairs that lie beyond
 /// a cutoff and fits again, as ChimeraX's `matchmaker` does.
 ///
+/// Uses the default options; [`fit_pruned_with()`] takes others.
+///
 /// After each fit, if some kept pairs lie farther apart than
 /// [`PruningOptions::cutoff`], it leaves out the farthest of them, at most a
 /// tenth of the kept pairs but at least one, and fits the rest again. Of
@@ -66,12 +68,12 @@ pub struct PrunedAlignment {
 /// # Examples
 ///
 /// ```
-/// use kekule::alignment::{fit_pruned, AtomCorrespondence, PruningOptions};
+/// use kekule::alignment::{fit_pruned, AtomCorrespondence};
 /// use kekule::math::Point3;
 /// use kekule::smiles;
 /// use kekule::structure::{Positions, Structure};
 ///
-/// let topology = smiles::read("CCCCC", &Default::default())?.topology;
+/// let topology = smiles::read("CCCCC")?;
 /// let points = [
 ///     Point3::new(0.0, 0.0, 0.0),
 ///     Point3::new(1.5, 0.0, 0.0),
@@ -92,7 +94,6 @@ pub struct PrunedAlignment {
 ///     moving.as_structure_view(),
 ///     reference.as_structure_view(),
 ///     &pairs,
-///     PruningOptions::default(),
 /// )?;
 /// assert_eq!(pruned.kept_pairs, [0, 1, 2, 3]);
 /// assert!(pruned.alignment.rmsd.as_angstrom() < 1.0e-9);
@@ -103,7 +104,20 @@ pub fn fit_pruned<'a>(
     moving: StructureView<'_>,
     reference: StructureView<'_>,
     atoms: impl Into<FitAtoms<'a>>,
-    options: PruningOptions<'_>,
+) -> Result<PrunedAlignment, AnalysisError> {
+    fit_pruned_with(moving, reference, atoms, &Default::default())
+}
+
+/// [`fit_pruned()`] under `options`.
+///
+/// # Errors
+///
+/// As [`fit_pruned()`].
+pub fn fit_pruned_with<'a>(
+    moving: StructureView<'_>,
+    reference: StructureView<'_>,
+    atoms: impl Into<FitAtoms<'a>>,
+    options: &PruningOptions<'_>,
 ) -> Result<PrunedAlignment, AnalysisError> {
     if !(options.cutoff.is_finite() && options.cutoff > Length::ZERO) {
         return Err(AnalysisError::new(

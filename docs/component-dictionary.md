@@ -28,7 +28,7 @@ let options = StructureInterpretOptions {
     ..StructureInterpretOptions::default()
 };
 let text = std::fs::read_to_string("1iep.pdb")?;
-let structure = pdb::parse_str(&text, Default::default())?.interpret(options)?;
+let structure = pdb::parse(&text)?.interpret_with(&options)?;
 ```
 
 ## What an entry holds

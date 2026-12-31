@@ -51,7 +51,7 @@ pub(crate) fn chemical_stereo(molecule: &Topology) -> ChemicalStereo<'_> {
     let mut topology = Cow::Borrowed(molecule);
     while !source_elements.is_empty() {
         // The plan alone, which reads, until it removes something.
-        let Ok(report) = plan_stereo_cleanup(&topology, Default::default()) else {
+        let Ok(report) = plan_stereo_cleanup(&topology, &Default::default()) else {
             break;
         };
         if report.removed_elements.is_empty() {

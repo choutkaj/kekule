@@ -4,7 +4,7 @@ use std::error::Error;
 use std::sync::Arc;
 
 use kekule_analysis::interactions::{
-    find_interactions_within, InteractionCriteria, InteractionFeatures, InteractionKind,
+    find_interactions_within, InteractionFeatures, InteractionKind,
 };
 use kekule_core::crystal::{
     symmetry_mates, Crystal, MateScope, SpaceGroup, SymmetryCopy, SymmetryMates, SymmetryOperation,
@@ -13,7 +13,6 @@ use kekule_core::diagnostics::GeometryErrorKind;
 use kekule_core::math::{CellParameters, PeriodicCell, Point3};
 use kekule_core::structure::Structure;
 use kekule_core::units::Length;
-use kekule_io::formats::StructureInterpretOptions;
 
 use crate::support::on_threads;
 
@@ -43,9 +42,9 @@ fn hetatm(serial: usize, name: &str, residue: &str, number: i32, [x, y, z]: [f64
 
 /// The structure of PDB atom records, without a cell.
 fn read_structure(records: &str) -> Structure {
-    kekule_io::pdb::parse_str(&format!("{records}END\n"), Default::default())
+    kekule_io::pdb::parse(&format!("{records}END\n"))
         .unwrap()
-        .interpret(StructureInterpretOptions::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
@@ -737,14 +736,7 @@ fn a_hydrogen_bond_is_found_across_a_crystal_contact() {
     let topology = structure.shared_topology();
     let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let all = kekule_core::topology::AtomSelection::all(Arc::clone(&topology));
-    let within = find_interactions_within(
-        &features,
-        &structure,
-        &all,
-        &all,
-        &InteractionCriteria::default(),
-    )
-    .unwrap();
+    let within = find_interactions_within(&features, &structure, &all, &all).unwrap();
     assert!(within.interactions().is_empty());
 
     let mates = symmetry_mates(&structure, &crystal, Length::from_angstrom(6.0)).unwrap();
@@ -756,7 +748,6 @@ fn a_hydrogen_bond_is_found_across_a_crystal_contact() {
         built,
         &environment.model(),
         &environment.environment(),
-        &InteractionCriteria::default(),
     )
     .unwrap();
     let bonds = across

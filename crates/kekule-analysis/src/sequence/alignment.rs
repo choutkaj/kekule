@@ -128,10 +128,10 @@ impl SequenceAlignment {
 ///             serial + 1,
 ///         ));
 ///     }
-///     let structure = pdb::parse_str(&text, Default::default())?
-///         .interpret(Default::default())?
+///     let structure = pdb::parse(&text)?
+///         .interpret()?
 ///         .into_structure();
-///     Ok(sequence::chain_sequences(structure.topology(), &SequenceOptions::default())
+///     Ok(sequence::chain_sequences(structure.topology())
 ///         .remove(0))
 /// };
 /// let first = trace(&[("MET", 1), ("LYS", 2), ("TRP", 3), ("GLU", 4)])?;

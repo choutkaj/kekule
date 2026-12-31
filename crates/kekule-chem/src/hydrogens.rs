@@ -12,9 +12,9 @@
 //! use kekule::hydrogens::{add_hydrogens, remove_hydrogens};
 //! use kekule::{perception::Perception, smiles};
 //!
-//! let mut ethanol = smiles::read("CCO", &Default::default())?.topology;
+//! let mut ethanol = smiles::read("CCO")?;
 //! let perception = Perception::of(&ethanol)?;
-//! let added = add_hydrogens(&mut ethanol, &perception, Default::default())?;
+//! let added = add_hydrogens(&mut ethanol, &perception)?;
 //! assert_eq!(added.added.len(), 6);
 //! assert_eq!(ethanol.atom_count(), 9);
 //!
@@ -189,10 +189,12 @@ fn edit_failed(error: impl std::error::Error + Send + Sync + 'static) -> Chemist
 }
 
 /// Convert resolved implicit hydrogens into explicit graph atoms under the
-/// count and growth policy of `options`. Each added hydrogen joins its
+/// count and growth policy of the options. Each added hydrogen joins its
 /// parent's residue. Fixed counts require no perception; inferred counts
 /// are read from `perception`'s valence. Success preserves composition
 /// and mints a new layout, so `perception` no longer fits.
+///
+/// Uses the default options; [`add_hydrogens_with()`] takes others.
 ///
 /// # Errors
 ///
@@ -209,8 +211,21 @@ fn edit_failed(error: impl std::error::Error + Send + Sync + 'static) -> Chemist
 pub fn add_hydrogens(
     topology: &mut Topology,
     perception: &Perception,
-    options: AddHydrogensOptions,
 ) -> Result<AddHydrogensReport, ChemistryError> {
+    add_hydrogens_with(topology, perception, &Default::default())
+}
+
+/// [`add_hydrogens()`] under `options`.
+///
+/// # Errors
+///
+/// As [`add_hydrogens()`].
+pub fn add_hydrogens_with(
+    topology: &mut Topology,
+    perception: &Perception,
+    options: &AddHydrogensOptions,
+) -> Result<AddHydrogensReport, ChemistryError> {
+    let options = *options;
     add_hydrogens_to_molecule(topology, perception, options)
 }
 

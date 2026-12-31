@@ -11,7 +11,7 @@ use kekule::formats::{
 };
 use kekule::mmcif;
 use kekule::molecule::BondOrder;
-use kekule::sequence::{chain_sequences, SequenceOptions};
+use kekule::sequence::chain_sequences;
 use kekule::topology::{AtomIndex, MoleculeClass};
 
 /// 3KMF, deoxy human haemoglobin: each of its four hemes' iron is bound to
@@ -23,7 +23,7 @@ fn haemoglobin() -> mmcif::MmcifDocument {
     flate2::read::GzDecoder::new(std::fs::File::open(path).expect("dataset file"))
         .read_to_string(&mut text)
         .expect("gzip mmCIF");
-    mmcif::parse_str(&text, Default::default()).expect("readable entry")
+    mmcif::parse(&text).expect("readable entry")
 }
 
 fn dative_coordination() -> StructureInterpretOptions {
@@ -84,11 +84,9 @@ fn heme_classes(result: &StructureInterpretation) -> Vec<MoleculeClass> {
 #[test]
 fn heme_coordination_reads_as_records_or_as_dative_bonds() {
     let document = haemoglobin();
-    let recorded = document
-        .interpret(Default::default())
-        .expect("default reading");
+    let recorded = document.interpret().expect("default reading");
     let dative = document
-        .interpret(dative_coordination())
+        .interpret_with(&dative_coordination())
         .expect("dative reading");
 
     // By default each heme is a molecule of its own beside its globin, and
@@ -128,7 +126,7 @@ fn heme_coordination_reads_as_records_or_as_dative_bonds() {
     };
     assert_eq!(links(&dative), links(&recorded));
     let sequences = |result: &StructureInterpretation| {
-        chain_sequences(result.topology(), &SequenceOptions::default())
+        chain_sequences(result.topology())
             .into_iter()
             .map(|chain| chain.sequence().to_owned())
             .collect::<Vec<_>>()
@@ -138,16 +136,15 @@ fn heme_coordination_reads_as_records_or_as_dative_bonds() {
     // Written, the dative bonds are `metalc` rows again, and a reader that
     // takes them as dative bonds gives the same structure back.
     let (written, report) =
-        mmcif::write([mmcif::MmcifBlockSource::from(&dative)], Default::default())
-            .expect("written entry");
+        mmcif::write([mmcif::MmcifBlockSource::from(&dative)]).expect("written entry");
     assert_eq!(written.matches(" metalc ").count(), 4);
     assert_eq!(
         report.omissions,
         [WriteOmission::CoordinationBonds { bonds: 4 }]
     );
-    let reread = mmcif::parse_str(&written, Default::default())
+    let reread = mmcif::parse(&written)
         .expect("readable output")
-        .interpret(dative_coordination())
+        .interpret_with(&dative_coordination())
         .expect("dative reading of the output");
     assert_eq!(dative_pairs(&reread), dative_pairs(&dative));
     assert_eq!(

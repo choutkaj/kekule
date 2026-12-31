@@ -776,6 +776,8 @@ fn graph_sites(graph: &Topology, positions: &Positions) -> Result<GraphSites, Ch
 /// Infers bond orders, formal charges and hydrogen counts from coordinates
 /// without changing the molecule.
 ///
+/// Uses the default options; [`infer_bond_orders_with()`] takes others.
+///
 /// The molecule supplies elements and connectivity. The order of every
 /// single, double and triple bond between two non-metal atoms is assigned
 /// anew, with the formal charge and implicit hydrogens of those atoms; the
@@ -798,6 +800,18 @@ fn graph_sites(graph: &Topology, positions: &Positions) -> Result<GraphSites, Ch
 pub fn infer_bond_orders(
     molecule: &Topology,
     positions: &Positions,
+) -> Result<BondOrderAssignment, ChemistryError> {
+    infer_bond_orders_with(molecule, positions, &Default::default())
+}
+
+/// [`infer_bond_orders()`] under `options`.
+///
+/// # Errors
+///
+/// As [`infer_bond_orders()`].
+pub fn infer_bond_orders_with(
+    molecule: &Topology,
+    positions: &Positions,
     options: &BondOrderOptions,
 ) -> Result<BondOrderAssignment, ChemistryError> {
     let sites = graph_sites(molecule, positions)?;
@@ -814,6 +828,8 @@ pub fn infer_bond_orders(
 /// to a molecule, as [`infer_bond_orders`] infers them: a new topology, its
 /// [`EditMap`] from `molecule`, and the assignment.
 ///
+/// Uses the default options; [`assign_bond_orders_with()`] takes others.
+///
 /// An assigned atom keeps an inferred hydrogen declaration where the valence
 /// model infers the assigned count, and otherwise has it fixed. Stereo that
 /// a changed order invalidates is pruned, as for any edit of a bond order.
@@ -827,6 +843,18 @@ pub fn infer_bond_orders(
 /// The errors of [`infer_bond_orders`], and [`Edit`](ChemistryErrorKind::Edit)
 /// when the edit rejects an assigned order or cannot be finished.
 pub fn assign_bond_orders(
+    molecule: &Topology,
+    positions: &Positions,
+) -> Result<(Topology, EditMap, BondOrderAssignment), ChemistryError> {
+    assign_bond_orders_with(molecule, positions, &Default::default())
+}
+
+/// [`assign_bond_orders()`] under `options`.
+///
+/// # Errors
+///
+/// As [`assign_bond_orders()`].
+pub fn assign_bond_orders_with(
     molecule: &Topology,
     positions: &Positions,
     options: &BondOrderOptions,
@@ -874,6 +902,8 @@ pub fn assign_bond_orders(
 /// for a molecule: a new topology, its [`EditMap`] from `topology`, and the
 /// assignment, which names both topologies' atoms and bonds.
 ///
+/// Uses the default options; [`assign_listed_bond_orders_with()`] takes others.
+///
 /// `atoms` is the scope: a residue without a template, a ligand, or every
 /// atom of the topology. Bonds between two listed atoms are assigned; a bond
 /// from a listed atom to another atom keeps its order and counts toward the
@@ -892,6 +922,19 @@ pub fn assign_bond_orders(
 /// - [`Edit`](ChemistryErrorKind::Edit) when the edit rejects an assigned order or
 ///   cannot be finished.
 pub fn assign_listed_bond_orders(
+    topology: &Topology,
+    positions: &Positions,
+    atoms: &[AtomIndex],
+) -> Result<(Topology, EditMap, BondOrderAssignment<AtomIndex, BondIndex>), ChemistryError> {
+    assign_listed_bond_orders_with(topology, positions, atoms, &Default::default())
+}
+
+/// [`assign_listed_bond_orders()`] under `options`.
+///
+/// # Errors
+///
+/// As [`assign_listed_bond_orders()`].
+pub fn assign_listed_bond_orders_with(
     topology: &Topology,
     positions: &Positions,
     atoms: &[AtomIndex],

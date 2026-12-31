@@ -8,10 +8,7 @@ use kekule_io::formats::{
 use kekule_io::mmcif;
 
 fn interpret(text: &str) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    mmcif::parse(text).unwrap().interpret().unwrap()
 }
 
 const PEPTIDE: &str = r#"
@@ -132,14 +129,8 @@ HETATM 4 O O5 GAL B 2 . 11 4.2 0.0 0.0
 fn singleton_connectivity_categories_are_syntax_independent() {
     for (input, bonds) in [(PEPTIDE, 7), (BRANCH, 3)] {
         let scalar = crate::support::singleton_loops_as_scalars(input);
-        let a = mmcif::parse_str(input, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
-        let b = mmcif::parse_str(&scalar, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
+        let a = mmcif::parse(input).unwrap().interpret().unwrap();
+        let b = mmcif::parse(&scalar).unwrap().interpret().unwrap();
         assert_eq!(b.topology().bond_count(), bonds);
         assert_eq!(b.topology().molecule_count(), 1);
         assert_eq!(a.topology(), b.topology());
@@ -149,10 +140,8 @@ fn singleton_connectivity_categories_are_syntax_independent() {
 
 #[test]
 fn component_templates_and_polymer_links_complete_peptide_graph() {
-    let document = mmcif::parse_str(PEPTIDE, Default::default()).expect("parse peptide");
-    let interpretation = document
-        .interpret(Default::default())
-        .expect("interpret peptide");
+    let document = mmcif::parse(PEPTIDE).expect("parse peptide");
+    let interpretation = document.interpret().expect("interpret peptide");
     let topology = interpretation.topology();
     // The peptide is one connected molecule.
     assert_eq!(topology.molecule_count(), 1);
@@ -177,20 +166,16 @@ fn sequence_gap_is_not_bridged_by_a_fake_polymer_bond() {
         .replace("GLY A 1 2 5.5", "GLY A 1 3 5.5")
         .replace("GLY A 1 2 6.9", "GLY A 1 3 6.9")
         .replace("GLY A 1 2 7.9", "GLY A 1 3 7.9");
-    let document = mmcif::parse_str(&input, Default::default()).expect("parse gapped peptide");
-    let interpretation = document
-        .interpret(Default::default())
-        .expect("interpret gapped peptide");
+    let document = mmcif::parse(&input).expect("parse gapped peptide");
+    let interpretation = document.interpret().expect("interpret gapped peptide");
     // Two molecules, each connected by construction.
     assert_eq!(interpretation.topology().molecule_count(), 2);
 }
 
 #[test]
 fn branch_link_connects_branched_macromolecule() {
-    let document = mmcif::parse_str(BRANCH, Default::default()).expect("parse branch");
-    let interpretation = document
-        .interpret(Default::default())
-        .expect("interpret branch");
+    let document = mmcif::parse(BRANCH).expect("parse branch");
+    let interpretation = document.interpret().expect("interpret branch");
     let topology = interpretation.topology();
     // The branched macromolecule is one connected molecule.
     assert_eq!(topology.molecule_count(), 1);

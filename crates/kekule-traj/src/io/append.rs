@@ -19,7 +19,7 @@ use super::file_writer::{resolve_format, resumed_stream_writer};
 use super::trr::TrrReadOptions;
 use super::xtc::XtcReadOptions;
 use super::{
-    codec_context, index_mismatch, io_context, open_indexed_trajectory, IndexedOpenOptions,
+    codec_context, index_mismatch, io_context, open_indexed_trajectory_with, IndexedOpenOptions,
     TrajectoryFileFingerprint, TrajectoryFormatHint, TrajectoryOpenOptions, TrajectoryStreamWriter,
     TrajectoryWriteOptions,
 };
@@ -172,14 +172,14 @@ struct Kept {
 /// use std::sync::Arc;
 ///
 /// use kekule::smiles;
-/// use kekule_traj::io::{append_trajectory, KeepFrames, TrajectoryWriteOptions};
+/// use kekule_traj::io::{append_trajectory_with, KeepFrames, TrajectoryWriteOptions};
 /// use kekule_traj::{TrajectoryFormat, TrajectoryWriter};
 ///
-/// let topology = Arc::new(smiles::read("CC", &Default::default())?.topology);
+/// let topology = Arc::new(smiles::read("CC")?);
 /// // The run was checkpointed at step 5000 and restarts from there.
 /// let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
 /// let (mut writer, report) =
-///     append_trajectory("run.xtc", topology, KeepFrames::ThroughStep(5000), options.into())?;
+///     append_trajectory_with("run.xtc", topology, KeepFrames::ThroughStep(5000), &options.into())?;
 /// eprintln!(
 ///     "kept {} frames, dropped {} frames and {} bytes",
 ///     report.kept_frames, report.dropped_frames, report.dropped_bytes
@@ -198,7 +198,6 @@ pub fn append_trajectory(
     path: impl AsRef<Path>,
     topology: impl Into<Arc<Topology>>,
     keep: KeepFrames,
-    options: AppendOptions,
 ) -> Result<
     (
         TrajectoryStreamWriter<BufWriter<File>>,
@@ -206,6 +205,27 @@ pub fn append_trajectory(
     ),
     TrajectoryIoError,
 > {
+    append_trajectory_with(path, topology, keep, &Default::default())
+}
+
+/// [`append_trajectory()`] under `options`.
+///
+/// # Errors
+///
+/// As [`append_trajectory()`].
+pub fn append_trajectory_with(
+    path: impl AsRef<Path>,
+    topology: impl Into<Arc<Topology>>,
+    keep: KeepFrames,
+    options: &AppendOptions,
+) -> Result<
+    (
+        TrajectoryStreamWriter<BufWriter<File>>,
+        TrajectoryAppendReport,
+    ),
+    TrajectoryIoError,
+> {
+    let options = options.clone();
     let AppendOptions {
         write: options,
         cancellation,
@@ -330,7 +350,7 @@ fn kept_frames(
     scan: IndexedOpenOptions,
     label: &str,
 ) -> Result<Kept, TrajectoryIoError> {
-    let mut reader = match open_indexed_trajectory(path, topology, scan) {
+    let mut reader = match open_indexed_trajectory_with(path, topology, &scan) {
         Ok(reader) => reader,
         // Nothing complete to keep: the file starts again.
         Err(error) if error.kind() == TrajectoryIoErrorKind::Incomplete => {

@@ -1401,7 +1401,7 @@ pub(super) fn molfile_coordinate_stereo(
     let inferred = match kekule_chem::stereo::coordinates::infer_coordinate_stereo(
         molecule,
         &positions,
-        Default::default(),
+        &Default::default(),
     ) {
         Ok(inferred) => inferred,
         Err(error) => {

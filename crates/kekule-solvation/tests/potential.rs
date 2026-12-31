@@ -132,7 +132,7 @@ fn copies_form_one_solute() {
     let options = AlpbOptions {
         any_charge_model: true,
     };
-    let potential = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
+    let potential = AlpbPotential::new_with(&charges, &AlpbParameters::ash(), &options).unwrap();
     let mut points = golden.points.clone();
     points.extend(
         golden
@@ -176,7 +176,7 @@ fn large_solutes_agree_with_their_parts() {
     let options = AlpbOptions {
         any_charge_model: true,
     };
-    let potential = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
+    let potential = AlpbPotential::new_with(&charges, &AlpbParameters::ash(), &options).unwrap();
     let structure = structure(&topology, points.collect());
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
     let surface = |key: &ComponentKey| evaluation.energy().component(key).unwrap().as_kj_per_mol();

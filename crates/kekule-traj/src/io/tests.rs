@@ -54,11 +54,7 @@ fn a_clone_of_an_indexed_trajectory_reads_nothing() {
     use kekule_core::math::Point3;
     use kekule_core::structure::{Geometry, Positions, StructureSet};
 
-    let topology = std::sync::Arc::new(
-        kekule_chem::smiles::read("CC", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = std::sync::Arc::new(kekule_chem::smiles::read("CC").unwrap());
     let mut set = StructureSet::new(std::sync::Arc::clone(&topology));
     for shift in [0.0, 0.1, 0.2] {
         let points = vec![Point3::new(shift, 0.0, 0.0), Point3::new(0.15, shift, 0.0)];
@@ -69,13 +65,13 @@ fn a_clone_of_an_indexed_trajectory_reads_nothing() {
         "kekule-clone-reads-nothing-{}.xyz",
         std::process::id()
     ));
-    write_structure_set(
+    write_structure_set_with(
         &path,
         &set,
-        TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
+        &TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
     )
     .unwrap();
-    let opened = open_indexed_trajectory(&path, topology, Default::default())
+    let opened = open_indexed_trajectory(&path, topology)
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap();
     let reads = || super::shared_file::READS.with(std::cell::Cell::get);
@@ -107,11 +103,7 @@ fn a_release_waits_for_the_reads_running() {
     use std::sync::{mpsc, Arc};
     use std::time::Duration;
 
-    let topology = std::sync::Arc::new(
-        kekule_chem::smiles::read("CC", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = std::sync::Arc::new(kekule_chem::smiles::read("CC").unwrap());
     let mut set = StructureSet::new(Arc::clone(&topology));
     for shift in [0.0, 0.1, 0.2] {
         let points = vec![Point3::new(shift, 0.0, 0.0), Point3::new(0.15, shift, 0.0)];
@@ -120,13 +112,13 @@ fn a_release_waits_for_the_reads_running() {
     }
     let path =
         std::env::temp_dir().join(format!("kekule-release-waits-{}.xyz", std::process::id()));
-    write_structure_set(
+    write_structure_set_with(
         &path,
         &set,
-        TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
+        &TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
     )
     .unwrap();
-    let opened = open_indexed_trajectory(&path, topology, Default::default())
+    let opened = open_indexed_trajectory(&path, topology)
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap();
     let expected = opened.read(1).unwrap();

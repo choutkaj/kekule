@@ -8,13 +8,8 @@ use kekule_core::topology::AtomIndex;
 
 #[test]
 fn classifies_features() {
-    let features = |smiles: &str| {
-        InteractionFeatures::new(
-            smiles::read(smiles, &Default::default()).unwrap().topology,
-            None,
-        )
-        .unwrap()
-    };
+    let features =
+        |smiles: &str| InteractionFeatures::new(smiles::read(smiles).unwrap(), None).unwrap();
     let groups = |smiles: &str| {
         features(smiles)
             .charged_groups()
@@ -114,11 +109,7 @@ fn unique_molecules_map_their_features_onto_members() {
     // Classified once per unique molecule and mapped onto each member, in
     // atom order.
     let source = "OC(=O)c1ccccc1.O.OC(=O)c1ccccc1.[NH3+]CC";
-    let features = InteractionFeatures::new(
-        smiles::read(source, &Default::default()).unwrap().topology,
-        None,
-    )
-    .unwrap();
+    let features = InteractionFeatures::new(smiles::read(source).unwrap(), None).unwrap();
     let summary = |features: &InteractionFeatures| {
         (
             features

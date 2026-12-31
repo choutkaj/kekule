@@ -53,9 +53,7 @@ fn positions(count: usize) -> Positions {
     .unwrap()
 }
 fn structure(smiles: &str) -> Structure {
-    let topology = kekule_chem::smiles::read(smiles, &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule_chem::smiles::read(smiles).unwrap();
     let count = topology.atom_count();
     Structure::new(topology, positions(count)).unwrap()
 }
@@ -189,9 +187,7 @@ impl Landing {
 // in one residue that crosses molecular boundaries, with annotations in every
 // supported domain.
 fn annotated(conflict: Option<&str>) -> Structure {
-    let molecule = kekule_chem::smiles::read("N[C@@H](C)C(=O)O", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = kekule_chem::smiles::read("N[C@@H](C)C(=O)O").unwrap();
     assert!(molecule.stereo_elements().count() > 0);
     let mut editor = TopologyEditor::new();
     let copies = (0..3)
@@ -780,10 +776,7 @@ fn editing_one_appended_molecule_leaves_the_others() {
 
 #[test]
 fn appending_after_a_deletion_keeps_every_row_with_its_atom() {
-    let mut edit = kekule_chem::smiles::read("CCO", &Default::default())
-        .unwrap()
-        .topology
-        .edit();
+    let mut edit = kekule_chem::smiles::read("CCO").unwrap().edit();
     edit.delete_atom(AtomIndex::new(0)).unwrap();
     let (fragment, _) = edit.finish().unwrap();
     // Publication renumbers the surviving atoms densely.
@@ -791,9 +784,7 @@ fn appending_after_a_deletion_keeps_every_row_with_its_atom() {
         fragment.atom_ids().collect::<Vec<_>>(),
         [AtomIndex::new(0), AtomIndex::new(1)]
     );
-    let sodium = kekule_chem::smiles::read("[Na+]", &Default::default())
-        .unwrap()
-        .topology;
+    let sodium = kekule_chem::smiles::read("[Na+]").unwrap();
     let mut editor = TopologyEditor::new();
     for part in [&sodium, &fragment, &fragment] {
         editor.append(part).unwrap();
@@ -824,9 +815,9 @@ fn kras() -> Structure {
         env!("CARGO_MANIFEST_DIR"),
         "/../kekule/tests/fixtures/mmcif/9UOH.cif"
     );
-    kekule_io::mmcif::parse_str(&std::fs::read_to_string(path).unwrap(), Default::default())
+    kekule_io::mmcif::parse(&std::fs::read_to_string(path).unwrap())
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
@@ -1172,16 +1163,9 @@ fn velocities_and_forces_append_only_when_every_part_has_them() {
 #[test]
 fn an_append_map_leads_into_the_draft() {
     // Only the appended atoms of the draft have an atom of the source.
-    let mut editor = kekule_chem::smiles::read("O", &Default::default())
-        .unwrap()
-        .topology
-        .into_editor();
+    let mut editor = kekule_chem::smiles::read("O").unwrap().into_editor();
     let map = editor
-        .append(
-            &kekule_chem::smiles::read("N", &Default::default())
-                .unwrap()
-                .topology,
-        )
+        .append(&kekule_chem::smiles::read("N").unwrap())
         .unwrap();
     assert_eq!(map.atoms(), [Some(AtomIndex::new(1))]);
     assert_eq!(map.atom_count(), 2);

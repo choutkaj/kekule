@@ -20,9 +20,9 @@ use kekule_mm::{ForceFieldError, ForceFieldErrorKind};
 
 /// The first molecule of a SMILES string, with hydrogens made explicit.
 fn explicit(text: &str) -> Topology {
-    let mut molecule = smiles::read(text, &Default::default()).unwrap().topology;
+    let mut molecule = smiles::read(text).unwrap();
     let perception = kekule::perception::Perception::of(&molecule).unwrap();
-    kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
+    kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
     molecule
 }
 
@@ -115,9 +115,7 @@ fn labels_follow_rdkits_typing() {
 fn a_nitro_group_with_pentavalent_nitrogen_is_typed_charge_separated() {
     // Kekule's valence model rejects the pentavalent form, so the molecule is
     // parameterized as read, without perception.
-    let molecule = smiles::read("[H]C([H])([H])N(=O)=O", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = smiles::read("[H]C([H])([H])N(=O)=O").unwrap();
     let parameters = parameterize(vec![molecule.clone()]).unwrap();
     let labels: Vec<_> = parameters.atom_types().iter().map(|t| t.label()).collect();
     assert_eq!(labels, ["H_", "C_3", "H_", "H_", "N_R", "O_R", "O_R"]);
@@ -229,7 +227,7 @@ fn every_untyped_atom_is_named_with_its_label() {
 
 #[test]
 fn implicit_hydrogens_are_rejected() {
-    let molecule = smiles::read("CO", &Default::default()).unwrap().topology;
+    let molecule = smiles::read("CO").unwrap();
     let error = parameterize(vec![molecule]).unwrap_err();
     assert_eq!(*error.kind(), ForceFieldErrorKind::Chemistry, "{error:?}");
     assert_eq!(error.molecule(), Some(0));

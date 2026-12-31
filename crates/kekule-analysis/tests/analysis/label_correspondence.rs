@@ -32,9 +32,9 @@ fn read_pdb(records: &[(&str, &str, char, i32, char)]) -> Structure {
         })
         .collect();
     text.push_str("END\n");
-    pdb::parse_str(&text, Default::default())
+    pdb::parse(&text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
@@ -233,9 +233,9 @@ _atom_site.auth_atom_id
 _atom_site.pdbx_PDB_model_num
 {rows}"
     );
-    mmcif::parse_str(&text, Default::default())
+    mmcif::parse(&text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
@@ -281,8 +281,8 @@ HETATM 3 O O HOH B 2 . 5.000 0.000 0.000 201 X O 1
 
 #[test]
 fn atoms_without_hierarchy_are_unpaired() {
-    let moving = smiles::read("CCO", &Default::default()).unwrap().topology;
-    let reference = smiles::read("CCO", &Default::default()).unwrap().topology;
+    let moving = smiles::read("CCO").unwrap();
+    let reference = smiles::read("CCO").unwrap();
     let paired = AtomCorrespondence::from_labels(
         &AtomSelection::all(moving),
         &AtomSelection::all(reference),

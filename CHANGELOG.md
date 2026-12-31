@@ -878,6 +878,31 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** Functions with options have a short form. `name(..)` runs
+  with the default options and `name_with(.., &options)` takes them, last and
+  by reference: `mmcif::parse(text)?.interpret()?`,
+  `alignment::fit(moving, reference, &atoms)`, `sdf::write(records)`,
+  `smiles::write_with(&topology, &SmilesWriteOptions::isomeric())`. This
+  covers the formats, trajectories, selections, alignment, clustering,
+  interactions, DSSP, hydrogens, stereo, tautomers, standardization, charges,
+  matching and minimization, and constructors such as `XtcReader::new` and
+  `new_with`. Drop a `Default::default()` argument; otherwise add `_with` and
+  a `&`. Steps of a larger operation, such as
+  `perception::rings::perceive_rings`, and stream writers that must be told
+  their format keep one form that takes `&options`. `Perception::new` is
+  `Perception::of_with`. The trajectory codecs take
+  `&TrajectoryOpenOptions` and `&TrajectoryWriteOptions`; pass a codec's own
+  options as `&options.into()`.
+- **Breaking:** `read(text)` returns the topology or structure itself in every
+  format. `read_record` and `read_record_with` of `smiles`, `molfile`, `sdf`
+  and `xyz` return what `read` did: the name, the issues and the rest of the
+  record. `mmcif::read` and `pdb::read` are new and parse and interpret with
+  the default options.
+- **Breaking:** `parse_str` is `parse` in `mmcif`, `pdb`, `xyz` and `smarts`.
+- **Breaking:** `smiles::write` returns the text alone and `smiles::write_to`
+  returns nothing; their reports were always empty.
+- Every `write_to` takes any `impl Write`, by value or by `&mut`, so
+  `write_to(File::create(path)?, ..)` and a `&mut dyn Write` both work.
 - **Breaking:** `smiles::write` writes canonical SMILES by default
   (`SmilesWriteMode::Canonical` is the default mode); ask for the former
   default with `SmilesWriteOptions::ordinary()`. A source without a perception
@@ -1014,7 +1039,7 @@ messages are sentences, and breaking changes run through the workspace.
   option. Cancelling fails with the operation's error for
   `diagnostics::Cancelled` and leaves its receiver unchanged.
   `diagnostics::Progress` is plain data (`completed`, `total`, `items`).
-  Removed: `Perception::of_with` (now `Perception::new(&topology,
+  Removed: `Perception::of_with` (now `Perception::of_with(&topology,
   &options)`), `tautomers::enumerate_tautomers_with`, `rmsd_with`,
   `fitted_rmsd_with`, `aligned_rmsd_with`,
   `StructureSet::cluster_by_radius_with`, `dssp::assign_with`,
@@ -1104,7 +1129,7 @@ messages are sentences, and breaking changes run through the workspace.
   `MmSystem`, prepared potentials, documents, readers and writers) keep
   private fields and checked constructors.
 - **Breaking:** Perception is a value beside the topology, never stored on
-  it. `Perception::of(&topology)` and `Perception::new(&topology,
+  it. `Perception::of(&topology)` and `Perception::of_with(&topology,
   &PerceptionOptions)` compute it, and every analysis that reads
   derived chemistry takes it: `perceive_valence`, `perceive_rings`,
   `perceive_aromaticity`, `perceive_conjugation` and `perceive_resonance`

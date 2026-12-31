@@ -8,24 +8,23 @@ use kekule_chem::diagnostics::ChemistryErrorKind;
 use kekule_chem::perception::{Perceived, Perception};
 use kekule_chem::smiles::{self, SmilesWriteOptions};
 use kekule_chem::tautomers::{
-    canonical_tautomer, enumerate_tautomers, TautomerCompletion, TautomerOptions, TautomerSet,
-    TautomerTransform,
+    canonical_tautomer, canonical_tautomer_with, enumerate_tautomers, enumerate_tautomers_with,
+    TautomerCompletion, TautomerOptions, TautomerSet, TautomerTransform,
 };
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
 use kekule_core::topology::TopologyEditor;
 
 fn parse(source: &str) -> Topology {
-    smiles::read(source, &Default::default()).unwrap().topology
+    smiles::read(source).unwrap()
 }
 
 fn canonical(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
-    smiles::write(
+    smiles::write_with(
         Perceived::new(molecule, &perception).unwrap(),
-        SmilesWriteOptions::canonical(),
+        &SmilesWriteOptions::canonical(),
     )
-    .map(|(text, _)| text)
     .unwrap()
 }
 
@@ -34,7 +33,7 @@ fn atom(index: u32) -> AtomIndex {
 }
 
 fn enumerate(source: &str) -> TautomerSet {
-    enumerate_tautomers(&parse(source), &TautomerOptions::default()).unwrap()
+    enumerate_tautomers(&parse(source)).unwrap()
 }
 
 fn names(set: &TautomerSet) -> BTreeSet<String> {
@@ -118,7 +117,7 @@ fn atom_maps_moved_hydrogens_and_steps_refer_to_the_input() {
 #[test]
 fn a_hydrogen_atom_moves_as_an_atom() {
     let input = parse("[H]C([H])([H])C(=O)N([H])C([H])([H])[H]");
-    let set = enumerate_tautomers(&input, &TautomerOptions::default()).unwrap();
+    let set = enumerate_tautomers(&input).unwrap();
     for tautomer in &set.tautomers()[1..] {
         let molecule = &tautomer.topology;
         assert_eq!(molecule.atom_count(), input.atom_count());
@@ -170,7 +169,7 @@ fn every_tautomer_gives_the_same_set_and_canonical_tautomer() {
                 Some(name.as_str()),
                 "{source}"
             );
-            let back = enumerate_tautomers(&tautomer.topology, &TautomerOptions::default());
+            let back = enumerate_tautomers(&tautomer.topology);
             let back = back.unwrap();
             assert_eq!(names(&back), all, "{source} from {name}");
             assert_eq!(
@@ -178,7 +177,7 @@ fn every_tautomer_gives_the_same_set_and_canonical_tautomer() {
                 best,
                 "{source} from {name}"
             );
-            let alone = canonical_tautomer(&tautomer.topology, &TautomerOptions::default());
+            let alone = canonical_tautomer(&tautomer.topology);
             assert_eq!(canonical(&alone.unwrap().tautomer.topology), best);
         }
     }
@@ -193,7 +192,7 @@ fn the_result_does_not_depend_on_atom_order() {
         canonical(&first.canonical().topology),
         canonical(&second.canonical().topology)
     );
-    let again = enumerate_tautomers(&parse(sources[0]), &TautomerOptions::default()).unwrap();
+    let again = enumerate_tautomers(&parse(sources[0])).unwrap();
     let order = |set: &TautomerSet| {
         (set.tautomers().iter())
             .map(|tautomer| tautomer.canonical_smiles.clone().unwrap())
@@ -210,7 +209,7 @@ fn one_way_transforms_are_undone_unless_told_otherwise() {
         reversible: false,
         ..TautomerOptions::default()
     };
-    let forward = enumerate_tautomers(&parse(source), &one_way).unwrap();
+    let forward = enumerate_tautomers_with(&parse(source), &one_way).unwrap();
     let both = enumerate(source);
     assert!(names(&forward).is_subset(&names(&both)));
     assert!(forward.tautomers().len() < both.tautomers().len());
@@ -237,7 +236,7 @@ fn a_double_bond_without_configuration_between_two_with_one_is_told_apart() {
         excluded_transforms: others.collect(),
         ..TautomerOptions::default()
     };
-    let set = enumerate_tautomers(&parse("C/C=C/CC(=O)/C=C/C"), &options).unwrap();
+    let set = enumerate_tautomers_with(&parse("C/C=C/CC(=O)/C=C/C"), &options).unwrap();
     let [ketone, enol] = set.tautomers() else {
         panic!("{:?}", names(&set));
     };
@@ -247,7 +246,7 @@ fn a_double_bond_without_configuration_between_two_with_one_is_told_apart() {
     );
     assert_eq!(enol.canonical_smiles, None);
     assert_eq!(enol.topology.stereo_elements().count(), 2);
-    let again = enumerate_tautomers(&enol.topology, &options).unwrap();
+    let again = enumerate_tautomers_with(&enol.topology, &options).unwrap();
     assert_eq!(again.tautomers().len(), 2);
     assert_eq!(again.canonical().canonical_smiles, ketone.canonical_smiles);
 }
@@ -256,7 +255,7 @@ fn a_double_bond_without_configuration_between_two_with_one_is_told_apart() {
 fn stereo_that_a_transform_destroys_is_cleared_and_the_rest_stays() {
     // C1 is alpha to the ketone, C5 is not.
     let input = parse("C[C@H](F)C(=O)CC[C@H](F)Cl");
-    let set = enumerate_tautomers(&input, &TautomerOptions::default()).unwrap();
+    let set = enumerate_tautomers(&input).unwrap();
     assert_eq!(set.cleared_stereo().len(), 1);
     assert!(set.tautomers().len() > 1);
     for tautomer in set.tautomers() {
@@ -275,7 +274,7 @@ fn stereo_that_a_transform_destroys_is_cleared_and_the_rest_stays() {
 fn fixed_atoms_and_excluded_transforms_are_left_alone() {
     let input = parse("NC(=N)CCC(C)=O");
     let count = |options: TautomerOptions| {
-        let set = enumerate_tautomers(&input, &options).unwrap();
+        let set = enumerate_tautomers_with(&input, &options).unwrap();
         names(&set).len()
     };
     let all = count(TautomerOptions::default());
@@ -284,7 +283,7 @@ fn fixed_atoms_and_excluded_transforms_are_left_alone() {
         fixed_atoms: BTreeSet::from([atom(5)]),
         ..TautomerOptions::default()
     };
-    let set = enumerate_tautomers(&input, &fixed).unwrap();
+    let set = enumerate_tautomers_with(&input, &fixed).unwrap();
     assert!(names(&set).len() < all);
     for tautomer in set.tautomers() {
         for step in &tautomer.steps {
@@ -314,7 +313,7 @@ fn a_fixed_atom_tells_symmetric_forms_apart() {
     // The two forms of 4,5-dimethylimidazole are one until a methyl is fixed.
     let input = parse("Cc1nc[nH]c1C");
     let count = |options: TautomerOptions| {
-        let set = enumerate_tautomers(&input, &options).unwrap();
+        let set = enumerate_tautomers_with(&input, &options).unwrap();
         set.tautomers().len()
     };
     let one_methyl = TautomerOptions {
@@ -338,7 +337,7 @@ fn a_fixed_hydrogen_atom_stands_for_its_parent() {
         fixed_atoms: BTreeSet::from([atom(4)]),
         ..TautomerOptions::default()
     };
-    let set = enumerate_tautomers(&input, &options).unwrap();
+    let set = enumerate_tautomers_with(&input, &options).unwrap();
     assert!(set.tautomers().iter().all(|tautomer| tautomer
         .moved_hydrogens
         .iter()
@@ -351,7 +350,7 @@ fn an_atom_the_molecule_lacks_is_reported() {
         fixed_atoms: BTreeSet::from([atom(9)]),
         ..TautomerOptions::default()
     };
-    let error = enumerate_tautomers(&parse("CC"), &options).unwrap_err();
+    let error = enumerate_tautomers_with(&parse("CC"), &options).unwrap_err();
     assert!(matches!(error.kind(), ChemistryErrorKind::MissingAtom(id) if *id == atom(9)));
     assert_eq!(
         error.to_string(),
@@ -366,14 +365,14 @@ fn limits_and_cancellation_stop_the_enumeration() {
         max_tautomers: 3,
         ..TautomerOptions::default()
     };
-    let set = enumerate_tautomers(&input, &few).unwrap();
+    let set = enumerate_tautomers_with(&input, &few).unwrap();
     assert_eq!(set.completion(), TautomerCompletion::MaxTautomers);
     assert_eq!(set.tautomers().len(), 3);
     let once = TautomerOptions {
         max_transforms: 1,
         ..TautomerOptions::default()
     };
-    let set = enumerate_tautomers(&input, &once).unwrap();
+    let set = enumerate_tautomers_with(&input, &once).unwrap();
     assert_eq!(set.completion(), TautomerCompletion::MaxTransforms);
     assert_eq!(set.tautomers().len(), 1);
 
@@ -381,11 +380,11 @@ fn limits_and_cancellation_stop_the_enumeration() {
         cancellation: Some(Cancellation::new(|| true)),
         ..TautomerOptions::default()
     };
-    let error = enumerate_tautomers(&input, &cancelled).unwrap_err();
+    let error = enumerate_tautomers_with(&input, &cancelled).unwrap_err();
     assert!(matches!(error.kind(), ChemistryErrorKind::Cancelled));
     assert_eq!(error.to_string(), "Tautomer enumeration stopped.");
     // The canonical tautomer enumerates too, so it honours the same fields.
-    let error = canonical_tautomer(&input, &cancelled).unwrap_err();
+    let error = canonical_tautomer_with(&input, &cancelled).unwrap_err();
     assert!(matches!(error.kind(), ChemistryErrorKind::Cancelled));
 }
 
@@ -403,7 +402,7 @@ fn progress_counts_the_forms_found_of_the_tautomer_limit() {
         })),
         ..TautomerOptions::default()
     };
-    let set = enumerate_tautomers(&input, &options).unwrap();
+    let set = enumerate_tautomers_with(&input, &options).unwrap();
     assert_eq!(set.tautomers().len(), 3);
     let seen = seen.lock().unwrap();
     assert_eq!(seen.first(), Some(&Progress::new(0, 3)));
@@ -433,8 +432,7 @@ fn bonds_smiles_cannot_state_do_not_stop_enumeration() {
             .unwrap();
         amide
     };
-    let set =
-        enumerate_tautomers(&editor.finish().unwrap().0, &TautomerOptions::default()).unwrap();
+    let set = enumerate_tautomers(&editor.finish().unwrap().0).unwrap();
     assert!(set
         .tautomers()
         .iter()

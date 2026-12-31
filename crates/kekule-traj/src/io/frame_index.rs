@@ -945,12 +945,13 @@ pub(crate) fn index_mismatch(
 /// ```no_run
 /// use kekule::smiles;
 /// use kekule_traj::io::{
-///     open_indexed_trajectory, TrajectoryOpenNote, TrajectoryOpenOptions,
+///     open_indexed_trajectory, open_indexed_trajectory_with, TrajectoryOpenNote,
+///     TrajectoryOpenOptions,
 /// };
 /// use kekule_traj::{SeekableTrajectoryReader, TrajectoryReader};
 ///
-/// let topology = std::sync::Arc::new(smiles::read("CC", &Default::default())?.topology);
-/// let reader = open_indexed_trajectory("ethane.xtc", topology.clone(), Default::default())?;
+/// let topology = std::sync::Arc::new(smiles::read("CC")?);
+/// let reader = open_indexed_trajectory("ethane.xtc", topology.clone())?;
 /// std::fs::write("ethane.xtc.index", reader.to_frame_index().to_bytes())?;
 ///
 /// // Later: reopen without scanning the file again, if the index still fits.
@@ -959,7 +960,7 @@ pub(crate) fn index_mismatch(
 ///     frame_index: Some(cached.into()),
 ///     ..Default::default()
 /// };
-/// let mut reader = open_indexed_trajectory("ethane.xtc", topology, options.into())?;
+/// let mut reader = open_indexed_trajectory_with("ethane.xtc", topology, &options.into())?;
 /// let scanned = reader
 ///     .open_report()
 ///     .notes
@@ -1105,8 +1106,8 @@ impl TrajectoryFrameIndex {
     /// ```no_run
     /// use kekule_traj::io::open_indexed_trajectory;
     ///
-    /// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
-    /// let reader = open_indexed_trajectory("run.xtc", topology.clone(), Default::default())?;
+    /// let topology = kekule::smiles::read("CC")?;
+    /// let reader = open_indexed_trajectory("run.xtc", topology.clone())?;
     /// let used = reader.to_frame_index().prefix_fingerprint("run.xtc", 100)?;
     ///
     /// // Later, after a restarted run rewrote the frames after frame 120:

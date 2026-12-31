@@ -27,18 +27,18 @@ fn molfile_writers_project_tetrahedral_stereo_independent_of_bond_endpoint_stora
         let before = molecule.clone();
         let structure = tetrahedral_drawing(molecule);
         for written in [
-            molfile::write(
+            molfile::write_with(
                 &structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V2000,
                     ..molfile::MolfileWriteOptions::default()
                 },
             )
             .expect("V2000 projects tetrahedral stereo")
             .0,
-            molfile::write(
+            molfile::write_with(
                 &structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V3000,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -73,17 +73,17 @@ fn geometry_free_molfile_writers_reject_axis_stereo_without_mutating_the_molecul
 
     for molecule in [&molecule, &reversed] {
         let before = molecule.clone();
-        assert!(molfile::write(
+        assert!(molfile::write_with(
             molecule,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V2000,
                 ..molfile::MolfileWriteOptions::default()
             }
         )
         .is_err());
-        assert!(molfile::write(
+        assert!(molfile::write_with(
             molecule,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V3000,
                 ..molfile::MolfileWriteOptions::default()
             }

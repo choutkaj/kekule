@@ -95,11 +95,13 @@ impl<'a> PreparedTopologyTarget<'a> {
     }
     /// The first match in search order, if any.
     ///
+    /// Uses the default options; [`Self::first_with`] takes others.
+    ///
     /// Stops at the first embedding, so the match cap never applies.
     ///
     /// # Errors
     ///
-    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of `options` is
+    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of the options is
     /// zero or above its ceiling,
     /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception) or
     /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception) when the query needs
@@ -107,11 +109,20 @@ impl<'a> PreparedTopologyTarget<'a> {
     /// depth-first fallback, and
     /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit) when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
-    /// bound of `options`.
-    pub fn first(
+    /// bound of the options.
+    pub fn first(&self, query: &QueryGraph) -> Result<Option<TopologyQueryMatch>, ChemistryError> {
+        self.first_with(query, &Default::default())
+    }
+
+    /// [`Self::first`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::first`].
+    pub fn first_with(
         &self,
         query: &QueryGraph,
-        options: SubstructureMatchOptions,
+        options: &SubstructureMatchOptions,
     ) -> Result<Option<TopologyQueryMatch>, ChemistryError> {
         let mut first = None;
         self.visit(query, options, |matched| {
@@ -141,9 +152,10 @@ impl<'a> PreparedTopologyTarget<'a> {
     pub fn visit(
         &self,
         query: &QueryGraph,
-        options: SubstructureMatchOptions,
+        options: &SubstructureMatchOptions,
         mut visitor: impl FnMut(&TopologyQueryMatch) -> ControlFlow<()>,
     ) -> Result<MatchCompletion, ChemistryError> {
+        let options = *options;
         options.check()?;
         if query.is_component_local() {
             return self.visit_per_molecule(query, options, &mut visitor);
@@ -221,9 +233,11 @@ impl<'a> PreparedTopologyTarget<'a> {
 
     /// Every match; exceeding the match cap is an error, never a partial list.
     ///
+    /// Uses the default options; [`Self::all_with`] takes others.
+    ///
     /// # Errors
     ///
-    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of `options` is
+    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of the options is
     /// zero or above its ceiling,
     /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception) or
     /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception) when the query needs
@@ -231,12 +245,21 @@ impl<'a> PreparedTopologyTarget<'a> {
     /// depth-first fallback, and
     /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit) when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
-    /// bound of `options`, including
+    /// bound of the options, including
     /// [`SubstructureMatchOptions::max_matches`].
-    pub fn all(
+    pub fn all(&self, query: &QueryGraph) -> Result<Vec<TopologyQueryMatch>, ChemistryError> {
+        self.all_with(query, &Default::default())
+    }
+
+    /// [`Self::all`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::all`].
+    pub fn all_with(
         &self,
         query: &QueryGraph,
-        options: SubstructureMatchOptions,
+        options: &SubstructureMatchOptions,
     ) -> Result<Vec<TopologyQueryMatch>, ChemistryError> {
         let mut matches = Vec::new();
         self.visit(query, options, |m| {

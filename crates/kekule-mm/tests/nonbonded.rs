@@ -16,7 +16,7 @@ use kekule_mm::{
     ScaledPair, SigmaMixing, VdwCutoff,
 };
 use kekule_potentials::{
-    minimize, ComponentKey, Energy, EnergyComponent, Evaluation, EvaluationError,
+    minimize_with, ComponentKey, Energy, EnergyComponent, Evaluation, EvaluationError,
     EvaluationErrorKind, MinimizationErrorKind, MinimizeOptions, Potential, SingularGeometry,
     TermKey, Workspace,
 };
@@ -39,9 +39,7 @@ fn positions(points: Vec<Point3>) -> Positions {
 fn helium(points: &[[f64; 3]]) -> Structure {
     let smiles = vec!["[He]"; points.len()].join(".");
     let points = points.iter().map(|&[x, y, z]| Point3::new(x, y, z));
-    let topology = kekule::smiles::read(&smiles, &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule::smiles::read(&smiles).unwrap();
     Structure::new(topology, positions(points.collect())).unwrap()
 }
 
@@ -285,8 +283,8 @@ fn deposited(name: &str) -> Structure {
         .join("../kekule/tests/fixtures/mmcif")
         .join(name);
     let text = std::fs::read_to_string(path).unwrap();
-    let document = kekule::mmcif::parse_str(&text, Default::default()).unwrap();
-    let interpretation = document.interpret(Default::default()).unwrap();
+    let document = kekule::mmcif::parse(&text).unwrap();
+    let interpretation = document.interpret().unwrap();
     interpretation.into_parts().0
 }
 
@@ -753,11 +751,11 @@ fn a_minimization_takes_the_same_steps_with_a_list_and_threads() {
         jittered(structure.positions().values(), 0.01, 1),
     );
     let view = start.as_structure_view();
-    let expected = minimize(&Plain::new(&system), view, &options).unwrap();
+    let expected = minimize_with(&Plain::new(&system), view, &options).unwrap();
     let potential = MmPotential::new(system);
-    let single = on_threads(1, || minimize(&potential, view, &options));
+    let single = on_threads(1, || minimize_with(&potential, view, &options));
     assert_eq!(single.unwrap(), expected);
-    let threaded = on_threads(3, || minimize(&potential, view, &options));
+    let threaded = on_threads(3, || minimize_with(&potential, view, &options));
     assert_eq!(threaded.unwrap(), expected);
     // The atoms moved farther than the default list serves.
     let final_points = expected.positions.values();
@@ -812,11 +810,7 @@ fn fixed_atoms_leave_out_a_constant() {
         let again = partial.with_fixed_atoms(&none).unwrap().evaluate(view);
         assert_eq!(again, whole.evaluate(view));
     }
-    let other = AtomSelection::all(
-        kekule::smiles::read("O", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let other = AtomSelection::all(kekule::smiles::read("O").unwrap());
     let error = MmPotential::new(parameterized(&structure)).with_fixed_atoms(&other);
     assert_eq!(
         error.unwrap_err().kind(),
@@ -872,7 +866,7 @@ fn a_cancellation_stops_a_minimization_between_evaluations() {
             cancellation: Some(cancellation),
             ..MinimizeOptions::default()
         };
-        let result = minimize(&potential, view, &options);
+        let result = minimize_with(&potential, view, &options);
         assert_eq!(
             result.map(drop).map_err(|error| error.kind().clone()),
             Err(MinimizationErrorKind::Cancelled)
@@ -912,9 +906,7 @@ fn scattered_atoms_are_listed_too() {
 
 #[test]
 fn cutoffs_dielectrics_and_skins_are_checked() {
-    let topology = kekule::smiles::read("[He].[He]", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule::smiles::read("[He].[He]").unwrap();
     let system = MmSystem::builder(topology).build().unwrap();
     assert_eq!(system.coulomb_cutoff(), CoulombCutoff::None);
     assert_eq!(system.dielectric(), Dielectric::Constant(1.0));

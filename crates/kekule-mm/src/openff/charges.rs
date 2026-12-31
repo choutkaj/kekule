@@ -9,7 +9,7 @@ use kekule_chem::charges::{ChargeDetail, ChargeModelName, ChargeOrigin};
 /// use kekule_mm::openff::{ChargeMethod, ForceField, LibraryCharges};
 ///
 /// let rosemary = ForceField::rosemary()?;
-/// let sodium = smiles::read("[Na+]", &Default::default())?.topology;
+/// let sodium = smiles::read("[Na+]")?;
 /// let parameters = rosemary.parameterize(sodium, ChargeMethod::LibraryOnly)?;
 /// let origin = &parameters.charge_origins()[0];
 /// assert_eq!(origin.model().as_str(), "openff.library");

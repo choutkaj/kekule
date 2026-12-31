@@ -21,9 +21,9 @@ const WATER: &str = r#"<SMIRNOFF version="0.3" aromaticity_model="OEAroModel_MDL
 </SMIRNOFF>"#;
 
 fn molecule(text: &str) -> Topology {
-    let mut m = smiles::read(text, &Default::default()).unwrap().topology;
+    let mut m = smiles::read(text).unwrap();
     let perception = kekule::perception::Perception::of(&m).unwrap();
-    kekule::hydrogens::add_hydrogens(&mut m, &perception, Default::default()).unwrap();
+    kekule::hydrogens::add_hydrogens(&mut m, &perception).unwrap();
     m
 }
 
@@ -123,9 +123,7 @@ fn partial_parameterization_leaves_out_and_lists_what_has_no_rule() {
     let ff = ForceField::from_offxml(PARTIAL).unwrap();
     // H0 C1 H2 F3 O4 H5 has torsions H-C-O-H with a rule and F-C-O-H without.
     let alcohol = "[H]C([H])(F)O[H]";
-    let topology = smiles::read(&format!("[H]O[H].{alcohol}.{alcohol}"), &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read(&format!("[H]O[H].{alcohol}.{alcohol}")).unwrap();
     let complete = ff.parameterize(topology.clone(), ChargeMethod::LibraryOnly);
     assert_eq!(
         complete.unwrap_err().kind(),
@@ -153,9 +151,7 @@ fn partial_parameterization_leaves_out_and_lists_what_has_no_rule() {
     assert_eq!((p.vdw().len(), p.charges().len()), (15, 15));
 
     // Water alone has every rule, and the same result either way.
-    let water = smiles::read("[H]O[H]", &Default::default())
-        .unwrap()
-        .topology;
+    let water = smiles::read("[H]O[H]").unwrap();
     let (partial, unassigned) = ff
         .parameterize_partially(water.clone(), ChargeMethod::LibraryOnly)
         .unwrap();
@@ -394,9 +390,7 @@ fn fourteen_scaling_uses_shortest_bond_distance() {
 
 #[test]
 fn repeated_molecules_snapshot_trefoils_constraints_and_exceptions() {
-    let molecule = smiles::read("[H]C([H])=O", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = smiles::read("[H]C([H])=O").unwrap();
     let topology = Arc::new(crate::combined_all(std::iter::repeat_n(
         Arc::new(molecule),
         2,
@@ -439,11 +433,7 @@ fn supplied_charges_replace_library_charges_for_every_atom() {
     use kekule::charges::{ChargeModelName, ChargeOrigin, PartialCharges};
 
     let ff = ForceField::from_offxml(WATER).unwrap();
-    let topology = Arc::new(
-        smiles::read("[H]O[H].[H]O[H]", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(smiles::read("[H]O[H].[H]O[H]").unwrap());
     let origin = ChargeOrigin::new(ChargeModelName::from_static("test.supplied"));
     let values = vec![0.3, -0.6, 0.3, 0.35, -0.7, 0.35];
     let charges =
@@ -457,9 +447,7 @@ fn supplied_charges_replace_library_charges_for_every_atom() {
         .iter()
         .all(|origin| origin.model().as_str() == "test.supplied"));
     // Charges of another topology are refused.
-    let other = smiles::read("[H]O[H]", &Default::default())
-        .unwrap()
-        .topology;
+    let other = smiles::read("[H]O[H]").unwrap();
     let error = ff
         .parameterize(other, ChargeMethod::Supplied(&charges))
         .unwrap_err();

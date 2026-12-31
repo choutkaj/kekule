@@ -8,7 +8,7 @@ use kekule::units::LengthUnit;
 use kekule_traj::io::trr::{TrrLambdaPolicy, TrrReadOptions, TrrWriteOptions, TRR_LAMBDA_PROPERTY};
 use kekule_traj::io::xyz::XyzReadOptions;
 use kekule_traj::io::{
-    open_indexed_trajectory, read_structure_set, write_structure_set_to,
+    open_indexed_trajectory, read_structure_set, read_structure_set_with, write_structure_set_to,
     IndexedFileTrajectoryReader, TrajectoryFormatHint, TrajectoryIoLimits, TrajectoryOpenOptions,
     TrajectoryWriteOptions,
 };
@@ -62,8 +62,7 @@ fn loading_detects_every_supported_format_and_retains_frame_order_and_topology()
             [0.0, 0.001],
         ),
     ] {
-        let trajectory =
-            read_structure_set(fixture(name), topology.clone(), Default::default()).unwrap();
+        let trajectory = read_structure_set(fixture(name), topology.clone()).unwrap();
         assert!(Arc::ptr_eq(&topology, &trajectory.shared_topology()));
         assert_eq!(trajectory.len(), 2, "{name}");
         for (frame, expected_x) in trajectory.iter().zip(first_xs) {
@@ -77,12 +76,8 @@ fn loading_detects_every_supported_format_and_retains_frame_order_and_topology()
 #[test]
 fn loading_retains_trr_cell_vectors_time_step_and_properties() {
     let topology = topology(&["C", "H", "O"], &[(0, 1), (0, 2)]);
-    let trajectory = read_structure_set(
-        fixture("mdanalysis-2.9.0-three-atoms.trr"),
-        topology,
-        Default::default(),
-    )
-    .unwrap();
+    let trajectory =
+        read_structure_set(fixture("mdanalysis-2.9.0-three-atoms.trr"), topology).unwrap();
     let lambda_key = PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap();
     for (index, frame) in frames_of(&trajectory).iter().enumerate() {
         let index = index as f64;
@@ -113,13 +108,9 @@ fn geometries_read_from_a_trr_file_keep_their_lambda_as_their_own_value() {
         value: 0.125 + index as f64 * 0.125,
         unit: PropertyUnit::Dimensionless,
     };
-    let file = open_indexed_trajectory(
-        fixture("mdanalysis-2.9.0-three-atoms.trr"),
-        topology,
-        Default::default(),
-    )
-    .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
-    .unwrap();
+    let file = open_indexed_trajectory(fixture("mdanalysis-2.9.0-three-atoms.trr"), topology)
+        .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
+        .unwrap();
     // Each geometry read holds the codec's lambda as its own value.
     for index in 0..file.len() {
         let geometry = file.read(index).unwrap();
@@ -153,7 +144,6 @@ fn a_lambda_written_to_trr_reads_back_on_each_geometry() {
     let loaded = read_structure_set(
         fixture("mdanalysis-2.9.0-three-atoms.trr"),
         Arc::clone(&topology),
-        Default::default(),
     )
     .unwrap();
     let lambdas = loaded.column(&lambda_key).unwrap();
@@ -165,13 +155,13 @@ fn a_lambda_written_to_trr_reads_back_on_each_geometry() {
         },
         ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
     };
-    write_structure_set_to(&mut stream, &loaded, options).unwrap();
+    write_structure_set_to(&mut stream, &loaded, &options).unwrap();
     let written = TemporaryInput::new(&stream.into_inner());
     let trr = TrajectoryOpenOptions {
         format_hint: TrajectoryFormatHint::Explicit(TrajectoryFormat::Trr),
         ..Default::default()
     };
-    let reread = read_structure_set(&written.0, topology, trr).unwrap();
+    let reread = read_structure_set_with(&written.0, topology, &trr).unwrap();
     assert_eq!(reread.len(), loaded.len());
     assert_eq!(reread.column(&lambda_key), Some(lambdas));
 }
@@ -183,7 +173,7 @@ fn loading_accepts_owned_topology_and_honors_format_units_and_sequential_limits(
     fs::rename(&input.0, &mislabeled_path).unwrap();
     input.0 = mislabeled_path;
     // An explicit format must override the conflicting file extension.
-    assert!(read_structure_set(&input.0, linear_carbon_topology(1), Default::default()).is_err());
+    assert!(read_structure_set(&input.0, linear_carbon_topology(1)).is_err());
     let options = TrajectoryOpenOptions {
         format_hint: TrajectoryFormatHint::Explicit(TrajectoryFormat::Xyz),
         xyz_options: XyzReadOptions {
@@ -199,7 +189,7 @@ fn loading_accepts_owned_topology_and_honors_format_units_and_sequential_limits(
         ..Default::default()
     };
     let owned = Arc::try_unwrap(linear_carbon_topology(1)).unwrap();
-    let trajectory = read_structure_set(&input.0, owned, options).unwrap();
+    let trajectory = read_structure_set_with(&input.0, owned, &options).unwrap();
     assert_eq!(trajectory.len(), 2);
     assert_eq!(trajectory.get(0).unwrap().positions().values()[0].x, 1.0);
     assert_eq!(trajectory.get(1).unwrap().positions().values()[0].x, 4.0);
@@ -216,8 +206,7 @@ fn loading_accepts_owned_topology_and_honors_format_units_and_sequential_limits(
 #[test]
 fn loading_reports_a_late_decode_error_instead_of_returning_a_prefix() {
     let input = TemporaryInput::new(b"1\ncomplete\nC 1 2 3\n1\ntruncated\n");
-    let error =
-        read_structure_set(&input.0, linear_carbon_topology(1), Default::default()).unwrap_err();
+    let error = read_structure_set(&input.0, linear_carbon_topology(1)).unwrap_err();
     let context = error;
     assert_eq!(context.kind(), TrajectoryIoErrorKind::TruncatedRecord);
     assert_eq!(context.frame(), Some(1));
@@ -236,14 +225,14 @@ fn loading_preserves_resource_limits_and_topology_validation() {
         },
         ..Default::default()
     };
-    let error = read_structure_set(&path, water, options).unwrap_err();
+    let error = read_structure_set_with(&path, water, &options).unwrap_err();
     assert_eq!(
         codec_kind(&error),
         Some(TrajectoryIoErrorKind::LimitExceeded)
     );
     // Equal counts do not bypass XYZ's element-order check.
-    assert!(read_structure_set(&path, linear_carbon_topology(3), Default::default()).is_err());
-    assert!(read_structure_set(&path, linear_carbon_topology(2), Default::default()).is_err());
+    assert!(read_structure_set(&path, linear_carbon_topology(3)).is_err());
+    assert!(read_structure_set(&path, linear_carbon_topology(2)).is_err());
 }
 
 #[test]
@@ -256,10 +245,10 @@ fn loading_preserves_codec_policy_and_open_errors() {
         },
         ..Default::default()
     };
-    let error = read_structure_set(
+    let error = read_structure_set_with(
         fixture("mdanalysis-2.9.0-three-atoms.trr"),
         topology.clone(),
-        options,
+        &options,
     )
     .unwrap_err();
     assert_eq!(
@@ -270,7 +259,7 @@ fn loading_preserves_codec_policy_and_open_errors() {
     let input = TemporaryInput::new(b"");
     fs::remove_file(&input.0).unwrap();
     assert!(matches!(
-        read_structure_set(&input.0, topology, Default::default()),
+        read_structure_set(&input.0, topology),
         Err(error) if error.kind() == TrajectoryIoErrorKind::Io
     ));
 }
@@ -284,7 +273,7 @@ fn loading_rejects_an_empty_file_even_with_an_explicit_format() {
         format_hint: TrajectoryFormatHint::Explicit(TrajectoryFormat::Xyz),
         ..Default::default()
     };
-    let error = read_structure_set(&input.0, topology, options).unwrap_err();
+    let error = read_structure_set_with(&input.0, topology, &options).unwrap_err();
     assert_eq!(
         codec_kind(&error),
         Some(TrajectoryIoErrorKind::InvalidHeader)

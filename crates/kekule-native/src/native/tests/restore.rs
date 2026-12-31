@@ -4,7 +4,7 @@
 
 use super::provenance::{find, read, resealed};
 use crate::native::restore::{self, ChainParts, ResidueParts, TopologyParts};
-use crate::native::{self, NativeWriteOptions};
+use crate::native::{self};
 use crate::test_fixtures::{chain_text, read_smiles};
 use kekule_core::diagnostics::{DiagnosticKind, EditError, EditErrorKind, FormatError};
 use kekule_core::topology::{
@@ -227,9 +227,7 @@ fn restore_violations_read_as_plain_sentences() {
 #[test]
 fn reads_report_restore_violations_with_their_kind() {
     let topology = read_smiles("CO").unwrap();
-    let bytes = native::write(&topology, NativeWriteOptions::default())
-        .unwrap()
-        .0;
+    let bytes = native::write(&topology).unwrap().0;
     // The tag and block length, the atom count, twelve bytes of columns per
     // atom, then the bond count and the first bond's first atom.
     let atom = find(&bytes, b"TOPO") + 8 + 4 + 12 * topology.atom_count() + 4;

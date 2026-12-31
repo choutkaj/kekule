@@ -56,8 +56,8 @@ fn molfile_and_sdf_documents_parse_adjacent_three_digit_counts() {
     assert_eq!(document.bonds().len(), 999);
 
     let sdf_text = format!("{molfile_text}$$$$\n");
-    let record = sdf::read(&sdf_text, &Default::default())
-        .expect("SDF delegates to fixed-width Molfile counts parsing");
+    let record =
+        sdf::read_record(&sdf_text).expect("SDF delegates to fixed-width Molfile counts parsing");
     assert_eq!(record.molfile.atom_lines.len(), 999);
     assert_eq!(record.molfile.bond_lines.len(), 999);
 }
@@ -272,9 +272,9 @@ fn v2000_radical_codes_round_trip_exact_multiplicity() {
             Some(expected)
         );
 
-        let written = molfile::write(
+        let written = molfile::write_with(
             &parsed,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V2000,
                 ..molfile::MolfileWriteOptions::default()
             },
@@ -307,9 +307,9 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
                 parse_molfile_document(&input, Default::default()).expect("source syntax parses");
             let interpreted = document.read(false).expect("source declaration interprets");
             assert_eq!(interpreted.created_stereo_elements.len(), 1);
-            let written = molfile::write(
+            let written = molfile::write_with(
                 &interpreted.structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V2000,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -379,7 +379,7 @@ fn molfile_and_sdf_parse_supported_syntax_before_chemistry_interpretation() {
         .contains("is unknown"));
 
     let sdf_source = format!("{molfile_source}$$$$\n");
-    let error = sdf::read(&sdf_source, &Default::default())
+    let error = sdf::read_record(&sdf_source)
         .expect_err("SDF delegates chemistry interpretation to Molfile");
     assert_eq!(
         error.stage(),
@@ -434,9 +434,9 @@ fn v2000_rejects_unsupported_stereo_and_bond_representations() {
         )))
         .expect("double-bond stereo");
     let mut molecule = molecule.into_unchecked();
-    assert!(molfile::write(
+    assert!(molfile::write_with(
         &molecule,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V2000,
             ..molfile::MolfileWriteOptions::default()
         }
@@ -459,9 +459,9 @@ fn v2000_rejects_unsupported_stereo_and_bond_representations() {
             .set_order_unsettled(bond, BondOrder::Quadruple)
             .expect("bond");
     });
-    assert!(molfile::write(
+    assert!(molfile::write_with(
         &molecule,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V2000,
             ..molfile::MolfileWriteOptions::default()
         }
@@ -494,9 +494,9 @@ fn v2000_atom_fields_are_read_from_their_ctfile_columns() {
     // A three-digit atom map fills its column and touches the field before it.
     for atom_map in [1, 99, 100, 999] {
         let molecule = read_smiles(&format!("[CH4:{atom_map}]")).unwrap();
-        let written = molfile::write(
+        let written = molfile::write_with(
             &molecule,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V2000,
                 ..molfile::MolfileWriteOptions::default()
             },
@@ -681,11 +681,7 @@ fn v2000_mass_difference_sets_the_isotope_unless_m_iso_replaces_it() {
             "{source}"
         );
     }
-    let error = molfile::read(
-        &v2000_ctab(&["C   5  0  0  0  0  0"], &[], &[]),
-        &Default::default(),
-    )
-    .unwrap_err();
+    let error = molfile::read_record(&v2000_ctab(&["C   5  0  0  0  0  0"], &[], &[])).unwrap_err();
     assert_eq!(
         (error.kind(), error.message()),
         (

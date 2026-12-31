@@ -1,11 +1,11 @@
 #![no_main]
-use kekule::mmcif::{MmcifBlockSource, MmcifWriteOptions};
+use kekule::mmcif::MmcifBlockSource;
 use kekule::molfile::{MolfileWriteOptions, MolfileWriteVersion};
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
 use kekule::pdb::PdbSource;
 use kekule::perception::{Perceived, Perception};
 use kekule::smiles::SmilesWriteOptions;
-use kekule::stereo::{cip, cleanup, StereoSearchOptions};
+use kekule::stereo::{cip, cleanup};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::Topology;
 use libfuzzer_sys::fuzz_target;
@@ -13,11 +13,11 @@ use libfuzzer_sys::fuzz_target;
 fn encode(object: &NativeObject) -> Option<Vec<u8>> {
     let options = NativeWriteOptions::default();
     let bytes = match object {
-        NativeObject::Topology(value) => native::write(value.as_ref(), options),
-        NativeObject::Structure(value) => native::write(value.as_ref(), options),
-        NativeObject::SourcedStructure(value) => native::write(value.as_ref(), options),
-        NativeObject::StructureSet(value) => native::write(value.as_ref(), options),
-        NativeObject::SourcedStructureSet(value) => native::write(value.as_ref(), options),
+        NativeObject::Topology(value) => native::write_with(value.as_ref(), &options),
+        NativeObject::Structure(value) => native::write_with(value.as_ref(), &options),
+        NativeObject::SourcedStructure(value) => native::write_with(value.as_ref(), &options),
+        NativeObject::StructureSet(value) => native::write_with(value.as_ref(), &options),
+        NativeObject::SourcedStructureSet(value) => native::write_with(value.as_ref(), &options),
     };
     Some(bytes.expect("a decoded object encodes").0)
 }
@@ -37,25 +37,25 @@ fn topology(object: &NativeObject) -> Option<&Topology> {
 /// restored topology may break rules that publication enforces today, and
 /// none of these paths may panic on it.
 fn exercise(molecule: &Topology) {
-    let _ = kekule::smiles::write(molecule, SmilesWriteOptions::isomeric());
-    let _ = kekule::smiles::write(molecule, SmilesWriteOptions::canonical());
+    let _ = kekule::smiles::write_with(molecule, &SmilesWriteOptions::isomeric());
+    let _ = kekule::smiles::write_with(molecule, &SmilesWriteOptions::canonical());
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
-        let _ = kekule::molfile::write(
+        let _ = kekule::molfile::write_with(
             molecule,
-            MolfileWriteOptions {
+            &MolfileWriteOptions {
                 version,
                 ..MolfileWriteOptions::default()
             },
         );
     }
-    let _ = cleanup::detect_stereo_candidates(molecule, Default::default());
+    let _ = cleanup::detect_stereo_candidates(molecule);
     if let Ok(mut perception) = Perception::of(molecule) {
-        let _ = cip::assign_cip_descriptors(molecule, &mut perception, Default::default());
+        let _ = cip::assign_cip_descriptors(molecule, &mut perception);
         let perceived = Perceived::new(molecule, &perception).expect("its own perception");
-        let _ = kekule::smiles::write(perceived, SmilesWriteOptions::isomeric());
-        let _ = kekule::smiles::write(perceived, SmilesWriteOptions::canonical());
+        let _ = kekule::smiles::write_with(perceived, &SmilesWriteOptions::isomeric());
+        let _ = kekule::smiles::write_with(perceived, &SmilesWriteOptions::canonical());
     }
-    let _ = cleanup::cleanup_stereo(molecule, StereoSearchOptions::default());
+    let _ = cleanup::cleanup_stereo(molecule);
 }
 
 /// Sends a restored topology through perception and an editor round trip.
@@ -78,8 +78,8 @@ fn write_structure<'a, S>(source: S)
 where
     S: Copy + Into<MmcifBlockSource<'a>> + Into<PdbSource<'a>>,
 {
-    let _ = kekule::mmcif::write([source], MmcifWriteOptions::default());
-    let _ = kekule::pdb::write(source, Default::default());
+    let _ = kekule::mmcif::write([source]);
+    let _ = kekule::pdb::write(source);
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -91,7 +91,7 @@ fuzz_target!(|data: &[u8]| {
         max_string_bytes: 256,
     };
     let mut input = data;
-    let Ok(object) = native::read(&mut input, options) else {
+    let Ok(object) = native::read_with(&mut input, &options) else {
         return;
     };
     // A decoded object is valid: it encodes, decodes again, and reaches a
@@ -99,8 +99,7 @@ fuzz_target!(|data: &[u8]| {
     let Some(bytes) = encode(&object) else {
         return;
     };
-    let again = native::read(bytes.as_slice(), NativeReadOptions::default())
-        .expect("an encoded object decodes");
+    let again = native::read(bytes.as_slice()).expect("an encoded object decodes");
     assert!(
         encode(&again).as_ref() == Some(&bytes),
         "re-encoding is not a fixed point"

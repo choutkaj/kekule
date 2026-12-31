@@ -35,7 +35,7 @@
 //!
 //! let (molecule, _) = editor.finish()?;
 //! let (assigned, _, assignment) =
-//!     assign_bond_orders(&molecule, &positions, &BondOrderOptions::default())?;
+//!     assign_bond_orders(&molecule, &positions)?;
 //! assert_eq!(assigned.bond(carbonyl).unwrap().order(), BondOrder::Double);
 //! assert!(assignment.issues.is_empty());
 //! assert!(assignment.alternatives.is_empty());
@@ -184,8 +184,9 @@ mod bonding_distance;
 mod geometry;
 
 pub use assignment::{
-    assign_bond_orders, assign_listed_bond_orders, infer_bond_orders, AssignedAtom, AssignedBond,
-    BondOrderAlternative, BondOrderAssignment, BondOrderIssue, BondOrderOptions,
+    assign_bond_orders, assign_bond_orders_with, assign_listed_bond_orders,
+    assign_listed_bond_orders_with, infer_bond_orders, infer_bond_orders_with, AssignedAtom,
+    AssignedBond, BondOrderAlternative, BondOrderAssignment, BondOrderIssue, BondOrderOptions,
     HydrogenCompleteness, DEFAULT_BOND_ORDER_AMBIGUITY_MARGIN,
     DEFAULT_BOND_ORDER_MAX_SEARCH_STATES,
 };

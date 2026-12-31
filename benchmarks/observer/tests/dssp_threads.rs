@@ -10,7 +10,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use kekule::dssp::{self, DsspOptions, DsspPlan};
+use kekule::dssp::{self, DsspPlan};
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif;
 
@@ -39,18 +39,18 @@ fn entries(root: &Path, suffix: &str) -> Vec<PathBuf> {
 /// thread; returns whether the entry was analyzed. Entries Kekule does not
 /// interpret are skipped.
 fn check(path: &Path, text: &str) -> bool {
-    let Ok(document) = mmcif::parse_str(text, Default::default()) else {
+    let Ok(document) = mmcif::parse(text) else {
         return false;
     };
-    let Ok(interpretation) = document.interpret(StructureInterpretOptions {
+    let Ok(interpretation) = document.interpret_with(&StructureInterpretOptions {
         model_selection: ModelSelection::First,
         ..StructureInterpretOptions::default()
     }) else {
         return false;
     };
     let structure = interpretation.into_structure();
-    let assign = || dssp::assign(&structure, DsspOptions::default());
-    let prepare = || DsspPlan::new(structure.shared_topology(), DsspOptions::default());
+    let assign = || dssp::assign(&structure);
+    let prepare = || DsspPlan::new(structure.shared_topology());
     let serial = on_threads(1, assign);
     let plan = on_threads(1, prepare);
     assert_eq!(

@@ -9,7 +9,6 @@ use super::{
     distance_unit, lex, molecule_class, parse, residue_class, unit, TokenKind, KEYWORDS, UNITS,
 };
 use crate::select::ast::{CompareOp, Literal, Node, NodeKind, ValueMatch};
-use crate::select::SelectParseOptions;
 use kekule_core::topology::{MoleculeClass, ResidueClass};
 
 /// The conformance corpus: structure, expression, and expected atoms per line.
@@ -30,7 +29,7 @@ fn expressions() -> Vec<&'static str> {
 }
 
 fn parsed(text: &str) -> Option<Node> {
-    parse(text, &SelectParseOptions::default()).ok()
+    parse(text, &Default::default()).ok()
 }
 
 /// An unquoted word of a corpus expression that acts in its role, and the

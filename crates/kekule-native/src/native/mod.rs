@@ -44,9 +44,9 @@
 //! use kekule::native::{self, NativeReadOptions, NativeWriteOptions};
 //! use kekule::smiles;
 //!
-//! let topology = smiles::read("c1ccccc1O.[Na+].[Cl-]", &Default::default())?.topology;
-//! let bytes = native::write(&topology, NativeWriteOptions::default())?.0;
-//! let decoded = native::read(bytes.as_slice(), NativeReadOptions::default())?.into_topology()?;
+//! let topology = smiles::read("c1ccccc1O.[Na+].[Cl-]")?;
+//! let bytes = native::write(&topology)?.0;
+//! let decoded = native::read(bytes.as_slice())?.into_topology()?;
 //! assert_eq!(decoded, topology);
 //! assert_eq!(decoded.properties(), topology.properties());
 //! // A decoded topology has a layout of its own and no stored perception.
@@ -465,6 +465,6 @@ impl NativeReadOptions {
 mod tests;
 
 pub use entry_points::inspect;
-pub use entry_points::read;
-pub use entry_points::write;
-pub use entry_points::write_to;
+pub use entry_points::{read, read_with};
+pub use entry_points::{write, write_with};
+pub use entry_points::{write_to, write_to_with};

@@ -71,10 +71,7 @@ fn block(chains: &[(&str, bool)], connections: &str, generators: &str) -> String
 }
 
 fn read(text: &str) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    mmcif::parse(text).unwrap().interpret().unwrap()
 }
 
 /// The `SG`-`SG` bonds of `structure`, by the chain labels of their atoms.

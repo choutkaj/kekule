@@ -10,7 +10,7 @@ fn detected(smiles: &str) -> Vec<BondIndex> {
 
 fn detected_with_options(smiles: &str, options: RotatableBondOptions) -> Vec<BondIndex> {
     let molecule = read_smiles(smiles).expect("rotatable-bond test SMILES should interpret");
-    descriptors::rotatable_bonds(&molecule, options)
+    descriptors::rotatable_bonds_with(&molecule, &options)
         .unwrap()
         .bond_ids()
         .to_vec()
@@ -21,7 +21,7 @@ fn rdkit_strict_handles_empty_single_and_linear_molecules() {
     let empty = kekule_core::topology::TopologyEditor::new();
     let empty = empty.into_unchecked();
     assert!(
-        descriptors::rotatable_bonds(&empty, RotatableBondOptions::STRICT)
+        descriptors::rotatable_bonds_with(&empty, &RotatableBondOptions::STRICT)
             .unwrap()
             .is_empty()
     );
@@ -30,7 +30,7 @@ fn rdkit_strict_handles_empty_single_and_linear_molecules() {
     builder.add_atom(carbon()).expect("single carbon");
     let single = builder.finish().expect("single atom is connected").0;
     assert!(
-        descriptors::rotatable_bonds(&single, RotatableBondOptions::STRICT)
+        descriptors::rotatable_bonds_with(&single, &RotatableBondOptions::STRICT)
             .unwrap()
             .is_empty()
     );
@@ -43,7 +43,8 @@ fn rdkit_strict_handles_empty_single_and_linear_molecules() {
 #[test]
 fn result_is_self_describing_ordered_and_searchable() {
     let molecule = read_smiles("CCCCCC").expect("hexane should interpret");
-    let result = descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap();
+    let result =
+        descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT).unwrap();
 
     assert_eq!(result.options(), RotatableBondOptions::STRICT);
     assert_eq!(
@@ -87,7 +88,7 @@ fn localized_aromatic_ring_bonds_do_not_create_false_resonance_exclusions() {
     expected.sort_unstable();
 
     assert_eq!(
-        descriptors::rotatable_bonds(&graph, RotatableBondOptions::STRICT)
+        descriptors::rotatable_bonds_with(&graph, &RotatableBondOptions::STRICT)
             .unwrap()
             .bond_ids(),
         &expected
@@ -106,7 +107,7 @@ fn localized_five_member_aromatic_rings_do_not_hide_exocyclic_axes() {
     expected.sort_unstable();
 
     assert_eq!(
-        descriptors::rotatable_bonds(&graph, RotatableBondOptions::STRICT)
+        descriptors::rotatable_bonds_with(&graph, &RotatableBondOptions::STRICT)
             .unwrap()
             .bond_ids(),
         &expected
@@ -207,9 +208,9 @@ fn resonance_filter_also_applies_when_ring_bonds_are_enabled() {
     let amide = molecule
         .bond_between(AtomIndex::new(1), AtomIndex::new(2))
         .expect("valid atom IDs");
-    let rings_without_restricted = descriptors::rotatable_bonds(
+    let rings_without_restricted = descriptors::rotatable_bonds_with(
         &molecule,
-        RotatableBondOptions {
+        &RotatableBondOptions {
             include_ring_bonds: true,
             ..RotatableBondOptions::STRICT
         },
@@ -218,7 +219,7 @@ fn resonance_filter_also_applies_when_ring_bonds_are_enabled() {
 
     assert!(!rings_without_restricted.contains(amide));
     assert!(
-        descriptors::rotatable_bonds(&molecule, RotatableBondOptions::GENERAL)
+        descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::GENERAL)
             .unwrap()
             .contains(amide)
     );
@@ -228,14 +229,14 @@ fn resonance_filter_also_applies_when_ring_bonds_are_enabled() {
 fn general_still_excludes_hydrogen_axes_and_unsupported_orders() {
     let molecule = read_smiles("[H]C").expect("methane fragment should interpret");
     assert!(
-        descriptors::rotatable_bonds(&molecule, RotatableBondOptions::GENERAL)
+        descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::GENERAL)
             .unwrap()
             .is_empty()
     );
 
     let molecule = read_smiles("CC#N").expect("acetonitrile should interpret");
     assert!(
-        descriptors::rotatable_bonds(&molecule, RotatableBondOptions::GENERAL)
+        descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::GENERAL)
             .unwrap()
             .is_empty()
     );

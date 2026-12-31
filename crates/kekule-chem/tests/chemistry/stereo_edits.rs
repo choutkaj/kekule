@@ -13,9 +13,7 @@ use kekule_core::{
 use kekule_chem::perception::{Perceived, Perception};
 
 fn molecule(text: &str) -> Topology {
-    kekule_chem::smiles::read(text, &Default::default())
-        .unwrap()
-        .topology
+    kekule_chem::smiles::read(text).unwrap()
 }
 
 /// How the editor reports the stereo elements `ids` of `source` when an edit
@@ -66,20 +64,18 @@ fn changed_bond_orders_prune_stereo_through_all_molecular_mutators() {
         let (result, _) = editor.finish().unwrap();
         assert_eq!(result.bond(bond).unwrap().order(), BondOrder::Single);
         assert_eq!(result.stereo_elements().count(), 0);
-        let text = kekule_chem::smiles::write(
+        let text = kekule_chem::smiles::write_with(
             &result,
-            kekule_chem::smiles::SmilesWriteOptions::isomeric(),
+            &kekule_chem::smiles::SmilesWriteOptions::isomeric(),
         )
-        .map(|(text, _)| text)
         .unwrap();
         let reparsed = molecule(&text);
         assert_eq!(reparsed.stereo_elements().count(), 0);
         assert_eq!(
-            kekule_chem::smiles::write(
+            kekule_chem::smiles::write_with(
                 &result,
-                kekule_chem::smiles::SmilesWriteOptions::canonical()
+                &kekule_chem::smiles::SmilesWriteOptions::canonical()
             )
-            .map(|(text, _)| text)
             .unwrap(),
             "FCCF"
         );
@@ -272,11 +268,10 @@ fn ring_bond_deletion_prunes_invalid_carriers_and_preserves_unrelated_stereo_gro
             .atom_mut(stereo.center)
             .unwrap()
             .set_hydrogens(kekule_core::molecule::ImplicitHydrogens::Fixed(1));
-        let text = kekule_chem::smiles::write(
+        let text = kekule_chem::smiles::write_with(
             &ungrouped.finish().unwrap().0,
-            kekule_chem::smiles::SmilesWriteOptions::isomeric(),
+            &kekule_chem::smiles::SmilesWriteOptions::isomeric(),
         )
-        .map(|(text, _)| text)
         .unwrap();
         assert_eq!(molecule(&text).stereo_elements().count(), 1);
     }
@@ -380,11 +375,10 @@ fn constructed_stereo_values_are_validated_after_their_fields_change() {
 /// Canonical isomeric SMILES of `molecule`, perceived.
 fn canonical(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
-    kekule_chem::smiles::write(
+    kekule_chem::smiles::write_with(
         Perceived::new(molecule, &perception).unwrap(),
-        kekule_chem::smiles::SmilesWriteOptions::canonical(),
+        &kekule_chem::smiles::SmilesWriteOptions::canonical(),
     )
-    .map(|(text, _)| text)
     .unwrap()
 }
 
@@ -764,12 +758,8 @@ fn hydrogen_transforms_keep_stereo() {
     ] {
         let source = molecule(text);
         let mut explicit = source.clone();
-        kekule_chem::hydrogens::add_hydrogens(
-            &mut explicit,
-            &Perception::of(&source).unwrap(),
-            Default::default(),
-        )
-        .unwrap();
+        kekule_chem::hydrogens::add_hydrogens(&mut explicit, &Perception::of(&source).unwrap())
+            .unwrap();
         assert_eq!(canonical(&explicit), canonical(&source), "{text}");
         let mut implicit = explicit.clone();
         kekule_chem::hydrogens::remove_hydrogens(
@@ -833,8 +823,7 @@ fn symmetry_cleanup_removes_a_center_an_edit_made_symmetric() {
     let restated = restated_after_deletion("CCC[C@H](O)CC", 0);
     let asserted = restated.stereo_element_ids().collect::<Vec<_>>();
     assert_eq!(asserted.len(), 1);
-    let (cleaned, _, report) =
-        kekule_chem::stereo::cleanup::cleanup_stereo(&restated, Default::default()).unwrap();
+    let (cleaned, _, report) = kekule_chem::stereo::cleanup::cleanup_stereo(&restated).unwrap();
 
     assert_eq!(report.removed_elements, asserted);
     assert_eq!(report.unclassified_elements, []);
@@ -860,8 +849,7 @@ fn symmetry_cleanup_keeps_a_group_without_its_redundant_member() {
             })
             .map(|(_, element)| element.kind.clone())
             .unwrap();
-        let (cleaned, _, report) =
-            kekule_chem::stereo::cleanup::cleanup_stereo(&source, Default::default()).unwrap();
+        let (cleaned, _, report) = kekule_chem::stereo::cleanup::cleanup_stereo(&source).unwrap();
 
         assert_eq!(report.removed_elements.len(), 1, "{tag}");
         let elements = cleaned.stereo_elements().collect::<Vec<_>>();
@@ -1423,19 +1411,17 @@ fn a_cutting_subset_keeps_a_degenerate_center_for_cleanup_to_remove() {
         butanol.stereo_elements().next().unwrap().1.kind.focus()
     );
 
-    let plan = plan_stereo_cleanup(&subset, Default::default()).unwrap();
+    let plan = plan_stereo_cleanup(&subset, &Default::default()).unwrap();
     assert_eq!(plan.removed_elements, [id]);
     assert!(plan.unclassified_elements.is_empty());
-    let (cleaned, _, report) = cleanup_stereo(&subset, Default::default()).unwrap();
+    let (cleaned, _, report) = cleanup_stereo(&subset).unwrap();
     assert_eq!(report, plan);
     assert_eq!(cleaned.stereo_elements().count(), 0);
 
     let canonical = |topology: &Topology| {
         let perception = Perception::of(topology).unwrap();
         let perceived = Perceived::new(topology, &perception).unwrap();
-        kekule_chem::smiles::write(perceived, SmilesWriteOptions::canonical())
-            .unwrap()
-            .0
+        kekule_chem::smiles::write_with(perceived, &SmilesWriteOptions::canonical()).unwrap()
     };
     assert_eq!(canonical(&cleaned), canonical(&molecule("CC(C)O")));
 }

@@ -26,9 +26,9 @@ const RUBREDOXIN: &str = include_str!("../../../kekule/tests/fixtures/pdb/1IRO.p
 const KRAS: &str = include_str!("../../../kekule/tests/fixtures/mmcif/9UOH.cif");
 
 fn interpret(text: &str) -> Structure {
-    pdb::parse_str(text, Default::default())
+    pdb::parse(text)
         .unwrap()
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         })
@@ -61,9 +61,7 @@ fn issue(error: &kekule_core::diagnostics::FormatError) -> &PdbWriteErrorKind {
 fn deposited_entries_round_trip_through_the_writer() {
     for (name, text) in [("1CRN", CRAMBIN), ("1AKE", ADENYLATE_KINASE)] {
         let structure = interpret(text);
-        let written = pdb::write(&structure, Default::default())
-            .map(|(text, _)| text)
-            .unwrap();
+        let written = pdb::write(&structure).map(|(text, _)| text).unwrap();
         let reread = interpret(&written);
         let (left, right) = (reread.topology(), structure.topology());
         assert_eq!(left.atom_count(), right.atom_count(), "{name}");
@@ -80,9 +78,7 @@ fn deposited_entries_round_trip_through_the_writer() {
         assert_eq!(reread.cell(), structure.cell(), "{name}");
         // PDB -> structure -> PDB is a fixed point.
         assert_eq!(
-            pdb::write(&reread, Default::default())
-                .map(|(text, _)| text)
-                .unwrap(),
+            pdb::write(&reread).map(|(text, _)| text).unwrap(),
             written,
             "{name}"
         );
@@ -98,7 +94,7 @@ fn deposited_entries_round_trip_through_the_writer() {
     }
     // 1CRN's P 1 21 1 cell is not the structure's cell, so no CRYST1 is
     // written.
-    let crambin = pdb::write(&interpret(CRAMBIN), Default::default())
+    let crambin = pdb::write(&interpret(CRAMBIN))
         .map(|(text, _)| text)
         .unwrap();
     assert!(interpret(CRAMBIN).cell().is_none());
@@ -136,7 +132,7 @@ fn named_by_segment(text: &str) -> String {
 #[test]
 fn chains_named_by_segment_round_trip_under_the_segment_policy() {
     let structure = interpret(ADENYLATE_KINASE);
-    let (named, _) = pdb::write(&structure, Default::default()).unwrap();
+    let (named, _) = pdb::write(&structure).unwrap();
     let segmented = named_by_segment(&named);
     let reread = interpret(&segmented);
     let chains = reread
@@ -147,7 +143,7 @@ fn chains_named_by_segment_round_trip_under_the_segment_policy() {
     assert_eq!(chains, ["PROA", "PROB"].map(str::to_owned).into());
 
     // The chains fail by default, and are written back as segments.
-    let error = pdb::write(&reread, Default::default()).unwrap_err();
+    let error = pdb::write(&reread).unwrap_err();
     assert!(matches!(
         issue(&error),
         PdbWriteErrorKind::InvalidChainId { chain_id, .. } if chain_id == "PROA"
@@ -157,7 +153,7 @@ fn chains_named_by_segment_round_trip_under_the_segment_policy() {
         chain_ids: PdbChainIdPolicy::SegmentId,
         ..PdbWriteOptions::default()
     };
-    let (written, report) = pdb::write(&reread, options.clone()).unwrap();
+    let (written, report) = pdb::write_with(&reread, &options).unwrap();
     assert_eq!(written, segmented);
     assert_eq!(report.omissions, [WriteOmission::ChainIds { chains: 2 }]);
     // Each chain's polymer still ends in its own TER record.
@@ -165,18 +161,14 @@ fn chains_named_by_segment_round_trip_under_the_segment_policy() {
     assert_eq!(ters(&written), 2);
     assert_eq!(ters(&written), ters(&named));
     // One-character chains are written as before under the policy.
-    let (written, report) = pdb::write(&structure, options).unwrap();
+    let (written, report) = pdb::write_with(&structure, &options).unwrap();
     assert_eq!(written, named);
     assert!(report.is_empty());
 }
 
 /// Methane solvated in a 1.5 nm padded cube of water at 0.15 M salt.
 fn solvated() -> Structure {
-    let mut structure = Structure::new(
-        smiles::read("C", &Default::default()).unwrap().topology,
-        Positions::zeros(1),
-    )
-    .unwrap();
+    let mut structure = Structure::new(smiles::read("C").unwrap(), Positions::zeros(1)).unwrap();
     build::add_periodic_box(
         &mut structure,
         &BoxSizing::Padding {
@@ -185,7 +177,7 @@ fn solvated() -> Structure {
         },
     )
     .unwrap();
-    build::solvate(
+    build::solvate_with(
         &mut structure,
         &SolventOptions {
             ionic_strength: 0.15,
@@ -215,7 +207,7 @@ fn solvated_systems_export_their_solvent_chains_through_every_writer() {
         }
     }
     // By default PDB refuses the chain identifiers, and nothing else.
-    let error = pdb::write(&structure, Default::default()).unwrap_err();
+    let error = pdb::write(&structure).unwrap_err();
     assert!(matches!(
         issue(&error),
         PdbWriteErrorKind::InvalidChainId { chain_id, .. } if chain_id == "SOL1"
@@ -226,7 +218,7 @@ fn solvated_systems_export_their_solvent_chains_through_every_writer() {
         chain_ids: PdbChainIdPolicy::SegmentId,
         ..PdbWriteOptions::default()
     };
-    let (text, report) = pdb::write(&structure, options.clone()).unwrap();
+    let (text, report) = pdb::write_with(&structure, &options).unwrap();
     assert!(report.omissions.contains(&WriteOmission::ChainIds {
         chains: solvent.len()
     }));
@@ -249,17 +241,13 @@ fn solvated_systems_export_their_solvent_chains_through_every_writer() {
         solvent.iter().all(|chain| chains.contains(chain)),
         "{chains:?}"
     );
-    assert_eq!(pdb::write(&reread, options).unwrap().0, text);
+    assert_eq!(pdb::write_with(&reread, &options).unwrap().0, text);
 
     // mmCIF names the chains as they are.
-    let (cif, _) = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(&structure)],
-        Default::default(),
-    )
-    .unwrap();
-    let reread = mmcif::parse_str(&cif, Default::default())
+    let (cif, _) = mmcif::write([mmcif::MmcifBlockSource::structure(&structure)]).unwrap();
+    let reread = mmcif::parse(&cif)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure();
     assert_eq!(
@@ -291,7 +279,7 @@ fn chain_ids_longer_than_a_segment_fail_under_the_segment_policy() {
         chain_ids: PdbChainIdPolicy::SegmentId,
         ..PdbWriteOptions::default()
     };
-    let error = pdb::write(&renamed, options).unwrap_err();
+    let error = pdb::write_with(&renamed, &options).unwrap_err();
     assert!(matches!(
         issue(&error),
         PdbWriteErrorKind::InvalidChainId { chain_id, .. } if chain_id == "SOLVENT"
@@ -302,9 +290,7 @@ fn chain_ids_longer_than_a_segment_fail_under_the_segment_policy() {
 fn bonds_without_a_template_are_conect_listings_by_order() {
     // Bracket atoms fix their implicit hydrogen counts, which PDB cannot
     // carry; here the counts are those a reader infers.
-    let topology = smiles::read("CC(=O)[O-].[Na+]", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read("CC(=O)[O-].[Na+]").unwrap();
     let points = (0..5)
         .map(|index| Point3::new(f64::from(index) * 1.4, 0.0, 0.0))
         .collect::<Vec<_>>();
@@ -313,7 +299,7 @@ fn bonds_without_a_template_are_conect_listings_by_order() {
         implicit_hydrogens: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    let (written, report) = pdb::write(&structure, omit).unwrap();
+    let (written, report) = pdb::write_with(&structure, &omit).unwrap();
     // [O-] and [Na+] fix their counts.
     assert_eq!(
         report.omissions,
@@ -347,9 +333,7 @@ HETATM    2  O   HOH AA000       3.000   0.000   0.000  1.00  0.00           O
 END
 ";
     let structure = interpret(text);
-    let written = pdb::write(&structure, Default::default())
-        .map(|(text, _)| text)
-        .unwrap();
+    let written = pdb::write(&structure).map(|(text, _)| text).unwrap();
     assert_eq!(written, text);
     let numbers = structure
         .topology()
@@ -384,13 +368,13 @@ HETATM 1 O O {component} {chain} 1 . 0.000 0.000 0.000 1 {chain} 1
         )
     };
     let structure = |text: &str| {
-        mmcif::parse_str(text, Default::default())
+        mmcif::parse(text)
             .unwrap()
-            .interpret(Default::default())
+            .interpret()
             .unwrap()
             .into_structure()
     };
-    let error = pdb::write(&structure(&cif("AB", "HOH")), Default::default())
+    let error = pdb::write(&structure(&cif("AB", "HOH")))
         .map(|(text, _)| text)
         .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
@@ -398,7 +382,7 @@ HETATM 1 O O {component} {chain} 1 . 0.000 0.000 0.000 1 {chain} 1
         issue(&error),
         PdbWriteErrorKind::InvalidChainId { chain_id, .. } if chain_id == "AB"
     ));
-    let error = pdb::write(&structure(&cif("A", "LONG")), Default::default())
+    let error = pdb::write(&structure(&cif("A", "LONG")))
         .map(|(text, _)| text)
         .unwrap_err();
     assert!(matches!(
@@ -410,7 +394,7 @@ HETATM 1 O O {component} {chain} 1 . 0.000 0.000 0.000 1 {chain} 1
         chemistry: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    assert!(pdb::write(&structure(&cif("AB", "HOH")), options)
+    assert!(pdb::write_with(&structure(&cif("AB", "HOH")), &options)
         .map(|(text, _)| text)
         .is_err());
 }
@@ -418,11 +402,9 @@ HETATM 1 O O {component} {chain} 1 . 0.000 0.000 0.000 1 {chain} 1
 #[test]
 fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
     // A bracket atom fixes its implicit hydrogen count.
-    let topology = smiles::read("[CH4]", &Default::default()).unwrap().topology;
+    let topology = smiles::read("[CH4]").unwrap();
     let structure = Structure::new(topology, Positions::zeros(1)).unwrap();
-    let error = pdb::write(&structure, Default::default())
-        .map(|(text, _)| text)
-        .unwrap_err();
+    let error = pdb::write(&structure).map(|(text, _)| text).unwrap_err();
     assert!(matches!(
         issue(&error),
         PdbWriteErrorKind::UnsupportedAtomField {
@@ -435,22 +417,20 @@ fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
         chemistry: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    assert!(pdb::write(&structure, chemistry.clone()).is_err());
+    assert!(pdb::write_with(&structure, &chemistry).is_err());
     let hydrogens = PdbWriteOptions {
         implicit_hydrogens: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    let (_, report) = pdb::write(&structure, hydrogens.clone()).unwrap();
+    let (_, report) = pdb::write_with(&structure, &hydrogens).unwrap();
     assert_eq!(
         report.omissions,
         [WriteOmission::ImplicitHydrogens { atoms: 1 }]
     );
 
-    let topology = smiles::read("C$C", &Default::default()).unwrap().topology;
+    let topology = smiles::read("C$C").unwrap();
     let structure = Structure::new(topology, Positions::zeros(2)).unwrap();
-    let error = pdb::write(&structure, Default::default())
-        .map(|(text, _)| text)
-        .unwrap_err();
+    let error = pdb::write(&structure).map(|(text, _)| text).unwrap_err();
     assert!(matches!(
         issue(&error),
         PdbWriteErrorKind::UnsupportedBondOrder {
@@ -459,8 +439,8 @@ fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
         }
     ));
     // Omitting implicit hydrogens does not omit other chemistry.
-    assert!(pdb::write(&structure, hydrogens).is_err());
-    let (written, report) = pdb::write(&structure, chemistry).unwrap();
+    assert!(pdb::write_with(&structure, &hydrogens).is_err());
+    let (written, report) = pdb::write_with(&structure, &chemistry).unwrap();
     assert!(!written.contains("CONECT"));
     assert_eq!(report.omissions, [WriteOmission::Bonds { bonds: 1 }]);
 }
@@ -469,9 +449,7 @@ fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
 fn interleaved_molecules_fail_until_put_in_hierarchy_order() {
     // Two methanols, the second's hydroxyl hydrogen between the first's
     // atoms: SMILES keeps the written atom order across its components.
-    let topology = smiles::read("[H]1.[H]2.O1C.O2C", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read("[H]1.[H]2.O1C.O2C").unwrap();
     let molecules = topology
         .molecules()
         .map(|molecule| {
@@ -497,7 +475,7 @@ fn interleaved_molecules_fail_until_put_in_hierarchy_order() {
         implicit_hydrogens: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    let error = pdb::write(&structure, omit.clone()).unwrap_err();
+    let error = pdb::write_with(&structure, &omit).unwrap_err();
     assert_eq!(
         error.format_detail::<PdbWriteErrorKind>(),
         Some(&PdbWriteErrorKind::NonContiguousResidue {
@@ -506,7 +484,7 @@ fn interleaved_molecules_fail_until_put_in_hierarchy_order() {
     );
     let (ordered, map) = structure.topology().in_hierarchy_order();
     let ordered = structure.edited(ordered, &map, &[]).unwrap();
-    let (written, _) = pdb::write(&ordered, omit).unwrap();
+    let (written, _) = pdb::write_with(&ordered, &omit).unwrap();
     let reread = interpret(&written);
     let topology = reread.topology();
     // Each methanol's atoms in atom order, the methanols in molecule order.
@@ -588,12 +566,10 @@ fn geometries(
 
 #[test]
 fn structure_sets_write_one_model_per_geometry() {
-    let topology = Arc::new(smiles::read("C", &Default::default()).unwrap().topology);
+    let topology = Arc::new(smiles::read("C").unwrap());
     let positions = |x: f64| Positions::from_angstrom(vec![Point3::new(x, 0.0, 0.0)]).unwrap();
     let set = geometries(Arc::clone(&topology), [positions(0.0), positions(1.0)]);
-    let written = pdb::write(&set, Default::default())
-        .map(|(text, _)| text)
-        .unwrap();
+    let written = pdb::write(&set).map(|(text, _)| text).unwrap();
     assert_eq!(written.matches("MODEL ").count(), 2);
     assert_eq!(written.matches("ENDMDL").count(), 2);
     assert_eq!(
@@ -606,9 +582,9 @@ fn structure_sets_write_one_model_per_geometry() {
          ENDMDL\n\
          END\n"
     );
-    let reread = pdb::parse_str(&written, Default::default())
+    let reread = pdb::parse(&written)
         .unwrap()
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .unwrap();
     assert_eq!(reread.structure_set().len(), 2);
     assert!(reread
@@ -619,7 +595,7 @@ fn structure_sets_write_one_model_per_geometry() {
         assert_eq!(geometry.positions(), source.positions());
     }
     assert_eq!(
-        pdb::write(reread.structure_set(), Default::default())
+        pdb::write(reread.structure_set())
             .map(|(text, _)| text)
             .unwrap(),
         written
@@ -628,7 +604,7 @@ fn structure_sets_write_one_model_per_geometry() {
 
 #[test]
 fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
-    let topology = Arc::new(smiles::read("C", &Default::default()).unwrap().topology);
+    let topology = Arc::new(smiles::read("C").unwrap());
     let positions = |x: f64| Positions::from_angstrom(vec![Point3::new(x, 0.0, 0.0)]).unwrap();
     let scan = StructureSet::from_geometries(
         Arc::clone(&topology),
@@ -641,7 +617,7 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
         }),
     )
     .unwrap();
-    let error = pdb::write(&scan, Default::default()).unwrap_err();
+    let error = pdb::write(&scan).unwrap_err();
     assert!(matches!(
         issue(&error),
         PdbWriteErrorKind::UnrepresentableGeometry {
@@ -657,7 +633,7 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
         geometry_metadata: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    let (written, report) = pdb::write(&scan, options.clone()).unwrap();
+    let (written, report) = pdb::write_with(&scan, &options).unwrap();
     assert_eq!(
         report.omissions,
         [WriteOmission::GeometryState {
@@ -678,9 +654,9 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
     );
     // The models read back as a set of the geometries' positions, without
     // times.
-    let reread = pdb::parse_str(&written, Default::default())
+    let reread = pdb::parse(&written)
         .unwrap()
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .unwrap();
     assert_eq!(reread.reports().len(), 3);
     let read = reread.structure_set();
@@ -696,7 +672,7 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
     let mut step = Geometry::new(positions(0.0));
     step.set_step(Some(3));
     let history = StructureSet::from_geometries(topology, [step]).unwrap();
-    let error = pdb::write(&history, Default::default()).unwrap_err();
+    let error = pdb::write(&history).unwrap_err();
     assert!(matches!(
         issue(&error),
         PdbWriteErrorKind::UnrepresentableGeometry {
@@ -705,7 +681,7 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
         }
     ));
     let lone = history.get(0).unwrap();
-    let error = pdb::write(pdb::PdbSource::structure(&lone), Default::default()).unwrap_err();
+    let error = pdb::write(pdb::PdbSource::structure(&lone)).unwrap_err();
     assert_eq!(
         error.detail(),
         Some(&FormatErrorDetail::UnrepresentableState(
@@ -716,7 +692,7 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
         error.to_string(),
         "Cannot write the PDB output. The MD step of the structure has no PDB representation."
     );
-    let (_, report) = pdb::write(pdb::PdbSource::structure(&lone), options.clone()).unwrap();
+    let (_, report) = pdb::write_with(pdb::PdbSource::structure(&lone), &options).unwrap();
     assert_eq!(
         report.omissions,
         [WriteOmission::GeometryState {
@@ -734,21 +710,21 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
         .unwrap()
         .set_velocities(Some(Velocities::zeros(1)))
         .unwrap();
-    let error = pdb::write(&moving, Default::default()).unwrap_err();
+    let error = pdb::write(&moving).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Cannot write the PDB output. The velocities of geometry 1 have no PDB representation."
     );
     let lone = moving.get(0).unwrap();
-    let error = pdb::write(pdb::PdbSource::structure(&lone), Default::default()).unwrap_err();
+    let error = pdb::write(pdb::PdbSource::structure(&lone)).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Cannot write the PDB output. The velocities of the structure have no PDB representation."
     );
 
     // An empty structure set is no entry.
-    let empty = StructureSet::new(smiles::read("C", &Default::default()).unwrap().topology);
-    let error = pdb::write(&empty, options).unwrap_err();
+    let empty = StructureSet::new(smiles::read("C").unwrap());
+    let error = pdb::write_with(&empty, &options).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert!(matches!(
         issue(&error),
@@ -758,7 +734,7 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
 
 #[test]
 fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
-    let topology = Arc::new(smiles::read("C", &Default::default()).unwrap().topology);
+    let topology = Arc::new(smiles::read("C").unwrap());
     let cell = |lengths: Vector3, periodic: [bool; 3]| {
         PeriodicCell::orthorhombic(lengths * Length::from_angstrom(1.0).as_nm(), periodic).unwrap()
     };
@@ -767,12 +743,9 @@ fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
             .unwrap()
             .with_cell(cell)
     };
-    let written = pdb::write(
-        &structure(cell(Vector3::new(10.0, 20.0, 30.0), [true; 3])),
-        Default::default(),
-    )
-    .map(|(text, _)| text)
-    .unwrap();
+    let written = pdb::write(&structure(cell(Vector3::new(10.0, 20.0, 30.0), [true; 3])))
+        .map(|(text, _)| text)
+        .unwrap();
     assert!(written
         .starts_with("CRYST1   10.000   20.000   30.000  90.00  90.00  90.00 P 1           1\n"));
     for (lengths, periodic, reason) in [
@@ -788,9 +761,7 @@ fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
         ),
     ] {
         let source = structure(cell(lengths, periodic));
-        let error = pdb::write(&source, Default::default())
-            .map(|(text, _)| text)
-            .unwrap_err();
+        let error = pdb::write(&source).map(|(text, _)| text).unwrap_err();
         assert_eq!(
             issue(&error),
             &PdbWriteErrorKind::UnrepresentableCell { reason },
@@ -800,7 +771,7 @@ fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
             cell: UnrepresentablePolicy::Omit,
             ..PdbWriteOptions::default()
         };
-        let (text, report) = pdb::write(&source, options).unwrap();
+        let (text, report) = pdb::write_with(&source, &options).unwrap();
         assert!(!text.contains("CRYST1"));
         assert_eq!(report.omissions, [WriteOmission::Cell { structures: 1 }]);
     }
@@ -808,7 +779,7 @@ fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
 
 #[test]
 fn a_placed_cell_writes_from_the_coordinate_origin_and_is_reported() {
-    let topology = Arc::new(smiles::read("C", &Default::default()).unwrap().topology);
+    let topology = Arc::new(smiles::read("C").unwrap());
     let cell = PeriodicCell::orthorhombic(
         (Vector3::new(10.0, 20.0, 30.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],
@@ -823,21 +794,21 @@ fn a_placed_cell_writes_from_the_coordinate_origin_and_is_reported() {
         field: GeometryField::CellOrigin,
         geometries: 1,
     };
-    let (expected, report) = pdb::write(&structure(cell), Default::default()).unwrap();
+    let (expected, report) = pdb::write(&structure(cell)).unwrap();
     assert!(!report.omissions.contains(&origin));
     let placed = cell
         .with_origin((Point3::new(1.0, 2.0, 3.0)).scaled(Length::from_angstrom(1.0).as_nm()))
         .unwrap();
-    let (text, report) = pdb::write(&structure(placed), Default::default()).unwrap();
+    let (text, report) = pdb::write(&structure(placed)).unwrap();
     assert_eq!(text, expected);
     assert!(report.omissions.contains(&origin), "{report:?}");
 
     // Geometries whose cells differ only in origin share one CRYST1.
     let set = StructureSet::from_structures([structure(cell), structure(placed)]).unwrap();
-    let (text, report) = pdb::write(&set, Default::default()).unwrap();
+    let (text, report) = pdb::write(&set).unwrap();
     assert_eq!(text.matches("CRYST1").count(), 1);
     assert!(report.omissions.contains(&origin), "{report:?}");
-    let mmcif = mmcif::write([&set], Default::default());
+    let mmcif = mmcif::write([&set]);
     assert!(mmcif.is_ok(), "{mmcif:?}");
 }
 
@@ -853,15 +824,13 @@ fn sink_failures_are_io_errors_after_validation() {
         }
     }
     let structure = interpret(CRAMBIN);
-    let error = pdb::write_to(&mut Failing, &structure, Default::default()).unwrap_err();
+    let error = pdb::write_to(&mut Failing, &structure).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Io);
     let mut sink = Vec::new();
-    pdb::write_to(&mut sink, &structure, Default::default()).unwrap();
+    pdb::write_to(&mut sink, &structure).unwrap();
     assert_eq!(
         String::from_utf8(sink).unwrap(),
-        pdb::write(&structure, Default::default())
-            .map(|(text, _)| text)
-            .unwrap()
+        pdb::write(&structure).map(|(text, _)| text).unwrap()
     );
 }
 
@@ -916,9 +885,9 @@ fn source_atom(
 }
 
 fn interpretation(text: &str) -> StructureInterpretation {
-    pdb::parse_str(text, Default::default())
+    pdb::parse(text)
         .unwrap()
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         })
@@ -943,7 +912,7 @@ fn metal_coordination_round_trips_as_link_records() {
         pair.iter().any(|partner| partner.3 == "SG") && pair.iter().any(|partner| partner.2 == "FE")
     }));
 
-    let (written, report) = pdb::write(&source, Default::default()).unwrap();
+    let (written, report) = pdb::write(&source).unwrap();
     assert!(report.omissions.is_empty());
     // The written records are the deposited ones, in the format's columns.
     let deposited = records(RUBREDOXIN, "LINK")
@@ -965,10 +934,10 @@ fn metal_coordination_round_trips_as_link_records() {
     let reread = interpretation(&written);
     assert_eq!(coordination_of(&reread), iron);
     // PDB -> interpretation -> PDB is a fixed point.
-    assert_eq!(pdb::write(&reread, Default::default()).unwrap().0, written);
+    assert_eq!(pdb::write(&reread).unwrap().0, written);
 
     // Without provenance the entry states no coordination and no sequence.
-    let (bare, report) = pdb::write(source.structure(), Default::default()).unwrap();
+    let (bare, report) = pdb::write(source.structure()).unwrap();
     assert!(report.omissions.is_empty());
     assert!(records(&bare, "LINK").is_empty());
     assert!(coordination_of(&interpretation(&bare)).is_empty());
@@ -984,10 +953,7 @@ fn metal_coordination_round_trips_as_link_records() {
 #[test]
 fn mmcif_metal_coordination_round_trips_through_pdb() {
     // KRas G12C: Ser17 OG and GDP O2B coordinate Mg2+ (`metalc`).
-    let source = mmcif::parse_str(KRAS, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let source = mmcif::parse(KRAS).unwrap().interpret().unwrap();
     let stated = coordination_of(&source);
     assert_eq!(stated.len(), 2);
     // PDB's three residue-name columns cannot hold the inhibitor's code,
@@ -1004,7 +970,7 @@ fn mmcif_metal_coordination_round_trips_through_pdb() {
     let structure = source.structure().edited(topology, &map, &[]).unwrap();
     let mut edited = PdbSource::structure(&structure);
     edited.provenance = Some(std::slice::from_ref(source.provenance()));
-    let (written, report) = pdb::write(edited, Default::default()).unwrap();
+    let (written, report) = pdb::write(edited).unwrap();
     assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     assert_eq!(records(&written, "LINK").len(), 2);
     assert_eq!(coordination_of(&interpretation(&written)), stated);
@@ -1031,7 +997,7 @@ fn coordination_the_entry_cannot_state_is_reported() {
     });
     let mut pdb_source = PdbSource::structure(&without_iron);
     pdb_source.provenance = Some(provenance);
-    let (written, report) = pdb::write(pdb_source, Default::default()).unwrap();
+    let (written, report) = pdb::write(pdb_source).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
         report.omissions,
@@ -1044,7 +1010,7 @@ fn coordination_the_entry_cannot_state_is_reported() {
     });
     let mut pdb_source2 = PdbSource::structure(&renamed);
     pdb_source2.provenance = Some(provenance);
-    let (written, report) = pdb::write(pdb_source2, Default::default()).unwrap();
+    let (written, report) = pdb::write(pdb_source2).unwrap();
     assert_eq!(records(&written, "LINK").len(), 3);
     assert!(!written.contains("LINK         SG  CYS A   6"));
     assert_eq!(
@@ -1066,7 +1032,7 @@ fn coordination_the_entry_cannot_state_is_reported() {
     };
     let mut pdb_source3 = PdbSource::structure(&segmented);
     pdb_source3.provenance = Some(provenance);
-    let (written, report) = pdb::write(pdb_source3, options).unwrap();
+    let (written, report) = pdb::write_with(pdb_source3, &options).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
         report.omissions,
@@ -1077,7 +1043,7 @@ fn coordination_the_entry_cannot_state_is_reported() {
     );
 
     // Coordination between two metal ions, which a LINK would make a bond.
-    let ions = mmcif::parse_str(
+    let ions = mmcif::parse(
         "data_ions
 loop_
 _atom_site.group_PDB
@@ -1107,13 +1073,12 @@ _struct_conn.ptnr2_label_comp_id
 _struct_conn.ptnr2_label_atom_id
 metalc1 metalc A ZN ZN B ZN ZN
 ",
-        Default::default(),
     )
     .unwrap()
-    .interpret(Default::default())
+    .interpret()
     .unwrap();
     assert_eq!(ions.provenance().coordination().len(), 1);
-    let (written, report) = pdb::write(&ions, Default::default()).unwrap();
+    let (written, report) = pdb::write(&ions).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
         report.omissions,
@@ -1124,7 +1089,7 @@ metalc1 metalc A ZN ZN B ZN ZN
     // One report per structure.
     let mut pdb_source4 = PdbSource::structure(source.structure());
     pdb_source4.provenance = Some(&[]);
-    let error = pdb::write(pdb_source4, Default::default()).unwrap_err();
+    let error = pdb::write(pdb_source4).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
         issue(&error),
@@ -1160,7 +1125,7 @@ fn coordination_link_records_would_not_select_is_reported() {
     .concat();
     let source = interpretation(&text);
     assert_eq!(source.provenance().coordination().len(), 1);
-    let (written, report) = pdb::write(&source, Default::default()).unwrap();
+    let (written, report) = pdb::write(&source).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
         report.omissions,
@@ -1174,7 +1139,7 @@ fn coordination_link_records_would_not_select_is_reported() {
         .map(|line| format!("{line}\n"))
         .collect::<String>();
     let source = interpretation(&text);
-    let (written, report) = pdb::write(&source, Default::default()).unwrap();
+    let (written, report) = pdb::write(&source).unwrap();
     assert_eq!(records(&written, "LINK").len(), 1);
     assert!(report.omissions.is_empty());
     assert_eq!(
@@ -1218,7 +1183,7 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
     let agreeing = [full.provenance().clone(), full.provenance().clone()];
     let mut pdb_source = PdbSource::structure_set(&set);
     pdb_source.provenance = Some(&agreeing);
-    let (written, report) = pdb::write(pdb_source, options.clone()).unwrap();
+    let (written, report) = pdb::write_with(pdb_source, &options).unwrap();
     assert_eq!(records(&written, "LINK").len(), 4);
     // They are the entry's own four records.
     let source_links = RUBREDOXIN
@@ -1238,16 +1203,16 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
     let differing = [full.provenance().clone(), partial.provenance().clone()];
     let mut pdb_source2 = PdbSource::structure_set(&set);
     pdb_source2.provenance = Some(&differing);
-    let (written, report) = pdb::write(pdb_source2, options.clone()).unwrap();
+    let (written, report) = pdb::write_with(pdb_source2, &options).unwrap();
     assert_eq!(records(&written, "LINK").len(), 3);
     assert_eq!(records(&written, "LINK"), source_links[1..]);
     let differing_written = written.clone();
     assert!(report
         .omissions
         .contains(&WriteOmission::Coordination { records: 1 }));
-    let reread = pdb::parse_str(&written, Default::default())
+    let reread = pdb::parse(&written)
         .unwrap()
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .unwrap();
     assert_eq!(reread.structure_set().len(), 2);
     for (geometry, source) in reread.structure_set().iter().zip(&set) {
@@ -1263,13 +1228,13 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
     let reversed = [partial.provenance().clone(), full.provenance().clone()];
     let mut pdb_source3 = PdbSource::structure_set(&set);
     pdb_source3.provenance = Some(&reversed);
-    let written = pdb::write(pdb_source3, options.clone()).unwrap().0;
+    let written = pdb::write_with(pdb_source3, &options).unwrap().0;
     assert_eq!(records(&written, "LINK").len(), 3);
     assert_eq!(written, differing_written);
 
     let mut pdb_source4 = PdbSource::structure_set(&set);
     pdb_source4.provenance = Some(std::slice::from_ref(full.provenance()));
-    let error = pdb::write(pdb_source4, options).unwrap_err();
+    let error = pdb::write_with(pdb_source4, &options).unwrap_err();
     assert_eq!(
         issue(&error),
         &PdbWriteErrorKind::ProvenanceCountMismatch(LengthMismatch::new(
@@ -1302,10 +1267,7 @@ fn writing_grows_linearly_with_a_molecule_s_atoms() {
         for index in 1..carbons {
             text += &format!("CONECT{index:>5}{:>5}\n", index + 1);
         }
-        let read = pdb::parse_str(&text, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
+        let read = pdb::parse(&text).unwrap().interpret().unwrap();
         assert_eq!(read.structure().topology().molecule_count(), 1);
         let options = PdbWriteOptions {
             implicit_hydrogens: UnrepresentablePolicy::Omit,
@@ -1314,7 +1276,7 @@ fn writing_grows_linearly_with_a_molecule_s_atoms() {
         (0..5)
             .map(|_| {
                 let start = std::time::Instant::now();
-                pdb::write(read.structure(), options.clone()).unwrap();
+                pdb::write_with(read.structure(), &options).unwrap();
                 start.elapsed()
             })
             .min()
@@ -1330,9 +1292,7 @@ fn writing_grows_linearly_with_a_molecule_s_atoms() {
 
 #[test]
 fn waters_built_from_smiles_take_the_names_of_the_water_template() {
-    let topology = smiles::read("[H]O[H].[H]O[H]", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read("[H]O[H].[H]O[H]").unwrap();
     let points = [
         Point3::new(0.96, 0.0, 0.0),
         Point3::new(0.0, 0.0, 0.0),
@@ -1346,7 +1306,7 @@ fn waters_built_from_smiles_take_the_names_of_the_water_template() {
         implicit_hydrogens: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    let (text, _) = pdb::write(&structure, options).unwrap();
+    let (text, _) = pdb::write_with(&structure, &options).unwrap();
     let names = text
         .lines()
         .filter(|line| line.starts_with("HETATM"))

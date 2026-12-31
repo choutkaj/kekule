@@ -135,9 +135,7 @@ fn rule_metadata_is_optional_but_smirks_and_parameter_values_are_required() {
     let xml = ROSEMARY.replace("id=\"b1\"", "name=\"custom bond\"");
     assert_ne!(xml, ROSEMARY);
     let ff = ForceField::from_offxml(&xml).unwrap();
-    let molecule = kekule::smiles::read("[H][H]", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = kekule::smiles::read("[H][H]").unwrap();
     // Explicitly append a final anonymous rule to ensure IDs are not assignment keys.
     let xml = xml.replace("</Bonds>", "<Bond smirks=\"[#1:1]-[#1:2]\" length=\".74*angstrom\" k=\"1*kcal/(mol*angstrom**2)\"/></Bonds>");
     let labels = ForceField::from_offxml(&xml)

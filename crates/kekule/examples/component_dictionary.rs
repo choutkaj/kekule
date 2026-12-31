@@ -22,7 +22,7 @@ use kekule::components::{
     COMPONENT_DICTIONARY_VERSION,
 };
 use kekule::diagnostics::DiagnosticKind;
-use kekule::mmcif::{parse_str, MmcifBlock, MmcifDocument, MmcifParseOptions};
+use kekule::mmcif::{self, MmcifBlock, MmcifDocument};
 use sha2::{Digest, Sha256};
 
 const URL: &str = "https://files.wwpdb.org/pub/pdb/data/monomers/";
@@ -183,7 +183,7 @@ fn read_variants(path: &Path) -> Result<BTreeMap<String, MmcifDocument>> {
     })?;
     texts
         .into_iter()
-        .map(|(parent, text)| Ok((parent, parse_str(&text, MmcifParseOptions::default())?)))
+        .map(|(parent, text)| Ok((parent, mmcif::parse(&text)?)))
         .collect()
 }
 
@@ -228,7 +228,7 @@ fn for_each_entry(
 type Converted = std::result::Result<ComponentDictionaryEntry, Unconverted>;
 
 fn read_entry(id: &str, text: &str, variants: Option<&MmcifDocument>) -> Result<Converted> {
-    let document = parse_str(text, MmcifParseOptions::default())?;
+    let document = mmcif::parse(text)?;
     let block = &document.blocks()[0];
     let mut entry = match ComponentDictionaryEntry::from_mmcif_block(block) {
         Ok(entry) => entry,

@@ -178,7 +178,7 @@ fn round_trip_structure(
     label: &str,
 ) -> Result<Structure, String> {
     let structure = interpretation.structure();
-    let written = match pdb::write(interpretation, Default::default()).map(|(text, _)| text) {
+    let written = match pdb::write(interpretation).map(|(text, _)| text) {
         Ok(written) => written,
         Err(error) => {
             let Some(issue) = error.format_detail::<kekule::pdb::PdbWriteErrorKind>() else {
@@ -193,15 +193,15 @@ fn round_trip_structure(
             return Err(error.to_string());
         }
     };
-    let reread = pdb::parse_str(&written, Default::default())
-        .and_then(|document| document.interpret(Default::default()))
+    let reread = pdb::parse(&written)
+        .and_then(|document| document.interpret())
         .unwrap_or_else(|error| panic!("{label}: written PDB does not read back: {error}"));
     assert_same_structure(
         reread.structure().as_structure_view(),
         structure.as_structure_view(),
         label,
     );
-    let again = pdb::write(&reread, Default::default())
+    let again = pdb::write(&reread)
         .map(|(text, _)| text)
         .unwrap_or_else(|error| panic!("{label}: reread structure does not write: {error}"));
     assert!(
@@ -213,18 +213,18 @@ fn round_trip_structure(
 
 fn round_trip_structure_set(interpretation: &StructureSetInterpretation, label: &str) {
     let structures = interpretation.structure_set();
-    let written = pdb::write(interpretation, Default::default())
+    let written = pdb::write(interpretation)
         .map(|(text, _)| text)
         .unwrap_or_else(|error| panic!("{label}: structures do not write: {error}"));
-    let reread = pdb::parse_str(&written, Default::default())
-        .and_then(|document| document.interpret_structure_set(Default::default()))
+    let reread = pdb::parse(&written)
+        .and_then(|document| document.interpret_structure_set())
         .unwrap_or_else(|error| panic!("{label}: written structures do not read back: {error}"));
     let reread_set = reread.structure_set();
     assert_eq!(reread_set.len(), structures.len(), "{label}: structures");
     for (index, (left, right)) in reread_set.iter().zip(structures.iter()).enumerate() {
         assert_same_structure(left, right, &format!("{label} model {index}"));
     }
-    let again = pdb::write(&reread, Default::default())
+    let again = pdb::write(&reread)
         .map(|(text, _)| text)
         .unwrap_or_else(|error| panic!("{label}: reread structures do not write: {error}"));
     assert!(
@@ -240,14 +240,14 @@ fn curated_biomolecules_round_trip_through_pdb() {
     let mut multi_model = 0;
     for path in curated_bio() {
         let label = path.file_name().unwrap().to_string_lossy().into_owned();
-        let Ok(document) = mmcif::parse_str(&read_gzip(&path), Default::default()) else {
+        let Ok(document) = mmcif::parse(&read_gzip(&path)) else {
             continue;
         };
         let first = StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         };
-        let Ok(interpretation) = document.interpret(first) else {
+        let Ok(interpretation) = document.interpret_with(&first) else {
             continue;
         };
         match round_trip_structure(&interpretation, &label) {
@@ -257,7 +257,7 @@ fn curated_biomolecules_round_trip_through_pdb() {
                 continue;
             }
         }
-        if let Ok(interpretation) = document.interpret_structure_set(Default::default()) {
+        if let Ok(interpretation) = document.interpret_structure_set() {
             if interpretation.structure_set().len() > 1 {
                 round_trip_structure_set(&interpretation, &label);
                 multi_model += 1;

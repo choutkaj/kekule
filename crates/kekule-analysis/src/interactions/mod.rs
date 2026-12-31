@@ -49,7 +49,7 @@
 //!
 //! // Two waters 2.9 Å apart, the first donating a hydrogen to the second
 //! // in heavy-atom mode (hydrogens implicit).
-//! let topology = std::sync::Arc::new(kekule::smiles::read("O.O", &Default::default())?.topology);
+//! let topology = std::sync::Arc::new(kekule::smiles::read("O.O")?);
 //! let points = [Point3::new(0.0, 0.0, 0.0), Point3::new(2.9, 0.0, 0.0)];
 //! let positions = Positions::from_angstrom(points)?;
 //! let structure = Structure::new(topology.clone(), positions)?;
@@ -62,7 +62,6 @@
 //!     &structure,
 //!     &first,
 //!     &second,
-//!     &InteractionCriteria::default(),
 //! )?;
 //! let bond = &found.interactions()[0];
 //! assert_eq!(bond.kind, InteractionKind::HydrogenBond);
@@ -99,4 +98,7 @@ pub use occupancy::{
 pub use records::{
     Interaction, InteractionAngle, InteractionEnd, InteractionKind, InteractionRole, Interactions,
 };
-pub use search::{find_interactions_between, find_interactions_within, InteractionSide};
+pub use search::{
+    find_interactions_between, find_interactions_between_with, find_interactions_within,
+    find_interactions_within_with, InteractionSide,
+};

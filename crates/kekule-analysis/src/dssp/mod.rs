@@ -40,11 +40,11 @@
 //!     "ATOM      8  O   GLY A   2       6.100   1.680   0.000  1.00  0.00           O\n",
 //!     "END\n",
 //! );
-//! let structure = pdb::parse_str(entry, Default::default())?
-//!     .interpret(Default::default())?
+//! let structure = pdb::parse(entry)?
+//!     .interpret()?
 //!     .into_structure();
 //!
-//! let result = dssp::assign(&structure, DsspOptions::default())?;
+//! let result = dssp::assign(&structure)?;
 //! let residues = result.residues().collect::<Vec<_>>();
 //! assert_eq!(residues.len(), 2);
 //! assert_eq!(residues[0].chain_break, DsspChainBreak::NewChain);
@@ -64,7 +64,7 @@ mod assignment;
 mod kernel;
 
 pub use assignment::{
-    assign, DsspBetaPartner, DsspBridgeDirection, DsspChainBreak, DsspHelixPosition,
+    assign, assign_with, DsspBetaPartner, DsspBridgeDirection, DsspChainBreak, DsspHelixPosition,
     DsspHydrogenBond, DsspLimits, DsspOptions, DsspPlan, DsspReport, DsspResidue,
     DsspResidueSource, DsspResult, DsspSecondaryStructure, DsspSkipReason, DsspSkippedResidue,
     DsspStatistics,

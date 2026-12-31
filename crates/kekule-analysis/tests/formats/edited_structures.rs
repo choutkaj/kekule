@@ -1,7 +1,6 @@
 //! Structures edited after reading keep their hierarchy identifiers, atom
 //! order, and connection records consistent for the writers.
 use kekule_analysis::build::placement::{self, Placement};
-use kekule_chem::hydrogens::AddHydrogensOptions;
 use kekule_chem::perception::Perception;
 use kekule_core::diagnostics::UnrepresentablePolicy;
 use kekule_core::math::Point3;
@@ -35,10 +34,7 @@ fn entry(records: &[String]) -> String {
 }
 
 fn read(text: &str) -> StructureInterpretation {
-    pdb::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    pdb::parse(text).unwrap().interpret().unwrap()
 }
 
 fn records<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
@@ -57,7 +53,7 @@ fn hydrogens_added(
     let (mut editor, mut positions) = placement::start(structure);
     let added = Placement::new(&mut editor, &mut positions)
         .unwrap()
-        .add_hydrogens(atoms.iter().copied(), AddHydrogensOptions::default())
+        .add_hydrogens(atoms.iter().copied())
         .unwrap();
     assert!(!added.added.is_empty());
     placement::finish(structure, editor, &positions).unwrap()
@@ -91,7 +87,7 @@ fn added_hydrogens_join_their_residue_in_hierarchy_order() {
     let oxygen = atom(&source.topology().edit(), 0);
     let (edited, _) = hydrogens_added(&source, &[oxygen]);
     // The hydrogens follow the second water in atom order.
-    let error = pdb::write(&edited, omit_hydrogens()).unwrap_err();
+    let error = pdb::write_with(&edited, &omit_hydrogens()).unwrap_err();
     assert!(
         matches!(
             error.format_detail::<PdbWriteErrorKind>(),
@@ -101,7 +97,7 @@ fn added_hydrogens_join_their_residue_in_hierarchy_order() {
     );
     let (ordered, map) = edited.topology().in_hierarchy_order();
     let edited = edited.edited(ordered, &map, &[]).unwrap();
-    let (written, _) = pdb::write(&edited, omit_hydrogens()).unwrap();
+    let (written, _) = pdb::write_with(&edited, &omit_hydrogens()).unwrap();
     let residues = records(&written, "HETATM")
         .iter()
         .map(|line| line[22..26].trim().to_owned())
@@ -123,7 +119,7 @@ fn a_renamed_chain_is_written_under_its_new_identifiers() {
         edited.topology().chain_of(first).unwrap().author_id(),
         Some("B")
     );
-    let (written, _) = pdb::write(&edited, omit_hydrogens()).unwrap();
+    let (written, _) = pdb::write_with(&edited, &omit_hydrogens()).unwrap();
     assert_eq!(&records(&written, "HETATM")[0][21..22], "B");
 }
 
@@ -177,7 +173,7 @@ fn coordination_follows_its_atoms_through_edits() {
         .follow_edit(source.topology(), edited.topology(), &map);
     let mut pdb_source = PdbSource::structure(&edited);
     pdb_source.provenance = Some(std::slice::from_ref(&followed));
-    let (written, _) = pdb::write(pdb_source, omit_hydrogens()).unwrap();
+    let (written, _) = pdb::write_with(pdb_source, &omit_hydrogens()).unwrap();
     let links = records(&written, "LINK");
     assert_eq!(links.len(), 1, "{written}");
     assert_eq!(&links[0][22..26], "   3");
@@ -231,7 +227,7 @@ fn a_column_in_editor_order_follows_its_atoms_through_publication() {
     let oxygen = atom(&editor, 0);
     Placement::new(&mut editor, &mut positions)
         .unwrap()
-        .add_hydrogens([oxygen], AddHydrogensOptions::default())
+        .add_hydrogens([oxygen])
         .unwrap();
     let numbers = editor
         .atoms()
@@ -267,7 +263,7 @@ fn positions_keep_handle_order_when_an_added_atom_joins_a_residue() {
     let oxygen = atom(&editor, 0);
     Placement::new(&mut editor, &mut positions)
         .unwrap()
-        .add_hydrogens([oxygen], AddHydrogensOptions::default())
+        .add_hydrogens([oxygen])
         .unwrap();
     let mut points = before.clone();
     points.extend([Point3::new(0.09, 0.0, 0.0), Point3::new(-0.02, 0.09, 0.0)]);
@@ -293,7 +289,7 @@ fn a_followed_report_keeps_coordination_through_a_chain_rename() {
             .follow_edit(source.topology(), edited.topology(), &correspondence);
     let mut pdb_source = PdbSource::structure(&edited);
     pdb_source.provenance = Some(std::slice::from_ref(&followed));
-    let (written, _) = pdb::write(pdb_source, omit_hydrogens()).unwrap();
+    let (written, _) = pdb::write_with(pdb_source, &omit_hydrogens()).unwrap();
     let links = records(&written, "LINK");
     assert_eq!(links.len(), 2, "{written}");
     assert!(links.iter().all(|link| &link[21..22] == "B"), "{written}");
@@ -325,7 +321,7 @@ fn coordination_in_segments_that_share_residue_numbers_is_written() {
         "CONECT    3    4".to_owned(),
     ]));
     assert_eq!(source.provenance().coordination().len(), 2);
-    let (written, report) = mmcif::write([&source], Default::default()).unwrap();
+    let (written, report) = mmcif::write([&source]).unwrap();
     assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     assert_eq!(written.matches(" metalc ").count(), 2, "{written}");
 }
@@ -343,7 +339,7 @@ fn a_report_follows_its_structure_through_an_append() {
             .follow_append(zinc.topology(), edited.topology(), &appended, &published);
     let mut pdb_source = PdbSource::structure(&edited);
     pdb_source.provenance = Some(std::slice::from_ref(&followed));
-    let (written, _) = pdb::write(pdb_source, omit_hydrogens()).unwrap();
+    let (written, _) = pdb::write_with(pdb_source, &omit_hydrogens()).unwrap();
     assert_eq!(records(&written, "LINK").len(), 2, "{written}");
 }
 
@@ -411,10 +407,7 @@ fn chemistry_changes(
 }
 
 fn pdb_fixture(text: &str) -> StructureInterpretation {
-    pdb::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    pdb::parse(text).unwrap().interpret().unwrap()
 }
 
 /// A source with hydrogens added to every atom, and its provenance followed
@@ -432,10 +425,7 @@ fn with_hydrogens(
 }
 
 fn reread(written: &str) -> StructureInterpretation {
-    mmcif::parse_str(written, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    mmcif::parse(written).unwrap().interpret().unwrap()
 }
 
 #[test]
@@ -447,7 +437,7 @@ fn followed_provenance_writes_mmcif_with_added_hydrogens() {
     )));
     let mut block = mmcif::MmcifBlockSource::structure(&edited);
     block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed));
-    let (written, report) = mmcif::write([block], Default::default()).unwrap();
+    let (written, report) = mmcif::write([block]).unwrap();
     assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     assert_eq!(written.matches(" metalc ").count(), 4, "{written}");
     let reread = reread(&written);
@@ -469,7 +459,7 @@ fn added_hydrogens_keep_their_bonds_through_mmcif() {
         include_str!("../../../kekule/tests/fixtures/pdb/1AKE.pdb"),
     ] {
         let (edited, _) = with_hydrogens(&pdb_fixture(text));
-        let (written, _) = mmcif::write([&edited], Default::default()).unwrap();
+        let (written, _) = mmcif::write([&edited]).unwrap();
         let reread = reread(&written);
         let changes = chemistry_changes(&edited, reread.structure());
         assert!(
@@ -501,13 +491,10 @@ fn followed_provenance_writes_mmcif_with_a_molecule_added_outside_the_hierarchy(
             .follow_edit(source.topology(), edited.topology(), &correspondence);
     let mut block = mmcif::MmcifBlockSource::structure(&edited);
     block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed));
-    let (written, _) = mmcif::write([block], Default::default()).unwrap();
+    let (written, _) = mmcif::write([block]).unwrap();
     // The zincs keep their coordination; the sodium is an asym of its own.
     assert_eq!(written.matches(" metalc ").count(), 2, "{written}");
-    let reread = mmcif::parse_str(&written, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let reread = mmcif::parse(&written).unwrap().interpret().unwrap();
     assert_eq!(reread.provenance().coordination().len(), 2);
     assert_eq!(reread.structure().atom_count(), edited.atom_count());
     let chains = reread
@@ -598,7 +585,7 @@ fn reread_ha_as_h2(between: bool) -> (Vec<String>, bool) {
             (Point3::new(moved[0], moved[1], moved[2])).scaled(Length::from_angstrom(1.0).as_nm());
     }
     let (renamed, _) = placement::finish(&edited, editor, &positions).unwrap();
-    let (written, _) = mmcif::write([&renamed], Default::default()).unwrap();
+    let (written, _) = mmcif::write([&renamed]).unwrap();
     let reread = reread(&written);
     let issues = reread
         .report()
@@ -638,15 +625,14 @@ fn a_hydrogen_named_after_another_atom_reads_back_reported() {
 fn added_hydrogens_on_a_residue_after_a_gap_write_without_a_report() {
     // KRas starts at residue 14, whose N has one fixed hydrogen for the gap
     // before it; an added hydrogen takes its place.
-    let source = mmcif::parse_str(
-        include_str!("../../../kekule/tests/fixtures/mmcif/6OIM.cif"),
-        Default::default(),
-    )
+    let source = mmcif::parse(include_str!(
+        "../../../kekule/tests/fixtures/mmcif/6OIM.cif"
+    ))
     .unwrap()
-    .interpret(Default::default())
+    .interpret()
     .unwrap();
     let (edited, _) = with_hydrogens(&source);
-    let (written, report) = mmcif::write([&edited], Default::default()).unwrap();
+    let (written, report) = mmcif::write([&edited]).unwrap();
     assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     let changes = chemistry_changes(&edited, reread(&written).structure());
     assert!(
@@ -685,12 +671,12 @@ fn a_hydrogen_added_beside_one_under_an_older_name_takes_the_other_name() {
     let carbon = leucine(&editor, "CB");
     Placement::new(&mut editor, &mut positions)
         .unwrap()
-        .add_hydrogens([carbon], AddHydrogensOptions::default())
+        .add_hydrogens([carbon])
         .unwrap();
     // The new hydrogen is `HB3`.
     leucine(&editor, "HB3");
     let (renamed, _) = placement::finish(&edited, editor, &positions).unwrap();
-    let (written, _) = mmcif::write([&renamed], Default::default()).unwrap();
+    let (written, _) = mmcif::write([&renamed]).unwrap();
     let changes = chemistry_changes(&renamed, reread(&written).structure());
     assert!(
         changes.is_empty(),
@@ -715,7 +701,7 @@ fn a_hydrogen_far_from_the_atom_its_name_places_it_on_keeps_its_place() {
         })
         .unwrap();
     let (renamed, _) = self::edited(&edited, |editor| rename(editor, hydrogen, "H2"));
-    let (written, _) = mmcif::write([&renamed], Default::default()).unwrap();
+    let (written, _) = mmcif::write([&renamed]).unwrap();
     let reread = reread(&written);
     let changes = chemistry_changes(&renamed, reread.structure());
     assert!(
@@ -767,7 +753,7 @@ fn atoms_left_unbonded_that_readers_bond_are_reported() {
 
     let edited = crambin_with_links_deleted();
     // No record keeps the atoms apart, so writing fails by default.
-    let error = pdb::write(&edited, PdbWriteOptions::default()).unwrap_err();
+    let error = pdb::write(&edited).unwrap_err();
     assert!(
         matches!(
             error.format_detail::<kekule_io::pdb::PdbWriteErrorKind>(),
@@ -781,7 +767,7 @@ fn atoms_left_unbonded_that_readers_bond_are_reported() {
             .ends_with("are not bonded, but a reader bonds them from their distance."),
         "{error}"
     );
-    let error = mmcif::write([&edited], MmcifWriteOptions::default()).unwrap_err();
+    let error = mmcif::write([&edited]).unwrap_err();
     assert!(
         matches!(
             error.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
@@ -814,9 +800,9 @@ fn atoms_left_unbonded_that_readers_bond_are_reported() {
     };
     let mut expected = bonded.to_vec();
     expected.sort();
-    let (written, report) = pdb::write(
+    let (written, report) = pdb::write_with(
         &edited,
-        PdbWriteOptions {
+        &PdbWriteOptions {
             chemistry: UnrepresentablePolicy::Omit,
             ..PdbWriteOptions::default()
         },
@@ -827,9 +813,9 @@ fn atoms_left_unbonded_that_readers_bond_are_reported() {
         [WriteOmission::InferredBonds { bonds: 2 }]
     );
     assert_eq!(changed(pdb_fixture(&written).structure()), expected);
-    let (written, report) = mmcif::write(
+    let (written, report) = mmcif::write_with(
         [&edited],
-        MmcifWriteOptions {
+        &MmcifWriteOptions {
             chemistry: UnrepresentablePolicy::Omit,
             ..MmcifWriteOptions::default()
         },
@@ -842,8 +828,8 @@ fn atoms_left_unbonded_that_readers_bond_are_reported() {
     assert_eq!(changed(reread(&written).structure()), expected);
     // Crambin as read keeps both bonds, so nothing is left out.
     let source = pdb_fixture(include_str!("../../../kekule/tests/fixtures/pdb/1CRN.pdb"));
-    let (_, report) = pdb::write(source.structure(), PdbWriteOptions::default()).unwrap();
+    let (_, report) = pdb::write(source.structure()).unwrap();
     assert!(report.omissions.is_empty(), "{:?}", report.omissions);
-    let (_, report) = mmcif::write([source.structure()], MmcifWriteOptions::default()).unwrap();
+    let (_, report) = mmcif::write([source.structure()]).unwrap();
     assert!(report.omissions.is_empty(), "{:?}", report.omissions);
 }

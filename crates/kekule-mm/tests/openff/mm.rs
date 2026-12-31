@@ -14,7 +14,7 @@ use kekule::units::Time;
 use kekule_mm::openff::{ForceField, ParameterizedTopology};
 use kekule_mm::{ForceFieldErrorKind, MmPotential, MmSystemErrorKind};
 use kekule_potentials::{
-    minimize, ComponentKey, EvaluationError, EvaluationErrorKind, MinimizationScope,
+    minimize, minimize_with, ComponentKey, EvaluationError, EvaluationErrorKind, MinimizationScope,
     MinimizationStatus, MinimizeOptions, Potential, SingularGeometry, TermKey, Workspace,
 };
 
@@ -48,9 +48,7 @@ const GEOMETRY: [[f64; 3]; 7] = [
 ];
 
 fn acetaldehyde() -> Arc<Topology> {
-    let molecule = kekule::smiles::read(ACETALDEHYDE, &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = kekule::smiles::read(ACETALDEHYDE).unwrap();
     Arc::new(molecule)
 }
 
@@ -437,7 +435,7 @@ fn minimization_reaches_a_stationary_point_without_changing_its_input() {
         max_iterations: 5_000,
         ..MinimizeOptions::default()
     };
-    let result = minimize(&potential, structure.as_structure_view(), &options).unwrap();
+    let result = minimize_with(&potential, structure.as_structure_view(), &options).unwrap();
     assert_eq!(result.status, MinimizationStatus::Converged);
     assert_eq!(structure, original);
     let initial = result.initial_energy.total().as_kj_per_mol();
@@ -482,7 +480,7 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
         scope: Some(MinimizationScope::moving(moving.clone())),
         ..options.clone()
     };
-    let result = minimize(&potential, structure.as_structure_view(), &scoped).unwrap();
+    let result = minimize_with(&potential, structure.as_structure_view(), &scoped).unwrap();
     assert_eq!(result.status, MinimizationStatus::Converged);
     assert!(result.max_gradient <= 1e-3);
     let before = structure.positions().values();
@@ -517,7 +515,7 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
             .to_mm_system()
             .unwrap(),
     );
-    let isolated = minimize(&single, alone.as_structure_view(), &options).unwrap();
+    let isolated = minimize_with(&single, alone.as_structure_view(), &options).unwrap();
     let shift = after[7..]
         .iter()
         .zip(isolated.positions.values())
@@ -596,7 +594,7 @@ fn potentials_are_shareable_trait_objects() {
     ));
     let structure = structure(&topology);
     let view: StructureView<'_> = structure.as_structure_view();
-    let result = minimize(potential.as_ref(), view, &MinimizeOptions::default()).unwrap();
+    let result = minimize(potential.as_ref(), view).unwrap();
     assert!(result.iterations > 0);
 }
 

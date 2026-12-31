@@ -9,7 +9,7 @@ use kekule_io::formats::*;
 use kekule_io::mmcif::*;
 
 fn document(rows: &str) -> MmcifDocument {
-    parse_str(
+    parse_with(
         &format!(
             "data_alternates\nloop_\n\
 _atom_site.id\n\
@@ -27,7 +27,7 @@ _atom_site.Cartn_y\n\
 _atom_site.Cartn_z\n\
 _atom_site.pdbx_PDB_model_num\n{rows}\n"
         ),
-        Default::default(),
+        &Default::default(),
     )
     .unwrap()
 }
@@ -44,7 +44,7 @@ fn selected(
     document: &MmcifDocument,
     policy: AltLocPolicy,
 ) -> Result<StructureInterpretation, FormatError> {
-    document.interpret(StructureInterpretOptions {
+    document.interpret_with(&StructureInterpretOptions {
         altloc_policy: policy,
         ..StructureInterpretOptions::default()
     })
@@ -63,7 +63,7 @@ fn choices(result: &StructureInterpretation) -> Vec<Vec<String>> {
 fn mmcif_altloc_default_keeps_residue_coherent_and_shared_atoms() {
     let source = document(CROSSED);
     let original = source.clone();
-    let result = source.interpret(Default::default()).unwrap();
+    let result = source.interpret().unwrap();
     assert_eq!(source, original);
     assert_eq!(
         source.blocks()[0]
@@ -120,7 +120,7 @@ fn mmcif_altloc_exact_and_preferred_selection_are_distinct() {
 #[test]
 fn mmcif_altloc_ties_and_unknown_occupancies_are_reported() {
     let source = document("1 C C1 LIG X 1 1 . B ? 1 0 0 1\n2 C C1 LIG X 1 1 . A . 0 0 0 1");
-    let result = source.interpret(Default::default()).unwrap();
+    let result = source.interpret().unwrap();
     assert_eq!(choices(&result), [vec!["A"]]);
     // The tie keeps the first label by label order, which no issue reports.
     let issues = &result.report().issues;
@@ -144,7 +144,7 @@ fn mmcif_altloc_ties_and_unknown_occupancies_are_reported() {
 #[test]
 fn mmcif_altloc_incomplete_alternatives_are_never_patched() {
     let source = document("1 C C1 LIG X 1 1 . A 0.9 0 0 0 1\n2 C C1 LIG X 1 1 . B 0.1 5 0 0 1\n3 O O1 LIG X 1 1 . B 0.1 6.2 0 0 1");
-    let result = source.interpret(Default::default()).unwrap();
+    let result = source.interpret().unwrap();
     assert_eq!(choices(&result), [vec!["B"]]);
     assert_eq!(result.structure().atom_count(), 2);
     assert!(result.report().issues.iter().any(|issue| {
@@ -194,7 +194,7 @@ fn incomplete_alternatives_are_read_where_none_is_complete() {
 /// other has.
 #[test]
 fn an_entry_whose_alternatives_all_lack_hydrogens_reads() {
-    let document = kekule_io::pdb::parse_str(
+    let document = kekule_io::pdb::parse(
         "\
 ATOM      1  N   LYS A   1       1.984   5.113  14.226  1.00  6.14           N
 ATOM      2  CA  LYS A   1       1.811   6.069  13.092  1.00  5.23           C
@@ -211,10 +211,9 @@ ATOM     12  H1 BLYS A   1       2.852   4.975  14.368  0.50  9.20           H
 ATOM     20  HD2ALYS A   1      -1.786   6.625  11.210  0.50  6.67           H
 END
 ",
-        Default::default(),
     )
     .unwrap();
-    let result = document.interpret(Default::default()).unwrap();
+    let result = document.interpret().unwrap();
     assert_eq!(result.structure().atom_count(), 10);
     let [decision] = result.report().alternate_locations.as_slice() else {
         panic!("one residue has alternatives");
@@ -265,7 +264,7 @@ fn mmcif_altloc_local_overrides_and_linked_groups() {
         .map(|residue| residue.residue.clone())
         .collect::<Vec<_>>();
     assert_eq!(
-        choices(&source.interpret(Default::default()).unwrap()),
+        choices(&source.interpret().unwrap()),
         [vec!["A"], vec!["B"]]
     );
     let result = selected(
@@ -375,7 +374,7 @@ fn mmcif_altloc_residue_identity_preserves_namespaces_and_insertion_codes() {
 #[test]
 fn mmcif_altloc_microheterogeneity_selects_one_component() {
     let source = document("1 C CA GLY X 1 1 . A 0.4 0 0 0 1\n2 C CA ALA X 1 1 . B 0.6 5 0 0 1\n3 C CB ALA X 1 1 . B 0.6 6.5 0 0 1");
-    let result = source.interpret(Default::default()).unwrap();
+    let result = source.interpret().unwrap();
     assert_eq!(choices(&result), [vec!["B"]]);
     assert_eq!(result.structure().atom_count(), 2);
     assert!(result
@@ -402,13 +401,13 @@ fn mmcif_altloc_rejects_single_label_and_duplicate_sites() {
     assert!(selected(&source, AltLocPolicy::ErrorOnAlternateLocations).is_err());
     let duplicate = document("1 C C1 LIG X 1 1 . A 1 0 0 0 1\n2 C C1 LIG X 1 1 . A 1 1 0 0 1");
     assert!(duplicate
-        .interpret(Default::default())
+        .interpret()
         .unwrap_err()
         .message()
         .contains("has two"));
     let overlapping = document("1 C C1 LIG X 1 1 . A 1 0 0 0 1\n2 C C1 LIG X 1 1 . . 1 1 0 0 1");
     assert!(overlapping
-        .interpret(Default::default())
+        .interpret()
         .unwrap_err()
         .message()
         .contains("two selected sites"));
@@ -426,7 +425,7 @@ fn with_conformations(rows: &str, mapping: &str) -> MmcifDocument {
     text.push_str(rows);
     text.push_str("\nloop_\n_atom_sites_alt_gen.ens_id\n_atom_sites_alt_gen.alt_id\n");
     text.push_str(mapping);
-    parse_str(&text, Default::default()).unwrap()
+    parse(&text).unwrap()
 }
 
 const DECLARED: &str = "1 C C1 LIG X 1 1 . A 0.9 0 0 0 1\n2 C C1 LIG X 1 1 . B 0.1 1 0 0 1\n3 C C1 LIG X 2 2 . C 0.2 5 0 0 1\n4 C C1 LIG X 2 2 . D 0.8 6 0 0 1";
@@ -435,7 +434,7 @@ const DECLARED: &str = "1 C C1 LIG X 1 1 . A 0.9 0 0 0 1\n2 C C1 LIG X 1 1 . B 0
 fn mmcif_altloc_source_combinations_constrain_default_and_exact_selection() {
     let source = with_conformations(DECLARED, "first A\nfirst C\nfirst .\nsecond B\nsecond D\n");
     let original = source.clone();
-    let result = source.interpret(Default::default()).unwrap();
+    let result = source.interpret().unwrap();
     assert_eq!(choices(&result), [vec!["A"], vec!["C"]]);
     assert_eq!(
         result.report().alternate_locations[0].reason,
@@ -460,7 +459,7 @@ fn mmcif_altloc_source_combinations_constrain_default_and_exact_selection() {
         ..AltLocSelection::default()
     };
     assert!(selected(&source, AltLocPolicy::Configured(conflict)).is_err());
-    let interpreted = source.interpret_structure_set(Default::default()).unwrap();
+    let interpreted = source.interpret_structure_set().unwrap();
     assert_eq!(interpreted.structure_set().len(), 1);
     // The default source conformation, "first", selects A at 0 Å and C at 5 Å.
     assert_eq!(
@@ -486,7 +485,7 @@ fn mmcif_altloc_source_combinations_constrain_default_and_exact_selection() {
 #[test]
 fn mmcif_altloc_source_combinations_can_cover_disjoint_parts_of_a_residue() {
     let source = with_conformations("1 C C1 LIG X 1 1 . A 0.7 0 0 0 1\n2 C C1 LIG X 1 1 . B 0.3 5 0 0 1\n3 O O1 LIG X 1 1 . C 0.7 1.2 0 0 1\n4 O O1 LIG X 1 1 . D 0.3 6.2 0 0 1", "first A\nfirst C\nsecond B\nsecond D\n");
-    let result = source.interpret(Default::default()).unwrap();
+    let result = source.interpret().unwrap();
     assert_eq!(choices(&result), [vec!["A", "C"]]);
     assert_eq!(result.structure().atom_count(), 2);
 }
@@ -501,9 +500,7 @@ fn mmcif_altloc_invalid_source_combinations_fail() {
         "one A\none B\none C\n",
     ] {
         assert!(
-            with_conformations(DECLARED, mapping)
-                .interpret(Default::default())
-                .is_err(),
+            with_conformations(DECLARED, mapping).interpret().is_err(),
             "{mapping}"
         );
     }
@@ -521,7 +518,7 @@ fn mmcif_altloc_invalid_source_combinations_fail() {
 fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
     let rows = "1 C C1 LIG X 1 1 . A 0.9 0 0 0 1\n2 O O1 LIG X 1 1 . A 0.9 1.2 0 0 1\n3 O O1 LIG X 1 1 . B 0.1 6.2 0 0 1\n4 C C1 LIG X 1 1 . B 0.1 5 0 0 1\n5 C C1 LIG X 1 1 . A 0.1 10 0 0 2\n6 O O1 LIG X 1 1 . A 0.1 11.2 0 0 2\n7 O O1 LIG X 1 1 . B 0.9 16.2 0 0 2\n8 C C1 LIG X 1 1 . B 0.9 15 0 0 2";
     let source = document(rows);
-    let result = source.interpret_structure_set(Default::default()).unwrap();
+    let result = source.interpret_structure_set().unwrap();
     assert_eq!(result.structure_set().len(), 2);
     // Each model selects its most occupied label, A in model 1 and B in model
     // 2, and both geometries list C1 before O1, as the first model's rows
@@ -573,7 +570,7 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
         .map(|residue| residue.residue.clone())
         .collect::<Vec<_>>();
     let result = source
-        .interpret_structure_set(StructureSetInterpretOptions {
+        .interpret_structure_set_with(&StructureSetInterpretOptions {
             altloc_policy: AltLocPolicy::Configured(AltLocSelection {
                 overrides: BTreeMap::from([(ids[1].clone(), "A".into())]),
                 ..AltLocSelection::default()
@@ -598,7 +595,7 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
         Some([Some(0.1), Some(0.1)].as_slice())
     );
     assert!(source
-        .interpret_structure_set(StructureSetInterpretOptions {
+        .interpret_structure_set_with(&StructureSetInterpretOptions {
             altloc_policy: AltLocPolicy::Configured(AltLocSelection {
                 groups: vec![ids],
                 ..AltLocSelection::default()
@@ -612,12 +609,12 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
 fn mmcif_altloc_structure_set_rejects_changed_chemistry_and_keeps_single_plain_model() {
     let source = document("1 C CA GLY X 1 1 . A 0.9 0 0 0 1\n2 C CA ALA X 1 1 . B 0.1 5 0 0 1\n3 C CB ALA X 1 1 . B 0.1 6.5 0 0 1\n4 C CA GLY X 1 1 . A 0.1 0 0 0 2\n5 C CA ALA X 1 1 . B 0.9 5 0 0 2\n6 C CB ALA X 1 1 . B 0.9 6.5 0 0 2");
     assert!(matches!(
-        error_detail(source.interpret_structure_set(Default::default())),
+        error_detail(source.interpret_structure_set()),
         Some(FormatErrorDetail::InconsistentAtomSet { .. })
     ));
     let plain = document("1 C C1 LIG X 1 1 . . 1 0 0 0 1");
     assert!(plain.blocks()[0].alternate_locations().unwrap().is_empty());
-    let interpreted = plain.interpret_structure_set(Default::default()).unwrap();
+    let interpreted = plain.interpret_structure_set().unwrap();
     assert_eq!(interpreted.structure_set().len(), 1);
     assert_eq!(
         geometry_atoms(interpreted.structure_set()),
@@ -648,7 +645,7 @@ fn conformations(labels: &[&str]) -> StructureSetInterpretOptions {
 fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
     let source = document(CROSSED);
     let options = conformations(&["B", "A", "B"]);
-    let result = source.interpret_structure_set(options.clone()).unwrap();
+    let result = source.interpret_structure_set_with(&options).unwrap();
     assert_eq!(result.structure_set().len(), 3);
     // C1, O1, and the shared N1, at the B, A, and B sites in turn.
     let b = vec![
@@ -673,7 +670,7 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
             .replace("B 0.8 2.4 1.2 0 1", "B 0.8 11.2 0 0 1"),
     );
     assert!(matches!(
-        error_detail(detached.interpret_structure_set(options.clone())),
+        error_detail(detached.interpret_structure_set_with(&options)),
         Some(FormatErrorDetail::InconsistentTopology { .. })
     ));
     assert_eq!(
@@ -688,7 +685,9 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
         .provenance()
         .iter()
         .all(|provenance| provenance.selected_model() == Some("1")));
-    let block = source.blocks()[0].interpret_structure_set(options).unwrap();
+    let block = source.blocks()[0]
+        .interpret_structure_set_with(&options)
+        .unwrap();
     assert_eq!(block.reports(), result.reports());
     assert_eq!(
         geometry_atoms(block.structure_set()),
@@ -707,7 +706,7 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
     );
     assert!(matches!(
         error_detail(
-            source.interpret_structure_set(StructureSetInterpretOptions {
+            source.interpret_structure_set_with(&StructureSetInterpretOptions {
                 conformations: Some(Vec::new()),
                 ..StructureSetInterpretOptions::default()
             })
@@ -715,7 +714,7 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
         Some(FormatErrorDetail::EmptyConformationSelection)
     ));
     assert!(matches!(
-        error_detail(source.interpret_structure_set(conformations(&["Z"]))),
+        error_detail(source.interpret_structure_set_with(&conformations(&["Z"]))),
         Some(FormatErrorDetail::Conformation { selection: 0, .. })
     ));
 }
@@ -724,7 +723,7 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
 fn mmcif_altloc_explicit_conformer_structure_set_rejects_microheterogeneity() {
     let source = document("1 C CA GLY X 1 1 . A 0.4 0 0 0 1\n2 C CA ALA X 1 1 . B 0.6 5 0 0 1\n3 C CB ALA X 1 1 . B 0.6 6.5 0 0 1");
     assert!(matches!(
-        error_detail(source.interpret_structure_set(conformations(&["A", "B"]))),
+        error_detail(source.interpret_structure_set_with(&conformations(&["A", "B"]))),
         Some(FormatErrorDetail::InconsistentAtomSet { .. })
     ));
 }
@@ -733,7 +732,7 @@ fn mmcif_altloc_explicit_conformer_structure_set_rejects_microheterogeneity() {
 fn mmcif_altloc_unselected_models_still_validate_alternate_sites() {
     let source = document("1 C C1 LIG X 1 1 . . 1 0 0 0 1\n2 C C1 LIG X 1 1 . A 1 0 0 0 2\n3 C C1 LIG X 1 1 . A 1 1 0 0 2");
     let error = source
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::Select("1".into()),
             ..StructureInterpretOptions::default()
         })
@@ -744,10 +743,7 @@ fn mmcif_altloc_unselected_models_still_validate_alternate_sites() {
 #[test]
 fn mmcif_altloc_mean_occupancy_does_not_favour_larger_components() {
     let source = document("1 C CA GLY X 1 1 . A 0.6 0 0 0 1\n2 C CA ALA X 1 1 . B 0.4 5 0 0 1\n3 C CB ALA X 1 1 . B 0.4 6.5 0 0 1");
-    assert_eq!(
-        choices(&source.interpret(Default::default()).unwrap()),
-        [vec!["A"]]
-    );
+    assert_eq!(choices(&source.interpret().unwrap()), [vec!["A"]]);
 }
 
 #[test]
@@ -793,7 +789,7 @@ fn mmcif_altloc_overlapping_groups_are_transitive() {
 #[test]
 fn mmcif_altloc_rejected_source_combinations_are_reported() {
     let source = with_conformations(DECLARED, "bad A\nbad B\nbad C\ngood A\ngood C\n");
-    let result = source.interpret(Default::default()).unwrap();
+    let result = source.interpret().unwrap();
     assert_eq!(choices(&result), [vec!["A"], vec!["C"]]);
     let rejected = |issue: &kekule_core::diagnostics::Issue| {
         let message = issue.message();
@@ -807,7 +803,7 @@ fn mmcif_altloc_rejected_source_combinations_are_reported() {
         .any(|issue| rejected(issue) && issue.message().contains("two selected sites")));
     let source = with_conformations(DECLARED, "bad A\ngood A\ngood C\n");
     assert!(source
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .report()
         .issues
@@ -819,14 +815,14 @@ fn mmcif_altloc_rejected_source_combinations_are_reported() {
 fn mmcif_altloc_selection_does_not_change_first_source_model() {
     let source = document("1 C CA GLY X 1 1 . A 0.1 0 0 0 7\n2 C CA GLY X 1 1 . . 1 0 0 0 2\n3 C CA ALA X 1 1 . B 0.9 0 0 0 7");
     let result = source
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         })
         .unwrap();
     assert_eq!(result.provenance().selected_model(), Some("7"));
     let other = source
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::Select("2".into()),
             ..StructureInterpretOptions::default()
         })

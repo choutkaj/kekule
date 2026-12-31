@@ -485,6 +485,8 @@ impl Drop for FileTrajectoryWriter {
 /// Writes a structure set as a trajectory file, one frame per geometry in geometry
 /// order.
 ///
+/// Uses the default options; [`write_structure_set_with()`] takes others.
+///
 /// A time order gives the frames' times and steps, and each geometry's
 /// positions, cell, properties, velocities, and forces are its frame's. A
 /// set without an order is written too; reading the file back gives a time
@@ -493,10 +495,10 @@ impl Drop for FileTrajectoryWriter {
 /// it cannot store, such as [`dcd::DcdWriteOptions::geometry_metadata`]. Each
 /// frame borrows its geometry; nothing is copied.
 ///
-/// The codec is the format of `options` or, by default, the one its
+/// The codec is the format of the options or, by default, the one its
 /// destination extension names: `.xyz`, `.dcd`, `.trr`, or `.xtc`,
 /// case-insensitively. Unknown extensions require an explicit format.
-/// `options` also sets the precision, field, and overwrite policies; by
+/// The options also set the precision, field, and overwrite policies; by
 /// default existing files are rejected. Unsupported state is rejected; no
 /// field is silently discarded. The destination is published atomically
 /// only after every frame and finalization succeeds. Empty sets are
@@ -509,7 +511,7 @@ impl Drop for FileTrajectoryWriter {
 /// ```no_run
 /// # use kekule::structure::StructureSet;
 /// # fn save(set: &StructureSet) -> Result<(), kekule_traj::TrajectoryIoError> {
-/// let report = kekule_traj::io::write_structure_set("aligned.xyz", set, Default::default())?;
+/// let report = kekule_traj::io::write_structure_set("aligned.xyz", set)?;
 /// for omission in &report.omissions {
 ///     eprintln!("left out {omission:?}");
 /// }
@@ -530,12 +532,24 @@ impl Drop for FileTrajectoryWriter {
 pub fn write_structure_set(
     path: impl AsRef<Path>,
     set: &StructureSet,
-    options: TrajectoryWriteOptions,
+) -> Result<WriteReport, TrajectoryIoError> {
+    write_structure_set_with(path, set, &Default::default())
+}
+
+/// [`write_structure_set()`] under `options`.
+///
+/// # Errors
+///
+/// As [`write_structure_set()`].
+pub fn write_structure_set_with(
+    path: impl AsRef<Path>,
+    set: &StructureSet,
+    options: &TrajectoryWriteOptions,
 ) -> Result<WriteReport, TrajectoryIoError> {
     let path = path.as_ref();
-    resolve_format(path, &options)?;
+    resolve_format(path, options)?;
     check_structure_set(set)?;
-    let mut writer = create_trajectory_writer(path, set.shared_topology(), options)?;
+    let mut writer = create_trajectory_writer_with(path, set.shared_topology(), options)?;
     for geometry in set {
         writer.write_frame(geometry)?;
     }
@@ -562,7 +576,7 @@ pub fn write_structure_set(
 /// use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission};
 /// use kekule_traj::io::{write_structure_set_to, TrajectoryWriteOptions};
 /// use kekule_traj::TrajectoryFormat;
-/// # let topology = kekule::smiles::read("[He]", &Default::default())?.topology;
+/// # let topology = kekule::smiles::read("[He]")?;
 /// # let points = vec![Point3::new(1.5, 0.0, 0.0)];
 /// # let mut geometry = Geometry::new(Positions::from_angstrom(points)?);
 /// # geometry.set_time(Some(Time::from_ps(0.0)))?;
@@ -574,7 +588,7 @@ pub fn write_structure_set(
 /// let mut stream = Cursor::new(Vec::new());
 /// let mut options = TrajectoryWriteOptions::new(TrajectoryFormat::Dcd);
 /// options.dcd_options.geometry_metadata = UnrepresentablePolicy::Omit;
-/// let report = write_structure_set_to(&mut stream, &set, options)?;
+/// let report = write_structure_set_to(&mut stream, &set, &options)?;
 /// let omitted = WriteOmission::GeometryState { field: GeometryField::Time, geometries: 1 };
 /// assert!(report.omissions.contains(&omitted));
 /// assert!(!stream.into_inner().is_empty());
@@ -588,10 +602,10 @@ pub fn write_structure_set(
 /// [`create_trajectory_stream_writer`], the codec's
 /// [`TrajectoryWriter::write_frame`] and [`TrajectoryStreamWriter::finish`].
 /// Output before a failure has already reached `writer`.
-pub fn write_structure_set_to<W: Write + Seek + ?Sized>(
-    writer: &mut W,
+pub fn write_structure_set_to(
+    writer: impl Write + Seek,
     set: &StructureSet,
-    options: TrajectoryWriteOptions,
+    options: &TrajectoryWriteOptions,
 ) -> Result<WriteReport, TrajectoryIoError> {
     check_structure_set(set)?;
     let mut writer = create_trajectory_stream_writer(writer, set.shared_topology(), options)?;
@@ -631,8 +645,9 @@ fn check_structure_set(set: &StructureSet) -> Result<(), TrajectoryIoError> {
 pub fn create_trajectory_stream_writer<W: Write + Seek>(
     writer: W,
     topology: impl Into<Arc<Topology>>,
-    options: TrajectoryWriteOptions,
+    options: &TrajectoryWriteOptions,
 ) -> Result<TrajectoryStreamWriter<W>, TrajectoryIoError> {
+    let options = options.clone();
     let format = options.format.ok_or_else(|| {
         codec_context(
             TrajectoryIoErrorKind::UnknownFormat,
@@ -738,7 +753,9 @@ pub(super) fn resolve_format(
 
 /// Creates a strict path writer backed by a temporary sibling file.
 ///
-/// The codec is the format of `options` or, by default, the one the
+/// Uses the default options; [`create_trajectory_writer_with()`] takes others.
+///
+/// The codec is the format of the options or, by default, the one the
 /// destination extension names, as for [`write_structure_set`].
 ///
 /// # Errors
@@ -753,8 +770,21 @@ pub(super) fn resolve_format(
 pub fn create_trajectory_writer(
     path: impl AsRef<Path>,
     topology: impl Into<Arc<Topology>>,
-    options: TrajectoryWriteOptions,
 ) -> Result<FileTrajectoryWriter, TrajectoryIoError> {
+    create_trajectory_writer_with(path, topology, &Default::default())
+}
+
+/// [`create_trajectory_writer()`] under `options`.
+///
+/// # Errors
+///
+/// As [`create_trajectory_writer()`].
+pub fn create_trajectory_writer_with(
+    path: impl AsRef<Path>,
+    topology: impl Into<Arc<Topology>>,
+    options: &TrajectoryWriteOptions,
+) -> Result<FileTrajectoryWriter, TrajectoryIoError> {
+    let options = options.clone();
     let topology = topology.into();
     let destination = path.as_ref().to_path_buf();
     let format = resolve_format(&destination, &options)?;

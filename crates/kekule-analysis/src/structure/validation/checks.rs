@@ -20,16 +20,30 @@ use crate::diagnostics::AnalysisError;
 use crate::diagnostics::AnalysisErrorKind;
 
 /// Validates the chemistry and geometry of the structure `view` shows around
-/// `atoms`, or of every atom when `None`, against `options`. An issue is
+/// `atoms`, or of every atom when `None`, against the options. An issue is
 /// reported when one of its atoms is among `atoms`; the
 /// [module](super) describes each check.
 ///
+/// Uses the default options; [`validate_with()`] takes others.
+///
 /// # Errors
 ///
-/// [`AnalysisErrorKind::InvalidValidationOption`] when a threshold of `options` is
+/// [`AnalysisErrorKind::InvalidValidationOption`] when a threshold of the options is
 /// outside its range, and [`AnalysisErrorKind::TopologyMismatch`] when `atoms`
 /// belongs to another topology layout.
 pub fn validate(
+    view: StructureView<'_>,
+    atoms: Option<&AtomSelection>,
+) -> Result<ValidationReport, AnalysisError> {
+    validate_with(view, atoms, &Default::default())
+}
+
+/// [`validate()`] under `options`.
+///
+/// # Errors
+///
+/// As [`validate()`].
+pub fn validate_with(
     view: StructureView<'_>,
     atoms: Option<&AtomSelection>,
     options: &ValidationOptions,

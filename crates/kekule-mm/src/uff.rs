@@ -12,7 +12,7 @@
 //! ```
 //! use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
 //!
-//! let topology = smiles::read("[H]C([H])=O", &Default::default())?.topology;
+//! let topology = smiles::read("[H]C([H])=O")?;
 //! let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
 //! let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 //! let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())?;

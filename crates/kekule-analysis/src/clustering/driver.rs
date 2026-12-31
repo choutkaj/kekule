@@ -349,6 +349,8 @@ impl FittedAtoms {
 /// Leader clustering of `set` on fitted RMSD within `radius`, a finite,
 /// nonnegative length.
 ///
+/// Uses the default options; [`cluster_by_radius_with()`] takes others.
+///
 /// With `log_weights`, one optional natural-log weight per geometry, it
 /// clusters the geometries that have one, visited by descending weight,
 /// so the heaviest member of a cluster leads it; the others are in no
@@ -357,7 +359,7 @@ impl FittedAtoms {
 ///
 /// Each member joins the cluster whose representative is nearest by
 /// RMSD after a [`fit`](crate::alignment::fit) over `atoms` with the fit
-/// weights of `options`, if that RMSD is at most `radius`; ties keep the
+/// weights of the options, if that RMSD is at most `radius`; ties keep the
 /// earlier cluster. Otherwise it founds and represents a new cluster.
 /// Every member is within `radius` of its representative, and
 /// representatives are farther than `radius` apart. Clusters are numbered
@@ -383,15 +385,30 @@ impl FittedAtoms {
 ///   [`AtomCorrespondence`](crate::alignment::AtomCorrespondence).
 /// - [`AnalysisErrorKind::Alignment`] when `atoms` does not belong to the
 ///   layout of `set`, has fewer than three pairs, or the explicit weights of
-///   `options` are invalid. A failed fit is wrapped in
+///   the options are invalid. A failed fit is wrapped in
 ///   [`AnalysisErrorKind::Item`] naming the geometry being placed.
 pub fn cluster_by_radius<'a>(
     set: &StructureSet,
     radius: Length,
     atoms: impl Into<FitAtoms<'a>>,
     log_weights: Option<&[Option<f64>]>,
-    options: AlignmentOptions<'_>,
 ) -> Result<Clustering, AnalysisError> {
+    cluster_by_radius_with(set, radius, atoms, log_weights, &Default::default())
+}
+
+/// [`cluster_by_radius()`] under `options`.
+///
+/// # Errors
+///
+/// As [`cluster_by_radius()`].
+pub fn cluster_by_radius_with<'a>(
+    set: &StructureSet,
+    radius: Length,
+    atoms: impl Into<FitAtoms<'a>>,
+    log_weights: Option<&[Option<f64>]>,
+    options: &AlignmentOptions<'_>,
+) -> Result<Clustering, AnalysisError> {
+    let options = *options;
     Clustered::new(set.len(), log_weights)?.cluster_by_radius(set, radius, atoms.into(), options)
 }
 

@@ -6,7 +6,7 @@ use kekule_core::math::Point3;
 use kekule_core::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule_core::structure::{Geometry, Positions, StructureSet};
 use kekule_core::units::Time;
-use kekule_native::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
+use kekule_native::native::{self, NativeObject};
 
 use super::native_versions::resealed;
 
@@ -31,9 +31,7 @@ enum Carried {
 
 /// Three one-atom geometries at [`X`] nm carrying `carried`.
 fn geometries(carried: Carried) -> StructureSet {
-    let topology = kekule_chem::smiles::read("O", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule_chem::smiles::read("O").unwrap();
     let geometries = (0..3).map(|index| {
         let mut geometry =
             Geometry::new(Positions::from_nm([Point3::new(X[index], 0.0, 0.0)]).unwrap());
@@ -71,7 +69,7 @@ fn find(bytes: &[u8], needle: &[u8]) -> usize {
 }
 
 fn read(bytes: &[u8]) -> Result<NativeObject, FormatError> {
-    native::read(bytes, NativeReadOptions::default())
+    native::read(bytes)
 }
 
 /// `bytes` with `patch` at `offset`, resealed.
@@ -103,9 +101,7 @@ fn stored_geometry_times_values_and_positions_are_finite() {
         let set = geometries(carried);
         let case = format!("{carried:?}");
         let case = case.as_str();
-        let bytes = native::write(&set, NativeWriteOptions::default())
-            .unwrap()
-            .0;
+        let bytes = native::write(&set).unwrap().0;
         let value = find(&bytes, &VALUES[1].to_le_bytes());
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert_invalid(&patched(&bytes, value, &bad.to_le_bytes()), message, case);
@@ -142,10 +138,6 @@ fn sweep(bytes: &[u8]) {
 #[test]
 fn every_truncation_and_corruption_of_a_structure_set_fails_cleanly() {
     for carried in [Carried::TimeAndStep, Carried::Property] {
-        sweep(
-            &native::write(&geometries(carried), NativeWriteOptions::default())
-                .unwrap()
-                .0,
-        );
+        sweep(&native::write(&geometries(carried)).unwrap().0);
     }
 }

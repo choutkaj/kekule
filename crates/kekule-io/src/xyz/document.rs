@@ -185,7 +185,7 @@ impl XyzDocument {
     ///     XyzAtom::new(Element::H, Point3::new(-0.240, 0.927, 0.0)),
     /// ];
     /// let document = XyzDocument::new(vec![XyzFrame::new("water", atoms)]);
-    /// let interpretation = document.interpret_structure_set(Default::default())?;
+    /// let interpretation = document.interpret_structure_set()?;
     /// assert_eq!(interpretation.reports()[0].inferred_bonds.len(), 2);
     /// assert_eq!(document.frames()[0].atoms()[2].location().line(), 3);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -211,25 +211,36 @@ impl XyzDocument {
     /// order. Each frame infers its own
     /// connectivity, and every frame must infer the same bonds as the first.
     ///
+    /// Uses the default options; [`Self::interpret_structure_set_with`] takes others.
+    ///
     /// # Errors
     ///
     /// A [`FormatError`] of format [`Format::Xyz`]: `InvalidValue` for an
     /// unknown element, a frame without atoms, or a coordinate that is not
     /// finite or lies beyond 1e15 Å, `Unsupported` for further columns
-    /// unless `options` reports them, `Inconsistent` when the frame
+    /// unless the options report them, `Inconsistent` when the frame
     /// selection does not match the document, `Limit` when an atom has more
-    /// contacts than `options` allows, and `Chemistry` when the structure
+    /// contacts than the options allow, and `Chemistry` when the structure
     /// cannot be published. A selected frame whose atom count or element
     /// sequence differs from the first selected frame fails with
     /// [`FormatErrorDetail::InconsistentAtomSet`](kekule_core::diagnostics::FormatErrorDetail::InconsistentAtomSet),
     /// and one whose distances infer different bonds fails with
     /// [`FormatErrorDetail::InconsistentTopology`](kekule_core::diagnostics::FormatErrorDetail::InconsistentTopology);
     /// both name the frame by its zero-based index as the model ID.
-    pub fn interpret_structure_set(
+    pub fn interpret_structure_set(&self) -> Result<XyzStructureSetInterpretation, FormatError> {
+        self.interpret_structure_set_with(&Default::default())
+    }
+
+    /// [`Self::interpret_structure_set`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::interpret_structure_set`].
+    pub fn interpret_structure_set_with(
         &self,
-        options: XyzStructureSetInterpretOptions,
+        options: &XyzStructureSetInterpretOptions,
     ) -> Result<XyzStructureSetInterpretation, FormatError> {
-        interpret_xyz_structure_set(self, &options)
+        interpret_xyz_structure_set(self, options)
     }
 }
 

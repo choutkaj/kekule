@@ -19,7 +19,7 @@ fn smiles_record_preserves_name_extension_and_original_byte_spans() {
     let source = " \t[Na+].[Cl-]\t|$ion&#124;label;$,unknown:0|  sůl | sample\t ";
     let extension = "|$ion&#124;label;$,unknown:0|";
     let extension_start = source.find(extension).unwrap();
-    let error = smiles::read(source, &Default::default()).unwrap_err();
+    let error = smiles::read_record(source).unwrap_err();
     assert_eq!(byte_offset(&error), extension_start + 1);
     assert!(error.message().contains("CXSMILES"));
 
@@ -27,8 +27,8 @@ fn smiles_record_preserves_name_extension_and_original_byte_spans() {
         lenient: true,
         ..Default::default()
     };
-    let read = smiles::read(source, &lenient).unwrap();
-    assert_eq!(read, smiles::read(source, &lenient).unwrap());
+    let read = smiles::read_record_with(source, &lenient).unwrap();
+    assert_eq!(read, smiles::read_record_with(source, &lenient).unwrap());
     assert_eq!(read.name.as_deref(), Some("sůl | sample"));
     assert_eq!(read.cx_extension.as_deref(), Some(extension));
     assert_eq!(
@@ -53,7 +53,7 @@ fn smiles_record_preserves_name_extension_and_original_byte_spans() {
 #[test]
 fn smiles_document_keeps_dot_separated_components_before_interpretation() {
     let input = "[Na+].[Cl-]";
-    let interpretation = smiles::read(input, &Default::default()).expect("document reads");
+    let interpretation = smiles::read_record(input).expect("document reads");
     let topology = &interpretation.topology;
     assert_eq!(topology.atom_count(), 2);
     assert_eq!(topology.bond_count(), 0);
@@ -69,7 +69,7 @@ fn smiles_document_keeps_dot_separated_components_before_interpretation() {
 fn smiles_percent_ring_labels_consume_exactly_two_digits() {
     // `%123` is label 12 then label 3: atom 0 closes rings to atoms 5 and 8.
     let source = "C%123CCCCC%12CCC3";
-    let molecule = smiles::read(source, &Default::default()).unwrap().topology;
+    let molecule = smiles::read(source).unwrap();
     assert_eq!(molecule.atom_count(), 9);
     assert_eq!(molecule.bond_count(), 10);
     let atom = AtomIndex::new;
@@ -79,7 +79,7 @@ fn smiles_percent_ring_labels_consume_exactly_two_digits() {
 
 #[test]
 fn dot_smiles_interprets_as_connected_molecules() {
-    let interpretation = smiles::read("CC(=O)[O-].[Na+]", &Default::default()).expect("read salt");
+    let interpretation = smiles::read_record("CC(=O)[O-].[Na+]").expect("read salt");
     let topology = &interpretation.topology;
     assert_eq!(topology.molecule_count(), 2);
     let atoms = topology
@@ -100,23 +100,21 @@ fn dot_smiles_interprets_as_connected_molecules() {
 
 #[test]
 fn atom_mappings_retain_document_offsets() {
-    let interpretation = smiles::read("C.[Na+]", &Default::default()).expect("read components");
+    let interpretation = smiles::read_record("C.[Na+]").expect("read components");
     assert_eq!(interpretation.topology.atom_count(), 2);
     assert_eq!(interpretation.atom_spans[1], 2..7);
 }
 
 #[test]
 fn dot_smiles_reads_as_one_topology() {
-    let topology = smiles::read("C.O", &Default::default())
-        .expect("read components")
-        .topology;
+    let topology = smiles::read("C.O").expect("read components");
     assert_eq!(topology.atom_count(), 2);
     assert_eq!(topology.molecule_count(), 2);
 }
 
 #[test]
 fn smiles_parse_options_bound_input_atoms_and_bonds() {
-    let input_error = smiles::read(
+    let input_error = smiles::read_record_with(
         "CC",
         &SmilesReadOptions {
             max_input_bytes: 1,
@@ -126,7 +124,7 @@ fn smiles_parse_options_bound_input_atoms_and_bonds() {
     .expect_err("SMILES input byte limit should apply");
     assert!(input_error.message().contains("input"));
 
-    let atom_error = smiles::read(
+    let atom_error = smiles::read_record_with(
         "CC",
         &SmilesReadOptions {
             max_atoms: 1,
@@ -136,7 +134,7 @@ fn smiles_parse_options_bound_input_atoms_and_bonds() {
     .expect_err("SMILES atom limit should apply");
     assert!(atom_error.message().contains("atom limit"));
 
-    let bond_error = smiles::read(
+    let bond_error = smiles::read_record_with(
         "CC",
         &SmilesReadOptions {
             max_bonds: 0,
@@ -154,11 +152,11 @@ fn smiles_record_metadata_does_not_change_source_atom_order_or_connectivity() {
         ("C1.C1", vec![vec![0, 1]]),
     ] {
         let source = format!("\t{base}  molécula\twith a name ");
-        let interpreted = smiles::read(&source, &Default::default()).unwrap();
+        let interpreted = smiles::read_record(&source).unwrap();
         assert_eq!(interpreted.name.as_deref(), Some("molécula\twith a name"));
         assert_eq!(interpreted.cx_extension, None);
         assert!(interpreted.omitted_cx_fields.is_empty());
-        let bare = smiles::read(base, &Default::default()).unwrap();
+        let bare = smiles::read_record(base).unwrap();
         assert_eq!(interpreted.topology, bare.topology);
         assert_eq!(
             interpreted
@@ -184,7 +182,7 @@ fn smiles_record_metadata_does_not_change_source_atom_order_or_connectivity() {
 #[test]
 fn smiles_record_stream_locates_records_and_isolates_malformed_lines() {
     let input = b"CCO ethanol\r\n\r\nC1CC bad ring\nc1ccccc1 benzene\rO\xff water\n[Na+].[Cl-] |^1:9| salt\n";
-    let records = smiles::records(input.as_slice(), &Default::default())
+    let records = smiles::records(input.as_slice())
         .map(|record| match record {
             Ok(read) => Ok((read.line, read.name)),
             Err(error) => Err((error.kind(), error.location())),
@@ -212,7 +210,7 @@ fn smiles_record_stream_locates_records_and_isolates_malformed_lines() {
         max_input_bytes: 8,
         ..SmilesReadOptions::default()
     };
-    let limited = smiles::records(b"CCO\nCCCCCCCCCCCC\nO\n".as_slice(), &options)
+    let limited = smiles::records_with(b"CCO\nCCCCCCCCCCCC\nO\n".as_slice(), &options)
         .map(|record| record.map(|read| read.topology))
         .map(|record| record.map_err(|error| (error.kind(), error.location())))
         .collect::<Vec<_>>();
@@ -237,11 +235,11 @@ fn smiles_record_rejects_malformed_framing_and_multiple_records() {
         ("C |$line\nbreak$|", 8),
         ("C name\rnext", 6),
     ] {
-        let error = smiles::read(source, &Default::default()).unwrap_err();
+        let error = smiles::read_record(source).unwrap_err();
         assert_eq!(byte_offset(&error), offset, "{source:?}: {error}");
     }
-    assert!(smiles::read("C|r|", &Default::default()).is_err());
-    let named = smiles::read("C a name |with literal bars|", &Default::default()).unwrap();
+    assert!(smiles::read_record("C|r|").is_err());
+    let named = smiles::read_record("C a name |with literal bars|").unwrap();
     assert_eq!(named.cx_extension, None);
     assert_eq!(named.name.as_deref(), Some("a name |with literal bars|"));
 }
@@ -256,7 +254,7 @@ fn smiles_record_limits_cover_metadata_and_syntax_errors_point_into_base() {
         max_bonds: 1,
         lenient: true,
     };
-    assert!(smiles::read(source, &options).is_ok());
+    assert!(smiles::read_record_with(source, &options).is_ok());
     for (options, message) in [
         (
             SmilesReadOptions {
@@ -280,21 +278,21 @@ fn smiles_record_limits_cover_metadata_and_syntax_errors_point_into_base() {
             "bond limit",
         ),
     ] {
-        assert!(smiles::read(source, &options)
+        assert!(smiles::read_record_with(source, &options)
             .unwrap_err()
             .message()
             .contains(message));
     }
     assert_eq!(
-        byte_offset(&smiles::read("\tC( title", &Default::default()).unwrap_err()),
+        byte_offset(&smiles::read_record("\tC( title").unwrap_err()),
         3
     );
     assert_eq!(
-        byte_offset(&smiles::read("\t[CH3 title", &Default::default()).unwrap_err()),
+        byte_offset(&smiles::read_record("\t[CH3 title").unwrap_err()),
         1
     );
     assert_eq!(
-        byte_offset(&smiles::read("\tC. title", &Default::default()).unwrap_err()),
+        byte_offset(&smiles::read_record("\tC. title").unwrap_err()),
         3
     );
 }

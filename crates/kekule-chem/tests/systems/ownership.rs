@@ -45,13 +45,8 @@ fn two_atom_small(distance: f64) -> (Topology, Positions, AtomIndex, AtomIndex, 
 fn bulk_positions_copy_the_exact_slice_that_was_validated() {
     let finite = [Point3::new(1.0, 2.0, 3.0)];
     let invalid = [Point3::new(f64::NAN, 0.0, 0.0)];
-    let mut structure = Structure::new(
-        kekule_chem::smiles::read("C", &Default::default())
-            .unwrap()
-            .topology,
-        Positions::zeros(1),
-    )
-    .unwrap();
+    let mut structure =
+        Structure::new(kekule_chem::smiles::read("C").unwrap(), Positions::zeros(1)).unwrap();
     structure.geometry_mut().set_positions(&finite).unwrap();
     assert_eq!(structure.positions().values(), &finite);
 
@@ -179,11 +174,7 @@ fn scalar_and_column_views_preserve_each_property_kind() {
 
 #[test]
 fn structural_error_chains_wrap_the_array_error() {
-    let structure = Structure::new(
-        smiles::read("C", &Default::default()).unwrap().topology,
-        Positions::zeros(1),
-    )
-    .unwrap();
+    let structure = Structure::new(smiles::read("C").unwrap(), Positions::zeros(1)).unwrap();
     let mut set = StructureSet::from_structures([structure]).unwrap();
     let error = set.replace_positions([Positions::zeros(2)]).unwrap_err();
     let geometry = error.source().unwrap();
@@ -203,7 +194,7 @@ fn structural_error_chains_wrap_the_array_error() {
 
 #[test]
 fn consuming_a_read_moves_its_storage() {
-    let read = smiles::read("CC", &Default::default()).unwrap();
+    let read = smiles::read_record("CC").unwrap();
     let id = read.topology.atom_ids().next().unwrap();
     let atom_storage = read.topology.atom(id).unwrap() as *const _;
     let molecule = read.topology;
@@ -214,7 +205,7 @@ fn consuming_a_read_moves_its_storage() {
 
 #[test]
 fn copy_view_materialization_retains_owner_and_creates_independent_geometry() {
-    let molecule = smiles::read("CC", &Default::default()).unwrap().topology;
+    let molecule = smiles::read("CC").unwrap();
     let source = Structure::new(
         molecule,
         Positions::from_angstrom(vec![Point3::origin(), Point3::new(1.5, 0.0, 0.0)]).unwrap(),
@@ -271,9 +262,7 @@ fn failed_publication_returns_the_editor_by_ownership_transfer() {
     let failed = editor.finish().unwrap_err();
     let mut editor = failed.into_draft();
     assert_eq!(editor.normalize_oxohalogens(), [chlorine]);
-    editor
-        .append(&smiles::read("C", &Default::default()).unwrap().topology)
-        .unwrap();
+    editor.append(&smiles::read("C").unwrap()).unwrap();
     assert_eq!(editor.finish().unwrap().0.atom_count(), 6);
 }
 

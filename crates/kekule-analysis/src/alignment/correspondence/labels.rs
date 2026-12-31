@@ -198,8 +198,8 @@ impl AtomCorrespondence {
     /// use kekule::topology::AtomSelection;
     ///
     /// let read = |text: &str| -> Result<_, Box<dyn std::error::Error>> {
-    ///     Ok(pdb::parse_str(text, Default::default())?
-    ///         .interpret(Default::default())?
+    ///     Ok(pdb::parse(text)?
+    ///         .interpret()?
     ///         .into_structure())
     /// };
     /// // A model and a template of one water, the template with a second hydrogen.

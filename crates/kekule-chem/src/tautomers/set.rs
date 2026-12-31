@@ -132,8 +132,10 @@ impl TautomerSet {
 
 /// Enumerates the tautomers of a molecule.
 ///
+/// Uses the default options; [`enumerate_tautomers_with()`] takes others.
+///
 /// The transforms are applied to the molecule and to every new tautomer until
-/// nothing new appears or a limit of `options` is reached;
+/// nothing new appears or a limit of the options is reached;
 /// [`TautomerSet::completion`] says which. The result does not depend on
 /// installed perception, and its members do not depend on atom numbering.
 /// Stereo that [`cleanup_stereo`](crate::stereo::cleanup::cleanup_stereo)
@@ -143,7 +145,7 @@ impl TautomerSet {
 /// # Errors
 ///
 /// A [`ChemistryError`] of kind:
-/// - [`MissingAtom`](crate::diagnostics::ChemistryErrorKind::MissingAtom) when `options` fixes or frees an atom the
+/// - [`MissingAtom`](crate::diagnostics::ChemistryErrorKind::MissingAtom) when the options fix or free an atom the
 ///   molecule does not have.
 /// - [`Hydrogens`](crate::diagnostics::ChemistryErrorKind::Hydrogens),
 ///   [`Perception`](crate::diagnostics::ChemistryErrorKind::Perception) or
@@ -154,7 +156,16 @@ impl TautomerSet {
 /// - [`Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when a tautomer cannot be published.
 /// - [`Cancelled`](crate::diagnostics::ChemistryErrorKind::Cancelled) once
 ///   [`TautomerOptions::cancellation`] is requested.
-pub fn enumerate_tautomers(
+pub fn enumerate_tautomers(molecule: &Topology) -> Result<TautomerSet, ChemistryError> {
+    enumerate_tautomers_with(molecule, &Default::default())
+}
+
+/// [`enumerate_tautomers()`] under `options`.
+///
+/// # Errors
+///
+/// As [`enumerate_tautomers()`].
+pub fn enumerate_tautomers_with(
     molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<TautomerSet, ChemistryError> {
@@ -177,6 +188,8 @@ pub fn enumerate_tautomers(
 /// The canonical tautomer of a molecule, which is the same for every tautomer
 /// of it, up to atom numbering.
 ///
+/// Uses the default options; [`canonical_tautomer_with()`] takes others.
+///
 /// Gives what [`TautomerSet::canonical`] gives without building the other
 /// tautomers. With [`TautomerCompletion::MaxTautomers`] or
 /// [`TautomerCompletion::MaxTransforms`] it is the best one found.
@@ -184,7 +197,16 @@ pub fn enumerate_tautomers(
 /// # Errors
 ///
 /// As [`enumerate_tautomers`].
-pub fn canonical_tautomer(
+pub fn canonical_tautomer(molecule: &Topology) -> Result<CanonicalTautomer, ChemistryError> {
+    canonical_tautomer_with(molecule, &Default::default())
+}
+
+/// [`canonical_tautomer()`] under `options`.
+///
+/// # Errors
+///
+/// As [`canonical_tautomer()`].
+pub fn canonical_tautomer_with(
     molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<CanonicalTautomer, ChemistryError> {

@@ -10,7 +10,7 @@ use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::ChemistryError;
 use crate::perception::ValenceValidation;
 use crate::query::QueryGraph;
-use crate::smiles::{self, SmilesWriteOptions};
+use crate::smiles::{self};
 use crate::substructure::{PreparedTarget, SubstructureMatchOptions};
 use crate::{
     descriptors::canonical_atom_ranking,
@@ -106,6 +106,8 @@ pub struct Standardization {
 /// Standardizes the molecules of one topology, such as the components of a
 /// salt.
 ///
+/// Uses the default options; [`standardize_with()`] takes others.
+///
 /// The molecules are treated together: a proton may move between them, and
 /// the charge that neutralizing balances is that of all. The result does not
 /// depend on installed perception. Hydrogen atoms are added and removed as
@@ -121,7 +123,16 @@ pub struct Standardization {
 ///   rule exceeds the default limits of substructure search.
 /// - [`Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when a changed
 ///   molecule, or the standard form, cannot be published.
-pub fn standardize(
+pub fn standardize(topology: &Topology) -> Result<Standardization, ChemistryError> {
+    standardize_with(topology, &Default::default())
+}
+
+/// [`standardize()`] under `options`.
+///
+/// # Errors
+///
+/// As [`standardize()`].
+pub fn standardize_with(
     topology: &Topology,
     options: &StandardizationOptions,
 ) -> Result<Standardization, ChemistryError> {
@@ -326,12 +337,7 @@ impl Part {
         let mut plain = self.molecule.clone();
         remove_hydrogens_keeping(&mut plain, &self.perception, &BTreeSet::new()).ok()?;
         let perception = perceive(&plain, self.source).ok()?;
-        smiles::write(
-            Perceived::unchecked(&plain, &perception),
-            SmilesWriteOptions::canonical(),
-        )
-        .map(|(text, _)| text)
-        .ok()
+        smiles::write(Perceived::unchecked(&plain, &perception)).ok()
     }
 
     /// The canonical rank of every atom, by index. A hydrogen atom that
@@ -363,9 +369,9 @@ impl Part {
         unique: bool,
     ) -> Result<Vec<Vec<AtomIndex>>, ChemistryError> {
         PreparedTarget::new(self.perceived())
-            .all(
+            .all_with(
                 query,
-                SubstructureMatchOptions {
+                &SubstructureMatchOptions {
                     uniquify: unique,
                     ..SubstructureMatchOptions::default()
                 },
@@ -538,11 +544,11 @@ fn perceive(molecule: &Topology, source: usize) -> Result<Perception, ChemistryE
             validation: ValenceValidation::Permissive,
             ..ValenceOptions::default()
         };
-        perceive_valence(molecule, &mut perception, permissive)?;
+        perceive_valence(molecule, &mut perception, &permissive)?;
         let rings = RingPerceptionOptions::for_molecule(molecule);
-        perceive_rings(molecule, &mut perception, rings)?;
+        perceive_rings(molecule, &mut perception, &rings)?;
         let aromaticity = AromaticityOptions::for_molecule(molecule);
-        perceive_aromaticity(molecule, &mut perception, aromaticity)?;
+        perceive_aromaticity(molecule, &mut perception, &aromaticity)?;
         Ok::<_, ChemistryError>(perception)
     };
     steps().map_err(|error| super::error::perception(source, error))
