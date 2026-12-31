@@ -74,13 +74,13 @@ fn molfile_atom(atom: &MolfileAtom) -> Result<Atom, FormatError> {
     let element = Element::from_symbol(&atom.symbol)
         .ok_or_else(|| invalid(format!("Element symbol {:?} is unknown.", atom.symbol)))?;
     let mut value = Atom::new(element);
-    value.formal_charge = i8::try_from(atom.formal_charge).map_err(|_| {
+    value = value.with_formal_charge(i8::try_from(atom.formal_charge).map_err(|_| {
         invalid(format!(
             "Formal charge {} is outside the range of -128 to 127.",
             atom.formal_charge
         ))
-    })?;
-    value.isotope = atom.isotope.and_then(NonZeroU16::new);
+    })?);
+    value = value.with_isotope(atom.isotope.and_then(NonZeroU16::new));
     if let Some(difference) = atom.mass_difference {
         // A legacy mass difference counts from the most abundant natural
         // isotope, as RDKit reads it.
@@ -94,7 +94,7 @@ fn molfile_atom(atom: &MolfileAtom) -> Result<Atom, FormatError> {
                 ),
             )
         })?;
-        value.isotope = Some(
+        value = value.with_isotope(Some(
             nominal
                 .checked_add_signed(i16::from(difference))
                 .and_then(std::num::NonZeroU16::new)
@@ -104,21 +104,21 @@ fn molfile_atom(atom: &MolfileAtom) -> Result<Atom, FormatError> {
                         element.symbol()
                     ))
                 })?,
-        );
+        ));
     }
-    value.radical = atom.radical.and_then(|radical| match radical {
+    value = value.with_radical(atom.radical.and_then(|radical| match radical {
         MolfileRadical::Singlet => AtomRadical::new(2, Some(1)),
         MolfileRadical::Doublet => AtomRadical::new(1, Some(2)),
         MolfileRadical::Triplet => AtomRadical::new(2, Some(3)),
-    });
+    }));
     // A declared valence fixes the count, which is resolved once bonds exist.
     // Query hydrogen counts are unsupported content, never a declaration.
-    value.hydrogens = if atom.valence.is_some() {
+    value = value.with_hydrogens(if atom.valence.is_some() {
         ImplicitHydrogens::Fixed(0)
     } else {
         ImplicitHydrogens::Inferred
-    };
-    value.atom_map = atom.atom_map.and_then(NonZeroU32::new);
+    });
+    value = value.with_atom_map(atom.atom_map.and_then(NonZeroU32::new));
     Ok(value)
 }
 
@@ -1060,7 +1060,7 @@ pub(crate) fn interpret_molfile_document(
             .stereo_elements()
             .filter(|(_, element)| {
                 element.is_specified()
-                    && element.group.is_none()
+                    && element.group().is_none()
                     && !matches!(element.kind, StereoElementKind::DoubleBond(_))
             })
             .map(|(id, _)| id)
@@ -1134,7 +1134,7 @@ fn install_v3000_atom_cfg(
         let is_hydrogen = |carrier: &crate::stereo::StereoCarrier| match carrier {
             crate::stereo::StereoCarrier::Atom(atom) => molecule
                 .atom(*atom)
-                .is_some_and(|atom| atom.element.symbol() == "H"),
+                .is_some_and(|atom| atom.element().symbol() == "H"),
             crate::stereo::StereoCarrier::ImplicitHydrogen => true,
             crate::stereo::StereoCarrier::ImplicitLonePair => false,
         };

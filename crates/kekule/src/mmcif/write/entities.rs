@@ -771,19 +771,19 @@ fn residue_chemistry(residue: ResidueView<'_>) -> ResidueChemistry {
                         topology
                             .atom(other)
                             .expect("bonds join atoms")
-                            .element
+                            .element()
                             .symbol()
                             .to_owned()
                     };
-                    (other, format!("{:?}", bond.order))
+                    (other, format!("{:?}", bond.order()))
                 })
                 .collect::<Vec<_>>();
             bonds.sort();
             (
                 name(atom),
-                value.element.atomic_number(),
-                value.isotope.map(std::num::NonZero::get),
-                value.formal_charge,
+                value.element().atomic_number(),
+                value.isotope().map(std::num::NonZero::get),
+                value.formal_charge(),
                 unperceived.total_hydrogens(topology, atom),
                 bonds,
             )

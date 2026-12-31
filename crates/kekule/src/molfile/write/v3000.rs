@@ -29,19 +29,19 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
         let point = record_atom.position;
         let mut line = format!(
             "{index} {} {} {} {} {}",
-            atom.element.symbol(),
+            atom.element().symbol(),
             point.x,
             point.y,
             point.z,
-            atom.atom_map.map_or(0, std::num::NonZero::get)
+            atom.atom_map().map_or(0, std::num::NonZero::get)
         );
-        if atom.formal_charge != 0 {
-            line.push_str(&format!(" CHG={}", atom.formal_charge));
+        if atom.formal_charge() != 0 {
+            line.push_str(&format!(" CHG={}", atom.formal_charge()));
         }
-        if let Some(isotope) = atom.isotope {
+        if let Some(isotope) = atom.isotope() {
             line.push_str(&format!(" MASS={isotope}"));
         }
-        if let Some(radical) = atom.radical {
+        if let Some(radical) = atom.radical() {
             let code = radical_code(radical, MolfileVersion::V3000)?;
             line.push_str(&format!(" RAD={code}"));
         }

@@ -207,6 +207,13 @@ pub(super) fn parse_error(
 }
 
 /// Parses one record located on `line` of its input.
+/// Whether `input` parses as one SMILES record under the default options,
+/// as format detection asks. Not part of the API.
+#[doc(hidden)]
+pub fn parses_as_smiles_record(input: &str) -> bool {
+    parse_smiles_record(input, 1, SmilesReadOptions::default()).is_ok()
+}
+
 pub(crate) fn parse_smiles_record(
     input: &str,
     line: usize,

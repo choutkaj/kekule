@@ -36,7 +36,8 @@
 
 mod classes;
 mod classification;
-pub(crate) use classification::{is_ion, is_water};
+pub use classification::is_ion;
+pub use classification::is_water;
 pub(crate) mod editor;
 pub(crate) mod graph;
 pub(crate) mod hierarchy;

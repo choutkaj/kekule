@@ -20,7 +20,7 @@ use std::num::{NonZeroU16, NonZeroU32};
 
 /// Parses one record as [`smiles_api::read`] does, without reading it.
 fn parse(source: &str) -> Result<super::parse::SmilesDocument, crate::diagnostics::FormatError> {
-    super::parse_smiles_record(source, 1, SmilesReadOptions::default())
+    super::parse::parse_smiles_record(source, 1, SmilesReadOptions::default())
 }
 
 fn assigned_descriptors(molecule: &Topology, perception: &mut Perception) -> Vec<StereoDescriptor> {

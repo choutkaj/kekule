@@ -57,10 +57,10 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
     for record_atom in &record.atoms {
         let atom = record_atom.atom;
         let point = record_atom.position;
-        if atom.atom_map.is_some_and(|atom_map| atom_map.get() > 999) {
+        if atom.atom_map().is_some_and(|atom_map| atom_map.get() > 999) {
             return Err(MOLFILE_WRITE.unsupported(format!(
                 "The atom map {} exceeds the V2000 maximum of 999.",
-                atom.atom_map.expect("atom map was checked")
+                atom.atom_map().expect("atom map was checked")
             )));
         }
         if [point.x, point.y, point.z]
@@ -77,11 +77,11 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
             point.x,
             point.y,
             point.z,
-            atom.element.symbol(),
+            atom.element().symbol(),
             0,
-            v2000_charge_code(atom.formal_charge),
+            v2000_charge_code(atom.formal_charge()),
             valence_code,
-            atom.atom_map.map_or(0, std::num::NonZero::get)
+            atom.atom_map().map_or(0, std::num::NonZero::get)
         ));
     }
 
@@ -97,13 +97,13 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
     let (mut charges, mut isotopes, mut radicals) = (Vec::new(), Vec::new(), Vec::new());
     for (serial, record_atom) in (1u64..).zip(&record.atoms) {
         let atom = record_atom.atom;
-        if atom.formal_charge != 0 {
-            charges.push((serial, i32::from(atom.formal_charge)));
+        if atom.formal_charge() != 0 {
+            charges.push((serial, i32::from(atom.formal_charge())));
         }
-        if let Some(isotope) = atom.isotope {
+        if let Some(isotope) = atom.isotope() {
             isotopes.push((serial, i32::from(isotope.get())));
         }
-        if let Some(radical) = atom.radical {
+        if let Some(radical) = atom.radical() {
             let code = radical_code(radical, MolfileVersion::V2000)?;
             radicals.push((serial, i32::from(code)));
         }

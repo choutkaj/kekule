@@ -434,7 +434,7 @@ impl ChainLinks {
         let sulfur = Element::from_symbol("S").expect("sulfur");
         let sulfurs = topology
             .atoms()
-            .filter(|(_, atom)| atom.element == sulfur)
+            .filter(|(_, atom)| atom.element() == sulfur)
             .filter_map(|(atom, _)| {
                 let residue = topology.residue_of(atom)?;
                 let cysteine = is_cysteine(residue.name());
@@ -450,7 +450,7 @@ impl ChainLinks {
                         let neighbor = bond.other_atom(atom);
                         topology
                             .atom(neighbor)
-                            .is_some_and(|value| value.element.atomic_number() != 1)
+                            .is_some_and(|value| value.element().atomic_number() != 1)
                             && topology.residue_of(neighbor).map(|other| other.index())
                                 == Some(residue.index())
                     });
@@ -504,13 +504,13 @@ fn bond_disulfides(
     let metals = copied
         .topology()
         .atoms()
-        .filter(|(_, atom)| binds_thiolates(atom.element))
+        .filter(|(_, atom)| binds_thiolates(atom.element()))
         .map(|(handle, atom)| {
             let point = copied
                 .position(handle)
                 .expect("copied atoms have positions")
                 .scaled(ANGSTROM_PER_NM);
-            (atom.element, point)
+            (atom.element(), point)
         })
         .collect::<Vec<_>>();
     sulfurs.retain(|&(_, _, point)| {

@@ -198,6 +198,7 @@ impl TopologyEditor {
     /// until [`Self::finish`], so it is a faithful graph only while nothing is
     /// removed, which debug builds check; [`Self::stored_graph`] serves
     /// reads that follow bonds from a kept atom.
+    #[cfg(test)]
     pub(crate) fn graph(&self) -> &Graph {
         debug_assert!(
             self.removed.is_empty(),
@@ -327,7 +328,8 @@ impl TopologyEditor {
         })
     }
 
-    pub(crate) fn require_atom_mut(&mut self, atom: AtomIndex) -> Result<AtomMut<'_>, EditError> {
+    #[doc(hidden)]
+    pub fn require_atom_mut(&mut self, atom: AtomIndex) -> Result<AtomMut<'_>, EditError> {
         self.atom_mut(atom)
             .ok_or_else(|| EditError::missing_atom(atom))
     }

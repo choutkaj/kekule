@@ -47,7 +47,7 @@ impl MolfileAtom<'_> {
     /// readers share, as the none of a metal atom.
     pub(super) fn stated_valence(&self) -> Option<usize> {
         let graph = self.topology;
-        let hydrogens = match self.atom.hydrogens {
+        let hydrogens = match self.atom.hydrogens() {
             ImplicitHydrogens::Fixed(count) => count,
             ImplicitHydrogens::Inferred => {
                 onium_hydrogens(graph, self.id, self.atom).or_else(|| {
@@ -258,12 +258,12 @@ fn prepare_bonds(
     let is_metal_atom = |atom| {
         topology
             .atom(atom)
-            .is_some_and(|atom| is_metal(atom.element))
+            .is_some_and(|atom| is_metal(atom.element()))
     };
     topology
         .bonds()
         .map(|(id, bond)| {
-            let order = bond.order;
+            let order = bond.order();
             let (a, b) = bond.endpoints();
             // A dative bond is written toward its metal end, which readers
             // take as the acceptor.
@@ -293,7 +293,7 @@ fn asserts_absolute_stereo(molecule: &Topology) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         element.is_specified()
             && !matches!(element.kind, StereoElementKind::DoubleBond(_))
-            && element.group.is_none_or(|group| {
+            && element.group().is_none_or(|group| {
                 molecule
                     .stereo_group(group)
                     .expect("a grouped stereo element names a live group")
@@ -313,10 +313,10 @@ fn check_dative_acceptors(
 ) -> Result<(), FormatError> {
     for bond in bonds.iter().filter(|bond| bond.order == BondOrder::Dative) {
         let acceptor = &atoms[usize::try_from(bond.to - 1).expect("serials index atoms")];
-        if is_metal(acceptor.atom.element) {
+        if is_metal(acceptor.atom.element()) {
             continue;
         }
-        let hydrogens = match acceptor.atom.hydrogens {
+        let hydrogens = match acceptor.atom.hydrogens() {
             ImplicitHydrogens::Fixed(count) => count,
             ImplicitHydrogens::Inferred => {
                 rdkit_inferred_hydrogen_count(acceptor.topology, acceptor.id, acceptor.atom)

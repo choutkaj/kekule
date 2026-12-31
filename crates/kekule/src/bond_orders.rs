@@ -189,8 +189,10 @@ pub use assignment::{
     HydrogenCompleteness, DEFAULT_BOND_ORDER_AMBIGUITY_MARGIN,
     DEFAULT_BOND_ORDER_MAX_SEARCH_STATES,
 };
-pub(crate) use assignment::{assign_sites, hydrogen_declaration, kept_valence, SiteAtom, SiteBond};
-pub(crate) use bonding_distance::{
+#[doc(hidden)]
+pub use assignment::{assign_sites, hydrogen_declaration, kept_valence, SiteAtom, SiteBond};
+#[doc(hidden)]
+pub use bonding_distance::{
     beyond_bonding_distance, covalent_bonding_radius, within_bonding_distance,
     COVALENT_BOND_TOLERANCE_ANGSTROM, FALLBACK_COVALENT_RADIUS_ANGSTROM,
     MIN_COVALENT_BOND_DISTANCE_ANGSTROM,

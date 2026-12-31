@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::native::{NATIVE_FILE_EXTENSION, NATIVE_MAGIC};
-use crate::smiles::{parse_smiles_record, SmilesReadOptions};
+use crate::smiles::parses_as_smiles_record;
 use crate::xyz::frame::looks_like_xyz;
 
 /// A file format that holds structures, as
@@ -163,9 +163,7 @@ fn content_format(text: &str) -> Option<StructureFormat> {
         return Some(StructureFormat::Xyz);
     }
     let word = first.split_whitespace().next()?;
-    parse_smiles_record(word, 1, SmilesReadOptions::default())
-        .is_ok()
-        .then_some(StructureFormat::Smiles)
+    parses_as_smiles_record(word).then_some(StructureFormat::Smiles)
 }
 
 fn starts_with_ignoring_case(line: &str, prefix: &str) -> bool {

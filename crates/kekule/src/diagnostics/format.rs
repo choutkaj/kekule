@@ -275,7 +275,8 @@ pub enum GeometryField {
 impl GeometryField {
     /// The verb for the field as the subject: "have" for a plural field,
     /// "has" otherwise.
-    pub(crate) const fn verb(self) -> &'static str {
+    #[doc(hidden)]
+    pub const fn verb(self) -> &'static str {
         match self {
             GeometryField::Velocities
             | GeometryField::Forces
@@ -331,7 +332,8 @@ pub enum AtomField {
 impl AtomField {
     /// The verb for the field as the subject: "have" for a plural field,
     /// "has" otherwise.
-    pub(crate) const fn verb(self) -> &'static str {
+    #[doc(hidden)]
+    pub const fn verb(self) -> &'static str {
         match self {
             Self::Radical => "have",
             _ => "has",

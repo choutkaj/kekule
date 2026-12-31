@@ -45,7 +45,7 @@ pub use canonical::{canonical_atom_ranking, CanonicalAtomRanking};
 pub(crate) use canonical::{
     canonical_labels, dense_ranks, refine_infallibly, LabelStereo, LabelingGraph,
 };
-pub(crate) use data::most_abundant_isotope;
+pub use data::most_abundant_isotope;
 use formula::visit_constituents;
 pub use formula::{molecular_formula, MolecularFormula};
 pub use mass::{atomic_mass, average_mass, monoisotopic_mass};

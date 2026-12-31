@@ -66,7 +66,8 @@ impl ValenceViolation {
 
     /// Writes the violation as a sentence about `subject`, a capitalized
     /// noun phrase for the atom, such as `The atom at line 5`.
-    pub(crate) fn write_about(
+    #[doc(hidden)]
+    pub fn write_about(
         &self,
         formatter: &mut fmt::Formatter<'_>,
         subject: impl fmt::Display,

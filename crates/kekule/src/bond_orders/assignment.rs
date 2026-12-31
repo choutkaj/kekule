@@ -346,7 +346,8 @@ fn apply_failed(error: impl std::error::Error + Send + Sync + 'static) -> Chemis
 
 /// One atom handed to assignment.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct SiteAtom {
+#[doc(hidden)]
+pub struct SiteAtom {
     pub(crate) element: Element,
     /// The position in ångström.
     pub(crate) position: [f64; 3],
@@ -361,7 +362,8 @@ pub(crate) struct SiteAtom {
 
 /// One bond handed to assignment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SiteBond {
+#[doc(hidden)]
+pub struct SiteBond {
     pub(crate) atoms: [usize; 2],
     pub(crate) order: BondOrder,
     /// Whether the order is one to keep, as an order its source states is.
@@ -370,7 +372,8 @@ pub(crate) struct SiteBond {
 
 /// What assignment found, by the indices of the atoms and bonds handed in.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct SiteAssignment {
+#[doc(hidden)]
+pub struct SiteAssignment {
     output: GeometryAssignment,
     /// Whether each bond's order was assigned.
     open: Vec<bool>,
@@ -513,7 +516,8 @@ const fn order_of(order: u8) -> BondOrder {
 }
 
 /// The valence a bond of `order` adds to each of its atoms.
-pub(crate) const fn kept_valence(order: BondOrder) -> u8 {
+#[doc(hidden)]
+pub const fn kept_valence(order: BondOrder) -> u8 {
     match order {
         BondOrder::Zero | BondOrder::Dative => 0,
         BondOrder::Single => 1,
@@ -561,7 +565,8 @@ fn hydrogen_penalty(hydrogens: HydrogenCompleteness, element: Element) -> f64 {
 /// # Errors
 ///
 /// [`Limit`](ChemistryErrorKind::Limit).
-pub(crate) fn assign_sites(
+#[doc(hidden)]
+pub fn assign_sites(
     atoms: &[SiteAtom],
     bonds: &[SiteBond],
     options: &BondOrderOptions,
@@ -683,7 +688,8 @@ pub(crate) fn assign_sites(
 /// The declaration that gives `atom` exactly `hydrogens` implicit hydrogens
 /// at `charge` and bond valence `valence`: the inferred one when the atom
 /// infers its count and the valence model infers this one.
-pub(crate) fn hydrogen_declaration(
+#[doc(hidden)]
+pub fn hydrogen_declaration(
     atom: &Atom,
     charge: i8,
     valence: usize,

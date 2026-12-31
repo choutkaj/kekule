@@ -258,7 +258,7 @@ const DNA_NUCLEOTIDES: &[&str] = &["DA", "DC", "DG", "DT"];
 const RNA_NUCLEOTIDES: &[&str] = &["A", "C", "G", "U"];
 /// Water residue names of the PDB and of molecular dynamics force fields and
 /// programs.
-pub(crate) fn is_water(comp_id: &str) -> bool {
+pub fn is_water(comp_id: &str) -> bool {
     [
         "HOH", "WAT", "DOD", "SOL", "TIP", "TIP3", "TIP4", "TIP5", "T3P", "T4P", "T5P", "SPC",
         "H2O", "HHO", "OHH",
@@ -269,7 +269,7 @@ pub(crate) fn is_water(comp_id: &str) -> bool {
 
 /// Monatomic ion residue names of the PDB and of molecular dynamics force
 /// fields, which `ATOM` records may carry but which are never polymer.
-pub(crate) fn is_ion(comp_id: &str) -> bool {
+pub fn is_ion(comp_id: &str) -> bool {
     [
         "LI", "NA", "K", "RB", "CS", "MG", "CA", "SR", "BA", "MN", "FE", "FE2", "CO", "NI", "CU",
         "CU1", "ZN", "CD", "HG", "F", "CL", "BR", "IOD", "Li+", "Na+", "K+", "Rb+", "Cs+", "F-",

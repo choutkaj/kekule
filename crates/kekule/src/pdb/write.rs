@@ -698,14 +698,14 @@ impl<'o> Plan<'o> {
                 }
                 stereo.insert(molecule.index());
             }
-            let isotope = atom.isotope.map(std::num::NonZero::get);
+            let isotope = atom.isotope().map(std::num::NonZero::get);
             let fields = [
                 (
-                    structure_element_symbol(atom.element, isotope).is_none(),
+                    structure_element_symbol(atom.element(), isotope).is_none(),
                     AtomField::Isotope,
                 ),
-                (atom.radical.is_some(), AtomField::Radical),
-                (atom.atom_map.is_some(), AtomField::AtomMap),
+                (atom.radical().is_some(), AtomField::Radical),
+                (atom.atom_map().is_some(), AtomField::AtomMap),
             ];
             for (present, field) in fields {
                 if !present {
@@ -723,17 +723,17 @@ impl<'o> Plan<'o> {
                     _ => atom_maps += 1,
                 }
             }
-            if atom.hydrogens != ImplicitHydrogens::default() {
-                fixed_atoms.push((atom_id, atom.hydrogens));
+            if atom.hydrogens() != ImplicitHydrogens::default() {
+                fixed_atoms.push((atom_id, atom.hydrogens()));
             }
-            if !(-9..=9).contains(&atom.formal_charge) {
+            if !(-9..=9).contains(&atom.formal_charge()) {
                 return Err(fail(PdbWriteErrorKind::FormalChargeOutOfRange {
                     atom: atom_id,
-                    charge: atom.formal_charge,
+                    charge: atom.formal_charge(),
                 }));
             }
-            let element = structure_element_symbol(atom.element, isotope)
-                .unwrap_or_else(|| atom.element.symbol());
+            let element = structure_element_symbol(atom.element(), isotope)
+                .unwrap_or_else(|| atom.element().symbol());
             let identity = Self::identity(topology, atom_id, &mut synthetic);
             let (chain, segment) = match single_character(&identity.chain_id) {
                 Some(chain) => (chain, String::new()),
@@ -813,7 +813,7 @@ impl<'o> Plan<'o> {
                 sequence: hybrid36(number, 4).expect("validated residue number range"),
                 insertion_code,
                 element: element.to_ascii_uppercase(),
-                charge: charge_field(atom.formal_charge),
+                charge: charge_field(atom.formal_charge()),
                 ter: false,
             });
             residues.push(identity.residue);
@@ -904,7 +904,7 @@ impl<'o> Plan<'o> {
         let element = topology
             .atom(atom_id)
             .expect("written atoms are topology atoms")
-            .element;
+            .element();
         let molecule = topology
             .molecule_of(atom_id)
             .expect("every atom is in a molecule");
@@ -1014,7 +1014,7 @@ impl<'o> Plan<'o> {
         let mut coordination_bonds = 0;
         let hydrogens = topology
             .atoms()
-            .filter(|(_, atom)| atom.element.atomic_number() == 1)
+            .filter(|(_, atom)| atom.element().atomic_number() == 1)
             .map(|(atom, _)| &residues[atom.index()].key)
             .collect::<BTreeSet<_>>();
         for (bond_id, bond) in topology.bonds() {
@@ -1039,13 +1039,13 @@ impl<'o> Plan<'o> {
             if !same_residue
                 && !metal_bond
                 && standard
-                && bond.order == BondOrder::Single
+                && bond.order() == BondOrder::Single
                 && adjacent(&chain_positions, &residues[left].key, &residues[right].key)
             {
                 polymer_links.push([left, right]);
                 continue;
             }
-            if bond.order == BondOrder::Dative && coordination {
+            if bond.order() == BondOrder::Dative && coordination {
                 // Readers record this listing as coordination, not a bond.
                 coordination_bonds += 1;
             }
@@ -1053,7 +1053,7 @@ impl<'o> Plan<'o> {
             // states the bond only when a reader gives it this order.
             let metal = (same_residue
                 && metal_bond
-                && matches!(bond.order, BondOrder::Single | BondOrder::Dative))
+                && matches!(bond.order(), BondOrder::Single | BondOrder::Dative))
             .then(|| {
                 let template = templates
                     .get(&residues[left].key)
@@ -1068,7 +1068,7 @@ impl<'o> Plan<'o> {
                     [left, right],
                 )
             });
-            let listings = match (bond.order, coordination, metal) {
+            let listings = match (bond.order(), coordination, metal) {
                 // A template supplies bonds a listing cannot state, such as
                 // a heme's dative iron-nitrogen bonds.
                 (BondOrder::Dative, _, Some(MetalListing::Template)) => continue,
@@ -1087,7 +1087,7 @@ impl<'o> Plan<'o> {
                 if strict {
                     return Err(fail(PdbWriteErrorKind::UnsupportedBondOrder {
                         bond: bond_id,
-                        order: bond.order,
+                        order: bond.order(),
                     }));
                 }
                 unstated += 1;
@@ -1201,7 +1201,7 @@ impl<'o> Plan<'o> {
             let metals = atoms.map(|atom| {
                 topology
                     .atom(atom)
-                    .is_some_and(|atom| is_metal(atom.element))
+                    .is_some_and(|atom| is_metal(atom.element()))
             });
             if metals[0] == metals[1] {
                 continue;
@@ -1436,7 +1436,7 @@ fn listed_metal_bond(
     if in_template(left, right).is_some() {
         return MetalListing::Template;
     }
-    let donor = if is_metal(atom(left).element) {
+    let donor = if is_metal(atom(left).element()) {
         right
     } else {
         left
@@ -1445,11 +1445,11 @@ fn listed_metal_bond(
     let donor_id = AtomIndex::from_index(donor);
     for (_, bond) in topology.incident_bonds(donor_id).into_iter().flatten() {
         let partner = bond.other_atom(donor_id).index();
-        let order = bond.order;
+        let order = bond.order();
         if let Some(bond) = in_template(donor, partner) {
             bonds.add_template(bond);
         } else if residues[partner].key == residues[donor].key
-            && is_metal(atom(partner).element)
+            && is_metal(atom(partner).element())
             && matches!(order, BondOrder::Single | BondOrder::Dative)
         {
             bonds.add_undecided();
@@ -1672,11 +1672,11 @@ impl<'o> Plan<'o> {
         if is_water(name) {
             let hydrogens = atoms
                 .iter()
-                .filter(|&&index| atom(index).element.atomic_number() == 1)
+                .filter(|&&index| atom(index).element().atomic_number() == 1)
                 .count();
             return !matches!((hydrogens, atoms.len() - hydrogens), (0 | 2, 1));
         }
-        if atoms.len() == 1 || atoms.iter().any(|&index| is_metal(atom(index).element)) {
+        if atoms.len() == 1 || atoms.iter().any(|&index| is_metal(atom(index).element())) {
             return true;
         }
         let entry = DictionaryCharges::get(name);
@@ -1684,11 +1684,11 @@ impl<'o> Plan<'o> {
             let id = AtomIndex::from_index(index);
             let graph = topology;
             let mut read = atom(index).clone();
-            if read.formal_charge != 0 {
+            if read.formal_charge() != 0 {
                 return false;
             }
             // The entry states no hydrogen count.
-            read.hydrogens = ImplicitHydrogens::default();
+            read = read.with_hydrogens(ImplicitHydrogens::default());
             let charged = entry.is_some_and(|entry| {
                 entry
                     .atoms()
@@ -1745,7 +1745,7 @@ impl<'o> Plan<'o> {
             *coordinated.entry(index).or_default() += 1;
         }
         let atom = |index: usize| atom_of(topology, index);
-        let hydrogen = |index: usize| atom(index).element.atomic_number() == 1;
+        let hydrogen = |index: usize| atom(index).element().atomic_number() == 1;
         let positions = &structures[0];
         let (read_residues, read_of) = read_records(&self.records, positions, templates);
         let mut chains = BTreeMap::<&str, Vec<PolymerMember<'_>>>::new();
@@ -1790,7 +1790,7 @@ impl<'o> Plan<'o> {
             let occupancy = view.occupancy(record.atom);
             (
                 &self.residues[index].key,
-                atom(index).element,
+                atom(index).element(),
                 occupancy.map(|occupancy| rounded(occupancy, 2)),
             )
         }));
@@ -1813,7 +1813,7 @@ impl<'o> Plan<'o> {
                     }
                     let bonded = bonds(index).map(|(other, order)| {
                         let site = hydrogen(other).then(|| {
-                            let isotope = atom(other).isotope;
+                            let isotope = atom(other).isotope();
                             (
                                 isotope.is_some_and(|isotope| isotope.get() == 2),
                                 view.occupancy(AtomIndex::from_index(other)),
@@ -1826,7 +1826,7 @@ impl<'o> Plan<'o> {
                     });
                     let coordination = coordinated.get(&index).copied().unwrap_or(0);
                     // Every record states its charge.
-                    let stated = Some(atom(index).formal_charge);
+                    let stated = Some(atom(index).formal_charge());
                     heavy.insert(
                         template_atom.name(),
                         atom_evidence(bonded, coordination, stated),
@@ -1869,7 +1869,7 @@ impl<'o> Plan<'o> {
                 .copied()
                 .filter(|name| {
                     residue.atoms.get(*name).is_some_and(|&index| {
-                        matches!(atom(index).hydrogens, ImplicitHydrogens::Fixed(_))
+                        matches!(atom(index).hydrogens(), ImplicitHydrogens::Fixed(_))
                     })
                 })
                 .collect::<Vec<_>>();
@@ -2033,7 +2033,7 @@ impl<'o> Plan<'o> {
         for (bond_id, bond) in topology.bonds() {
             let [left, right] = [bond.a(), bond.b()].map(|atom| atom.index());
             let pair = [left.min(right), left.max(right)];
-            if bond.order == BondOrder::Single
+            if bond.order() == BondOrder::Single
                 || !linked.contains(&pair)
                 || self.left_out.contains(&pair)
             {
@@ -2042,7 +2042,7 @@ impl<'o> Plan<'o> {
             if strict {
                 return Err(fail(PdbWriteErrorKind::UnsupportedBondOrder {
                     bond: bond_id,
-                    order: bond.order,
+                    order: bond.order(),
                 }));
             }
             for (atom, partner) in [(left, right), (right, left)] {
@@ -2134,7 +2134,7 @@ impl<'o> Plan<'o> {
                 let Some(&index) = templated.atoms.get(&atom_state.name) else {
                     continue;
                 };
-                let charge = atom(index).formal_charge;
+                let charge = atom(index).formal_charge();
                 if charge != atom_state.charge {
                     unread.insert(index, (charge, atom_state.charge));
                 }
@@ -2199,7 +2199,7 @@ impl<'o> Plan<'o> {
             .filter_map(move |(_, bond)| {
                 let [a, b] = [bond.a(), bond.b()].map(|end| end.index());
                 let other = if a == index { b } else { a };
-                (!self.left_out.contains(&[a.min(b), a.max(b)])).then_some((other, bond.order))
+                (!self.left_out.contains(&[a.min(b), a.max(b)])).then_some((other, bond.order()))
             })
     }
 
@@ -2354,7 +2354,7 @@ fn template_conflict(
         let order = topology
             .bond_between(AtomIndex::from_index(left), AtomIndex::from_index(right))
             .and_then(|bond| topology.bond(bond))
-            .map(|candidate| candidate.order);
+            .map(|candidate| candidate.order());
         let agrees = match (order, bond.metal_coordination()) {
             (None, _) => false,
             (Some(order), true) => order == BondOrder::Dative,
@@ -2390,7 +2390,7 @@ fn atom_of(topology: &Topology, index: usize) -> &Atom {
 
 /// The element of the atom at dense `index`.
 fn element_of(topology: &Topology, index: usize) -> Element {
-    atom_of(topology, index).element
+    atom_of(topology, index).element()
 }
 
 /// Each residue's atoms by dense index.

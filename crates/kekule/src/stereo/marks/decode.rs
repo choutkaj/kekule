@@ -213,7 +213,8 @@ pub struct MarkedStereo {
 /// ligands. Coordinates specify no configuration elsewhere, so a specified
 /// one there is dropped; an unknown one is kept anywhere. `None`, for a
 /// graph whose such bonds cannot be found, keeps every element.
-pub(crate) fn keeps_source_stereo(
+#[doc(hidden)]
+pub fn keeps_source_stereo(
     element: &StereoElement,
     e_z_double_bonds: Option<&BTreeSet<BondIndex>>,
 ) -> bool {
@@ -227,13 +228,15 @@ pub(crate) fn keeps_source_stereo(
 
 /// Whether the molecule has a specified double-bond configuration, the only
 /// stereo [`keeps_source_stereo`] can decline.
-pub(crate) fn has_specified_double_bond_stereo(molecule: &Topology) -> bool {
+#[doc(hidden)]
+pub fn has_specified_double_bond_stereo(molecule: &Topology) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(&element.kind, StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_some())
     })
 }
 
-pub(crate) fn molfile_double_bond_geometry_marks(
+#[doc(hidden)]
+pub fn molfile_double_bond_geometry_marks(
     molecule: &Topology,
     existing: &[BondMark],
 ) -> Vec<BondMark> {
@@ -394,7 +397,8 @@ fn tetrahedral_carriers_from_wedge(
     Some(carriers)
 }
 
-pub(crate) fn source_tetrahedral_carriers(
+#[doc(hidden)]
+pub fn source_tetrahedral_carriers(
     molecule: &Topology,
     center: AtomIndex,
 ) -> Option<Vec<StereoCarrier>> {
@@ -646,7 +650,8 @@ fn four_coordinate_drawing_orientation(
 
 /// The single bonds from an allene's or cumulene's end to its substituents,
 /// with the substituents, for an end given with its chain neighbor.
-pub(crate) fn allene_end_substituents(
+#[doc(hidden)]
+pub fn allene_end_substituents(
     molecule: &Topology,
     (end, inner): (AtomIndex, AtomIndex),
 ) -> Vec<(BondIndex, AtomIndex)> {
@@ -1805,7 +1810,8 @@ fn mark_issues(error: &ChemistryError) -> &[MarkIssue] {
 
 impl ChemistryError {
     /// The first atom a stereo-mark issue names.
-    pub(crate) fn atom_location_hint(&self) -> Option<AtomIndex> {
+    #[doc(hidden)]
+    pub fn atom_location_hint(&self) -> Option<AtomIndex> {
         mark_issues(self).iter().find_map(|issue| match issue {
             MarkIssue::InvalidSourceBondMarkEndpoint { from, .. } => Some(*from),
             MarkIssue::AmbiguousDirectionalBondMarks { endpoint, .. } => Some(*endpoint),
@@ -1823,7 +1829,8 @@ impl ChemistryError {
     }
 
     /// The first bond a stereo-mark issue names.
-    pub(crate) fn bond_location_hint(&self) -> Option<BondIndex> {
+    #[doc(hidden)]
+    pub fn bond_location_hint(&self) -> Option<BondIndex> {
         mark_issues(self).iter().find_map(|issue| match issue {
             MarkIssue::MissingSourceBondMark { bond }
             | MarkIssue::InvalidSourceBondMarkEndpoint { bond, .. }

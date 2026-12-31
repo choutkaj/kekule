@@ -38,7 +38,8 @@ const DIRECT_CELLS_PER_POINT: usize = 8;
 /// order they were added. The grid only finds candidates; its callers
 /// measure them.
 #[derive(Debug, Clone)]
-pub(crate) struct PointGrid<T> {
+#[doc(hidden)]
+pub struct PointGrid<T> {
     space: Space,
     index: Index<T>,
     /// The points of an open grid, in cell order.
@@ -132,7 +133,8 @@ impl<T> Default for PointGrid<T> {
 }
 
 /// The smallest box holding `points`; the origin for none.
-pub(crate) fn bounding_box(points: impl IntoIterator<Item = Point3>) -> (Point3, Point3) {
+#[doc(hidden)]
+pub fn bounding_box(points: impl IntoIterator<Item = Point3>) -> (Point3, Point3) {
     let mut points = points.into_iter();
     let Some(first) = points.next() else {
         return (Point3::origin(), Point3::origin());

@@ -421,11 +421,11 @@ fn build_molecule(
     let mut atoms = Vec::with_capacity(component.atoms.len());
     for template in &component.atoms {
         let mut atom = Atom::new(template.element);
-        atom.isotope = template.isotope.and_then(std::num::NonZeroU16::new);
+        atom = atom.with_isotope(template.isotope.and_then(std::num::NonZeroU16::new));
         let stated = template.formal_charge.unwrap_or_default();
-        atom.formal_charge = stated;
+        atom = atom.with_formal_charge(stated);
         if let Some(state) = &state {
-            atom.hydrogens = ImplicitHydrogens::Fixed(0);
+            atom = atom.with_hydrogens(ImplicitHydrogens::Fixed(0));
             if let Some(charge) = state
                 .atoms
                 .iter()
@@ -433,7 +433,7 @@ fn build_molecule(
                 .map(|atom| atom.charge)
                 .filter(|&charge| charge != stated)
             {
-                atom.formal_charge = charge;
+                atom = atom.with_formal_charge(charge);
                 issues.push(ComponentFinding::ChargeChanged {
                     atom_name: template.name.clone(),
                     stated,

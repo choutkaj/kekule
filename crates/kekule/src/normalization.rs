@@ -14,7 +14,8 @@ use crate::topology::{BondIndex, EditMap, Topology, TopologyEditor};
 
 /// What publication did beyond canonicalizing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct NormalizationReport {
+#[doc(hidden)]
+pub struct NormalizationReport {
     /// The stereo elements created from source bond marks.
     pub created_stereo_elements: Vec<StereoElementId>,
     pub warnings: Vec<MarkWarning>,
@@ -23,7 +24,8 @@ pub(crate) struct NormalizationReport {
 /// Normalizes a reader's oxohalogens and adds the stereo `source_stereo`
 /// marks state, so that interpretation publishes represented chemistry
 /// only. Callers discard the draft on failure.
-pub(crate) fn canonicalize_molecule_for_publication(
+#[doc(hidden)]
+pub fn canonicalize_molecule_for_publication(
     molecule: &mut TopologyEditor,
     geometry: Option<&dyn AtomPositionSource>,
     source_stereo: &[BondMark],
@@ -34,7 +36,8 @@ pub(crate) fn canonicalize_molecule_for_publication(
 
 /// Adds the stereo elements [`stereo_from_marks`] reads from `marks` to
 /// `editor`, as readers do and writers check their marks by.
-pub(crate) fn normalize_source_stereo(
+#[doc(hidden)]
+pub fn normalize_source_stereo(
     editor: &mut TopologyEditor,
     geometry: Option<&dyn AtomPositionSource>,
     marks: &[BondMark],
@@ -60,7 +63,8 @@ pub(crate) fn normalize_source_stereo(
 
 /// The working state of a reader's draft as a topology, for the kernels
 /// that read one. Readers remove no atoms or bonds before they finish.
-pub(crate) fn working_topology(editor: &mut TopologyEditor) -> &Topology {
+#[doc(hidden)]
+pub fn working_topology(editor: &mut TopologyEditor) -> &Topology {
     editor
         .as_topology()
         .expect("readers remove no atoms or bonds")
@@ -68,14 +72,16 @@ pub(crate) fn working_topology(editor: &mut TopologyEditor) -> &Topology {
 
 /// Finishes a reader's draft. A reader drops the draft on failure, so it
 /// prunes ineligible stereo in place first, which spares `finish` a copy.
-pub(crate) fn finish_draft(mut editor: TopologyEditor) -> Result<(Topology, EditMap), EditError> {
+#[doc(hidden)]
+pub fn finish_draft(mut editor: TopologyEditor) -> Result<(Topology, EditMap), EditError> {
     crate::stereo::cleanup::prune_ineligible_stereo(&mut editor);
     editor.finish().map_err(|error| error.into_parts().0)
 }
 
 /// Sets the Kekulé orders [`localize_aromatic_bonds`] gives a reader's
 /// source-aromatic bonds. Callers discard the draft on failure.
-pub(crate) fn localize_source_aromatic_bonds(
+#[doc(hidden)]
+pub fn localize_source_aromatic_bonds(
     editor: &mut TopologyEditor,
     aromatic_bonds: &BTreeSet<BondIndex>,
 ) -> Result<(), ChemistryError> {
@@ -93,7 +99,8 @@ pub(crate) fn localize_source_aromatic_bonds(
 
 /// Removes the elements [`keeps_source_stereo`] does not keep from `editor`
 /// and from `created`, and returns their double bonds in element order.
-pub(crate) fn remove_unkept_source_stereo(
+#[doc(hidden)]
+pub fn remove_unkept_source_stereo(
     editor: &mut TopologyEditor,
     e_z_double_bonds: &BTreeSet<BondIndex>,
     created: &mut Vec<crate::stereo::StereoElementId>,
@@ -130,7 +137,8 @@ pub(crate) fn remove_unkept_source_stereo(
 /// and centers outside the stereo model stay, and so does every assertion
 /// of a graph the analysis cannot classify. Returns the removed elements in
 /// element order.
-pub(crate) fn remove_nonstereogenic_source_stereo(
+#[doc(hidden)]
+pub fn remove_nonstereogenic_source_stereo(
     editor: &mut TopologyEditor,
     created: &mut Vec<crate::stereo::StereoElementId>,
 ) -> Vec<StereoElement> {

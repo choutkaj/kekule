@@ -96,7 +96,8 @@ pub(crate) fn rdkit_valence_assignments(
 }
 
 /// Whether atoms of this element are metals; see [`Element::is_metal`].
-pub(crate) const fn is_metal(element: Element) -> bool {
+#[doc(hidden)]
+pub const fn is_metal(element: Element) -> bool {
     element.is_metal()
 }
 
@@ -108,7 +109,8 @@ pub(crate) const fn is_metal(element: Element) -> bool {
 /// OpenSMILES specifies these hydrogens for its organic subset. Formats that
 /// state charges, such as Molfile and mmCIF component tables, more likely
 /// omit charges than draw such a hydride ([`implied_charges`]).
-pub(crate) fn onium_hydrogens(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> Option<u8> {
+#[doc(hidden)]
+pub fn onium_hydrogens(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> Option<u8> {
     if atom.formal_charge() != 0 || atom.radical().is_some() || !atom.hydrogens().is_inferred() {
         return None;
     }
@@ -128,7 +130,8 @@ pub(crate) fn onium_hydrogens(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -
 /// The charges a neutral atom's bonds imply when its source states charges
 /// but none for it ([`implied_charges`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ImpliedCharges {
+#[doc(hidden)]
+pub enum ImpliedCharges {
     /// An onium centre ([`onium_hydrogens`]) takes +1, as the sulfur of
     /// trimethylsulfonium.
     Onium,
@@ -148,7 +151,8 @@ pub(crate) enum ImpliedCharges {
 /// an atom with more bonds than any neutral valence allows. `None` for every
 /// other atom, and for a metal donor ([`is_metal_donor`]). `may_charge` says
 /// which neighbors may take -1.
-pub(crate) fn implied_charges(
+#[doc(hidden)]
+pub fn implied_charges(
     mol: &Topology,
     atom_id: AtomIndex,
     atom: &Atom,
@@ -237,7 +241,8 @@ fn non_metal_neighbors(mol: &Topology, atom_id: AtomIndex) -> Option<usize> {
 /// the phosphorus of a phosphine on palladium, a sulfide bridging three iron
 /// atoms, or the sulfur of a sulfoxide on ruthenium. Its bonds to metals are
 /// then donor bonds drawn as covalent ones, and it takes no hydrogens.
-pub(crate) fn is_metal_donor(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> bool {
+#[doc(hidden)]
+pub fn is_metal_donor(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> bool {
     if is_metal(atom.element()) || atom.radical().is_some() || !atom.hydrogens().is_inferred() {
         return false;
     }
@@ -275,7 +280,8 @@ pub(crate) fn donates_to_metals(atom: &Atom, other: usize, metal: usize) -> bool
 /// How a reader takes a single bond between a metal and a non-metal of one
 /// residue whose source states no type, as PDB `CONECT` does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MetalBondReading {
+#[doc(hidden)]
+pub enum MetalBondReading {
     Covalent,
     Dative,
     /// The source cannot tell: the bond is read as covalent and reported.
@@ -294,7 +300,8 @@ pub(crate) enum MetalBondReading {
 /// donor of several untyped metal bonds, such as a bridging chloride, and a
 /// donor that neither reading satisfies, such as a carbene carbon, are
 /// unstated.
-pub(crate) fn metal_bond_reading(
+#[doc(hidden)]
+pub fn metal_bond_reading(
     donor: &Atom,
     other: usize,
     undecided: usize,
@@ -333,11 +340,8 @@ fn valid_charge(mol: &Topology, atom_id: AtomIndex, atom: &Atom, charge: i8) -> 
 /// or a hydrogen. Radical electrons count toward the valence. A valence above
 /// the allowed ones is a [`ValenceViolation`] instead, unless the element
 /// allows any higher valence.
-pub(crate) fn incomplete_metal_valence(
-    mol: &Topology,
-    atom_id: AtomIndex,
-    atom: &Atom,
-) -> Option<u8> {
+#[doc(hidden)]
+pub fn incomplete_metal_valence(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> Option<u8> {
     if !atom.hydrogens().is_inferred() || !is_main_group_metal(atom.element().atomic_number()) {
         return None;
     }

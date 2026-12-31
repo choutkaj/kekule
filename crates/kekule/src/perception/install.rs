@@ -283,7 +283,8 @@ impl<'a> Perceived<'a> {
     /// [`Self::new`] for callers that computed `perception` from `topology`,
     /// or from a copy of it with the same atoms and bonds whose stereo or
     /// hierarchy alone differs, such as one without its unknown stereo.
-    pub(crate) fn unchecked(topology: &'a Topology, perception: &'a Perception) -> Self {
+    #[doc(hidden)]
+    pub fn unchecked(topology: &'a Topology, perception: &'a Perception) -> Self {
         debug_assert!(
             perception.atom_count == topology.atom_count()
                 && perception.bond_count == topology.bond_count(),

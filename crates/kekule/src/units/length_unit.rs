@@ -41,18 +41,21 @@ impl LengthUnit {
     }
 
     /// nm in one unit, the factor [`Length`] converts with.
-    pub(crate) const fn nm_per_unit(self) -> f64 {
+    #[doc(hidden)]
+    pub const fn nm_per_unit(self) -> f64 {
         self.scale() / NANOMETER
     }
 
     /// Units in one nm, the factor [`Length`] converts with.
-    pub(crate) const fn unit_per_nm(self) -> f64 {
+    #[doc(hidden)]
+    pub const fn unit_per_nm(self) -> f64 {
         NANOMETER / self.scale()
     }
 
     /// Ångström in one unit, for the distances that bond inference measures
     /// in ångström.
-    pub(crate) const fn angstrom_per_unit(self) -> f64 {
+    #[doc(hidden)]
+    pub const fn angstrom_per_unit(self) -> f64 {
         self.scale() / ANGSTROM
     }
 }

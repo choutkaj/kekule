@@ -34,7 +34,8 @@ const SMILES_WRITE: crate::diagnostics::WriteErrors =
 pub use entry_points::{
     read, records, write, write_to, SmilesRead, SmilesSource, SmilesWriteMode, SmilesWriteOptions,
 };
-pub(crate) use parse::parse_smiles_record;
+#[doc(hidden)]
+pub use parse::parses_as_smiles_record;
 pub use parse::{SmilesReadOptions, SmilesRecords};
 
 #[cfg(test)]

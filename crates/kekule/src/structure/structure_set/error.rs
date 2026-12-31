@@ -5,7 +5,8 @@ use crate::properties::PropertyKey;
 
 impl EditError {
     /// A constructor received no structures.
-    pub(crate) fn empty_source() -> Self {
+    #[doc(hidden)]
+    pub fn empty_source() -> Self {
         Self::new(
             EditErrorKind::EmptySource,
             "There are no structures to collect.",

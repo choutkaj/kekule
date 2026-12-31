@@ -31,9 +31,11 @@ use eligibility::{
     has_repeated_terminal_ligands, tetrahedral_carriers, unclassified_tetrahedral_geometry,
 };
 pub(crate) use geometry::{
-    allene_orientation_at, axis_orientation_in, coordinates_are_planar, coordinates_contradict,
-    double_bond_orientation_at, tetrahedral_orientation_at, tetrahedral_orientation_from_points,
+    allene_orientation_at, axis_orientation_in, coordinates_are_planar, double_bond_orientation_at,
+    tetrahedral_orientation_from_points,
 };
+#[doc(hidden)]
+pub use geometry::{coordinates_contradict, tetrahedral_orientation_at};
 pub(crate) use perception::prepared as perceived_for_stereo;
 use perception::prepared;
 pub use perception::{
@@ -252,7 +254,8 @@ fn double_bond_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
 /// supported geometry, not aromatic, and one or two carriers at each endpoint,
 /// neither endpoint bearing two identical terminal ligands. Unlike the full
 /// candidate set, this does not depend on the molecule's stereo elements.
-pub(crate) fn locally_eligible_double_bonds(
+#[doc(hidden)]
+pub fn locally_eligible_double_bonds(
     mol: &Topology,
 ) -> Result<std::collections::BTreeSet<BondIndex>, ChemistryError> {
     let perception = prepared(mol)?;

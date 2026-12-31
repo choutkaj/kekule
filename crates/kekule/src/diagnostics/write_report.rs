@@ -176,7 +176,8 @@ pub enum WriteOmission {
 
 /// Collects a writer's omissions, merging repeated kinds by summing counts.
 #[derive(Debug, Default)]
-pub(crate) struct Omissions(Vec<WriteOmission>);
+#[doc(hidden)]
+pub struct Omissions(Vec<WriteOmission>);
 
 impl Omissions {
     /// Records `omission`, adding its count to an earlier one of its kind.
@@ -411,7 +412,8 @@ impl StatePolicies {
 
 /// The omission of `field` from `structures` structures: cells, occupancies,
 /// and B factors have omissions of their own.
-pub(crate) fn structure_omission(field: GeometryField, structures: usize) -> WriteOmission {
+#[doc(hidden)]
+pub fn structure_omission(field: GeometryField, structures: usize) -> WriteOmission {
     match field {
         GeometryField::Cell => WriteOmission::Cell { structures },
         GeometryField::Occupancies => WriteOmission::Occupancies { structures },
@@ -442,7 +444,8 @@ pub(crate) fn site_fields(view: StructureView<'_>) -> impl Iterator<Item = Geome
 }
 
 /// The per-atom and own properties `view` has, in that order.
-pub(crate) fn property_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> {
+#[doc(hidden)]
+pub fn property_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> {
     let properties = view.properties();
     [
         (properties.atoms().has_data(), GeometryField::AtomProperties),
@@ -454,7 +457,8 @@ pub(crate) fn property_fields(view: StructureView<'_>) -> impl Iterator<Item = G
 
 /// The time, MD step, velocities, and forces of the geometry `view` that
 /// are present, in that order.
-pub(crate) fn frame_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> {
+#[doc(hidden)]
+pub fn frame_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> {
     [
         (view.time().is_some(), GeometryField::Time),
         (view.step().is_some(), GeometryField::Step),

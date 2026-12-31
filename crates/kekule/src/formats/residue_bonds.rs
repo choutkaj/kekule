@@ -36,7 +36,7 @@ pub(crate) fn water_atom_name(molecule: Molecule<'_>, atom: AtomIndex) -> String
         .filter(|&&candidate| {
             topology
                 .atom(candidate)
-                .is_some_and(|candidate| candidate.element.atomic_number() == 1)
+                .is_some_and(|candidate| candidate.element().atomic_number() == 1)
         })
         .position(|&id| id == atom);
     match hydrogen {
@@ -394,7 +394,7 @@ pub(crate) fn is_hydrogen(element: Element) -> bool {
 pub(crate) fn reads_as_metal_donor(graph: &Topology, atom_id: AtomIndex) -> bool {
     graph.atom(atom_id).is_some_and(|atom| {
         let mut read = atom.clone();
-        read.hydrogens = ImplicitHydrogens::default();
+        read = read.with_hydrogens(ImplicitHydrogens::default());
         is_metal_donor(graph, atom_id, &read)
     })
 }
@@ -407,17 +407,17 @@ pub(crate) fn is_acid_hydroxyl(graph: &Topology, atom_id: AtomIndex) -> bool {
     let Some(atom) = graph.atom(atom_id) else {
         return false;
     };
-    if !matches!(atom.element.atomic_number(), 8 | 16 | 34 | 52)
-        || atom.formal_charge != 0
-        || atom.radical.is_some()
-        || !atom.hydrogens.is_inferred()
+    if !matches!(atom.element().atomic_number(), 8 | 16 | 34 | 52)
+        || atom.formal_charge() != 0
+        || atom.radical().is_some()
+        || !atom.hydrogens().is_inferred()
     {
         return false;
     }
     let heavy = |id: AtomIndex| {
         graph
             .atom(id)
-            .is_some_and(|atom| !is_hydrogen(atom.element) && !is_metal(atom.element))
+            .is_some_and(|atom| !is_hydrogen(atom.element()) && !is_metal(atom.element()))
     };
     let Some(bonds) = graph.incident_bonds(atom_id) else {
         return false;
@@ -428,22 +428,22 @@ pub(crate) fn is_acid_hydroxyl(graph: &Topology, atom_id: AtomIndex) -> bool {
     let [(_, bond)] = neighbours[..] else {
         return false;
     };
-    if bond.order != BondOrder::Single {
+    if bond.order() != BondOrder::Single {
         return false;
     }
     let neighbour_id = bond.other_atom(atom_id);
     let Some(neighbour) = graph.atom(neighbour_id) else {
         return false;
     };
-    match neighbour.element.atomic_number() {
+    match neighbour.element().atomic_number() {
         6 => graph.incident_bonds(neighbour_id).is_some_and(|mut bonds| {
             bonds.any(|(_, bond)| {
                 let other = bond.other_atom(neighbour_id);
                 other != atom_id
-                    && bond.order == BondOrder::Double
+                    && bond.order() == BondOrder::Double
                     && graph
                         .atom(other)
-                        .is_some_and(|other| matches!(other.element.atomic_number(), 8 | 16 | 34))
+                        .is_some_and(|other| matches!(other.element().atomic_number(), 8 | 16 | 34))
             })
         }),
         15 | 33 | 16 | 34 => true,

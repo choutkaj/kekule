@@ -382,7 +382,7 @@ pub(super) fn assemble_topology(
             let atoms = [atom(bond.a())?, atom(bond.b())?];
             bond_ids[id.index()] = Some(
                 editor
-                    .add_bond(atoms[0], atoms[1], bond.order)
+                    .add_bond(atoms[0], atoms[1], bond.order())
                     .map_err(graph_error)?,
             );
             bonds.push(BondProvenance {
@@ -469,8 +469,8 @@ pub(super) fn build_molecule(
     for (step, row) in rows.iter().enumerate() {
         poll_every(cancellation, step)?;
         let mut atom = Atom::new(row.element);
-        atom.isotope = row.isotope.and_then(std::num::NonZeroU16::new);
-        atom.formal_charge = row.formal_charge.unwrap_or_default();
+        atom = atom.with_isotope(row.isotope.and_then(std::num::NonZeroU16::new));
+        atom = atom.with_formal_charge(row.formal_charge.unwrap_or_default());
         atoms.push(editor.add_atom(atom).map_err(graph_error)?);
     }
     let model_id = rows

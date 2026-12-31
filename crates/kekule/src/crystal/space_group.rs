@@ -272,7 +272,8 @@ impl SpaceGroup {
 
     /// The setting on hexagonal axes of a group named on rhombohedral axes,
     /// as `R 3 :H` of `R 3 :R`.
-    pub(crate) fn on_hexagonal_axes(&self) -> Option<Self> {
+    #[doc(hidden)]
+    pub fn on_hexagonal_axes(&self) -> Option<Self> {
         let name = self.name()?.strip_suffix(":R")?;
         Self::from_name(&format!("{name}:H")).ok()
     }

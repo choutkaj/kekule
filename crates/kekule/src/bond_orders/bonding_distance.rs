@@ -6,17 +6,21 @@ use crate::molecule::Element;
 
 /// The distance, in ångström, that distance inference adds to the sum of two
 /// covalent radii.
-pub(crate) const COVALENT_BOND_TOLERANCE_ANGSTROM: f64 = 0.45;
+#[doc(hidden)]
+pub const COVALENT_BOND_TOLERANCE_ANGSTROM: f64 = 0.45;
 /// The distance, in ångström, at or below which two atoms are too close to
 /// bond.
-pub(crate) const MIN_COVALENT_BOND_DISTANCE_ANGSTROM: f64 = 0.4;
+#[doc(hidden)]
+pub const MIN_COVALENT_BOND_DISTANCE_ANGSTROM: f64 = 0.4;
 /// The covalent radius, in ångström, assumed for an element without a
 /// tabulated one.
-pub(crate) const FALLBACK_COVALENT_RADIUS_ANGSTROM: f64 = 0.77;
+#[doc(hidden)]
+pub const FALLBACK_COVALENT_RADIUS_ANGSTROM: f64 = 0.77;
 
 /// The covalent radius distance inference uses for `element`, in ångström,
 /// and whether it is the fallback for an element without a tabulated one.
-pub(crate) fn covalent_bonding_radius(element: Element) -> (f64, bool) {
+#[doc(hidden)]
+pub fn covalent_bonding_radius(element: Element) -> (f64, bool) {
     match element.covalent_radius_angstrom() {
         Some(radius) => (radius, false),
         None => (FALLBACK_COVALENT_RADIUS_ANGSTROM, true),
@@ -25,14 +29,16 @@ pub(crate) fn covalent_bonding_radius(element: Element) -> (f64, bool) {
 
 /// Whether two atoms lie within covalent bonding distance: the sum of their
 /// covalent radii plus a tolerance, and not implausibly close.
-pub(crate) fn within_bonding_distance(left: (Element, Point3), right: (Element, Point3)) -> bool {
+#[doc(hidden)]
+pub fn within_bonding_distance(left: (Element, Point3), right: (Element, Point3)) -> bool {
     let (distance_squared, cutoff) = bonding_distance(left, right);
     distance_squared > MIN_COVALENT_BOND_DISTANCE_ANGSTROM.powi(2)
         && distance_squared <= cutoff * cutoff
 }
 
 /// Whether two atoms lie farther apart than covalent bonding distance.
-pub(crate) fn beyond_bonding_distance(left: (Element, Point3), right: (Element, Point3)) -> bool {
+#[doc(hidden)]
+pub fn beyond_bonding_distance(left: (Element, Point3), right: (Element, Point3)) -> bool {
     let (distance_squared, cutoff) = bonding_distance(left, right);
     distance_squared > cutoff * cutoff
 }

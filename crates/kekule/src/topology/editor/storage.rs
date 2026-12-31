@@ -186,15 +186,18 @@ impl TopologyEditor {
         self.graph.cumulated_chain(bond)
     }
 
-    pub(crate) fn require_atom(&self, id: AtomIndex) -> Result<&Atom, EditError> {
+    #[doc(hidden)]
+    pub fn require_atom(&self, id: AtomIndex) -> Result<&Atom, EditError> {
         self.atom(id).ok_or_else(|| EditError::missing_atom(id))
     }
 
-    pub(crate) fn require_bond(&self, id: BondIndex) -> Result<&Bond, EditError> {
+    #[doc(hidden)]
+    pub fn require_bond(&self, id: BondIndex) -> Result<&Bond, EditError> {
         self.bond(id).ok_or_else(|| EditError::missing_bond(id))
     }
 
-    pub(crate) fn require_neighbors(
+    #[doc(hidden)]
+    pub fn require_neighbors(
         &self,
         id: AtomIndex,
     ) -> Result<impl ExactSizeIterator<Item = AtomIndex> + '_, EditError> {
@@ -202,7 +205,8 @@ impl TopologyEditor {
             .ok_or_else(|| EditError::missing_atom(id))
     }
 
-    pub(crate) fn require_incident_bonds(
+    #[doc(hidden)]
+    pub fn require_incident_bonds(
         &self,
         id: AtomIndex,
     ) -> Result<impl ExactSizeIterator<Item = (BondIndex, &Bond)> + '_, EditError> {
@@ -210,7 +214,8 @@ impl TopologyEditor {
             .ok_or_else(|| EditError::missing_atom(id))
     }
 
-    pub(crate) fn require_bond_between(
+    #[doc(hidden)]
+    pub fn require_bond_between(
         &self,
         a: AtomIndex,
         b: AtomIndex,

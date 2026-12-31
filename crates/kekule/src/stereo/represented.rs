@@ -80,7 +80,8 @@ impl StereoElement {
     }
 
     /// Rewrites every atom and bond reference into another ID space.
-    pub(crate) fn map_references(
+    #[doc(hidden)]
+    pub fn map_references(
         &mut self,
         atom: impl Fn(AtomIndex) -> AtomIndex,
         bond: impl Fn(BondIndex) -> BondIndex,

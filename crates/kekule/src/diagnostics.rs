@@ -73,11 +73,10 @@ pub use self::write_report::{
 };
 
 #[doc(hidden)]
-pub use self::error_data::error_type;
-#[doc(hidden)]
-pub use self::error_data::ErrorData;
+pub use self::error_data::{error_type, ErrorData};
 #[doc(hidden)]
 pub use self::input::{normalize_line_endings, read_bounded, read_line};
 #[doc(hidden)]
 pub use self::wording::{bond_order_name, unrepresentable_state, Count, Signed};
-pub(crate) use self::write_report::{frame_fields, property_fields, structure_omission, Omissions};
+#[doc(hidden)]
+pub use self::write_report::{frame_fields, property_fields, structure_omission, Omissions};

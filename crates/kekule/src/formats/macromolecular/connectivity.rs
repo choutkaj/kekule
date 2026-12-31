@@ -924,7 +924,7 @@ impl<'r> Resolver<'r, '_> {
                 .incident_bonds(site.atom)
                 .into_iter()
                 .flatten()
-                .map(|(bond, state)| (bond, state.other_atom(site.atom), state.order))
+                .map(|(bond, state)| (bond, state.other_atom(site.atom), state.order()))
                 .collect::<Vec<_>>();
             for (bond, other, order) in incident {
                 if bond_ids.contains(&bond) {
@@ -2562,7 +2562,7 @@ impl<'r> Resolver<'r, '_> {
         let deuterium = self
             .graph
             .atom(site.atom)
-            .and_then(|atom| atom.isotope)
+            .and_then(|atom| atom.isotope())
             .is_some_and(|isotope| isotope.get() == 2);
         (
             deuterium,
@@ -2581,7 +2581,7 @@ impl<'r> Resolver<'r, '_> {
             .filter(|&neighbor| {
                 self.graph
                     .atom(neighbor)
-                    .is_some_and(|neighbor| is_hydrogen(neighbor.element))
+                    .is_some_and(|neighbor| is_hydrogen(neighbor.element()))
             })
             .count())
     }

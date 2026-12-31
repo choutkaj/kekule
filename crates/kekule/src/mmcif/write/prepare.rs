@@ -160,11 +160,11 @@ pub(super) fn prepare_model(
     validate_atom_identities(&atoms)?;
     let mut connections = Vec::new();
     for (id, bond) in topology.bonds() {
-        if bond.order == BondOrder::Zero {
+        if bond.order() == BondOrder::Zero {
             if options.chemistry == UnrepresentablePolicy::Fail {
                 return Err(fail(MmcifWriteErrorKind::UnsupportedBondOrder {
                     bond: id,
-                    order: bond.order,
+                    order: bond.order(),
                 }));
             }
             omitted.bonds += 1;
@@ -173,7 +173,7 @@ pub(super) fn prepare_model(
         connections.push(ConnectionRow {
             left: bond.a(),
             right: bond.b(),
-            order: bond.order,
+            order: bond.order(),
             aromatic: perception.and_then(|perception| perception.bond_is_aromatic(id)),
             implied: None,
         });
@@ -183,7 +183,7 @@ pub(super) fn prepare_model(
         .map(|row| {
             topology
                 .atom(row.atom)
-                .map(|atom| atom.element)
+                .map(|atom| atom.element())
                 .ok_or_else(|| invalid_structure(format!("The topology has no {}.", row.atom)))
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -285,7 +285,7 @@ pub(super) fn prepare_model(
         let atom = topology
             .atom(row.atom)
             .ok_or_else(|| invalid_structure(format!("The topology has no {}.", row.atom)))?;
-        let hydrogens = atom.hydrogens;
+        let hydrogens = atom.hydrogens();
         if hydrogens == ImplicitHydrogens::default() || fixed.get(&index) == Some(&hydrogens) {
             continue;
         }
@@ -417,14 +417,14 @@ fn validate_graph_chemistry(
     }
     for &atom_id in molecule.atoms() {
         let atom = topology.atom(atom_id).expect("molecule atoms are atoms");
-        let isotope = atom.isotope.map(std::num::NonZero::get);
+        let isotope = atom.isotope().map(std::num::NonZero::get);
         let fields = [
             (
-                structure_element_symbol(atom.element, isotope).is_none(),
+                structure_element_symbol(atom.element(), isotope).is_none(),
                 AtomField::Isotope,
             ),
-            (atom.radical.is_some(), AtomField::Radical),
-            (atom.atom_map.is_some(), AtomField::AtomMap),
+            (atom.radical().is_some(), AtomField::Radical),
+            (atom.atom_map().is_some(), AtomField::AtomMap),
         ];
         for (present, field) in fields {
             if !present {
@@ -442,10 +442,10 @@ fn validate_graph_chemistry(
                 _ => omitted.atom_maps += 1,
             }
         }
-        if !(-8..=8).contains(&atom.formal_charge) {
+        if !(-8..=8).contains(&atom.formal_charge()) {
             return Err(fail(MmcifWriteErrorKind::FormalChargeOutOfRange {
                 atom: atom_id,
-                charge: atom.formal_charge,
+                charge: atom.formal_charge(),
             }));
         }
     }
@@ -497,7 +497,7 @@ fn collect_macro_rows(
                 .scaled(ANGSTROM_PER_NM),
             occupancy: structure.occupancy(atom_id),
             b_factor: structure.b_factor(atom_id).map(written_b_factor),
-            formal_charge: atom.formal_charge,
+            formal_charge: atom.formal_charge(),
             auth_seq_id: residue
                 .author_seq_id()
                 .map(str::to_owned)
@@ -538,7 +538,7 @@ fn collect_small_rows(
         let atom_name = if assignment.kind == AssignedEntityKind::Water {
             water_atom_name(molecule, atom_id)
         } else {
-            generated_atom_name(atom.element.symbol(), local)
+            generated_atom_name(atom.element().symbol(), local)
         };
         rows.push(AtomRow {
             atom: atom_id,
@@ -557,7 +557,7 @@ fn collect_small_rows(
                 .scaled(ANGSTROM_PER_NM),
             occupancy: structure.occupancy(atom_id),
             b_factor: structure.b_factor(atom_id).map(written_b_factor),
-            formal_charge: atom.formal_charge,
+            formal_charge: atom.formal_charge(),
             auth_seq_id: None,
             auth_comp_id: component_id.to_owned(),
             auth_asym_id: assignment.author_asym_id.clone(),
@@ -570,8 +570,8 @@ fn collect_small_rows(
 /// The atom's `type_symbol`: its element alone for an isotope the format
 /// cannot name, which validation rejects unless the caller omits it.
 fn type_symbol(atom: &Atom) -> &'static str {
-    structure_element_symbol(atom.element, atom.isotope.map(std::num::NonZero::get))
-        .unwrap_or_else(|| atom.element.symbol())
+    structure_element_symbol(atom.element(), atom.isotope().map(std::num::NonZero::get))
+        .unwrap_or_else(|| atom.element().symbol())
 }
 
 /// Names for the residue atoms that have no name: the element symbol and
@@ -606,7 +606,7 @@ fn unnamed_atom_names(
             let element = topology
                 .atom(atom)
                 .expect("residue atoms are atoms")
-                .element;
+                .element();
             // The first heavy neighbor in the residue.
             let parent = topology
                 .neighbors(atom)
@@ -615,7 +615,7 @@ fn unnamed_atom_names(
                 .filter(|&neighbor| {
                     topology
                         .atom(neighbor)
-                        .is_some_and(|neighbor| neighbor.element.atomic_number() != 1)
+                        .is_some_and(|neighbor| neighbor.element().atomic_number() != 1)
                 })
                 .find_map(|neighbor| {
                     let other = topology.residue_of(neighbor)?;
@@ -771,7 +771,7 @@ fn opens_before(
             let Some(atom) = topology.atom(row.atom) else {
                 return false;
             };
-            matches!(atom.hydrogens, ImplicitHydrogens::Fixed(_))
+            matches!(atom.hydrogens(), ImplicitHydrogens::Fixed(_))
                 && !topology
                     .neighbors(row.atom)
                     .into_iter()
@@ -838,7 +838,7 @@ fn open_after(
                 return false;
             }
             topology.atom(row.atom).is_some_and(|atom| {
-                let hydrogens = atom.hydrogens;
+                let hydrogens = atom.hydrogens();
                 matches!(hydrogens, ImplicitHydrogens::Fixed(_))
                     && fixed.get(index) != Some(&hydrogens)
             })

@@ -221,7 +221,8 @@ macro_rules! graph_reads {
             }
 
             #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn require_atom(
+            #[doc(hidden)]
+            pub fn require_atom(
                 &self,
                 id: $crate::topology::AtomIndex,
             ) -> Result<&$crate::molecule::Atom, $crate::diagnostics::EditError> {
@@ -229,7 +230,8 @@ macro_rules! graph_reads {
             }
 
             #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn require_bond(
+            #[doc(hidden)]
+            pub fn require_bond(
                 &self,
                 id: $crate::topology::BondIndex,
             ) -> Result<&$crate::molecule::Bond, $crate::diagnostics::EditError> {
@@ -237,7 +239,8 @@ macro_rules! graph_reads {
             }
 
             #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn require_neighbors(
+            #[doc(hidden)]
+            pub fn require_neighbors(
                 &self,
                 id: $crate::topology::AtomIndex,
             ) -> Result<
@@ -248,7 +251,8 @@ macro_rules! graph_reads {
             }
 
             #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn require_incident_bonds(
+            #[doc(hidden)]
+            pub fn require_incident_bonds(
                 &self,
                 id: $crate::topology::AtomIndex,
             ) -> Result<
@@ -260,7 +264,8 @@ macro_rules! graph_reads {
             }
 
             #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn require_bond_between(
+            #[doc(hidden)]
+            pub fn require_bond_between(
                 &self,
                 a: $crate::topology::AtomIndex,
                 b: $crate::topology::AtomIndex,

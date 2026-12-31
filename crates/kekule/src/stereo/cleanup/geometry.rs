@@ -18,7 +18,8 @@ use crate::topology::Topology;
 /// Whether the coordinates give an asserted configuration's own carriers the
 /// opposite configuration. Unknown configurations and degenerate geometry are
 /// not contradictions.
-pub(crate) fn coordinates_contradict(
+#[doc(hidden)]
+pub fn coordinates_contradict(
     mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     kind: &StereoElementKind,
@@ -72,7 +73,8 @@ pub(crate) fn coordinates_contradict(
 /// them, give a configuration when the center lies at least
 /// [`STEREO_ANGLE_TOLERANCE_DEGREES`] out of the plane of the three: an ideal
 /// tetrahedral center lies 19.5° out of that plane, a flat one 0°.
-pub(crate) fn tetrahedral_orientation_at(
+#[doc(hidden)]
+pub fn tetrahedral_orientation_at(
     mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     center: AtomIndex,
