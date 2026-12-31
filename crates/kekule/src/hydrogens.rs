@@ -26,17 +26,13 @@ use crate::diagnostics::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::diagnostics::EditError;
-use crate::topology::TopologyProperties;
-use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
+use crate::diagnostics::{EditError, EditErrorKind};
+use crate::topology::{AtomIndex, BondIndex, EditMap, Topology};
 use crate::{
-    molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
+    molecule::ImplicitHydrogens,
     perception::{Perception, PerceptionStep},
     stereo::{AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind},
-    topology::graph::Graph,
 };
-
-use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 
 /// Which implicit hydrogen counts [`Topology::add_hydrogens`] materializes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -81,15 +77,6 @@ impl Default for AddHydrogensOptions {
     }
 }
 
-/// Identifies the count representation consumed for an added hydrogen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AddedHydrogenOrigin {
-    /// The implicit hydrogen came from a fixed count.
-    Fixed,
-    /// The implicit hydrogen came from valence inference.
-    Inferred,
-}
-
 /// One materialized hydrogen and its parent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddedHydrogen {
@@ -130,89 +117,6 @@ impl AddHydrogensReport {
             .iter()
             .map(|added| added.hydrogen)
     }
-}
-
-/// One collapsed hydrogen and its parent, both named as before the removal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RemovedHydrogen {
-    /// The removed hydrogen atom, which no longer exists.
-    pub hydrogen: AtomIndex,
-    /// The atom whose implicit count absorbed it.
-    pub parent: AtomIndex,
-}
-
-/// Explains why a graph hydrogen could not be collapsed losslessly.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RetainedHydrogenReason {
-    /// The hydrogen carries an isotope label.
-    Isotopic,
-    /// The hydrogen carries an atom map number.
-    Mapped,
-    /// The hydrogen carries a formal charge.
-    Charged,
-    /// The hydrogen carries radical electrons.
-    Radical,
-    /// The hydrogen itself declares a nonzero implicit hydrogen count.
-    EncodedHydrogenCount,
-    /// The hydrogen carries atom property data.
-    AtomProperties,
-    /// The hydrogen has no bonded neighbor.
-    NoHeavyAtomNeighbor,
-    /// The hydrogen has more than one bonded neighbor.
-    MultipleNeighbors,
-    /// The hydrogen's only neighbor is another hydrogen.
-    HydrogenNeighbor,
-    /// The hydrogen's bond is not single.
-    NonSingleBond,
-    /// The hydrogen's bond carries bond property data.
-    BondProperties,
-    /// The hydrogen is a stereo carrier that cannot become implicit, or the
-    /// caller asked to keep it.
-    UnsupportedStereoRole,
-}
-
-/// A hydrogen deliberately retained by conservative removal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RetainedHydrogen {
-    /// The retained hydrogen atom, named as before the removal.
-    pub hydrogen: AtomIndex,
-    /// Why it could not be removed losslessly.
-    pub reason: RetainedHydrogenReason,
-}
-
-/// Implicit hydrogens chosen for a parent after graph-hydrogen collapse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HydrogenCountAdjustment {
-    /// The parent atom, named as before the removal.
-    pub parent: AtomIndex,
-    /// Explicit graph hydrogen neighbors retained on the parent.
-    pub explicit_hydrogens: usize,
-    /// Complete implicit count after suppression.
-    pub implicit_hydrogens: usize,
-    /// The parent's resulting declaration. Inference is kept only when it
-    /// reproduces the complete implicit count; otherwise the count is fixed.
-    pub hydrogens: ImplicitHydrogens,
-}
-
-/// What a hydrogen removal did.
-///
-/// Indices in `removed`, `retained`, and `adjustments` name atoms as they
-/// were before the removal. The result has dense indices, so surviving atoms
-/// after a removed hydrogen are renumbered, and [`Self::edit_map`] maps every
-/// surviving input atom to its index in the transformed topology.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RemoveHydrogensReport {
-    /// Every removed hydrogen.
-    pub removed: Vec<RemovedHydrogen>,
-    /// Every graph hydrogen that was kept, with its reason.
-    pub retained: Vec<RetainedHydrogen>,
-    /// The new implicit hydrogen declaration of every parent that lost a
-    /// graph hydrogen.
-    pub adjustments: Vec<HydrogenCountAdjustment>,
-    /// Maps every input atom, bond, residue, and chain to its index in the
-    /// transformed topology; removed hydrogens and their bonds map to
-    /// `None`.
-    pub edit_map: EditMap,
 }
 
 /// Inferred hydrogen counts are needed but the perception has no valence.
@@ -264,6 +168,15 @@ fn unsupported_axis_hydrogen(element: StereoElementId) -> ChemistryError {
 }
 
 /// Editing or publishing the transformed topology failed with `error`.
+fn collapse_failed(error: EditError) -> ChemistryError {
+    match *error.kind() {
+        EditErrorKind::HydrogenCountOverflow { atom, count } => {
+            hydrogen_count_overflow(atom, count)
+        }
+        _ => edit_failed(error),
+    }
+}
+
 fn edit_failed(error: impl std::error::Error + Send + Sync + 'static) -> ChemistryError {
     ChemistryError::new(ChemistryErrorKind::Edit, "Cannot edit the topology.").with_source(error)
 }
@@ -362,40 +275,22 @@ fn add_hydrogens_to_molecule(
     validate_materialized_stereo_hydrogens(molecule, &plan, options.fixed_only())?;
 
     let mut editor = molecule.edit();
-    editor.set_settles(false);
-    let hydrogen = Element::from_atomic_number(1).expect("hydrogen is a periodic-table element");
-    let mut report = AddHydrogensReport { added: Vec::new() };
-    let mut added_by_parent = BTreeMap::<AtomIndex, Vec<AtomIndex>>::new();
-
-    for (parent, count, origin) in plan {
-        for _ in 0..count {
-            let hydrogen_id = editor.add_atom(Atom::new(hydrogen)).map_err(edit_failed)?;
-            // The parent's stereo still lists an implicit hydrogen until
-            // materialize_stereo_hydrogen_carriers names this atom instead,
-            // so insert without pruning.
-            editor
-                .add_bond_unpruned(parent, hydrogen_id, BondOrder::Single)
-                .map_err(edit_failed)?;
-            if let Some(residue) = molecule.residue_of(parent) {
-                editor
-                    .set_atom_residue(hydrogen_id, Some(residue.index()))
-                    .map_err(edit_failed)?;
-            }
-            added_by_parent.entry(parent).or_default().push(hydrogen_id);
-            report.added.push(AddedHydrogen {
-                hydrogen: hydrogen_id,
+    let origins = plan
+        .iter()
+        .map(|&(parent, _, origin)| (parent, origin))
+        .collect::<BTreeMap<_, _>>();
+    let report = AddHydrogensReport {
+        added: editor
+            .add_hydrogens_from_counts(&plan)
+            .map_err(edit_failed)?
+            .into_iter()
+            .map(|(hydrogen, parent)| AddedHydrogen {
+                hydrogen,
                 parent,
-                origin,
-            });
-        }
-        if origin == AddedHydrogenOrigin::Fixed && count > 0 {
-            editor
-                .declare_transformed_hydrogens(parent, ImplicitHydrogens::Fixed(0))
-                .map_err(edit_failed)?;
-        }
-    }
-
-    materialize_stereo_hydrogen_carriers(&mut editor, &added_by_parent).map_err(edit_failed)?;
+                origin: origins[&parent],
+            })
+            .collect(),
+    };
     let (published, _) = crate::normalization::finish_draft(editor).map_err(edit_failed)?;
     *molecule = published;
     Ok(report)
@@ -425,7 +320,7 @@ pub(crate) fn remove_hydrogens_keeping(
         ),
     };
     let mut candidates = Vec::<(AtomIndex, AtomIndex, BondIndex)>::new();
-    for (hydrogen, atom) in molecule
+    for (hydrogen, _atom) in molecule
         .atoms()
         .filter(|(_, atom)| atom.element.atomic_number() == 1)
     {
@@ -436,9 +331,7 @@ pub(crate) fn remove_hydrogens_keeping(
             });
             continue;
         }
-        match removable_hydrogen(molecule.graph(), molecule.properties(), hydrogen, atom)
-            .map_err(edit_failed)?
-        {
+        match removable_hydrogen(molecule, hydrogen).map_err(edit_failed)? {
             Ok((parent, bond)) => candidates.push((hydrogen, parent, bond)),
             Err(reason) => report.retained.push(RetainedHydrogen { hydrogen, reason }),
         }
@@ -451,7 +344,7 @@ pub(crate) fn remove_hydrogens_keeping(
     let mut removable = BTreeSet::new();
     for (hydrogen, parent, _) in &candidates {
         let stereo_is_collapsible = stereo_hydrogen_is_collapsible(
-            molecule.graph(),
+            molecule,
             &|atom| perception.implicit_hydrogens(molecule, atom),
             *hydrogen,
             *parent,
@@ -487,7 +380,7 @@ pub(crate) fn remove_hydrogens_keeping(
         expected_totals.insert(*parent, implicit + hydrogens.len());
     }
 
-    let mut fixed_count_parents = stereo_hydrogen_parents(molecule.graph(), &removable);
+    let mut fixed_count_parents = stereo_hydrogen_parents(molecule, &removable);
     fixed_count_parents.extend(by_parent.keys().copied().filter(|parent| {
         molecule.atom(*parent).is_some_and(|atom| {
             atom.element.symbol() == "N"
@@ -498,29 +391,18 @@ pub(crate) fn remove_hydrogens_keeping(
                     == Some(true)
         })
     }));
-    let stereo_bindings = stereo_hydrogen_bindings(molecule.graph(), &removable);
+    let collapsed = by_parent
+        .iter()
+        .flat_map(|(&parent, hydrogens)| hydrogens.iter().map(move |&hydrogen| (hydrogen, parent)))
+        .collect::<Vec<_>>();
     let mut editor = molecule.edit();
-    editor.set_settles(false);
-    for (parent, hydrogens) in &by_parent {
-        for hydrogen in hydrogens {
-            collapse_stereo_hydrogen_carrier(
-                &mut editor,
-                *hydrogen,
-                stereo_bindings
-                    .get(hydrogen)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]),
-            )?;
-            editor.delete_atom(*hydrogen).map_err(edit_failed)?;
-            report.removed.push(RemovedHydrogen {
-                hydrogen: *hydrogen,
-                parent: *parent,
-            });
-        }
-    }
-
-    report.adjustments =
-        assign_collapsed_hydrogen_counts(&mut editor, &expected_totals, &fixed_count_parents)?;
+    report.adjustments = editor
+        .collapse_hydrogens_into_counts(&collapsed, &expected_totals, &fixed_count_parents)
+        .map_err(collapse_failed)?;
+    report.removed = collapsed
+        .into_iter()
+        .map(|(hydrogen, parent)| RemovedHydrogen { hydrogen, parent })
+        .collect();
     report.removed.sort_by_key(|entry| entry.hydrogen);
     report.retained.sort_by_key(|entry| entry.hydrogen);
     report.adjustments.sort_by_key(|entry| entry.parent);
@@ -610,377 +492,12 @@ fn validate_implicit_stereo_count(
     Ok(())
 }
 
-pub(crate) fn materialize_stereo_hydrogen_carriers(
-    editor: &mut TopologyEditor,
-    added_by_parent: &BTreeMap<AtomIndex, Vec<AtomIndex>>,
-) -> Result<(), EditError> {
-    let replacements = editor
-        .stereo_elements()
-        .filter_map(|(id, element)| {
-            let mut replacement = element.clone();
-            let mut changed = false;
-            match &mut replacement.kind {
-                StereoElementKind::Tetrahedral(stereo) => {
-                    if let Some(hydrogen) = added_by_parent
-                        .get(&stereo.center)
-                        .and_then(|hydrogens| hydrogens.first())
-                    {
-                        for carrier in &mut stereo.carriers {
-                            if matches!(carrier, StereoCarrier::ImplicitHydrogen) {
-                                *carrier = StereoCarrier::Atom(*hydrogen);
-                                changed = true;
-                            }
-                        }
-                    }
-                }
-                StereoElementKind::DoubleBond(DoubleBondStereo {
-                    left,
-                    right,
-                    left_carrier,
-                    right_carrier,
-                    ..
-                })
-                | StereoElementKind::Allene(AlleneStereo {
-                    left,
-                    right,
-                    left_carrier,
-                    right_carrier,
-                    ..
-                }) => {
-                    for (end, carrier) in [(*left, left_carrier), (*right, right_carrier)] {
-                        if matches!(carrier, StereoCarrier::ImplicitHydrogen) {
-                            if let Some(hydrogen) = added_by_parent
-                                .get(&end)
-                                .and_then(|hydrogens| hydrogens.first())
-                            {
-                                *carrier = StereoCarrier::Atom(*hydrogen);
-                                changed = true;
-                            }
-                        }
-                    }
-                }
-                StereoElementKind::Axis(_) => {}
-            }
-            changed.then_some((id, replacement))
-        })
-        .collect::<Vec<_>>();
-    for (id, replacement) in replacements {
-        editor.replace_stereo_element(id, replacement)?;
-    }
-    Ok(())
-}
-
-pub(crate) fn removable_hydrogen(
-    molecule: &Graph,
-    properties: &TopologyProperties,
-    hydrogen: AtomIndex,
-    atom: &Atom,
-) -> Result<Result<(AtomIndex, BondIndex), RetainedHydrogenReason>, EditError> {
-    if atom.isotope.is_some() {
-        return Ok(Err(RetainedHydrogenReason::Isotopic));
-    }
-    if atom.atom_map.is_some() {
-        return Ok(Err(RetainedHydrogenReason::Mapped));
-    }
-    if atom.formal_charge != 0 {
-        return Ok(Err(RetainedHydrogenReason::Charged));
-    }
-    if atom.radical.is_some() {
-        return Ok(Err(RetainedHydrogenReason::Radical));
-    }
-    if atom.hydrogens.represented_count() != 0 {
-        return Ok(Err(RetainedHydrogenReason::EncodedHydrogenCount));
-    }
-    if properties
-        .atoms()
-        .row_has_data(hydrogen)
-        .expect("live atom has a property-table row")
-    {
-        return Ok(Err(RetainedHydrogenReason::AtomProperties));
-    }
-    let incident = molecule
-        .require_incident_bonds(hydrogen)?
-        .collect::<Vec<_>>();
-    if incident.is_empty() {
-        return Ok(Err(RetainedHydrogenReason::NoHeavyAtomNeighbor));
-    }
-    if incident.len() != 1 {
-        return Ok(Err(RetainedHydrogenReason::MultipleNeighbors));
-    }
-    let (bond_id, bond) = incident[0];
-    let parent = bond.other_atom(hydrogen);
-    if molecule.require_atom(parent)?.element.atomic_number() == 1 {
-        return Ok(Err(RetainedHydrogenReason::HydrogenNeighbor));
-    }
-    if bond.order != BondOrder::Single {
-        return Ok(Err(RetainedHydrogenReason::NonSingleBond));
-    }
-    if properties
-        .bonds()
-        .row_has_data(bond_id)
-        .expect("live bond has a property-table row")
-    {
-        return Ok(Err(RetainedHydrogenReason::BondProperties));
-    }
-    Ok(Ok((parent, bond_id)))
-}
-
-pub(crate) fn stereo_hydrogen_is_collapsible(
-    molecule: &Graph,
-    implicit: &dyn Fn(AtomIndex) -> Option<usize>,
-    hydrogen: AtomIndex,
-    parent: AtomIndex,
-    candidates: &BTreeSet<AtomIndex>,
-) -> bool {
-    molecule.stereo_elements().all(|(_, element)| match &element.kind {
-        StereoElementKind::Tetrahedral(stereo) => {
-            if stereo.center == hydrogen {
-                return false;
-            }
-            let referenced = stereo
-                .carriers
-                .iter()
-                .filter(|carrier| matches!(carrier, StereoCarrier::Atom(atom) if *atom == hydrogen))
-                .count();
-            referenced == 0
-                || (referenced == 1
-                    && stereo.center == parent
-                    && !stereo
-                        .carriers
-                        .iter()
-                        .any(|carrier| matches!(carrier, StereoCarrier::ImplicitHydrogen))
-                    && stereo
-                        .carriers
-                        .iter()
-                        .filter(|carrier| {
-                            matches!(carrier, StereoCarrier::Atom(atom) if candidates.contains(atom))
-                        })
-                        .count()
-                        == 1)
-        }
-        StereoElementKind::DoubleBond(DoubleBondStereo {
-            left: left_end,
-            right: right_end,
-            left_carrier,
-            right_carrier,
-            ..
-        })
-        | StereoElementKind::Allene(AlleneStereo {
-            left: left_end,
-            right: right_end,
-            left_carrier,
-            right_carrier,
-            ..
-        }) => {
-            if *left_end == hydrogen || *right_end == hydrogen {
-                return false;
-            }
-            let left = matches!(left_carrier, StereoCarrier::Atom(atom) if *atom == hydrogen);
-            let right = matches!(right_carrier, StereoCarrier::Atom(atom) if *atom == hydrogen);
-            match (left, right) {
-                (false, false) => true,
-                (true, false) => {
-                    *left_end == parent
-                        && collapses_to_sole_implicit_hydrogen(
-                            molecule, implicit, hydrogen, parent, candidates,
-                        )
-                }
-                (false, true) => {
-                    *right_end == parent
-                        && collapses_to_sole_implicit_hydrogen(
-                            molecule, implicit, hydrogen, parent, candidates,
-                        )
-                }
-                (true, true) => false,
-            }
-        }
-        StereoElementKind::Axis(stereo) => !stereo
-            .carriers
-            .iter()
-            .any(|carrier| matches!(carrier, StereoCarrier::Atom(atom) if *atom == hydrogen)),
-    })
-}
-
-/// An implicit double-bond reference names one hydrogen only while it is the
-/// endpoint's sole implicit hydrogen. Collapsing a reference beside another
-/// implicit or collapsible hydrogen, as on a terminal `=CH2`, would lose which
-/// ligand the assertion names, so that reference stays a graph atom. An
-/// unknown count is rejected afterwards as missing valence perception.
-fn collapses_to_sole_implicit_hydrogen(
-    molecule: &Graph,
-    implicit: &dyn Fn(AtomIndex) -> Option<usize>,
-    hydrogen: AtomIndex,
-    parent: AtomIndex,
-    candidates: &BTreeSet<AtomIndex>,
-) -> bool {
-    matches!(implicit(parent), None | Some(0))
-        && molecule.neighbors(parent).is_some_and(|mut neighbors| {
-            neighbors.all(|neighbor| neighbor == hydrogen || !candidates.contains(&neighbor))
-        })
-}
-
-pub(crate) fn stereo_hydrogen_bindings(
-    molecule: &Graph,
-    removable: &BTreeSet<AtomIndex>,
-) -> BTreeMap<AtomIndex, Vec<StereoElementId>> {
-    let mut bindings = BTreeMap::<AtomIndex, Vec<StereoElementId>>::new();
-    for (id, element) in molecule.stereo_elements() {
-        let mut bind = |carrier| {
-            if let StereoCarrier::Atom(atom) = carrier {
-                if removable.contains(&atom) {
-                    bindings.entry(atom).or_default().push(id);
-                }
-            }
-        };
-        match &element.kind {
-            StereoElementKind::Tetrahedral(stereo) => {
-                stereo.carriers.iter().copied().for_each(bind)
-            }
-            StereoElementKind::DoubleBond(DoubleBondStereo {
-                left_carrier,
-                right_carrier,
-                ..
-            })
-            | StereoElementKind::Allene(AlleneStereo {
-                left_carrier,
-                right_carrier,
-                ..
-            }) => {
-                bind(*left_carrier);
-                bind(*right_carrier);
-            }
-            StereoElementKind::Axis(_) => {}
-        }
-    }
-    bindings
-}
-
-pub(crate) fn collapse_stereo_hydrogen_carrier(
-    editor: &mut TopologyEditor,
-    hydrogen: AtomIndex,
-    elements: &[StereoElementId],
-) -> Result<(), ChemistryError> {
-    for &id in elements {
-        let mut replacement = editor
-            .require_stereo_element(id)
-            .map_err(edit_failed)?
-            .clone();
-        let collapse = |carrier: &mut StereoCarrier| {
-            if *carrier == StereoCarrier::Atom(hydrogen) {
-                *carrier = StereoCarrier::ImplicitHydrogen;
-            }
-        };
-        match &mut replacement.kind {
-            StereoElementKind::Tetrahedral(stereo) => stereo.carriers.iter_mut().for_each(collapse),
-            StereoElementKind::DoubleBond(DoubleBondStereo {
-                left_carrier,
-                right_carrier,
-                ..
-            })
-            | StereoElementKind::Allene(AlleneStereo {
-                left_carrier,
-                right_carrier,
-                ..
-            }) => {
-                collapse(left_carrier);
-                collapse(right_carrier);
-            }
-            StereoElementKind::Axis(_) => {}
-        }
-        // Keep the implicit reference until its graph hydrogen is deleted.
-        // Canonicalizing now can select that same hydrogen as the endpoint's
-        // only explicit reference, causing deletion to prune the assertion.
-        // The caller deletes this H immediately, restoring complete carrier
-        // coverage before any other graph edit can prune incomplete stereo.
-        // Publication then performs normal canonicalization and validation.
-        editor.set_stereo_element_unchecked(id, replacement);
-    }
-    Ok(())
-}
-
-pub(crate) fn stereo_hydrogen_parents(
-    molecule: &Graph,
-    removable: &BTreeSet<AtomIndex>,
-) -> BTreeSet<AtomIndex> {
-    let mut parents = BTreeSet::new();
-    for (_, element) in molecule.stereo_elements() {
-        match &element.kind {
-            StereoElementKind::Tetrahedral(stereo) => {
-                if stereo.carriers.iter().any(
-                    |carrier| matches!(carrier, StereoCarrier::Atom(atom) if removable.contains(atom)),
-                ) {
-                    parents.insert(stereo.center);
-                }
-            }
-            StereoElementKind::DoubleBond(DoubleBondStereo {
-                left,
-                right,
-                left_carrier,
-                right_carrier,
-                ..
-            })
-            | StereoElementKind::Allene(AlleneStereo {
-                left,
-                right,
-                left_carrier,
-                right_carrier,
-                ..
-            }) => {
-                for (end, carrier) in [(*left, *left_carrier), (*right, *right_carrier)] {
-                    if matches!(carrier, StereoCarrier::Atom(atom) if removable.contains(&atom)) {
-                        parents.insert(end);
-                    }
-                }
-            }
-            StereoElementKind::Axis(_) => {}
-        }
-    }
-    parents
-}
-
-/// Chooses each parent's declaration after its graph hydrogens are deleted.
-///
-/// A parent keeps inference only when inference on the collapsed graph
-/// reproduces its complete implicit count. Every other parent, including fixed
-/// declarations and parents whose count must not move with later edits, receives
-/// that count as a fixed declaration. Either way the total is preserved exactly.
-pub(crate) fn assign_collapsed_hydrogen_counts(
-    editor: &mut TopologyEditor,
-    expected_totals: &BTreeMap<AtomIndex, usize>,
-    fixed_count_parents: &BTreeSet<AtomIndex>,
-) -> Result<Vec<HydrogenCountAdjustment>, ChemistryError> {
-    let mut adjustments = Vec::with_capacity(expected_totals.len());
-    for (parent, expected) in expected_totals {
-        let atom = editor.require_atom(*parent).map_err(edit_failed)?;
-        let keeps_inference = atom.hydrogens.is_inferred()
-            && !fixed_count_parents.contains(parent)
-            && usize::from(rdkit_inferred_hydrogen_count(
-                editor.stored_graph(),
-                *parent,
-                atom,
-            )) == *expected;
-        let hydrogens = if keeps_inference {
-            ImplicitHydrogens::Inferred
-        } else {
-            let count =
-                u8::try_from(*expected).map_err(|_| hydrogen_count_overflow(*parent, *expected))?;
-            ImplicitHydrogens::Fixed(count)
-        };
-        let explicit_hydrogens = editor
-            .explicit_hydrogens(*parent)
-            .ok_or_else(|| edit_failed(EditError::missing_atom(*parent)))?;
-        editor
-            .declare_transformed_hydrogens(*parent, hydrogens)
-            .map_err(edit_failed)?;
-        adjustments.push(HydrogenCountAdjustment {
-            parent: *parent,
-            explicit_hydrogens,
-            implicit_hydrogens: *expected,
-            hydrogens,
-        });
-    }
-    Ok(adjustments)
-}
+pub(crate) mod collapse;
+pub use collapse::{
+    removable_hydrogen, stereo_hydrogen_is_collapsible, stereo_hydrogen_parents,
+    AddedHydrogenOrigin, HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen,
+    RetainedHydrogen, RetainedHydrogenReason,
+};
 
 #[cfg(test)]
 mod tests;

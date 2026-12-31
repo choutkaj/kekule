@@ -9,12 +9,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::fixed_counts::ValenceChanges;
 use super::{AtomIndex, BondIndex, TopologyEditor};
 use crate::fixed_u32_id::FixedId;
-use crate::hydrogens::{
-    assign_collapsed_hydrogen_counts, collapse_stereo_hydrogen_carrier,
-    materialize_stereo_hydrogen_carriers, removable_hydrogen, stereo_hydrogen_bindings,
-    stereo_hydrogen_is_collapsible, stereo_hydrogen_parents,
+use crate::hydrogens::collapse::{
+    removable_hydrogen_in, stereo_hydrogen_bindings, stereo_hydrogen_is_collapsible_in,
+    stereo_hydrogen_parents_in,
 };
-use crate::hydrogens::{
+use crate::hydrogens::collapse::{
     AddedHydrogenOrigin, HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen,
     RetainedHydrogen, RetainedHydrogenReason,
 };
@@ -170,7 +169,7 @@ impl TopologyEditor {
             self.declare_transformed_hydrogens(parent, ImplicitHydrogens::Fixed(0))?;
         }
         let by_parent = BTreeMap::from([(parent, added.iter().map(|(atom, _)| *atom).collect())]);
-        materialize_stereo_hydrogen_carriers(self, &by_parent)?;
+        self.materialize_hydrogen_carriers(&by_parent)?;
         Ok(added)
     }
 
@@ -542,7 +541,7 @@ impl TopologyEditor {
                 if atom.element.atomic_number() != 1 {
                     continue;
                 }
-                let outcome = removable_hydrogen(&self.graph, &self.properties, hydrogen, atom)
+                let outcome = removable_hydrogen_in(&self.graph, &self.properties, hydrogen, atom)
                     .map_err(DraftHydrogenError::Topology)?
                     .and_then(|(_, bond)| annotated(hydrogen, bond).map_or(Ok(()), Err));
                 match outcome {
@@ -558,7 +557,7 @@ impl TopologyEditor {
         for entry in &mut entries {
             let mut kept = Vec::new();
             for &hydrogen in &entry.removable {
-                if stereo_hydrogen_is_collapsible(
+                if stereo_hydrogen_is_collapsible_in(
                     &self.graph,
                     // The draft has no perception; infer counts as
                     // materialization does.
@@ -595,7 +594,7 @@ impl TopologyEditor {
             totals.insert(entry.parent, total);
             by_parent.insert(entry.parent, entry.removable.clone());
         }
-        let fixed = stereo_hydrogen_parents(&self.graph, &removable);
+        let fixed = stereo_hydrogen_parents_in(&self.graph, &removable);
         let bindings = stereo_hydrogen_bindings(&self.graph, &removable);
 
         let mut atoms = (0..self.atom_rows())
@@ -611,8 +610,7 @@ impl TopologyEditor {
             })
             .collect::<Vec<_>>();
         for &hydrogen in &removable {
-            collapse_stereo_hydrogen_carrier(
-                self,
+            self.collapse_stereo_hydrogen_carrier(
                 hydrogen,
                 bindings.get(&hydrogen).map(Vec::as_slice).unwrap_or(&[]),
             )
@@ -627,7 +625,8 @@ impl TopologyEditor {
             self.remove_atom(hydrogen)
                 .map_err(DraftHydrogenError::Topology)?;
         }
-        let adjustments = assign_collapsed_hydrogen_counts(self, &totals, &fixed)
+        let adjustments = self
+            .assign_collapsed_hydrogen_counts(&totals, &fixed)
             .expect("planned counts fit and name live parents")
             .into_iter()
             .map(|adjustment| (adjustment.parent, adjustment))

@@ -34,6 +34,7 @@ mod edit_map;
 mod error;
 pub(crate) mod fixed_counts;
 mod hierarchy;
+mod hydrogen_collapse;
 pub(crate) mod placement;
 mod pnictogens;
 mod publication;
