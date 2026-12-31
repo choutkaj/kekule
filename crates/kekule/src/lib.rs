@@ -140,6 +140,7 @@ pub mod mmcif;
 pub mod molecule;
 pub mod molfile;
 pub mod native;
+#[doc(hidden)]
 pub mod normalization;
 #[doc(hidden)]
 pub mod par;

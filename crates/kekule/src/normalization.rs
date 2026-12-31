@@ -1,5 +1,6 @@
 //! Publication of interpreted chemistry: the rewrites of source chemistry
-//! that readers apply to their drafts before finishing them.
+//! that readers apply to their drafts before finishing them. Not part of the
+//! API.
 use std::collections::BTreeSet;
 
 use crate::diagnostics::{ChemistryError, EditError};
