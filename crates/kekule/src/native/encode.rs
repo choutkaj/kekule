@@ -481,7 +481,7 @@ impl<W: Write> Encoder<'_, W> {
         self.count(topology.bond_count())?;
         self.records(bonds().map(|bond| bond.a().raw().to_le_bytes()))?;
         self.records(bonds().map(|bond| bond.b().raw().to_le_bytes()))?;
-        self.records(bonds().map(|bond| [bond_order_code(bond.order)]))
+        self.records(bonds().map(|bond| [bond_order_code(bond.order())]))
     }
 
     /// Stereo elements, each a kind code and an entry, then stereo groups:

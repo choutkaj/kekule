@@ -158,7 +158,7 @@ fn publish(parts: TopologyParts<'_>) -> Result<(Topology, EditMap), EditError> {
         editor.add_atom(atom)?;
     }
     for bond in bonds {
-        editor.add_bond(bond.a(), bond.b(), bond.order)?;
+        editor.add_bond(bond.a(), bond.b(), bond.order())?;
     }
     for kind in stereo {
         editor.add_stereo_element(StereoElement::new(kind))?;

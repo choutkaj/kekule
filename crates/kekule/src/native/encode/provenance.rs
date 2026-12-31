@@ -215,15 +215,15 @@ impl<W: Write> Encoder<'_, W> {
             self.i32(monomer.number)?;
             self.str(&monomer.component_id)?;
             self.str_list(&monomer.alternatives)?;
-            self.str(&monomer.code.code)?;
-            self.u8(match monomer.code.origin {
+            self.str(monomer.code.as_str())?;
+            self.u8(match monomer.code.origin() {
                 CodeOrigin::Component => 0,
                 CodeOrigin::Parent => 1,
                 CodeOrigin::Sequence => 2,
                 CodeOrigin::Unknown => 3,
             })?;
-            self.count(monomer.code.parents.len())?;
-            for parent in &monomer.code.parents {
+            self.count(monomer.code.parents().len())?;
+            for parent in monomer.code.parents() {
                 self.str(parent)?;
             }
         }
