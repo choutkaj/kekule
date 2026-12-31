@@ -32,9 +32,9 @@ messages are sentences, and breaking changes run through the workspace.
   `has_allene_stereo`, and `has_axis_stereo`, `StereoFocus` with
   `StereoElementKind::focus`, and `inverted` on the three orientations;
   `topology::validate_represented_stereo` checks a topology's stereo;
-  `Topology` reads cumulated chains (`is_cumulated_interior`,
+  `Topology` and `Perceived` read cumulated chains (`is_cumulated_interior`,
   `allene_chain_ends`, `odd_cumulene_ends`, `allene_stereo_ends`) and
-  canonicalizes a stereo element; `hydrogens::collapse` holds the hydrogen
+  canonicalize a stereo element; `hydrogens::collapse` holds the hydrogen
   removal report types with `removable_hydrogen`,
   `stereo_hydrogen_is_collapsible`, and `stereo_hydrogen_parents`;
   `TopologyEditor` gains `collapse_hydrogens_into_counts`,
@@ -888,8 +888,8 @@ messages are sentences, and breaking changes run through the workspace.
   carry and trade a center's implicit hydrogen and lone pair. Call
   `stereo::cleanup::prune_ineligible_stereo(&mut editor)`, which removes and
   reports the rest, before `finish`. The editor's `stereo_recheck` gives
-  the pending comparison and `complete_stereo_recheck` applies it;
-  `trade_stereo_carriers` is public. The library's own edits call the step,
+  the pending comparison (`topology::StereoRecheck`) and
+  `complete_stereo_recheck` applies it; `trade_stereo_carriers` is public. The library's own edits call the step,
   so its results are unchanged. Operations of the core crate that edit a
   topology without handing out an editor (subsets, hierarchy views, appends)
   keep stereo a cut makes non-stereogenic without removing its carriers; run
