@@ -50,10 +50,10 @@ pub fn perceive_conjugation(
         let degree = mol.incident_bonds(id).expect("live atom").count() + h;
         let total_valence = explicit_valence(mol.graph(), id) + h;
         let outer = rdkit_outer_electrons(atom);
-        let hypervalent = atom.formal_charge == 0
+        let hypervalent = atom.formal_charge() == 0
             && rdkit_default_valence(atom).is_some_and(|v| total_valence > usize::from(v));
         let eligible = !hypervalent
-            && (atom.element.atomic_number() <= 10
+            && (atom.element().atomic_number() <= 10
                 || !matches!(outer, 5 | 6)
                 || outer == 6 && degree < 2)
             && count_rdkit_like_atom_pi_electrons(mol, id, atom).is_some_and(|n| n > 0);
@@ -71,7 +71,7 @@ pub fn perceive_conjugation(
                 .map(|aromaticity| aromaticity.bond_is_aromatic(first))
                 == Some(true)
                 || matches!(
-                    bond.order,
+                    bond.order(),
                     BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple
                 ))
                 || !profiles[bond.other_atom(id).index()].0

@@ -267,14 +267,14 @@ fn assign_localized_aromaticity(
         atom_candidates[atom_id.index()] =
             atom_is_rdkit_aromatic_candidate_for_donor(mol, atom_id, atom, donor)
                 && (!model.is_mdl()
-                    || (matches!(atom.element.atomic_number(), 6 | 7)
+                    || (matches!(atom.element().atomic_number(), 6 | 7)
                         && donor == AromaticElectronDonorType::One
                         && atom_noncyclic_pi_neighbor(mol, atom_id).is_none()
                         && !mol
                             .incident_bonds(atom_id)
                             .expect("valid atom")
                             .any(|(_, b)| {
-                                matches!(b.order, BondOrder::Triple | BondOrder::Quadruple)
+                                matches!(b.order(), BondOrder::Triple | BondOrder::Quadruple)
                             })));
     }
 
@@ -319,7 +319,7 @@ fn rdkit_localized_atom_donor_type(
     let has_multiple_bond = mol.incident_bonds(atom_id).is_some_and(|mut bonds| {
         bonds.any(|(_, bond)| {
             matches!(
-                bond.order,
+                bond.order(),
                 BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple
             )
         })
@@ -342,7 +342,7 @@ fn rdkit_localized_atom_donor_type(
             }
         } else if has_multiple_bond {
             AromaticElectronDonorType::One
-        } else if atom.formal_charge == 1 {
+        } else if atom.formal_charge() == 1 {
             AromaticElectronDonorType::Vacant
         } else {
             AromaticElectronDonorType::None
@@ -370,7 +370,7 @@ fn atom_noncyclic_pi_neighbor(mol: Perceived<'_>, atom_id: AtomIndex) -> Option<
     mol.incident_bonds(atom_id)?.find_map(|(bond_id, bond)| {
         (!membership.bond_in_ring(bond_id)
             && matches!(
-                bond.order,
+                bond.order(),
                 BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple
             ))
         .then_some(bond.other_atom(atom_id))
@@ -389,7 +389,7 @@ fn atom_has_cyclic_pi_bond(mol: Perceived<'_>, atom_id: AtomIndex) -> bool {
         .any(|(bond_id, bond)| {
             membership.bond_in_ring(bond_id)
                 && matches!(
-                    bond.order,
+                    bond.order(),
                     BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple
                 )
         })
@@ -542,7 +542,7 @@ fn mark_aromatic_subset(
         let Some(bond) = mol.bond(bond_id) else {
             continue;
         };
-        let order = bond.order;
+        let order = bond.order();
         let (left, right) = bond.endpoints();
         perception.set_bond_aromatic(bond_id, true);
         if matches!(order, BondOrder::Single | BondOrder::Double) {
@@ -651,7 +651,7 @@ fn atom_is_rdkit_aromatic_candidate_for_donor(
     if matches!(donor, AromaticElectronDonorType::None) {
         return false;
     }
-    let atomic_number = atom.element.atomic_number();
+    let atomic_number = atom.element().atomic_number();
     if atomic_number > 18 && !matches!(atomic_number, 34 | 52) {
         return false;
     }
@@ -679,8 +679,8 @@ fn atom_is_rdkit_aromatic_candidate_for_donor(
 }
 
 fn atom_passes_rdkit_aromatic_radical_eligibility(atom: &Atom) -> bool {
-    let radical_electrons = atom.radical.map_or(0, AtomRadical::electron_count);
-    radical_electrons == 0 || atom.element.symbol() == "C" && atom.formal_charge == 0
+    let radical_electrons = atom.radical().map_or(0, AtomRadical::electron_count);
+    radical_electrons == 0 || atom.element().symbol() == "C" && atom.formal_charge() == 0
 }
 
 fn atom_aromatic_candidate_degree(mol: Perceived<'_>, atom_id: AtomIndex, atom: &Atom) -> usize {
@@ -688,7 +688,7 @@ fn atom_aromatic_candidate_degree(mol: Perceived<'_>, atom_id: AtomIndex, atom: 
         .incident_bonds(atom_id)
         .into_iter()
         .flatten()
-        .filter(|(_, bond)| !matches!(bond.order, BondOrder::Zero | BondOrder::Dative))
+        .filter(|(_, bond)| !matches!(bond.order(), BondOrder::Zero | BondOrder::Dative))
         .count();
     bonded_degree.saturating_add(aromaticity_implicit_hydrogen_count(mol, atom_id, atom))
 }
@@ -720,9 +720,9 @@ pub(crate) fn count_rdkit_like_atom_pi_electrons(
 
     let lone_pair_electrons = (i16::from(rdkit_outer_electrons(atom))
         - i16::from(default_valence)
-        - i16::from(atom.formal_charge))
+        - i16::from(atom.formal_charge()))
     .max(0);
-    let radical_electrons = i16::from(atom.radical.map_or(0, AtomRadical::electron_count));
+    let radical_electrons = i16::from(atom.radical().map_or(0, AtomRadical::electron_count));
     let mut electrons = i16::from(default_valence)
         - i16::try_from(degree).expect("candidate degree is at most three")
         + lone_pair_electrons
@@ -757,7 +757,7 @@ fn atom_explicit_pi_bond_count(mol: &Topology, atom_id: AtomIndex) -> usize {
     mol.incident_bonds(atom_id)
         .into_iter()
         .flatten()
-        .filter(|(_, bond)| matches!(bond.order, BondOrder::Double | BondOrder::Triple))
+        .filter(|(_, bond)| matches!(bond.order(), BondOrder::Double | BondOrder::Triple))
         .count()
 }
 
@@ -767,7 +767,7 @@ fn atom_explicit_unsaturation(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -
     // Negative values behave like zero for both comparisons that use this.
     let degree = mol.incident_bonds(atom_id).map_or(0, Iterator::count);
     explicit_valence(mol.graph(), atom_id)
-        .saturating_add(usize::from(atom.hydrogens.represented_count()))
+        .saturating_add(usize::from(atom.hydrogens().represented_count()))
         .saturating_sub(degree)
 }
 
@@ -777,7 +777,7 @@ fn atom_is_more_electronegative_than(mol: &Topology, left: AtomIndex, right: &At
         let right_electrons = rdkit_outer_electrons(right);
         left_electrons > right_electrons
             || left_electrons == right_electrons
-                && left.element.atomic_number() < right.element.atomic_number()
+                && left.element().atomic_number() < right.element().atomic_number()
     })
 }
 

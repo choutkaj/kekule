@@ -468,14 +468,14 @@ fn interpret_smiles_atom(syntax: &SmilesAtomSyntax, offset: usize) -> Result<Ato
         )
     })?;
     let mut atom = Atom::new(element);
-    atom.isotope = syntax.isotope.and_then(NonZeroU16::new);
-    atom.formal_charge = syntax.formal_charge;
-    atom.hydrogens = if syntax.bracketed {
+    atom = atom.with_isotope(syntax.isotope.and_then(NonZeroU16::new));
+    atom = atom.with_formal_charge(syntax.formal_charge);
+    atom = atom.with_hydrogens(if syntax.bracketed {
         ImplicitHydrogens::Fixed(syntax.specified_hydrogens)
     } else {
         ImplicitHydrogens::Inferred
-    };
-    atom.atom_map = syntax.atom_map.and_then(NonZeroU32::new);
+    });
+    atom = atom.with_atom_map(syntax.atom_map.and_then(NonZeroU32::new));
     Ok(atom)
 }
 

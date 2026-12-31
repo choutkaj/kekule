@@ -28,7 +28,7 @@ pub(crate) fn bond_reference_atoms(
         let number = |atom| {
             mol.atom(atom)
                 .expect("live neighbor")
-                .element
+                .element()
                 .atomic_number()
         };
         if let Some(highest) = atoms.iter().map(|&atom| number(atom)).max() {

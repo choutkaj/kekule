@@ -45,7 +45,7 @@ impl AnalysisGraph {
         // (a phosphate's `=O`, `-OH`, `-O⁻`, `-O-Mg`) are one kind of vertex
         // with one kind of bond, and their hydrogens and metals are detached.
         let detached = |atom: AtomIndex| {
-            let element = mol.atom(atom).expect("live atom").element;
+            let element = mol.atom(atom).expect("live atom").element();
             element.symbol() == "H" || element.is_metal()
         };
         let mut interchangeable = vec![None; mol.graph.atom_count()];
@@ -83,7 +83,7 @@ impl AnalysisGraph {
                 }
                 continue;
             }
-            let order = if matches!(bond.order, BondOrder::Single | BondOrder::Double)
+            let order = if matches!(bond.order(), BondOrder::Single | BondOrder::Double)
                 && mol
                     .perception()
                     .aromaticity()
@@ -92,7 +92,7 @@ impl AnalysisGraph {
             {
                 7
             } else {
-                match bond.order {
+                match bond.order() {
                     BondOrder::Zero => 0,
                     BondOrder::Single => 1,
                     BondOrder::Double => 2,
@@ -542,7 +542,7 @@ pub(super) fn cage_pair(mol: &Topology, a: AtomIndex, b: AtomIndex) -> bool {
     let mut stack: Vec<(AtomIndex, Vec<AtomIndex>)> = vec![(a, Vec::new())];
     while let Some((atom, interior)) = stack.pop() {
         for (_, bond) in mol.incident_bonds(atom).expect("live atom") {
-            if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
+            if matches!(bond.order(), BondOrder::Zero | BondOrder::Dative) {
                 continue;
             }
             let next = bond.other_atom(atom);

@@ -114,7 +114,7 @@ pub(crate) const fn is_metal(element: Element) -> bool {
 /// state charges, such as Molfile and mmCIF component tables, more likely
 /// omit charges than draw such a hydride ([`implied_charges`]).
 pub(crate) fn onium_hydrogens(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> Option<u8> {
-    if atom.formal_charge != 0 || atom.radical.is_some() || !atom.hydrogens.is_inferred() {
+    if atom.formal_charge() != 0 || atom.radical().is_some() || !atom.hydrogens().is_inferred() {
         return None;
     }
     let default = usize::from(rdkit_default_valence(atom)?);
@@ -159,9 +159,9 @@ pub(crate) fn implied_charges(
     atom: &Atom,
     may_charge: impl Fn(AtomIndex) -> bool,
 ) -> Option<ImpliedCharges> {
-    if atom.formal_charge != 0
-        || atom.radical.is_some()
-        || !atom.hydrogens.is_inferred()
+    if atom.formal_charge() != 0
+        || atom.radical().is_some()
+        || !atom.hydrogens().is_inferred()
         || is_metal_donor(mol, atom_id, atom)
     {
         return None;
@@ -209,7 +209,7 @@ fn charge_partner(
             continue;
         }
         let mut anion = neighbor.clone();
-        anion.formal_charge = -1;
+        anion = anion.with_formal_charge(-1);
         if rdkit_valence_violation(mol, neighbor_id, &anion).is_some()
             && !is_metal_donor(mol, neighbor_id, &anion)
         {
@@ -243,7 +243,7 @@ fn non_metal_neighbors(mol: &Graph, atom_id: AtomIndex) -> Option<usize> {
 /// atoms, or the sulfur of a sulfoxide on ruthenium. Its bonds to metals are
 /// then donor bonds drawn as covalent ones, and it takes no hydrogens.
 pub(crate) fn is_metal_donor(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> bool {
-    if is_metal(atom.element) || atom.radical.is_some() || !atom.hydrogens.is_inferred() {
+    if is_metal(atom.element()) || atom.radical().is_some() || !atom.hydrogens().is_inferred() {
         return false;
     }
     let Some(bonds) = mol.incident_bonds(atom_id) else {
@@ -325,7 +325,7 @@ pub(crate) fn metal_bond_reading(
 
 fn valid_charge(mol: &Graph, atom_id: AtomIndex, atom: &Atom, charge: i8) -> Option<i8> {
     let mut charged = atom.clone();
-    charged.formal_charge = charge;
+    charged = charged.with_formal_charge(charge);
     rdkit_valence_violation(mol, atom_id, &charged)
         .is_none()
         .then_some(charge)
@@ -339,11 +339,11 @@ fn valid_charge(mol: &Graph, atom_id: AtomIndex, atom: &Atom, charge: i8) -> Opt
 /// the allowed ones is a [`ValenceViolation`] instead, unless the element
 /// allows any higher valence.
 pub(crate) fn incomplete_metal_valence(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> Option<u8> {
-    if !atom.hydrogens.is_inferred() || !is_main_group_metal(atom.element.atomic_number()) {
+    if !atom.hydrogens().is_inferred() || !is_main_group_metal(atom.element().atomic_number()) {
         return None;
     }
     let radical_electrons = atom
-        .radical
+        .radical()
         .map_or(0, |radical| usize::from(radical.electron_count()));
     let valence = explicit_valence(mol, atom_id) + radical_electrons;
     let allowed = allowed_valences(atom)?;

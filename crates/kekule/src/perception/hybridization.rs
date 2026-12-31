@@ -186,13 +186,13 @@ pub fn atom_hybridizations(molecule: Perceived<'_>) -> Result<AtomHybridizations
         molecule
             .atom(atom)
             .expect("bonds join atoms of the molecule")
-            .element
+            .element()
             .is_metal()
     };
     for (bond, data) in molecule.bonds() {
-        if data.order == BondOrder::Dative && metal(data.a) == metal(data.b) {
+        if data.order() == BondOrder::Dative && metal(data.a()) == metal(data.b()) {
             return Err(
-                PerceptionStep::Hybridization.undirected_dative_bond(bond, [data.a, data.b])
+                PerceptionStep::Hybridization.undirected_dative_bond(bond, [data.a(), data.b()])
             );
         }
     }
@@ -216,14 +216,14 @@ pub fn atom_hybridizations(molecule: Perceived<'_>) -> Result<AtomHybridizations
 /// zero-order bond, and the valence it contributes there. Every dative bond
 /// has exactly one metal endpoint.
 fn bond_at(molecule: &Topology, bond: &Bond, atom: AtomIndex) -> (bool, i32) {
-    match bond.order {
+    match bond.order() {
         BondOrder::Zero => (true, 0),
         BondOrder::Dative => {
             let metal = |id: AtomIndex| {
                 molecule
                     .atom(id)
                     .expect("bonds join atoms of the molecule")
-                    .element
+                    .element()
                     .is_metal()
             };
             if metal(atom) {
@@ -247,7 +247,7 @@ fn rdkit_hybridization(
     let data = molecule
         .atom(atom)
         .expect("atom IDs come from this molecule");
-    let number = data.element.atomic_number();
+    let number = data.element().atomic_number();
     let bonds = || {
         molecule
             .incident_bonds(atom)
@@ -268,10 +268,10 @@ fn rdkit_hybridization(
         } else {
             // RDKit's `numBondsPlusLonePairs`.
             let outer = i32::from(rdkit_outer_electrons(data));
-            let charge = i32::from(data.formal_charge);
+            let charge = i32::from(data.formal_charge());
             let free = outer - (valence + charge);
             if valence + outer - charge < 8 {
-                let radicals = i32::from(data.radical.map_or(0, |r| r.electron_count()));
+                let radicals = i32::from(data.radical().map_or(0, |r| r.electron_count()));
                 degree + (free - radicals) / 2 + radicals
             } else {
                 degree + free / 2

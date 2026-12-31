@@ -298,7 +298,7 @@ fn try_localize_aromatic_component_with_limit(
             return Ok(None);
         };
         let explicit_valence =
-            baseline_bond_valence.saturating_add(usize::from(atom.hydrogens.represented_count()));
+            baseline_bond_valence.saturating_add(usize::from(atom.hydrogens().represented_count()));
         let inferred_hydrogens = source_aromatic_inferred_hydrogens(
             atom,
             explicit_valence,
@@ -308,7 +308,7 @@ fn try_localize_aromatic_component_with_limit(
         let occupied_valence = explicit_valence
             .saturating_add(inferred_hydrogens)
             .saturating_add(usize::from(
-                atom.radical.map_or(0, |radical| radical.electron_count()),
+                atom.radical().map_or(0, |radical| radical.electron_count()),
             ));
         match target_valence.checked_sub(occupied_valence) {
             Some(0) => {}
@@ -441,12 +441,12 @@ fn source_aromatic_inferred_hydrogens(
     stated_multiple_bond: bool,
     target_valence: usize,
 ) -> usize {
-    if !atom.hydrogens.is_inferred() {
+    if !atom.hydrogens().is_inferred() {
         return 0;
     }
-    let target = match atom.element.symbol() {
+    let target = match atom.element().symbol() {
         "B" | "C" => 3,
-        "N" if atom.formal_charge > 0 => 3,
+        "N" if atom.formal_charge() > 0 => 3,
         "N" | "O" | "S" | "Se" | "Te" => 2,
         _ => return 0,
     };
@@ -458,12 +458,14 @@ fn aromatic_localization_target_valence(
     atom: &Atom,
     baseline_bond_valence: usize,
 ) -> Option<usize> {
-    let target = match (atom.element.symbol(), atom.formal_charge) {
+    let target = match (atom.element().symbol(), atom.formal_charge()) {
         ("B", -1) => 4,
         ("B", 0) => 3,
         ("B", 1) => 2,
         ("C", -1 | 1) => 3,
-        ("C", 0) if atom.hydrogens == ImplicitHydrogens::Fixed(0) && baseline_bond_valence == 2 => {
+        ("C", 0)
+            if atom.hydrogens() == ImplicitHydrogens::Fixed(0) && baseline_bond_valence == 2 =>
+        {
             3
         }
         ("C", 0) => 4,

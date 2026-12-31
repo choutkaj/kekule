@@ -569,18 +569,18 @@ fn prepare(
         let degree = mol
             .incident_bonds(id)
             .expect("live atom")
-            .filter(|(_, b)| b.order != BondOrder::Dative)
+            .filter(|(_, b)| b.order() != BondOrder::Dative)
             .count()
             + h;
         atoms.push(AtomInfo {
             id,
             outer: i32::from(rdkit_outer_electrons(atom)),
-            z: usize::from(atom.element.atomic_number()),
+            z: usize::from(atom.element().atomic_number()),
             degree: i32::try_from(degree)
                 .map_err(|_| PerceptionStep::ResonanceStructures.invalid_electron_count())?,
             valence: i32::try_from(explicit_valence(mol.graph(), id) + h)
                 .map_err(|_| PerceptionStep::ResonanceStructures.invalid_electron_count())?,
-            charge: i32::from(atom.formal_charge),
+            charge: i32::from(atom.formal_charge()),
             aromatic: mol
                 .perception()
                 .aromaticity()
@@ -665,7 +665,7 @@ pub(super) fn enumerate(
     let charge = groups
         .iter()
         .flat_map(|g| &g.atoms)
-        .map(|&a| i32::from(mol.atom(a).expect("live atom").formal_charge))
+        .map(|&a| i32::from(mol.atom(a).expect("live atom").formal_charge()))
         .sum();
     let mut families = Vec::new();
     let mut infos = Vec::new();
@@ -724,8 +724,8 @@ pub(super) fn enumerate(
     for (_, chosen) in permutations {
         work.charge(mol.atom_count() + mol.bond_count())?;
         let mut c = ResonanceContributor {
-            charges: mol.atoms().map(|(id, a)| (id, a.formal_charge)).collect(),
-            orders: mol.bonds().map(|(id, b)| (id, b.order)).collect(),
+            charges: mol.atoms().map(|(id, a)| (id, a.formal_charge())).collect(),
+            orders: mol.bonds().map(|(id, b)| (id, b.order())).collect(),
         };
         for (g, &i) in chosen.iter().enumerate() {
             let s = &families[g][i].state;

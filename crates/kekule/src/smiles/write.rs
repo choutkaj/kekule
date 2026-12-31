@@ -186,14 +186,14 @@ pub(super) fn validate_smiles_writeable(
         StereoWriteMode::Reject => {}
     }
     for (atom_id, atom) in mol.atoms() {
-        if atom.radical.is_some_and(AtomRadical::has_explicit_spin) {
+        if atom.radical().is_some_and(AtomRadical::has_explicit_spin) {
             return Err(SMILES_WRITE.unsupported(format!(
                 "SMILES cannot state the spin multiplicity of {atom_id}."
             )));
         }
     }
     for (_, bond) in mol.bonds() {
-        match bond.order {
+        match bond.order() {
             BondOrder::Single | BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple => {}
             BondOrder::Zero | BondOrder::Dative => {
                 return Err(
@@ -292,7 +292,10 @@ fn validate_isomeric_double_bond_endpoint(
             let bond = mol
                 .bond_between(endpoint, atom)
                 .expect("publication validates stereo carrier adjacency");
-            let order = mol.bond(bond).expect("the writer visits live bonds").order;
+            let order = mol
+                .bond(bond)
+                .expect("the writer visits live bonds")
+                .order();
             if order != BondOrder::Single || atom == other_endpoint {
                 return Err(SMILES_WRITE.unsupported(format!(
                     "The double-bond stereo of {focus_bond} has an invalid carrier, {atom}."
@@ -753,7 +756,7 @@ fn choose_directional_bonds(
             let mut bonds = mol
                 .incident_bonds(endpoint)
                 .expect("the writer visits live atoms")
-                .filter(|(id, bond)| *id != value.bond && bond.order == BondOrder::Single)
+                .filter(|(id, bond)| *id != value.bond && bond.order() == BondOrder::Single)
                 .map(|(id, bond)| {
                     (
                         rank(bond.other_atom(endpoint)),
@@ -862,7 +865,7 @@ fn implicit_double_bond_printable_carrier_bond(
         .incident_bonds(endpoint)
         .expect("the writer visits live atoms")
     {
-        if bond_id == focus_bond || bond.order != BondOrder::Single {
+        if bond_id == focus_bond || bond.order() != BondOrder::Single {
             continue;
         }
         let other = bond.other_atom(endpoint);
@@ -1286,7 +1289,7 @@ pub(super) fn write_smiles_component(
                             CanonicalAtomStyle::StoredKekule => smiles_bond_order(
                                 mol.bond(closure.bond)
                                     .expect("the writer visits live bonds")
-                                    .order,
+                                    .order(),
                             )?,
                         };
                         let closing = open_rings.contains_key(&closure.bond);
@@ -1393,12 +1396,12 @@ pub(super) fn smiles_incident_bonds_for_style(
                     .aromaticity()
                     .map(|aromaticity| aromaticity.bond_is_aromatic(bond_id))
                     == Some(true)
-                    && !matches!(bond.order, BondOrder::Triple | BondOrder::Quadruple) =>
+                    && !matches!(bond.order(), BondOrder::Triple | BondOrder::Quadruple) =>
             {
                 SmilesBondOrder::Aromatic
             }
             CanonicalAtomStyle::Aromatic | CanonicalAtomStyle::StoredKekule => {
-                smiles_bond_order(bond.order)?
+                smiles_bond_order(bond.order())?
             }
         };
         incident.push((bond_id, order, bond.other_atom(atom_id)));
@@ -1500,35 +1503,35 @@ pub(super) fn smiles_atom(
     force_hydrogen: bool,
 ) -> String {
     let bracket_hydrogens = if force_hydrogen {
-        atom.hydrogens.represented_count().max(1)
+        atom.hydrogens().represented_count().max(1)
     } else {
-        atom.hydrogens.represented_count()
+        atom.hydrogens().represented_count()
     };
     let organic =
         bracket_hydrogens == 0 && chirality.is_none() && smiles_atom_is_organic_subset(atom);
     if organic {
         if aromatic {
-            atom.element.symbol().to_ascii_lowercase()
+            atom.element().symbol().to_ascii_lowercase()
         } else {
-            atom.element.symbol().to_owned()
+            atom.element().symbol().to_owned()
         }
     } else {
         // Bracket atoms do not infer hydrogens in SMILES. Metadata (isotopes,
         // maps, charge or stereo) can require brackets even when the stored
         // atom permits inference, so materialize the installed count here.
         let bracket_hydrogens = atom
-            .hydrogens
+            .hydrogens()
             .represented_count()
             .saturating_add(inferred_hydrogens)
             .max(bracket_hydrogens);
         let mut out = String::from("[");
-        if let Some(isotope) = atom.isotope {
+        if let Some(isotope) = atom.isotope() {
             out.push_str(&isotope.to_string());
         }
         if aromatic {
-            out.push_str(&atom.element.symbol().to_ascii_lowercase());
+            out.push_str(&atom.element().symbol().to_ascii_lowercase());
         } else {
-            out.push_str(atom.element.symbol());
+            out.push_str(atom.element().symbol());
         }
         if let Some(chirality) = chirality {
             out.push('@');
@@ -1542,18 +1545,18 @@ pub(super) fn smiles_atom(
                 out.push_str(&bracket_hydrogens.to_string());
             }
         }
-        if atom.formal_charge > 0 {
+        if atom.formal_charge() > 0 {
             out.push('+');
-            if atom.formal_charge > 1 {
-                out.push_str(&atom.formal_charge.to_string());
+            if atom.formal_charge() > 1 {
+                out.push_str(&atom.formal_charge().to_string());
             }
-        } else if atom.formal_charge < 0 {
+        } else if atom.formal_charge() < 0 {
             out.push('-');
-            if atom.formal_charge < -1 {
-                out.push_str(&atom.formal_charge.unsigned_abs().to_string());
+            if atom.formal_charge() < -1 {
+                out.push_str(&atom.formal_charge().unsigned_abs().to_string());
             }
         }
-        if let Some(map) = atom.atom_map {
+        if let Some(map) = atom.atom_map() {
             out.push(':');
             out.push_str(&map.to_string());
         }
@@ -1583,12 +1586,12 @@ fn smiles_atom_with_style_and_chirality(
     let written = if matches!(atom_style, CanonicalAtomStyle::StoredKekule) && aromatic {
         let mut normalized = atom.clone();
         let mut normalized_implicit = inferred_hydrogens;
-        if !matches!(atom.element.symbol(), "B" | "C") && inferred_hydrogens > 0 {
-            normalized.hydrogens = ImplicitHydrogens::Fixed(
-                atom.hydrogens
+        if !matches!(atom.element().symbol(), "B" | "C") && inferred_hydrogens > 0 {
+            normalized = normalized.with_hydrogens(ImplicitHydrogens::Fixed(
+                atom.hydrogens()
                     .represented_count()
                     .saturating_add(inferred_hydrogens),
-            );
+            ));
             normalized_implicit = 0;
         }
         smiles_atom(
@@ -1599,7 +1602,7 @@ fn smiles_atom_with_style_and_chirality(
             force_hydrogen,
         )
     } else if aromatic
-        && atom.hydrogens.is_inferred()
+        && atom.hydrogens().is_inferred()
         && inferred_hydrogens > 0
         && !super::canonical::canonical_smiles_can_use_organic_form(
             mol,
@@ -1613,7 +1616,7 @@ fn smiles_atom_with_style_and_chirality(
         // A reader would infer other hydrogens on the organic form, as it
         // infers none on the `p` of 1H-phosphole, so the count is written.
         let mut normalized = atom.clone();
-        normalized.hydrogens = ImplicitHydrogens::Fixed(inferred_hydrogens);
+        normalized = normalized.with_hydrogens(ImplicitHydrogens::Fixed(inferred_hydrogens));
         smiles_atom(&normalized, true, 0, chirality, force_hydrogen)
     } else {
         smiles_atom(
@@ -1624,7 +1627,7 @@ fn smiles_atom_with_style_and_chirality(
             force_hydrogen,
         )
     };
-    if atom.hydrogens.is_inferred() && perceived_hydrogens.is_none() && written.starts_with('[') {
+    if atom.hydrogens().is_inferred() && perceived_hydrogens.is_none() && written.starts_with('[') {
         return Err(SMILES_WRITE.missing_perception(format!(
             "Atom {} has no hydrogen perception. Perceive the molecule first.",
             atom_id.index()
@@ -1644,7 +1647,7 @@ pub(super) fn validate_smiles_bracket_radical(
 ) -> Result<(), FormatError> {
     // At most one term is nonzero: perception infers no hydrogens on a fixed count.
     let hydrogens = atom
-        .hydrogens
+        .hydrogens()
         .represented_count()
         .saturating_add(inferred_hydrogens);
     let electrons = crate::molecule::valence_model::rdkit_bracket_radical_electrons(
@@ -1655,7 +1658,7 @@ pub(super) fn validate_smiles_bracket_radical(
             .count(),
         hydrogens,
     );
-    if atom.radical != AtomRadical::new(electrons, None) {
+    if atom.radical() != AtomRadical::new(electrons, None) {
         return Err(SMILES_WRITE.unsupported(format!(
             "Writing {atom_id} in brackets would change its radical electrons or spin."
         )));
@@ -1664,13 +1667,13 @@ pub(super) fn validate_smiles_bracket_radical(
 }
 
 pub(super) fn smiles_atom_is_organic_subset(atom: &Atom) -> bool {
-    atom.isotope.is_none()
-        && atom.radical.is_none()
-        && atom.formal_charge == 0
-        && atom.hydrogens.is_inferred()
-        && atom.atom_map.is_none()
+    atom.isotope().is_none()
+        && atom.radical().is_none()
+        && atom.formal_charge() == 0
+        && atom.hydrogens().is_inferred()
+        && atom.atom_map().is_none()
         && matches!(
-            atom.element.symbol(),
+            atom.element().symbol(),
             "B" | "C" | "N" | "O" | "P" | "S" | "F" | "Cl" | "Br" | "I"
         )
 }

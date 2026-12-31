@@ -67,7 +67,7 @@ fn ranks(
                                 {
                                     12
                                 } else {
-                                    match b.order {
+                                    match b.order() {
                                         BondOrder::Zero => 0,
                                         BondOrder::Single => 1,
                                         BondOrder::Double => 2,
@@ -86,12 +86,12 @@ fn ranks(
                         id,
                         (
                             rank[id.index()],
-                            a.atom_map.map_or(0, std::num::NonZero::get),
+                            a.atom_map().map_or(0, std::num::NonZero::get),
                             neighbors.len(),
-                            a.element.atomic_number(),
-                            a.isotope.map_or(0, std::num::NonZero::get),
+                            a.element().atomic_number(),
+                            a.isotope().map_or(0, std::num::NonZero::get),
                             mol.implicit_hydrogens(id).unwrap_or(0),
-                            a.formal_charge as u32,
+                            a.formal_charge() as u32,
                             atom_stereo(mol, id, &rank),
                             neighbors,
                         ),
@@ -222,7 +222,7 @@ pub(super) fn orders(
             .then_some(id)
         })
         .collect();
-    let mut result: BTreeMap<_, _> = mol.bonds().map(|(id, b)| (id, b.order)).collect();
+    let mut result: BTreeMap<_, _> = mol.bonds().map(|(id, b)| (id, b.order())).collect();
     if aromatic.is_empty() {
         return Ok(result);
     }
@@ -237,13 +237,13 @@ pub(super) fn orders(
     for &id in &aromatic {
         let b = mol.bond(id).expect("live bond");
         all.extend([b.a(), b.b()]);
-        if b.order == BondOrder::Double {
+        if b.order() == BondOrder::Double {
             demand[b.a().index()] = true;
             demand[b.b().index()] = true;
         }
         // An aromatic flag can coexist with an explicit triple bond (arynes).
         // Canonical Kekulization redistributes only the single/double system.
-        if matches!(b.order, BondOrder::Single | BondOrder::Double) {
+        if matches!(b.order(), BondOrder::Single | BondOrder::Double) {
             result.insert(id, BondOrder::Single);
         }
     }

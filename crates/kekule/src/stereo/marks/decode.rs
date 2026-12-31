@@ -923,7 +923,7 @@ fn atropisomeric_axis_candidate(
     marked_carrier: AtomIndex,
 ) -> Option<StereoElement> {
     let (axis, axis_bond) = axis;
-    if axis_bond.order != BondOrder::Single || has_axis_stereo(molecule, axis) {
+    if axis_bond.order() != BondOrder::Single || has_axis_stereo(molecule, axis) {
         return None;
     }
     let other = axis_bond.other_atom(near);

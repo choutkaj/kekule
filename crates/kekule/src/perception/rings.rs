@@ -18,7 +18,7 @@ pub(crate) fn compute_ring_membership(mol: &Graph) -> RingMembership {
     let mut graph = vec![Vec::<(AtomIndex, BondIndex)>::new(); mol.atom_count()];
     let mut live_bonds = Vec::new();
     for (bond_id, bond) in mol.bonds() {
-        if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
+        if matches!(bond.order(), BondOrder::Zero | BondOrder::Dative) {
             continue;
         }
         graph[bond.a.index()].push((bond.b, bond_id));
@@ -366,14 +366,14 @@ impl ActiveRingGraph {
         let mut active_bonds = vec![false; mol.bond_count()];
         let mut atom_degrees = vec![0usize; mol.atom_count()];
         for (bond_id, bond) in mol.bonds() {
-            if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
+            if matches!(bond.order(), BondOrder::Zero | BondOrder::Dative) {
                 continue;
             }
-            adjacency[bond.a.index()].push((bond.b, bond_id));
-            adjacency[bond.b.index()].push((bond.a, bond_id));
+            adjacency[bond.a().index()].push((bond.b(), bond_id));
+            adjacency[bond.b().index()].push((bond.a(), bond_id));
             active_bonds[bond_id.index()] = true;
-            atom_degrees[bond.a.index()] += 1;
-            atom_degrees[bond.b.index()] += 1;
+            atom_degrees[bond.a().index()] += 1;
+            atom_degrees[bond.b().index()] += 1;
         }
         Self {
             adjacency,

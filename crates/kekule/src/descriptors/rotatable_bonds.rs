@@ -228,7 +228,7 @@ fn rotatable_bond(
     profiles: &BTreeMap<AtomIndex, AtomProfile>,
     options: RotatableBondOptions<'_>,
 ) -> bool {
-    if bond.order != BondOrder::Single
+    if bond.order() != BondOrder::Single
         || (!options.include_ring_bonds && ring_membership.bond_in_ring(bond_id))
     {
         return false;
@@ -278,24 +278,24 @@ fn atom_profiles(
             let mut profile = AtomProfile {
                 is_hydrogen: molecule
                     .atom(atom)
-                    .is_some_and(|atom| atom.element.atomic_number() == HYDROGEN),
+                    .is_some_and(|atom| atom.element().atomic_number() == HYDROGEN),
                 ..AtomProfile::default()
             };
             for (_, bond) in molecule
                 .incident_bonds(atom)
                 .expect("live atoms have valid adjacency")
             {
-                if !is_ordinary_covalent(bond.order) {
+                if !is_ordinary_covalent(bond.order()) {
                     continue;
                 }
                 let neighbor = bond.other_atom(atom);
                 if molecule
                     .atom(neighbor)
-                    .is_some_and(|neighbor| neighbor.element.atomic_number() != HYDROGEN)
+                    .is_some_and(|neighbor| neighbor.element().atomic_number() != HYDROGEN)
                 {
                     profile.heavy_degree += 1;
                 }
-                profile.incident_triple |= bond.order == BondOrder::Triple;
+                profile.incident_triple |= bond.order() == BondOrder::Triple;
             }
             (atom, profile)
         })
@@ -305,14 +305,14 @@ fn atom_profiles(
         let Some(value) = molecule.atom(atom) else {
             continue;
         };
-        if value.element.atomic_number() != CARBON {
+        if value.element().atomic_number() != CARBON {
             continue;
         }
         let trihalomethyl_center = is_trihalomethyl_center(&molecule, atom);
         let tert_butyl_like_center = molecule
             .incident_bonds(atom)
             .expect("live atoms have valid adjacency")
-            .filter(|(_, bond)| bond.order == BondOrder::Single)
+            .filter(|(_, bond)| bond.order() == BondOrder::Single)
             .map(|(_, bond)| bond.other_atom(atom))
             .filter(|neighbor| is_methyl_like(&molecule, *neighbor, &profiles))
             .take(3)
@@ -346,13 +346,13 @@ fn is_trihalomethyl_center(molecule: &Topology, atom: AtomIndex) -> bool {
         .incident_bonds(atom)
         .expect("live atoms have valid adjacency")
     {
-        if bond.order != BondOrder::Single {
+        if bond.order() != BondOrder::Single {
             continue;
         }
         let Some(neighbor) = molecule.atom(bond.other_atom(atom)) else {
             continue;
         };
-        match neighbor.element.atomic_number() {
+        match neighbor.element().atomic_number() {
             FLUORINE => fluorine += 1,
             CHLORINE => chlorine += 1,
             BROMINE => bromine += 1,
@@ -370,9 +370,9 @@ fn is_methyl_like(
     let Some(atom) = molecule.atom(atom_id) else {
         return false;
     };
-    if atom.element.atomic_number() != CARBON
-        || atom.formal_charge != 0
-        || atom.radical.is_some()
+    if atom.element().atomic_number() != CARBON
+        || atom.formal_charge() != 0
+        || atom.radical().is_some()
         || profiles
             .get(&atom_id)
             .is_none_or(|profile| profile.heavy_degree != 1 || profile.incident_triple)
@@ -386,18 +386,18 @@ fn is_methyl_like(
         .incident_bonds(atom_id)
         .expect("live atoms have valid adjacency")
     {
-        if !is_ordinary_covalent(bond.order) {
+        if !is_ordinary_covalent(bond.order()) {
             continue;
         }
         let Some(neighbor) = molecule.atom(bond.other_atom(atom_id)) else {
             continue;
         };
-        if neighbor.element.atomic_number() == HYDROGEN {
-            if bond.order != BondOrder::Single {
+        if neighbor.element().atomic_number() == HYDROGEN {
+            if bond.order() != BondOrder::Single {
                 return false;
             }
             graph_hydrogens += 1;
-        } else if bond.order == BondOrder::Single {
+        } else if bond.order() == BondOrder::Single {
             heavy_single_bonds += 1;
         } else {
             return false;
@@ -407,7 +407,7 @@ fn is_methyl_like(
         return false;
     }
 
-    match atom.hydrogens {
+    match atom.hydrogens() {
         ImplicitHydrogens::Inferred => graph_hydrogens <= 3,
         ImplicitHydrogens::Fixed(count) => graph_hydrogens.saturating_add(usize::from(count)) == 3,
     }
@@ -424,7 +424,7 @@ fn resonance_restricted_atoms(
         let Some(center_atom) = molecule.atom(center) else {
             continue;
         };
-        if center_atom.element.atomic_number() != CARBON
+        if center_atom.element().atomic_number() != CARBON
             || molecule
                 .perception()
                 .aromaticity()
@@ -447,8 +447,8 @@ fn resonance_restricted_atoms(
             let Some(neighbor) = molecule.atom(neighbor_id) else {
                 continue;
             };
-            if bond.order == BondOrder::Double
-                && is_nitrogen_oxygen_or_sulfur(neighbor.element)
+            if bond.order() == BondOrder::Double
+                && is_nitrogen_oxygen_or_sulfur(neighbor.element())
                 && molecule
                     .perception()
                     .aromaticity()
@@ -460,12 +460,12 @@ fn resonance_restricted_atoms(
                 // same resonance-restricted linkage.
                 has_heteroatom_double_bond = true;
             }
-            if bond.order != BondOrder::Single
+            if bond.order() != BondOrder::Single
                 || (!include_ring_bonds && ring_membership.bond_in_ring(bond_id))
             {
                 continue;
             }
-            let atomic_number = neighbor.element.atomic_number();
+            let atomic_number = neighbor.element().atomic_number();
             let heavy_degree = profiles
                 .get(&neighbor_id)
                 .map_or(0, |profile| profile.heavy_degree);

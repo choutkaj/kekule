@@ -175,7 +175,7 @@ fn canonical_hydrogen_graph(
 fn double_bond_reference_hydrogens(mol: &Topology) -> BTreeSet<AtomIndex> {
     let is_hydrogen = |atom: AtomIndex| {
         mol.atom(atom)
-            .is_some_and(|atom| atom.element.atomic_number() == 1)
+            .is_some_and(|atom| atom.element().atomic_number() == 1)
     };
     let mut keep = BTreeSet::new();
     for (_, element) in mol.stereo_elements() {
@@ -192,7 +192,7 @@ fn double_bond_reference_hydrogens(mol: &Topology) -> BTreeSet<AtomIndex> {
             let only_hydrogens = mol.incident_bonds(endpoint).is_some_and(|mut bonds| {
                 bonds.all(|(_, bond)| {
                     let neighbor = bond.other_atom(endpoint);
-                    neighbor == other || bond.order != BondOrder::Single || is_hydrogen(neighbor)
+                    neighbor == other || bond.order() != BondOrder::Single || is_hydrogen(neighbor)
                 })
             });
             if is_hydrogen(carrier) && only_hydrogens {
@@ -384,18 +384,17 @@ fn canonical_smiles_atom_representation(
         matches!(atom_style, CanonicalAtomStyle::StoredKekule),
     );
     if !smiles_atom_is_organic_subset(&payload) {
-        if atom.hydrogens.is_inferred() && perceived_hydrogens.is_none() {
+        if atom.hydrogens().is_inferred() && perceived_hydrogens.is_none() {
             return Err(SMILES_WRITE.missing_perception(format!(
                 "Atom {} has no hydrogen perception. Perceive the molecule first.",
                 atom_id.index()
             )));
         }
-        payload.hydrogens = ImplicitHydrogens::Fixed(
-            payload
-                .hydrogens
-                .represented_count()
-                .saturating_add(inferred_hydrogens),
-        );
+        let hydrogens = payload
+            .hydrogens()
+            .represented_count()
+            .saturating_add(inferred_hydrogens);
+        payload = payload.with_hydrogens(ImplicitHydrogens::Fixed(hydrogens));
         inferred_hydrogens = 0;
         validate_smiles_bracket_radical(&mol, atom_id, &payload, inferred_hydrogens)?;
     }
@@ -418,11 +417,11 @@ fn canonical_smiles_atom_normalized(
         inferred_hydrogens,
     ) {
         let mut normalized = atom.clone();
-        normalized.hydrogens = ImplicitHydrogens::Fixed(
-            atom.hydrogens
+        normalized = normalized.with_hydrogens(ImplicitHydrogens::Fixed(
+            atom.hydrogens()
                 .represented_count()
                 .saturating_add(inferred_hydrogens),
-        );
+        ));
         return (normalized, 0);
     }
     if canonical_smiles_should_bracket_metal_bound_zero_hydrogens(
@@ -432,7 +431,9 @@ fn canonical_smiles_atom_normalized(
         inferred_hydrogens,
     ) {
         let mut normalized = atom.clone();
-        normalized.hydrogens = ImplicitHydrogens::Fixed(atom.hydrogens.represented_count());
+        normalized = normalized.with_hydrogens(ImplicitHydrogens::Fixed(
+            atom.hydrogens().represented_count(),
+        ));
         return (normalized, 0);
     }
     if canonical_smiles_can_use_organic_form(
@@ -444,21 +445,21 @@ fn canonical_smiles_atom_normalized(
         stored_kekule,
     ) {
         let mut normalized = atom.clone();
-        normalized.hydrogens = ImplicitHydrogens::Inferred;
+        normalized = normalized.with_hydrogens(ImplicitHydrogens::Inferred);
         return (
             normalized,
-            atom.hydrogens
+            atom.hydrogens()
                 .represented_count()
                 .saturating_add(inferred_hydrogens),
         );
     }
     let mut normalized = atom.clone();
     if inferred_hydrogens > 0 {
-        normalized.hydrogens = ImplicitHydrogens::Fixed(
-            atom.hydrogens
+        normalized = normalized.with_hydrogens(ImplicitHydrogens::Fixed(
+            atom.hydrogens()
                 .represented_count()
                 .saturating_add(inferred_hydrogens),
-        );
+        ));
     }
     (normalized, 0)
 }
@@ -470,13 +471,13 @@ fn canonical_smiles_should_bracket_metal_bound_hydrogens(
     aromatic: bool,
     inferred_hydrogens: u8,
 ) -> bool {
-    atom.formal_charge == 0
-        && atom.radical.is_none()
-        && atom.atom_map.is_none()
+    atom.formal_charge() == 0
+        && atom.radical().is_none()
+        && atom.atom_map().is_none()
         && !aromatic
-        && atom.hydrogens.is_inferred()
+        && atom.hydrogens().is_inferred()
         && inferred_hydrogens > 0
-        && matches!(atom.element.symbol(), "B" | "C" | "N" | "O" | "P" | "S")
+        && matches!(atom.element().symbol(), "B" | "C" | "N" | "O" | "P" | "S")
         && atom_has_metal_neighbor(mol, atom_id)
 }
 
@@ -486,13 +487,13 @@ fn canonical_smiles_should_bracket_metal_bound_zero_hydrogens(
     atom: &Atom,
     inferred_hydrogens: u8,
 ) -> bool {
-    atom.formal_charge == 0
-        && atom.radical.is_none()
-        && atom.atom_map.is_none()
-        && atom.hydrogens.represented_count() == 0
+    atom.formal_charge() == 0
+        && atom.radical().is_none()
+        && atom.atom_map().is_none()
+        && atom.hydrogens().represented_count() == 0
         && inferred_hydrogens == 0
         && matches!(
-            atom.element.symbol(),
+            atom.element().symbol(),
             "B" | "C" | "N" | "O" | "P" | "S" | "F" | "Cl" | "Br" | "I"
         )
         && atom_has_metal_neighbor(mol, atom_id)
@@ -520,26 +521,26 @@ pub(super) fn canonical_smiles_can_use_organic_form(
     inferred_hydrogens: u8,
     stored_kekule: bool,
 ) -> bool {
-    if atom.formal_charge != 0
-        || atom.radical.is_some()
-        || atom.atom_map.is_some()
-        || (aromatic && atom.hydrogens.represented_count() > 0)
+    if atom.formal_charge() != 0
+        || atom.radical().is_some()
+        || atom.atom_map().is_some()
+        || (aromatic && atom.hydrogens().represented_count() > 0)
     {
         return false;
     }
     if !matches!(
-        atom.element.symbol(),
+        atom.element().symbol(),
         "B" | "C" | "N" | "O" | "P" | "S" | "F" | "Cl" | "Br" | "I"
     ) {
         return false;
     }
-    if (!atom.hydrogens.is_inferred() || inferred_hydrogens == 0)
+    if (!atom.hydrogens().is_inferred() || inferred_hydrogens == 0)
         && atom_has_metal_neighbor(&mol, atom_id)
     {
         return false;
     }
     let total_hydrogens = atom
-        .hydrogens
+        .hydrogens()
         .represented_count()
         .saturating_add(inferred_hydrogens);
     let occupied_valence =
@@ -558,7 +559,7 @@ fn atom_has_metal_neighbor(mol: &Topology, atom_id: AtomIndex) -> bool {
             let neighbor = mol
                 .atom(bond.other_atom(atom_id))
                 .expect("the writer visits live atoms");
-            is_smiles_metal_like(neighbor.element.symbol())
+            is_smiles_metal_like(neighbor.element().symbol())
         })
 }
 
@@ -650,7 +651,7 @@ fn is_smiles_metal_like(symbol: &str) -> bool {
 /// The valence a reader gives an aromatic organic-subset atom, counting
 /// each aromatic bond once.
 fn aromatic_organic_valence(atom: &Atom) -> Option<u8> {
-    match atom.element.symbol() {
+    match atom.element().symbol() {
         "B" | "C" => Some(3),
         "N" | "O" | "S" | "P" => Some(2),
         _ => None,
@@ -670,7 +671,7 @@ fn smiles_bond_valence_sum(mol: Perceived<'_>, atom_id: AtomIndex, stored_kekule
             {
                 return 1;
             }
-            match bond.order {
+            match bond.order() {
                 BondOrder::Zero | BondOrder::Dative => 0,
                 BondOrder::Single => 1,
                 BondOrder::Double => 2,

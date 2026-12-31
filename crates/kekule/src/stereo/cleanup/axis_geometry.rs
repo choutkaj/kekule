@@ -72,12 +72,12 @@ pub(crate) fn atom_is_atropisomeric_sp2_endpoint(
 fn main_group_outer_electrons(atom: &Atom) -> Option<i16> {
     // The supported trigonal subset is p-block groups 13 through 16. Transition
     // metal coordination and expanded-valence geometry need a different model.
-    Some(match atom.element.atomic_number() {
-        5..=8 => i16::from(atom.element.atomic_number()) - 2,
-        13..=16 => i16::from(atom.element.atomic_number()) - 10,
-        31..=34 => i16::from(atom.element.atomic_number()) - 28,
-        49..=52 => i16::from(atom.element.atomic_number()) - 46,
-        81..=84 => i16::from(atom.element.atomic_number()) - 78,
+    Some(match atom.element().atomic_number() {
+        5..=8 => i16::from(atom.element().atomic_number()) - 2,
+        13..=16 => i16::from(atom.element().atomic_number()) - 10,
+        31..=34 => i16::from(atom.element().atomic_number()) - 28,
+        49..=52 => i16::from(atom.element().atomic_number()) - 46,
+        81..=84 => i16::from(atom.element().atomic_number()) - 78,
         _ => return None,
     })
 }

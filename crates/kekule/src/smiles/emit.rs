@@ -44,7 +44,7 @@ impl Emission {
                     let radical = mol
                         .atom(*atom)
                         .expect("emission visits a live atom")
-                        .radical?;
+                        .radical()?;
                     // Explicit spin is rejected before writing. Higher
                     // occupancies have no CX code and stay encoded by brackets.
                     let code = match radical.electron_count() {

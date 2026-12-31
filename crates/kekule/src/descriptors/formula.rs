@@ -175,8 +175,8 @@ pub(super) fn visit_constituents(
     for (atom_id, atom) in graph.atoms() {
         visit(
             atom_id,
-            atom.element,
-            atom.isotope.map(std::num::NonZero::get),
+            atom.element(),
+            atom.isotope().map(std::num::NonZero::get),
             1,
         )?;
         let implicit = graph.implicit_hydrogens(atom_id).ok_or_else(|| {

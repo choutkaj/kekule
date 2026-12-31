@@ -1097,7 +1097,7 @@ impl LigandNode {
             } => *atomic_number,
             Self::Atom { atom, .. } => mol
                 .atom(*atom)
-                .map(|atom| AtomicNumberFraction::element(atom.element.atomic_number()))
+                .map(|atom| AtomicNumberFraction::element(atom.element().atomic_number()))
                 .unwrap_or(AtomicNumberFraction::ZERO),
             Self::Hydrogen => AtomicNumberFraction::HYDROGEN,
             Self::LonePair => AtomicNumberFraction::ZERO,
@@ -1125,9 +1125,9 @@ impl LigandNode {
                     let Some(atom) = mol.atom(*atom) else {
                         return Rule2Mass::ZERO;
                     };
-                    atom.isotope.map_or_else(
-                        || Rule2Mass::natural(atom.element.atomic_number()),
-                        |isotope| Rule2Mass::isotope(atom.element.atomic_number(), isotope.get()),
+                    atom.isotope().map_or_else(
+                        || Rule2Mass::natural(atom.element().atomic_number()),
+                        |isotope| Rule2Mass::isotope(atom.element().atomic_number(), isotope.get()),
                     )
                 }
             }
@@ -1192,7 +1192,7 @@ impl LigandNode {
             let neighbor = bond.other_atom(*atom);
             if Some(neighbor) == *previous {
                 if path.first().copied() != Some(neighbor) || atropisomer_mode {
-                    for _ in 0..bond_order_duplicate_count(cip_bond_order(bond.order)) {
+                    for _ in 0..bond_order_duplicate_count(cip_bond_order(bond.order())) {
                         next.push(LigandNode::Atom {
                             atom: neighbor,
                             previous: Some(*atom),
@@ -1228,7 +1228,7 @@ impl LigandNode {
             if !adds_bond_duplicates {
                 continue;
             }
-            for _ in 0..bond_order_duplicate_count(cip_bond_order(bond.order)) {
+            for _ in 0..bond_order_duplicate_count(cip_bond_order(bond.order())) {
                 next.push(LigandNode::Atom {
                     atom: neighbor,
                     previous: Some(*atom),

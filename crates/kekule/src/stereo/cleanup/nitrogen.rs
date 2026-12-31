@@ -9,15 +9,15 @@ use crate::stereo::StereoCarrier;
 
 pub(super) fn classified(mol: &Topology, center: AtomIndex) -> bool {
     let atom = mol.atom(center).expect("live stereo center");
-    atom.element.symbol() == "N"
-        && atom.formal_charge == 0
-        && atom.radical.is_none()
+    atom.element().symbol() == "N"
+        && atom.formal_charge() == 0
+        && atom.radical().is_none()
         && mol
             .incident_bonds(center)
             .expect("live center")
             .all(|(_, bond)| {
                 matches!(
-                    bond.order,
+                    bond.order(),
                     BondOrder::Single | BondOrder::Double | BondOrder::Triple
                 )
             })
@@ -36,14 +36,14 @@ pub(super) fn exchanges_hydrogen(
     carriers: &[StereoCarrier],
 ) -> bool {
     let atom = mol.atom(center).expect("live stereo center");
-    atom.element.symbol() == "N"
-        && atom.formal_charge == 1
-        && atom.radical.is_none()
+    atom.element().symbol() == "N"
+        && atom.formal_charge() == 1
+        && atom.radical().is_none()
         && carriers.iter().any(|carrier| match carrier {
             StereoCarrier::ImplicitHydrogen => true,
             StereoCarrier::Atom(id) => mol
                 .atom(*id)
-                .is_some_and(|ligand| ligand.element.symbol() == "H"),
+                .is_some_and(|ligand| ligand.element().symbol() == "H"),
             StereoCarrier::ImplicitLonePair => false,
         })
         && !inversion_is_blocked(mol, center)
@@ -61,7 +61,7 @@ fn inversion_is_blocked(mol: Perceived<'_>, center: AtomIndex) -> bool {
         .incident_bonds(center)
         .expect("live center")
         .any(|(id, bond)| {
-            bond.order != BondOrder::Single
+            bond.order() != BondOrder::Single
                 || mol
                     .perception()
                     .aromaticity()
@@ -90,7 +90,7 @@ fn inversion_is_blocked(mol: Perceived<'_>, center: AtomIndex) -> bool {
             neighbors[i + 1..].iter().any(|&b| {
                 mol.bond_between(a, b).is_some_and(|id| {
                     !matches!(
-                        mol.bond(id).expect("live bond").order,
+                        mol.bond(id).expect("live bond").order(),
                         BondOrder::Zero | BondOrder::Dative
                     )
                 })
@@ -126,13 +126,13 @@ fn conjugation_donor(mol: Perceived<'_>, id: AtomIndex) -> bool {
     let atom = mol.atom(id).expect("live atom");
     let valence = crate::molecule::valence_model::explicit_valence(mol.graph(), id)
         + usize::from(atom_hydrogen_count(mol, id));
-    if atom.formal_charge == 0
+    if atom.formal_charge() == 0
         && rdkit_default_valence(atom).is_some_and(|minimum| valence > usize::from(minimum))
     {
         return false;
     }
     let outer = rdkit_outer_electrons(atom);
-    (atom.element.atomic_number() <= 10
+    (atom.element().atomic_number() <= 10
         || !matches!(outer, 5 | 6)
         || outer == 6 && degree(mol, id) < 2)
         && count_rdkit_like_atom_pi_electrons(mol, id, atom).is_some_and(|n| n > 0)
@@ -147,7 +147,7 @@ fn conjugated_neighbor(mol: Perceived<'_>, center: AtomIndex, neighbor: AtomInde
         .any(|(id, bond)| {
             let other = bond.other_atom(neighbor);
             other != center
-                && (matches!(bond.order, BondOrder::Double | BondOrder::Triple)
+                && (matches!(bond.order(), BondOrder::Double | BondOrder::Triple)
                     || mol
                         .perception()
                         .aromaticity()

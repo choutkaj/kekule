@@ -88,7 +88,7 @@ fn seed_types(mol: Perceived<'_>, ring_membership: &RingMembership) -> Vec<Mancu
         let mut in_ring = false;
         if let Some(incident) = mol.incident_bonds(atom_id) {
             for (bond_id, bond) in incident {
-                bond_types += match cip_bond_order(bond.order) {
+                bond_types += match cip_bond_order(bond.order()) {
                     1 => 0x0000_0001,
                     2 => 0x0000_0100,
                     _ => 0x0100_0000,
@@ -101,17 +101,20 @@ fn seed_types(mol: Perceived<'_>, ring_membership: &RingMembership) -> Vec<Mancu
         if !in_ring {
             continue;
         }
-        types[atom_id.index()] =
-            match (atom.element.atomic_number(), atom.formal_charge, bond_types) {
-                (6 | 14 | 32, 0, 0x0102) => MancudeAtomType::Cv4D3,
-                (6 | 14 | 32, -1, 0x0003) => MancudeAtomType::Cv3D3Minus,
-                (6 | 14 | 32, 1, 0x0003) => MancudeAtomType::Cv3D3Plus,
-                (7 | 15 | 33, 0, 0x0101) => MancudeAtomType::Nv3D2,
-                (7 | 15 | 33, -1, 0x0002) => MancudeAtomType::Nv2D2Minus,
-                (7 | 15 | 33, 1, 0x0102) => MancudeAtomType::Nv4D3Plus,
-                (8 | 16 | 34 | 52, 1, 0x0101) => MancudeAtomType::Ov3D2Plus,
-                _ => MancudeAtomType::Other,
-            };
+        types[atom_id.index()] = match (
+            atom.element().atomic_number(),
+            atom.formal_charge(),
+            bond_types,
+        ) {
+            (6 | 14 | 32, 0, 0x0102) => MancudeAtomType::Cv4D3,
+            (6 | 14 | 32, -1, 0x0003) => MancudeAtomType::Cv3D3Minus,
+            (6 | 14 | 32, 1, 0x0003) => MancudeAtomType::Cv3D3Plus,
+            (7 | 15 | 33, 0, 0x0101) => MancudeAtomType::Nv3D2,
+            (7 | 15 | 33, -1, 0x0002) => MancudeAtomType::Nv2D2Minus,
+            (7 | 15 | 33, 1, 0x0102) => MancudeAtomType::Nv4D3Plus,
+            (8 | 16 | 34 | 52, 1, 0x0101) => MancudeAtomType::Ov3D2Plus,
+            _ => MancudeAtomType::Other,
+        };
     }
     types
 }
@@ -146,7 +149,7 @@ fn remove_atoms_with_outside_double_bonds(
             .into_iter()
             .flatten()
             .any(|(bond_id, bond)| {
-                cip_bond_order(bond.order) > 1
+                cip_bond_order(bond.order()) > 1
                     && (!ring_membership.bond_in_ring(bond_id)
                         || !types[bond.other_atom(atom_id).index()].is_mancude())
             });
@@ -266,7 +269,7 @@ fn mancude_atoms(
                 continue;
             }
             if let Some(atom) = mol.atom(neighbor) {
-                numerator += u32::from(atom.element.atomic_number());
+                numerator += u32::from(atom.element().atomic_number());
                 denominator += 1;
                 first_neighbor.get_or_insert(neighbor);
             }
@@ -288,11 +291,11 @@ fn mancude_atoms(
             }
             denominator += 1;
             for (bond, neighbor) in part_neighbors(mol, atom_id, ring_membership) {
-                let bond_order = cip_bond_order(bond.order);
+                let bond_order = cip_bond_order(bond.order());
                 if bond_order > 1 && parts[neighbor.index()] == part {
                     if let Some(neighbor_atom) = mol.atom(neighbor) {
                         numerator += u32::from(bond_order - 1)
-                            * u32::from(neighbor_atom.element.atomic_number());
+                            * u32::from(neighbor_atom.element().atomic_number());
                     }
                 }
             }

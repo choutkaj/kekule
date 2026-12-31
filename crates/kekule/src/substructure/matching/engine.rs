@@ -83,7 +83,7 @@ impl<'a> TargetData<'a> {
                                 .iter()
                                 .filter(|&&neighbor| {
                                     let element =
-                                        molecule.atom(neighbor).expect("neighbor").element;
+                                        molecule.atom(neighbor).expect("neighbor").element();
                                     element != Element::C && element != Element::H
                                 })
                                 .count(),
@@ -301,9 +301,9 @@ impl Context<'_, '_> {
         let atom = m.atom(id).expect("target atom");
         let f = &target.facts;
         Ok(match p {
-            AtomPredicate::Element(e) => atom.element == *e,
-            AtomPredicate::Isotope(i) => atom.isotope.map_or(0, std::num::NonZero::get) == *i,
-            AtomPredicate::FormalCharge(c) => atom.formal_charge == *c,
+            AtomPredicate::Element(e) => atom.element() == *e,
+            AtomPredicate::Isotope(i) => atom.isotope().map_or(0, std::num::NonZero::get) == *i,
+            AtomPredicate::FormalCharge(c) => atom.formal_charge() == *c,
             AtomPredicate::Aromatic(a) => {
                 m.perception()
                     .aromaticity()
@@ -783,7 +783,7 @@ fn bond_predicate(target: Perceived<'_>, id: BondIndex, p: &BondPredicate) -> bo
     let bond = target.bond(id).expect("target bond");
     match p {
         BondPredicate::Direction(_) => unreachable!("direction requires a complete mapping"),
-        BondPredicate::Order(o) => bond.order == *o,
+        BondPredicate::Order(o) => bond.order() == *o,
         BondPredicate::Aromatic(a) => {
             target
                 .perception()

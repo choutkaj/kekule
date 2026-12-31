@@ -248,7 +248,7 @@ fn add_hydrogens_to_molecule(
     let plan = molecule
         .atoms()
         .map(|(parent, atom)| {
-            let (count, origin) = match atom.hydrogens {
+            let (count, origin) = match atom.hydrogens() {
                 ImplicitHydrogens::Fixed(count) => (usize::from(count), AddedHydrogenOrigin::Fixed),
                 ImplicitHydrogens::Inferred if options.fixed_only() => {
                     (0, AddedHydrogenOrigin::Inferred)
@@ -322,7 +322,7 @@ pub(crate) fn remove_hydrogens_keeping(
     let mut candidates = Vec::<(AtomIndex, AtomIndex, BondIndex)>::new();
     for (hydrogen, _atom) in molecule
         .atoms()
-        .filter(|(_, atom)| atom.element.atomic_number() == 1)
+        .filter(|(_, atom)| atom.element().atomic_number() == 1)
     {
         if keep.contains(&hydrogen) {
             report.retained.push(RetainedHydrogen {
@@ -383,8 +383,8 @@ pub(crate) fn remove_hydrogens_keeping(
     let mut fixed_count_parents = stereo_hydrogen_parents(molecule, &removable);
     fixed_count_parents.extend(by_parent.keys().copied().filter(|parent| {
         molecule.atom(*parent).is_some_and(|atom| {
-            atom.element.symbol() == "N"
-                && atom.formal_charge == 0
+            atom.element().symbol() == "N"
+                && atom.formal_charge() == 0
                 && perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.atom_is_aromatic(*parent))

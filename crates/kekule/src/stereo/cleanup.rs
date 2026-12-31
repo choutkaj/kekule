@@ -111,7 +111,7 @@ fn cumulene_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
     let mut odd = Vec::new();
     let mut even = Vec::new();
     for (bond_id, bond) in mol.bonds() {
-        if bond.order != BondOrder::Double
+        if bond.order() != BondOrder::Double
             || !(mol.graph().is_cumulated_interior(bond.a())
                 || mol.graph().is_cumulated_interior(bond.b()))
         {
@@ -161,9 +161,9 @@ pub(crate) fn cumulene_candidate(
     }
     let interior_supported = atoms[1..bonds.len()].iter().all(|&atom| {
         mol.atom(atom).is_some_and(|value| {
-            value.element.atomic_number() == 6
-                && value.formal_charge == 0
-                && value.radical.is_none()
+            value.element().atomic_number() == 6
+                && value.formal_charge() == 0
+                && value.radical().is_none()
                 && atom_hydrogen_count(mol, atom) == 0
         })
     });
@@ -278,7 +278,7 @@ pub(crate) fn double_bond_geometry_is_supported(
     bond_id: BondIndex,
     bond: &Bond,
 ) -> bool {
-    bond.order == BondOrder::Double
+    bond.order() == BondOrder::Double
         && [bond.a(), bond.b()].into_iter().all(|endpoint| {
             mol.neighbors(endpoint)
                 .map(|neighbors| neighbors.count() <= 3)
@@ -296,7 +296,7 @@ pub(crate) fn double_bond_endpoint_carriers(
     let mut carriers = Vec::new();
     if let Some(incident) = mol.incident_bonds(endpoint) {
         for (bond_id, bond) in incident {
-            if bond_id == focus_bond || bond.order != BondOrder::Single {
+            if bond_id == focus_bond || bond.order() != BondOrder::Single {
                 continue;
             }
             let other = bond.other_atom(endpoint);
@@ -350,7 +350,7 @@ pub(crate) fn stereogenic_axes(
 /// besides the axis.
 pub(crate) fn axis_candidate(mol: Perceived<'_>, axis: BondIndex) -> Option<StereoCandidate> {
     let bond = mol.bond(axis)?;
-    if bond.order != BondOrder::Single {
+    if bond.order() != BondOrder::Single {
         return None;
     }
     let (left, right) = bond.endpoints();
@@ -394,7 +394,7 @@ pub(crate) fn stereogenic_axis_candidates(
         .into_iter()
         .filter(|candidate| {
             matches!(candidate, StereoCandidate::DoubleBond { bond, .. }
-                if mol.bond(*bond).is_some_and(|bond| bond.order == BondOrder::Single))
+                if mol.bond(*bond).is_some_and(|bond| bond.order() == BondOrder::Single))
         })
         .collect())
 }

@@ -103,7 +103,7 @@ pub(super) fn delocalized_groups(
         .ok_or(PerceptionStep::Resonance.missing(PerceptionStep::Aromaticity))?;
     let charged: Vec<_> = mol
         .atoms()
-        .filter(|(_, atom)| atom.formal_charge != 0)
+        .filter(|(_, atom)| atom.formal_charge() != 0)
         .map(|(id, _)| id.index())
         .collect();
     if charged.is_empty() {
@@ -154,10 +154,10 @@ impl Search<'_> {
             .implicit_hydrogens(id)
             .ok_or(PerceptionStep::Resonance.unknown_hydrogens(id))?;
         let state = AtomState {
-            number: atom.element.atomic_number(),
-            charge: atom.formal_charge,
+            number: atom.element().atomic_number(),
+            charge: atom.formal_charge(),
             valence: explicit_valence(self.mol.graph(), id) + hydrogens,
-            radical: atom.radical.is_some(),
+            radical: atom.radical().is_some(),
         };
         self.atoms[index] = Some(state);
         Ok(state)
@@ -169,7 +169,7 @@ impl Search<'_> {
         if self.orders[index] == UNREAD {
             let id = BondIndex::from_index(index);
             let bond = self.mol.bond(id).expect("adjacency reaches live bonds");
-            self.orders[index] = match bond.order {
+            self.orders[index] = match bond.order() {
                 _ if self.aromaticity.bond_is_aromatic(id) => FIXED,
                 BondOrder::Single => 1,
                 BondOrder::Double => 2,

@@ -384,7 +384,7 @@ fn foci_within_valence(mol: Perceived<'_>, element: &StereoElement) -> bool {
         };
         let valence = crate::molecule::valence_model::explicit_valence(mol.graph(), atom)
             + implicit_hydrogens(mol, atom).unwrap_or(0);
-        value.radical.is_some()
+        value.radical().is_some()
             || allowed
                 .iter()
                 .any(|&allowed| usize::from(allowed) == valence)
@@ -407,7 +407,7 @@ fn same_carriers(local: &[StereoCarrier], stored: &[StereoCarrier]) -> bool {
 /// dative or triple bond.
 fn outside_tetrahedral_model(mol: &Topology, center: AtomIndex) -> bool {
     mol.incident_bonds(center).is_some_and(|mut bonds| {
-        bonds.any(|(_, bond)| !matches!(bond.order, BondOrder::Single | BondOrder::Double))
+        bonds.any(|(_, bond)| !matches!(bond.order(), BondOrder::Single | BondOrder::Double))
     })
 }
 
@@ -452,7 +452,7 @@ fn implicit_carriers_match(mol: Perceived<'_>, element: &StereoElement) -> bool 
 fn implicit_hydrogens(mol: Perceived<'_>, atom: AtomIndex) -> Option<usize> {
     mol.implicit_hydrogens(atom).or_else(|| {
         let value = mol.atom(atom)?;
-        Some(match value.hydrogens {
+        Some(match value.hydrogens() {
             ImplicitHydrogens::Fixed(count) => usize::from(count),
             ImplicitHydrogens::Inferred => usize::from(
                 crate::molecule::valence_model::rdkit_inferred_hydrogen_count(

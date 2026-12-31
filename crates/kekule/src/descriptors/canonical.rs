@@ -170,14 +170,14 @@ fn atom_signature(
     degree: usize,
 ) -> AtomSignature {
     AtomSignature {
-        atomic_number: atom.element.atomic_number(),
-        isotope: atom.isotope.map_or(0, std::num::NonZero::get),
-        formal_charge: atom.formal_charge,
+        atomic_number: atom.element().atomic_number(),
+        isotope: atom.isotope().map_or(0, std::num::NonZero::get),
+        formal_charge: atom.formal_charge(),
         radical: atom
-            .radical
+            .radical()
             .map(|radical| (radical.electron_count(), radical.spin_multiplicity())),
         implicit_hydrogens: mol.implicit_hydrogens(atom_id).unwrap_or(0),
-        atom_map: atom.atom_map.map_or(0, std::num::NonZero::get),
+        atom_map: atom.atom_map().map_or(0, std::num::NonZero::get),
         degree,
     }
 }
@@ -191,7 +191,7 @@ fn bond_code(mol: Perceived<'_>, bond_id: BondIndex, bond: &Bond) -> (u8, bool) 
     {
         return (5, true);
     }
-    let order = match bond.order {
+    let order = match bond.order() {
         BondOrder::Zero => 0,
         BondOrder::Single => 1,
         BondOrder::Double => 2,

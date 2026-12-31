@@ -12,13 +12,13 @@ pub(super) fn tetrahedral_carriers(
     center: AtomIndex,
 ) -> Option<Vec<StereoCarrier>> {
     let atom = mol.atom(center)?;
-    if atom.element.symbol() == "H" {
+    if atom.element().symbol() == "H" {
         return None;
     }
     let mut carriers = Vec::new();
     let mut valence = usize::from(atom_hydrogen_count(mol, center));
     for (_, bond) in mol.incident_bonds(center)? {
-        valence += match bond.order {
+        valence += match bond.order() {
             BondOrder::Single => 1,
             BondOrder::Double => 2,
             // These coordination environments are outside this tetrahedral model.
@@ -35,12 +35,12 @@ pub(super) fn tetrahedral_carriers(
         carriers.push(StereoCarrier::ImplicitHydrogen);
     }
     if carriers.len() == 3 {
-        let lone_pair = match atom.element.symbol() {
+        let lone_pair = match atom.element().symbol() {
             // Trigonal-pyramidal phosphines/arsines may have a hydrogen ligand.
             "P" | "As" => true,
             "N" => super::nitrogen::lone_pair_is_stereogenic(mol, center),
             "S" | "Se" => {
-                hydrogens == 0 && (valence == 4 || (valence == 3 && atom.formal_charge == 1))
+                hydrogens == 0 && (valence == 4 || (valence == 3 && atom.formal_charge() == 1))
             }
             _ => false,
         };
@@ -68,11 +68,11 @@ pub(super) struct AtomIdentity {
 impl AtomIdentity {
     pub(super) fn of(atom: &Atom) -> Self {
         Self {
-            element: atom.element.atomic_number(),
-            isotope: atom.isotope.map(std::num::NonZero::get),
-            charge: atom.formal_charge,
+            element: atom.element().atomic_number(),
+            isotope: atom.isotope().map(std::num::NonZero::get),
+            charge: atom.formal_charge(),
             radical: atom
-                .radical
+                .radical()
                 .map(|radical| (radical.electron_count(), radical.spin_multiplicity())),
         }
     }
@@ -141,12 +141,12 @@ fn terminal_ligand(
     for (_, bond) in mol.incident_bonds(carrier)? {
         let neighbor = bond.other_atom(carrier);
         if neighbor == center {
-            attachment = Some(bond.order);
+            attachment = Some(bond.order());
             continue;
         }
         let hydrogen = mol.atom(neighbor)?;
-        if hydrogen.element.symbol() != "H"
-            || bond.order != BondOrder::Single
+        if hydrogen.element().symbol() != "H"
+            || bond.order() != BondOrder::Single
             || mol.neighbors(neighbor)?.count() != 1
             || atom_hydrogen_count(mol, neighbor) != 0
         {
@@ -182,10 +182,10 @@ pub(super) fn interchangeable_chalcogen(
     ligand: AtomIndex,
 ) -> Option<AtomIdentity> {
     let atom = mol.atom(ligand)?;
-    if !matches!(atom.element.symbol(), "O" | "S" | "Se" | "Te")
-        || !matches!(atom.formal_charge, 0 | -1)
+    if !matches!(atom.element().symbol(), "O" | "S" | "Se" | "Te")
+        || !matches!(atom.formal_charge(), 0 | -1)
         || !matches!(
-            mol.atom(center)?.element.symbol(),
+            mol.atom(center)?.element().symbol(),
             "P" | "As" | "Sb" | "S" | "Se" | "Te"
         )
     {
@@ -196,15 +196,15 @@ pub(super) fn interchangeable_chalcogen(
     for (_, bond) in mol.incident_bonds(ligand)? {
         let neighbor = bond.other_atom(ligand);
         if neighbor == center {
-            if !matches!(bond.order, BondOrder::Single | BondOrder::Double) {
+            if !matches!(bond.order(), BondOrder::Single | BondOrder::Double) {
                 return None;
             }
             continue;
         }
-        let element = mol.atom(neighbor)?.element;
+        let element = mol.atom(neighbor)?.element();
         if element.is_metal() {
             metals += 1;
-        } else if bond.order != BondOrder::Single
+        } else if bond.order() != BondOrder::Single
             || element.symbol() != "H"
             || mol.neighbors(neighbor)?.count() != 1
         {
