@@ -7,8 +7,8 @@ use super::graph::Graph;
 use super::hierarchy::Hierarchy;
 use super::molecules::Components;
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
-use super::{AtomIndex, TopologyEditor};
-use crate::molecule::{Atom, BondOrder};
+use super::{AtomIndex, BondIndex, TopologyEditor};
+use crate::molecule::{Atom, Bond, BondOrder};
 
 /// The represented chemistry of a system: atoms, bonds, represented stereo,
 /// and an optional residue and chain hierarchy.
@@ -90,6 +90,13 @@ impl Topology {
     #[doc(hidden)]
     pub fn atom_mut_unchecked(&mut self, atom: AtomIndex) -> Option<&mut Atom> {
         self.graph.atom_mut(atom)
+    }
+
+    /// kekule-internal, as [`Self::atom_mut_unchecked`]: the stored bond,
+    /// changed in place without any check. Not part of the API.
+    #[doc(hidden)]
+    pub fn bond_mut_unchecked(&mut self, bond: BondIndex) -> Option<&mut Bond> {
+        self.graph.bond_mut(bond)
     }
 
     /// kekule-internal, as [`Self::atom_mut_unchecked`]: drops every stereo

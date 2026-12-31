@@ -34,7 +34,7 @@ use crate::{
     perception::valence::{perceive_valence, ValenceOptions},
 };
 use crate::{
-    molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
+    molecule::{Atom, Bond, BondOrder, Element, ImplicitHydrogens},
     perception::ValenceValidation,
 };
 
@@ -334,11 +334,10 @@ impl Frame {
                 .with_hydrogens(ImplicitHydrogens::Fixed(state.hydrogens[atom]));
         }
         for (bond, order) in state.orders.iter().enumerate() {
-            projected
-                .graph
-                .bond_mut(BondIndex::new(bond as u32))
-                .expect("live bond")
-                .order = *order;
+            let stored = projected
+                .bond_mut_unchecked(BondIndex::new(bond as u32))
+                .expect("live bond");
+            *stored = Bond::new(stored.a(), stored.b(), *order);
         }
         projected
     }

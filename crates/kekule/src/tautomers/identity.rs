@@ -263,7 +263,6 @@ fn has_unwritable_bonds(molecule: &Topology) -> bool {
 /// two that tell donor from acceptor.
 fn mark_unwritable_bonds(editor: &mut TopologyEditor) {
     let bonds = editor
-        .graph()
         .bonds()
         .filter(|(_, bond)| matches!(bond.order(), BondOrder::Zero | BondOrder::Dative))
         .map(|(id, bond)| (id, bond.a(), bond.b(), bond.order()))
