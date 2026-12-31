@@ -90,16 +90,21 @@ fn hidden_attributes(dir: &Path) -> usize {
 /// Whether the run of attribute and doc-comment lines around line `index`
 /// gates its item on the `test-support` feature.
 fn test_support_only(lines: &[&str], index: usize) -> bool {
-    let attribute = |line: &&str| {
+    let attribute = |line: &str| {
         let line = line.trim_start();
         ["#[", "#![", "///", "$(#["]
             .iter()
             .any(|start| line.starts_with(start))
     };
-    let before = lines[..index].iter().rev().take_while(attribute);
-    let after = lines[index + 1..].iter().take_while(attribute);
-    before
-        .chain(after)
-        .chain([&lines[index]])
+    let mut first = index;
+    while first > 0 && attribute(lines[first - 1]) {
+        first -= 1;
+    }
+    let mut last = index;
+    while last + 1 < lines.len() && attribute(lines[last + 1]) {
+        last += 1;
+    }
+    lines[first..=last]
+        .iter()
         .any(|line| line.contains("feature = \"test-support\""))
 }
