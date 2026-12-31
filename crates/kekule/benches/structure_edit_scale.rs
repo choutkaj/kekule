@@ -61,7 +61,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let per_copy = copy.atom_count();
     let middle = (COPIES / 2) * per_copy..(COPIES / 2 + 1) * per_copy;
     let target = topology
-        .atom_ids()
+        .atom_indices()
         .filter(|atom| middle.contains(&atom.index()))
         .find(|&atom| {
             topology
@@ -90,7 +90,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("|---|---|---:|---:|");
 
     let edits: [(&str, Edit); 5] = [
-        ("delete one ligand atom", delete_atom),
+        ("delete one ligand atom", remove_atom),
         ("attach one ligand atom", add_atom),
         ("place one ligand atom in its residue", place_atom),
         ("set one ligand atom's element", set_element),
@@ -117,7 +117,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let start = Instant::now();
             let remap = earlier
                 .topology()
-                .atom_ids()
+                .atom_indices()
                 .map(|atom| map.atom(atom))
                 .collect::<Vec<Option<AtomIndex>>>();
             let remapped = start.elapsed();
@@ -166,7 +166,7 @@ fn merged_copies(copy: &Structure, copies: usize) -> Result<Structure, Box<dyn E
     let mut occupancies = copy.occupancies().map(|_| vec![None; count]);
     let mut b_factors = copy.b_factors().map(|_| vec![None; count]);
     for map in &appended {
-        for atom in source.atom_ids() {
+        for atom in source.atom_indices() {
             let merged = map
                 .atom(atom)
                 .and_then(|draft| published.atom(draft))
@@ -193,12 +193,12 @@ fn merged_copies(copy: &Structure, copies: usize) -> Result<Structure, Box<dyn E
 
 type Edit = fn(&mut TopologyEditor, &mut Vec<Point3>, AtomIndex) -> Result<(), Box<dyn Error>>;
 
-fn delete_atom(
+fn remove_atom(
     editor: &mut TopologyEditor,
     _: &mut Vec<Point3>,
     atom: AtomIndex,
 ) -> Result<(), Box<dyn Error>> {
-    editor.delete_atom(atom)?;
+    editor.remove_atom(atom)?;
     Ok(())
 }
 

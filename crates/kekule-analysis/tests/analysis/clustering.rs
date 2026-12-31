@@ -210,7 +210,7 @@ fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
     }
     let radius = Length::from_nm(0.1);
     let two_atoms =
-        AtomSelection::from_atoms(Arc::clone(&topology), topology.atom_ids().take(2)).unwrap();
+        AtomSelection::from_atoms(Arc::clone(&topology), topology.atom_indices().take(2)).unwrap();
     assert_eq!(
         fit_failure(cluster_by_radius(&set, radius, &two_atoms, weights)).kind(),
         &AnalysisErrorKind::InsufficientSelectedAtoms {
@@ -789,7 +789,7 @@ fn member_distances_do_not_depend_on_member_order() {
     }
 
     // Exchanging two atoms makes each fit depend on which member moves.
-    let ids = topology.atom_ids().collect::<Vec<_>>();
+    let ids = topology.atom_indices().collect::<Vec<_>>();
     let exchanged = AtomCorrespondence::from_pairs(
         Arc::clone(&topology),
         Arc::clone(&topology),

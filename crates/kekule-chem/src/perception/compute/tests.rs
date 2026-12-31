@@ -10,6 +10,7 @@ use crate::test_fixtures::{
 };
 use kekule_core::math::Point3;
 use kekule_core::molecule::valence_model::ValenceViolation;
+use kekule_core::topology::Rewrite;
 use kekule_core::topology::{AtomIndex, BondIndex};
 use kekule_core::{
     molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
@@ -127,7 +128,11 @@ fn default_perception_does_not_assign_coordinate_only_stereo() {
     assert_eq!(inferred.elements.len(), 1);
     assert_eq!(molecule.stereo_elements().count(), 0);
 
-    let (molecule, _, materialized) = crate::stereo::coordinates::materialize_coordinate_stereo(
+    let Rewrite {
+        topology: molecule,
+        report: materialized,
+        ..
+    } = crate::stereo::coordinates::materialize_coordinate_stereo(
         &molecule,
         &positions,
         &Default::default(),
@@ -255,7 +260,7 @@ fn direct_aromaticity_perception_accepts_localized_aromatic_input() {
     )
     .expect("localized aromatic representation should be perceived");
 
-    assert!(molecule.bond_ids().all(|bond| perception
+    assert!(molecule.bond_indices().all(|bond| perception
         .aromaticity()
         .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
         == Some(true)));
@@ -363,7 +368,7 @@ fn failed_strict_valence_perception_preserves_complete_previous_perception_state
             .expect("bond");
     }
     let inferred = mol
-        .atom_ids()
+        .atom_indices()
         .map(|atom| (atom, if atom == carbon { 2 } else { 0 }))
         .collect();
     let mol = mol.into_unchecked();

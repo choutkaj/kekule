@@ -111,7 +111,7 @@ fn oxohalogen_cleanup_matches_rdkit_for_ester_and_declared_hydrogen_forms() {
         let perception = Perception::of(&molecule).expect(source);
         assert_eq!(
             molecule
-                .atom_ids()
+                .atom_indices()
                 .map(|atom| perception
                     .valence()
                     .and_then(|valence| valence.inferred_hydrogen_count(atom))
@@ -274,11 +274,11 @@ fn aromatic_smiles_is_localized_during_interpretation_then_perceived() {
     .expect("localized aromaticity should be perceived");
 
     assert!(perception.aromaticity().is_some());
-    assert!(molecule.atom_ids().all(|atom| perception
+    assert!(molecule.atom_indices().all(|atom| perception
         .aromaticity()
         .map(|aromaticity| aromaticity.atom_is_aromatic(atom))
         == Some(true)));
-    assert!(molecule.bond_ids().all(|bond| perception
+    assert!(molecule.bond_indices().all(|bond| perception
         .aromaticity()
         .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
         == Some(true)));
@@ -331,7 +331,7 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
             Some(PropertyValue::Int(7)),
         )
         .unwrap();
-    let first_bond = molecule.bond_ids().next().expect("first bond");
+    let first_bond = molecule.bond_indices().next().expect("first bond");
     molecule
         .properties_mut()
         .bonds_mut()
@@ -343,7 +343,7 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
         .unwrap();
     let positions = kekule_core::structure::Positions::from_angstrom(
         molecule
-            .atom_ids()
+            .atom_indices()
             .map(|atom_id| Point3::new(atom_id.index() as f64, 0.0, 0.0))
             .collect::<Vec<_>>(),
     )

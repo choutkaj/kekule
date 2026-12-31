@@ -52,7 +52,7 @@ impl StagedCoordinates {
     /// The staged positions of every atom of `topology`, in atom order.
     pub(crate) fn to_positions(&self, topology: &Topology) -> Result<Positions, EditError> {
         let values = topology
-            .atom_ids()
+            .atom_indices()
             .map(|atom| {
                 self.position_value(atom)
                     .ok_or_else(|| missing_position(atom))

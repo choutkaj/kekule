@@ -58,10 +58,10 @@ impl Perception {
             let mut bond_flags = vec![false; bonds];
             for part in parts {
                 let membership = &part.perception.rings.as_ref().expect("checked").membership;
-                for atom in membership.ring_atom_ids() {
+                for atom in membership.ring_atom_indices() {
                     atom_flags[part.atom(atom).index()] = true;
                 }
-                for bond in membership.ring_bond_ids() {
+                for bond in membership.ring_bond_indices() {
                     bond_flags[part.bond(bond).index()] = true;
                 }
             }

@@ -135,7 +135,7 @@ fn write_canonical_emission_with_limits(
     // The molecule is nonempty and connected; topology writing owns component
     // ordering. Like RDKit, start this traversal at the least-ranked atom.
     let root = mol
-        .atom_ids()
+        .atom_indices()
         .min_by_key(|atom| order.rank(*atom))
         .expect("canonical projection preserves a nonempty molecule");
     let mut emission = write_canonical_smiles_component(mol, root, &order, atom_style, &stereo)?;
@@ -170,7 +170,7 @@ fn canonical_hydrogen_graph(
         |bond| ids.bond(bond),
     );
     let mut input_atoms = vec![AtomIndex::new(0); normalized.atom_count()];
-    for atom in mol.atom_ids() {
+    for atom in mol.atom_indices() {
         if let Some(kept) = ids.atom(atom) {
             input_atoms[kept.index()] = atom;
         }

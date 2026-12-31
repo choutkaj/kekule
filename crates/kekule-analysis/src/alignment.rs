@@ -27,7 +27,7 @@
 //!
 //! | Scope | Gives |
 //! | --- | --- |
-//! | [`Pair`]: two views | one value |
+//! | `(&moving, &reference)`: two structures or views | one value |
 //! | [`Geometries`]: listed geometries of a [`StructureSet`](kekule_core::structure::StructureSet) against an [`AlignmentReference`] | one value per geometry |
 //! | [`AllPairs`](crate::clustering::AllPairs): every pair of listed geometries | a [`DistanceMatrix`](crate::clustering::DistanceMatrix) |
 //!
@@ -73,8 +73,8 @@
 //! let selection = AtomSelection::all(topology.clone());
 //!
 //! let result = fit(
-//!     moving.as_structure_view(),
-//!     reference.as_structure_view(),
+//!     &moving,
+//!     &reference,
 //!     &selection,
 //! )?;
 //! let canonical_moving = moving.positions().get(1).expect("atom 1");
@@ -112,7 +112,7 @@ pub use rmsf::{rmsf, RmsfAccumulator, RmsfResult};
 pub(crate) use scope::sealed;
 pub use scope::{
     aligned_rmsd, aligned_rmsd_with, fitted_rmsd, fitted_rmsd_with, rmsd, rmsd_with, superpose,
-    superpose_with, Geometries, Pair, RmsdScope, Superpose,
+    superpose_with, Geometries, RmsdScope, Superpose,
 };
 pub use symmetry::{SymmetricSelection, SymmetryLimits};
 

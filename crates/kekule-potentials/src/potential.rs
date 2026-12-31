@@ -207,10 +207,11 @@ pub trait Potential: Send + Sync {
 /// [`EvaluationErrorKind::TopologyMismatch`] for a view of another layout,
 /// including one of an independently equal topology, and
 /// [`EvaluationErrorKind::UnsupportedPeriodicCell`] for a view with a cell.
-pub fn check_structure(
+pub fn check_structure<'v>(
     topology: &Topology,
-    structure: StructureView<'_>,
+    structure: impl Into<StructureView<'v>>,
 ) -> Result<(), EvaluationError> {
+    let structure = structure.into();
     if !topology.shares_layout(structure.topology()) {
         return Err(EvaluationError::topology_mismatch(
             TopologyMismatch::Structure,
@@ -423,7 +424,12 @@ impl Evaluation {
 
     /// The gradient of one atom in kJ/(mol nm), or `None` if `structure` does not
     /// share this evaluation's topology layout or has no atom `atom`.
-    pub fn gradient_for(&self, structure: StructureView<'_>, atom: AtomIndex) -> Option<Vector3> {
+    pub fn gradient_for<'v>(
+        &self,
+        structure: impl Into<StructureView<'v>>,
+        atom: AtomIndex,
+    ) -> Option<Vector3> {
+        let structure = structure.into();
         if !self.topology.shares_layout(structure.topology()) {
             return None;
         }
@@ -598,12 +604,13 @@ impl ComponentEvaluation {
     ///   have one vector per atom of `structure`.
     /// - [`EvaluationErrorKind::NonFiniteGradient`] naming the first atom whose
     ///   gradient is not finite.
-    pub fn new(
-        structure: StructureView<'_>,
+    pub fn new<'v>(
+        structure: impl Into<StructureView<'v>>,
         name: &'static str,
         energy: MolarEnergy,
         gradient: Vec<Vector3>,
     ) -> Result<Self, EvaluationError> {
+        let structure = structure.into();
         if !energy.is_finite() {
             return Err(EvaluationError::non_finite_energy());
         }

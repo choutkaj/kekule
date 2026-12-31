@@ -15,7 +15,7 @@ fn lookup_preparation_drops_isotopes_without_mutating_input() {
         .all(|(_, a)| a.isotope().is_none()));
     assert_eq!(input, before);
     assert_eq!(prepared.topology.atom_count(), input.atom_count());
-    assert_eq!(prepared.atoms, input.atom_ids().collect::<Vec<_>>());
+    assert_eq!(prepared.atoms, input.atom_indices().collect::<Vec<_>>());
 }
 
 #[test]

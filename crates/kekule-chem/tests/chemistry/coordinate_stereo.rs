@@ -15,6 +15,7 @@ use kekule_core::stereo::{
 };
 use kekule_core::structure::Positions;
 use kekule_core::topology::AtomIndex;
+use kekule_core::topology::Rewrite;
 use kekule_core::topology::Topology;
 
 use crate::support::{self, positions, read_smiles};
@@ -158,9 +159,12 @@ fn a_relative_group_whose_members_the_coordinates_all_contradict_inverts_togethe
         let stored = truth.iter().map(flipped).collect::<Vec<_>>();
         let (molecule, ids) = asserted(&stored, 2, group);
 
-        let (stated, _, statement) =
-            state_coordinate_stereo(&molecule, &positions, &Default::default())
-                .unwrap_or_else(|error| panic!("{group:?}: {error}"));
+        let Rewrite {
+            topology: stated,
+            report: statement,
+            ..
+        } = state_coordinate_stereo(&molecule, &positions, &Default::default())
+            .unwrap_or_else(|error| panic!("{group:?}: {error}"));
 
         assert_eq!(statement.inverted_elements, &ids[..], "{group:?}");
         assert_eq!(statement.created_elements, [], "{group:?}");
@@ -181,8 +185,11 @@ fn a_relative_group_the_coordinates_show_as_another_diastereomer_is_reported_and
     let (molecule, ids) = asserted(&stored, 2, StereoGroupKind::And);
     let group = molecule.stereo_groups().next().unwrap().0;
 
-    let (stated, _, statement) =
-        state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
+    let Rewrite {
+        topology: stated,
+        report: statement,
+        ..
+    } = state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements, []);
     assert_eq!(statement.contradicted_groups, [group]);
@@ -207,8 +214,11 @@ fn absolute_and_ungrouped_elements_follow_the_coordinates_one_by_one() {
     let stored = [flipped(&truth[0]), truth[1].clone(), flipped(&truth[2])];
     let (molecule, ids) = asserted(&stored, 2, StereoGroupKind::Absolute);
 
-    let (stated, _, statement) =
-        state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
+    let Rewrite {
+        topology: stated,
+        report: statement,
+        ..
+    } = state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements, [ids[0], ids[2]]);
     assert_eq!(statement.contradicted_groups, []);
@@ -229,8 +239,11 @@ fn unknown_configurations_stay_unknown_and_do_not_decide_a_group() {
     let stored = [flipped(&truth[0]), unknown(&truth[1]), unknown(&truth[2])];
     let (molecule, ids) = asserted(&stored, 2, StereoGroupKind::Or);
 
-    let (stated, _, statement) =
-        state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
+    let Rewrite {
+        topology: stated,
+        report: statement,
+        ..
+    } = state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements, [ids[0]]);
     assert_eq!(statement.contradicted_groups, []);
@@ -258,8 +271,11 @@ fn flat_coordinates_leave_stored_stereo_as_it_is() {
             .collect(),
     );
 
-    let (stated, _, statement) =
-        state_coordinate_stereo(&molecule, &flat, &Default::default()).unwrap();
+    let Rewrite {
+        topology: stated,
+        report: statement,
+        ..
+    } = state_coordinate_stereo(&molecule, &flat, &Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements, []);
     assert_eq!(statement.created_elements, []);
@@ -363,8 +379,9 @@ fn coordinate_stereo_skips_overcoordinated_double_bond_endpoints() {
         Point3::new(1.0, 0.0, 0.0),
         Point3::new(1.0, -1.0, 0.0),
     ]);
-    let (materialized, _, _) =
-        materialize_coordinate_stereo(&molecule, &placed, &Default::default()).unwrap();
+    let materialized = materialize_coordinate_stereo(&molecule, &placed, &Default::default())
+        .unwrap()
+        .topology;
     assert_eq!(materialized.stereo_elements().count(), 0);
 }
 

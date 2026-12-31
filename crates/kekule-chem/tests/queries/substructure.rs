@@ -34,7 +34,7 @@ fn connected_query_extensions_scale_with_local_adjacency() {
         )
         .unwrap();
     assert_eq!(matches.len(), 2 * (1500 - 2));
-    let ids = m.atom_ids().collect::<Vec<_>>();
+    let ids = m.atom_indices().collect::<Vec<_>>();
     let actual = matches
         .iter()
         .map(|m| m.atoms().to_vec())

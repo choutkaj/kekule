@@ -185,7 +185,7 @@ impl AtomChemistry {
             "prepared molecules are perceived, with explicit hydrogens and dative bonds to metals",
         );
         let labels = molecule
-            .atom_ids()
+            .atom_indices()
             .map(|atom| label(prepared, atom, hybridization.as_slice()[atom.index()]))
             .collect();
         Self {

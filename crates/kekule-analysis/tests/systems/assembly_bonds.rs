@@ -213,7 +213,7 @@ fn stereo_across_generators_is_reported_lost() {
     let topology = structure.topology();
     let named = |chain: &str, name: &str| {
         topology
-            .atom_ids()
+            .atom_indices()
             .find(|&atom| {
                 topology.chain_of(atom).unwrap().label_id() == chain
                     && topology.label_atom_name(atom) == Some(name)

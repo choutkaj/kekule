@@ -195,14 +195,14 @@ fn inferred_hydrogens(perception: &Perception, atom: AtomIndex) -> Option<u8> {
 
 fn aromatic_atom_count(molecule: Perceived<'_>) -> usize {
     molecule
-        .atom_ids()
+        .atom_indices()
         .filter(|atom| aromatic_atom(molecule.perception(), *atom))
         .count()
 }
 
 fn aromatic_bond_count(molecule: Perceived<'_>) -> usize {
     molecule
-        .bond_ids()
+        .bond_indices()
         .filter(|bond| aromatic_bond(molecule.perception(), *bond))
         .count()
 }
@@ -737,7 +737,7 @@ fn aromatic_smiles_omitted_bonds_perceive_with_expected_hydrogens() {
         3
     );
     let benzene_perception = perceive(&benzene).expect("benzene should perceive");
-    for atom_id in benzene.atom_ids() {
+    for atom_id in benzene.atom_indices() {
         assert_eq!(inferred_hydrogens(&benzene_perception, atom_id), Some(1));
         assert!(aromatic_atom(&benzene_perception, atom_id));
     }

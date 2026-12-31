@@ -76,7 +76,7 @@ fn mmcif_topology_reads_external_coordinates_in_atom_site_order() {
     let topology = interpretation.structure().shared_topology();
     assert_eq!(topology.molecule_count(), 2);
     let molecules = topology
-        .atom_ids()
+        .atom_indices()
         .map(|atom| topology.molecule_of(atom).unwrap().index())
         .collect::<Vec<_>>();
     assert_eq!(molecules[0], molecules[2]);
@@ -107,7 +107,7 @@ fn mmcif_topology_reads_external_coordinates_in_atom_site_order() {
     let loaded = read_structure_set(&path.0, Arc::clone(&topology)).unwrap();
     let frame = loaded.get(0).unwrap();
     assert_eq!(row_x(frame.positions().values()), ROW_X);
-    for (atom, element) in topology.atom_ids().zip(ROW_ELEMENTS) {
+    for (atom, element) in topology.atom_indices().zip(ROW_ELEMENTS) {
         assert_eq!(
             frame.topology().atom(atom).unwrap().element().symbol(),
             element

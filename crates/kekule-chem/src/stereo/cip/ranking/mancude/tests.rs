@@ -12,7 +12,7 @@ fn duplicate_atomic_numbers(smiles: &str) -> Vec<Option<AtomicNumberFraction>> {
     let (molecule, perception) = perceived(smiles);
     let mancude = cip_mancude_atoms(Perceived::unchecked(&molecule, &perception));
     molecule
-        .atom_ids()
+        .atom_indices()
         .map(|atom| mancude[atom.index()].map(|atom| atom.duplicate_atomic_number))
         .collect()
 }

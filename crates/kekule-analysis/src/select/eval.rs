@@ -861,7 +861,7 @@ impl<'a> Evaluator<'a> {
         let topology: &'a Topology = self.topology;
         let structure_column = self
             .structure
-            .and_then(|view| view.payload().properties().atoms().get(key));
+            .and_then(|view| view.geometry().properties().atoms().get(key));
         let topology_column = topology.properties().atoms().get(key);
         let (term, span) = self.term(node);
         let column = match (structure_column, topology_column) {

@@ -221,11 +221,11 @@ impl Placement<'_> {
         let fusion_bond = molecule.bond(fusion).expect("the fusion bond is live");
         let dropped = fusion_dropped(molecule, [fusion_bond.a(), fusion_bond.b()]);
         let kept = molecule
-            .atom_ids()
+            .atom_indices()
             .filter(|atom| !dropped.contains(atom))
             .collect::<Vec<_>>();
         let library = molecule
-            .atom_ids()
+            .atom_indices()
             .map(|atom| (atom, fragment_point(fragment, atom)))
             .collect::<BTreeMap<_, _>>();
         let fragment_middle = {

@@ -55,7 +55,7 @@ pub(crate) fn bond_reference_atoms(
     }
     // A single available reference needs no ranking. Otherwise ligand expansion
     // must know the implicit hydrogens: missing perception is not zero H.
-    for atom in mol.atom_ids() {
+    for atom in mol.atom_indices() {
         if mol.implicit_hydrogens(atom).is_none() {
             return Err(RankingError::UnknownHydrogenCount(
                 UnknownHydrogenCount::new(atom),

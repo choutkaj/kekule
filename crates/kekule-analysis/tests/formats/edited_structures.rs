@@ -42,7 +42,7 @@ fn records<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
 }
 
 fn atom(editor: &TopologyEditor, index: usize) -> AtomIndex {
-    editor.atom_ids().nth(index).unwrap()
+    editor.atom_indices().nth(index).unwrap()
 }
 
 /// `structure` with hydrogens added to `atoms`, with the map from its atoms.
@@ -114,7 +114,7 @@ fn a_renamed_chain_is_written_under_its_new_identifiers() {
             .set_chain_identifiers(chain, "B", Some("B".to_owned()))
             .unwrap();
     });
-    let first = edited.topology().atom_ids().next().unwrap();
+    let first = edited.topology().atom_indices().next().unwrap();
     assert_eq!(
         edited.topology().chain_of(first).unwrap().author_id(),
         Some("B")
@@ -136,7 +136,7 @@ fn a_site_moved_to_another_chain_takes_its_identifiers() {
         editor.set_atom_residue(sodium, target).unwrap();
     });
     let topology = edited.topology();
-    for atom in topology.atom_ids() {
+    for atom in topology.atom_indices() {
         let chain = topology.chain_of(atom).unwrap();
         assert_eq!(chain.author_id(), Some("B"));
         assert_eq!(chain.label_id(), "B");
@@ -166,13 +166,12 @@ fn coordination_follows_its_atoms_through_edits() {
     assert_eq!(source.provenance().coordination().len(), 2);
     let (edited, map) = edited(source.structure(), |editor| {
         let first = [atom(editor, 0), atom(editor, 1)];
-        editor.delete_atoms(first).unwrap();
+        editor.remove_atoms(first).unwrap();
     });
     let followed = source
         .provenance()
         .follow_edit(source.topology(), edited.topology(), &map);
-    let mut pdb_source = PdbSource::structure(&edited);
-    pdb_source.provenance = Some(std::slice::from_ref(&followed));
+    let pdb_source = PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&followed));
     let (written, _) = pdb::write_with(pdb_source, &omit_hydrogens()).unwrap();
     let links = records(&written, "LINK");
     assert_eq!(links.len(), 1, "{written}");
@@ -287,8 +286,7 @@ fn a_followed_report_keeps_coordination_through_a_chain_rename() {
         source
             .provenance()
             .follow_edit(source.topology(), edited.topology(), &correspondence);
-    let mut pdb_source = PdbSource::structure(&edited);
-    pdb_source.provenance = Some(std::slice::from_ref(&followed));
+    let pdb_source = PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&followed));
     let (written, _) = pdb::write_with(pdb_source, &omit_hydrogens()).unwrap();
     let links = records(&written, "LINK");
     assert_eq!(links.len(), 2, "{written}");
@@ -337,8 +335,7 @@ fn a_report_follows_its_structure_through_an_append() {
     let followed =
         zinc.provenance()
             .follow_append(zinc.topology(), edited.topology(), &appended, &published);
-    let mut pdb_source = PdbSource::structure(&edited);
-    pdb_source.provenance = Some(std::slice::from_ref(&followed));
+    let pdb_source = PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&followed));
     let (written, _) = pdb::write_with(pdb_source, &omit_hydrogens()).unwrap();
     assert_eq!(records(&written, "LINK").len(), 2, "{written}");
 }
@@ -415,7 +412,7 @@ fn pdb_fixture(text: &str) -> StructureInterpretation {
 fn with_hydrogens(
     source: &StructureInterpretation,
 ) -> (Structure, kekule_io::provenance::StructureProvenance) {
-    let atoms = source.topology().atom_ids().collect::<Vec<_>>();
+    let atoms = source.topology().atom_indices().collect::<Vec<_>>();
     let (edited, correspondence) = hydrogens_added(source.structure(), &atoms);
     let followed =
         source
@@ -435,8 +432,9 @@ fn followed_provenance_writes_mmcif_with_added_hydrogens() {
     let (edited, followed) = with_hydrogens(&pdb_fixture(include_str!(
         "../../../kekule/tests/fixtures/pdb/1IRO.pdb"
     )));
-    let mut block = mmcif::MmcifBlockSource::structure(&edited);
-    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed));
+    let block = mmcif::MmcifBlockSource::structure(&edited).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed)),
+    );
     let (written, report) = mmcif::write([block]).unwrap();
     assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     assert_eq!(written.matches(" metalc ").count(), 4, "{written}");
@@ -489,8 +487,9 @@ fn followed_provenance_writes_mmcif_with_a_molecule_added_outside_the_hierarchy(
         source
             .provenance()
             .follow_edit(source.topology(), edited.topology(), &correspondence);
-    let mut block = mmcif::MmcifBlockSource::structure(&edited);
-    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed));
+    let block = mmcif::MmcifBlockSource::structure(&edited).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed)),
+    );
     let (written, _) = mmcif::write([block]).unwrap();
     // The zincs keep their coordination; the sodium is an asym of its own.
     assert_eq!(written.matches(" metalc ").count(), 2, "{written}");
@@ -539,7 +538,7 @@ fn reread_ha_as_h2(between: bool) -> (Vec<String>, bool) {
     )));
     let (mut editor, mut positions) = placement::start(&edited);
     let (hydrogen, residue) = editor
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| editor.author_atom_name(atom) == Some("HA"))
         .map(|atom| (atom, editor.atom_residue(atom)))
         .nth(1)
@@ -548,7 +547,7 @@ fn reread_ha_as_h2(between: bool) -> (Vec<String>, bool) {
     if between {
         let point = |editor: &TopologyEditor, name: &str| {
             let atom = editor
-                .atom_ids()
+                .atom_indices()
                 .find(|&atom| {
                     editor.atom_residue(atom) == residue
                         && editor.author_atom_name(atom) == Some(name)
@@ -652,12 +651,12 @@ fn a_hydrogen_added_beside_one_under_an_older_name_takes_the_other_name() {
     let (mut editor, mut positions) = placement::start(&edited);
     let leucine = |editor: &TopologyEditor, name: &str| {
         let residue = editor
-            .atom_ids()
+            .atom_indices()
             .filter_map(|atom| editor.atom_residue(atom))
             .find(|&residue| editor.residue_name(residue) == Some("LEU"))
             .unwrap();
         editor
-            .atom_ids()
+            .atom_indices()
             .find(|&atom| {
                 editor.atom_residue(atom) == Some(residue)
                     && editor.author_atom_name(atom) == Some(name)
@@ -667,7 +666,7 @@ fn a_hydrogen_added_beside_one_under_an_older_name_takes_the_other_name() {
     let hydrogen = leucine(&editor, "HB2");
     rename(&mut editor, hydrogen, "1HB");
     let hydrogen = leucine(&editor, "HB3");
-    editor.delete_atoms([hydrogen]).unwrap();
+    editor.remove_atoms([hydrogen]).unwrap();
     let carbon = leucine(&editor, "CB");
     Placement::new(&mut editor, &mut positions)
         .unwrap()
@@ -694,7 +693,7 @@ fn a_hydrogen_far_from_the_atom_its_name_places_it_on_keeps_its_place() {
     )));
     let topology = edited.topology();
     let hydrogen = topology
-        .atom_ids()
+        .atom_indices()
         .find(|&atom| {
             topology.residue_of(atom).unwrap().name() == "ILE"
                 && topology.author_atom_name(atom) == Some("HG12")
@@ -726,7 +725,7 @@ fn crambin_with_links_deleted() -> Structure {
     let topology = source.topology();
     let find = |sequence: &str, name: &str| {
         topology
-            .atom_ids()
+            .atom_indices()
             .find(|&atom| {
                 let residue = topology.residue_of(atom).unwrap();
                 residue.author_seq_id().map(str::trim) == Some(sequence)
@@ -740,7 +739,7 @@ fn crambin_with_links_deleted() -> Structure {
         {
             let (left, right) = (find(left, left_name), find(right, right_name));
             let bond = editor.bond_between(left, right).unwrap();
-            editor.delete_bond(bond).unwrap();
+            editor.remove_bond(bond).unwrap();
         }
     })
     .0

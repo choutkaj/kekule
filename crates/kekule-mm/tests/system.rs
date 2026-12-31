@@ -451,9 +451,7 @@ fn a_hand_built_system_evaluates_every_term() {
             );
         }
     }
-    let components = potential
-        .evaluate_components(structure.as_structure_view())
-        .unwrap();
+    let components = potential.evaluate_components(&structure).unwrap();
     assert_eq!(components.len(), 6);
     let sum = components
         .iter()

@@ -12,6 +12,7 @@ use kekule_core::stereo::StereoElement;
 use kekule_core::stereo::StereoElementId;
 use kekule_core::stereo::StereoElementKind;
 use kekule_core::stereo::TetrahedralStereo;
+use kekule_core::topology::Rewrite;
 use std::collections::BTreeMap;
 
 use crate::diagnostics::ChemistryError;
@@ -162,9 +163,8 @@ fn without_dependent_configurations(
         .collect()
 }
 
-/// Materializes inferred coordinate stereo as represented chemistry: a new
-/// topology with the stereo, its [`EditMap`] from `molecule`, and what was
-/// added.
+/// Materializes inferred coordinate stereo as represented chemistry, in a
+/// new topology.
 ///
 /// Adds elements only for unasserted foci; asserted stereo, including
 /// configurations the coordinates contradict, is left unchanged and the
@@ -188,7 +188,7 @@ pub fn materialize_coordinate_stereo(
     molecule: &Topology,
     positions: &Positions,
     options: &CoordinateStereoOptions,
-) -> Result<(Topology, EditMap, CoordinateStereoMaterializationReport), ChemistryError> {
+) -> Result<Rewrite<CoordinateStereoMaterializationReport>, ChemistryError> {
     let inferred = infer_coordinate_stereo(molecule, positions, options)?;
     let mut editor = molecule.edit();
     let created_elements = add_inferred(&mut editor, inferred.elements)?;
@@ -196,14 +196,14 @@ pub fn materialize_coordinate_stereo(
         .validate_stereo()
         .map_err(crate::stereo::cleanup::error::invalid_stereo)?;
     let (published, map, ids) = publish_stereo_edit(editor)?;
-    Ok((
-        published,
-        map,
-        CoordinateStereoMaterializationReport {
+    Ok(Rewrite {
+        topology: published,
+        edit_map: map,
+        report: CoordinateStereoMaterializationReport {
             created_elements: created_elements.into_iter().filter_map(&ids).collect(),
             disagreements: inferred.disagreements,
         },
-    ))
+    })
 }
 
 /// Adds inferred stereo elements to `editor`, returning their IDs.
@@ -261,12 +261,12 @@ impl<'a> MoleculePositions<'a> {
     fn new(molecule: &Topology, positions: &'a Positions) -> Self {
         debug_assert_eq!(molecule.atom_count(), positions.len());
         let capacity = molecule
-            .atom_ids()
+            .atom_indices()
             .map(AtomIndex::index)
             .max()
             .map_or(0, |index| index + 1);
         let mut atom_to_dense = vec![None; capacity];
-        for (dense_index, atom) in molecule.atom_ids().enumerate() {
+        for (dense_index, atom) in molecule.atom_indices().enumerate() {
             atom_to_dense[atom.index()] = Some(dense_index);
         }
         Self {

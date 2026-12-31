@@ -229,7 +229,7 @@ fn residue_keys(
 ) -> BTreeMap<ResidueIndex, Residue> {
     let model = provenance.selected_model().unwrap_or_default();
     topology
-        .atom_ids()
+        .atom_indices()
         .filter_map(|atom| {
             let source = provenance.atom(atom)?;
             let residue = topology.residue_of(atom)?;
@@ -245,7 +245,7 @@ fn chemistry(
 ) -> BTreeMap<Residue, Chemistry> {
     let model = provenance.selected_model().unwrap_or_default();
     let atoms = topology
-        .atom_ids()
+        .atom_indices()
         .filter_map(|atom| {
             let source = provenance.atom(atom)?;
             Some((atom, (residue_of(source, model), source.atom_name())))

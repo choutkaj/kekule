@@ -6,6 +6,7 @@ use kekule_chem::perception::Perception;
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
 use kekule_core::structure::{Positions, Structure};
+use kekule_core::topology::ResidueLabels;
 use kekule_core::topology::{
     polymer, AtomIndex, ChainIndex, EditMap, MoleculeClass, Topology, TopologyEditor,
 };
@@ -39,7 +40,7 @@ impl Draft {
     /// atoms.
     fn append(&mut self, molecule: &Topology, positions: &Positions) -> EditMap {
         let map = self.editor.append(molecule).unwrap();
-        for (atom, point) in molecule.atom_ids().zip(positions.values()) {
+        for (atom, point) in molecule.atom_indices().zip(positions.values()) {
             let placed = map.atom(atom).unwrap().index();
             if self.positions.len() <= placed {
                 self.positions.resize(placed + 1, Point3::origin());
@@ -416,7 +417,10 @@ fn add_ion(
     let chain = draft.chain(chain);
     let residue = draft
         .editor
-        .add_residue(chain, component, None, Some(sequence.to_owned()), None)
+        .add_residue(
+            chain,
+            ResidueLabels::new(component).with_author_seq_id(sequence.to_owned()),
+        )
         .unwrap();
     draft.place(atom, residue, name);
 }
@@ -429,8 +433,9 @@ fn write_edit(source: &StructureInterpretation, draft: Draft, with_report: bool)
         source
             .provenance()
             .follow_edit(source.topology(), edited.topology(), &correspondence);
-    let mut block2 = mmcif::MmcifBlockSource::structure(&edited);
-    block2.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed));
+    let block2 = mmcif::MmcifBlockSource::structure(&edited).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed)),
+    );
     let block = if with_report {
         block2
     } else {
@@ -710,7 +715,10 @@ fn add_dipeptide(draft: &mut Draft, chain: &str) {
     for (residue, sequence) in [(0u32, "1001"), (1, "1002")] {
         let residue_id = draft
             .editor
-            .add_residue(chain, "GLY", None, Some(sequence.to_owned()), None)
+            .add_residue(
+                chain,
+                ResidueLabels::new("GLY").with_author_seq_id(sequence.to_owned()),
+            )
             .unwrap();
         for (offset, name) in (0u32..).zip(names) {
             let atom = molecule.atom(AtomIndex::new(4 * residue + offset)).unwrap();
@@ -810,7 +818,10 @@ fn carbohydrate_structure(components: &[&str], bonds: &[(usize, usize)]) -> Stru
         let sequence = i32::try_from(index).unwrap() + 1;
         let residue = draft
             .editor
-            .add_residue(chain, component, Some(sequence), None, None)
+            .add_residue(
+                chain,
+                ResidueLabels::new(component).with_label_seq_id(sequence),
+            )
             .unwrap();
         draft.place(instance.atom(atom).unwrap(), residue, "C1");
     }
@@ -1189,8 +1200,8 @@ fn a_chain_the_caller_classifies_as_non_polymer_keeps_its_links() {
             .insert(molecule.index(), EntityKind::NonPolymer)
             .unwrap();
     }
-    let mut block = MmcifBlockSource::structure(structure);
-    block.entities = mmcif::MmcifEntities::Classifications(&classifications);
+    let block = MmcifBlockSource::structure(structure)
+        .with_entities(mmcif::MmcifEntities::Classifications(&classifications));
     let (text, _) = mmcif::write([block]).unwrap();
     assert_eq!(site_bonds(&read_back(&text)), site_bonds(structure));
     let places = site_values(&text, ["_atom_site.label_seq_id"])

@@ -37,12 +37,12 @@ fuzz_target!(|data: &[u8]| {
                     .to_topology(i)
                     .expect("validated assignments materialize");
                 assert_eq!(
-                    form.atom_ids().collect::<Vec<_>>(),
-                    source.atom_ids().collect::<Vec<_>>()
+                    form.atom_indices().collect::<Vec<_>>(),
+                    source.atom_indices().collect::<Vec<_>>()
                 );
                 assert_eq!(
-                    form.bond_ids().collect::<Vec<_>>(),
-                    source.bond_ids().collect::<Vec<_>>()
+                    form.bond_indices().collect::<Vec<_>>(),
+                    source.bond_indices().collect::<Vec<_>>()
                 );
             }
         }

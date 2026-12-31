@@ -293,7 +293,7 @@ pub struct NonbondedSettings {
 ///
 /// [`ForceField::parameterize_partially`]: crate::openff::ForceField::parameterize_partially
 ///
-/// Atom parameters and charges follow `topology().atom_ids()` dense order.
+/// Atom parameters and charges follow `topology().atom_indices()` dense order.
 /// Bond terms remain present for constrained bonds; an evaluation backend must
 /// decide how to handle constrained degrees of freedom. Atom vdW parameters
 /// assigned by the same rule share one allocation. Improper interactions

@@ -10,6 +10,7 @@ use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
 use kekule_core::stereo::{AlleneStereo, StereoElementKind};
 use kekule_core::structure::{Positions, Structure};
+use kekule_core::topology::Rewrite;
 use kekule_core::topology::{AtomIndex, Topology};
 
 use crate::support::{
@@ -272,7 +273,11 @@ fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
         (Point3::new(2.0, -1.1, 0.0), None),
         (Point3::new(2.0, -1.1, 1.0e-4), None),
     ] {
-        let (stated, _, statement) = state_coordinate_stereo(
+        let Rewrite {
+            topology: stated,
+            report: statement,
+            ..
+        } = state_coordinate_stereo(
             &read_smiles("CC=C=CC").unwrap(),
             &pentadiene_positions(c5),
             &Default::default(),
@@ -287,7 +292,11 @@ fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
         }
     }
     // A stored configuration the coordinates contradict is inverted.
-    let (stated, _, statement) = state_coordinate_stereo(
+    let Rewrite {
+        topology: stated,
+        report: statement,
+        ..
+    } = state_coordinate_stereo(
         &read_smiles("CC=[C@]=CC").unwrap(),
         &pentadiene_positions(Point3::new(2.0, 0.0, 1.1)),
         &Default::default(),
@@ -310,12 +319,13 @@ fn coordinates_read_odd_cumulenes_and_skip_near_linear_ends() {
         ])
     };
     for (c6_y, expected) in [(1.1, Some(r"C/C=C=C=C\C")), (-1.1, Some("C/C=C=C=C/C"))] {
-        let (stated, _, _) = state_coordinate_stereo(
+        let stated = state_coordinate_stereo(
             &read_smiles("CC=C=C=CC").unwrap(),
             &positions(c6_y),
             &Default::default(),
         )
-        .unwrap();
+        .unwrap()
+        .topology;
         assert_eq!(
             canonical(&stated),
             canonical(&molecule(expected.unwrap())),
@@ -328,8 +338,9 @@ fn coordinates_read_odd_cumulenes_and_skip_near_linear_ends() {
         .map(|index| Point3::new(1.3 * index as f64, 0.0, 0.0))
         .collect::<Vec<_>>();
     points[5] = Point3::new(7.8, 1.0e-4, 0.0);
-    let (stated, _, _) =
-        state_coordinate_stereo(&molecule, &test_positions(points), &Default::default()).unwrap();
+    let stated = state_coordinate_stereo(&molecule, &test_positions(points), &Default::default())
+        .unwrap()
+        .topology;
     assert_eq!(stated.stereo_elements().count(), 0);
 }
 
@@ -381,7 +392,7 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
     assert_eq!(editor.take_pruned_stereo().len(), 1);
     // Removing the middle atom ends the chain.
     let mut editor = source.edit();
-    editor.delete_atom(AtomIndex::new(2)).unwrap();
+    editor.remove_atom(AtomIndex::new(2)).unwrap();
     prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.take_pruned_stereo().len(), 1);
     // A hexatriene's middle bond made single leaves two alkenes without
@@ -400,8 +411,11 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
 fn a_structure_takes_allene_stereo_stated_from_its_coordinates() {
     let positions = pentadiene_positions(Point3::new(2.0, 0.0, 1.1));
     let structure = Structure::new(read_smiles("CC=C=CC").unwrap(), positions.clone()).unwrap();
-    let (stated, map, _) =
-        state_coordinate_stereo(structure.topology(), &positions, &Default::default()).unwrap();
+    let Rewrite {
+        topology: stated,
+        edit_map: map,
+        ..
+    } = state_coordinate_stereo(structure.topology(), &positions, &Default::default()).unwrap();
     let edited = structure.edited(stated, &map, &[]).unwrap();
     assert_eq!(edited.positions(), structure.positions());
     let molecule = edited.topology();

@@ -174,7 +174,7 @@ fn kept_pairs_are_fitted_with_their_weights() {
     let atoms = |indices: &[usize]| -> Vec<AtomIndex> {
         indices
             .iter()
-            .map(|&index| topology.atom_ids().nth(index).unwrap())
+            .map(|&index| topology.atom_indices().nth(index).unwrap())
             .collect()
     };
     let ids = atoms(&kept);

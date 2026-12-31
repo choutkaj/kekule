@@ -153,7 +153,7 @@ pub fn standardize_with(
     if mixture.changes.is_empty() {
         return Ok(Standardization {
             topology: topology.clone(),
-            source_atoms: topology.atom_ids().map(Some).collect(),
+            source_atoms: topology.atom_indices().map(Some).collect(),
             changes: mixture.changes,
         });
     }
@@ -387,7 +387,7 @@ impl Part {
     pub(super) fn edited(&self, edit: &Edit) -> Result<Option<Edited>, ChemistryError> {
         let molecule = self.perceived();
         let mut hydrogens = molecule
-            .atom_ids()
+            .atom_indices()
             .map(|atom| {
                 let count = molecule
                     .implicit_hydrogens(atom)
@@ -398,7 +398,7 @@ impl Part {
         // A molecule that states all its hydrogens as atoms keeps doing so.
         let as_atoms = hydrogens.iter().all(|count| *count == 0)
             && molecule
-                .atom_ids()
+                .atom_indices()
                 .any(|atom| self.is_attached_hydrogen(atom));
 
         let mut touched = BTreeSet::new();
@@ -459,7 +459,7 @@ impl Part {
                         .filter_map(|other| hydrogen(other).map(|plain| (plain, other)))
                         .max()
                         .expect("a hydrogen to remove");
-                    editor.delete_atom(last).expect("live atom");
+                    editor.remove_atom(last).expect("live atom");
                 } else if as_atoms {
                     editor
                         .add_atom(Atom::new(Element::H).with_hydrogens(ImplicitHydrogens::Fixed(0)))

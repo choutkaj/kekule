@@ -12,6 +12,7 @@
 //! then `cargo test -p kekule --lib record_every_code -- --ignored`. Once
 //! the newest generation is released, the same commands record the next one.
 
+use kekule_core::topology::ResidueLabels;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -625,7 +626,13 @@ fn topology() -> Topology {
     let second = editor.append(&water).unwrap().atom(oxygen).unwrap();
     let chain = editor.add_chain("B", Some("A".into())).unwrap();
     let residue = editor
-        .add_residue(chain, "ACT", Some(1), Some("101".into()), Some("A".into()))
+        .add_residue(
+            chain,
+            ResidueLabels::new("ACT")
+                .with_label_seq_id(1)
+                .with_author_seq_id("101")
+                .with_insertion_code("A"),
+        )
         .unwrap();
     editor
         .set_residue_component_ids(residue, Some("ACT".into()), Some("LIG".into()))
@@ -634,10 +641,22 @@ fn topology() -> Topology {
     let number = |number: u32| Some(number.to_string());
     // The later water's residue comes first in its chain.
     let late = editor
-        .add_residue(solvent, "HOH", None, number(201), None)
+        .add_residue(
+            solvent,
+            ResidueLabels {
+                author_seq_id: number(201).map(Into::into),
+                ..ResidueLabels::new("HOH")
+            },
+        )
         .unwrap();
     let early = editor
-        .add_residue_after(late, "HOH", None, number(200), None)
+        .add_residue_after(
+            late,
+            ResidueLabels {
+                author_seq_id: number(200).map(Into::into),
+                ..ResidueLabels::new("HOH")
+            },
+        )
         .unwrap();
     for index in 0..4 {
         let atom = ligand.atom(AtomIndex::new(index)).unwrap();

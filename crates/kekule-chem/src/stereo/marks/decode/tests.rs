@@ -432,7 +432,7 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
 fn source_stereo_canonicalization_drops_and_reports_the_unpaired_mark() {
     let mut molecule = read_smiles("F[C@](Cl)(Br)I").expect("stereo SMILES should parse");
     let mut perception = perceive(&molecule).expect("stored stereo should prepare");
-    let marked_bond = molecule.bond_ids().next().expect("single bond");
+    let marked_bond = molecule.bond_indices().next().expect("single bond");
     let source_stereo = [BondMark {
         bond: marked_bond,
         from: molecule.bond(marked_bond).expect("marked bond").a(),

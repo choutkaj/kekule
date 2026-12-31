@@ -1,6 +1,7 @@
 //! Which centers, double bonds and axes are stereogenic, and the stereo that
 //! coordinates give them.
 
+use kekule_core::topology::Rewrite;
 use std::collections::BTreeMap;
 
 use kekule_chem::perception::Perception;
@@ -89,8 +90,9 @@ fn from_coordinates_with(
     points: &[V],
     options: CoordinateStereoOptions,
 ) -> Topology {
-    let (out, _, _) =
-        materialize_coordinate_stereo(molecule, &positions(points), &options).unwrap();
+    let out = materialize_coordinate_stereo(molecule, &positions(points), &options)
+        .unwrap()
+        .topology;
     Perception::of(&out).unwrap();
     out
 }
@@ -155,7 +157,7 @@ fn candidates(molecule: &Topology) -> Vec<String> {
 /// atom order. Atoms in `swap` trade their first two children.
 fn embed(molecule: &Topology, swap: &[usize]) -> Vec<V> {
     let n = molecule.atom_count();
-    let ids: Vec<AtomIndex> = molecule.atom_ids().collect();
+    let ids: Vec<AtomIndex> = molecule.atom_indices().collect();
     let mut placed: Vec<Option<V>> = vec![None; n];
     let mut parent: Vec<Option<usize>> = vec![None; n];
     placed[0] = Some([0.0; 3]);
@@ -372,7 +374,7 @@ fn phosphates_get_no_configuration_from_coordinates() {
             let Ok(index) = focus.parse::<usize>() else {
                 continue;
             };
-            let atom = molecule.atom_ids().nth(index).unwrap();
+            let atom = molecule.atom_indices().nth(index).unwrap();
             let symbol = molecule.atom(atom).unwrap().element().symbol();
             assert_ne!(symbol, "P", "{id}: stereo at {focus}");
         }
@@ -393,7 +395,7 @@ fn phosphates_get_no_configuration_from_coordinates() {
 fn trogers_base_nitrogens_keep_their_configurations_from_3d() {
     let (read, points) = sdf(include_str!("../../../kekule/tests/fixtures/cip/VS132.sdf"));
     let nitrogens: Vec<String> = read
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| read.atom(atom).unwrap().element().symbol() == "N")
         .map(|atom| atom.index().to_string())
         .collect();
@@ -916,7 +918,7 @@ fn nitrogen_cleanup_removes_inverting_centers_and_keeps_unclassified_radicals() 
     for (source, removed) in [("CN(CC)CCC", 1), ("O=CN1CC1C", 1), ("CC1C[NH+]1C", 0)] {
         let molecule = read(source);
         let center = molecule
-            .atom_ids()
+            .atom_indices()
             .find(|&atom| molecule.atom(atom).unwrap().element().symbol() == "N")
             .unwrap();
         let mut carriers: Vec<StereoCarrier> = molecule
@@ -940,13 +942,17 @@ fn nitrogen_cleanup_removes_inverting_centers_and_keeps_unclassified_radicals() 
             )))
             .unwrap();
         let (asserted, _) = editor.finish().unwrap();
-        let (cleaned, _, report) = cleanup_stereo(&asserted).unwrap();
+        let Rewrite {
+            topology: cleaned,
+            report,
+            ..
+        } = cleanup_stereo(&asserted).unwrap();
         assert_eq!(report.removed_elements.len(), removed, "{source}");
         assert!(report.unclassified_elements.is_empty(), "{source}");
         assert_eq!(cleaned.stereo_elements().count(), 1 - removed);
     }
     let molecule = read("C[N@+]1CC1C");
-    let (_, _, report) = cleanup_stereo(&molecule).unwrap();
+    let report = cleanup_stereo(&molecule).unwrap().report;
     assert!(report.removed_elements.is_empty());
     assert_eq!(report.unclassified_elements.len(), 1);
 }

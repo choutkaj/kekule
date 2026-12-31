@@ -104,7 +104,7 @@ pub struct AtomDomains {
 /// // planar amide nitrogen.
 /// let topology = smiles::read("CC(=O)N")?;
 /// let shapes = topology
-///     .atom_ids()
+///     .atom_indices()
 ///     .map(|atom| atom_domains(&topology, atom).and_then(|domains| domains.shape))
 ///     .collect::<Vec<_>>();
 /// assert_eq!(shapes[0], Some(AtomShape::Tetrahedral));

@@ -76,7 +76,7 @@ fn represented_molecule_snapshot(molecule: &Topology) -> RepresentedMoleculeSnap
             .map(|(id, bond)| (id, bond.clone()))
             .collect(),
         adjacency: molecule
-            .atom_ids()
+            .atom_indices()
             .map(|atom| {
                 molecule
                     .incident_bonds(atom)

@@ -396,7 +396,7 @@ fn contacts(
     let names = labels(structure);
     let occupancies = structure
         .topology()
-        .atom_ids()
+        .atom_indices()
         .map(|atom| structure.occupancy(atom))
         .collect::<Vec<_>>();
     let mut pairs = 0_usize;
@@ -460,7 +460,7 @@ fn contacts(
 fn labels(structure: &Structure) -> Vec<String> {
     let topology = structure.topology();
     topology
-        .atom_ids()
+        .atom_indices()
         .map(|atom| match topology.residue_of(atom) {
             Some(residue) => format!(
                 "{}/{} {}/{}",

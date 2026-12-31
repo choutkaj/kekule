@@ -18,10 +18,13 @@ fn site() -> pdb::PdbDocument {
     pdb::parse(&text).unwrap()
 }
 
-fn read(document: &pdb::PdbDocument, policy: AltLocPolicy) -> StructureInterpretation {
+fn read(
+    document: &pdb::PdbDocument,
+    policy: impl Into<AltLocSelection>,
+) -> StructureInterpretation {
     document
         .interpret_with(&StructureInterpretOptions {
-            altloc_policy: policy,
+            altlocs: policy.into(),
             ..StructureInterpretOptions::default()
         })
         .unwrap()
@@ -151,7 +154,7 @@ fn a_selection_can_keep_every_residue() {
         overlapping_residues_kept: true,
         ..AltLocSelection::default()
     };
-    let result = read(&site(), AltLocPolicy::Configured(kept));
+    let result = read(&site(), kept);
     assert_eq!(components(&result), ["SER", "BZB", "SO4"]);
     assert_eq!(left_out(&result), Vec::<[String; 4]>::new());
 }
@@ -169,7 +172,7 @@ fn an_override_reads_the_residue_it_names_and_the_other_gives_way() {
     selection
         .overrides
         .insert(sulfate.residue.clone(), "B".into());
-    let result = read(&document, AltLocPolicy::Configured(selection));
+    let result = read(&document, selection);
     assert_eq!(components(&result), ["SER", "SO4"]);
     assert_eq!(left_out(&result), [strings(["BZB", "A", "SO4", "B"])]);
 }
@@ -193,10 +196,13 @@ _atom_site.Cartn_z\n{rows}\n"
     .unwrap()
 }
 
-fn interpret(document: &MmcifDocument, policy: AltLocPolicy) -> StructureInterpretation {
+fn interpret(
+    document: &MmcifDocument,
+    policy: impl Into<AltLocSelection>,
+) -> StructureInterpretation {
     document
         .interpret_with(&StructureInterpretOptions {
-            altloc_policy: policy,
+            altlocs: policy.into(),
             ..StructureInterpretOptions::default()
         })
         .unwrap()

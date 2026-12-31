@@ -106,7 +106,7 @@ impl MoleculeTerms {
         let mut types = Vec::with_capacity(molecule.atom_count());
         let mut approximated = Vec::new();
         let mut untyped = Vec::new();
-        for atom in molecule.atom_ids() {
+        for atom in molecule.atom_indices() {
             let label = &chemistry.labels[atom.index()];
             if let Some(row) = lookup(label) {
                 types.push(row);
@@ -174,8 +174,8 @@ impl MoleculeTerms {
     }
 
     /// The molecule's local atom indices, in the order of [`Self::types`].
-    pub(crate) fn atom_ids(&self) -> impl Iterator<Item = AtomIndex> + '_ {
-        self.molecule.atom_ids()
+    pub(crate) fn atom_indices(&self) -> impl Iterator<Item = AtomIndex> + '_ {
+        self.molecule.atom_indices()
     }
 
     fn order(&self, a: AtomIndex, b: AtomIndex) -> f64 {
@@ -228,7 +228,7 @@ impl MoleculeTerms {
                 .iter()
                 .any(|ring| ring.atoms().len() == size && ring.atoms().contains(&atom))
         };
-        for j in self.molecule.atom_ids() {
+        for j in self.molecule.atom_indices() {
             let neighbors = self.neighbors(j);
             if neighbors.len() == 1 {
                 continue;
@@ -483,7 +483,7 @@ impl MoleculeTerms {
     }
 
     fn add_inversions(&mut self, hybridization: &[Hybridization]) {
-        for center in self.molecule.atom_ids() {
+        for center in self.molecule.atom_indices() {
             let number = self.atomic_number(center);
             if !matches!(number, 6 | 7 | 8 | 15 | 33 | 51 | 83) {
                 continue;
@@ -520,7 +520,7 @@ impl MoleculeTerms {
             let (a, b) = bond.endpoints();
             pairs.insert(ordered(a, b));
         }
-        for center in self.molecule.atom_ids() {
+        for center in self.molecule.atom_indices() {
             let neighbors = self.neighbors(center);
             for (n, &a) in neighbors.iter().enumerate() {
                 for &b in &neighbors[n + 1..] {

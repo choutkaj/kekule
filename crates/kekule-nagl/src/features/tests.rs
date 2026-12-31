@@ -13,7 +13,7 @@ fn unprepared(topology: &Topology) -> Prepared {
     Prepared {
         topology: topology.clone(),
         perception: kekule_chem::perception::Perception::of(topology).unwrap(),
-        atoms: topology.atom_ids().collect(),
+        atoms: topology.atom_indices().collect(),
     }
 }
 

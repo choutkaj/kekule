@@ -85,7 +85,7 @@ pub fn parse_reader_with(
 /// source carries explicit classifications or provenance
 /// ([`MmcifBlockSource`]). Blocks are named by
 /// [`MmcifWriteOptions::block_name`], numbered when there are several,
-/// unless [`MmcifBlockSource::block_name`] names them.
+/// unless [`MmcifBlockSource::with_block_name`] names them.
 ///
 /// As the PDB's own files do, a block states only the bonds its reader
 /// cannot derive. A residue whose bundled component template, or the
@@ -124,11 +124,11 @@ pub fn parse_reader_with(
 /// `InvalidReference` or `InvalidValue` when a source's classifications or
 /// provenance do not fit its topology, and `InvalidValue` when two blocks
 /// would share a name, or when [`MmcifWriteOptions::block_name`] or
-/// [`MmcifBlockSource::block_name`] is not a valid block name
+/// [`MmcifBlockSource::with_block_name`] is not a valid block name
 /// ([`MmcifWriteErrorKind::InvalidBlockName`](crate::mmcif::MmcifWriteErrorKind::InvalidBlockName))
 /// or [`MmcifWriteOptions::coordinate_precision`] exceeds 15
 /// ([`MmcifWriteErrorKind::CoordinatePrecisionTooLarge`](crate::mmcif::MmcifWriteErrorKind::CoordinatePrecisionTooLarge)).
-/// A source whose [`MmcifBlockSource::perception`] was computed for another
+/// A source whose [`MmcifBlockSource::with_perception`] was computed for another
 /// topology layout fails with kind `Inconsistent` and a
 /// [`TopologyMismatch::Perception`](kekule_core::diagnostics::TopologyMismatch::Perception)
 /// source. These checks run before anything is written.

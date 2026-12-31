@@ -879,6 +879,38 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** An operation that rewrites a topology and reports what it did
+  returns `topology::Rewrite { topology, edit_map, report }` instead of a
+  tuple: `cleanup_stereo`, `materialize_coordinate_stereo`,
+  `state_coordinate_stereo`, `assign_bond_orders` and
+  `assign_listed_bond_orders`. `Tautomer::edit_map`, an `EditMap`, replaces
+  `Tautomer::atom_map`.
+- **Breaking:** Coordinate functions take a structure or a view:
+  `measure::distance(&structure, a, b, check)`, `alignment::fit(&moving, &reference,
+  &atoms)`, `validate(&structure)`, `minimize(&potential, &structure)`. The scope of
+  an RMSD between two structures is a tuple, `rmsd((&moving, &reference),
+  &atoms)`; `alignment::Pair` is gone.
+- `Structure::geometry` borrows a structure's geometry.
+- **Breaking:** `StructureView::geometry` was `StructureView::payload`.
+- **Breaking:** `TopologyEditor::add_residue`, `add_residue_before` and
+  `add_residue_after` take a residue name or `topology::ResidueLabels`
+  instead of three optional arguments:
+  `ResidueLabels::new("ALA").with_label_seq_id(1)`.
+- **Breaking:** Everything the editor takes out is removed, not deleted:
+  `remove_atom`, `remove_atoms`, `remove_bond`, `remove_bonds`,
+  `remove_residue` and `remove_chain` were `delete_*`.
+- **Breaking:** What returns an `AtomIndex` or `BondIndex` is named for it:
+  `atom_indices`, `bond_indices`, `RingSet::ring_atom_indices` and
+  `ring_bond_indices` were `*_ids`.
+- **Breaking:** `AltLocPolicy` is the one choice of an alternate location;
+  `AltLocPreference` and `AltLocPolicy::Configured` are gone. The read options'
+  `altlocs`, formerly `altloc_policy`, is an `AltLocSelection`, which a policy
+  converts into; its `policy` was `default_preference`.
+- **Breaking:** `SmilesSource`, `MolfileSource`, `PdbSource`, `XyzSource` and
+  `MmcifBlockSource` are set through `with_*` methods, such as
+  `SmilesSource::topology(&topology).with_name("ethanol")`, not fields.
+- **Breaking:** `AtomSelection::for_chain_label` fails when no chain has the
+  label, instead of selecting nothing.
 - **Breaking:** Perception is one value and one step. The operations that took
   a `Perceived` take the topology and its perception and check that they
   belong together: `molecular_formula(&topology, &perception)`,

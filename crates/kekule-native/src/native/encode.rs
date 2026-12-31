@@ -518,7 +518,7 @@ impl<W: Write> Encoder<'_, W> {
         )?;
         self.strings(|| residues().map(|residue| residue.author_seq_id()))?;
         self.strings(|| residues().map(|residue| residue.insertion_code()))?;
-        let atoms = || topology.atom_ids();
+        let atoms = || topology.atom_indices();
         self.bits(atoms().map(|atom| topology.residue_of(atom).is_some()))?;
         self.records(
             atoms()

@@ -11,7 +11,7 @@ use crate::errors::{analysis_kind, item_failure};
 use kekule_analysis::alignment::{
     self, aligned_rmsd, aligned_rmsd_with, rmsd, rmsd_with, superpose, superpose_with,
     AlignedRmsdOptions, AlignmentGeometry, AlignmentOptions, AlignmentReference,
-    AtomCorrespondence, Geometries, Pair, PeriodicPolicy, SymmetricSelection, Weighting,
+    AtomCorrespondence, Geometries, PeriodicPolicy, SymmetricSelection, Weighting,
 };
 use kekule_analysis::diagnostics::AnalysisErrorKind;
 use kekule_core::diagnostics::TopologyMismatch;
@@ -43,7 +43,7 @@ fn selection(topology: &Arc<Topology>, indices: &[usize]) -> AtomSelection {
         Arc::clone(topology),
         indices
             .iter()
-            .map(|index| topology.atom_ids().nth(*index).unwrap()),
+            .map(|index| topology.atom_indices().nth(*index).unwrap()),
     )
     .unwrap()
 }
@@ -92,7 +92,7 @@ fn collinear() -> [Point3; 4] {
 fn payloads(trajectory: &StructureSet) -> Vec<Geometry> {
     trajectory
         .iter()
-        .map(|frame| frame.payload().clone())
+        .map(|frame| frame.geometry().clone())
         .collect()
 }
 
@@ -168,7 +168,7 @@ fn split_and_fused_fit_measure_workflows_agree_for_distinct_selections() {
     // The single-view form computes each collection value exactly.
     let first = trajectory.get(0).unwrap();
     for (frame, fused) in trajectory.iter().zip(&fused) {
-        let single = aligned_rmsd(Pair::new(&frame, &first), &fit, &measured).unwrap();
+        let single = aligned_rmsd((frame, first), &fit, &measured).unwrap();
         assert_eq!(single.as_nm(), fused.as_nm());
     }
 
@@ -546,7 +546,7 @@ fn sets_share_the_collection_contract() {
 
     // The free kernel and collection items share one view contract.
     let item = ensemble.get(0).unwrap();
-    let fit = alignment::fit(item, structure.as_structure_view(), &all).unwrap();
+    let fit = alignment::fit(item, &structure, &all).unwrap();
     assert!(fit.rmsd.as_nm() < 1.0e-12);
     let reference: AlignmentReference<'_> = (&structure).into();
     assert!(matches!(reference, AlignmentReference::View(_)));
@@ -609,18 +609,18 @@ fn correspondence_fixture() -> (
         Point3::new(99.0, 99.0, 99.0),
     ]);
     let topology = chain(points.len());
-    let reference_ids = reference.topology().atom_ids().collect::<Vec<_>>();
+    let reference_ids = reference.topology().atom_indices().collect::<Vec<_>>();
     let fit = AtomCorrespondence::from_pairs(
         Arc::clone(&topology),
         reference.shared_topology(),
         [(3, 2), (0, 1), (2, 0), (1, 3)]
-            .map(|(a, b)| (topology.atom_ids().nth(a).unwrap(), reference_ids[b])),
+            .map(|(a, b)| (topology.atom_indices().nth(a).unwrap(), reference_ids[b])),
     )
     .unwrap();
     let measurement = AtomCorrespondence::from_pairs(
         Arc::clone(&topology),
         reference.shared_topology(),
-        [(topology.atom_ids().nth(4).unwrap(), reference_ids[4])],
+        [(topology.atom_indices().nth(4).unwrap(), reference_ids[4])],
     )
     .unwrap();
     let frames = (0..2).map(|index| {
@@ -732,13 +732,13 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
     }
 
     let top = trajectory.shared_topology();
-    let reference_ids = reference.topology().atom_ids().collect::<Vec<_>>();
+    let reference_ids = reference.topology().atom_indices().collect::<Vec<_>>();
     let measured = AtomCorrespondence::from_pairs(
         Arc::clone(&top),
         reference.shared_topology(),
         [
-            (top.atom_ids().nth(4).unwrap(), reference_ids[4]),
-            (top.atom_ids().next().unwrap(), reference_ids[1]),
+            (top.atom_indices().nth(4).unwrap(), reference_ids[4]),
+            (top.atom_indices().next().unwrap(), reference_ids[1]),
         ],
     )
     .unwrap();
@@ -754,7 +754,7 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
     .unwrap();
     assert!((weighted[1].as_nm() - 0.75_f64.sqrt()).abs() < 1.0e-12);
     let single = aligned_rmsd_with(
-        Pair::new(&trajectory.get(1).unwrap(), &reference),
+        (trajectory.get(1).unwrap(), &reference),
         &fit,
         &measured,
         &AlignedRmsdOptions {
@@ -912,17 +912,12 @@ fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
 
     // Each oxygen is 0.25 nm from its label, so the plain RMSD over four
     // atoms is sqrt(2 * 0.25^2 / 4); exchanging the oxygens removes it.
-    let plain = rmsd(Pair::new(&swapped, &reference), &all).unwrap();
+    let plain = rmsd((&swapped, &reference), &all).unwrap();
     assert_eq!(plain, Length::from_nm(0.03125_f64.sqrt()));
-    let corrected = rmsd(Pair::new(&swapped, &reference), &symmetric).unwrap();
+    let corrected = rmsd((&swapped, &reference), &symmetric).unwrap();
     assert_eq!(corrected, Length::from_nm(0.0));
 
-    let fit = alignment::fit(
-        swapped.as_structure_view(),
-        reference.as_structure_view(),
-        &symmetric,
-    )
-    .unwrap();
+    let fit = alignment::fit(&swapped, &reference, &symmetric).unwrap();
     assert_close(fit.rmsd.as_nm(), 0.0, 1.0e-12);
     assert_eq!(fit.selected_atom_count, 4);
 
@@ -931,7 +926,7 @@ fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
     ))
     .unwrap();
     assert_eq!(
-        analysis_kind(rmsd(Pair::new(&swapped, &reference), &foreign)),
+        analysis_kind(rmsd((&swapped, &reference), &foreign)),
         AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Selection)
     );
 }

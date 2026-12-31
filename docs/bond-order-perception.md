@@ -14,8 +14,8 @@ so. Perception is the explicit step from there:
 | You hold | Call |
 | --- | --- |
 | A `Topology` and its `Positions` | `infer_bond_orders` (no change) |
-| A `Topology` and its `Positions`, to change | `assign_bond_orders` (a new topology and its `EditMap`) |
-| A `Topology`, its `Positions`, and the atoms of a ligand or residue | `assign_listed_bond_orders` (a new topology and its `EditMap`) |
+| A `Topology` and its `Positions`, to change | `assign_bond_orders` (a `Rewrite`: the new topology, its `EditMap` and the assignment) |
+| A `Topology`, its `Positions`, and the atoms of a ligand or residue | `assign_listed_bond_orders` (a `Rewrite`: the new topology, its `EditMap` and the assignment) |
 | An XYZ frame | `XyzReadOptions::bond_orders` set to `Some(options)` |
 | An mmCIF or PDB entry with residues that have no template | `ConnectivityOptions::perceive_bond_orders` set to `true` |
 
@@ -29,9 +29,10 @@ valence of its atoms.
 
 ```rust
 use kekule::bond_orders::assign_listed_bond_orders;
+use kekule::topology::Rewrite;
 
 // `structure` has a ligand whose bonds are all single; `ligand` lists its atoms.
-let (topology, map, assignment) =
+let Rewrite { topology, edit_map: map, report: assignment } =
     assign_listed_bond_orders(structure.topology(), structure.positions(), &ligand)?;
 for issue in &assignment.issues {
     eprintln!("{issue}");

@@ -198,7 +198,7 @@ fn molfile_structure_keeps_interleaved_source_atom_order() {
         ["C", "Na", "O", "Cl"]
     );
     let molecules = topology
-        .atom_ids()
+        .atom_indices()
         .map(|atom| topology.molecule_of(atom).unwrap().index())
         .collect::<Vec<_>>();
     assert_eq!(molecules, [0, 1, 0, 2]);

@@ -104,7 +104,7 @@ fn parent_name(
 /// name its element too (`HN11`).
 pub(crate) fn fragment_names(fragment: &Fragment) -> Vec<String> {
     let molecule = fragment.topology();
-    let atoms = molecule.atom_ids().collect::<Vec<_>>();
+    let atoms = molecule.atom_indices().collect::<Vec<_>>();
     let element = |atom| molecule.atom(atom).expect("fragment atom").element();
     let is_hydrogen = |atom| element(atom).atomic_number() == 1;
     let mut names = vec![String::new(); atoms.len()];

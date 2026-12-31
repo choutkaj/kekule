@@ -21,6 +21,7 @@ use kekule_core::math::{Point3, Vector3};
 use kekule_core::molecule::valence_model::rdkit_hydrogens_at_valence;
 use kekule_core::structure::{GeometryProperties, Structure};
 use kekule_core::topology::DraftHydrogenError;
+use kekule_core::topology::ResidueLabels;
 use kekule_core::topology::{
     AtomIndex, BondIndex, EditMap, ResidueIndex, Topology, TopologyEditor,
 };
@@ -756,7 +757,7 @@ impl Placement<'_> {
             .map_err(AnalysisError::edit)?;
         let atoms = fragment
             .topology()
-            .atom_ids()
+            .atom_indices()
             .filter_map(|local| Some((local, added.atom(local)?)))
             .collect::<Vec<_>>();
         for ((_, atom), point) in atoms.iter().zip(points) {
@@ -1069,7 +1070,12 @@ impl Placement<'_> {
             .add_chain(label.clone(), Some(label))
             .map_err(AnalysisError::edit)?;
         self.topology
-            .add_residue(chain, NEW_RESIDUE, Some(1), Some("1".to_owned()), None)
+            .add_residue(
+                chain,
+                ResidueLabels::new(NEW_RESIDUE)
+                    .with_label_seq_id(1)
+                    .with_author_seq_id("1"),
+            )
             .map_err(AnalysisError::edit)
     }
 

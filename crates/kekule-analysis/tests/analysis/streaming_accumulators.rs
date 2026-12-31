@@ -12,7 +12,7 @@ use crate::frames::{linear_carbon_topology, time_ordered, Frame};
 #[test]
 fn reused_streaming_buffers_agree_with_loaded_trajectory_statistics() {
     let top = linear_carbon_topology(3);
-    let ids = top.atom_ids().collect::<Vec<_>>();
+    let ids = top.atom_indices().collect::<Vec<_>>();
     let pairs = [(ids[0], ids[1]), (ids[1], ids[2])];
     let all = AtomSelection::all(Arc::clone(&top));
     let cutoff = Length::from_nm(2.0);
@@ -30,7 +30,7 @@ fn reused_streaming_buffers_agree_with_loaded_trajectory_statistics() {
     let topology = t.shared_topology();
     let mut buffer = Geometry::default();
     for (index, frame) in t.iter().enumerate() {
-        buffer.clone_from(frame.payload());
+        buffer.clone_from(frame.geometry());
         let view = StructureView::new(&topology, &buffer).unwrap();
         rmsf.observe(index, &view, 1.0).unwrap();
         contacts.observe(index, &view, 1.0).unwrap();

@@ -1,5 +1,6 @@
 use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule_core::diagnostics::{EditErrorKind, TopologyMismatch};
+use kekule_core::topology::ResidueLabels;
 
 use std::sync::Arc;
 
@@ -68,9 +69,9 @@ fn perception_of_appended_copies_follows_their_edited_indices() {
     let oxygen = editor
         .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
         .unwrap();
-    editor.delete_atom(deleted).unwrap();
+    editor.remove_atom(deleted).unwrap();
     let deleted_bond = editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
-    editor.delete_bond(deleted_bond).unwrap();
+    editor.remove_bond(deleted_bond).unwrap();
     let bond = editor.add_bond(carbon, oxygen, BondOrder::Double).unwrap();
     let (mut molecule, ids) = editor.finish().unwrap();
     // Publication renumbers the surviving atoms and bond densely.
@@ -100,7 +101,7 @@ fn perception_of_appended_copies_follows_their_edited_indices() {
     ];
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor
-        .add_residue(chain, "LIG", Some(1), None, None)
+        .add_residue(chain, ResidueLabels::new("LIG").with_label_seq_id(1))
         .unwrap();
     for copy in &copies {
         for atom in [carbon, oxygen] {
@@ -196,11 +197,12 @@ fn publications_create_new_layouts_and_selections_bind_to_one() {
     assert!(unchanged.shares_layout(&source));
     let mut editor = source.edit();
     let sodium = AtomIndex::new(6);
-    editor.delete_atom(sodium).unwrap();
+    editor.remove_atom(sodium).unwrap();
     assert!(!editor.finish().unwrap().0.shares_layout(&source));
 
     // Selections of one layout combine and subset it.
-    let ring = AtomSelection::from_atoms(Arc::clone(&source), source.atom_ids().take(6)).unwrap();
+    let ring =
+        AtomSelection::from_atoms(Arc::clone(&source), source.atom_indices().take(6)).unwrap();
     let ion = AtomSelection::from_atoms(Arc::clone(&source), [sodium]).unwrap();
     assert_eq!(
         ring.union(&ion).unwrap(),
@@ -246,7 +248,7 @@ fn glycine_free_adenylate_kinase() -> Structure {
     .into_structure();
     let topology = structure.topology();
     let glycines = topology
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| {
             topology
                 .residue_of(atom)
@@ -254,7 +256,7 @@ fn glycine_free_adenylate_kinase() -> Structure {
         })
         .collect::<Vec<_>>();
     let mut editor = topology.edit();
-    editor.delete_atoms(glycines).unwrap();
+    editor.remove_atoms(glycines).unwrap();
     let (edited, map) = editor.finish().unwrap();
     structure.edited(edited, &map, &[]).unwrap()
 }

@@ -41,8 +41,8 @@ use connections::{
 use connectivity::ConnectivityCatalog;
 
 pub use altloc::{
-    AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
-    AltLocSelectionReason, SourceResidueId, SourceResiduePosition,
+    AltLocDecision, AltLocPolicy, AltLocResidue, AltLocSelection, AltLocSelectionReason,
+    SourceResidueId, SourceResiduePosition,
 };
 pub(crate) use mmcif::{
     alternate_location_inventory, interpret_mmcif, interpret_mmcif_block,
@@ -144,8 +144,7 @@ fn interpret_source(
     source: SourceContent,
     options: &StructureInterpretOptions,
 ) -> Result<StructureInterpretation, FormatError> {
-    let mut prepared =
-        PreparedSource::new(source, &options.altloc_policy, options.cancellation.clone())?;
+    let mut prepared = PreparedSource::new(source, &options.altlocs, options.cancellation.clone())?;
     let model_id = match &options.model_selection {
         ModelSelection::RequireSingle if prepared.model_sizes.len() == 1 => {
             prepared.model_sizes[0].0.clone()
@@ -191,7 +190,7 @@ struct PreparedSource {
 impl PreparedSource {
     fn new(
         source: SourceContent,
-        altloc_policy: &AltLocPolicy,
+        altlocs: &AltLocSelection,
         cancellation: Option<Cancellation>,
     ) -> Result<Self, FormatError> {
         let SourceContent {
@@ -218,7 +217,7 @@ impl PreparedSource {
         let selected = select_alt_locations(
             &rows,
             &conformations,
-            altloc_policy,
+            altlocs,
             &mut report,
             cancellation.as_ref(),
         )?;

@@ -171,10 +171,10 @@ pub mod formats {
     //! document them.
 
     pub use kekule_io::formats::{
-        AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
-        AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector,
-        ConnectivityOptions, CoordinationReading, EntityMetadataPolicy, ModelSelection,
-        SourceResidueId, SourceResiduePosition, StructureInterpretOptions, StructureInterpretation,
+        AltLocDecision, AltLocPolicy, AltLocResidue, AltLocSelection, AltLocSelectionReason,
+        BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions,
+        CoordinationReading, EntityMetadataPolicy, ModelSelection, SourceResidueId,
+        SourceResiduePosition, StructureInterpretOptions, StructureInterpretation,
         StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
         UnknownElementPolicy,
     };

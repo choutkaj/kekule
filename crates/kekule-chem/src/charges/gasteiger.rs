@@ -295,7 +295,7 @@ pub fn gasteiger_charges_with(
             let q = charges[index];
             *chi = a + q * (b + c * q);
         }
-        for atom in molecule.atom_ids() {
+        for atom in molecule.atom_indices() {
             let index = atom.index();
             let (_, ionization) = parameters(index);
             let mut dq = 0.0;
@@ -459,7 +459,7 @@ impl Gasteiger {
         let perception =
             Perception::of(&copy).map_err(|error| error.mapped(atoms, molecule.bonds()))?;
         let implicit: Vec<_> = copy
-            .atom_ids()
+            .atom_indices()
             .filter(|&atom| perception.implicit_hydrogens(atom) != Some(0))
             .map(|atom| atoms[atom.index()])
             .collect();

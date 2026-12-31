@@ -33,7 +33,7 @@ fn pentavalent_nitrogen_is_separated_on_a_perceived_copy() {
     let (prepared, perception) = prepare_molecule(&input, PreparationPolicy::default()).unwrap();
     assert_eq!(formal_charges(&prepared), [0, 0, 0, 0, 1, -1, 0]);
     assert!(perception.aromaticity().is_some());
-    assert!(prepared.atom_ids().eq(input.atom_ids()));
+    assert!(prepared.atom_indices().eq(input.atom_indices()));
     // The input is not changed.
     assert_eq!(formal_charges(&input), [0; 7]);
 }
@@ -191,7 +191,7 @@ fn like_nagl() -> PreparationPolicy {
 fn same_graph(prepared: &Topology, expected: &str) -> bool {
     let canonical = |molecule: &Topology| {
         let mut editor = molecule.edit();
-        for id in molecule.atom_ids() {
+        for id in molecule.atom_indices() {
             editor.atom_mut(id).unwrap().set_atom_map(None);
         }
         let (unmapped, _) = editor.finish().unwrap();
@@ -224,7 +224,7 @@ fn like_nagl_the_ash_phosphorus_entry_matches_rdkit_without_mutating_input() {
     let (normalized, _) = prepare_molecule(&input, like_nagl()).unwrap();
     assert!(same_graph(&normalized, "[H]N=[P+]([H])[O-]"));
     assert!(input.atoms().all(|(_, a)| a.formal_charge() == 0));
-    assert!(input.atom_ids().eq(normalized.atom_ids()));
+    assert!(input.atom_indices().eq(normalized.atom_indices()));
     assert_eq!(input.formal_charge(), normalized.formal_charge());
 }
 

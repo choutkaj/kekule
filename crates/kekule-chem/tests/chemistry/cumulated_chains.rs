@@ -141,7 +141,7 @@ fn a_chain_closed_into_a_ring_is_absent() {
 fn a_chain_inside_a_larger_ring_has_its_ends() {
     // Cycloocta-1,2-diene.
     let molecule = kekule_chem::smiles::read("C1=C=CCCCCC1").unwrap();
-    let atoms: Vec<_> = molecule.atom_ids().collect();
+    let atoms: Vec<_> = molecule.atom_indices().collect();
     let chain = chain(&molecule, atoms[0], atoms[1]).unwrap();
     assert_eq!(chain.center(), CumulatedChainCenter::Atom(atoms[1]));
     let mut ends = chain.ends();

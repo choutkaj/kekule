@@ -179,7 +179,7 @@ pub(crate) fn cip_atom_labels(source: &str) -> String {
 /// index, the corresponding atom of the copy. Perception is not copied.
 pub(crate) fn renumbered(molecule: &Topology, seed: u64) -> (Topology, Vec<AtomIndex>) {
     let mut order = molecule
-        .atom_ids()
+        .atom_indices()
         .map(|atom| (0, atom))
         .collect::<Vec<_>>();
     let mut state = seed;
@@ -195,14 +195,14 @@ pub(crate) fn renumbered(molecule: &Topology, seed: u64) -> (Topology, Vec<AtomI
         let left = editor.add_atom(carbon.clone()).unwrap();
         let right = editor.add_atom(carbon).unwrap();
         editor.add_bond(left, right, BondOrder::Single).unwrap();
-        editor.delete_atom(left).unwrap();
-        editor.delete_atom(right).unwrap();
+        editor.remove_atom(left).unwrap();
+        editor.remove_atom(right).unwrap();
     }
     let maps = copy_atoms(&mut editor, &[molecule], &order);
     copy_bonds_and_stereo(&mut editor, molecule, &maps[0], true);
     let (copy, published) = editor.finish().unwrap();
     let mapping = molecule
-        .atom_ids()
+        .atom_indices()
         .map(|old| published.atom(maps[0][&old]).unwrap())
         .collect();
     (copy, mapping)
@@ -353,7 +353,7 @@ pub(crate) fn hierarchy_record(topology: &Topology) -> HierarchyRecord {
         chains: topology.chains().map(chain_record).collect(),
         residues: topology.residues().map(residue_record).collect(),
         atoms: topology
-            .atom_ids()
+            .atom_indices()
             .map(|atom| atom_record(topology, atom))
             .collect(),
     }

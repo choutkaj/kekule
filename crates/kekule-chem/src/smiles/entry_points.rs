@@ -266,8 +266,7 @@ pub struct SmilesRead {
 /// ```
 /// use kekule::smiles::{self, SmilesSource};
 /// let ethanol = smiles::read("CCO")?;
-/// let mut source = SmilesSource::topology(&ethanol);
-/// source.name = Some("ethanol");
+/// let source = SmilesSource::topology(&ethanol).with_name("ethanol");
 /// let line = smiles::write(source)?;
 /// assert_eq!(line, "CCO ethanol");
 /// let read = smiles::read_record(&line)?;
@@ -277,16 +276,8 @@ pub struct SmilesRead {
 #[derive(Debug, Clone, Copy)]
 pub struct SmilesSource<'a> {
     content: SmilesContent<'a>,
-    /// A perception of the source's topology that aromaticity and inferred
-    /// hydrogens are read from; `None` by default, when [`write()`] perceives
-    /// what the output needs. Writing fails when it describes another
-    /// topology.
-    pub perception: Option<&'a Perception>,
-    /// The name written after the SMILES, separated by one space; `None` by
-    /// default. Writing fails for an empty name, one with surrounding
-    /// whitespace, or one spanning lines, which would not read back as the
-    /// same name.
-    pub name: Option<&'a str>,
+    pub(crate) perception: Option<&'a Perception>,
+    pub(crate) name: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -313,6 +304,29 @@ impl<'a> SmilesSource<'a> {
             perception: None,
             name: None,
         }
+    }
+
+    /// This source read with `perception`.
+    ///
+    /// A perception of the source's topology that aromaticity and inferred
+    /// hydrogens are read from. Without one, [`write()`] perceives
+    /// what the output needs. Writing fails when it describes another
+    /// topology.
+    #[must_use]
+    pub const fn with_perception(mut self, perception: &'a Perception) -> Self {
+        self.perception = Some(perception);
+        self
+    }
+
+    /// This source with a name.
+    ///
+    /// The name written after the SMILES, separated by one space. Writing fails for an empty name, one with surrounding
+    /// whitespace, or one spanning lines, which would not read back as the
+    /// same name.
+    #[must_use]
+    pub const fn with_name(mut self, name: &'a str) -> Self {
+        self.name = Some(name);
+        self
     }
 }
 
@@ -352,7 +366,7 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 /// [`SmilesWriteMode`] selects ordinary, isomeric, or canonical output.
 /// Every mode keeps isotopes and total hydrogen counts. Inferred hydrogens and
 /// aromaticity come from the source's perception
-/// ([`SmilesSource::perception`]); without one, the default perception is
+/// ([`SmilesSource::with_perception`]); without one, the default perception is
 /// computed when the output needs it, so pass one to write a topology more
 /// than once or under another aromaticity model. Radical electrons are stated by bracket valence,
 /// with redundant CX `^1`, `^2` or `^5` for one, two or three electrons;
@@ -368,7 +382,7 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 /// Returns a [`FormatError`] of kind [`DiagnosticKind::Inconsistent`], with
 /// [`TopologyMismatch::Perception`](kekule_core::diagnostics::TopologyMismatch::Perception)
 /// as its source, when
-/// [`SmilesSource::perception`] describes another topology,
+/// [`SmilesSource::with_perception`] describes another topology,
 /// [`DiagnosticKind::MissingPerception`]
 /// when the source's perception lacks a section the output needs,
 /// [`DiagnosticKind::Chemistry`] when the source has no perception and none
@@ -399,9 +413,16 @@ pub fn write_with<'a>(
     options: &SmilesWriteOptions,
 ) -> Result<String, FormatError> {
     let source = source.into();
-    let topology = match source.content {
-        SmilesContent::Topology(topology) => topology,
-        SmilesContent::Molecule(molecule) => molecule.topology(),
+    let (topology, infers) = match source.content {
+        SmilesContent::Topology(topology) => (topology, infers_hydrogens(topology)),
+        SmilesContent::Molecule(molecule) => {
+            let topology = molecule.topology();
+            let infers = (molecule.atoms().iter()).any(|&id| {
+                (topology.atom(id))
+                    .is_some_and(|atom| atom.hydrogens() == ImplicitHydrogens::Inferred)
+            });
+            (topology, infers)
+        }
     };
     check_perception(Format::Smiles, topology, source.perception)?;
     if let Some(name) = source.name {
@@ -419,7 +440,7 @@ pub fn write_with<'a>(
         Some(perception) => {
             if options.mode == SmilesWriteMode::Canonical
                 && perception.valence().is_none()
-                && infers_hydrogens(topology)
+                && infers
             {
                 return Err(SMILES_WRITE.missing_perception(
                     "The molecule has no valence perception. Perceive it first.",

@@ -14,7 +14,7 @@ use crate::support::cip_labels;
 /// every bond as sorted endpoints with its localized order, in storage order.
 fn chemistry(molecule: Perceived<'_>) -> String {
     let atoms = molecule
-        .atom_ids()
+        .atom_indices()
         .map(|id| {
             let atom = molecule.atom(id).unwrap();
             let hydrogens = molecule.total_hydrogens(id).unwrap();

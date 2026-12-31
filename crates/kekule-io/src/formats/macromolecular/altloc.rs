@@ -47,8 +47,9 @@ pub(super) use select::{inventory, select_alt_locations};
 /// structure. Only declared combinations are considered, without enumeration or
 /// occupancy-derived ensemble weights. In their absence, residues are independent
 /// unless grouped explicitly. Source coordinate models are always separate scopes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum AltLocPolicy {
+    #[default]
     /// Rank alternatives by occupancy as described above; the default.
     HighestOccupancy,
     /// Require this label at every residue with alternatives, complete or not;
@@ -58,41 +59,35 @@ pub enum AltLocPolicy {
     PreferLabel(String),
     /// Reject any labelled alternate site, even when only one label is present.
     ErrorOnAlternateLocations,
-    /// Apply an [`AltLocSelection`]: a default preference, exact per-residue
-    /// overrides, and residue groups.
-    Configured(AltLocSelection),
 }
 
-/// Default choice for residues not covered by an exact override.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum AltLocPreference {
-    #[default]
-    /// Rank alternatives by occupancy, as [`AltLocPolicy::HighestOccupancy`].
-    HighestOccupancy,
-    /// Require this label, as [`AltLocPolicy::SelectLabel`].
-    SelectLabel(String),
-    /// Prefer this label, as [`AltLocPolicy::PreferLabel`].
-    PreferLabel(String),
-    /// Reject labelled alternate sites, as
-    /// [`AltLocPolicy::ErrorOnAlternateLocations`].
-    ErrorOnAlternateLocations,
+/// A policy without overrides, groups or a source conformation.
+impl From<AltLocPolicy> for AltLocSelection {
+    fn from(policy: AltLocPolicy) -> Self {
+        Self {
+            policy,
+            ..Self::default()
+        }
+    }
 }
 
-/// Exact choices and optional correlation constraints for one source block.
+/// How alternate locations are chosen: a policy, and optional exact choices
+/// and correlation constraints for one source block. A bare [`AltLocPolicy`]
+/// converts into one.
 ///
 /// Obtain source identities from [`crate::mmcif::MmcifBlock::alternate_locations`].
-/// Overrides take precedence over the default preference. Every override and group member must
+/// Overrides take precedence over the policy. Every override and group member must
 /// identify a residue with alternatives. Unknown identities and conflicting group
 /// choices are errors, including those in unselected source coordinate models.
 ///
 /// ```
 /// use kekule::diagnostics::FormatError;
-/// use kekule::formats::{AltLocPolicy, AltLocPreference, AltLocSelection,
+/// use kekule::formats::{AltLocPolicy, AltLocSelection,
 ///     StructureInterpretOptions, StructureInterpretation};
 /// use kekule::mmcif::MmcifBlock;
 /// # fn choose(block: &MmcifBlock) -> Result<StructureInterpretation, FormatError> {
 /// let mut selection = AltLocSelection {
-///     default_preference: AltLocPreference::PreferLabel("A".into()),
+///     policy: AltLocPolicy::PreferLabel("A".into()),
 ///     ..AltLocSelection::default()
 /// };
 /// // Override one source residue, using its exact block-scoped identity.
@@ -102,16 +97,16 @@ pub enum AltLocPreference {
 ///     selection.overrides.insert(residue.residue, "B".into());
 /// }
 /// block.interpret_with(&StructureInterpretOptions {
-///     altloc_policy: AltLocPolicy::Configured(selection),
+///     altlocs: selection,
 ///     ..StructureInterpretOptions::default()
 /// })
 /// # }
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AltLocSelection {
-    /// The preference for residues without an override.
-    pub default_preference: AltLocPreference,
-    /// Exact label choices that take precedence over the default preference.
+    /// The choice for residues without an override.
+    pub policy: AltLocPolicy,
+    /// Exact label choices that take precedence over the policy.
     pub overrides: BTreeMap<SourceResidueId, String>,
     /// Residues constrained to use the same label. Groups must contain at least
     /// two distinct residues in one source model; overlapping groups are united.

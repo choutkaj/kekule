@@ -82,12 +82,7 @@ fn correspondence_accepts_its_layouts_but_rejects_independent_layouts() {
     assert!(moving
         .topology()
         .shares_layout(correspondence.moving_topology()));
-    assert!(kekule_analysis::alignment::fit(
-        moving.as_structure_view(),
-        reference.as_structure_view(),
-        &correspondence
-    )
-    .is_ok());
+    assert!(kekule_analysis::alignment::fit(&moving, &reference, &correspondence).is_ok());
 
     // An independently published equal topology is a different layout.
     let rebuilt = structure(&points());
@@ -97,16 +92,16 @@ fn correspondence_accepts_its_layouts_but_rejects_independent_layouts() {
         .shares_layout(correspondence.moving_topology()));
     assert!(matches!(
         analysis_kind(kekule_analysis::alignment::fit(
-            rebuilt.as_structure_view(),
-            reference.as_structure_view(),
+            &rebuilt,
+            &reference,
             &correspondence
         )),
         AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Moving)
     ));
     assert!(matches!(
         analysis_kind(kekule_analysis::alignment::fit(
-            moving.as_structure_view(),
-            rebuilt.as_structure_view(),
+            &moving,
+            &rebuilt,
             &correspondence
         )),
         AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Reference)

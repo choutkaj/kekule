@@ -82,12 +82,7 @@ fn a_label_correspondence_feeds_the_fits() {
         AtomCorrespondence::from_labels(&all(&moving), &all(&reference), LabelScheme::Author)
             .unwrap();
     assert_eq!(paired_indices(&paired), [(0, 3), (1, 2), (2, 1), (3, 0)]);
-    let result = fit(
-        moving.as_structure_view(),
-        reference.as_structure_view(),
-        &paired,
-    )
-    .unwrap();
+    let result = fit(&moving, &reference, &paired).unwrap();
     assert!(result.rmsd.as_angstrom() < 1e-9);
     let correspondence: AtomCorrespondence = paired.into();
     assert_eq!(correspondence.len(), 4);

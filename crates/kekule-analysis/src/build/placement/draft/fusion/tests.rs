@@ -60,11 +60,11 @@ fn mirror_of(name: &str) -> Option<(Vector3, Vector3)> {
     let fused = [bond.a(), bond.b()];
     let dropped = fusion_dropped(molecule, fused);
     let kept = molecule
-        .atom_ids()
+        .atom_indices()
         .filter(|atom| !dropped.contains(atom))
         .collect::<Vec<_>>();
     let points = molecule
-        .atom_ids()
+        .atom_indices()
         .map(|atom| (atom, fragment_point(fragment, atom)))
         .collect::<BTreeMap<_, _>>();
     let axis = unit(points[&fused[1]] - points[&fused[0]]).unwrap();

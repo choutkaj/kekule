@@ -119,7 +119,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // Assign and print rotatable bonds
     let rotatable = descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT)?;
-    for &bond_id in rotatable.bond_ids() {
+    for &bond_id in rotatable.bond_indices() {
         let bond = molecule.bond(bond_id).expect("detected bonds are in the molecule");
         println!("rotatable {bond_id}: {}-{}", bond.a(), bond.b());
     }

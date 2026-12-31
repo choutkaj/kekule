@@ -92,9 +92,9 @@
 //! let energy = potential.energy(structure.as_structure_view())?;
 //! assert!((energy.total().as_kj_per_mol() - 0.125).abs() < 1e-12);
 //!
-//! let result = minimize(&potential, structure.as_structure_view())?;
+//! let result = minimize(&potential, &structure)?;
 //! assert_eq!(result.status, MinimizationStatus::Converged);
-//! let minimized = result.to_structure(structure.as_structure_view())?;
+//! let minimized = result.to_structure(&structure)?;
 //! # let _ = minimized;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

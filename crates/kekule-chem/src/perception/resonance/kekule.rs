@@ -30,7 +30,7 @@ fn ranks(
     mol: Perceived<'_>,
     work: &mut super::search::Work<'_>,
 ) -> Result<Vec<usize>, ChemistryError> {
-    let atoms: Vec<_> = mol.atom_ids().collect();
+    let atoms: Vec<_> = mol.atom_indices().collect();
     let n = mol.atom_count();
     let mut rank = vec![0; n];
     let mut order = atoms.clone();

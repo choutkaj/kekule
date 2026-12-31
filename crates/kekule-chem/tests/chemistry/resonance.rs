@@ -311,12 +311,12 @@ fn present_empty_sections_and_prerequisite_invalidation() {
     let (m, mut p) = molecule("CC");
     assert!(p.conjugation().is_some());
     assert!(p.resonance().unwrap().groups().is_empty());
-    let a = m.atom_ids().next().unwrap();
+    let a = m.atom_indices().next().unwrap();
     let conjugation = p.conjugation().unwrap();
     assert!(!conjugation.atom_is_conjugated(a));
     // The section answers membership; an ID outside the molecule is not a member.
     assert!(!conjugation.atom_is_conjugated(AtomIndex::new(999)));
-    let bond = m.bond_ids().next().unwrap();
+    let bond = m.bond_indices().next().unwrap();
     assert!(!conjugation.bond_is_conjugated(bond));
     assert!(!conjugation.bond_is_conjugated(BondIndex::new(999)));
     let resonance = p.resonance().unwrap();
@@ -400,13 +400,13 @@ fn edited_ids_compact_before_reconstruction_and_enumeration() {
     let mut editor = TopologyEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
     let dead = editor.add_atom(carbon.clone()).unwrap();
-    editor.delete_atom(dead).unwrap();
+    editor.remove_atom(dead).unwrap();
     let a = editor.add_atom(carbon.clone()).unwrap();
     let b = editor.add_atom(carbon.clone()).unwrap();
     let c = editor.add_atom(carbon.clone()).unwrap();
     let d = editor.add_atom(carbon).unwrap();
     let removed = editor.add_bond(a, d, BondOrder::Single).unwrap();
-    editor.delete_bond(removed).unwrap();
+    editor.remove_bond(removed).unwrap();
     editor.add_bond(a, b, BondOrder::Double).unwrap();
     editor.add_bond(b, c, BondOrder::Single).unwrap();
     editor.add_bond(c, d, BondOrder::Double).unwrap();

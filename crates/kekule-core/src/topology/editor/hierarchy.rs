@@ -388,9 +388,9 @@ impl TopologyEditor {
         Ok(chain)
     }
 
-    /// Appends a residue to `chain`. `name` is also its label component
-    /// identifier. [`Self::add_residue_before`] and
-    /// [`Self::add_residue_after`] put one between others.
+    /// Appends a residue with `labels`, or just a name, to `chain`.
+    /// [`Self::add_residue_before`] and [`Self::add_residue_after`] put one
+    /// between others.
     ///
     /// # Errors
     ///
@@ -400,13 +400,9 @@ impl TopologyEditor {
     pub fn add_residue(
         &mut self,
         chain: ChainIndex,
-        name: impl Into<String>,
-        label_seq: Option<i32>,
-        author_seq: Option<String>,
-        insertion: Option<String>,
+        labels: impl Into<ResidueLabels>,
     ) -> Result<ResidueIndex, EditError> {
-        let labels = ResidueLabels::new(name.into(), label_seq, author_seq, insertion);
-        self.insert_residue(chain, None, labels)
+        self.insert_residue(chain, None, labels.into())
     }
 
     /// Adds a residue to the chain of `next`, just before it. Otherwise as
@@ -419,14 +415,10 @@ impl TopologyEditor {
     pub fn add_residue_before(
         &mut self,
         next: ResidueIndex,
-        name: impl Into<String>,
-        label_seq: Option<i32>,
-        author_seq: Option<String>,
-        insertion: Option<String>,
+        labels: impl Into<ResidueLabels>,
     ) -> Result<ResidueIndex, EditError> {
         let chain = self.hierarchy.require_residue(next)?.chain;
-        let labels = ResidueLabels::new(name.into(), label_seq, author_seq, insertion);
-        self.insert_residue(chain, Some((next, 0)), labels)
+        self.insert_residue(chain, Some((next, 0)), labels.into())
     }
 
     /// Adds a residue to the chain of `previous`, just after it. Otherwise
@@ -434,18 +426,18 @@ impl TopologyEditor {
     ///
     /// The published chain lists the residue there, so a writer puts a cap
     /// or a rebuilt residue where the chain has it. A cap is no monomer of
-    /// the sequence: give it an author number but no `label_seq`.
+    /// the sequence: give it an author number but no `label_seq_id`.
     ///
     /// ```
-    /// use kekule::smiles;
+    /// use kekule::{smiles, topology::ResidueLabels};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let mut editor = smiles::read("CCC")?.into_editor();
     /// let chain = editor.add_chain("A", None)?;
-    /// let first = editor.add_residue(chain, "ALA", Some(1), None, None)?;
-    /// let last = editor.add_residue(chain, "GLY", Some(4), None, None)?;
-    /// let cap = editor.add_residue_after(first, "NME", None, None, None)?;
-    /// for (atom, residue) in editor.atom_ids().collect::<Vec<_>>().into_iter().zip([first, cap, last]) {
+    /// let first = editor.add_residue(chain, ResidueLabels::new("ALA").with_label_seq_id(1))?;
+    /// let last = editor.add_residue(chain, ResidueLabels::new("GLY").with_label_seq_id(4))?;
+    /// let cap = editor.add_residue_after(first, "NME")?;
+    /// for (atom, residue) in editor.atom_indices().collect::<Vec<_>>().into_iter().zip([first, cap, last]) {
     ///     editor.set_atom_residue(atom, Some(residue))?;
     /// }
     ///
@@ -463,14 +455,10 @@ impl TopologyEditor {
     pub fn add_residue_after(
         &mut self,
         previous: ResidueIndex,
-        name: impl Into<String>,
-        label_seq: Option<i32>,
-        author_seq: Option<String>,
-        insertion: Option<String>,
+        labels: impl Into<ResidueLabels>,
     ) -> Result<ResidueIndex, EditError> {
         let chain = self.hierarchy.require_residue(previous)?.chain;
-        let labels = ResidueLabels::new(name.into(), label_seq, author_seq, insertion);
-        self.insert_residue(chain, Some((previous, 1)), labels)
+        self.insert_residue(chain, Some((previous, 1)), labels.into())
     }
 
     /// Adds a residue with `labels` to `chain`, at its end or `offset`
@@ -635,7 +623,7 @@ impl TopologyEditor {
     ///
     /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when `residue` is deleted or
     /// does not exist.
-    pub fn delete_residue(&mut self, residue: ResidueIndex) -> Result<(), EditError> {
+    pub fn remove_residue(&mut self, residue: ResidueIndex) -> Result<(), EditError> {
         self.hierarchy.require_residue(residue)?;
         self.hierarchy.residues.remove(residue.index());
         for held in &mut self.hierarchy.atom_residues {
@@ -654,11 +642,11 @@ impl TopologyEditor {
     ///
     /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain) when `chain` is deleted or does
     /// not exist.
-    pub fn delete_chain(&mut self, chain: ChainIndex) -> Result<(), EditError> {
+    pub fn remove_chain(&mut self, chain: ChainIndex) -> Result<(), EditError> {
         self.hierarchy.require_chain(chain)?;
         for residue in self.hierarchy.chain_residues[chain.index()].clone() {
             if self.hierarchy.residues.get(residue.index()).is_some() {
-                self.delete_residue(residue)?;
+                self.remove_residue(residue)?;
             }
         }
         self.hierarchy.chains.remove(chain.index());

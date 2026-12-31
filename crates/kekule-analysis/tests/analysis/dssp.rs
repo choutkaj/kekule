@@ -3,6 +3,7 @@ use kekule_analysis::dssp::{
     self, DsspChainBreak, DsspLimits, DsspOptions, DsspSecondaryStructure,
 };
 use kekule_core::diagnostics::{LimitExceeded, Resource, TopologyMismatch};
+use kekule_core::topology::ResidueLabels;
 use kekule_core::topology::{AtomIndex, ResidueIndex};
 use kekule_io::formats::{ModelSelection, StructureInterpretOptions};
 use kekule_io::mmcif;
@@ -223,7 +224,7 @@ fn dssp_molecule_membership_handles_many_solvent_molecules() {
         if index % 11 == 0 {
             ignored.push(oxygen);
         } else {
-            let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
+            let residue = editor.add_residue(chain, "HOH").unwrap();
             editor.set_atom_residue(oxygen, Some(residue)).unwrap();
         }
     }
@@ -263,10 +264,11 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
             let residue = editor
                 .add_residue(
                     chain,
-                    "GLY",
-                    labels.then_some(sequence),
-                    authors.then(|| sequence.to_string()),
-                    None,
+                    ResidueLabels {
+                        label_seq_id: labels.then_some(sequence),
+                        author_seq_id: authors.then(|| sequence.to_string()).map(Into::into),
+                        ..ResidueLabels::new("GLY")
+                    },
                 )
                 .unwrap();
             let atoms = (4 * copy..4 * copy + 4).map(|atom| AtomIndex::new(atom as u32));
@@ -281,7 +283,7 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
                     .map(|(x, y)| Point3::new(x + shift, y, 0.)),
             );
         }
-        let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
+        let residue = editor.add_residue(chain, "HOH").unwrap();
         editor
             .set_atom_residue(AtomIndex::new(8), Some(residue))
             .unwrap();

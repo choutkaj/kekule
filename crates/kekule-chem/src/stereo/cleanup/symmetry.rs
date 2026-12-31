@@ -33,7 +33,7 @@ impl AnalysisGraph {
     fn new(mol: Perceived<'_>, options: StereoSearchOptions) -> Result<Self, ChemistryError> {
         let size = mol.atom_count()
             + mol
-                .atom_ids()
+                .atom_indices()
                 .map(|id| usize::from(atom_hydrogen_count(mol, id)))
                 .sum::<usize>();
         if size > options.max_atoms {
@@ -49,7 +49,7 @@ impl AnalysisGraph {
             element.symbol() == "H" || element.is_metal()
         };
         let mut interchangeable = vec![None; mol.atom_count()];
-        for id in mol.atom_ids() {
+        for id in mol.atom_indices() {
             let mut heavy = mol
                 .neighbors(id)
                 .expect("live atom")
@@ -105,7 +105,7 @@ impl AnalysisGraph {
             adjacency[b].push((a, if order == 5 { 6 } else { order }));
         }
         let mut hydrogens = vec![None; atoms.len()];
-        for id in mol.atom_ids() {
+        for id in mol.atom_indices() {
             for _ in 0..atom_hydrogen_count(mol, id) {
                 let hydrogen = signatures.len();
                 hydrogens[id.index()].get_or_insert(hydrogen);

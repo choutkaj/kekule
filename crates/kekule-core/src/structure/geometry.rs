@@ -85,7 +85,7 @@ impl Geometry {
     /// let topology = smiles::read("C")?;
     /// let geometry = Geometry::new(Positions::zeros(1));
     /// let mut editor = topology.edit();
-    /// let carbon = topology.atom_ids().next().unwrap();
+    /// let carbon = topology.atom_indices().next().unwrap();
     /// let oxygen = editor.add_atom(Atom::new(Element::O))?;
     /// editor.add_bond(carbon, oxygen, BondOrder::Single)?;
     /// let (methanol, map) = editor.finish()?;

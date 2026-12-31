@@ -29,7 +29,7 @@ pub(crate) fn compute_ring_membership(mol: &Topology) -> RingMembership {
     let mut low = vec![0usize; mol.atom_count()];
     let mut bridge = vec![false; mol.bond_count()];
     let mut time = 0usize;
-    for atom_id in mol.atom_ids() {
+    for atom_id in mol.atom_indices() {
         if discovery[atom_id.index()].is_none() {
             ring_dfs_iterative(
                 atom_id,
@@ -581,7 +581,7 @@ fn figueras_sssr_candidates(
 fn active_fragments(mol: &Topology, graph: &ActiveRingGraph) -> Vec<Vec<AtomIndex>> {
     let mut seen = vec![false; mol.atom_count()];
     let mut fragments = Vec::new();
-    for start in mol.atom_ids() {
+    for start in mol.atom_indices() {
         if seen[start.index()] {
             continue;
         }
@@ -1068,7 +1068,7 @@ fn depth_first_ring_basis(
     let mut positions = vec![0; mol.atom_count()];
     let mut rings = Vec::new();
     let mut stack = Vec::<Frame>::new();
-    for root in mol.atom_ids() {
+    for root in mol.atom_indices() {
         if colors[root.index()] != 0 {
             continue;
         }
@@ -1134,7 +1134,7 @@ fn uncovered_ring_bonds(
         .iter()
         .flat_map(|ring| ring.bonds.iter().copied())
         .collect::<BTreeSet<_>>();
-    mol.bond_ids()
+    mol.bond_indices()
         .filter(|bond| membership.bond_in_ring(*bond) && !covered.contains(bond))
         .collect()
 }
@@ -1325,14 +1325,14 @@ impl RingMembership {
     }
 
     /// Ring atoms in ascending ID order.
-    pub fn ring_atom_ids(&self) -> impl Iterator<Item = AtomIndex> + '_ {
+    pub fn ring_atom_indices(&self) -> impl Iterator<Item = AtomIndex> + '_ {
         (0..=u32::MAX)
             .zip(self.atom_flags.iter())
             .filter_map(|(raw, in_ring)| in_ring.then_some(AtomIndex::new(raw)))
     }
 
     /// Ring bonds in ascending ID order.
-    pub fn ring_bond_ids(&self) -> impl Iterator<Item = BondIndex> + '_ {
+    pub fn ring_bond_indices(&self) -> impl Iterator<Item = BondIndex> + '_ {
         (0..=u32::MAX)
             .zip(self.bond_flags.iter())
             .filter_map(|(raw, in_ring)| in_ring.then_some(BondIndex::new(raw)))

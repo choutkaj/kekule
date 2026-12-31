@@ -37,11 +37,11 @@ use kekule_core::structure::measure::{dihedral, ConnectivityCheck};
 /// # fn example(structure: &Structure) -> Result<(), Box<dyn std::error::Error>> {
 /// let topology = structure.shared_topology();
 /// let perception = kekule::perception::Perception::of(&topology)?;
-/// let definitions = topology.bond_ids()
+/// let definitions = topology.bond_indices()
 ///     .map(|bond| BondDihedral::new(topology.clone(), &perception, bond))
 ///     .collect::<Result<Vec<_>, _>>()?;
 /// for definition in &definitions {
-///     let angle = definition.measure(structure.as_structure_view())?;
+///     let angle = definition.measure(structure)?;
 ///     // `angle` is None when this bond has no defined dihedral in this frame.
 /// }
 /// # Ok(())
@@ -117,7 +117,11 @@ impl BondDihedral {
     /// differences, or collinear defining triples. Invalid topology and numerical
     /// overflow remain errors. Periodic cells are ignored; signed angles retain
     /// the ordinary -pi/pi branch cut. No angular unwrapping is applied.
-    pub fn measure(&self, view: StructureView<'_>) -> Result<Option<Angle>, GeometryError> {
+    pub fn measure<'v>(
+        &self,
+        view: impl Into<StructureView<'v>>,
+    ) -> Result<Option<Angle>, GeometryError> {
+        let view = view.into();
         if !self.topology.shares_layout(view.topology()) {
             return Err(GeometryError::topology_mismatch(
                 TopologyMismatch::Structure,
@@ -137,11 +141,12 @@ impl BondDihedral {
 /// Selects and measures one deterministic bond dihedral using default CIP bounds.
 /// See [`BondDihedral`] for reference selection and the meaning of `None`.
 /// Reuse a prepared definition to avoid reranking on every trajectory frame.
-pub fn bond_dihedral(
-    view: StructureView<'_>,
+pub fn bond_dihedral<'v>(
+    view: impl Into<StructureView<'v>>,
     perception: &Perception,
     bond: BondIndex,
 ) -> Result<Option<Angle>, GeometryError> {
+    let view = view.into();
     BondDihedral::new(view.shared_topology(), perception, bond)?.measure(view)
 }
 
@@ -152,6 +157,6 @@ pub fn bond_dihedrals<'a>(
     perception: &'a Perception,
 ) -> impl ExactSizeIterator<Item = (BondIndex, Result<Option<Angle>, GeometryError>)> + 'a {
     view.topology()
-        .bond_ids()
+        .bond_indices()
         .map(move |bond| (bond, bond_dihedral(view, perception, bond)))
 }

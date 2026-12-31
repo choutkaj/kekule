@@ -291,8 +291,8 @@ fn carbon_pair(order: BondOrder) -> (Structure, MmcifEntityClassifications) {
 #[test]
 fn mmcif_writer_rejects_unsupported_chemistry() {
     let (zero, classifications) = carbon_pair(BondOrder::Zero);
-    let mut block2 = MmcifBlockSource::structure(&zero);
-    block2.entities = mmcif::MmcifEntities::Classifications(&classifications);
+    let block2 = MmcifBlockSource::structure(&zero)
+        .with_entities(mmcif::MmcifEntities::Classifications(&classifications));
     assert!(matches!(
         issue(mmcif::write([block2])),
         MmcifWriteErrorKind::UnsupportedBondOrder {
@@ -303,8 +303,8 @@ fn mmcif_writer_rejects_unsupported_chemistry() {
 
     // Dative bonds are metal coordination and survive a round trip as such.
     let (dative, classifications) = carbon_pair(BondOrder::Dative);
-    let mut block3 = MmcifBlockSource::structure(&dative);
-    block3.entities = mmcif::MmcifEntities::Classifications(&classifications);
+    let block3 = MmcifBlockSource::structure(&dative)
+        .with_entities(mmcif::MmcifEntities::Classifications(&classifications));
     let (written, _) = mmcif::write([block3]).unwrap();
     let document = mmcif::parse(&written).unwrap();
     // The dative bond joins two carbons, which a coordination flag would
@@ -362,14 +362,13 @@ fn component_bond_aromatic_flags_come_from_a_supplied_perception() {
     assert!(rows.iter().all(|row| row[4] == "?"), "{unperceived}");
 
     let perception = Perception::of(structure.topology()).unwrap();
-    let mut source = MmcifBlockSource::structure(&structure);
-    source.perception = Some(&perception);
+    let source = MmcifBlockSource::structure(&structure).with_perception(&perception);
     let (perceived, _) = mmcif::write_with([source], &options).unwrap();
     let rows = component_bond_rows(&perceived);
     let aromatic = rows.iter().filter(|row| row[4] == "Y").count();
     let expected = structure
         .topology()
-        .bond_ids()
+        .bond_indices()
         .filter(|&bond| perception.bond_is_aromatic(bond) == Some(true))
         .count();
     // The triazole's five bonds.
@@ -377,8 +376,7 @@ fn component_bond_aromatic_flags_come_from_a_supplied_perception() {
     assert!(rows.iter().all(|row| row[4] == "Y" || row[4] == "N"));
     // A perception of an equal topology built apart is refused.
     let rebuilt = glucoside();
-    let mut source = MmcifBlockSource::structure(&rebuilt);
-    source.perception = Some(&perception);
+    let source = MmcifBlockSource::structure(&rebuilt).with_perception(&perception);
     let error = mmcif::write_with([source], &omit_chemistry()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(

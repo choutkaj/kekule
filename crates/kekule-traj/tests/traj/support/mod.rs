@@ -37,7 +37,7 @@ impl FrameExt for Geometry {
     }
 
     fn of_view(view: StructureView<'_>) -> Geometry {
-        view.payload().clone()
+        view.geometry().clone()
     }
 
     fn view<'a>(&'a self, topology: &'a Arc<Topology>) -> StructureView<'a> {

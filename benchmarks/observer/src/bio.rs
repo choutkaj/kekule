@@ -107,7 +107,7 @@ fn site_ids(interpretation: &formats::StructureInterpretation) -> BTreeMap<AtomI
     let provenance = interpretation.provenance();
     interpretation
         .topology()
-        .atom_ids()
+        .atom_indices()
         .filter_map(|atom| {
             let source = provenance.atom(atom)?;
             Some((atom, source.atom_site_id().unwrap_or("?").to_owned()))
@@ -208,7 +208,7 @@ fn classification(document: &MmcifDocument) -> Result<Facts, Failure> {
     let topology = interpretation.topology();
     let provenance = interpretation.provenance();
     let mut residues: BTreeMap<ResidueIndex, (String, &'static str)> = BTreeMap::new();
-    for atom in topology.atom_ids() {
+    for atom in topology.atom_indices() {
         let (Some(source), Some(residue)) = (provenance.atom(atom), topology.residue_of(atom))
         else {
             continue;

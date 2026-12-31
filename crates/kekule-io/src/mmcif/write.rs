@@ -50,7 +50,7 @@ pub struct MmcifWriteOptions {
     /// The name of the written data block, after `data_`; `model` by default.
     /// Several sources are written as blocks `{name}_1`, `{name}_2`, and so
     /// on, numbered by position; a source with its own
-    /// [`MmcifBlockSource::block_name`] takes that name instead.
+    /// [`MmcifBlockSource::with_block_name`] takes that name instead.
     ///
     /// Writing fails with [`MmcifWriteErrorKind::InvalidBlockName`] unless
     /// the name is a nonempty run of ASCII letters, digits, `_`, `-` and `.`.
@@ -257,7 +257,7 @@ impl MmcifEntityClassifications {
 /// the velocities and forces of a geometry or structure, fail to write
 /// unless the write options omit them. Set the public fields on the value
 /// a constructor or conversion gives. A block is named by
-/// [`MmcifWriteOptions::block_name`] unless [`Self::block_name`] names
+/// [`MmcifWriteOptions::block_name`] unless [`Self::with_block_name`] names
 /// it.
 ///
 /// The writer states only the bonds its reader cannot derive, and a
@@ -315,28 +315,9 @@ impl MmcifEntityClassifications {
 #[derive(Debug, Clone, Copy)]
 pub struct MmcifBlockSource<'a> {
     content: BlockContent<'a>,
-    /// The entity semantics of the block's `_entity` and `_struct_asym`
-    /// rows; [`MmcifEntities::Canonical`] for a source made by
-    /// [`Self::structure`] or [`Self::structure_set`].
-    pub entities: MmcifEntities<'a>,
-    /// The perception whose aromaticity gives the
-    /// `_chem_comp_bond.pdbx_aromatic_flag` of the component tables the
-    /// block states. Without one, or when it has no aromaticity, the flag is
-    /// `?`. Writing fails, with a [`TopologyMismatch::Perception`] source,
-    /// when it was computed for another topology layout.
-    pub perception: Option<&'a Perception>,
-    /// The name of this block, after `data_`, overriding
-    /// [`MmcifWriteOptions::block_name`] and its numbering; `None` when the
-    /// write options name it. Reading the file back gives the name as
-    /// [`MmcifBlock::name`](crate::mmcif::MmcifBlock::name).
-    ///
-    /// Blocks of one write must have different names, compared
-    /// case-insensitively, including the names the options give unnamed
-    /// blocks; a clash fails the write with
-    /// [`MmcifWriteErrorKind::DuplicateBlockName`] before anything is written.
-    /// A name that is not a nonempty run of ASCII letters, digits, `_`, `-`
-    /// and `.` fails it with [`MmcifWriteErrorKind::InvalidBlockName`].
-    pub block_name: Option<&'a str>,
+    pub(crate) entities: MmcifEntities<'a>,
+    pub(crate) perception: Option<&'a Perception>,
+    pub(crate) block_name: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -412,6 +393,48 @@ impl<'a> MmcifBlockSource<'a> {
             })?;
         }
         Ok(())
+    }
+
+    /// This source with entity semantics.
+    ///
+    /// The entity semantics of the block's `_entity` and `_struct_asym`
+    /// rows; [`MmcifEntities::Canonical`] for a source made by
+    /// [`Self::structure`] or [`Self::structure_set`].
+    #[must_use]
+    pub const fn with_entities(mut self, entities: MmcifEntities<'a>) -> Self {
+        self.entities = entities;
+        self
+    }
+
+    /// This source read with `perception`.
+    ///
+    /// The perception whose aromaticity gives the
+    /// `_chem_comp_bond.pdbx_aromatic_flag` of the component tables the
+    /// block states. Without one, or when it has no aromaticity, the flag is
+    /// `?`. Writing fails, with a [`TopologyMismatch::Perception`] source,
+    /// when it was computed for another topology layout.
+    #[must_use]
+    pub const fn with_perception(mut self, perception: &'a Perception) -> Self {
+        self.perception = Some(perception);
+        self
+    }
+
+    /// This source as a block of this name.
+    ///
+    /// The name of this block, after `data_`, overriding
+    /// [`MmcifWriteOptions::block_name`] and its numbering. Reading the file back gives the name as
+    /// [`MmcifBlock::name`](crate::mmcif::MmcifBlock::name).
+    ///
+    /// Blocks of one write must have different names, compared
+    /// case-insensitively, including the names the options give unnamed
+    /// blocks; a clash fails the write with
+    /// [`MmcifWriteErrorKind::DuplicateBlockName`] before anything is written.
+    /// A name that is not a nonempty run of ASCII letters, digits, `_`, `-`
+    /// and `.` fails it with [`MmcifWriteErrorKind::InvalidBlockName`].
+    #[must_use]
+    pub const fn with_block_name(mut self, block_name: &'a str) -> Self {
+        self.block_name = Some(block_name);
+        self
     }
 }
 
