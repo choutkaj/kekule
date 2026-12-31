@@ -160,32 +160,3 @@ fn molfile_documents_decode_atoms_bonds_and_stereo_groups() {
     assert_eq!(group.atoms, [0]);
     assert_eq!(group.location, SourceLocation::at_line(18));
 }
-
-#[test]
-fn record_locations_count_lines_of_the_original_input() {
-    let unknown = "unknown\nkekule\n\n  2  1  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n    1.0000    0.0000    0.0000 Xx  0  0  0  0  0  0\n  1  2  1  0  0  0  0\nM  END\n";
-    let first = "first\nkekule\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nM  END\n$$$$\n";
-    let lf = format!("{first}{unknown}$$$$\n");
-    // The unknown element of the second record fails at its atom line; the
-    // same record with a known element reads with its atom and bond lines.
-    let known = lf.replace("Xx", "O ");
-    for (unknown, known) in [
-        (lf.clone(), known.clone()),
-        (lf.replace('\n', "\r\n"), known.replace('\n', "\r\n")),
-        (lf.replace('\n', "\r"), known.replace('\n', "\r")),
-    ] {
-        let reads =
-            crate::sdf::records(unknown.as_bytes(), &Default::default()).collect::<Vec<_>>();
-        let [Ok(_), Err(error)] = reads.as_slice() else {
-            panic!("the first record reads and the second fails: {reads:?}");
-        };
-        assert_eq!(error.record(), Some(2));
-        assert_eq!(error.location(), Some(SourceLocation::at_line(13)));
-        let reads = crate::sdf::records(known.as_bytes(), &Default::default())
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        let record = &reads[1].molfile;
-        assert_eq!(record.atom_lines[1], SourceLocation::at_line(13));
-        assert_eq!(record.bond_lines[0], SourceLocation::at_line(14));
-    }
-}

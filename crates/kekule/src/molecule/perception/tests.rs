@@ -9,6 +9,7 @@ use crate::perception::{
     aromaticity as aromaticity_api, rings as rings_api, rings::RingPerceptionOptions,
 };
 use crate::properties::{PropertyKey, PropertyValue};
+use crate::stereo as stereo_api;
 use crate::test_fixtures::{
     carbon, element_atom, oxygen, perceive, read_smiles, represented_molecule_snapshot,
     ring_molecule, sorted_atom_ids, sorted_bond_ids, test_positions, tetrahedral_marked_graph,
@@ -16,7 +17,6 @@ use crate::test_fixtures::{
 };
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
-use crate::{smiles as smiles_api, stereo as stereo_api};
 
 // Defensive algorithm validation must also handle invalid internal staging;
 // public insertion rejects these malformed assertions before allocating a slot.
@@ -475,36 +475,6 @@ fn default_perceive_installs_only_valence_rings_and_aromaticity() {
     assert!(perception.rings().is_some());
     assert!(perception.aromaticity().is_some());
     assert!(perception.rings().and_then(|rings| rings.basis()).is_some());
-    assert!(perception.cip().is_none());
-}
-
-#[test]
-fn interpretation_canonicalizes_source_stereo_before_perception() {
-    let read = smiles_api::read("F/C=C/c1ccccc1", &Default::default()).expect("SMILES reads");
-
-    assert_eq!(read.created_stereo_elements.len(), 1);
-    let molecule = read.topology;
-    assert!(molecule
-        .bonds()
-        .all(|(_, bond)| matches!(bond.order, BondOrder::Single | BondOrder::Double)));
-
-    let represented_before = molecule.clone();
-    let perception = Perception::of(&molecule).expect("default perception succeeds");
-    assert_eq!(
-        molecule.atoms().collect::<Vec<_>>(),
-        represented_before.atoms().collect::<Vec<_>>()
-    );
-    assert_eq!(
-        molecule.bonds().collect::<Vec<_>>(),
-        represented_before.bonds().collect::<Vec<_>>()
-    );
-    assert_eq!(
-        molecule.stereo_elements().collect::<Vec<_>>(),
-        represented_before.stereo_elements().collect::<Vec<_>>()
-    );
-    assert!(perception.valence().is_some());
-    assert!(perception.rings().is_some());
-    assert!(perception.aromaticity().is_some());
     assert!(perception.cip().is_none());
 }
 

@@ -367,3 +367,20 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
     assert!(report.skipped.is_empty());
     assert_eq!(report.unranked.len(), 1);
 }
+
+#[test]
+fn symmetric_stereo_assertions_do_not_create_cip_centers() {
+    let smiles = "C1[C@H]2C[C@H]3C[C@@H]1C[C@@H](C2)C3";
+    let molecule = smiles::read(smiles, &Default::default())
+        .expect("SMILES")
+        .topology;
+    let mut perception = Perception::of(&molecule).expect("perceive");
+    let report =
+        assign_cip_descriptors(&molecule, &mut perception, CipAssignmentOptions::default())
+            .expect("CIP");
+    assert!(
+        report.assigned.is_empty(),
+        "{smiles}: {:?}",
+        report.assigned
+    );
+}

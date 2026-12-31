@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 
 use kekule::perception::{Perceived, Perception};
 use kekule::{
-    diagnostics::{EditErrorKind, Severity},
+    diagnostics::{EditErrorKind, Issue, Severity},
     smiles, stereo,
 };
 use kekule::{
@@ -11,7 +11,7 @@ use kekule::{
         cleanup::StereoCandidate, DoubleBondOrientation, StereoCarrier, StereoDescriptor,
         StereoElement, StereoElementKind,
     },
-    topology::{BondIndex, Topology, TopologyEditor},
+    topology::{AtomIndex, BondIndex, Topology, TopologyEditor},
 };
 
 use crate::support::issue_messages;
@@ -1023,4 +1023,102 @@ fn canonical_smiles_refuses_inverted_groups_across_molecules() {
         canonical(&format!("F[C@H](Cl)Br.F[C@H](Cl)Br.F[C@H](Cl)Br |{field}|")).unwrap()
     });
     assert_eq!(written[0], written[1]);
+}
+
+#[test]
+fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
+    // The ethyls and the methyls are equivalent.
+    for source in ["C/C=C(/CC)CC", "C[C@H](C)CC"] {
+        let report = smiles::read(source, &Default::default()).unwrap();
+        let molecule = &report.topology;
+        assert_eq!(molecule.stereo_elements().count(), 0, "{source}");
+        assert_eq!(report.issues.len(), 1, "{source}: {:?}", report.issues);
+        assert!(
+            report.issues[0].message().ends_with("is no stereocenter.")
+                || report.issues[0].message().ends_with("cannot have E/Z."),
+            "{source}: {}",
+            report.issues[0]
+        );
+        let written = smiles::write(molecule, smiles::SmilesWriteOptions::isomeric())
+            .map(|(text, _)| text)
+            .unwrap();
+        assert!(!written.contains(['@', '/', '\\']), "{written}");
+    }
+}
+
+/// The stereo element kinds of a SMILES record, with its
+/// read and the double bonds whose directional marks it does not read.
+fn smiles_stereo(source: &str) -> (Vec<StereoElementKind>, smiles::SmilesRead, Vec<BondIndex>) {
+    let report = smiles::read(source, &Default::default()).unwrap();
+    let kinds = report
+        .topology
+        .stereo_elements()
+        .map(|(_, element)| element.kind.clone())
+        .collect();
+    let omitted = omitted_double_bonds(&report.topology, &report.issues);
+    (kinds, report, omitted)
+}
+
+/// The double bonds whose directional marks `issues` say are not read.
+fn omitted_double_bonds(molecule: &Topology, issues: &[Issue]) -> Vec<BondIndex> {
+    issues
+        .iter()
+        .filter(|issue| issue.message().ends_with("The bond cannot have E/Z."))
+        .map(|issue| {
+            let [a, b] = issue.atoms() else {
+                panic!("the issue names the bond's atoms: {issue:?}");
+            };
+            molecule
+                .bond_between(AtomIndex::new(a.raw()), AtomIndex::new(b.raw()))
+                .expect("the atoms are bonded")
+        })
+        .collect()
+}
+
+#[test]
+fn smiles_keeps_e_z_at_double_bonds_with_e_z() {
+    for (source, orientation) in [
+        ("C/C=C/C", DoubleBondOrientation::Opposite),
+        ("C/C=C\\C", DoubleBondOrientation::Together),
+        ("C/C(Cl)=C/C", DoubleBondOrientation::Opposite),
+        ("[2H]/C([H])=C/C", DoubleBondOrientation::Opposite),
+        ("c1ccccc1/C=C/C", DoubleBondOrientation::Opposite),
+        ("CC(C)/C=C/C", DoubleBondOrientation::Opposite),
+    ] {
+        let (kinds, report, omitted) = smiles_stereo(source);
+        assert!(omitted.is_empty(), "{source}");
+        assert_eq!(report.created_stereo_elements.len(), 1, "{source}");
+        let [StereoElementKind::DoubleBond(stereo)] = kinds.as_slice() else {
+            panic!("{source}: expected one double-bond element, found {kinds:?}");
+        };
+        assert_eq!(stereo.orientation, Some(orientation), "{source}");
+    }
+    // An omitted assertion in one component leaves the others' E/Z alone.
+    let components = smiles::read("F/C=C(/F)F.C/C=C/C", &Default::default()).unwrap();
+    let topology = &components.topology;
+    let omitted = topology
+        .molecules()
+        .map(|molecule| {
+            (components.issues.iter())
+                .filter(|issue| issue.message().ends_with("The bond cannot have E/Z."))
+                .filter(|issue| {
+                    !issue.atoms().is_empty()
+                        && issue.atoms().iter().all(|&atom| molecule.contains(atom))
+                })
+                .count()
+        })
+        .collect::<Vec<_>>();
+    let elements = topology
+        .molecules()
+        .map(|molecule| {
+            topology
+                .stereo_elements()
+                .filter(|(_, element)| match &element.kind {
+                    StereoElementKind::DoubleBond(stereo) => molecule.contains(stereo.left),
+                    _ => false,
+                })
+                .count()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!((omitted, elements), (vec![1, 0], vec![0, 1]));
 }

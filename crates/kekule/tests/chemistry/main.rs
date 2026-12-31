@@ -24,6 +24,7 @@ mod rings;
 mod sequence_alignment;
 mod standardization;
 mod stereo_edits;
+mod stereo_marks;
 mod stereo_perception;
 mod tautomers;
 mod valence;

@@ -252,23 +252,6 @@ fn auxiliary_traversal_visits_each_occurrence_once_from_every_root() {
 }
 
 #[test]
-fn symmetric_stereo_assertions_do_not_create_cip_centers() {
-    let smiles = "C1[C@H]2C[C@H]3C[C@@H]1C[C@@H](C2)C3";
-    let molecule = crate::smiles::read(smiles, &Default::default())
-        .expect("SMILES")
-        .topology;
-    let mut perception = Perception::of(&molecule).expect("perceive");
-    let report =
-        super::assign_cip_descriptors(&molecule, &mut perception, CipAssignmentOptions::default())
-            .expect("CIP");
-    assert!(
-        report.assigned.is_empty(),
-        "{smiles}: {:?}",
-        report.assigned
-    );
-}
-
-#[test]
 fn trogers_base_retains_the_published_bridged_nitrogen_configuration() {
     // Hanson validation suite VS132 specifies 6S,14S (one-based atom numbers).
     let molecule = crate::smiles::read(

@@ -279,16 +279,6 @@ pub(crate) fn read_sdf_molecules(input: &str) -> Result<Vec<Topology>, Box<dyn s
         .collect::<Result<Vec<_>, _>>()
 }
 
-pub(crate) fn read_sdf_molecules_with_options(
-    input: &str,
-    options: SdfReadOptions,
-) -> Result<Vec<Topology>, Box<dyn std::error::Error>> {
-    read_sdf_records_with_options(input, options)?
-        .into_iter()
-        .map(|record| exactly_one(record.molfile.structure.topology().clone(), "SDF record"))
-        .collect::<Result<Vec<_>, _>>()
-}
-
 /// `topology`, which must hold exactly one molecule.
 fn exactly_one(topology: Topology, source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
     let count = topology.molecule_count();
@@ -309,22 +299,6 @@ impl MolfileInterpretationTestExt for MolfileRead {
             "molfile",
         )
         .unwrap_or_else(|error| panic!("test fixture must have one molecule: {error}"))
-    }
-}
-
-pub(crate) trait SdfRecordTestExt {
-    fn molecule(&self) -> &Topology;
-}
-
-impl SdfRecordTestExt for SdfRead {
-    fn molecule(&self) -> &Topology {
-        let topology = self.molfile.structure.topology();
-        assert_eq!(
-            topology.molecule_count(),
-            1,
-            "test record must have one molecule"
-        );
-        topology
     }
 }
 
