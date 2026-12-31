@@ -94,7 +94,7 @@ impl TopologyEditor {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
-    /// [`oxohalogen_rewrites`](kekule_chem::standardization::oxohalogen_rewrites)
+    /// `kekule::standardization::oxohalogen_rewrites`
     /// gives the same rewrite of a topology without applying it.
     pub fn normalize_oxohalogens(&mut self) -> Vec<AtomIndex> {
         let rewrites = oxohalogen_rewrites(&self.graph);

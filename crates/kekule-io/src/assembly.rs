@@ -6,7 +6,7 @@
 //! two-fold axis. Operations apply to the coordinates as they were read.
 //! mmCIF `_pdbx_struct_assembly` and PDB `REMARK 350` state assemblies;
 //! [`StructureProvenance::assemblies`](crate::provenance::StructureProvenance::assemblies)
-//! lists those of a structure read from them, and [`assemble`] builds one.
+//! lists those of a structure read from them, and `kekule::assembly::assemble` builds one.
 
 mod definition;
 

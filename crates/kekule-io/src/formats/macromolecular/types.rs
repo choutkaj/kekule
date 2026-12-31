@@ -2154,7 +2154,7 @@ impl fmt::Display for ConnectionResolutionReason {
 /// inferred, and left out.
 ///
 /// It describes the structure as read, by its IDs, and is kept nowhere: the
-/// [native format](kekule_native::native) does not store it, and an edit does not
+/// `kekule::native` does not store it, and an edit does not
 /// change it. What the source states is the [`StructureProvenance`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureInterpretationReport {

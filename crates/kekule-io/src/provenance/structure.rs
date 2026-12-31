@@ -16,7 +16,7 @@ use super::{AtomProvenance, EntityKind, PolymerEntity, SymmetryLink};
 /// It holds facts of the source, not how well reading went; the
 /// [`StructureInterpretationReport`](crate::formats::StructureInterpretationReport)
 /// holds that. Writers state it again, the
-/// [native format](kekule_native::native) stores it, and [`Self::follow_edit`] keeps
+/// `kekule::native` stores it, and [`Self::follow_edit`] keeps
 /// it for an edited structure.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StructureProvenance {
@@ -258,7 +258,7 @@ impl StructureProvenance {
     /// The biological assemblies the source states, in source order: mmCIF
     /// `_pdbx_struct_assembly`, PDB `REMARK 350` biomolecules. Assemblies
     /// that cannot be read are left out, with an issue each.
-    /// [`assembly::assemble`](kekule_analysis::assembly::assemble) builds one.
+    /// `kekule::assembly::assemble` builds one.
     pub fn assemblies(&self) -> &[Assembly] {
         &self.assemblies
     }

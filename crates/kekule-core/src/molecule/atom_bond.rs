@@ -106,16 +106,14 @@ impl Atom {
 /// Specifies how an atom's implicit (non-graph) hydrogen count is determined.
 ///
 /// Explicit hydrogens are separate graph atoms and are never counted here.
-/// Use [`Perception::implicit_hydrogens`] for the resolved implicit count and
-/// [`Perception::total_hydrogens`] to include explicit hydrogen neighbors.
+/// Use `kekule::perception::Perception::implicit_hydrogens` for the resolved
+/// implicit count and `kekule::perception::Perception::total_hydrogens` to
+/// include explicit hydrogen neighbors.
 ///
 /// An atom's implicit count is either wholly fixed or wholly inferred. Chemical
 /// edits preserve a fixed count and invalidate an inferred one; reperception
 /// never overwrites a fixed count. In particular, SMILES `[C]` fixes the count
 /// at zero, `[CH3]` fixes it at three, and `C` infers it.
-///
-/// [`Perception::implicit_hydrogens`]: kekule_chem::perception::Perception::implicit_hydrogens
-/// [`Perception::total_hydrogens`]: kekule_chem::perception::Perception::total_hydrogens
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ImplicitHydrogens {
     /// The valence model supplies the complete implicit count. It is unknown

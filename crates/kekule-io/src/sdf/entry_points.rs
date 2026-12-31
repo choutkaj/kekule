@@ -20,7 +20,7 @@ use kekule_core::diagnostics::FormatError;
 /// those, carry `<name>.unit` with one symbol of a unit constant holds reals
 /// in that unit, as [`write()`] writes them. No field says how much a
 /// geometry weighs or which cluster it belongs to: log weights and a
-/// [`Clustering`](kekule_analysis::clustering::Clustering) of the set say that.
+/// `kekule::clustering::Clustering` of the set say that.
 ///
 /// ```
 /// use kekule::math::Point3;

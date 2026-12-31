@@ -212,7 +212,7 @@ impl TopologyEditor {
 
     /// The draft's working chemistry as a topology, for the functions that
     /// read one, such as
-    /// [`localize_aromatic_bonds`](kekule_chem::perception::aromaticity::localize_aromatic_bonds):
+    /// `kekule::perception::aromaticity::localize_aromatic_bonds`:
     /// its atoms, bonds and stereo as they stand, with an empty hierarchy and
     /// no property values. It is not checked as [`Self::finish`] checks a
     /// topology.

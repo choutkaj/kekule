@@ -78,7 +78,7 @@ pub enum PdbChainIdPolicy {
     #[default]
     Fail,
     /// Write an identifier of up to four printable ASCII characters, such as
-    /// the `SOL1` and `ION1` chains [`kekule_analysis::build::solvate`] adds, in the
+    /// the `SOL1` and `ION1` chains `kekule::build::solvate` adds, in the
     /// segment columns 73-76 with a blank chain column, as CHARMM and NAMD
     /// do. Kekule's reader, like CHARMM and VMD, reads such a segment back as
     /// the chain; readers of the chain column alone see a blank chain.

@@ -105,6 +105,14 @@ pub(crate) fn sorted_bond_ids(ids: impl IntoIterator<Item = BondIndex>) -> Vec<B
     ids
 }
 
+/// The atoms (element and implicit hydrogens), bonds and stereo elements of
+/// one [`smiles_topology`] input.
+type SmilesTopology = (
+    &'static [(&'static str, ImplicitHydrogens)],
+    &'static [(u32, u32, BondOrder)],
+    Vec<StereoElement>,
+);
+
 /// The topology `kekule_chem::smiles::read(smiles)` gives, built with the
 /// editor: the same atoms with the same implicit hydrogens, bonds and stereo,
 /// in the same order. Covers the inputs core tests use.
@@ -119,11 +127,7 @@ pub(crate) fn smiles_topology(smiles: &str) -> Topology {
             orientation: Some(TetrahedralOrientation::Clockwise),
         }))
     };
-    let (atoms, bonds, stereo): (
-        &[(&str, ImplicitHydrogens)],
-        &[(u32, u32, BondOrder)],
-        Vec<StereoElement>,
-    ) = match smiles {
+    let (atoms, bonds, stereo): SmilesTopology = match smiles {
         "F[C@](Cl)(Br)I" => (
             &[
                 ("F", Inferred),

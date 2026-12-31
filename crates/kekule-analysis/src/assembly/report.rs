@@ -62,7 +62,7 @@ pub struct AssemblyCut {
     /// The bond in the source structure.
     pub bond: BondIndex,
     /// The name of the operation that placed the copy; see
-    /// [`AssemblyOperation::name`](super::AssemblyOperation::name).
+    /// [`AssemblyOperation::name`](kekule_io::assembly::AssemblyOperation::name).
     pub operation: String,
 }
 
@@ -73,7 +73,7 @@ pub struct AssemblyStereoLoss {
     /// or the two atoms of a double bond or axis.
     pub atoms: Vec<AtomIndex>,
     /// The name of the operation that placed the copy; see
-    /// [`AssemblyOperation::name`](super::AssemblyOperation::name).
+    /// [`AssemblyOperation::name`](kekule_io::assembly::AssemblyOperation::name).
     pub operation: String,
 }
 

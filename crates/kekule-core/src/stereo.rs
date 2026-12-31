@@ -2,9 +2,11 @@
 //!
 //! The root holds the stereo elements and groups a
 //! [`Topology`](crate::topology::Topology) represents and the issues their
-//! one validator reports. [`cip`] assigns CIP descriptors, [`coordinates`]
-//! infers stereo from coordinates and materializes it, and [`cleanup`]
-//! detects stereogenic candidates and removes ineligible assertions.
+//! one validator reports. The stereo algorithms are `kekule-chem`'s:
+//! `kekule::stereo::cip` assigns CIP descriptors, `kekule::stereo::coordinates`
+//! infers stereo from coordinates and materializes it, and
+//! `kekule::stereo::cleanup` detects stereogenic candidates and removes
+//! ineligible assertions.
 //!
 //! ```
 //! use kekule::smiles;

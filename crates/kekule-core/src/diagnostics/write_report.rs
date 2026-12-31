@@ -18,7 +18,7 @@ pub enum UnrepresentablePolicy {
 /// What a structure writer left out of its output: content the caller chose
 /// [`UnrepresentablePolicy::Omit`] for, and content a writer gives no such
 /// choice for because its format can never carry it, such as the bonds of
-/// the [XYZ writer](kekule_io::xyz::write).
+/// the XYZ writer (`kekule::xyz::write`).
 ///
 /// A writer reports every omission it makes, once per kind, with the number
 /// of entities it affects summed over everything one call writes. An empty
@@ -121,7 +121,7 @@ pub enum WriteOmission {
     /// coordination (mmCIF `metalc`, PDB `CONECT`), which macromolecular
     /// readers record in the provenance rather than as bonds unless they read
     /// coordination as dative bonds
-    /// ([`CoordinationReading::DativeBonds`](kekule_io::formats::CoordinationReading::DativeBonds)).
+    /// (`kekule::formats::CoordinationReading::DativeBonds`).
     CoordinationBonds {
         /// The bonds written so.
         bonds: usize,
@@ -160,7 +160,7 @@ pub enum WriteOmission {
     /// Chain identifiers the format's chain field cannot hold, of this many
     /// chains, written in another field that readers taking chains from the
     /// chain field alone do not see: PDB segment identifiers
-    /// ([`kekule_io::pdb::PdbChainIdPolicy::SegmentId`]).
+    /// (`kekule::pdb::PdbChainIdPolicy::SegmentId`).
     ChainIds {
         /// The chains written so.
         chains: usize,

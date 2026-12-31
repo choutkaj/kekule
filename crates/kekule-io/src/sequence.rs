@@ -42,8 +42,8 @@
 //! not observe, comes with the mmCIF interpretation
 //! ([`StructureProvenance::polymer_entities`](crate::provenance::StructureProvenance::polymer_entities)).
 //!
-//! [`align`] lines two chain sequences up monomer by monomer
-//! ([`SequenceAlignment`]), scored by the chains'
+//! `kekule::sequence::align` lines two chain sequences up monomer by monomer
+//! (`kekule::sequence::SequenceAlignment`), scored by the chains'
 //! [`PolymerKind`](kekule_core::topology::polymer::PolymerKind).
 //!
 //! ```

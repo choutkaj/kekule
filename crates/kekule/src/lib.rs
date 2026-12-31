@@ -536,7 +536,8 @@ pub mod structure {
     //! No relaxation is performed.
 
     pub mod measure {
-        //! Checked measurements of stored Cartesian coordinates through [`StructureView`].
+        //! Checked measurements of stored Cartesian coordinates through
+        //! [`StructureView`](super::StructureView).
         //!
         //! Cells are ignored: these operations never wrap, image, unwrap, or align
         //! coordinates. Apply the desired preprocessing before measuring. Angles use

@@ -15,7 +15,7 @@
 //!   ([`TopologyEditor`](crate::topology::TopologyEditor)) and carrying its
 //!   geometry through the [`EditMap`](crate::topology::EditMap) of the edit
 //!   ([`Geometry::remap`], [`Structure::edited`]); [`Structure::subset`]
-//!   keeps the atoms of a selection. [`kekule_analysis::build`] places the atoms an
+//!   keeps the atoms of a selection. `kekule::build` places the atoms an
 //!   edit adds.
 //! - [`StructureSet`]: many geometries of one shared topology in a stable
 //!   order, with set properties; its operations fail with an
@@ -26,9 +26,9 @@
 //!   decoded frame and refills a geometry in place. Trajectory codecs,
 //!   streaming, and out-of-core access live in the `kekule-traj` crate.
 //! - Weighted reductions: a set's RMSF
-//!   ([`kekule_analysis::alignment::RmsfAccumulator`]), contact occupancy
-//!   ([`kekule_analysis::interactions::ContactOccupancyAccumulator`]), and clustering
-//!   ([`kekule_analysis::clustering`]) take one optional natural-log weight per
+//!   (`kekule::alignment::RmsfAccumulator`), contact occupancy
+//!   (`kekule::interactions::ContactOccupancyAccumulator`), and clustering
+//!   (`kekule::clustering`) take one optional natural-log weight per
 //!   geometry; accumulators, and weights that do not fit the set, fail with
 //!   a [`GeometryError`](crate::diagnostics::GeometryError).
 //! - Borrowed access: [`StructureView`] is the common input of
@@ -37,7 +37,7 @@
 //!   ([`AsStructureView`]).
 //! - [`measure`]: checked distances, angles, dihedrals, bond dihedrals,
 //!   distance-based selections, and neighbor searches within a cutoff.
-//! - [`validation`]: valences, charges, bond lengths, clashes, and angles a
+//! - `kekule::structure::validation`: valences, charges, bond lengths, clashes, and angles a
 //!   structure's atoms hold against what the builder would make.
 //! - [`periodic`]: molecules made whole, imaged around anchors, or imaged
 //!   onto a reference, on a set, a structure, or one geometry at a time.

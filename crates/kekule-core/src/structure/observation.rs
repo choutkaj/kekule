@@ -1,6 +1,6 @@
 //! Weighted observation of structures, shared by the accumulators of RMSF
-//! ([`kekule_analysis::alignment::RmsfAccumulator`]) and of contact and hydrogen-bond
-//! occupancy ([`kekule_analysis::interactions`]): what differs between accumulators
+//! (`kekule::alignment::RmsfAccumulator`) and of contact and hydrogen-bond
+//! occupancy (`kekule::interactions`): what differs between accumulators
 //! that cannot merge, [`MergeMismatch`], and the per-geometry natural-log
 //! weights a structure set's reductions take. Their failures are
 //! [`GeometryError`]s.

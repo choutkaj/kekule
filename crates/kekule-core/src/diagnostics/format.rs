@@ -668,9 +668,9 @@ impl FormatError {
     }
 
     /// The detail that only this failure's format has, when it is of type
-    /// `T`: [`MmcifWriteErrorKind`](kekule_io::mmcif::MmcifWriteErrorKind),
-    /// [`PdbWriteErrorKind`](kekule_io::pdb::PdbWriteErrorKind), or
-    /// [`NativeReadErrorKind`](kekule_native::native::NativeReadErrorKind).
+    /// `T`: `kekule::mmcif::MmcifWriteErrorKind`,
+    /// `kekule::pdb::PdbWriteErrorKind`, or
+    /// `kekule::native::NativeReadErrorKind`.
     ///
     /// ```
     /// use kekule::native::{NativeReadErrorKind, NativeReadOptions};

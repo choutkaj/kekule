@@ -8,7 +8,7 @@ use kekule_core::topology::{AtomIndex, Topology};
 use super::{PolymerEntity, StructureProvenance};
 
 /// A structure with its source's provenance: an interpretation without its
-/// report, and what the [native format](kekule_native::native) stores of one.
+/// report, and what the `kekule::native` stores of one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourcedStructure {
     #[doc(hidden)]
@@ -117,7 +117,7 @@ impl StructureProvenance {
 
 /// A structure set with its source's provenance, one per geometry: an
 /// interpretation without its reports, and what the
-/// [native format](kekule_native::native) stores of one.
+/// `kekule::native` stores of one.
 #[derive(Debug, Clone)]
 pub struct SourcedStructureSet {
     #[doc(hidden)]

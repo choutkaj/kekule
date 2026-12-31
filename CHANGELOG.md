@@ -13,7 +13,8 @@ This release rebuilds the structure layer around one word per concept: a
 `Topology`, a `Geometry`, a `Structure` of one geometry, and a `StructureSet`
 of many, with optional log weights and a `Clustering` of its geometries
 beside it.
-`kekule-traj` builds on the public API of `kekule` alone, and structure
+The library is five crates under the `kekule` umbrella, and `kekule-traj`
+builds on the public API of `kekule-core` and `kekule-io` alone. Structure
 sets read lazily from trajectory files, including files still being
 written. It adds a native binary format, a selection language, a PDB
 writer, XYZ interpretation, builder geometry, non-covalent interactions,

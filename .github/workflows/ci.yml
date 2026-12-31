@@ -124,7 +124,7 @@ jobs:
       # it is published.
       - uses: obi1kenobi/cargo-semver-checks-action@v2
         with:
-          exclude: kekule-mm,kekule-nagl,kekule-solvation
+          exclude: kekule-core,kekule-chem,kekule-io,kekule-analysis,kekule-native,kekule-mm,kekule-nagl,kekule-solvation
 
   windows:
     name: Windows checks

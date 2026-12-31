@@ -84,7 +84,8 @@ impl AssemblyCorrespondence {
 /// One copy of a generator's chains an assembly placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyCopy {
-    /// The position of its generator in [`Assembly::generators`](super::Assembly::generators).
+    /// The position of its generator in
+    /// [`Assembly::generators`](kekule_io::assembly::Assembly::generators).
     pub generator: usize,
     /// The operation that placed it.
     pub operation: AssemblyOperation,

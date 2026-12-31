@@ -12,8 +12,11 @@
 //! [`ConnectivityCheck::ConsecutiveBonds`] requires direct bonds between
 //! consecutive atoms. Connectivity comes from the topology,
 //! never from coordinate proximity; geometric validity is checked separately.
-//! [`bond_dihedral`] selects a deterministic quartet for one bond; prepare a
-//! [`BondDihedral`] once to reuse its topology-bound references across frames.
+//! Bond dihedrals, which choose their quartets by chemistry, are
+//! `kekule-chem`'s: `kekule::structure::measure::bond_dihedral` selects a
+//! deterministic quartet for one bond, and a
+//! `kekule::structure::measure::BondDihedral` prepared once reuses its
+//! topology-bound references across frames.
 //! [`within`] selects atoms near others, and a [`NeighborSearch`] bins atoms
 //! once for many searches within a cutoff: the atoms near a point, or every
 //! close pair.

@@ -10,7 +10,7 @@ use crate::topology::BondIndex;
 ///
 /// The chain is a fact of the graph. Whether stereo is stored there, or
 /// could be, is another question: [`Topology::stereo_elements`](crate::topology::Topology::stereo_elements) and
-/// [`detect_stereo_candidates`](kekule_chem::stereo::cleanup::detect_stereo_candidates)
+/// `kekule::stereo::cleanup::detect_stereo_candidates`
 /// answer it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CumulatedChain {

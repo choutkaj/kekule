@@ -53,8 +53,9 @@
 //! - [`AlpbParameters::eeq_graph`], for those of [`kekule::charges::EeqGraph`](kekule_chem::charges::EeqGraph).
 //!   It is less accurate, and poor for ions and highly fluorinated molecules.
 //!
-//! None is for [`kekule::charges::Gasteiger`]: a set fitted for it in the same
-//! way gave torsional forces no better than an unfitted model.
+//! None is for [`Gasteiger`](kekule_chem::charges::Gasteiger): a set fitted
+//! for it in the same way gave torsional forces no better than an unfitted
+//! model.
 //! [`AlpbPotential::new`] checks that charges and parameters match;
 //! [`AlpbOptions::any_charge_model`] turns the check off. A set for
 //! another charge model has to be fitted, and is read with

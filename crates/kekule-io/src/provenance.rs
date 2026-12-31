@@ -5,7 +5,7 @@
 //! each atom's source identity, metal coordination between residues, the
 //! crystal and links to its symmetry mates, polymer entities with their
 //! sequences, and [biological assemblies](crate::assembly). Writers state it
-//! again, the [native format](kekule_native::native) stores it with the structure as
+//! again, the `kekule::native` stores it with the structure as
 //! a [`SourcedStructure`], and [`StructureProvenance::follow_edit`] keeps it
 //! for an edited structure. It holds facts of the source, not how well
 //! reading went.

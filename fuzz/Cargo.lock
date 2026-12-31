@@ -66,8 +66,32 @@ dependencies = [
 name = "kekule"
 version = "0.5.0"
 dependencies = [
- "crc32fast",
+ "kekule-analysis",
+ "kekule-chem",
+ "kekule-core",
+ "kekule-io",
+ "kekule-native",
 ]
+
+[[package]]
+name = "kekule-analysis"
+version = "0.5.0"
+dependencies = [
+ "kekule-chem",
+ "kekule-core",
+ "kekule-io",
+]
+
+[[package]]
+name = "kekule-chem"
+version = "0.5.0"
+dependencies = [
+ "kekule-core",
+]
+
+[[package]]
+name = "kekule-core"
+version = "0.5.0"
 
 [[package]]
 name = "kekule-fuzz"
@@ -79,10 +103,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "kekule-io"
+version = "0.5.0"
+dependencies = [
+ "crc32fast",
+ "kekule-chem",
+ "kekule-core",
+]
+
+[[package]]
+name = "kekule-native"
+version = "0.5.0"
+dependencies = [
+ "crc32fast",
+ "kekule-chem",
+ "kekule-core",
+ "kekule-io",
+]
+
+[[package]]
 name = "kekule-traj"
 version = "0.5.0"
 dependencies = [
- "kekule",
+ "kekule-core",
+ "kekule-io",
 ]
 
 [[package]]
