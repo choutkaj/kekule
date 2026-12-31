@@ -1,6 +1,19 @@
 //! Represented stereo: the one validator that explicit stereo edits,
 //! publication, and [`TopologyEditor::validate`] share, canonical carrier
 //! storage, and the pruning that graph edits apply.
+use crate::stereo::AxisOrientation;
+use crate::stereo::AxisStereo;
+use crate::stereo::DoubleBondOrientation;
+use crate::stereo::StereoGroup;
+use crate::stereo::StereoGroupId;
+use crate::stereo::StereoViolation;
+use crate::stereo::TetrahedralOrientation;
+use crate::topology::editor::AlleneStereo;
+use crate::topology::editor::DoubleBondStereo;
+use crate::topology::editor::StereoCarrier;
+use crate::topology::editor::StereoElement;
+use crate::topology::editor::StereoElementId;
+use crate::topology::editor::StereoElementKind;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::{Countable, EditError, EditErrorKind};

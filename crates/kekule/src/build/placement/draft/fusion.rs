@@ -14,9 +14,9 @@ use crate::build::placement::{
 };
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use crate::math::{Point3, Vector3};
-use crate::molecule::{BondOrder, StereoCarrier};
 use crate::topology::editor::placement::{FusionEndPlan, FusionPlan};
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
+use crate::{molecule::BondOrder, stereo::StereoCarrier};
 use std::collections::BTreeMap;
 
 /// The largest ring, in atoms, that counts toward a bond already shared by

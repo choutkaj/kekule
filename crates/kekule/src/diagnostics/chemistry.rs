@@ -4,15 +4,18 @@
 
 use super::error_type;
 use super::{IndexOutOfRange, LengthMismatch, LimitExceeded, TopologyMismatch};
-use crate::algorithms::CipAssignmentFailure;
 use crate::charges::ChargeModelName;
 use crate::molecule::valence_model::ValenceViolation;
-use crate::molecule::{Element, PerceptionStep, StereoElementId, UnknownHydrogenCount};
 use crate::query::{QueryAtomId, QueryBondId, QueryStereoViolation};
+use crate::stereo::cip::CipAssignmentFailure;
 use crate::stereo::marks::MarkIssue;
 use crate::substructure::{QueryPerception, SubstructureMatchWork};
 use crate::topology::{AtomIndex, BondIndex};
 use crate::units::Charge;
+use crate::{
+    diagnostics::UnknownHydrogenCount, molecule::Element, perception::PerceptionStep,
+    stereo::StereoElementId,
+};
 
 error_type!(
     /// A failure of chemistry: perception, hydrogens, preparation, stereo, bond
@@ -289,7 +292,7 @@ impl ChemistryError {
 /// The part of a message that names the kind's atoms and bonds, through its
 /// end; `None` for a kind that names none.
 fn index_text(kind: &ChemistryErrorKind) -> Option<String> {
-    use crate::molecule::perception::error as perception;
+    use crate::perception::error as perception;
     use ChemistryErrorKind as Kind;
     Some(match kind {
         Kind::UnknownHydrogenCount(unknown) => perception::unknown_hydrogens_text(unknown.atom()),
@@ -299,8 +302,8 @@ fn index_text(kind: &ChemistryErrorKind) -> Option<String> {
             perception::undirected_dative_text(*bond, *atoms)
         }
         Kind::UnsupportedBond(bond) => perception::unsupported_bond_text(*bond),
-        Kind::ImplicitHydrogens(atoms) => crate::algorithms::implicit_hydrogens_message(atoms),
-        Kind::Radicals(atoms) => crate::algorithms::radicals_message(atoms),
+        Kind::ImplicitHydrogens(atoms) => crate::perception::implicit_hydrogens_message(atoms),
+        Kind::Radicals(atoms) => crate::perception::radicals_message(atoms),
         Kind::Unparameterized { model, atoms } => {
             crate::charges::unparameterized_message(model, atoms)
         }

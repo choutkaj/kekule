@@ -10,26 +10,33 @@
 //! is perceived on the result. The choice of the atoms that need a double
 //! bond follows RDKit 2026.03.3 `Kekulize.cpp`, Copyright (C) 2001-2021 Greg
 //! Landrum and other RDKit contributors; BSD 3-Clause, see LICENSE-RDKit.
-use crate::molecule::Perceived;
-use crate::molecule::Perception;
+use crate::perception::Perceived;
+use crate::perception::Perception;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use super::error;
-use crate::algorithms::{
-    breadth_first_sequence, canonical_kekule_ranks, first_matching,
-    perceive_aromatic_perimeters_in_place, perceive_rings, perceive_valence,
-    remove_hydrogens_keeping, MatchOrder, RemoveHydrogensReport, RingPerceptionOptions,
-    RingPerceptionScope, SearchStep, ValenceOptions,
-};
 use crate::diagnostics::ChemistryError;
 use crate::molecule::valence_model::{
     allowed_valences_with_charge, bond_order_valence, is_rdkit_early_element,
     rdkit_valence_violation,
 };
-use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens, ValenceValidation};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
+use crate::{
+    hydrogens::{remove_hydrogens_keeping, RemoveHydrogensReport},
+    perception::aromaticity::kekulization::{
+        breadth_first_sequence, first_matching, MatchOrder, SearchStep,
+    },
+    perception::aromaticity::perceive_aromatic_perimeters_in_place,
+    perception::resonance::canonical_kekule_ranks,
+    perception::rings::{perceive_rings, RingPerceptionOptions, RingPerceptionScope},
+    perception::valence::{perceive_valence, ValenceOptions},
+};
+use crate::{
+    molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
+    perception::ValenceValidation,
+};
 
 /// Most branches one kekulization may take. Fused systems of ligands need a
 /// handful.

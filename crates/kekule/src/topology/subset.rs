@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use crate::diagnostics::{EditError, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{
-    ImplicitHydrogens, StereoCarrier, StereoElement, StereoElementKind, StereoGroup,
+use crate::{
+    molecule::ImplicitHydrogens,
+    stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup},
 };
 
 use super::editor::fixed_counts::{bond_valence, settle};

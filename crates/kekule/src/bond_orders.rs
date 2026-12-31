@@ -180,6 +180,8 @@
 //!   it is used here.
 
 mod assignment;
+mod bonding_distance;
+mod geometry;
 
 pub use assignment::{
     assign_bond_orders, assign_listed_bond_orders, infer_bond_orders, AssignedAtom, AssignedBond,
@@ -188,3 +190,12 @@ pub use assignment::{
     DEFAULT_BOND_ORDER_MAX_SEARCH_STATES,
 };
 pub(crate) use assignment::{assign_sites, hydrogen_declaration, kept_valence, SiteAtom, SiteBond};
+pub(crate) use bonding_distance::{
+    beyond_bonding_distance, covalent_bonding_radius, within_bonding_distance,
+    COVALENT_BOND_TOLERANCE_ANGSTROM, FALLBACK_COVALENT_RADIUS_ANGSTROM,
+    MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
+};
+pub(crate) use geometry::{
+    assign_orders_from_geometry, GeometryAlternative, GeometryAssignment, GeometryAtom,
+    GeometryBond, GeometrySettings,
+};

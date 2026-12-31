@@ -6,14 +6,16 @@ use crate::query::*;
 use crate::smarts::{self, SmartsParseOptions};
 use crate::substructure::*;
 
-use crate::molecule::{
-    Atom, BondOrder, DoubleBondOrientation, Element, Perceived, Perception, TetrahedralOrientation,
-};
 use crate::perception::rings::RingPerceptionOptions;
 use crate::test_fixtures::{
     byte_offset, carbon, deterministic_text_mutations, perceive, read_smiles,
 };
 use crate::topology::Topology;
+use crate::{
+    molecule::{Atom, BondOrder, Element},
+    perception::{Perceived, Perception},
+    stereo::{DoubleBondOrientation, TetrahedralOrientation},
+};
 
 fn perceived(input: &str) -> (Topology, Perception) {
     let molecule = read_smiles(input).expect("test target should parse");

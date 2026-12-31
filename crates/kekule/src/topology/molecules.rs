@@ -6,7 +6,10 @@ use std::sync::{Arc, OnceLock};
 
 use super::{AtomIndex, BondIndex, EditMap, MoleculeClass, Topology};
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{Atom, StereoElementId, StereoElementKind, StereoFocus, StereoGroupKind};
+use crate::{
+    molecule::Atom,
+    stereo::{StereoElementId, StereoElementKind, StereoFocus, StereoGroupKind},
+};
 
 /// The connected components of a topology: each molecule's atoms and bonds
 /// in topology order, molecules ordered by their first atom.

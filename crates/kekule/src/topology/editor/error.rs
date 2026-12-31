@@ -2,8 +2,8 @@
 //! changes nothing, and a rejected publication publishes nothing.
 
 use crate::diagnostics::{EditError, EditErrorKind};
-use crate::molecule::{StereoElementId, StereoGroupId, StereoViolation};
 use crate::properties::PropertyDomain;
+use crate::stereo::{StereoElementId, StereoGroupId, StereoViolation};
 
 use super::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
 

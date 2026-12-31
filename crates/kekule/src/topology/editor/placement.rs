@@ -8,22 +8,22 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::fixed_counts::ValenceChanges;
 use super::{AtomIndex, BondIndex, TopologyEditor};
-use crate::algorithms::hydrogens::{
+use crate::fixed_u32_id::FixedId;
+use crate::hydrogens::{
     assign_collapsed_hydrogen_counts, collapse_stereo_hydrogen_carrier,
     materialize_stereo_hydrogen_carriers, removable_hydrogen, stereo_hydrogen_bindings,
     stereo_hydrogen_is_collapsible, stereo_hydrogen_parents,
 };
-use crate::algorithms::{
+use crate::hydrogens::{
     AddedHydrogenOrigin, HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen,
     RetainedHydrogen, RetainedHydrogenReason,
 };
-use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::{rdkit_inferred_hydrogen_count, rdkit_valence_violation};
-use crate::molecule::{
-    Atom, BondOrder, DoubleBondOrientation, Element, ImplicitHydrogens, StereoCarrier,
-    StereoElementKind, TetrahedralOrientation,
-};
 use crate::topology::EditMap;
+use crate::{
+    molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
+    stereo::{DoubleBondOrientation, StereoCarrier, StereoElementKind, TetrahedralOrientation},
+};
 
 /// The specified tetrahedral stereo stored at a center.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

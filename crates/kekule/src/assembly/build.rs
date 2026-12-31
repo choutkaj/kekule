@@ -3,18 +3,24 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::algorithms::{
-    covalent_bonding_radius, is_metal, within_bonding_distance, COVALENT_BOND_TOLERANCE_ANGSTROM,
-};
-use crate::ccd::is_cysteine;
+use crate::components::is_cysteine;
 use crate::diagnostics::{AnalysisError, EditError};
 use crate::fixed_u32_id::FixedId;
 use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::is_s_block_metal;
-use crate::molecule::{BondOrder, Element, StereoCarrier, StereoElement, StereoElementKind};
 use crate::structure::{Geometry, Structure};
 use crate::topology::{
     AtomIndex, AtomSelection, BondIndex, ChainIndex, EditMap, Topology, TopologyEditor,
+};
+use crate::{
+    bond_orders::{
+        covalent_bonding_radius, within_bonding_distance, COVALENT_BOND_TOLERANCE_ANGSTROM,
+    },
+    perception::valence::is_metal,
+};
+use crate::{
+    molecule::{BondOrder, Element},
+    stereo::{StereoCarrier, StereoElement, StereoElementKind},
 };
 
 #[cfg(doc)]

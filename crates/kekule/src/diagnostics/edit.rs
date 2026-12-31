@@ -5,8 +5,8 @@ use super::{
     error_type, CapacityExceeded, GeometryErrorKind, IndexOutOfRange, LengthMismatch,
     TopologyMismatch,
 };
-use crate::molecule::{StereoElementId, StereoGroupId, StereoViolation};
 use crate::properties::{PropertyDomain, PropertyKey, PropertyUnit};
+use crate::stereo::{StereoElementId, StereoGroupId, StereoViolation};
 use crate::topology::{AtomIndex, BondIndex, ChainIndex, HierarchyIdKind, ResidueIndex};
 
 error_type!(

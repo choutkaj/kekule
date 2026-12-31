@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use crate::ccd::{ComponentLinking, TemplateSources};
+use crate::components::{ComponentLinking, TemplateSources};
 use crate::sequence::{CodeSources, ResidueCode};
 use crate::topology::{AtomIndex, ChainIndex, ResidueIndex, Topology};
 

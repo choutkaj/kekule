@@ -1,25 +1,28 @@
 //! When two tautomers are the same: their canonical SMILES.
-use crate::molecule::{Perceived, Perception};
+use crate::perception::{Perceived, Perception};
 use std::collections::BTreeSet;
 use std::num::NonZeroU16;
 
 use super::error;
 use super::frame::{Frame, State};
-use crate::algorithms::{
-    mapped_stereo_elements, perceive_aromaticity_in_place, perceive_valence, stereo_is_stale,
-    AddHydrogensOptions, ValenceOptions,
-};
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::ChemistryError;
-use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{
-    AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, StereoElementId,
-    StereoElementKind, ValenceValidation,
-};
+use crate::smiles::{self, SmilesWriteOptions};
 use crate::topology::Topology;
 use crate::topology::TopologyEditor;
 use crate::topology::{AtomIndex, BondIndex};
+use crate::{
+    hydrogens::AddHydrogensOptions,
+    perception::aromaticity::perceive_aromaticity_in_place,
+    perception::valence::{perceive_valence, ValenceOptions},
+    stereo::cleanup::{mapped_stereo_elements, stereo_is_stale},
+};
+use crate::{
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    perception::{AromaticityModel, ValenceValidation},
+    stereo::{StereoElementId, StereoElementKind},
+};
 
 /// A represented stereo element and what must not change for it to stay.
 #[derive(Debug)]

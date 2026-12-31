@@ -1,26 +1,30 @@
 //! The components of a record while the steps change them, and the result.
-use crate::molecule::{Perceived, Perception};
+use crate::perception::{Perceived, Perception};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::charges::{neutralize, reionize};
 use super::fragments::{keep_largest_fragment, remove_salts_and_solvents};
 use super::normalize::{normalize, NormalizationRule};
 use super::options::{StandardizationOptions, StandardizationStep};
-use crate::algorithms::{
-    canonical_atom_ranking, perceive_aromaticity, perceive_rings, perceive_valence,
-    remove_hydrogens_keeping, AromaticityOptions, RingPerceptionOptions, ValenceOptions,
-};
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::ChemistryError;
-use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{
-    Atom, BondOrder, Element, ImplicitHydrogens, StereoElement, StereoElementId, StereoElementKind,
-    StereoFocus, ValenceValidation,
-};
 use crate::query::QueryGraph;
+use crate::smiles::{self, SmilesWriteOptions};
 use crate::substructure::{PreparedTarget, SubstructureMatchOptions};
 use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
+use crate::{
+    descriptors::canonical_atom_ranking,
+    hydrogens::remove_hydrogens_keeping,
+    perception::aromaticity::{perceive_aromaticity, AromaticityOptions},
+    perception::rings::{perceive_rings, RingPerceptionOptions},
+    perception::valence::{perceive_valence, ValenceOptions},
+};
+use crate::{
+    molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
+    perception::ValenceValidation,
+    stereo::{StereoElement, StereoElementId, StereoElementKind, StereoFocus},
+};
 
 /// Something [`standardize`] did, in terms of the atoms and molecules of the
 /// topology it was given.

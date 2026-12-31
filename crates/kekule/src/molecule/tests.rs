@@ -2,12 +2,15 @@
 //! reject: crate-internal unchecked insertion and the represented-stereo
 //! validator. Tests over the public API live in `tests/molecule_model.rs`.
 use crate::diagnostics::{EditError, EditErrorKind};
-use crate::molecule::{
-    AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
-    StereoElement, StereoElementKind, StereoGroup, StereoGroupKind, StereoViolation,
-};
 use crate::test_fixtures::{carbon, coordinate_axis_graph, element_atom, read_smiles};
 use crate::topology::{AtomIndex, PrunedStereo, TopologyEditor};
+use crate::{
+    molecule::BondOrder,
+    stereo::{
+        AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
+        StereoElement, StereoElementKind, StereoGroup, StereoGroupKind, StereoViolation,
+    },
+};
 
 /// The error publishing `editor` fails with.
 fn finish_error(editor: TopologyEditor) -> EditError {

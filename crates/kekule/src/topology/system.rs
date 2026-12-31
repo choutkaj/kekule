@@ -8,7 +8,7 @@ use super::hierarchy::Hierarchy;
 use super::molecules::Components;
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
 use super::{AtomIndex, TopologyEditor};
-use crate::molecule::{BondOrder, Perception};
+use crate::{molecule::BondOrder, perception::Perception};
 
 /// The represented chemistry of a system: atoms, bonds, represented stereo,
 /// and an optional residue and chain hierarchy.

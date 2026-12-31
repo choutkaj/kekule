@@ -15,10 +15,10 @@
 //! atom's largest allowed valence it is owed, later losses pay it back
 //! first, and publication fails while it is owed.
 use super::{AtomIndex, TopologyEditor};
-use crate::algorithms::is_metal;
 use crate::diagnostics::EditError;
 use crate::molecule::valence_model::allowed_valences;
 use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens};
+use crate::perception::valence::is_metal;
 use std::collections::BTreeMap;
 
 /// The valence a bond of `order` gives each endpoint.

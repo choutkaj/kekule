@@ -103,8 +103,8 @@ macro_rules! graph_reads {
             /// element.
             pub fn stereo_element(
                 &self,
-                id: $crate::molecule::StereoElementId,
-            ) -> Option<&$crate::molecule::StereoElement> {
+                id: $crate::stereo::StereoElementId,
+            ) -> Option<&$crate::stereo::StereoElement> {
                 self.graph.stereo_element(id)
             }
 
@@ -113,7 +113,7 @@ macro_rules! graph_reads {
             pub fn stereo_elements(
                 &self,
             ) -> impl ExactSizeIterator<
-                Item = ($crate::molecule::StereoElementId, &$crate::molecule::StereoElement),
+                Item = ($crate::stereo::StereoElementId, &$crate::stereo::StereoElement),
             > + DoubleEndedIterator
                    + '_ {
                 self.graph.stereo_elements()
@@ -122,7 +122,7 @@ macro_rules! graph_reads {
             /// Represented stereo element IDs in ascending order.
             pub fn stereo_element_ids(
                 &self,
-            ) -> impl ExactSizeIterator<Item = $crate::molecule::StereoElementId>
+            ) -> impl ExactSizeIterator<Item = $crate::stereo::StereoElementId>
                    + DoubleEndedIterator
                    + '_ {
                 self.graph.stereo_element_ids()
@@ -131,8 +131,8 @@ macro_rules! graph_reads {
             /// One enhanced stereo group, or `None` when `id` names no group.
             pub fn stereo_group(
                 &self,
-                id: $crate::molecule::StereoGroupId,
-            ) -> Option<&$crate::molecule::StereoGroup> {
+                id: $crate::stereo::StereoGroupId,
+            ) -> Option<&$crate::stereo::StereoGroup> {
                 self.graph.stereo_group(id)
             }
 
@@ -140,7 +140,7 @@ macro_rules! graph_reads {
             pub fn stereo_groups(
                 &self,
             ) -> impl ExactSizeIterator<
-                Item = ($crate::molecule::StereoGroupId, &$crate::molecule::StereoGroup),
+                Item = ($crate::stereo::StereoGroupId, &$crate::stereo::StereoGroup),
             > + DoubleEndedIterator
                    + '_ {
                 self.graph.stereo_groups()
@@ -172,7 +172,7 @@ macro_rules! graph_reads {
             pub fn cumulated_chain(
                 &self,
                 bond: $crate::topology::BondIndex,
-            ) -> Option<$crate::molecule::CumulatedChain> {
+            ) -> Option<$crate::stereo::CumulatedChain> {
                 self.graph.cumulated_chain(bond)
             }
 
@@ -227,8 +227,8 @@ macro_rules! graph_reads {
             #[allow(dead_code, reason = "each owner uses a different subset")]
             pub(crate) fn require_stereo_element(
                 &self,
-                id: $crate::molecule::StereoElementId,
-            ) -> Result<&$crate::molecule::StereoElement, $crate::diagnostics::EditError> {
+                id: $crate::stereo::StereoElementId,
+            ) -> Result<&$crate::stereo::StereoElement, $crate::diagnostics::EditError> {
                 self.graph.require_stereo_element(id)
             }
         }

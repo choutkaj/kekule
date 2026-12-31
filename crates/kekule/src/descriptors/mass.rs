@@ -1,5 +1,5 @@
 //! Atomic and molecular masses.
-use crate::molecule::Perceived;
+use crate::perception::Perceived;
 
 use super::data::{exact_isotope_mass, most_abundant_isotope, standard_atomic_weight};
 use super::error::{

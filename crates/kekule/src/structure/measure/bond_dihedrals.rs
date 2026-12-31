@@ -1,8 +1,8 @@
-use crate::molecule::{Perceived, Perception};
+use crate::perception::{Perceived, Perception};
 use std::sync::Arc;
 
-use crate::algorithms::{bond_reference_atoms, CipAssignmentOptions};
 use crate::diagnostics::{GeometryError, GeometryErrorKind, TopologyMismatch};
+use crate::stereo::cip::{bond_reference_atoms, CipAssignmentOptions};
 use crate::structure::StructureView;
 use crate::topology::{AtomIndex, BondIndex, Topology};
 use crate::units::Angle;

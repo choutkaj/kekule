@@ -1,9 +1,5 @@
 //! Builder placement on a topology draft and its positions; see
 //! [`crate::build::placement`].
-use crate::algorithms::{
-    AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen, AddedHydrogenOrigin,
-    RemoveHydrogensReport, RetainedHydrogenReason,
-};
 use crate::build::placement::{
     builder_max_valence, domain_input, fragment_names, free_sites, ideal_bond_length,
     perceive_domains, residue_names, unit, AtomDomains, AtomShape, AttachedAtom, AttachedFragment,
@@ -14,18 +10,25 @@ use crate::build::placement::{
     invalid_valence, no_free_position, not_replaceable_hydrogen, stereo_hydrogen,
     unknown_bond_length, unsupported_geometry,
 };
-use crate::ccd::{ComponentLibrary, TemplateSources};
+use crate::components::{ComponentLibrary, TemplateSources};
 use crate::diagnostics::{
     AnalysisError, Countable, EditError, LengthMismatch, LimitExceeded, Resource,
 };
 use crate::fixed_u32_id::FixedId;
+use crate::hydrogens::{
+    AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen, AddedHydrogenOrigin,
+    RemoveHydrogensReport, RetainedHydrogenReason,
+};
 use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
-use crate::molecule::{Atom, BondOrder, Element, StereoCarrier};
 use crate::structure::{GeometryProperties, Structure};
 use crate::topology::editor::placement::DraftHydrogenError;
 use crate::topology::{AtomIndex, BondIndex, EditMap, ResidueIndex, Topology, TopologyEditor};
 use crate::units::Length;
+use crate::{
+    molecule::{Atom, BondOrder, Element},
+    stereo::StereoCarrier,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(doc)]

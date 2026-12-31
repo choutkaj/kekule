@@ -15,9 +15,12 @@ use std::ops::Deref;
 use crate::diagnostics::{Countable, EditError};
 use crate::fixed_u32_id::checked_id;
 use crate::molecule::valence_model;
-use crate::molecule::{
-    AlleneStereo, Atom, AtomRadical, Bond, BondOrder, DoubleBondStereo, Element, ImplicitHydrogens,
-    StereoCarrier, StereoElement, StereoElementId, StereoElementKind,
+use crate::{
+    molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens},
+    stereo::{
+        AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementId,
+        StereoElementKind,
+    },
 };
 use std::num::{NonZeroU16, NonZeroU32};
 

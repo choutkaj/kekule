@@ -1,15 +1,8 @@
 //! Stereo read from SMILES direction marks, Molfile wedges, 3D tetrahedra,
 //! atropisomeric axes and V3000 stereo groups.
 
-use crate::algorithms::AtomPositionSource;
-use crate::io::{
-    canonicalize_molecule_for_publication, BondMark, BondMarkKind, MarkIssue, MarkWarning,
-};
 use crate::math::Point3;
-use crate::molecule::{
-    AxisOrientation, BondOrder, ImplicitHydrogens, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
-};
+use crate::stereo::cleanup::AtomPositionSource;
 use crate::structure::Structure;
 use crate::test_fixtures::{
     carbon, element_atom, implicit_h_wedge_geometry_molblock, perceive,
@@ -20,7 +13,18 @@ use crate::test_fixtures::{
     test_structure, tetrahedral_marked_graph, CanonicalizeFixture,
 };
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
+use crate::{
+    molecule::{BondOrder, ImplicitHydrogens},
+    stereo::{
+        AxisOrientation, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
+        TetrahedralOrientation, TetrahedralStereo,
+    },
+};
 use crate::{molfile, stereo as stereo_api};
+use crate::{
+    normalization::canonicalize_molecule_for_publication,
+    stereo::marks::{BondMark, BondMarkKind, MarkIssue, MarkWarning},
+};
 
 #[test]
 fn equivalent_smiles_direction_tokens_publish_equivalent_canonical_stereo() {

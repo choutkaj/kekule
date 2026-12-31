@@ -1,16 +1,28 @@
 //! Stereo inferred from positions, and its materialization.
 
+use crate::perception::Perceived;
+use crate::stereo::has_allene_stereo;
+use crate::stereo::has_double_bond_stereo;
+use crate::stereo::has_tetrahedral_stereo;
+use crate::stereo::AlleneStereo;
+use crate::stereo::AxisStereo;
+use crate::stereo::DoubleBondStereo;
+use crate::stereo::StereoCarrier;
+use crate::stereo::StereoElement;
+use crate::stereo::StereoElementId;
+use crate::stereo::StereoElementKind;
+use crate::stereo::TetrahedralStereo;
 use std::collections::BTreeMap;
 
-use crate::algorithms::{
+use crate::diagnostics::{ChemistryError, Countable, LengthMismatch};
+use crate::math::Point3;
+use crate::molecule::*;
+use crate::stereo::cleanup::{
     allene_orientation_at, axis_orientation_in, coordinates_contradict, detect_stereo_candidates,
     double_bond_orientation_at, mapped_stereo_elements, perceived_for_stereo, plan_stereo_cleanup,
     stereogenic_axes, tetrahedral_orientation_at, AtomPositionSource, StereoCandidate,
     StereoDetectionOptions, StereoSearchOptions,
 };
-use crate::diagnostics::{ChemistryError, Countable, LengthMismatch};
-use crate::math::Point3;
-use crate::molecule::*;
 use crate::structure::Positions;
 use crate::topology::{EditMap, Topology, TopologyEditor};
 
@@ -87,7 +99,7 @@ pub fn infer_coordinate_stereo(
         )));
     }
     crate::molecule::validate_represented_stereo(mol.graph())
-        .map_err(crate::algorithms::stereo_error::invalid_stereo)?;
+        .map_err(crate::stereo::cleanup::error::invalid_stereo)?;
     let perception = perceived_for_stereo(mol)?;
     let mol = Perceived::unchecked(mol, &perception);
     let candidates = detect_stereo_candidates(
@@ -180,7 +192,7 @@ pub fn materialize_coordinate_stereo(
     let created_elements = add_inferred(&mut editor, inferred.elements)?;
     editor
         .validate_stereo()
-        .map_err(crate::algorithms::stereo_error::invalid_stereo)?;
+        .map_err(crate::stereo::cleanup::error::invalid_stereo)?;
     let (published, map, ids) = publish_stereo_edit(editor)?;
     Ok((
         published,
@@ -202,7 +214,7 @@ fn add_inferred(
         .map(|element| {
             editor
                 .add_stereo_element(element)
-                .map_err(crate::algorithms::stereo_error::could_not_create_element)
+                .map_err(crate::stereo::cleanup::error::could_not_create_element)
         })
         .collect()
 }
@@ -228,7 +240,7 @@ pub(super) fn publish_stereo_edit(
         .collect::<Vec<_>>();
     let (published, map) = editor
         .publish()
-        .map_err(crate::algorithms::stereo_error::could_not_finish)?;
+        .map_err(crate::stereo::cleanup::error::could_not_finish)?;
     let ids = mapped_stereo_elements(
         before.iter().map(|(id, element)| (*id, element)),
         &map,

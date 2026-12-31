@@ -4,8 +4,9 @@ use super::data;
 use super::formula::add_count;
 use super::{average_mass, molecular_formula, monoisotopic_mass};
 use crate::diagnostics::ChemistryErrorKind;
-use crate::molecule::{
-    Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perceived, Perception,
+use crate::{
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    perception::{Perceived, Perception},
 };
 
 fn element(symbol: &str) -> Element {

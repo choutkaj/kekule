@@ -1,12 +1,14 @@
 use super::*;
 use crate::diagnostics::{LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::Perceived;
-use crate::molecule::{
-    DoubleBondOrientation, Element, RingBasisState, RingPerception, StereoElementKind,
-};
+use crate::perception::Perceived;
 use crate::query::{AtomPredicate, BondPredicate, QueryBond, QueryStereoConstraint};
 use crate::topology::BondIndex;
+use crate::{
+    molecule::Element,
+    perception::{RingBasisState, RingPerception},
+    stereo::{DoubleBondOrientation, StereoElementKind},
+};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

@@ -3,8 +3,11 @@
 //! applies the removals at `finish`.
 use crate::diagnostics::EditError;
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{Atom, Bond, CumulatedChain, StereoElement, StereoElementId};
-use crate::molecule::{StereoGroup, StereoGroupId};
+use crate::stereo::{StereoGroup, StereoGroupId};
+use crate::{
+    molecule::{Atom, Bond},
+    stereo::{CumulatedChain, StereoElement, StereoElementId},
+};
 
 use super::super::graph::{Graph, Kept};
 use super::super::system::LayoutId;

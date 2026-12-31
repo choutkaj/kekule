@@ -8,8 +8,8 @@
 //! The pairing that includes the most target atoms wins, then the one that
 //! keeps the target bond's order, then the one that keeps the most fragment
 //! double bonds.
-use crate::algorithms::{search_matchings, MatchOrder};
 use crate::molecule::BondOrder;
+use crate::perception::aromaticity::kekulization::{search_matchings, MatchOrder};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 use std::collections::{BTreeMap, BTreeSet};

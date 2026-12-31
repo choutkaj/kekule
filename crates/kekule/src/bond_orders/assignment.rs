@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::algorithms::{
+use crate::bond_orders::{
     assign_orders_from_geometry, GeometryAlternative, GeometryAssignment, GeometryAtom,
     GeometryBond, GeometrySettings,
 };

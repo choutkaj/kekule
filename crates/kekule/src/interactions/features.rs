@@ -2,17 +2,20 @@
 
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::Perceived;
-use crate::molecule::Perception;
+use crate::perception::Perceived;
+use crate::perception::Perception;
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::algorithms::{complete_ring_set, is_metal, perceive_molecule};
 use crate::math::{self, Point3, Vector3};
 use crate::molecule::{BondOrder, Element};
 use crate::structure::AsStructureView;
 use crate::topology::{AtomIndex, Topology};
+use crate::{
+    perception::valence::is_metal,
+    perception::{complete_ring_set, perceive_molecule},
+};
 
 /// The sign of a charged group's charge. Closed: a charge is positive or
 /// negative.

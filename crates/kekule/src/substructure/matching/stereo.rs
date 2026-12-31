@@ -1,5 +1,5 @@
-use crate::molecule::{StereoCarrier, StereoElementKind};
 use crate::query::{QueryGraph, QueryStereoConstraint};
+use crate::stereo::{StereoCarrier, StereoElementKind};
 use crate::topology::AtomIndex;
 use crate::topology::Topology;
 
@@ -9,7 +9,7 @@ use crate::topology::Topology;
 #[derive(Default)]
 pub(super) struct GroupMatches {
     target_variables:
-        std::collections::BTreeMap<crate::molecule::StereoGroupId, (Option<usize>, bool)>,
+        std::collections::BTreeMap<crate::stereo::StereoGroupId, (Option<usize>, bool)>,
 }
 
 impl GroupMatches {
@@ -21,7 +21,7 @@ impl GroupMatches {
         query_center: crate::query::QueryAtomId,
         inverted: Option<bool>,
     ) -> bool {
-        use crate::molecule::StereoGroupKind as K;
+        use crate::stereo::StereoGroupKind as K;
         let Some(element) = target.stereo_elements().find_map(|(_, e)| match &e.kind {
             StereoElementKind::Tetrahedral(s) if s.center == center && s.orientation.is_some() => {
                 Some(e)

@@ -8,14 +8,17 @@ use super::frame::State;
 use super::options::TautomerOptions;
 use super::score::score;
 use super::transforms::TautomerTransform;
-use crate::algorithms::mapped_stereo_elements;
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::EditError;
 use crate::diagnostics::{Cancellation, ChemistryError};
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{BondOrder, ImplicitHydrogens, StereoElement};
+use crate::stereo::cleanup::mapped_stereo_elements;
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
+use crate::{
+    molecule::{BondOrder, ImplicitHydrogens},
+    stereo::StereoElement,
+};
 
 /// Whether an enumeration found every tautomer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -264,7 +267,7 @@ impl<'a> Publisher<'a> {
             .collect()
     }
 
-    fn cleared_ids(&self) -> impl Iterator<Item = crate::molecule::StereoElementId> + '_ {
+    fn cleared_ids(&self) -> impl Iterator<Item = crate::stereo::StereoElementId> + '_ {
         mapped_stereo_elements(
             self.input.graph().stereo_elements(),
             &self.closure.removal.edit_map,

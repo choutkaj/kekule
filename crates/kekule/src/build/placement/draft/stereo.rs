@@ -3,12 +3,12 @@
 //! realizes the stored one; a configuration the atoms already contradict is
 //! left as found.
 use super::Placement;
-use crate::algorithms::tetrahedral_orientation_from_points;
 use crate::build::placement::stereo_placement;
 use crate::build::placement::unit;
 use crate::diagnostics::AnalysisError;
 use crate::math::{Point3, Vector3};
-use crate::molecule::{StereoCarrier, TetrahedralOrientation};
+use crate::stereo::cleanup::tetrahedral_orientation_from_points;
+use crate::stereo::{StereoCarrier, TetrahedralOrientation};
 use crate::topology::editor::placement::StoredCenter;
 use crate::topology::AtomIndex;
 

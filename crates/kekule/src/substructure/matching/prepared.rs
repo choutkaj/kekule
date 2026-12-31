@@ -1,5 +1,5 @@
 use super::*;
-use crate::molecule::Perceived;
+use crate::perception::Perceived;
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 

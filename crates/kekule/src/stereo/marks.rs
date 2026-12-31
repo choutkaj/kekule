@@ -6,7 +6,7 @@
 //! elements to its draft.
 mod decode;
 
-pub use crate::algorithms::AtomPositionSource;
+pub use crate::stereo::cleanup::AtomPositionSource;
 pub(crate) use decode::could_not_create_stereo_element;
 pub(crate) use decode::{
     allene_end_substituents, has_specified_double_bond_stereo, keeps_source_stereo,

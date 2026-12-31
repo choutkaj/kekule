@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-use crate::ccd::{dictionary_code, ComponentLibrary, ComponentLinking, TemplateSources};
+use crate::components::{dictionary_code, ComponentLibrary, ComponentLinking, TemplateSources};
 use crate::molecule::BondOrder;
 use crate::topology::polymer::PolymerKind;
 use crate::topology::{AtomIndex, ResidueView, Topology};

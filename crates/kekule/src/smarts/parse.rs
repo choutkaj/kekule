@@ -223,7 +223,7 @@ fn install_cx_groups(
     if fields.trim().is_empty() {
         return Ok(query);
     }
-    use crate::molecule::StereoGroupKind as K;
+    use crate::stereo::StereoGroupKind as K;
     let fail = |message| syntax_error(span.clone(), message);
     let mut groups = BTreeMap::<(u8, usize), (K, Vec<QueryAtomId>)>::new();
     let mut current = None;
@@ -1258,8 +1258,8 @@ impl<'a> BracketParser<'a> {
             }
             b'@' => {
                 let (mut stereo, end) = AtomStereo::parse(self.source, self.cursor, self.base)?;
-                let same = stereo.orientation == crate::molecule::TetrahedralOrientation::Clockwise;
-                stereo.orientation = crate::molecule::TetrahedralOrientation::Clockwise;
+                let same = stereo.orientation == crate::stereo::TetrahedralOrientation::Clockwise;
+                stereo.orientation = crate::stereo::TetrahedralOrientation::Clockwise;
                 if let Some(existing) = &self.stereo {
                     if existing.inline_hydrogen != stereo.inline_hydrogen {
                         return Err(

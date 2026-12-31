@@ -44,7 +44,6 @@ mod hierarchy_views;
 mod ids;
 mod lookup;
 mod molecules;
-mod perception;
 pub mod polymer;
 mod properties;
 pub(crate) mod reads;

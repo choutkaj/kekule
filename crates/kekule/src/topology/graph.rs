@@ -14,7 +14,10 @@ use crate::fixed_u32_id::FixedId;
 use std::fmt;
 
 use super::{AtomIndex, BondIndex};
-use crate::molecule::{Atom, Bond, StereoElement, StereoElementId, StereoGroup, StereoGroupId};
+use crate::{
+    molecule::{Atom, Bond},
+    stereo::{StereoElement, StereoElementId, StereoGroup, StereoGroupId},
+};
 
 /// Authoritative represented chemistry: atoms, bonds, adjacency, and
 /// represented stereochemistry, in dense columns. Counts are constant time

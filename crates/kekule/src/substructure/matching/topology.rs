@@ -1,6 +1,6 @@
 use super::*;
 use crate::diagnostics::TopologyMismatch;
-use crate::molecule::{Perceived, Perception};
+use crate::perception::{Perceived, Perception};
 use crate::topology::{AtomIndex, Topology};
 use std::ops::ControlFlow;
 use std::sync::Arc;

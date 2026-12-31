@@ -1,19 +1,38 @@
 //! Source stereo marks (directional bonds, wedges, crossed and drawn double
 //! bonds) decoded into stereo elements.
+use crate::stereo::has_allene_stereo;
+use crate::stereo::has_axis_stereo;
+use crate::stereo::has_double_bond_stereo;
+use crate::stereo::has_tetrahedral_stereo;
+use crate::stereo::AlleneStereo;
+use crate::stereo::AxisOrientation;
+use crate::stereo::AxisStereo;
+use crate::stereo::CumulatedChainCenter;
+use crate::stereo::DoubleBondOrientation;
+use crate::stereo::DoubleBondStereo;
+use crate::stereo::StereoCarrier;
+use crate::stereo::StereoElement;
+use crate::stereo::StereoElementKind;
+use crate::stereo::StereoViolation;
+use crate::stereo::TetrahedralOrientation;
+use crate::stereo::TetrahedralStereo;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::algorithms::AtomPositionSource;
-use crate::algorithms::{
-    allene_orientation_at, atom_axis_carriers, atom_is_atropisomeric_sp2_endpoint,
-    compute_ring_membership, coordinates_are_planar, double_bond_geometry_is_supported,
-    tetrahedral_orientation_from_points,
-};
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind, EditError, EditErrorKind};
 use crate::math::{Point3, Vector3};
-use crate::molecule::RingMembership;
 use crate::molecule::*;
+use crate::perception::RingMembership;
+use crate::stereo::cleanup::AtomPositionSource;
 use crate::topology::Topology;
+use crate::{
+    perception::rings::compute_ring_membership,
+    stereo::cleanup::{
+        allene_orientation_at, atom_axis_carriers, atom_is_atropisomeric_sp2_endpoint,
+        coordinates_are_planar, double_bond_geometry_is_supported,
+        tetrahedral_orientation_from_points,
+    },
+};
 
 /// A stereo mark a source states on a bond, drawn from `from`, one of its
 /// atoms.
@@ -186,7 +205,7 @@ pub struct MarkedStereo {
 /// Whether interpretation keeps a decoded or asserted source stereo element.
 /// `e_z_double_bonds` names the double bonds and odd cumulenes' middle bonds
 /// that can have E/Z, as
-/// [`locally_eligible_double_bonds`](crate::algorithms::locally_eligible_double_bonds)
+/// [`locally_eligible_double_bonds`](crate::stereo::cleanup::locally_eligible_double_bonds)
 /// gives them: not aromatic, and no endpoint with two identical terminal
 /// ligands. Coordinates specify no configuration elsewhere, so a specified
 /// one there is dropped; an unknown one is kept anywhere. `None`, for a
@@ -397,7 +416,7 @@ pub(crate) fn source_tetrahedral_carriers(
     if declared_hydrogens == 0
         && carriers.len() == 3
         && (stable_tetrahedral_lone_pair_center(atom.element.symbol())
-            || crate::algorithms::nitrogen_lone_pair_is_stereogenic(molecule, center))
+            || crate::stereo::cleanup::nitrogen_lone_pair_is_stereogenic(molecule, center))
     {
         carriers.push(StereoCarrier::ImplicitLonePair);
         return Some(carriers);
@@ -409,7 +428,7 @@ pub(crate) fn source_tetrahedral_carriers(
         carriers.push(StereoCarrier::ImplicitHydrogen);
     }
     // A protonated amine's configuration does not survive hydrogen exchange.
-    (!crate::algorithms::nitrogen_exchanges_hydrogen(molecule, center, &carriers))
+    (!crate::stereo::cleanup::nitrogen_exchanges_hydrogen(molecule, center, &carriers))
         .then_some(carriers)
 }
 
@@ -1328,7 +1347,7 @@ fn assemble_molfile_double_bonds(
         let orientation = if unknown_marks.is_empty() {
             // Every pair of substituents across the bond must agree.
             let Some(orientation) = geometry.and_then(|geometry| {
-                crate::algorithms::double_bond_orientation_at(
+                crate::stereo::cleanup::double_bond_orientation_at(
                     molecule,
                     geometry,
                     &DoubleBondStereo {

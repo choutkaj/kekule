@@ -1,6 +1,6 @@
 use super::*;
-use crate::molecule::{StereoElementId, StereoGroupId};
 use crate::query::{QueryAtomId, QueryBondId};
+use crate::stereo::{StereoElementId, StereoGroupId};
 use crate::topology::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
 
 const MAX_SLOT: usize = u32::MAX as usize;
