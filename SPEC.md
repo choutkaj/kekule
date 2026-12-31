@@ -62,7 +62,9 @@ only the workspace's own crates share, such as error constructors,
 cancellation and parallel helpers, reader steps, editor internals, and the
 fields native persistence reads, is public but `#[doc(hidden)]`, outside the
 API, and may change in any release; it is never a second path to a documented
-item. Readers build topologies with the public editor and call the public
+item. Hidden plumbing only shrinks: an invariant test holds each crate's
+count of `#[doc(hidden)]` items at a checked-in number, a change that hides
+fewer lowers it, and no change raises it. Readers build topologies with the public editor and call the public
 kernels of `kekule-chem`. SMILES and SMARTS live in `kekule-chem` because
 canonical labels, tautomers, and standardization use them. Trajectories are a
 separate crate because their codecs need only a geometry and a frame grammar;

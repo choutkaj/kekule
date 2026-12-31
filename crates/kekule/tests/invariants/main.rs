@@ -7,6 +7,7 @@ mod contract;
 mod support;
 
 mod corpus;
+mod hidden_items;
 mod module_paths;
 mod molfile;
 mod perception;
