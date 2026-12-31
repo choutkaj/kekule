@@ -69,7 +69,7 @@ mod inspect;
 mod restore;
 
 use crate::diagnostics::{DiagnosticKind, Format, FormatError};
-use crate::formats::macromolecular::{StructureInterpretation, StructureSetInterpretation};
+use crate::formats::{StructureInterpretation, StructureSetInterpretation};
 use crate::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
 use crate::structure::{Structure, StructureSet};
 use crate::topology::Topology;

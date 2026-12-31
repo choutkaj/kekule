@@ -13,11 +13,16 @@ use crate::topology::AtomIndex;
 /// that places it; [`Crystal::image`](crate::crystal::Crystal::image) gives its position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SymmetryLink {
-    pub(crate) atoms: [AtomIndex; 2],
-    pub(crate) copies: [SymmetryCopy; 2],
-    pub(crate) connection_id: Option<String>,
-    pub(crate) connection_type: String,
-    pub(crate) source_line: Option<usize>,
+    #[doc(hidden)]
+    pub atoms: [AtomIndex; 2],
+    #[doc(hidden)]
+    pub copies: [SymmetryCopy; 2],
+    #[doc(hidden)]
+    pub connection_id: Option<String>,
+    #[doc(hidden)]
+    pub connection_type: String,
+    #[doc(hidden)]
+    pub source_line: Option<usize>,
 }
 
 impl SymmetryLink {

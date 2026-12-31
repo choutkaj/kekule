@@ -76,7 +76,8 @@ impl<'c> ResidueTemplate<'c> {
 
 impl<'c> TemplateSources<'c> {
     /// The caller's library alone, without a dictionary.
-    pub(crate) const fn of_caller(caller: Option<&'c ComponentLibrary>) -> Self {
+    #[doc(hidden)]
+    pub const fn of_caller(caller: Option<&'c ComponentLibrary>) -> Self {
         Self {
             caller,
             dictionary: None,
@@ -94,7 +95,8 @@ impl<'c> TemplateSources<'c> {
 
     /// The template of a component by its name alone, and its protonation
     /// variants.
-    pub(crate) fn named(self, id: &str) -> Option<(&'c Component, Vec<&'c Component>)> {
+    #[doc(hidden)]
+    pub fn named(self, id: &str) -> Option<(&'c Component, Vec<&'c Component>)> {
         let template = self
             .libraries()
             .find_map(|library| ResidueTemplate::new(library, id))?;

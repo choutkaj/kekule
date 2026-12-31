@@ -15,19 +15,27 @@ pub(crate) struct ChainLabels {
 
 /// The source labels of one residue.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ResidueLabels {
-    pub(crate) name: Arc<str>,
-    pub(crate) label_comp_id: Option<Arc<str>>,
-    pub(crate) author_comp_id: Option<Arc<str>>,
-    pub(crate) label_seq_id: Option<i32>,
-    pub(crate) author_seq_id: Option<Arc<str>>,
-    pub(crate) insertion_code: Option<Arc<str>>,
+#[doc(hidden)]
+pub struct ResidueLabels {
+    #[doc(hidden)]
+    pub name: Arc<str>,
+    #[doc(hidden)]
+    pub label_comp_id: Option<Arc<str>>,
+    #[doc(hidden)]
+    pub author_comp_id: Option<Arc<str>>,
+    #[doc(hidden)]
+    pub label_seq_id: Option<i32>,
+    #[doc(hidden)]
+    pub author_seq_id: Option<Arc<str>>,
+    #[doc(hidden)]
+    pub insertion_code: Option<Arc<str>>,
 }
 
 impl ResidueLabels {
     /// The labels of a new residue, whose name is also its label component
     /// identifier until [`Self::with_component_ids`] replaces it.
-    pub(crate) fn new(
+    #[doc(hidden)]
+    pub fn new(
         name: String,
         label_seq_id: Option<i32>,
         author_seq_id: Option<String>,
@@ -45,7 +53,8 @@ impl ResidueLabels {
     }
 
     /// These labels with other label and author component identifiers.
-    pub(crate) fn with_component_ids(
+    #[doc(hidden)]
+    pub fn with_component_ids(
         &self,
         label_comp_id: Option<String>,
         author_comp_id: Option<String>,
@@ -59,7 +68,8 @@ impl ResidueLabels {
 
     /// These labels with another name, which is also the label and author
     /// component identifier where they state one.
-    pub(crate) fn renamed(&self, name: String) -> Self {
+    #[doc(hidden)]
+    pub fn renamed(&self, name: String) -> Self {
         let name = Arc::<str>::from(name);
         Self {
             label_comp_id: self.label_comp_id.as_ref().map(|_| Arc::clone(&name)),
@@ -71,7 +81,8 @@ impl ResidueLabels {
 
     /// The component identifier classification reads: the label one, else
     /// the author one, else the name.
-    pub(crate) fn component(&self) -> &str {
+    #[doc(hidden)]
+    pub fn component(&self) -> &str {
         self.label_comp_id
             .as_deref()
             .or(self.author_comp_id.as_deref())

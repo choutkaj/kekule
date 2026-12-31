@@ -103,13 +103,20 @@ pub enum SequenceSource {
 /// else the monomers' codes joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolymerEntity {
-    pub(crate) id: String,
-    pub(crate) polymer_type: Option<EntityPolymerType>,
-    pub(crate) monomers: Vec<EntityMonomer>,
-    pub(crate) monomers_source: SequenceSource,
-    pub(crate) sequence: String,
-    pub(crate) sequence_source: SequenceSource,
-    pub(crate) instances: Vec<PolymerEntityInstance>,
+    #[doc(hidden)]
+    pub id: String,
+    #[doc(hidden)]
+    pub polymer_type: Option<EntityPolymerType>,
+    #[doc(hidden)]
+    pub monomers: Vec<EntityMonomer>,
+    #[doc(hidden)]
+    pub monomers_source: SequenceSource,
+    #[doc(hidden)]
+    pub sequence: String,
+    #[doc(hidden)]
+    pub sequence_source: SequenceSource,
+    #[doc(hidden)]
+    pub instances: Vec<PolymerEntityInstance>,
 }
 
 impl PolymerEntity {
@@ -153,10 +160,14 @@ impl PolymerEntity {
 /// One monomer of a polymer entity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntityMonomer {
-    pub(crate) number: i32,
-    pub(crate) component_id: String,
-    pub(crate) alternatives: Vec<String>,
-    pub(crate) code: ResidueCode,
+    #[doc(hidden)]
+    pub number: i32,
+    #[doc(hidden)]
+    pub component_id: String,
+    #[doc(hidden)]
+    pub alternatives: Vec<String>,
+    #[doc(hidden)]
+    pub code: ResidueCode,
 }
 
 impl EntityMonomer {
@@ -188,10 +199,14 @@ impl EntityMonomer {
 /// One instance of a polymer entity, a `label_asym_id`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolymerEntityInstance {
-    pub(crate) asym_id: String,
-    pub(crate) author_chain_id: Option<String>,
-    pub(crate) chain: Option<ChainIndex>,
-    pub(crate) positions: Vec<SequencePosition>,
+    #[doc(hidden)]
+    pub asym_id: String,
+    #[doc(hidden)]
+    pub author_chain_id: Option<String>,
+    #[doc(hidden)]
+    pub chain: Option<ChainIndex>,
+    #[doc(hidden)]
+    pub positions: Vec<SequencePosition>,
 }
 
 impl PolymerEntityInstance {
@@ -223,9 +238,12 @@ impl PolymerEntityInstance {
 /// author numbering.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SequencePosition {
-    pub(crate) residue: Option<ResidueIndex>,
-    pub(crate) author_seq_id: Option<String>,
-    pub(crate) insertion_code: Option<String>,
+    #[doc(hidden)]
+    pub residue: Option<ResidueIndex>,
+    #[doc(hidden)]
+    pub author_seq_id: Option<String>,
+    #[doc(hidden)]
+    pub insertion_code: Option<String>,
 }
 
 impl SequencePosition {

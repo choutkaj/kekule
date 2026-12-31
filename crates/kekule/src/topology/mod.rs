@@ -63,8 +63,10 @@ pub(crate) use editor::validate_represented_stereo_in;
 pub use editor::{
     AtomMut, EditMap, PrunedStereo, RepeatedSeparation, StereoRecheck, TopologyEditor,
 };
+pub(crate) use hierarchy::Hierarchy;
 pub use hierarchy::HierarchyIdKind;
-pub(crate) use hierarchy::{Hierarchy, ResidueLabels};
+#[doc(hidden)]
+pub use hierarchy::ResidueLabels;
 pub use hierarchy_views::{ChainView, ResidueView};
 pub use ids::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
 #[doc(hidden)]

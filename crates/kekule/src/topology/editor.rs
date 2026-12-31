@@ -271,7 +271,8 @@ impl TopologyEditor {
     }
 
     /// Whole-table access for interpreters that assemble draft annotations.
-    pub(crate) fn properties_storage_mut(&mut self) -> &mut TopologyProperties {
+    #[doc(hidden)]
+    pub fn properties_storage_mut(&mut self) -> &mut TopologyProperties {
         &mut self.properties
     }
 

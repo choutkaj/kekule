@@ -475,7 +475,8 @@ impl TopologyEditor {
 
     /// Adds a residue with `labels` to `chain`, at its end or `offset`
     /// places after an anchor residue of it.
-    pub(crate) fn insert_residue(
+    #[doc(hidden)]
+    pub fn insert_residue(
         &mut self,
         chain: ChainIndex,
         anchor: Option<(ResidueIndex, usize)>,

@@ -70,7 +70,8 @@ impl StructureProvenance {
     /// Whether every atom, chain, residue, and symmetry operation this
     /// provenance names exists in `topology` and in its crystal; see
     /// [`SourcedStructure::from_parts`].
-    pub(crate) fn check(&self, topology: &Topology) -> Result<(), EditError> {
+    #[doc(hidden)]
+    pub fn check(&self, topology: &Topology) -> Result<(), EditError> {
         let recorded = (self.atoms.iter().enumerate())
             .filter(|(_, atom)| atom.is_some())
             .map(|(index, _)| AtomIndex::from_index(index));

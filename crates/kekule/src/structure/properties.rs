@@ -186,11 +186,13 @@ impl GeometryProperties {
         self.owner.is_empty() && !self.atoms.has_data()
     }
 
-    pub(crate) fn owner_mut(&mut self) -> &mut OwnerProperties {
+    #[doc(hidden)]
+    pub fn owner_mut(&mut self) -> &mut OwnerProperties {
         &mut self.owner
     }
 
-    pub(crate) fn atoms_mut(&mut self) -> &mut PropertyTable<AtomIndex> {
+    #[doc(hidden)]
+    pub fn atoms_mut(&mut self) -> &mut PropertyTable<AtomIndex> {
         &mut self.atoms
     }
 

@@ -139,7 +139,8 @@ impl<R: PropertyRow> PropertyTable<R> {
 }
 
 impl<R> PropertyTable<R> {
-    pub(crate) fn new(len: usize) -> Self {
+    #[doc(hidden)]
+    pub fn new(len: usize) -> Self {
         Self {
             len,
             columns: BTreeMap::new(),
@@ -168,7 +169,8 @@ impl<R> PropertyTable<R> {
     ///
     /// Replacing a real column keeps its unit and converts compatible input
     /// values to it. An all-missing input removes the key.
-    pub(crate) fn insert(
+    #[doc(hidden)]
+    pub fn insert(
         &mut self,
         key: PropertyKey,
         mut column: PropertyColumn,
