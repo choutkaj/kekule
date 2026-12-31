@@ -39,11 +39,10 @@ pub(crate) use document::parse_data_items;
 pub use document::{SdfDataField, SdfRead, SdfReadOptions, SdfRecords};
 pub(crate) use structure_set::sdf_structure_set;
 pub(crate) use write::{write_sdf, write_sdf_to};
-pub use write::{SdfRecordSource, SdfWriteInput, SdfWriteOptions, SDF_ENERGY_FIELD};
+pub use write::{SdfRecordSource, SdfWriteInput, SdfWriteOptions, ENERGY_FIELD};
 
-pub use self::SDF_ENERGY_FIELD as ENERGY_FIELD;
 pub use entry_points::read;
 pub use entry_points::records;
 pub use entry_points::structure_set;
 pub use entry_points::write;
-pub use entry_points::write_to; // TODO visibility
+pub use entry_points::write_to;

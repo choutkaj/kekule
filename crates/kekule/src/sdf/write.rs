@@ -37,7 +37,7 @@ impl From<MolfileWriteOptions> for SdfWriteOptions {
 /// ([`PropertyUnit::KilojoulePerMole`](crate::properties::PropertyUnit::KilojoulePerMole)).
 /// Kekule neither requires nor reserves it: it is the one name for hosts
 /// that exchange energies through SDF, so that their files agree.
-pub const SDF_ENERGY_FIELD: &str = "kekule.energy";
+pub const ENERGY_FIELD: &str = "kekule.energy";
 
 /// An SDF record carries a geometry's own properties as data fields.
 const SDF_CARRIES: Carries = Carries {
