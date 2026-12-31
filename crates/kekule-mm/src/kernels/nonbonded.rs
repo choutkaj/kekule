@@ -27,7 +27,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kekule_core::math::{Point3, Vector3};
-use kekule_potentials::{SingularGeometry, TermKey};
+use kekule_potentials::names::terms;
+use kekule_potentials::SingularGeometry;
 
 use super::neighbors::{NeighborList, INDEX, SCALED};
 use super::{singular, Gradients, Singular, ELECTROSTATICS, MIN_DISTANCE_SQUARED, VAN_DER_WAALS};
@@ -518,7 +519,7 @@ impl Nonbonded {
             if let Some(k) = pair {
                 let other = (block.partner[k] & INDEX) as usize;
                 return Err(singular(
-                    TermKey::NONBONDED_PAIR,
+                    terms::NONBONDED_PAIR,
                     &[atom.min(other), atom.max(other)],
                     SingularGeometry::CoincidentAtoms,
                 ));

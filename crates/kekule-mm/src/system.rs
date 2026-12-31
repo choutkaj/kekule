@@ -298,7 +298,8 @@ impl MmSystem {
     /// use kekule::structure::{Positions, Structure};
     /// use kekule::topology::AtomIndex;
     /// use kekule_mm::{MmPotential, MmSystem};
-    /// use kekule_potentials::{ComponentKey, Potential};
+    /// use kekule_potentials::names::components;
+    /// use kekule_potentials::Potential;
     ///
     /// // Two ions 1 nm apart, with no terms of their own.
     /// let topology = smiles::read("[Na+].[Cl-]", &Default::default())?.topology;
@@ -309,7 +310,7 @@ impl MmSystem {
     ///     .with_electrostatics(vec![1.0, -1.0])?;
     /// let potential = MmPotential::new(system);
     /// let energy = potential.energy(structure.as_structure_view())?;
-    /// let coulomb = energy.component(&ComponentKey::ELECTROSTATICS).unwrap();
+    /// let coulomb = energy.component(components::ELECTROSTATICS).unwrap();
     /// // -k_e e^2 / (1 nm), with k_e = 138.935... kJ nm / (mol e^2).
     /// assert!((coulomb.as_kj_per_mol() + 138.935).abs() < 1e-3);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
