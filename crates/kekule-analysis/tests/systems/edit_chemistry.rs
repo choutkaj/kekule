@@ -42,7 +42,7 @@ fn deleting_a_substituent_gives_its_fixed_neighbor_a_hydrogen() {
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Fixed(1));
     for index in 0..6 {
         let atom = AtomIndex::new(index);
-        assert_eq!(perception.total_hydrogens(&edited, atom), Some(1));
+        assert_eq!(perception.total_hydrogens(atom), Some(1));
     }
 }
 
@@ -65,7 +65,7 @@ fn deleting_an_explicit_hydrogen_keeps_the_count_of_a_fixed_parent() {
     let oxygen = AtomIndex::new(0);
     assert_eq!(hydrogens(edited.topology(), 0), ImplicitHydrogens::Fixed(1));
     assert_eq!(
-        Perception::empty(edited.topology()).total_hydrogens(edited.topology(), oxygen),
+        Perception::empty(edited.topology()).total_hydrogens(oxygen),
         Some(2)
     );
 }
@@ -728,10 +728,7 @@ fn a_deleted_hydrogen_carrier_leaves_its_parent_count_as_settled() {
     let edited = published(editor);
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Inferred);
     let perception = Perception::of(&edited).unwrap();
-    assert_eq!(
-        perception.total_hydrogens(&edited, AtomIndex::new(0)),
-        Some(1)
-    );
+    assert_eq!(perception.total_hydrogens(AtomIndex::new(0)), Some(1));
     assert_eq!(edited.stereo_elements().count(), 1);
 
     // A fixed radical centre gains no hydrogen, so the stereo the deleted

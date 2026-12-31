@@ -86,7 +86,9 @@ impl TopologyEditor {
                 .flatten()
                 .collect();
             let doubly_bonded_carbon_or_nitrogen = bonds.iter().any(|(_, bond)| {
-                let neighbor = bond.other_atom(phosphorus);
+                let neighbor = bond
+                    .other_atom(phosphorus)
+                    .expect("the bond joins the atom");
                 bond.order == BondOrder::Double
                     && graph
                         .atom(neighbor)
@@ -150,7 +152,7 @@ fn neutral_partners<'a>(
         .into_iter()
         .flatten()
         .filter_map(move |(id, bond)| {
-            let neighbor = bond.other_atom(atom);
+            let neighbor = bond.other_atom(atom).expect("the bond joins the atom");
             let value = graph.atom(neighbor)?;
             (bond.order == order && value.element.symbol() == symbol && value.formal_charge == 0)
                 .then_some((id, neighbor))

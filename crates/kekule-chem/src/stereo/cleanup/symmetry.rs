@@ -545,7 +545,7 @@ pub(super) fn cage_pair(mol: &Topology, a: AtomIndex, b: AtomIndex) -> bool {
             if matches!(bond.order(), BondOrder::Zero | BondOrder::Dative) {
                 continue;
             }
-            let next = bond.other_atom(atom);
+            let next = bond.other_atom(atom).expect("the bond joins the atom");
             if next == b {
                 if !interior.is_empty() {
                     paths.push(interior.clone());

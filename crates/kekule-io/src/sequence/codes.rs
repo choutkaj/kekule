@@ -204,7 +204,7 @@ fn covalent_neighbours(
         .incident_bonds(atom)
         .expect("residue atoms are topology atoms")
         .filter(|(_, bond)| bond.order() != BondOrder::Dative)
-        .map(move |(_, bond)| bond.other_atom(atom))
+        .map(move |(_, bond)| bond.other_atom(atom).expect("the bond joins the atom"))
 }
 
 /// Whether no atom of a residue has a bond, as in a Cα trace, so that bonds

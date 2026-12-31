@@ -90,7 +90,7 @@ fn long_chain_ring_and_smiles_traversals_are_stack_safe() {
 
     let written = smiles_api::write(
         crate::perception::Perceived::new(&molecule, &perception).unwrap(),
-        smiles_api::SmilesWriteOptions::default(),
+        smiles_api::SmilesWriteOptions::ordinary(),
     )
     .map(|(text, _)| text)
     .expect("long chain should write");

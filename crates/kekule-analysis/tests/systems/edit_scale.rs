@@ -331,8 +331,8 @@ fn assert_perceived_as_molecules(topology: &Topology, perception: &Perception, c
                 "{context}: ring membership of {atom}"
             );
             assert_eq!(
-                perception.implicit_hydrogens(topology, atom),
-                alone_perception.implicit_hydrogens(&alone, local),
+                perception.implicit_hydrogens(atom),
+                alone_perception.implicit_hydrogens(local),
                 "{context}: hydrogens of {atom}"
             );
         }
@@ -1064,7 +1064,7 @@ fn kras_atoms(topology: &Topology) -> [AtomIndex; 12] {
         site(*chain_a.last().unwrap(), "CA"),
         inhibitor(&|atom| {
             perception.atom_is_aromatic(atom) == Some(true)
-                && perception.implicit_hydrogens(topology, atom).unwrap_or(0) > 0
+                && perception.implicit_hydrogens(atom).unwrap_or(0) > 0
         }),
         named("PHE", "CZ"),
         inhibitor(&|atom| topology.neighbors(atom).unwrap().count() == 1),

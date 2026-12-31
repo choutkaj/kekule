@@ -114,7 +114,7 @@ impl Frame {
             let mut counts = Perception::empty(heavy);
             if heavy
                 .atom_ids()
-                .any(|atom| counts.implicit_hydrogens(heavy, atom).is_none())
+                .any(|atom| counts.implicit_hydrogens(atom).is_none())
             {
                 perceive_valence(heavy, &mut counts, permissive).map_err(perception)?;
             }
@@ -127,7 +127,7 @@ impl Frame {
         let hydrogens = heavy
             .atom_ids()
             .map(|atom| {
-                let count = (after.implicit_hydrogens(&heavy, atom)).expect("counts are resolved");
+                let count = (after.implicit_hydrogens(atom)).expect("counts are resolved");
                 u8::try_from(count).expect("a hydrogen count fits its declaration")
             })
             .collect::<Vec<_>>();
@@ -182,7 +182,14 @@ impl Frame {
                 let mut neighbors = molecule
                     .incident_bonds(atom)
                     .expect("live atom")
-                    .map(|(id, bond)| (bond.other_atom(atom).index(), id.index()))
+                    .map(|(id, bond)| {
+                        (
+                            bond.other_atom(atom)
+                                .expect("the bond joins the atom")
+                                .index(),
+                            id.index(),
+                        )
+                    })
                     .collect::<Vec<_>>();
                 neighbors.sort_unstable();
                 neighbors

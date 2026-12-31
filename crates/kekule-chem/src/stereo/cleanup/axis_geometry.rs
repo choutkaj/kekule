@@ -52,7 +52,7 @@ pub(crate) fn atom_is_atropisomeric_sp2_endpoint(
         && valence == 3
         && atom.element().atomic_number() <= 10
         && bonds.iter().any(|bond| {
-            let neighbor = bond.other_atom(center);
+            let neighbor = bond.other_atom(center).expect("the bond joins the atom");
             let Some(other) = mol.atom(neighbor) else {
                 return false;
             };
@@ -61,7 +61,7 @@ pub(crate) fn atom_is_atropisomeric_sp2_endpoint(
                     .is_some_and(|outer| other.element().atomic_number() <= 10 || outer <= 4)
                 && mol.incident_bonds(neighbor).is_some_and(|mut incident| {
                     incident.any(|(_, next)| {
-                        next.other_atom(neighbor) != center
+                        next.other_atom(neighbor).expect("the bond joins the atom") != center
                             && matches!(next.order(), BondOrder::Double | BondOrder::Triple)
                     })
                 })

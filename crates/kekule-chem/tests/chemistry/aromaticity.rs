@@ -16,7 +16,7 @@ fn canonical_localized_dye_assigns_nitrogen_hydrogens_before_aromaticity() {
     let valence_nitrogens = molecule
         .atoms()
         .filter(|(_, atom)| atom.element().symbol() == "N")
-        .map(|(atom_id, _)| perception.implicit_hydrogens(&molecule, atom_id))
+        .map(|(atom_id, _)| perception.implicit_hydrogens(atom_id))
         .collect::<Vec<_>>();
     assert_eq!(valence_nitrogens, vec![Some(1), Some(1)]);
     assert!(perception.aromaticity().is_none());
@@ -31,7 +31,7 @@ fn canonical_localized_dye_assigns_nitrogen_hydrogens_before_aromaticity() {
                 perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.atom_is_aromatic(atom_id)),
-                perception.implicit_hydrogens(&molecule, atom_id),
+                perception.implicit_hydrogens(atom_id),
             )
         })
         .collect::<Vec<_>>();

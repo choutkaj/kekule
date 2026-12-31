@@ -579,7 +579,7 @@ fn implicit_hydrogens_follow_the_fusion() {
             .atoms()
             .map(|(id, atom)| {
                 usize::from(atom.element().atomic_number() == 1)
-                    + perception.implicit_hydrogens(&molecule, id).unwrap()
+                    + perception.implicit_hydrogens(id).unwrap()
             })
             .sum::<usize>();
         assert_eq!(hydrogens, 8, "fixed: {fixed}, republished: {republished}");
@@ -879,7 +879,7 @@ fn pyrrole_on_cyclohexane_turns_the_bond_double() {
             .atoms()
             .map(|(id, atom)| {
                 usize::from(atom.element().atomic_number() == 1)
-                    + perception.implicit_hydrogens(&molecule, id).unwrap()
+                    + perception.implicit_hydrogens(id).unwrap()
             })
             .sum::<usize>();
         assert_eq!(hydrogens, 11, "fixed: {fixed}");

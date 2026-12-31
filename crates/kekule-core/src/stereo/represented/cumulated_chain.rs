@@ -119,7 +119,10 @@ impl Graph {
                 if next == bond {
                     return None;
                 }
-                (current, previous) = (value.other_atom(current), next);
+                (current, previous) = (
+                    value.other_atom(current).expect("the bond joins the atom"),
+                    next,
+                );
                 atoms.push(current);
                 bonds.push(next);
             }

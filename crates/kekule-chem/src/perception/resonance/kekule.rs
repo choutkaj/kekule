@@ -77,7 +77,7 @@ fn ranks(
                                     }
                                 },
                                 bond_stereo(mol, bid),
-                                rank[b.other_atom(id).index()],
+                                rank[b.other_atom(id).expect("the bond joins the atom").index()],
                             )
                         })
                         .collect();
@@ -256,7 +256,12 @@ pub(super) fn orders(
             .incident_bonds(a)
             .expect("live atom")
             .filter(|(id, _)| aromatic.contains(id))
-            .map(|(id, b)| (b.other_atom(a).index(), id.index()))
+            .map(|(id, b)| {
+                (
+                    b.other_atom(a).expect("the bond joins the atom").index(),
+                    id.index(),
+                )
+            })
             .collect();
         around.sort_by_key(|&(n, _)| rank[n]);
         neighbors[a.index()] = around;

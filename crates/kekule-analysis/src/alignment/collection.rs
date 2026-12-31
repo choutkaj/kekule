@@ -6,6 +6,7 @@ use kekule_core::diagnostics::{Countable, IndexOutOfRange, TopologyMismatch};
 use kekule_core::math::RigidTransform;
 use kekule_core::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use kekule_core::topology::{AtomSelection, Topology};
+use kekule_core::units::Length;
 
 use super::scope::sealed::{self, Token};
 use super::scope::Superpose;
@@ -298,7 +299,7 @@ pub(super) fn geometry_values(
     geometries: impl IntoIterator<Item = usize>,
     reference: AlignmentReference<'_>,
     measured: Measured<'_, '_>,
-) -> Result<Vec<f64>, AnalysisError> {
+) -> Result<Vec<Length>, AnalysisError> {
     let out_of_range = |index| IndexOutOfRange::new(Countable::Structure, index, set.len());
     let reference = match reference {
         AlignmentReference::View(view) => view,
@@ -325,7 +326,7 @@ pub(super) fn geometry_values(
         let value = measurement
             .measure(moving)
             .map_err(|source| item_error(index, source))?;
-        values.push(value);
+        values.push(Length::from_nm(value));
     }
     if measurement.is_none() {
         Measurement::new(topology, None, reference, measured)?;
