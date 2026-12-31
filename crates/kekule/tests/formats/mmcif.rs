@@ -1165,3 +1165,70 @@ fn mmcif_failures_carry_structured_kinds_and_original_lines() {
         (DiagnosticKind::Inconsistent, None)
     );
 }
+
+#[test]
+fn mmcif_1ake_preserves_declared_sequence_and_polymer_connectivity() {
+    const SOURCE: &str = include_str!("../fixtures/mmcif/1AKE.cif");
+    let doc = mmcif::parse_str(SOURCE, Default::default()).unwrap();
+    let sequence = doc.blocks()[0]
+        .item("_entity_poly.pdbx_seq_one_letter_code_can")
+        .unwrap();
+    assert!(sequence.text().starts_with("MRIILLGAPGAGKGT"));
+    assert_eq!(
+        sequence
+            .text()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .count(),
+        214
+    );
+    // Re-encode the complete scalar category in place, preserving raw values.
+    let start = SOURCE.find("_entity_poly.entity_id").unwrap();
+    let end = start + SOURCE[start..].find("\n#").unwrap();
+    let category = &SOURCE[start..end];
+    let tags = doc.blocks()[0]
+        .entries()
+        .filter_map(|entry| match entry {
+            mmcif::MmcifEntry::Item(item) if item.tag().starts_with("_entity_poly.") => {
+                Some(item.tag())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let values = tags
+        .iter()
+        .enumerate()
+        .map(|(i, tag)| {
+            let a = category.find(tag).unwrap() + tag.len();
+            let b = tags
+                .get(i + 1)
+                .map_or(category.len(), |next| category.find(next).unwrap());
+            category[a..b].trim()
+        })
+        .collect::<Vec<_>>();
+    let looped = format!(
+        "{}loop_\n{}\n{}{}",
+        &SOURCE[..start],
+        tags.join("\n"),
+        values.join("\n"),
+        &SOURCE[end..]
+    );
+    let a = doc.interpret(Default::default()).unwrap();
+    let b = mmcif::parse_str(&looped, Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap();
+    assert_eq!(a.structure().atom_count(), 3804);
+    assert_eq!(a.topology().bond_count(), 3484);
+    assert_eq!(a.topology().molecule_count(), 382);
+    assert_eq!(a.topology(), b.topology());
+    assert_eq!(a.structure().positions(), b.structure().positions());
+    assert_eq!(a.structure().properties(), b.structure().properties());
+    let protein = kekule::topology::AtomSelection::for_molecule_classes(
+        a.structure().shared_topology(),
+        [kekule::topology::MoleculeClass::Protein],
+    );
+    assert_eq!(protein.indices().len(), 3312);
+    assert_eq!(a.structure().occupancies(), b.structure().occupancies());
+    assert_eq!(a.structure().b_factors(), b.structure().b_factors());
+}

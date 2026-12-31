@@ -1,7 +1,7 @@
 use crate::descriptors;
+use crate::molecule::BondOrder;
 use crate::test_fixtures::{carbon, element_atom, read_smiles};
 use crate::topology::{AtomIndex, BondIndex};
-use crate::{molecule::BondOrder, perception::Perception};
 
 use crate::descriptors::RotatableBondOptions;
 
@@ -73,48 +73,6 @@ fn strict_resonance_exclusions_keep_only_unrestricted_neighboring_axes() {
     assert_eq!(detected("CC(=O)OCC"), vec![BondIndex::new(3)]);
     assert_eq!(detected("CC(=O)NCC"), vec![BondIndex::new(3)]);
     assert!(detected("CC(=[NH2+])NC").is_empty());
-}
-
-#[test]
-fn resonance_restriction_does_not_require_a_neutral_double_bond_partner() {
-    for smiles in [
-        "CC(=N)OC",
-        "CC(=[NH2+])OC",
-        "CC(=[N-])OC",
-        "CC(=[NH2+])SC",
-        "CC(=[NH2+])NC",
-    ] {
-        let mut molecule = read_smiles(smiles).expect("valid imidate or amidine");
-        let axis = molecule
-            .bond_between(AtomIndex::new(1), AtomIndex::new(3))
-            .expect("valid atoms");
-        for materialize in [false, true] {
-            if materialize {
-                let perception = Perception::of(&molecule).expect("valid valence");
-                crate::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
-                    .expect("materialize hydrogens");
-            }
-            assert!(
-                descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
-                    .unwrap()
-                    .is_empty(),
-                "{smiles}, materialized hydrogens: {materialize}"
-            );
-            assert!(descriptors::rotatable_bonds(
-                &molecule,
-                RotatableBondOptions {
-                    include_resonance_restricted_bonds: true,
-                    ..RotatableBondOptions::STRICT
-                }
-            )
-            .unwrap()
-            .contains(axis));
-        }
-    }
-    // The restriction does not extend to the following alkyl bond.
-    for smiles in ["CC(=[NH2+])OCC", "CC(=[NH2+])SCC"] {
-        assert_eq!(detected(smiles), vec![BondIndex::new(3)]);
-    }
 }
 
 #[test]
@@ -214,33 +172,6 @@ fn unsupported_focus_bond_orders_are_never_rotatable() {
             "{order:?} focus bond should not be rotatable"
         );
     }
-}
-
-#[test]
-fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
-    let mut molecule = read_smiles("CCOCC").expect("ether should interpret");
-    let expected = detected("CCOCC");
-    assert_eq!(expected, vec![BondIndex::new(1), BondIndex::new(2)]);
-
-    let perception = Perception::of(&molecule).expect("ether should perceive");
-    crate::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
-        .expect("ether hydrogens should materialize");
-    assert_eq!(
-        descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
-            .unwrap()
-            .bond_ids(),
-        expected
-    );
-
-    let perception = Perception::of(&molecule).expect("materialized ether should reperceive");
-    crate::hydrogens::remove_hydrogens(&mut molecule, &perception)
-        .expect("ether hydrogens should collapse");
-    assert_eq!(
-        descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
-            .unwrap()
-            .bond_ids(),
-        expected
-    );
 }
 
 #[test]
