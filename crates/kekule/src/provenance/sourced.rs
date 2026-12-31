@@ -11,8 +11,10 @@ use super::{PolymerEntity, StructureProvenance};
 /// report, and what the [native format](crate::native) stores of one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourcedStructure {
-    pub(crate) structure: Structure,
-    pub(crate) provenance: StructureProvenance,
+    #[doc(hidden)]
+    pub structure: Structure,
+    #[doc(hidden)]
+    pub provenance: StructureProvenance,
 }
 
 impl SourcedStructure {
@@ -118,8 +120,10 @@ impl StructureProvenance {
 /// [native format](crate::native) stores of one.
 #[derive(Debug, Clone)]
 pub struct SourcedStructureSet {
-    pub(crate) set: StructureSet,
-    pub(crate) provenance: Vec<StructureProvenance>,
+    #[doc(hidden)]
+    pub set: StructureSet,
+    #[doc(hidden)]
+    pub provenance: Vec<StructureProvenance>,
 }
 
 impl SourcedStructureSet {

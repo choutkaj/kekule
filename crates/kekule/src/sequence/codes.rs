@@ -27,9 +27,12 @@ pub enum CodeOrigin {
 /// components it derives from.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResidueCode {
-    pub(crate) code: Box<str>,
-    pub(crate) origin: CodeOrigin,
-    pub(crate) parents: Box<[Box<str>]>,
+    #[doc(hidden)]
+    pub code: Box<str>,
+    #[doc(hidden)]
+    pub origin: CodeOrigin,
+    #[doc(hidden)]
+    pub parents: Box<[Box<str>]>,
 }
 
 impl ResidueCode {
@@ -249,9 +252,12 @@ pub(super) fn residue_unknown(residue: ResidueView<'_>) -> Option<&'static str> 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct StatedComponent {
     /// The linkage of its `type`, when stated.
-    pub(crate) linking: Option<ComponentLinking>,
-    pub(crate) code: Option<String>,
-    pub(crate) parents: Vec<String>,
+    #[doc(hidden)]
+    pub linking: Option<ComponentLinking>,
+    #[doc(hidden)]
+    pub code: Option<String>,
+    #[doc(hidden)]
+    pub parents: Vec<String>,
 }
 
 /// What one source states about a component.
