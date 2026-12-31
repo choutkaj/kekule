@@ -63,7 +63,7 @@ fn ring_topology_refines_regular_graphs_without_breaking_true_ties() {
         1
     );
 
-    let ranking = canonical_atom_ranking(view);
+    let ranking = canonical_atom_ranking(view.topology(), view.perception()).unwrap();
     assert_eq!(ranking.rank_count(), 2);
     let mut class_sizes = BTreeMap::<u32, usize>::new();
     for (_, rank) in ranking.iter() {

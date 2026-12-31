@@ -8,11 +8,11 @@ use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
 use kekule_core::diagnostics::{LimitExceeded, Resource};
 
 use crate::perception::rings::RingPerceptionOptions;
-use crate::perception::{Perceived, Perception};
+use crate::perception::Perception;
 use crate::test_fixtures::{
     byte_offset, carbon, deterministic_text_mutations, perceive, read_smiles,
 };
-use kekule_core::topology::Topology;
+use kekule_core::topology::{AtomIndex, Topology};
 use kekule_core::{
     molecule::{Atom, BondOrder, Element},
     stereo::{DoubleBondOrientation, TetrahedralOrientation},
@@ -32,7 +32,7 @@ fn bare(molecule: Topology) -> (Topology, Perception) {
 
 /// `molecule` and its perception as a match target.
 fn prepared(molecule: &(Topology, Perception)) -> PreparedTarget<'_> {
-    PreparedTarget::new(Perceived::new(&molecule.0, &molecule.1).unwrap())
+    PreparedTarget::new(&molecule.0, &molecule.1).unwrap()
 }
 
 fn manual_element_query(symbol: &str) -> QueryGraph {
@@ -669,21 +669,17 @@ fn connectivity_and_hydrogen_queries_survive_hydrogen_materialization() {
     ] {
         let mut molecule = perceived(target);
         let queries = ["[!#1;X3]", "[!#1;X4]", "[!#1;X2]", "[!#1;H3]", "[!#1;H1]"];
-        let before: Vec<_> = queries
-            .iter()
-            .map(|smarts| {
-                prepared(&molecule)
-                    .all(&smarts::parse(smarts).unwrap())
-                    .unwrap()
-            })
-            .collect();
+        let matched = |molecule: &_, smarts| -> Vec<Vec<AtomIndex>> {
+            let matches = prepared(molecule)
+                .all(&smarts::parse(smarts).unwrap())
+                .unwrap();
+            matches.iter().map(|found| found.atoms().to_vec()).collect()
+        };
+        let before = queries.map(|smarts| matched(&molecule, smarts));
         crate::hydrogens::add_hydrogens(&mut molecule.0, &molecule.1).unwrap();
         molecule.1 = perceive(&molecule.0).unwrap();
         for (smarts, expected) in queries.into_iter().zip(before) {
-            let actual = prepared(&molecule)
-                .all(&smarts::parse(smarts).unwrap())
-                .unwrap();
-            assert_eq!(actual, expected, "{target} / {smarts}");
+            assert_eq!(matched(&molecule, smarts), expected, "{target} / {smarts}");
         }
     }
 }

@@ -6,16 +6,14 @@ use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
 use crate::query::{QueryAtomId, QueryGraph};
 use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::topology::AtomIndex;
-use kekule_core::topology::Topology;
+use kekule_core::topology::{LayoutId, Topology};
 
 mod engine;
 mod prepared;
 mod selection;
 mod stereo;
-mod topology;
 pub use prepared::{PreparedTarget, TaggedQuery, TupleMode};
-pub use selection::{selection_of_matches, selection_of_topology_matches};
-pub use topology::{PreparedTopologyTarget, TopologyQueryMatch};
+pub use selection::selection_of_matches;
 
 /// Absolute query-size ceiling for the recursive bounded matcher.
 pub const MAX_SUBSTRUCTURE_QUERY_ATOMS: usize = 256;
@@ -116,9 +114,11 @@ impl SubstructureMatchWork {
     }
 }
 
-/// One embedding of a query in a molecule.
+/// One embedding of a query in a topology. It records the topology's layout,
+/// which [`selection_of_matches`] checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueryMatch {
+    layout: LayoutId,
     atoms: Vec<AtomIndex>,
 }
 

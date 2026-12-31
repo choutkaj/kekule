@@ -1,6 +1,6 @@
 //! Allene and cumulene stereo in SMILES, Molfile and native files.
 
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::smiles as smiles_api;
 use kekule_core::diagnostics::{FormatStage, Severity};
 use kekule_core::math::Point3;
@@ -22,7 +22,7 @@ fn molecule(source: &str) -> Topology {
 /// Writes `molecule` with its default perception.
 fn write(molecule: &Topology, options: smiles_api::SmilesWriteOptions) -> String {
     let perception = Perception::of(molecule).unwrap();
-    smiles_api::write_with(Perceived::new(molecule, &perception).unwrap(), &options).unwrap()
+    smiles_api::write_with((molecule, &perception), &options).unwrap()
 }
 
 fn canonical(molecule: &Topology) -> String {

@@ -2,7 +2,7 @@
 //! bond valence, and stereo carriers follow deleted hydrogens.
 use kekule_analysis::build::placement::{self, AttachmentSite, Placement};
 use kekule_chem::perception::valence::open_valences;
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::stereo::cleanup::prune_ineligible_stereo;
 use kekule_core::math::{Point3, Vector3};
 use kekule_core::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens};
@@ -168,7 +168,7 @@ fn canonical(molecule: &Topology) -> String {
 /// The canonical SMILES of `molecule` with its default perception.
 fn canonical_perceived(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
-    let perceived = Perceived::new(molecule, &perception).unwrap();
+    let perceived = (molecule, &perception);
     kekule_chem::smiles::write_with(
         perceived,
         &kekule_chem::smiles::SmilesWriteOptions::canonical(),

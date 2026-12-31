@@ -2,7 +2,7 @@
 
 use std::error::Error;
 
-use kekule::perception::{Perceived, Perception};
+use kekule::perception::Perception;
 use kekule::{smiles, stereo};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // Assign absolute CIP descriptors to the perceived stereo elements.
     let stereochemistry = stereo::cip::assign_cip_descriptors(&molecule, &mut perception)?;
-    let perceived = Perceived::new(&molecule, &perception)?;
+    let perceived = (&molecule, &perception);
 
     // Inspect basic graph properties and the asserted molecular charge.
     println!("atoms: {}", molecule.atom_count());

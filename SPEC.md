@@ -246,8 +246,8 @@ default profile; the options choose a model where there are several
 not an argument. A perception records the layout it was computed for and is
 used only with a topology of that layout; it records no model revision,
 because whoever holds it computed it. Two perceptions of one topology may
-coexist. `Perceived<'a>` pairs a topology with its perception for read-only
-kernels.
+coexist. An operation that reads a perception takes `(&topology, &perception)`
+and fails when the two do not belong together.
 
 Perception runs once per unique molecule and is copied to the others. It
 never rewrites represented chemistry: it adds no atoms, changes no bond

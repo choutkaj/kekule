@@ -3544,7 +3544,8 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
             SmilesWriteOptions::isomeric(),
             SmilesWriteOptions::canonical(),
         ] {
-            let written = smiles::write_with(original, &options).unwrap();
+            let written =
+                smiles::write_with((original.topology(), original.perception()), &options).unwrap();
             let restored = smiles::read(&written)
                 .unwrap_or_else(|error| panic!("{source} -> {written}: {error}"));
             let perception = Perception::of(&restored).unwrap();

@@ -307,6 +307,9 @@ impl ResonanceStructures<'_> {
 ///
 /// # Errors
 ///
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
+/// topology. Otherwise:
+///
 /// A [`ChemistryError`] of step
 /// [`ResonanceStructures`](PerceptionStep::ResonanceStructures):
 /// - [`ChemistryErrorKind::MissingPerception`] when conjugation is not installed.
@@ -323,18 +326,20 @@ impl ResonanceStructures<'_> {
 ///   electron count the search cannot represent.
 ///
 /// ```
-/// use kekule::{smiles, perception::resonance::{enumerate_resonance, ResonanceOptions}};
+/// use kekule::{smiles, perception::resonance::enumerate_resonance};
 /// let acetate = smiles::read("CC(=O)[O-]")?;
 /// let perception = kekule::perception::Perception::of(&acetate)?;
-/// let acetate = kekule::perception::Perceived::new(&acetate, &perception)?;
-/// let forms = enumerate_resonance(acetate)?;
+/// let forms = enumerate_resonance(&acetate, &perception)?;
 /// assert_eq!(forms.contributors().len(), 2);
 /// let localized = forms.to_topology(0)?;
 /// assert_eq!(localized.atom_count(), acetate.atom_count());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn enumerate_resonance(mol: Perceived<'_>) -> Result<ResonanceStructures<'_>, ChemistryError> {
-    enumerate_resonance_with(mol, &Default::default())
+pub fn enumerate_resonance<'a>(
+    topology: &'a Topology,
+    perception: &'a Perception,
+) -> Result<ResonanceStructures<'a>, ChemistryError> {
+    enumerate_resonance_with(topology, perception, &Default::default())
 }
 
 /// [`enumerate_resonance()`] under `options`.
@@ -343,9 +348,11 @@ pub fn enumerate_resonance(mol: Perceived<'_>) -> Result<ResonanceStructures<'_>
 ///
 /// As [`enumerate_resonance()`].
 pub fn enumerate_resonance_with<'a>(
-    mol: Perceived<'a>,
+    topology: &'a Topology,
+    perception: &'a Perception,
     options: &ResonanceOptions,
 ) -> Result<ResonanceStructures<'a>, ChemistryError> {
+    let mol = Perceived::paired(topology, perception)?;
     let mut options = options.clone();
     options.flags = options.flags.effective();
     options.max_structures = options.max_structures.min(ResonanceOptions::MAX_STRUCTURES);

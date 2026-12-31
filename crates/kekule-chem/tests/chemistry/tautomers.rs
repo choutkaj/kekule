@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use kekule_core::diagnostics::{Cancellation, Progress, ProgressCallback};
 
 use kekule_chem::diagnostics::ChemistryErrorKind;
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::smiles::{self, SmilesWriteOptions};
 use kekule_chem::tautomers::{
     canonical_tautomer, canonical_tautomer_with, enumerate_tautomers, enumerate_tautomers_with,
@@ -21,11 +21,7 @@ fn parse(source: &str) -> Topology {
 
 fn canonical(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
-    smiles::write_with(
-        Perceived::new(molecule, &perception).unwrap(),
-        &SmilesWriteOptions::canonical(),
-    )
-    .unwrap()
+    smiles::write_with((molecule, &perception), &SmilesWriteOptions::canonical()).unwrap()
 }
 
 fn atom(index: u32) -> AtomIndex {

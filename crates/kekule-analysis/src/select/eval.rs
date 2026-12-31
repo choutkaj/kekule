@@ -701,9 +701,8 @@ impl<'a> Evaluator<'a> {
         };
         // The perception was filtered to fit the topology, and an empty one
         // is the topology's own.
-        let target =
-            kekule_chem::substructure::PreparedTopologyTarget::new(self.topology, perception)
-                .expect("the perception fits the topology");
+        let target = kekule_chem::substructure::PreparedTarget::new(self.topology, perception)
+            .expect("the perception fits the topology");
         let mut bits = Bits::empty(self.len());
         target
             .visit(&query, &self.options.smarts, |matched| {

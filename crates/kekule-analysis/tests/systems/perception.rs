@@ -179,7 +179,7 @@ fn failure_names_the_failing_molecule_step_and_violations() {
 
 #[test]
 fn publications_create_new_layouts_and_selections_bind_to_one() {
-    use kekule_chem::substructure::PreparedTopologyTarget;
+    use kekule_chem::substructure::PreparedTarget;
 
     let source = Arc::new(smiles::read("c1ccccc1.[Na+]").unwrap());
     let perception = Perception::of(&source).unwrap();
@@ -217,21 +217,17 @@ fn publications_create_new_layouts_and_selections_bind_to_one() {
     // Perception-dependent matches keep their exact topology and select atoms
     // by layout.
     let query = kekule_chem::smarts::parse("c").unwrap();
-    let matches = PreparedTopologyTarget::new(&source, &perception)
+    let matches = PreparedTarget::new(&source, &perception)
         .unwrap()
         .all(&query)
         .unwrap();
     assert_eq!(matches.len(), 6);
-    assert!(matches
-        .iter()
-        .all(|m| Arc::ptr_eq(&m.shared_topology(), &source)));
     assert_eq!(
-        kekule_chem::substructure::selection_of_topology_matches(Arc::clone(&source), &matches)
-            .unwrap(),
+        kekule_chem::substructure::selection_of_matches(Arc::clone(&source), &matches).unwrap(),
         ring
     );
     assert_eq!(
-        kekule_chem::substructure::selection_of_topology_matches(Arc::clone(&rebuilt), &matches)
+        kekule_chem::substructure::selection_of_matches(Arc::clone(&rebuilt), &matches)
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::TopologyMismatch(TopologyMismatch::Selection))
     );
@@ -322,7 +318,7 @@ fn perception_on_several_threads_equals_one_thread() {
 #[test]
 fn a_perception_rejects_a_same_size_topology_of_another_layout() {
     use kekule_chem::perception::Perceived;
-    use kekule_chem::substructure::PreparedTopologyTarget;
+    use kekule_chem::substructure::PreparedTarget;
 
     let smiles = "C[C@H](N)C(=O)O";
     let topology = smiles::read(smiles).unwrap();
@@ -411,7 +407,7 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
 
     let foreign = Arc::new(foreign);
     assert_eq!(
-        PreparedTopologyTarget::new(&foreign, &perception).unwrap_err(),
+        PreparedTarget::new(&foreign, &perception).unwrap_err(),
         TopologyMismatch::Perception
     );
     assert_eq!(

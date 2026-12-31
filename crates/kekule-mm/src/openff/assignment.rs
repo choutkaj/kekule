@@ -4,7 +4,7 @@ use crate::openff::{
     ChargeAssignment, LibraryCharges, Result, NAGL,
 };
 use crate::{ForceFieldError, ForceFieldErrorKind};
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::{
     charges::{ChargeModel, PartialCharges},
     diagnostics::{ChemistryError, ChemistryErrorKind},
@@ -187,9 +187,8 @@ impl ForceField {
         .map_err(|e| {
             ForceFieldError::chemistry("Cannot perceive the aromaticity of the molecule.", e)
         })?;
-        let perceived =
-            Perceived::new(&molecule, &perception).expect("the perception is of this copy");
-        let target = PreparedTarget::new(perceived);
+        let target =
+            PreparedTarget::new(&molecule, &perception).expect("the perception is of this copy");
         let options = options(molecule.atom_count());
         let mut assigned = Assigned {
             bonds: assignments(&target, &self.bonds, false, options)?,
@@ -683,9 +682,7 @@ impl ForceField {
             ChargeMethod::Model(model) => Some(model),
             ChargeMethod::LibraryOnly => None,
         };
-        let perceived = Perceived::new(&assigned.molecule, &assigned.perception)
-            .expect("the perception is of this copy");
-        if let Some(charges) = self.library_charges(perceived)? {
+        if let Some(charges) = self.library_charges(&assigned.molecule, &assigned.perception)? {
             return Ok(Some(charges));
         }
         let Some(model) = model else {
@@ -721,8 +718,13 @@ impl ForceField {
     }
     /// Complete library charges of a prepared molecule, or `None` if the
     /// rules leave an atom uncharged.
-    fn library_charges(&self, molecule: Perceived<'_>) -> Result<Option<ChargeAssignment>> {
-        let target = PreparedTarget::new(molecule);
+    fn library_charges(
+        &self,
+        molecule: &Topology,
+        perception: &Perception,
+    ) -> Result<Option<ChargeAssignment>> {
+        let target =
+            PreparedTarget::new(molecule, perception).expect("the perception is of this copy");
         let options = options(molecule.atom_count());
         let mut charges = BTreeMap::new();
         let mut sources = BTreeMap::new();

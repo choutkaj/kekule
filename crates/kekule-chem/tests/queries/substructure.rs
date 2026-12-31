@@ -1,7 +1,7 @@
 use kekule_chem::diagnostics::ChemistryErrorKind;
 use kekule_chem::{
     perception::aromaticity::{self, AromaticityModel, AromaticityOptions},
-    perception::{Perceived, Perception},
+    perception::Perception,
     smarts::{self, SmartsParseOptions},
     smiles,
     substructure::*,
@@ -21,7 +21,8 @@ fn connected_query_extensions_scale_with_local_adjacency() {
     let m = smiles::read(&"C".repeat(1500)).unwrap();
     let q = smarts::parse("[#6:1]~[#6:2]~[#6:3]").unwrap();
     let perception = Perception::empty(&m);
-    let matches = PreparedTarget::new(Perceived::new(&m, &perception).unwrap())
+    let matches = PreparedTarget::new(&m, &perception)
+        .unwrap()
         .all_with(
             &q,
             &SubstructureMatchOptions {
@@ -53,7 +54,7 @@ fn molecule(source: &str) -> (Topology, Perception) {
 }
 /// A matching target over a molecule and its perception.
 fn target(molecule: &(Topology, Perception)) -> PreparedTarget<'_> {
-    PreparedTarget::new(Perceived::new(&molecule.0, &molecule.1).unwrap())
+    PreparedTarget::new(&molecule.0, &molecule.1).unwrap()
 }
 /// One topology holding the molecules of `sources` in order, and its
 /// perception.
@@ -279,7 +280,8 @@ fn recursive_limits_errors_and_prerequisites_survive_negation() {
     let unperceived = smiles::read("CC").unwrap();
     let empty = Perception::empty(&unperceived);
     assert!(matches!(
-        PreparedTarget::new(Perceived::new(&unperceived, &empty).unwrap())
+        PreparedTarget::new(&unperceived, &empty)
+            .unwrap()
             .first(&q)
             .map_err(|error| error.kind().clone()),
         Err(ChemistryErrorKind::MissingTargetPerception(
@@ -349,13 +351,10 @@ fn recursive_limits_errors_and_prerequisites_survive_negation() {
 #[test]
 fn topology_disconnected_queries_keep_molecules_and_snapshot() {
     let (topology, perception) = combined(&["CC", "C"]);
-    let prepared = PreparedTopologyTarget::new(&topology, &perception).unwrap();
+    let prepared = PreparedTarget::new(&topology, &perception).unwrap();
     let q = smarts::parse("[#6:1].[#6:2]").unwrap();
     let matches = prepared.all_with(&q, &options()).unwrap();
     assert_eq!(matches.len(), 6);
-    assert!(matches
-        .iter()
-        .all(|m| Arc::ptr_eq(&m.shared_topology(), &topology)));
     assert_eq!(
         matches
             .iter()
@@ -442,7 +441,8 @@ fn incompatible_ring_models_fail_and_mdl_failure_is_transactional() {
         .is_some_and(|basis| basis.used_depth_first_fallback()));
     let before = perception.clone();
     assert!(matches!(
-        PreparedTarget::new(Perceived::new(&topology, &perception).unwrap())
+        PreparedTarget::new(&topology, &perception)
+            .unwrap()
             .first(&smarts::parse("[R1]").unwrap())
             .map_err(|error| error.kind().clone()),
         Err(ChemistryErrorKind::IncompatiblePerception(
@@ -460,7 +460,8 @@ fn incompatible_ring_models_fail_and_mdl_failure_is_transactional() {
     .is_err());
     assert_eq!(perception, before);
     assert_eq!(
-        PreparedTarget::new(Perceived::new(&topology, &perception).unwrap())
+        PreparedTarget::new(&topology, &perception)
+            .unwrap()
             .all_with(&smarts::parse("[R]").unwrap(), &options())
             .unwrap()
             .len(),
@@ -478,7 +479,7 @@ fn topology_reuses_connected_matches_and_shares_budgets() {
         ..options()
     };
     assert_eq!(
-        PreparedTopologyTarget::new(&topology, &perception)
+        PreparedTarget::new(&topology, &perception)
             .unwrap()
             .all_with(&query, &small_budget)
             .unwrap()
@@ -486,7 +487,7 @@ fn topology_reuses_connected_matches_and_shares_budgets() {
         200
     );
     assert!(matches!(
-        PreparedTopologyTarget::new(&topology, &perception).unwrap().all_with(
+        PreparedTarget::new(&topology, &perception).unwrap().all_with(
             &query,
             &SubstructureMatchOptions {
                 max_matches: 199,
@@ -502,7 +503,7 @@ fn recursive_disconnected_environment_can_span_topology_molecules() {
     let (topology, perception) = combined(&["C", "C"]);
     let query = smarts::parse("[$(C.C)]").unwrap();
     assert_eq!(
-        PreparedTopologyTarget::new(&topology, &perception)
+        PreparedTarget::new(&topology, &perception)
             .unwrap()
             .all_with(&query, &options())
             .unwrap()
@@ -528,7 +529,7 @@ fn prepared_results_follow_identity_after_source_atom_reordering() {
     let tagged = TaggedQuery::new(&q).unwrap();
     for source in ["[CH3:4][CH2:5][OH:6]", "[OH:6][CH2:5][CH3:4]"] {
         let (m, perception) = molecule(source);
-        let prepared = PreparedTarget::new(Perceived::new(&m, &perception).unwrap());
+        let prepared = PreparedTarget::new(&m, &perception).unwrap();
         let matches = tagged
             .find_matches(&prepared, &options(), TupleMode::Distinct)
             .unwrap();

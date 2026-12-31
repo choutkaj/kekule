@@ -258,21 +258,9 @@ impl Perception {
     }
 }
 
-/// A topology together with a perception of it: what algorithms that read
-/// derived chemistry, such as aromaticity, rings, or inferred hydrogens,
-/// take. It dereferences to the topology.
-///
-/// ```
-/// use kekule::perception::{Perceived, Perception};
-/// use kekule::topology::AtomIndex;
-///
-/// let phenol = kekule::smiles::read("Oc1ccccc1")?;
-/// let perception = Perception::of(&phenol)?;
-/// let perceived = Perceived::new(&phenol, &perception)?;
-/// assert_eq!(perceived.atom_is_aromatic(AtomIndex::new(1)), Some(true));
-/// assert_eq!(perceived.implicit_hydrogens(AtomIndex::new(0)), Some(1));
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
+/// A topology and a perception checked to fit it, for the workspace's own
+/// algorithms. Public operations take `(&topology, &perception)` instead.
+#[doc(hidden)]
 #[derive(Debug, Clone, Copy)]
 pub struct Perceived<'a> {
     topology: &'a Topology,
@@ -301,10 +289,17 @@ impl<'a> Perceived<'a> {
         }
     }
 
+    /// [`Self::new`] for an operation that takes the two apart.
+    pub(crate) fn paired(
+        topology: &'a Topology,
+        perception: &'a Perception,
+    ) -> Result<Self, ChemistryError> {
+        Self::new(topology, perception).map_err(ChemistryError::topology_mismatch)
+    }
+
     /// [`Self::new`] for callers that computed `perception` from `topology`,
     /// or from a copy of it with the same atoms and bonds whose stereo or
     /// hierarchy alone differs, such as one without its unknown stereo.
-    #[doc(hidden)]
     pub fn unchecked(topology: &'a Topology, perception: &'a Perception) -> Self {
         debug_assert!(
             perception.atom_count == topology.atom_count()

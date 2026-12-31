@@ -1,7 +1,7 @@
 //! The shared preparation of private copies for atom typing and charging.
 
 use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
-use kekule_chem::perception::{prepare, Perceived, Perception, PreparationPolicy};
+use kekule_chem::perception::{prepare, Perception, PreparationPolicy};
 use kekule_chem::smiles;
 use kekule_core::molecule::BondOrder;
 use kekule_core::topology::RepeatedSeparation;
@@ -197,7 +197,7 @@ fn same_graph(prepared: &Topology, expected: &str) -> bool {
         let (unmapped, _) = editor.finish().unwrap();
         let perception = Perception::of(&unmapped).unwrap();
         smiles::write_with(
-            Perceived::new(&unmapped, &perception).unwrap(),
+            (&unmapped, &perception),
             &smiles::SmilesWriteOptions::canonical(),
         )
         .unwrap()

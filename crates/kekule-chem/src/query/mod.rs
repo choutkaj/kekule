@@ -31,7 +31,6 @@
 //!
 //! let target = smiles::read("CCO")?;
 //! let perception = kekule::perception::Perception::of(&target)?;
-//! let target = kekule::perception::Perceived::new(&target, &perception)?;
 //! let parsed = smarts::parse("[#6]-[#8]")?;
 //!
 //! let mut builder = QueryGraph::builder();
@@ -41,7 +40,7 @@
 //! builder.add_bond(carbon, oxygen, single)?;
 //! let built = builder.build()?;
 //!
-//! let prepared = substructure::PreparedTarget::new(target);
+//! let prepared = substructure::PreparedTarget::new(&target, &perception)?;
 //! for query in [&parsed, &built] {
 //!     let matched = prepared.first(query)?.expect("C-O matches");
 //!     assert_eq!(matched.atoms(), [AtomIndex::new(1), AtomIndex::new(2)]);

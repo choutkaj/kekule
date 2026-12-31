@@ -1,5 +1,6 @@
 //! Atomic and molecular masses.
-use crate::perception::Perceived;
+use crate::perception::{Perceived, Perception};
+use kekule_core::topology::Topology;
 
 use super::data::{exact_isotope_mass, most_abundant_isotope, standard_atomic_weight};
 use super::error::{
@@ -26,6 +27,9 @@ pub fn atomic_mass(element: Element, isotope: Option<u16>) -> Option<f64> {
 ///
 /// # Errors
 ///
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
+/// topology. Otherwise:
+///
 /// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for an inferred count
 /// whose valence the perception lacks,
 /// [`UnknownIsotope`](crate::diagnostics::ChemistryErrorKind::UnknownIsotope) for an
@@ -33,13 +37,17 @@ pub fn atomic_mass(element: Element, isotope: Option<u16>) -> Option<f64> {
 /// [`MissingStandardAtomicWeight`](crate::diagnostics::ChemistryErrorKind::MissingStandardAtomicWeight) for an
 /// unlabeled element without a standard atomic weight, and
 /// [`MassOverflow`](crate::diagnostics::ChemistryErrorKind::MassOverflow) when the mass is not finite.
-pub fn average_mass(molecule: Perceived<'_>) -> Result<f64, ChemistryError> {
+pub fn average_mass(topology: &Topology, perception: &Perception) -> Result<f64, ChemistryError> {
+    let molecule = Perceived::paired(topology, perception)?;
     molecular_mass(molecule, MassKind::Average)
 }
 
 /// Calculates the monoisotopic molecular mass in daltons, every hydrogen included.
 ///
 /// # Errors
+///
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
+/// topology. Otherwise:
 ///
 /// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for an inferred count
 /// whose valence the perception lacks,
@@ -48,7 +56,11 @@ pub fn average_mass(molecule: Perceived<'_>) -> Result<f64, ChemistryError> {
 /// [`MissingNaturalIsotope`](crate::diagnostics::ChemistryErrorKind::MissingNaturalIsotope) for an
 /// unlabeled element without a naturally occurring isotope, and
 /// [`MassOverflow`](crate::diagnostics::ChemistryErrorKind::MassOverflow) when the mass is not finite.
-pub fn monoisotopic_mass(molecule: Perceived<'_>) -> Result<f64, ChemistryError> {
+pub fn monoisotopic_mass(
+    topology: &Topology,
+    perception: &Perception,
+) -> Result<f64, ChemistryError> {
+    let molecule = Perceived::paired(topology, perception)?;
     molecular_mass(molecule, MassKind::Monoisotopic)
 }
 

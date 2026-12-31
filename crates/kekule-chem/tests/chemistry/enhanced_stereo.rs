@@ -1,7 +1,4 @@
-use kekule_chem::{
-    perception::{Perceived, Perception},
-    smiles,
-};
+use kekule_chem::{perception::Perception, smiles};
 use kekule_core::{
     diagnostics::FormatError,
     stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind},
@@ -17,7 +14,7 @@ fn molecule(text: &str) -> Topology {
 /// `molecule` written as SMILES under its default perception.
 fn write(molecule: &Topology, options: smiles::SmilesWriteOptions) -> Result<String, FormatError> {
     let perception = Perception::of(molecule).unwrap();
-    smiles::write_with(Perceived::new(molecule, &perception).unwrap(), &options)
+    smiles::write_with((molecule, &perception), &options)
 }
 
 /// One topology holding `parts` in order.
@@ -121,7 +118,8 @@ fn matches(target: &str, query: &str) -> bool {
     let query = kekule_chem::smarts::parse(query).unwrap();
     let target = molecule(target);
     let perception = Perception::of(&target).unwrap();
-    !PreparedTarget::new(Perceived::new(&target, &perception).unwrap())
+    !PreparedTarget::new(&target, &perception)
+        .unwrap()
         .all_with(
             &query,
             &SubstructureMatchOptions {
@@ -287,7 +285,7 @@ fn topology_matching_does_not_correlate_equal_molecules() {
     // one unique molecule with equal groups.
     assert_eq!(topology.unique_molecules().len(), 1);
     let query = smarts::parse("F[C@H](Cl)Br.F[C@@H](Cl)Br").unwrap();
-    let matches = PreparedTopologyTarget::new(&topology, &perception)
+    let matches = PreparedTarget::new(&topology, &perception)
         .unwrap()
         .all_with(
             &query,
@@ -449,12 +447,13 @@ fn enhanced_matching_respects_boolean_and_partial_carrier_queries() {
     let query = kekule_chem::smarts::parse("N[C@@](F)(Cl)Br").unwrap();
     let target = molecule(target);
     let perception = Perception::of(&target).unwrap();
-    assert!(kekule_chem::substructure::PreparedTarget::new(
-        Perceived::new(&target, &perception).unwrap()
-    )
-    .first(&query)
-    .unwrap()
-    .is_none());
+    assert!(
+        kekule_chem::substructure::PreparedTarget::new(&target, &perception)
+            .unwrap()
+            .first(&query)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

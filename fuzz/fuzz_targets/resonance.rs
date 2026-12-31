@@ -1,6 +1,6 @@
 #![no_main]
 
-use kekule::perception::{resonance::*, Perceived, Perception};
+use kekule::perception::{resonance::*, Perception};
 use kekule::smiles;
 use libfuzzer_sys::fuzz_target;
 
@@ -31,8 +31,7 @@ fuzz_target!(|data: &[u8]| {
             max_total_work: 10_000,
             ..ResonanceOptions::default()
         };
-        let perceived = Perceived::new(&mol, &perception).expect("its own perception");
-        if let Ok(forms) = enumerate_resonance_with(perceived, &options) {
+        if let Ok(forms) = enumerate_resonance_with(&mol, &perception, &options) {
             for i in 0..forms.contributors().len() {
                 let form = forms
                     .to_topology(i)

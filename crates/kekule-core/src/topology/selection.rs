@@ -38,7 +38,7 @@ pub use expand::Expansion;
 /// | Chemistry or custom properties | [`Self::for_elements`], [`Self::for_molecule_classes`], [`Self::from_predicate`] |
 /// | Hierarchy | [`Self::for_chains`], [`Self::for_chain_label`], [`Self::for_residues`], [`Self::for_residue_classes`] |
 /// | Exact names in separate namespaces | [`Self::for_label_atom_names`], [`Self::for_author_atom_names`] |
-/// | Substructure matches | `substructure::selection_of_matches`, `substructure::selection_of_topology_matches` |
+/// | Substructure matches | `substructure::selection_of_matches` |
 /// | Cartesian distance in one structure | [`crate::structure::measure::within`] |
 ///
 /// Hierarchy constructors return atom sets, not independently selected hierarchy

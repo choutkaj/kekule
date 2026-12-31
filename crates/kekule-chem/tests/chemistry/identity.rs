@@ -1,7 +1,7 @@
 //! Represented molecular identity: what equality compares, what perception
 //! may add without changing it, and the stereo that identity outputs read.
 
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::smiles;
 use kekule_chem::stereo::cip::{assign_cip_descriptors, CipSkipped, CipSkippedReason};
 use kekule_chem::stereo::cleanup::cleanup_stereo;
@@ -58,8 +58,7 @@ fn represented_equality_ignores_adjacency_history_but_not_bond_chemistry() {
 /// The canonical SMILES of `topology` under its default perception.
 fn canonical_smiles(topology: &Topology) -> String {
     let perception = Perception::of(topology).expect("the molecule perceives");
-    let perceived = Perceived::new(topology, &perception).expect("its own perception");
-    smiles::write(perceived).expect("canonical SMILES writes")
+    smiles::write((topology, &perception)).expect("canonical SMILES writes")
 }
 
 /// 2-Butanol cut to 2-propanol: the subset keeps the stereo of a center that

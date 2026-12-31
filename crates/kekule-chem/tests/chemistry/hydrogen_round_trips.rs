@@ -3,8 +3,8 @@
 
 use kekule_chem::diagnostics::ChemistryErrorKind;
 use kekule_chem::hydrogens::AddHydrogensOptions;
+use kekule_chem::perception::Perception;
 use kekule_chem::perception::PerceptionStep;
-use kekule_chem::perception::{Perceived, Perception};
 use kekule_chem::{
     smiles as smiles_api,
     stereo::cip::{CipAssignmentReport, CipSkipped, CipSkippedReason},
@@ -153,7 +153,7 @@ fn add_and_remove_hydrogens_round_trip_methane_semantics() {
     let perception = perceive(&molecule).expect("re-perceive collapsed methane");
     assert_eq!(
         smiles_api::write_with(
-            Perceived::new(&molecule, &perception).expect("perception fits"),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::canonical(),
         )
         .expect("canonical"),
