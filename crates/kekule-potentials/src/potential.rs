@@ -11,9 +11,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use kekule::diagnostics::{Cancelled, LengthMismatch, TopologyMismatch};
+use kekule::diagnostics::{LengthMismatch, TopologyMismatch};
 use kekule::math::Vector3;
-use kekule::parallel::Run;
 use kekule::structure::StructureView;
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::MolarEnergy;
@@ -31,7 +30,7 @@ use kekule::error_type;
 /// [`Self::evaluate_into`], not in the potential.
 ///
 /// Callers use the provided entry points, [`Self::evaluate`],
-/// [`Self::energy`], [`Self::evaluate_into`] and [`Self::evaluate_into_with`].
+/// [`Self::energy`] and [`Self::evaluate_into`].
 /// Each checks the preconditions of [`check_structure`] first, so a
 /// potential never sees a view of another topology layout or one with a
 /// periodic cell, and checks the gradient after.
@@ -66,17 +65,14 @@ use kekule::error_type;
 ///   [`Self::component_keys`], in that order, or none when that list is
 ///   empty.
 /// - [`Self::compute`] and [`Self::compute_energy`] agree: the same structure
-///   gives the same energy through each, on any executor. The result does
-///   not depend on the [`Run`]: not on its executor, nor on how many threads
-///   that has.
+///   gives the same energy through each, bit for bit on any number of
+///   threads.
 /// - A composite potential gives each part its own child workspace,
-///   [`Workspace::part`], never its own scratch, and passes its run on to
-///   each.
+///   [`Workspace::part`], never its own scratch.
 ///
 /// ```
 /// use std::sync::Arc;
 ///
-/// use kekule::parallel::Run;
 /// use kekule::structure::StructureView;
 /// use kekule::topology::Topology;
 /// use kekule::units::MolarEnergy;
@@ -97,7 +93,6 @@ use kekule::error_type;
 ///         &self,
 ///         structure: StructureView<'_>,
 ///         workspace: &mut Workspace,
-///         _run: Run<'_>,
 ///     ) -> Result<Energy, EvaluationError> {
 ///         let points = structure.positions().values();
 ///         let gradient = workspace.begin(points.len());
@@ -125,11 +120,8 @@ pub trait Potential: Send + Sync {
 
     /// Computes the energy and writes its gradient into `workspace`; see the
     /// [contract](Potential#implementing-this-trait). Callers use
-    /// [`Self::evaluate_into_with`] or the other entry points, which check
-    /// the structure first.
-    ///
-    /// The potential may spread its work over the run's executor, and poll
-    /// its cancellation within a long evaluation.
+    /// [`Self::evaluate_into`] or the other entry points, which check the
+    /// structure first.
     ///
     /// # Errors
     ///
@@ -139,7 +131,6 @@ pub trait Potential: Send + Sync {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        run: Run<'_>,
     ) -> Result<Energy, EvaluationError>;
 
     /// Computes only the energy, for a structure the caller checked as for
@@ -154,14 +145,14 @@ pub trait Potential: Send + Sync {
     ///
     /// As [`Self::compute`].
     fn compute_energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
-        self.compute(structure, &mut Workspace::new(), Run::new())
+        self.compute(structure, &mut Workspace::new())
     }
 
     /// Evaluates the energy and its Cartesian gradient.
     ///
     /// # Errors
     ///
-    /// As [`Self::evaluate_into_with`], without cancellation.
+    /// As [`Self::evaluate_into`].
     fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
         let mut workspace = Workspace::new();
         let energy = self.evaluate_into(structure, &mut workspace)?;
@@ -188,40 +179,18 @@ pub trait Potential: Send + Sync {
     ///
     /// # Errors
     ///
-    /// As [`Self::evaluate_into_with`], without cancellation.
+    /// - As [`check_structure`].
+    /// - Any error of [`Self::compute`].
+    /// - [`EvaluationErrorKind::LengthMismatch`] or
+    ///   [`EvaluationErrorKind::NonFiniteGradient`] if the potential wrote no
+    ///   finite gradient of one vector per atom.
     fn evaluate_into(
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
     ) -> Result<Energy, EvaluationError> {
-        self.evaluate_into_with(structure, workspace, Run::new())
-    }
-
-    /// [`Self::evaluate_into`] under a [`Run`], which an optimizer passes on
-    /// from its own.
-    ///
-    /// The result does not depend on the run. An evaluation reports no
-    /// progress. The run's cancellation is polled before the potential
-    /// computes, and by a potential that polls it within.
-    ///
-    /// # Errors
-    ///
-    /// - As [`check_structure`].
-    /// - [`EvaluationErrorKind::Cancelled`] once the run's cancellation is
-    ///   requested.
-    /// - Any error of [`Self::compute`].
-    /// - [`EvaluationErrorKind::LengthMismatch`] or
-    ///   [`EvaluationErrorKind::NonFiniteGradient`] if the potential wrote no
-    ///   finite gradient of one vector per atom.
-    fn evaluate_into_with(
-        &self,
-        structure: StructureView<'_>,
-        workspace: &mut Workspace,
-        run: Run<'_>,
-    ) -> Result<Energy, EvaluationError> {
         check_structure(self.topology(), structure)?;
-        run.check()?;
-        let energy = self.compute(structure, workspace, run)?;
+        let energy = self.compute(structure, workspace)?;
         check_gradient(structure, workspace.gradient())?;
         Ok(energy)
     }
@@ -273,9 +242,8 @@ macro_rules! forward_potential {
                 &self,
                 structure: StructureView<'_>,
                 workspace: &mut Workspace,
-                run: Run<'_>,
             ) -> Result<Energy, EvaluationError> {
-                (**self).compute(structure, workspace, run)
+                (**self).compute(structure, workspace)
             }
 
             fn compute_energy(
@@ -548,10 +516,6 @@ pub enum EvaluationErrorKind {
         /// The atom whose gradient is not finite.
         atom: AtomIndex,
     },
-    /// The cancellation of the run given to
-    /// [`Potential::evaluate_into_with`] stopped the evaluation; the source
-    /// is the [`Cancelled`] value.
-    Cancelled,
     /// A backend reported a non-geometric failure; see the source.
     Backend,
 }
@@ -606,12 +570,6 @@ impl EvaluationError {
             EvaluationErrorKind::TopologyMismatch(mismatch),
             mismatch.to_string(),
         )
-    }
-}
-
-impl From<Cancelled> for EvaluationError {
-    fn from(cancelled: Cancelled) -> Self {
-        Self::new(EvaluationErrorKind::Cancelled, "The evaluation stopped.").with_source(cancelled)
     }
 }
 

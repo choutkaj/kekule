@@ -24,7 +24,10 @@ pub(crate) fn canonical_kekule_ranks(
     })
 }
 
-fn ranks(mol: Perceived<'_>, work: &mut super::search::Work) -> Result<Vec<usize>, ChemistryError> {
+fn ranks(
+    mol: Perceived<'_>,
+    work: &mut super::search::Work<'_>,
+) -> Result<Vec<usize>, ChemistryError> {
     let atoms: Vec<_> = mol.atom_ids().collect();
     let n = mol.graph.atom_count();
     let mut rank = vec![0; n];
@@ -205,7 +208,7 @@ fn activate(
 
 pub(super) fn orders(
     mol: Perceived<'_>,
-    work: &mut super::search::Work,
+    work: &mut super::search::Work<'_>,
 ) -> Result<BTreeMap<BondIndex, BondOrder>, ChemistryError> {
     let aromatic: BTreeSet<_> = mol
         .bonds()

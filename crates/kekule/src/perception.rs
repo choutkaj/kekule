@@ -5,7 +5,7 @@
 //! records that topology's layout and is read only with a topology of that
 //! layout. [`Perception::of`](crate::perception::Perception::of) computes
 //! the default profile once per unique molecule, and
-//! [`Perception::of_with`] the profile of explicit [`PerceptionOptions`];
+//! [`Perception::new`] the profile of explicit [`PerceptionOptions`];
 //! the submodules run single steps. A [`Perception`] holds one optional
 //! section per step. Hybridization is no section:
 //! [`hybridization::atom_hybridizations`] reads perceived sections and

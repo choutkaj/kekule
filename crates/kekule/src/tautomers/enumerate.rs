@@ -13,9 +13,8 @@ use super::pattern::BondView;
 use super::set::TautomerCompletion;
 use super::transforms::{compiled, CompiledTransform, TautomerTransform};
 use crate::algorithms::RemoveHydrogensReport;
-use crate::diagnostics::ChemistryError;
+use crate::diagnostics::{Cancellation, ChemistryError, Progress, ProgressCallback};
 use crate::molecule::{BondOrder, Element, StereoElementId};
-use crate::parallel::Run;
 use crate::topology::AtomIndex;
 use crate::topology::Topology;
 
@@ -80,9 +79,15 @@ impl Closure {
     pub(super) fn find(
         molecule: &Topology,
         options: &TautomerOptions,
-        run: Run<'_>,
     ) -> Result<Self, ChemistryError> {
-        run.check().map_err(error::cancelled)?;
+        // Progress counts the forms found, of a bound enumeration may end
+        // below.
+        let bound = options.max_tautomers.max(1);
+        let report = |found: usize| {
+            ProgressCallback::report_to(options.progress.as_ref(), Progress::of(found, bound));
+        };
+        report(0);
+        Cancellation::poll(options.cancellation.as_ref()).map_err(error::cancelled)?;
         let (frame, state, removal) = Frame::new(molecule)?;
         let mobile = mobile_atoms(molecule, options, &frame, &removal)?;
         let labels = Label::all_of(frame.molecule());
@@ -106,7 +111,8 @@ impl Closure {
         // What the transforms reach comes first; undoing them starts after.
         let (mut forward, mut backward) = (0, 0);
         let completion = 'closure: loop {
-            run.check().map_err(error::cancelled)?;
+            report(search.members.len());
+            Cancellation::poll(options.cancellation.as_ref()).map_err(error::cancelled)?;
             let reversed = forward == search.members.len();
             let from = if !reversed {
                 forward += 1;
@@ -180,6 +186,7 @@ impl Closure {
                 }
             }
         };
+        report(search.members.len());
         let Search {
             mut cleared,
             cleared_at,

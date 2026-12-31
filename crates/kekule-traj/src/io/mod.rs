@@ -81,8 +81,10 @@
 //! state before publication. Clean EOF is accepted only between frames,
 //! including through a bounded probe at exact frame/index limits.
 //!
-//! [`open_indexed_trajectory_with`] runs the path-backed scan under a
-//! [`Run`](kekule::parallel::Run) that follows and cancels it. Its offsets
+//! [`open_indexed_trajectory`] runs the path-backed scan, which the
+//! [cancellation](IndexedOpenOptions::cancellation) and
+//! [progress](IndexedOpenOptions::progress) of its options stop and
+//! follow. Its offsets
 //! export as a [`TrajectoryFrameIndex`] bound to a
 //! [`TrajectoryFileFingerprint`] of the bytes it covers, and
 //! [`TrajectoryOpenOptions::frame_index`] reopens the file from it
@@ -130,9 +132,8 @@
 //! of a growing file does, keeps those [`KeepFrames`] selects, such as the
 //! frames a checkpoint at some step covers, cuts the file after them, and
 //! returns a [`TrajectoryStreamWriter`] that appends after them, with a
-//! [`TrajectoryAppendReport`] of the frames and bytes it removed;
-//! [`append_trajectory_with`] follows and cancels its scan of the file.
-//! Given the
+//! [`TrajectoryAppendReport`] of the frames and bytes it removed; its
+//! [`AppendOptions`] can follow and cancel its scan of the file. Given the
 //! write options the file was written with, which it checks where the file
 //! records them, the continued file is, byte for byte, the file one
 //! uninterrupted run writes. A process that dies at any point leaves a file
@@ -190,15 +191,15 @@ mod util;
 pub mod xtc;
 pub mod xyz;
 
-pub use append::{append_trajectory, append_trajectory_with, KeepFrames, TrajectoryAppendReport};
+pub use append::{append_trajectory, AppendOptions, KeepFrames, TrajectoryAppendReport};
 pub use cell::ZeroBoxPolicy;
 pub use detect::{
     detect_trajectory_format, FormatDetectionEvidence, TrajectoryFormatDetection,
     TrajectoryFormatHint,
 };
 pub use file_reader::{
-    open_indexed_trajectory, open_indexed_trajectory_with, open_trajectory, read_structure_set,
-    IndexedFileTrajectoryReader, SequentialFileTrajectoryReader,
+    open_indexed_trajectory, open_trajectory, read_structure_set, IndexedFileTrajectoryReader,
+    SequentialFileTrajectoryReader,
 };
 pub use file_writer::{
     create_trajectory_stream_writer, create_trajectory_writer, write_structure_set,
@@ -212,7 +213,7 @@ pub use metadata::{
     CoordinateEncoding, FieldAvailability, FileTrajectoryMetadata, RandomAccessCapability,
     ScalarPrecision, TrajectoryFieldAvailability, TrajectoryOpenNote, TrajectoryOpenReport,
 };
-pub use options::TrajectoryOpenOptions;
+pub use options::{IndexedOpenOptions, TrajectoryOpenOptions};
 
 pub(crate) use decoded::DecodedGeometry;
 pub(crate) use frame_index::{index_mismatch, FrameOffsets, FrameStamp, IndexBuildControl};

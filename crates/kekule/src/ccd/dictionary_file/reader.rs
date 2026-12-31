@@ -13,8 +13,8 @@ use super::{
     MAX_DIRECTORY_BYTES, TRAILER_BYTES,
 };
 use crate::ccd::{bundled, ComponentLibrary};
-use crate::crc32::Crc32;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError};
+use crc32fast::Hasher as Crc32;
 
 /// Entries each of the cache's two generations holds.
 const CACHED_ENTRIES: usize = 512;
@@ -234,7 +234,7 @@ impl ComponentDictionary {
         let mut crc = Crc32::new();
         crc.update(&header);
         crc.update(&bytes);
-        let checksum = crc.finish();
+        let checksum = crc.finalize();
         if checksum != stored {
             return Err(damaged(offset, "The directory"));
         }
@@ -371,7 +371,7 @@ impl ComponentDictionary {
         };
         let mut crc = Crc32::new();
         crc.update(&bytes);
-        if crc.finish() != record.crc {
+        if crc.finalize() != record.crc {
             return Err(damaged(
                 record.offset,
                 format_args!("The record of component {:?}", record.id),

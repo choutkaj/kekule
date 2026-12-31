@@ -68,7 +68,7 @@ impl AnalysisError {
     }
 
     /// The byte span, in the parsed text, of the `select` term whose
-    /// evaluation failed; `None` for other failures, cancellation included.
+    /// evaluation failed; `None` for other failures.
     pub fn span(&self) -> Option<Range<usize>> {
         use AnalysisErrorKind as Kind;
         match self.kind() {
@@ -102,8 +102,6 @@ pub enum AnalysisErrorKind {
     Limit(LimitExceeded),
     /// There are more items than can be held.
     Capacity(CapacityExceeded),
-    /// The run's cancellation stopped the operation; no partial result is returned.
-    Cancelled,
     /// An input selection or an edit of the structure was rejected; the payload is the edit error.
     Edit(EditError),
     /// A geometry input, cell, log weight, or observation was rejected; the payload is that error.

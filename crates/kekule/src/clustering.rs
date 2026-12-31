@@ -23,13 +23,10 @@
 //! [`Dendrogram::clustering`] cuts a kept dendrogram again without the
 //! distances, each cluster represented by its heaviest member.
 //!
-//! The `_with` RMSD functions over [`AllPairs`] and
-//! [`StructureSet::cluster_by_radius_with`] take a
-//! [`Run`](crate::parallel::Run): fits run on its executor in contiguous
-//! ranges whose results combine in a fixed order, so every executor and
-//! thread count returns exactly the single-threaded result, including which
-//! error is reported. Too few fits for two ranges of a few milliseconds each
-//! run on the calling thread.
+//! With the `parallel` feature, fits over [`AllPairs`] and in
+//! [`StructureSet::cluster_by_radius`] run on rayon in contiguous ranges
+//! combined in a fixed order, so every thread count returns exactly the
+//! single-threaded result, including which error is reported.
 //!
 //! [`StructureSet::cluster_k_medoids`] finds a given number of clusters
 //! directly, choosing medoid members that minimize the weight-summed
@@ -87,7 +84,6 @@ mod clusters;
 mod driver;
 mod hierarchical;
 mod medoids;
-mod run;
 
 pub use clusters::Clustering;
 pub use hierarchical::{AllPairs, Cut, Dendrogram, DendrogramMerge, DistanceMatrix, Linkage};

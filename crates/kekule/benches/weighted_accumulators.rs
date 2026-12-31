@@ -4,14 +4,12 @@
 
 use std::error::Error;
 use std::hint::black_box;
-use std::num::NonZeroUsize;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kekule::alignment::RmsfAccumulator;
 use kekule::interactions::ContactOccupancyAccumulator;
 use kekule::math::Point3;
-use kekule::parallel::{Executor, ScopedThreads};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, AtomSelection, Topology, TopologyEditor};
@@ -96,11 +94,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("| threads | RMSF frames/s | contact frames/s |");
     println!("|---:|---:|---:|");
     for threads in [1, 2, 4, 6] {
-        let executor = ScopedThreads::new(NonZeroUsize::new(threads).expect("nonzero"));
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()?;
         let parallel_rmsf = median(|| {
             let started = Instant::now();
             let merged = in_parallel(
-                &executor,
+                &pool,
                 &frames,
                 || RmsfAccumulator::new(&selection).expect("nonempty"),
                 |accumulator, index, frame| accumulator.observe(index, frame, 1.0).expect("finite"),
@@ -113,7 +113,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let parallel_contacts = median(|| {
             let started = Instant::now();
             let merged = in_parallel(
-                &executor,
+                &pool,
                 &frames,
                 || {
                     ContactOccupancyAccumulator::new(&topology, pairs.iter().copied(), cutoff)
@@ -135,28 +135,31 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Observes contiguous ranges of `frames`, one per thread, and merges the
-/// partial accumulators in range order.
+/// Observes contiguous ranges of `frames`, one per thread of `pool`, and
+/// merges the partial accumulators in range order.
 fn in_parallel<A: Send>(
-    executor: &dyn Executor,
+    pool: &rayon::ThreadPool,
     frames: &[Structure],
-    empty: impl Fn() -> A + Sync,
-    observe: impl Fn(&mut A, usize, &Structure) + Sync,
+    empty: impl Fn() -> A + Sync + Send,
+    observe: impl Fn(&mut A, usize, &Structure) + Sync + Send,
     merge: impl Fn(&mut A, A),
 ) -> A {
-    let chunks = executor.parallelism().get();
-    let partials = (0..chunks).map(|_| Mutex::new(None)).collect::<Vec<_>>();
-    executor.run(chunks, &|chunk| {
-        let mut accumulator = empty();
-        let range = chunk * frames.len() / chunks..(chunk + 1) * frames.len() / chunks;
-        for index in range {
-            observe(&mut accumulator, index, &frames[index]);
-        }
-        *partials[chunk].lock().expect("unpoisoned") = Some(accumulator);
+    use rayon::prelude::*;
+    let chunks = pool.current_num_threads();
+    let partials = pool.install(|| {
+        (0..chunks)
+            .into_par_iter()
+            .map(|chunk| {
+                let mut accumulator = empty();
+                let range = chunk * frames.len() / chunks..(chunk + 1) * frames.len() / chunks;
+                for index in range {
+                    observe(&mut accumulator, index, &frames[index]);
+                }
+                accumulator
+            })
+            .collect::<Vec<_>>()
     });
-    let mut partials = partials
-        .into_iter()
-        .map(|partial| partial.into_inner().expect("unpoisoned").expect("ran"));
+    let mut partials = partials.into_iter();
     let mut merged = partials.next().expect("one chunk");
     for partial in partials {
         merge(&mut merged, partial);

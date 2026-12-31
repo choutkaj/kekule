@@ -2,7 +2,7 @@
 //! kernel, and their options and errors.
 
 use crate::diagnostics::{
-    AnalysisError, AnalysisErrorKind, Cancelled, Count, Countable, LengthMismatch, TopologyMismatch,
+    AnalysisError, AnalysisErrorKind, Count, Countable, LengthMismatch, TopologyMismatch,
 };
 use std::fmt;
 
@@ -452,12 +452,6 @@ pub(crate) fn empty_selection() -> AnalysisError {
         AnalysisErrorKind::EmptySelection,
         "The selection is empty. RMSD needs at least one atom pair.",
     )
-}
-
-/// The error of a cancelled alignment or measurement, which reads as the
-/// cancellation itself.
-pub(crate) fn alignment_cancelled(cancelled: Cancelled) -> AnalysisError {
-    AnalysisError::new(AnalysisErrorKind::Cancelled, cancelled.to_string())
 }
 
 /// The error of paired coordinates of `geometry` that span fewer than two

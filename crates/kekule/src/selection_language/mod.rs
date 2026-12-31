@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::diagnostics::{AnalysisError, DiagnosticKind, Format, FormatError};
 use crate::math::Point3;
-use crate::parallel::Run;
 use crate::structure::{AsStructureView, Positions, StructureView};
 use crate::substructure::SubstructureMatchOptions;
 use crate::topology::{AtomSelection, Topology};
@@ -96,24 +95,8 @@ impl SelectionExpr {
         topology: impl Into<Arc<Topology>>,
         options: SelectEvaluateOptions<'_>,
     ) -> Result<AtomSelection, AnalysisError> {
-        self.evaluate_with(topology, options, Run::default())
-    }
-
-    /// [`Self::evaluate`] under a [`Run`], polling its cancellation before
-    /// each term and periodically while a term matches SMARTS.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::evaluate`], and [`AnalysisErrorKind::Cancelled`] once
-    /// `run`'s cancellation is requested.
-    pub fn evaluate_with(
-        &self,
-        topology: impl Into<Arc<Topology>>,
-        options: SelectEvaluateOptions<'_>,
-        run: Run<'_>,
-    ) -> Result<AtomSelection, AnalysisError> {
         let topology = topology.into();
-        eval::Evaluator::new(self, &topology, None, &options, run).run()
+        eval::Evaluator::new(self, &topology, None, &options).run()
     }
 
     /// Evaluates the expression against one structure view: a structure, a geometry of
@@ -124,33 +107,17 @@ impl SelectionExpr {
     ///
     /// The [`AnalysisError`] cases other than
     /// [`RequiresStructure`](AnalysisErrorKind::RequiresStructure).
+    ///
+    /// With the `parallel` feature, `within` over many atoms measures ranges
+    /// of them on rayon; the selection equals the single-threaded one.
     pub fn evaluate_structure(
         &self,
         structure: &impl AsStructureView,
         options: SelectEvaluateOptions<'_>,
     ) -> Result<AtomSelection, AnalysisError> {
-        self.evaluate_structure_with(structure, options, Run::default())
-    }
-
-    /// [`Self::evaluate_structure`] under a [`Run`]: `within` over many
-    /// atoms measures ranges of them as work items on its executor, and its
-    /// cancellation is polled before each term and periodically inside
-    /// `within` and SMARTS matching. Every executor selects the same atoms.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::evaluate_structure`], and
-    /// [`AnalysisErrorKind::Cancelled`] once `run`'s cancellation is
-    /// requested.
-    pub fn evaluate_structure_with(
-        &self,
-        structure: &impl AsStructureView,
-        options: SelectEvaluateOptions<'_>,
-        run: Run<'_>,
-    ) -> Result<AtomSelection, AnalysisError> {
         let view = structure.as_structure_view();
         let topology = view.shared_topology();
-        eval::Evaluator::new(self, &topology, Some(view), &options, run).run()
+        eval::Evaluator::new(self, &topology, Some(view), &options).run()
     }
 
     /// The host terms of the expression in text order, for applications that

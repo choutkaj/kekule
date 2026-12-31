@@ -16,37 +16,38 @@
 //!
 //! Each line search caps the largest atom displacement at
 //! [`MinimizeOptions::max_step`]. A trial whose coordinates are singular for the
-//! potential ([`EvaluationErrorKind::InvalidGeometry`]) is treated as an energy
-//! increase and the step is shortened; every other evaluation failure aborts.
+//! potential
+//! ([`InvalidGeometry`](crate::EvaluationErrorKind::InvalidGeometry)) is
+//! treated as an energy increase and the step is shortened; every other
+//! evaluation failure aborts.
 //! If a line search cannot reduce the energy, the curvature history is discarded
 //! and a steepest-descent step is tried before reporting
 //! [`MinimizationStatus::LineSearchFailed`].
 //!
-//! [`minimize_with`] runs under a
-//! [`Run`](kekule::parallel::Run), which cancels the minimization with no
-//! result and reports accepted steps as progress, and call an observer
-//! after every accepted step, which may stop it with the result so far.
+//! The options may also hold a [`Cancellation`], which stops the
+//! minimization with no result, a [`ProgressCallback`] that counts accepted
+//! steps, and a [`MinimizationObserver`] called after every accepted step,
+//! which may stop it with the result so far.
 
 use std::collections::VecDeque;
 use std::fmt;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use kekule::diagnostics::{Cancelled, TopologyMismatch};
+use kekule::diagnostics::{Cancellation, Cancelled, Progress, ProgressCallback, TopologyMismatch};
 use kekule::math::{Point3, Vector3};
-use kekule::parallel::{Progress, Run};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
 
-use crate::{Energy, Evaluation, EvaluationError, EvaluationErrorKind, Potential, Workspace};
+use crate::{Energy, Evaluation, EvaluationError, Potential, Workspace};
 use kekule::error_type;
 
 const ARMIJO: f64 = 1e-4;
 const CURVATURE: f64 = 0.9;
 
-/// Controls [`minimize`]: the atoms it moves, the restraints it adds, and
-/// when it stops.
+/// Controls [`minimize`]: the atoms it moves, the restraints it adds, when
+/// it stops, and how a host follows it.
 ///
 /// [`minimize`] checks the options when it runs.
 #[derive(Debug, Clone)]
@@ -68,6 +69,16 @@ pub struct MinimizeOptions {
     /// Potential evaluations allowed in one line search; nonzero, 20 by
     /// default.
     pub max_line_search_evaluations: usize,
+    /// Polled before every potential evaluation; once requested, the
+    /// minimization fails with [`MinimizationErrorKind::Cancelled`] and no
+    /// result. `None` by default.
+    pub cancellation: Option<Cancellation>,
+    /// Follows the accepted steps, of [`Self::max_iterations`], which a
+    /// converged minimization ends below. `None` by default.
+    pub progress: Option<ProgressCallback>,
+    /// Called after every accepted step; it may stop the minimization with
+    /// the result so far. `None` by default.
+    pub observer: Option<MinimizationObserver>,
 }
 
 impl Default for MinimizeOptions {
@@ -79,9 +90,82 @@ impl Default for MinimizeOptions {
             max_step: Length::from_nm(0.03),
             memory: 10,
             max_line_search_evaluations: 20,
+            cancellation: None,
+            progress: None,
+            observer: None,
         }
     }
 }
+
+/// A host's callback that sees each accepted step of a minimization, set in
+/// [`MinimizeOptions::observer`].
+///
+/// Returning [`ControlFlow::Break`] stops the minimization with
+/// [`MinimizationStatus::Stopped`] and the result at the step just
+/// observed. Recording the observed positions, for example into a
+/// trajectory, is the caller's choice.
+///
+/// Clones share one callback. Equality is identity: clones are equal, while
+/// two separately constructed observers are not, whatever they do.
+///
+/// ```
+/// use std::ops::ControlFlow;
+/// use kekule_potentials::{MinimizationObserver, MinimizeOptions};
+///
+/// // Stop after five accepted steps.
+/// let observer = MinimizationObserver::new(|step| {
+///     if step.iteration < 5 {
+///         ControlFlow::Continue(())
+///     } else {
+///         ControlFlow::Break(())
+///     }
+/// });
+/// let options = MinimizeOptions { observer: Some(observer.clone()), ..MinimizeOptions::default() };
+/// assert_eq!(options.observer, Some(observer));
+/// ```
+#[derive(Clone)]
+pub struct MinimizationObserver {
+    callback: Arc<ObserverFn>,
+}
+
+/// The callback of a [`MinimizationObserver`].
+type ObserverFn = dyn Fn(&MinimizationStep<'_>) -> ControlFlow<()> + Send + Sync;
+
+impl MinimizationObserver {
+    /// An observer that passes each accepted step to `callback`.
+    pub fn new(
+        callback: impl Fn(&MinimizationStep<'_>) -> ControlFlow<()> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            callback: Arc::new(callback),
+        }
+    }
+
+    /// Passes `step` to the callback and returns its answer.
+    pub fn observe(&self, step: &MinimizationStep<'_>) -> ControlFlow<()> {
+        (self.callback)(step)
+    }
+}
+
+impl fmt::Debug for MinimizationObserver {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("MinimizationObserver")
+    }
+}
+
+impl PartialEq for MinimizationObserver {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.callback, &other.callback)
+    }
+}
+
+impl Eq for MinimizationObserver {}
+
+// The minimizer only calls the observer, so a panic inside it cannot leave
+// minimizer state broken, and options holding one stay unwind safe as they
+// were without one.
+impl std::panic::UnwindSafe for MinimizationObserver {}
+impl std::panic::RefUnwindSafe for MinimizationObserver {}
 
 /// The atoms a minimization moves and the position restraints it adds, set
 /// in [`MinimizeOptions::scope`].
@@ -191,11 +275,11 @@ pub enum MinimizationStatus {
     MaxIterations,
     /// No step along a steepest-descent direction reduced the energy.
     LineSearchFailed,
-    /// The observer requested an early stop.
+    /// The [`MinimizeOptions::observer`] requested an early stop.
     Stopped,
 }
 
-/// State after one accepted step, passed to the observer of [`minimize_with`].
+/// State after one accepted step, passed to a [`MinimizationObserver`].
 #[derive(Debug, Clone, Copy)]
 pub struct MinimizationStep<'a> {
     /// Number of accepted steps so far, starting at one.
@@ -276,7 +360,13 @@ impl Minimization {
 ///
 /// Fixed atoms keep their input coordinates bit for bit and still contribute
 /// to every evaluation. A run that stops without converging is still `Ok`;
-/// check [`Minimization::status`].
+/// check [`Minimization::status`]. The steps are taken on the calling
+/// thread; a potential may spread each evaluation over threads, which
+/// changes no result.
+///
+/// The options' cancellation is polled before every potential evaluation,
+/// their progress counts accepted steps, and their observer sees each
+/// accepted step and may stop the minimization; see [`MinimizeOptions`].
 ///
 /// # Errors
 ///
@@ -294,44 +384,12 @@ impl Minimization {
 ///   produce a representable descent step.
 /// - [`MinimizationErrorKind::Position`] or [`MinimizationErrorKind::Geometry`] if
 ///   trial coordinates cannot be stored.
+/// - [`MinimizationErrorKind::Cancelled`] once the options' cancellation is
+///   requested.
 pub fn minimize<P: Potential + ?Sized>(
     potential: &P,
     structure: StructureView<'_>,
     options: &MinimizeOptions,
-) -> Result<Minimization, MinimizationError> {
-    minimize_with(
-        potential,
-        structure,
-        options,
-        |_| ControlFlow::Continue(()),
-        Run::default(),
-    )
-}
-
-/// [`minimize`] under a [`Run`], calling `observer` after every accepted
-/// step.
-///
-/// Returning [`ControlFlow::Break`] from `observer` stops with
-/// [`MinimizationStatus::Stopped`] and the result at the step just
-/// observed. Recording the observed positions, for example into a
-/// trajectory, is the caller's choice. The run's cancellation is polled
-/// before every potential evaluation, and within one by a potential that
-/// does, and fails with no result; progress counts accepted steps, of
-/// [`MinimizeOptions::max_iterations`], which a converged run ends below.
-/// The run's executor goes to [`Potential::evaluate_into_with`], which may
-/// spread each evaluation over it; the steps themselves are taken on the
-/// calling thread. The executor does not change the result.
-///
-/// # Errors
-///
-/// As [`minimize`], and [`MinimizationErrorKind::Cancelled`] once `run`'s
-/// cancellation is requested.
-pub fn minimize_with<P: Potential + ?Sized>(
-    potential: &P,
-    structure: StructureView<'_>,
-    options: &MinimizeOptions,
-    mut observer: impl FnMut(&MinimizationStep<'_>) -> ControlFlow<()>,
-    run: Run<'_>,
 ) -> Result<Minimization, MinimizationError> {
     let limits = validate(options)?;
     let all;
@@ -349,10 +407,11 @@ pub fn minimize_with<P: Potential + ?Sized>(
     }
     scope.check()?;
     let objective = Objective::new(scope, structure.positions().values());
-    run.report(Progress::new(0, steps(options.max_iterations)));
-    run.check()?;
+    let cancellation = options.cancellation.as_ref();
+    report(options, 0);
+    poll(cancellation)?;
     let mut workspace = Workspace::new();
-    let initial = potential.evaluate_into_with(structure, &mut workspace, evaluation_run(run))?;
+    let initial = potential.evaluate_into(structure, &mut workspace)?;
     let mut current = objective.point(structure.positions().clone(), initial, &workspace)?;
     let mut search = Search {
         potential,
@@ -360,7 +419,7 @@ pub fn minimize_with<P: Potential + ?Sized>(
         trial: structure.to_structure(),
         workspace,
         evaluations: 1,
-        run,
+        cancellation,
     };
     let initial_energy = current.energy.clone();
     let mut history: VecDeque<Pair> = VecDeque::with_capacity(options.memory);
@@ -443,10 +502,7 @@ pub fn minimize_with<P: Potential + ?Sized>(
         }
         current = next;
         iterations += 1;
-        run.report(Progress::new(
-            steps(iterations),
-            steps(options.max_iterations),
-        ));
+        report(options, iterations);
         let step = MinimizationStep {
             iteration: iterations,
             energy: &current.energy,
@@ -454,8 +510,10 @@ pub fn minimize_with<P: Potential + ?Sized>(
             max_gradient: max_atom_norm(&current.gradient),
             positions: &current.positions,
         };
-        if observer(&step).is_break() {
-            break MinimizationStatus::Stopped;
+        if let Some(observer) = &options.observer {
+            if observer.observe(&step).is_break() {
+                break MinimizationStatus::Stopped;
+            }
         }
     };
 
@@ -472,14 +530,20 @@ pub fn minimize_with<P: Potential + ?Sized>(
     })
 }
 
-/// The part of a minimization's run its evaluations share: the executor and
-/// the cancellation. Progress counts steps, which only the minimizer sees.
-fn evaluation_run(run: Run<'_>) -> Run<'_> {
-    let evaluation = Run::new().with_executor(run.executor());
-    match run.cancellation() {
-        Some(cancellation) => evaluation.with_cancellation(cancellation),
-        None => evaluation,
+/// Reports `iterations` accepted steps of the options' maximum to their
+/// progress callback, if any.
+fn report(options: &MinimizeOptions, iterations: usize) {
+    if let Some(progress) = &options.progress {
+        progress.report(Progress::new(
+            steps(iterations),
+            steps(options.max_iterations),
+        ));
     }
+}
+
+/// Fails once `cancellation`, if any, has been requested.
+fn poll(cancellation: Option<&Cancellation>) -> Result<(), Cancelled> {
+    cancellation.map_or(Ok(()), Cancellation::check)
 }
 
 /// A step count as progress units.
@@ -665,7 +729,7 @@ struct Search<'a, P: ?Sized> {
     workspace: Workspace,
     evaluations: usize,
     /// Polled before every trial evaluation.
-    run: Run<'a>,
+    cancellation: Option<&'a Cancellation>,
 }
 
 /// A line-search sample: `phi = E(x + alpha d)` and `dphi = g . d`.
@@ -701,11 +765,11 @@ impl<P: Potential + ?Sized> Search<'_, P> {
             .set_positions(positions.values())
             .map_err(MinimizationError::geometry)?;
         let view = self.trial.as_structure_view();
-        self.run.check()?;
+        poll(self.cancellation)?;
         self.evaluations += 1;
         match self
             .potential
-            .evaluate_into_with(view, &mut self.workspace, evaluation_run(self.run))
+            .evaluate_into(view, &mut self.workspace)
             .and_then(|energy| self.objective.point(positions, energy, &self.workspace))
         {
             Ok(point) => Ok(Some(Sample {
@@ -942,8 +1006,8 @@ pub enum MinimizationErrorKind {
     Geometry,
     /// The positions could not be updated; see the source.
     Position,
-    /// The run's [`Cancellation`](kekule::diagnostics::Cancellation) stopped
-    /// [`minimize_with`]; the source is the [`Cancelled`] value.
+    /// The [`MinimizeOptions::cancellation`] stopped the minimization; the
+    /// source is the [`Cancelled`] value.
     Cancelled,
 }
 
@@ -990,13 +1054,10 @@ impl MinimizationError {
     }
 }
 
-/// A cancelled evaluation cancels the minimization; any other failure is
-/// the source of an [`Evaluation`](MinimizationErrorKind::Evaluation) error.
+/// A failed evaluation is the source of an
+/// [`Evaluation`](MinimizationErrorKind::Evaluation) error.
 impl From<EvaluationError> for MinimizationError {
     fn from(error: EvaluationError) -> Self {
-        if *error.kind() == EvaluationErrorKind::Cancelled {
-            return Self::from(Cancelled);
-        }
         Self::new(
             MinimizationErrorKind::Evaluation,
             "Cannot evaluate the potential.",

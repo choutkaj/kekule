@@ -14,7 +14,8 @@
 //! - every link to a symmetry mate with its atoms, its copies, its
 //!   distance, and the distance its record states;
 //! - the time of the search and a digest of its result for each thread
-//!   count, which must agree;
+//!   count, which must agree (a rayon pool of that size; one thread without
+//!   the `parallel` feature);
 //! - with `--sites`, the model's atoms as the reference observer reads
 //!   them: element, occupancy and coordinates in Å.
 //!
@@ -24,13 +25,11 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::io::{self, Write};
-use std::num::NonZeroUsize;
 use std::time::Instant;
 
-use kekule::crystal::{symmetry_mates_with, Crystal, SymmetryMates};
+use kekule::crystal::{symmetry_mates, Crystal, SymmetryMates};
 use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
-use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::Structure;
 use kekule::units::Length;
 use kekule::{mmcif, pdb};
@@ -286,15 +285,14 @@ fn observe(path: &str, options: &Options) -> Result<Value, String> {
     let mut runs = Vec::new();
     let mut first: Option<SymmetryMates> = None;
     for &threads in &options.threads {
-        let executor = ScopedThreads::new(NonZeroUsize::new(threads).expect("positive"));
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .map_err(|error| error.to_string())?;
         let started = Instant::now();
-        let mates = symmetry_mates_with(
-            structure,
-            crystal,
-            distance,
-            Run::new().with_executor(&executor),
-        )
-        .map_err(|error| error.to_string())?;
+        let mates = pool
+            .install(|| symmetry_mates(structure, crystal, distance))
+            .map_err(|error| error.to_string())?;
         let seconds = started.elapsed().as_secs_f64();
         runs.push(json!({"threads": threads, "seconds": seconds, "digest": digest(&mates)}));
         first.get_or_insert(mates);

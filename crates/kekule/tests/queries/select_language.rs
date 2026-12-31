@@ -10,7 +10,6 @@ use std::sync::Arc;
 use kekule::diagnostics::{AnalysisError, AnalysisErrorKind, DiagnosticKind, Format};
 use kekule::math::Point3;
 use kekule::molecule::Element;
-use kekule::parallel::Run;
 use kekule::perception::Perception;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use kekule::select::{
@@ -24,7 +23,7 @@ use kekule::topology::{
 };
 use kekule::{mmcif, smiles};
 
-use super::support::fixture;
+use super::support::{fixture, on_threads};
 
 fn parse(text: &str) -> SelectionExpr {
     select::parse(text, SelectParseOptions::default())
@@ -2295,164 +2294,8 @@ impl SelectionResolver for Everything {
     }
 }
 
-/// Runs work items last first, on the calling thread.
-struct Reversed(usize);
-
-impl kekule::parallel::Executor for Reversed {
-    fn parallelism(&self) -> std::num::NonZeroUsize {
-        std::num::NonZeroUsize::new(self.0).unwrap()
-    }
-
-    fn run(&self, count: usize, body: &(dyn Fn(usize) + Sync)) {
-        (0..count).rev().for_each(body);
-    }
-}
-
-fn threads(count: usize) -> kekule::parallel::ScopedThreads {
-    kekule::parallel::ScopedThreads::new(std::num::NonZeroUsize::new(count).unwrap())
-}
-
 #[test]
-fn evaluation_stops_at_the_first_term_once_cancelled() {
-    use kekule::diagnostics::{Cancellation, Cancelled};
-
-    let structure = structure("mmcif/1AKE.cif");
-    let expression =
-        select::parse("protein and within 5 of resname GLY", Default::default()).unwrap();
-    let cancellation = Cancellation::new(|| true);
-    let run = Run::new().with_cancellation(&cancellation);
-    for error in [
-        expression
-            .evaluate_with(structure.shared_topology(), Default::default(), run)
-            .unwrap_err(),
-        expression
-            .evaluate_structure_with(&structure, Default::default(), run)
-            .unwrap_err(),
-    ] {
-        assert!(
-            matches!(error.kind(), AnalysisErrorKind::Cancelled),
-            "{error:?}"
-        );
-        // The whole expression is the first term evaluated.
-        assert_eq!(
-            error.to_string(),
-            format!(
-                "Evaluation stopped at the term {:?}.",
-                expression.to_string()
-            )
-        );
-        assert!(std::error::Error::source(&error).is_some_and(|source| source.is::<Cancelled>()));
-    }
-    let never = Cancellation::new(|| false);
-    assert_eq!(
-        expression
-            .evaluate_structure_with(
-                &structure,
-                Default::default(),
-                Run::new().with_cancellation(&never)
-            )
-            .unwrap(),
-        expression
-            .evaluate_structure(&structure, Default::default())
-            .unwrap()
-    );
-}
-
-#[test]
-fn within_and_smarts_stop_inside_the_term_once_cancelled() {
-    use kekule::diagnostics::{Cancellation, Cancelled};
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    // Requested from the third poll on. The polls before each term pass, so
-    // only a poll inside the term can stop it.
-    let third_poll = || {
-        let polls = Arc::new(AtomicUsize::new(0));
-        Cancellation::new(move || polls.fetch_add(1, Ordering::Relaxed) >= 2)
-    };
-    let assert_cancelled_at = |error: AnalysisError, expression: &SelectionExpr| {
-        assert!(
-            matches!(error.kind(), AnalysisErrorKind::Cancelled),
-            "{error:?}"
-        );
-        assert_eq!(
-            error.to_string(),
-            format!(
-                "Evaluation stopped at the term {:?}.",
-                expression.to_string()
-            )
-        );
-        assert!(std::error::Error::source(&error).is_some_and(|source| source.is::<Cancelled>()));
-    };
-
-    // `within` polls while it measures, on the calling thread and in every
-    // work item of an executor: the term and its reference poll first.
-    let base = structure("mmcif/1AKE.cif");
-    let large = copies_in_one_structure(&base, 100_000 / base.atom_count() + 1, true);
-    let pool = threads(4);
-    let within = parse("within 5 of resname GLY");
-    for (structure, run) in [
-        (&base, Run::new()),
-        (&large, Run::new().with_executor(&pool)),
-    ] {
-        let cancellation = third_poll();
-        let error = within
-            .evaluate_structure_with(
-                structure,
-                Default::default(),
-                run.with_cancellation(&cancellation),
-            )
-            .unwrap_err();
-        assert_cancelled_at(error, &within);
-        let never = Cancellation::new(|| false);
-        assert_eq!(
-            within
-                .evaluate_structure_with(
-                    structure,
-                    Default::default(),
-                    run.with_cancellation(&never)
-                )
-                .unwrap(),
-            within
-                .evaluate_structure(structure, Default::default())
-                .unwrap()
-        );
-    }
-
-    // SMARTS matching polls once the target is prepared, and per match.
-    let topology = Arc::new(smiles::to_topology("c1ccccc1CC(=O)[OH].[Na+]").unwrap());
-    let perception = Perception::of(&topology).unwrap();
-    let smarts = parse("smarts \"[#6]\"");
-    let cancellation = third_poll();
-    let error = smarts
-        .evaluate_with(
-            topology.clone(),
-            SelectEvaluateOptions {
-                perception: Some(&perception),
-                ..SelectEvaluateOptions::default()
-            },
-            Run::new().with_cancellation(&cancellation),
-        )
-        .unwrap_err();
-    assert_cancelled_at(error, &smarts);
-    let never = Cancellation::new(|| false);
-    assert_eq!(
-        smarts
-            .evaluate_with(
-                topology.clone(),
-                SelectEvaluateOptions {
-                    perception: Some(&perception),
-                    ..SelectEvaluateOptions::default()
-                },
-                Run::new().with_cancellation(&never)
-            )
-            .unwrap()
-            .len(),
-        8
-    );
-}
-
-#[test]
-fn within_selects_the_same_atoms_on_any_executor() {
+fn within_selects_the_same_atoms_on_every_thread_count() {
     // About 100k atoms, so `within` splits them into several work items.
     let base = structure("mmcif/1AKE.cif");
     let structure = copies_in_one_structure(&base, 100_000 / base.atom_count() + 1, true);
@@ -2463,8 +2306,6 @@ fn within_selects_the_same_atoms_on_any_executor() {
     let resolver = Resolver {
         other: Positions::from_nm(points.to_vec()).unwrap().into(),
     };
-    let executors: [&dyn kekule::parallel::Executor; 4] =
-        [&threads(2), &threads(3), &threads(7), &Reversed(5)];
     for text in [
         "within 5 of resname GLY",
         "within 3 of ligand and not water",
@@ -2473,17 +2314,21 @@ fn within_selects_the_same_atoms_on_any_executor() {
         "byres (within 4 of name CA and chain B)",
     ] {
         let expression = select::parse(text, host_options()).unwrap();
-        let options = SelectEvaluateOptions {
-            resolver: Some(&resolver),
-            ..SelectEvaluateOptions::default()
+        let evaluate = || {
+            let options = SelectEvaluateOptions {
+                resolver: Some(&resolver),
+                ..SelectEvaluateOptions::default()
+            };
+            expression.evaluate_structure(&structure, options).unwrap()
         };
-        let serial = expression.evaluate_structure(&structure, options).unwrap();
+        let serial = on_threads(1, evaluate);
         assert!(!serial.is_empty(), "{text}");
-        for executor in executors {
-            let parallel = expression
-                .evaluate_structure_with(&structure, options, Run::new().with_executor(executor))
-                .unwrap();
-            assert_eq!(parallel, serial, "{text}");
+        for threads in [2, 3, 4, 7] {
+            assert_eq!(
+                on_threads(threads, evaluate),
+                serial,
+                "{text}, {threads} threads"
+            );
         }
     }
 }
@@ -2594,13 +2439,8 @@ fn selection_terms_on_a_million_atoms_run_within_a_frame() {
         ..SelectParseOptions::default()
     };
     let available = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
-    let pool = threads(available);
     for apart in [true, false] {
         let structure = copies_in_one_structure(&base, copies, apart);
-        let serial = SelectEvaluateOptions {
-            resolver: Some(&Everything),
-            ..SelectEvaluateOptions::default()
-        };
         let mut report = format!(
             "{} ({} atoms), best and median of 7, one thread and {available}:",
             if apart { "apart" } else { "stacked" },
@@ -2617,21 +2457,26 @@ fn selection_terms_on_a_million_atoms_run_within_a_frame() {
             "byres (within 3 of ligand)",
         ] {
             let expression = select::parse(text, parse_options.clone()).unwrap();
-            let time = |run| {
-                let mut times = (0..7)
-                    .map(|_| {
-                        let start = std::time::Instant::now();
-                        let selected = expression
-                            .evaluate_structure_with(&structure, serial, run)
-                            .unwrap();
-                        (start.elapsed(), selected.len())
-                    })
-                    .collect::<Vec<_>>();
-                times.sort();
-                (times[0], times[3].0)
+            let time = |threads| {
+                on_threads(threads, || {
+                    let serial = SelectEvaluateOptions {
+                        resolver: Some(&Everything),
+                        ..SelectEvaluateOptions::default()
+                    };
+                    let mut times = (0..7)
+                        .map(|_| {
+                            let start = std::time::Instant::now();
+                            let selected =
+                                expression.evaluate_structure(&structure, serial).unwrap();
+                            (start.elapsed(), selected.len())
+                        })
+                        .collect::<Vec<_>>();
+                    times.sort();
+                    (times[0], times[3].0)
+                })
             };
-            let ((best, count), median) = time(Run::new());
-            let ((pooled, _), pooled_median) = time(Run::new().with_executor(&pool));
+            let ((best, count), median) = time(1);
+            let ((pooled, _), pooled_median) = time(available);
             report += &format!(
                 "\n  `{text}`: {count} atoms, {best:.1?} ({median:.1?}); {pooled:.1?} ({pooled_median:.1?})"
             );

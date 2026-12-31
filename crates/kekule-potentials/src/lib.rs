@@ -54,7 +54,6 @@
 //! use std::sync::Arc;
 //!
 //! use kekule::{math::{Point3, Vector3}, smiles, structure::{Positions, Structure, StructureView}};
-//! use kekule::parallel::Run;
 //! use kekule::topology::Topology;
 //! use kekule::units::MolarEnergy;
 //! use kekule_potentials::{
@@ -74,7 +73,6 @@
 //!         &self,
 //!         structure: StructureView<'_>,
 //!         workspace: &mut Workspace,
-//!         _run: Run<'_>,
 //!     ) -> Result<Energy, EvaluationError> {
 //!         let points = structure.positions().values();
 //!         let energy = points.iter().map(|p| 0.5 * (p.x * p.x + p.y * p.y + p.z * p.z)).sum();
@@ -110,7 +108,7 @@ mod workspace;
 pub use error::{PotentialError, PotentialErrorKind};
 pub use key::{ComponentKey, TermKey, MAX_KEY_LEN};
 pub use minimize::{
-    minimize, minimize_with, Minimization, MinimizationError, MinimizationErrorKind,
+    minimize, Minimization, MinimizationError, MinimizationErrorKind, MinimizationObserver,
     MinimizationScope, MinimizationStatus, MinimizationStep, MinimizeOption, MinimizeOptions,
     NumericalFailure, PositionRestraint, RestraintProblem,
 };

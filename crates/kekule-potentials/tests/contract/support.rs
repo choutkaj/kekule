@@ -1,11 +1,9 @@
 //! Small potentials that exercise the contract.
 
-use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use kekule::math::{Point3, Vector3};
-use kekule::parallel::{Executor, Run};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::Topology;
 use kekule::units::MolarEnergy;
@@ -87,7 +85,6 @@ impl Potential for Quadratic {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let (energy, gradient) = self.terms(structure);
         workspace
@@ -121,7 +118,6 @@ impl Potential for Cached {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let points = structure.positions().values();
         // The scratch is read while the gradient is written.
@@ -170,7 +166,6 @@ impl Potential for Split {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let (mut a, mut b) = (0.0, 0.0);
         let points = structure.positions().values();
@@ -205,12 +200,7 @@ impl Potential for EnergyOnly {
         &self.topology
     }
 
-    fn compute(
-        &self,
-        _: StructureView<'_>,
-        _: &mut Workspace,
-        _: Run<'_>,
-    ) -> Result<Energy, EvaluationError> {
+    fn compute(&self, _: StructureView<'_>, _: &mut Workspace) -> Result<Energy, EvaluationError> {
         panic!("compute was called on an energy-only potential")
     }
 
@@ -230,12 +220,7 @@ impl Potential for Failing {
         &self.topology
     }
 
-    fn compute(
-        &self,
-        _: StructureView<'_>,
-        _: &mut Workspace,
-        _: Run<'_>,
-    ) -> Result<Energy, EvaluationError> {
+    fn compute(&self, _: StructureView<'_>, _: &mut Workspace) -> Result<Energy, EvaluationError> {
         Err(self.error.clone())
     }
 }
@@ -245,8 +230,6 @@ impl Potential for Failing {
 pub(crate) struct Calls {
     pub(crate) compute: AtomicUsize,
     pub(crate) compute_energy: AtomicUsize,
-    /// The threads each `compute` was given.
-    pub(crate) threads: Mutex<Vec<usize>>,
 }
 
 pub(crate) struct Probe {
@@ -267,30 +250,14 @@ impl Potential for Probe {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        run: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         self.calls.compute.fetch_add(1, Ordering::Relaxed);
-        let threads = run.executor().parallelism().get();
-        self.calls.threads.lock().unwrap().push(threads);
-        self.inner.compute(structure, workspace, run)
+        self.inner.compute(structure, workspace)
     }
 
     fn compute_energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
         self.calls.compute_energy.fetch_add(1, Ordering::Relaxed);
         self.inner.compute_energy(structure)
-    }
-}
-
-/// An executor that claims `0` threads and works on the calling one.
-pub(crate) struct Claimed(pub(crate) usize);
-
-impl Executor for Claimed {
-    fn parallelism(&self) -> NonZeroUsize {
-        NonZeroUsize::new(self.0).unwrap()
-    }
-
-    fn run(&self, count: usize, body: &(dyn Fn(usize) + Sync)) {
-        (0..count).for_each(body);
     }
 }
 

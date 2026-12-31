@@ -10,11 +10,10 @@ use super::score::score;
 use super::transforms::TautomerTransform;
 use crate::algorithms::mapped_stereo_elements;
 use crate::bond_orders::hydrogen_declaration;
-use crate::diagnostics::ChemistryError;
 use crate::diagnostics::EditError;
+use crate::diagnostics::{Cancellation, ChemistryError};
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{BondOrder, ImplicitHydrogens, StereoElement};
-use crate::parallel::Run;
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -144,31 +143,17 @@ impl TautomerSet {
 /// - [`Identity`](crate::diagnostics::ChemistryErrorKind::Identity) when canonical SMILES cannot be written for
 ///   a tautomer.
 /// - [`Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when a tautomer cannot be published.
+/// - [`Cancelled`](crate::diagnostics::ChemistryErrorKind::Cancelled) once
+///   [`TautomerOptions::cancellation`] is requested.
 pub fn enumerate_tautomers(
     molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<TautomerSet, ChemistryError> {
-    enumerate_tautomers_with(molecule, options, Run::default())
-}
-
-/// [`enumerate_tautomers`] under a [`Run`], whose cancellation is polled for
-/// every tautomer. The work is not split, so the executor is not used, and no
-/// progress is reported.
-///
-/// # Errors
-///
-/// As [`enumerate_tautomers`], and
-/// [`Cancelled`](crate::diagnostics::ChemistryErrorKind::Cancelled).
-pub fn enumerate_tautomers_with(
-    molecule: &Topology,
-    options: &TautomerOptions,
-    run: Run<'_>,
-) -> Result<TautomerSet, ChemistryError> {
-    let closure = Closure::find(molecule, options, run)?;
+    let closure = Closure::find(molecule, options)?;
     let publisher = Publisher::new(molecule, &closure);
     let mut tautomers = Vec::with_capacity(closure.tautomers.len());
     for &index in &closure.tautomers {
-        run.check().map_err(error::cancelled)?;
+        Cancellation::poll(options.cancellation.as_ref()).map_err(error::cancelled)?;
         tautomers.push(publisher.publish(index)?);
     }
     Ok(TautomerSet {
@@ -193,7 +178,7 @@ pub fn canonical_tautomer(
     molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<CanonicalTautomer, ChemistryError> {
-    let closure = Closure::find(molecule, options, Run::default())?;
+    let closure = Closure::find(molecule, options)?;
     let publisher = Publisher::new(molecule, &closure);
     Ok(CanonicalTautomer {
         tautomer: publisher.publish(closure.tautomers[closure.canonical()])?,

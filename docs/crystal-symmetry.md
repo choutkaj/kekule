@@ -117,8 +117,8 @@ warning, the others are notes:
 `symmetry_mates(structure, crystal, distance)` returns every atom of another
 copy within `distance` of an atom of the structure: a `SymmetryMates` with
 the copies that have a mate and, for each mate, its source atom, its copy
-and its position. `symmetry_mates_with` takes a `parallel::Run` for an
-executor and cancellation.
+and its position. With the `parallel` feature, copies are searched on
+rayon threads.
 
 The search takes the model's box in fractional coordinates, lists the copies
 whose box can reach it, keeps those whose Cartesian box does, and looks each

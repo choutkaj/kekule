@@ -3,9 +3,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::diagnostics::{Cancellation, GeometryError, LimitExceeded, Resource};
+use crate::diagnostics::{GeometryError, LimitExceeded, Resource};
 use crate::math::{bounding_box, Point3, PointGrid};
-use crate::parallel::{map_ranges, Run};
+use crate::par::map_ranges;
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomIndex, Topology};
 use crate::units::Length;
@@ -138,33 +138,20 @@ pub struct SpecialPosition {
 /// A [`GeometryError`] of kind [`InvalidCutoff`](Kind::InvalidCutoff) when
 /// `distance` is not positive and finite, and of kind [`Limit`](Kind::Limit)
 /// when more than a million copies can reach the structure.
+///
+/// With the `parallel` feature, copies are searched on rayon; the result
+/// equals the single-threaded one.
 pub fn symmetry_mates(
     structure: &Structure,
     crystal: &Crystal,
     distance: Length,
-) -> Result<SymmetryMates, GeometryError> {
-    symmetry_mates_with(structure, crystal, distance, Run::default())
-}
-
-/// [`symmetry_mates`] under a [`Run`]: copies are searched on the run's
-/// executor, and the result is the same for every executor.
-///
-/// # Errors
-///
-/// As [`symmetry_mates`], and a [`GeometryError`] of kind
-/// [`Cancelled`](Kind::Cancelled) once the run's cancellation is requested.
-pub fn symmetry_mates_with(
-    structure: &Structure,
-    crystal: &Crystal,
-    distance: Length,
-    run: Run<'_>,
 ) -> Result<SymmetryMates, GeometryError> {
     let cutoff = distance.as_nm();
     if !cutoff.is_finite() || cutoff <= 0.0 {
         return Err(GeometryError::invalid_mate_distance());
     }
     let points = structure.positions().values();
-    let found = search(points, crystal, cutoff, run, MIN_ATOMS_PER_THREAD)?;
+    let found = search(points, crystal, cutoff, MIN_ATOMS_PER_THREAD)?;
     let mut copies = Vec::new();
     let mut atoms = Vec::new();
     let mut atom_copies = Vec::new();
@@ -227,13 +214,12 @@ pub(super) struct FoundCopy {
 }
 
 /// The copies with a mate or an atom on a special position, in order. A
-/// thread of the run's executor takes copies that place at least
-/// `min_atoms_per_thread` atoms between them.
+/// thread takes copies that place at least `min_atoms_per_thread` atoms
+/// between them.
 pub(super) fn search(
     points: &[Point3],
     crystal: &Crystal,
     cutoff: f64,
-    run: Run<'_>,
     min_atoms_per_thread: usize,
 ) -> Result<Vec<FoundCopy>, GeometryError> {
     if points.is_empty() {
@@ -297,13 +283,9 @@ pub(super) fn search(
     let corners = corners(bounds);
     let cutoff_squared = cutoff * cutoff;
     let special_squared = SPECIAL_POSITION_DISTANCE * SPECIAL_POSITION_DISTANCE;
-    let cancellation = run.cancellation();
     // The copies whose image of the structure's box reaches the box.
     let mut reaching = Vec::new();
-    for (step, &copy) in candidates.iter().enumerate() {
-        if step % 4096 == 0 {
-            Cancellation::poll(cancellation).map_err(GeometryError::mates_cancelled)?;
-        }
+    for &copy in &candidates {
         let cells = copy.translation().map(f64::from);
         let placement = placements[copy.operation()].shifted(lattice.cartesian(cells));
         let (image_low, image_high) =
@@ -319,10 +301,9 @@ pub(super) fn search(
         }
     }
     let min_copies = min_atoms_per_thread.div_ceil(points.len()).max(1);
-    let chunks = map_ranges(run.executor(), reaching.len(), min_copies, |range| {
+    let chunks = map_ranges(reaching.len(), min_copies, |range| {
         let mut found = Vec::new();
         for &(copy, placement) in &reaching[range] {
-            Cancellation::poll(cancellation)?;
             let mut mates = Vec::new();
             let mut special = Vec::new();
             for (atom, &point) in (0_u32..).map(AtomIndex::new).zip(points) {
@@ -348,13 +329,9 @@ pub(super) fn search(
                 });
             }
         }
-        Ok(found)
+        found
     });
-    let mut found = Vec::new();
-    for chunk in chunks {
-        found.extend(chunk.map_err(GeometryError::mates_cancelled)?);
-    }
-    Ok(found)
+    Ok(chunks.into_iter().flatten().collect())
 }
 
 fn squared_distance(a: &Point3, b: &Point3) -> f64 {

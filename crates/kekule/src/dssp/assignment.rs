@@ -1,13 +1,9 @@
 //! Secondary-structure assignment: the entry points, the reusable plan, its
 //! options and limits, and the per-residue result, report, and error types.
 
-use crate::diagnostics::{
-    AnalysisError, AnalysisErrorKind, Cancelled, LimitExceeded, TopologyMismatch,
-};
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind, LimitExceeded, TopologyMismatch};
 use std::collections::BTreeMap;
 use std::fmt;
-
-use crate::parallel::Run;
 use std::sync::Arc;
 
 use crate::structure::AsStructureView;
@@ -39,68 +35,18 @@ use crate::units::{Angle, MolarEnergy};
 ///   [`DsspOptions::limits`].
 /// - [`AnalysisErrorKind::InvalidOption`] when
 ///   [`DsspOptions::min_polyproline_stretch`] is neither 2 nor 3.
+///
+/// With the `parallel` feature, each stage splits its atoms or residues into
+/// contiguous ranges on rayon; the result equals the single-threaded one,
+/// including the order of tied hydrogen bonds and every identifier.
 pub fn assign(
     structure: &(impl AsStructureView + ?Sized),
     options: DsspOptions,
 ) -> Result<DsspResult, AnalysisError> {
-    assign_with(structure, options, Run::default())
-}
-
-/// [`assign`] under a [`Run`]. Each stage splits its atoms or residues
-/// into contiguous ranges on the run's executor; only the short steps
-/// between stages, placing residues in chain segments and assembling beta
-/// ladders and sheets, run on the calling thread. Progress counts the
-/// stages done, of five.
-///
-/// ```
-/// use kekule::dssp::{self, DsspOptions};
-/// use kekule::parallel::{Executor, Run};
-/// use std::num::NonZeroUsize;
-///
-/// /// Runs every work item on the calling thread, last first.
-/// struct Reversed;
-///
-/// impl Executor for Reversed {
-///     fn parallelism(&self) -> NonZeroUsize {
-///         NonZeroUsize::new(4).unwrap()
-///     }
-///
-///     fn run(&self, count: usize, body: &(dyn Fn(usize) + Sync)) {
-///         (0..count).rev().for_each(body);
-///     }
-/// }
-///
-/// let text = std::fs::read_to_string(concat!(
-///     env!("CARGO_MANIFEST_DIR"),
-///     "/tests/fixtures/mmcif/1AKE.cif"
-/// ))?;
-/// let structure = kekule::mmcif::parse_str(&text, Default::default())?
-///     .interpret(Default::default())?
-///     .into_structure();
-/// let options = DsspOptions::default();
-/// assert_eq!(
-///     dssp::assign_with(&structure, options, Run::new().with_executor(&Reversed)),
-///     dssp::assign(&structure, options)
-/// );
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// As [`assign`], and [`AnalysisErrorKind::Cancelled`] once `run`'s cancellation is
-/// requested.
-pub fn assign_with(
-    structure: &(impl AsStructureView + ?Sized),
-    options: DsspOptions,
-    run: Run<'_>,
-) -> Result<DsspResult, AnalysisError> {
     options.check()?;
     let structure = structure.as_structure_view();
-    run.check().map_err(dssp_cancelled)?;
-    let prepared =
-        super::kernel::Prepared::new(structure.topology(), run.executor(), run.cancellation())
-            .map_err(dssp_cancelled)?;
-    super::kernel::assign(&prepared, structure, options, run)
+    let prepared = super::kernel::Prepared::new(structure.topology());
+    super::kernel::assign(&prepared, structure, options)
 }
 
 /// DSSP assignment prepared once for every structure of one topology
@@ -146,60 +92,18 @@ impl fmt::Debug for DsspPlan {
 }
 
 impl DsspPlan {
-    /// Prepares assignment of `topology`'s structures with `options`, on
-    /// the calling thread.
+    /// Prepares assignment of `topology`'s structures with `options`.
+    ///
+    /// With the `parallel` feature, chains are prepared on rayon in ranges of
+    /// near-equal atom counts; the plan equals the single-threaded one.
     pub fn new(topology: impl Into<Arc<Topology>>, options: DsspOptions) -> Self {
         let topology = topology.into();
-        let prepared = super::kernel::Prepared::new(&topology, Run::new().executor(), None)
-            .expect("preparing without a cancellation never stops");
+        let prepared = super::kernel::Prepared::new(&topology);
         Self {
             topology,
             options,
             prepared,
         }
-    }
-
-    /// [`Self::new`] under a [`Run`]. Preparing splits the chains into
-    /// ranges of near-equal atom counts on the run's executor, and returns the
-    /// plan [`Self::new`] returns on any executor. It polls the cancellation
-    /// as it reads atoms and residues, and reports no progress.
-    ///
-    /// ```
-    /// use kekule::dssp::{DsspOptions, DsspPlan};
-    /// use kekule::parallel::{Run, ScopedThreads};
-    /// use std::num::NonZeroUsize;
-    ///
-    /// let text = std::fs::read_to_string(concat!(
-    ///     env!("CARGO_MANIFEST_DIR"),
-    ///     "/tests/fixtures/mmcif/1AKE.cif"
-    /// ))?;
-    /// let structure = kekule::mmcif::parse_str(&text, Default::default())?
-    ///     .interpret(Default::default())?
-    ///     .into_structure();
-    /// let threads = ScopedThreads::new(NonZeroUsize::new(4).unwrap());
-    /// let run = Run::new().with_executor(&threads);
-    /// let plan = DsspPlan::new_with(structure.shared_topology(), DsspOptions::default(), run)?;
-    /// let serial = DsspPlan::new(structure.shared_topology(), DsspOptions::default());
-    /// assert_eq!(plan.assign_with(&structure, run), serial.assign(&structure));
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`Cancelled`] once `run`'s cancellation is requested.
-    pub fn new_with(
-        topology: impl Into<Arc<Topology>>,
-        options: DsspOptions,
-        run: Run<'_>,
-    ) -> Result<Self, Cancelled> {
-        run.check()?;
-        let topology = topology.into();
-        let prepared = super::kernel::Prepared::new(&topology, run.executor(), run.cancellation())?;
-        Ok(Self {
-            topology,
-            options,
-            prepared,
-        })
     }
 
     /// The topology whose layout every assigned structure must share.
@@ -224,20 +128,6 @@ impl DsspPlan {
         &self,
         structure: &(impl AsStructureView + ?Sized),
     ) -> Result<DsspResult, AnalysisError> {
-        self.assign_with(structure, Run::default())
-    }
-
-    /// [`Self::assign`] under a [`Run`], as [`assign_with`] runs.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::assign`], and [`AnalysisErrorKind::Cancelled`] once `run`'s
-    /// cancellation is requested.
-    pub fn assign_with(
-        &self,
-        structure: &(impl AsStructureView + ?Sized),
-        run: Run<'_>,
-    ) -> Result<DsspResult, AnalysisError> {
         self.options.check()?;
         let structure = structure.as_structure_view();
         if !structure.topology().shares_layout(&self.topology) {
@@ -245,8 +135,7 @@ impl DsspPlan {
                 TopologyMismatch::Structure,
             ));
         }
-        run.check().map_err(dssp_cancelled)?;
-        super::kernel::assign(&self.prepared, structure, self.options, run)
+        super::kernel::assign(&self.prepared, structure, self.options)
     }
 }
 
@@ -615,12 +504,6 @@ impl Default for DsspOptions {
             limits: DsspLimits::default(),
         }
     }
-}
-
-/// The error of a DSSP run that `cancelled` stopped.
-pub(super) fn dssp_cancelled(cancelled: Cancelled) -> AnalysisError {
-    AnalysisError::new(AnalysisErrorKind::Cancelled, "DSSP assignment stopped.")
-        .with_source(cancelled)
 }
 
 /// The error of a DSSP run that exceeded `limit`.

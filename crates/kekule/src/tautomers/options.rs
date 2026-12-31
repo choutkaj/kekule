@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::transforms::TautomerTransform;
+use crate::diagnostics::{Cancellation, ProgressCallback};
 use crate::topology::AtomIndex;
 
 /// Options of [`enumerate_tautomers`](super::enumerate_tautomers) and
@@ -34,6 +35,12 @@ pub struct TautomerOptions {
     /// to the molecule it came from, and the two may have different canonical
     /// tautomers. RDKit only applies transforms forward.
     pub reversible: bool,
+    /// Stops the work, polled once per tautomer found and once per tautomer
+    /// published; `None` by default.
+    pub cancellation: Option<Cancellation>,
+    /// Follows the tautomer forms found, of [`Self::max_tautomers`], a bound
+    /// the work may end below; `None` by default.
+    pub progress: Option<ProgressCallback>,
 }
 
 impl Default for TautomerOptions {
@@ -45,6 +52,8 @@ impl Default for TautomerOptions {
             fixed_atoms: BTreeSet::new(),
             mobile_atoms: None,
             reversible: true,
+            cancellation: None,
+            progress: None,
         }
     }
 }

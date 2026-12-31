@@ -2,10 +2,9 @@
 //! built from them.
 
 use kekule::assembly::Assembly;
-use kekule::diagnostics::{AnalysisErrorKind, Cancellation, Issue, Severity};
+use kekule::diagnostics::{AnalysisErrorKind, Issue, Severity};
 use kekule::formats::{StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
-use kekule::parallel::Run;
 use kekule::topology::AtomIndex;
 use kekule::units::Length;
 use kekule::{mmcif, pdb};
@@ -460,22 +459,6 @@ fn a_structure_without_the_chains_builds_nothing() {
         .unwrap_err();
     assert!(
         matches!(error.kind(), AnalysisErrorKind::NoAtoms),
-        "{error:?}"
-    );
-}
-
-#[test]
-fn building_stops_when_cancelled() {
-    let interpretation = from_mmcif(INSULIN_RECEPTOR_KINASE_CIF);
-    let cancellation = Cancellation::new(|| true);
-    let error = interpretation.provenance().assemblies()[0]
-        .to_structure_with(
-            interpretation.structure(),
-            Run::new().with_cancellation(&cancellation),
-        )
-        .unwrap_err();
-    assert!(
-        matches!(error.kind(), AnalysisErrorKind::Cancelled),
         "{error:?}"
     );
 }

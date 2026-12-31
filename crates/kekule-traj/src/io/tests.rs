@@ -71,7 +71,7 @@ fn a_clone_of_an_indexed_trajectory_reads_nothing() {
         TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
     )
     .unwrap();
-    let opened = open_indexed_trajectory(&path, topology, TrajectoryOpenOptions::default())
+    let opened = open_indexed_trajectory(&path, topology, Default::default())
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap();
     let reads = || super::shared_file::READS.with(std::cell::Cell::get);
@@ -118,7 +118,7 @@ fn a_release_waits_for_the_reads_running() {
         TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
     )
     .unwrap();
-    let opened = open_indexed_trajectory(&path, topology, TrajectoryOpenOptions::default())
+    let opened = open_indexed_trajectory(&path, topology, Default::default())
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap();
     let expected = opened.read(1).unwrap();

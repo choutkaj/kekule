@@ -112,7 +112,7 @@ impl PerceptionStep {
         )
     }
 
-    /// The run's cancellation stopped this step.
+    /// The options' cancellation stopped this step.
     pub(crate) fn cancelled(self) -> ChemistryError {
         ChemistryError::new(
             ChemistryErrorKind::Cancelled,

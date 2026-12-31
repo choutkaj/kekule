@@ -33,8 +33,8 @@ error_type!(
 pub enum ChemistryErrorKind {
     /// A work limit was exceeded; nothing partial is returned.
     Limit(LimitExceeded),
-    /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
-    /// the operation; the source is [`Cancelled`](crate::diagnostics::Cancelled).
+    /// The [`Cancellation`](crate::diagnostics::Cancellation) of the options
+    /// stopped the operation; the source is [`Cancelled`](crate::diagnostics::Cancelled).
     Cancelled,
     /// An input does not hold one item per atom, charge or molecule.
     LengthMismatch(LengthMismatch),

@@ -12,7 +12,6 @@ use crate::{
     TrajectoryIoOperation, TrajectoryReader,
 };
 use kekule::diagnostics::{LimitExceeded, Resource};
-use kekule::parallel::Run;
 use kekule::structure::{Geometry, StructureSet};
 use kekule::units::Time;
 
@@ -21,8 +20,9 @@ use super::limits::index_hard_capacity;
 use super::options::ReadSource;
 use super::{
     dcd, detect, index_mismatch, io_context, trr, xtc, xyz, FileSlot, FileTrajectoryMetadata,
-    IndexBuildControl, SharedFile, TrajectoryFileFingerprint, TrajectoryFrameIndex,
-    TrajectoryOpenNote, TrajectoryOpenOptions, TrajectoryOpenReport, TrajectoryWriteOptions,
+    IndexBuildControl, IndexedOpenOptions, SharedFile, TrajectoryFileFingerprint,
+    TrajectoryFrameIndex, TrajectoryOpenNote, TrajectoryOpenOptions, TrajectoryOpenReport,
+    TrajectoryWriteOptions,
 };
 
 enum SequentialReaderInner {
@@ -462,7 +462,7 @@ impl IndexedFileTrajectoryReader {
     ///     growing: true,
     ///     ..Default::default()
     /// };
-    /// let mut reader = open_indexed_trajectory("run.xtc", topology, options)?;
+    /// let mut reader = open_indexed_trajectory("run.xtc", topology, options.into())?;
     /// let mut frame = kekule::structure::Geometry::default();
     /// loop {
     ///     let added = reader.refresh()?;
@@ -810,7 +810,9 @@ pub fn open_trajectory(
 /// index `i` is topology dense atom index `i`, and readers check counts and
 /// available metadata, including XYZ element order. Opening scans and validates
 /// the entire file and stores bounded frame offsets for random access.
-/// `options` sets the format policies and limits. A file still being
+/// `options` sets the format policies and limits, and the
+/// [cancellation](IndexedOpenOptions::cancellation) and
+/// [progress](IndexedOpenOptions::progress) of the scan. A file still being
 /// written opens with [`TrajectoryOpenOptions::growing`]: its complete
 /// frames are indexed, a final frame still being written is
 /// [pending](IndexedFileTrajectoryReader::pending_byte_count), and
@@ -856,7 +858,9 @@ pub fn open_trajectory(
 /// outgrows the limits, [`TrajectoryIoErrorKind::IndexMismatch`]
 /// when bytes of the file change while it is scanned, and, for a growing
 /// file, [`TrajectoryIoErrorKind::Incomplete`] when it does not yet hold a
-/// complete frame, or for DCD a complete header.
+/// complete frame, or for DCD a complete header. Returns
+/// [`TrajectoryIoErrorKind::Cancelled`] once the cancellation of `options` is
+/// requested.
 ///
 /// The frame index limits of `options` bound an imported index as
 /// [`TrajectoryIoErrorKind::LimitExceeded`], its frames without positions
@@ -872,6 +876,7 @@ pub fn open_trajectory(
 /// [`TrajectoryIoErrorKind::IndexMismatch`]: crate::TrajectoryIoErrorKind::IndexMismatch
 /// [`TrajectoryIoErrorKind::Incomplete`]: crate::TrajectoryIoErrorKind::Incomplete
 /// [`TrajectoryIoErrorKind::UnsupportedVariant`]: crate::TrajectoryIoErrorKind::UnsupportedVariant
+/// [`TrajectoryIoErrorKind::Cancelled`]: crate::TrajectoryIoErrorKind::Cancelled
 ///
 /// ```no_run
 /// use kekule_traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
@@ -885,78 +890,49 @@ pub fn open_trajectory(
 ///     ..Default::default()
 /// };
 /// let trajectory =
-///     open_indexed_trajectory("run.xtc", topology, options)?.into_indexed_trajectory();
+///     open_indexed_trajectory("run.xtc", topology, options.into())?.into_indexed_trajectory();
 /// let geometry = trajectory.read(trajectory.len() - 1)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn open_indexed_trajectory(
-    path: impl AsRef<Path>,
-    topology: impl Into<Arc<Topology>>,
-    options: TrajectoryOpenOptions,
-) -> Result<IndexedFileTrajectoryReader, TrajectoryIoError> {
-    open_indexed_trajectory_with(path, topology, options, Run::default())
-}
-
-/// [`open_indexed_trajectory`] under a [`Run`], scanning on the calling
-/// thread. Its cancellation is polled before the first frame and after
-/// every verified frame. Progress counts the bytes verified, headers
-/// included, of the file's size when it was opened, and its
-/// [items](kekule::parallel::Progress::items) count the frames indexed so far.
-/// From a cached index it scans only the appended bytes, and progress counts
-/// from the end of the indexed ones; its items count every frame indexed so
-/// far, the imported ones included. When the index does not fit, progress
-/// starts again for the scan of the whole file.
 ///
-/// # Errors
-///
-/// As [`open_indexed_trajectory`], and
-/// [`TrajectoryIoErrorKind::Cancelled`] once `run`'s cancellation is
-/// requested.
-///
-/// [`TrajectoryIoErrorKind::Cancelled`]: crate::TrajectoryIoErrorKind::Cancelled
+/// A host follows and cancels the scan through the options:
 ///
 /// ```no_run
 /// use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 /// use std::sync::Arc;
 ///
-/// use kekule::diagnostics::Cancellation;
-/// use kekule::parallel::{Progress, Run};
+/// use kekule::diagnostics::{Cancellation, Progress, ProgressCallback};
 /// use kekule::smiles;
-/// use kekule_traj::io::open_indexed_trajectory_with;
+/// use kekule_traj::io::{open_indexed_trajectory, IndexedOpenOptions};
 ///
 /// let topology = smiles::to_topology("CC")?;
 /// let cancel = Arc::new(AtomicBool::new(false));
-/// let cancellation = Cancellation::from_flag(Arc::clone(&cancel));
-/// let (done, frames) = (AtomicU64::new(0), AtomicU64::new(0));
-/// let progress = |step: Progress| {
-///     done.store(step.completed(), Ordering::Relaxed);
-///     frames.store(step.items().unwrap_or(0), Ordering::Relaxed);
+/// let (done, frames) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+/// let (seen_done, seen_frames) = (Arc::clone(&done), Arc::clone(&frames));
+/// let options = IndexedOpenOptions {
+///     cancellation: Some(Cancellation::from_flag(Arc::clone(&cancel))),
+///     progress: Some(ProgressCallback::new(move |step: Progress| {
+///         seen_done.store(step.completed, Ordering::Relaxed);
+///         seen_frames.store(step.items.unwrap_or(0), Ordering::Relaxed);
+///     })),
+///     ..Default::default()
 /// };
 /// // Another thread may read `done` and `frames` for a progress bar and set
 /// // `cancel`.
-/// let run = Run::new().with_cancellation(&cancellation).with_progress(&progress);
-/// let reader = open_indexed_trajectory_with("ethane.xtc", topology, Default::default(), run)?;
-/// let index = reader.to_frame_index();
-/// println!("{} frames", index.frame_count());
+/// let reader = open_indexed_trajectory("ethane.xtc", topology, options)?;
+/// println!("{} frames", reader.to_frame_index().frame_count());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn open_indexed_trajectory_with(
+pub fn open_indexed_trajectory(
     path: impl AsRef<Path>,
     topology: impl Into<Arc<Topology>>,
-    options: TrajectoryOpenOptions,
-    run: Run<'_>,
+    options: IndexedOpenOptions,
 ) -> Result<IndexedFileTrajectoryReader, TrajectoryIoError> {
     let (path, topology) = (path.as_ref(), topology.into());
-    let cached = (options.frame_index.as_ref())
-        .and_then(|index| TrajectoryFrameIndex::from_bytes(index, &options.limits).ok());
+    let cached = (options.open.frame_index.as_ref())
+        .and_then(|index| TrajectoryFrameIndex::from_bytes(index, &options.open.limits).ok());
     if let Some(index) = cached {
-        match open_indexed(
-            path,
-            Arc::clone(&topology),
-            Some(index),
-            options.clone(),
-            run,
-        ) {
+        match open_indexed(path, Arc::clone(&topology), Some(index), options.clone()) {
             // The cache does not fit the file or the options.
             Err(error)
                 if matches!(
@@ -966,18 +942,22 @@ pub fn open_indexed_trajectory_with(
             opened => return opened,
         }
     }
-    open_indexed(path, topology, None, options, run)
+    open_indexed(path, topology, None, options)
 }
 
-/// Opens an indexed reader under `run`, scanning the file unless `index` is
-/// given, and then the bytes appended after the frames `index` covers.
+/// Opens an indexed reader, scanning the file unless `index` is given, and
+/// then the bytes appended after the frames `index` covers.
 fn open_indexed(
     path: &Path,
     topology: Arc<Topology>,
     index: Option<TrajectoryFrameIndex>,
-    options: TrajectoryOpenOptions,
-    run: Run<'_>,
+    options: IndexedOpenOptions,
 ) -> Result<IndexedFileTrajectoryReader, TrajectoryIoError> {
+    let IndexedOpenOptions {
+        open: options,
+        cancellation,
+        progress,
+    } = options;
     let label = options.path_label(path);
     let source = ReadSource {
         label: label.clone(),
@@ -1067,7 +1047,7 @@ fn open_indexed(
         (None, None) => unreachable!("an index or a scan fingerprint is taken"),
     };
     let imported = imported.map(TrajectoryFrameIndex::into_parts);
-    let control = IndexBuildControl::new(run, length);
+    let control = IndexBuildControl::new(cancellation.as_ref(), progress.as_ref(), length);
     // A growing file whose first frame or header is still being written.
     let unfinished = |error: TrajectoryIoError| {
         if growing && error.kind() == TrajectoryIoErrorKind::TruncatedRecord {

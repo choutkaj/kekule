@@ -1,8 +1,6 @@
 //! Lennard-Jones and Coulomb interactions: their closed forms, cutoffs and
 //! dielectrics, and that neighbor lists and threads change no bit of a result.
 
-use std::num::NonZeroUsize;
-use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -10,7 +8,6 @@ use std::sync::Arc;
 use kekule::diagnostics::{Cancellation, TopologyMismatch};
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::Element;
-use kekule::parallel::{Executor, Run, ScopedThreads};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
@@ -19,7 +16,7 @@ use kekule_mm::{
     ScaledPair, SigmaMixing, VdwCutoff,
 };
 use kekule_potentials::{
-    minimize, minimize_with, ComponentKey, Energy, EnergyComponent, Evaluation, EvaluationError,
+    minimize, ComponentKey, Energy, EnergyComponent, Evaluation, EvaluationError,
     EvaluationErrorKind, MinimizationErrorKind, MinimizeOptions, Potential, SingularGeometry,
     TermKey, Workspace,
 };
@@ -414,7 +411,6 @@ impl Potential for Plain {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let bonded = self.bonded.evaluate(structure)?;
         let mut gradient = bonded.gradient().to_vec();
@@ -529,8 +525,11 @@ fn assert_same(found: (&Energy, &[Vector3]), expected: &Evaluation, what: &str) 
     }
 }
 
-fn threads(count: usize) -> ScopedThreads {
-    ScopedThreads::new(NonZeroUsize::new(count).unwrap())
+/// Runs `work` in a rayon pool of `count` threads, over which an evaluation
+/// with the `parallel` feature spreads its pairs.
+fn on_threads<T: Send>(count: usize, work: impl FnOnce() -> T + Send) -> T {
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(count).build();
+    pool.unwrap().install(work)
 }
 
 /// The cutoffs of a local relaxation, or none that any pair reaches.
@@ -592,17 +591,15 @@ fn lists_and_threads_reproduce_the_plain_sum_bit_for_bit() {
             expected.energy(),
             "{what}"
         );
-        for count in [1, 2, 12] {
-            let executor = threads(count);
-            let run = Run::new().with_executor(&executor);
-            let mut workspace = Workspace::new();
-            for turn in ["a new workspace", "a used workspace"] {
-                let energy = potential
-                    .evaluate_into_with(view, &mut workspace, run)
-                    .unwrap();
-                let what = format!("{what}, {count} threads, {turn}");
-                assert_same((&energy, workspace.gradient()), &expected, &what);
-            }
+        for count in [1, 2, 4, 12] {
+            on_threads(count, || {
+                let mut workspace = Workspace::new();
+                for turn in ["a new workspace", "a used workspace"] {
+                    let energy = potential.evaluate_into(view, &mut workspace).unwrap();
+                    let what = format!("{what}, {count} threads, {turn}");
+                    assert_same((&energy, workspace.gradient()), &expected, &what);
+                }
+            });
         }
     }
 }
@@ -655,7 +652,6 @@ fn a_kept_list_follows_moving_atoms() {
     let start = structure.positions().values().to_vec();
     let plain = Plain::new(&system);
     let potential = MmPotential::new(system);
-    let two = threads(2);
     let mut kept = [0.0, 0.02, 0.15, 0.5].map(|skin| {
         let potential = potential.clone().with_list_skin(nm(skin)).unwrap();
         (skin, potential, Workspace::new())
@@ -672,13 +668,9 @@ fn a_kept_list_follows_moving_atoms() {
         let structure = moved(&structure, points.clone());
         let view = structure.as_structure_view();
         let expected = plain.evaluate(view).unwrap();
-        let run = if step % 3 == 2 {
-            Run::new().with_executor(&two)
-        } else {
-            Run::new()
-        };
+        let count = if step % 3 == 2 { 2 } else { 1 };
         for (skin, potential, workspace) in &mut kept {
-            let energy = potential.evaluate_into_with(view, workspace, run).unwrap();
+            let energy = on_threads(count, || potential.evaluate_into(view, workspace)).unwrap();
             let what = format!("a skin of {skin} nm at step {step}");
             assert_same((&energy, workspace.gradient()), &expected, &what);
         }
@@ -761,20 +753,10 @@ fn a_minimization_takes_the_same_steps_with_a_list_and_threads() {
     let view = start.as_structure_view();
     let expected = minimize(&Plain::new(&system), view, &options).unwrap();
     let potential = MmPotential::new(system);
-    assert_eq!(minimize(&potential, view, &options).unwrap(), expected);
-    let executor = Counting(threads(3), AtomicUsize::new(0));
-    let threaded = minimize_with(
-        &potential,
-        view,
-        &options,
-        |_| ControlFlow::Continue(()),
-        Run::new().with_executor(&executor),
-    );
+    let single = on_threads(1, || minimize(&potential, view, &options));
+    assert_eq!(single.unwrap(), expected);
+    let threaded = on_threads(3, || minimize(&potential, view, &options));
     assert_eq!(threaded.unwrap(), expected);
-    assert!(
-        executor.1.into_inner() >= expected.evaluations,
-        "the minimizer passes its executor on"
-    );
     // The atoms moved farther than the default list serves.
     let final_points = expected.positions.values();
     let points = view.positions().values();
@@ -783,20 +765,6 @@ fn a_minimization_takes_the_same_steps_with_a_list_and_threads() {
         .zip(final_points)
         .map(|(a, b)| (*a - *b).norm());
     assert!(farthest.fold(0.0, f64::max) > 0.075);
-}
-
-/// An executor that counts how often it is used.
-struct Counting(ScopedThreads, AtomicUsize);
-
-impl Executor for Counting {
-    fn parallelism(&self) -> NonZeroUsize {
-        self.0.parallelism()
-    }
-
-    fn run(&self, count: usize, body: &(dyn Fn(usize) + Sync)) {
-        self.1.fetch_add(1, Ordering::Relaxed);
-        self.0.run(count, body);
-    }
 }
 
 #[test]
@@ -813,13 +781,9 @@ fn fixed_atoms_leave_out_a_constant() {
         let evaluate = |points: Vec<Point3>| {
             let structure = moved(&structure, points);
             let view = structure.as_structure_view();
-            let executor = threads(2);
-            let run = Run::new().with_executor(&executor);
             let mut workspace = Workspace::new();
-            let energy = partial
-                .evaluate_into_with(view, &mut workspace, run)
-                .unwrap();
-            let expected = partial.evaluate(view).unwrap();
+            let energy = on_threads(2, || partial.evaluate_into(view, &mut workspace)).unwrap();
+            let expected = on_threads(1, || partial.evaluate(view)).unwrap();
             let gradient = workspace.gradient();
             assert_same((&energy, gradient), &expected, "fixed atoms on two threads");
             (whole.evaluate(view).unwrap(), expected)
@@ -867,7 +831,7 @@ fn threads_name_the_first_coincident_pair() {
     for system in [with_cutoffs(system.clone(), 0.8), system] {
         let potential = MmPotential::new(system);
         let view = broken.as_structure_view();
-        let expected = potential.evaluate(view).unwrap_err();
+        let expected = on_threads(1, || potential.evaluate(view)).unwrap_err();
         let atoms = [40, n - 1].map(|i| AtomIndex::new(u32::try_from(i).unwrap()));
         assert_eq!(
             expected,
@@ -877,62 +841,32 @@ fn threads_name_the_first_coincident_pair() {
                 SingularGeometry::CoincidentAtoms,
             )
         );
-        let executor = threads(4);
-        let run = Run::new().with_executor(&executor);
         let mut workspace = Workspace::new();
-        let found = potential.evaluate_into_with(view, &mut workspace, run);
+        let found = on_threads(4, || potential.evaluate_into(view, &mut workspace));
         assert_eq!(found, Err(expected));
         // The workspace serves the next evaluation all the same.
         let view = structure.as_structure_view();
-        let energy = potential
-            .evaluate_into_with(view, &mut workspace, run)
-            .unwrap();
-        let expected = potential.evaluate(view).unwrap();
+        let energy = on_threads(4, || potential.evaluate_into(view, &mut workspace)).unwrap();
+        let expected = on_threads(1, || potential.evaluate(view)).unwrap();
         assert_same((&energy, workspace.gradient()), &expected, "after an error");
     }
 }
 
 #[test]
-fn a_cancelled_evaluation_stops_and_can_be_repeated() {
+fn a_cancellation_stops_a_minimization_between_evaluations() {
     let structure = deposited("1IRO.cif");
     let view = structure.as_structure_view();
     let system = parameterized(&structure);
     for system in [with_cutoffs(system.clone(), 0.8), system] {
         let potential = MmPotential::new(system);
-        let expected = potential.evaluate(view).unwrap();
-        for count in [1, 3] {
-            let executor = threads(count);
-            let mut workspace = Workspace::new();
-            // The check says yes from the third time on it is asked.
-            let asked = Arc::new(AtomicUsize::new(0));
-            let counter = Arc::clone(&asked);
-            let cancellation =
-                Cancellation::new(move || counter.fetch_add(1, Ordering::Relaxed) >= 2);
-            let run = Run::new().with_executor(&executor);
-            let stopped = run.with_cancellation(&cancellation);
-            assert_eq!(
-                potential
-                    .evaluate_into_with(view, &mut workspace, stopped)
-                    .map_err(|error| error.kind().clone()),
-                Err(EvaluationErrorKind::Cancelled)
-            );
-            assert!(asked.load(Ordering::Relaxed) >= 3);
-            let energy = potential
-                .evaluate_into_with(view, &mut workspace, run)
-                .unwrap();
-            let gradient = workspace.gradient();
-            assert_same((&energy, gradient), &expected, "after a cancellation");
-        }
-        // A cancellation inside an evaluation cancels the minimization.
+        // The check says yes from the fifth time on it is asked.
         let asked = AtomicUsize::new(0);
         let cancellation = Cancellation::new(move || asked.fetch_add(1, Ordering::Relaxed) >= 4);
-        let result = minimize_with(
-            &potential,
-            view,
-            &MinimizeOptions::default(),
-            |_| ControlFlow::Continue(()),
-            Run::new().with_cancellation(&cancellation),
-        );
+        let options = MinimizeOptions {
+            cancellation: Some(cancellation),
+            ..MinimizeOptions::default()
+        };
+        let result = minimize(&potential, view, &options);
         assert_eq!(
             result.map(drop).map_err(|error| error.kind().clone()),
             Err(MinimizationErrorKind::Cancelled)

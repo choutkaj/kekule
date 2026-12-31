@@ -2,20 +2,19 @@
 //! whatever runs the ranges, the serial result up to rounding, and
 //! transactional failures.
 
-use std::num::NonZeroUsize;
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use kekule::alignment::RmsfAccumulator;
 use kekule::diagnostics::GeometryErrorKind;
 use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
 use kekule::math::Point3;
-use kekule::parallel::{Executor, ScopedThreads};
 use kekule::structure::{Geometry, MergeMismatch, Positions, StructureSet};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::Length;
 
 use crate::errors::geometry_kind;
+use crate::support::on_threads;
 
 const ATOMS: usize = 8;
 const OBSERVATIONS: usize = 240;
@@ -81,35 +80,38 @@ fn splits() -> Vec<Vec<Range<usize>>> {
     ]
 }
 
-/// Observes each range into its own accumulator on `executor`, then merges
-/// the partials in range order into a fresh accumulator.
+/// Observes each range into its own accumulator on a rayon pool of
+/// `threads` threads, then merges the partials in range order into a fresh
+/// accumulator.
 fn merged<A: Send>(
-    executor: &dyn Executor,
+    threads: usize,
     ranges: &[Range<usize>],
-    empty: impl Fn() -> A + Sync,
-    observe: impl Fn(&mut A, usize) + Sync,
+    empty: impl Fn() -> A + Sync + Send,
+    observe: impl Fn(&mut A, usize) + Sync + Send,
     merge: impl Fn(&mut A, &A),
 ) -> A {
-    let partials = ranges.iter().map(|_| Mutex::new(None)).collect::<Vec<_>>();
-    executor.run(ranges.len(), &|range| {
-        let mut partial = empty();
-        for index in ranges[range].clone() {
-            observe(&mut partial, index);
-        }
-        *partials[range].lock().unwrap() = Some(partial);
+    use rayon::prelude::*;
+    let partials = on_threads(threads, || {
+        ranges
+            .par_iter()
+            .map(|range| {
+                let mut partial = empty();
+                for index in range.clone() {
+                    observe(&mut partial, index);
+                }
+                partial
+            })
+            .collect::<Vec<_>>()
     });
     let mut result = empty();
-    for partial in partials {
-        merge(&mut result, &partial.into_inner().unwrap().unwrap());
+    for partial in &partials {
+        merge(&mut result, partial);
     }
     result
 }
 
-fn executors() -> Vec<ScopedThreads> {
-    [1, 2, 3, 8]
-        .map(|threads| ScopedThreads::new(NonZeroUsize::new(threads).unwrap()))
-        .to_vec()
-}
+/// The thread counts whose merged results must agree.
+const THREAD_COUNTS: [usize; 4] = [1, 2, 3, 8];
 
 fn bits(values: &[f64]) -> Vec<u64> {
     values.iter().map(|value| value.to_bits()).collect()
@@ -129,11 +131,11 @@ fn merged_rmsf_depends_on_the_split_alone_and_matches_serial_observation() {
         }
         let serial = serial.finish().unwrap();
         for ranges in splits() {
-            let results = executors()
-                .iter()
-                .map(|executor| {
+            let results = THREAD_COUNTS
+                .into_iter()
+                .map(|threads| {
                     merged(
-                        executor,
+                        threads,
                         &ranges,
                         || RmsfAccumulator::new(&all).unwrap(),
                         |rmsf, index| {
@@ -196,11 +198,11 @@ fn merged_contact_occupancy_depends_on_the_split_alone_and_matches_serial_observ
             .contacts()
             .any(|(_, occupancy)| occupancy > 0.0 && occupancy < 1.0));
         for ranges in splits() {
-            let results = executors()
-                .iter()
-                .map(|executor| {
+            let results = THREAD_COUNTS
+                .into_iter()
+                .map(|threads| {
                     merged(
-                        executor,
+                        threads,
                         &ranges,
                         empty,
                         |contacts, index| {
@@ -603,11 +605,11 @@ fn merged_group_contacts_depend_on_the_split_alone_and_match_serial_observation(
             .contacts()
             .any(|(_, occupancy)| occupancy > 0.0 && occupancy < 1.0));
         for ranges in splits() {
-            let results = executors()
-                .iter()
-                .map(|executor| {
+            let results = THREAD_COUNTS
+                .into_iter()
+                .map(|threads| {
                     merged(
-                        executor,
+                        threads,
                         &ranges,
                         empty,
                         |contacts, index| {

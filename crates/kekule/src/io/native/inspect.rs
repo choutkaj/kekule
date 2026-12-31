@@ -11,8 +11,8 @@ use std::io::{ErrorKind, Read};
 
 use super::chunks::{self, Tag, KEND, KNOWN, MAX_BLOCK_BYTES};
 use super::{check_magic, NativeKind, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION};
-use crate::crc32::Crc32;
 use crate::diagnostics::{Count, DiagnosticKind, Format, FormatError};
+use crc32fast::Hasher as Crc32;
 
 /// Bytes skipped per read of a block's payload.
 const SKIP_BYTES: usize = 64 * 1024;
@@ -281,7 +281,7 @@ fn walk<R: Read>(
         let start = walker.offset;
         let tag: Tag = walker.array().map_err(|stop| (stop, start))?;
         if tag == KEND {
-            let computed = walker.crc.finish();
+            let computed = walker.crc.clone().finalize();
             let at = walker.offset;
             let stored = u32::from_le_bytes(walker.array().map_err(|stop| (stop, at))?);
             return Ok(if stored == computed {
