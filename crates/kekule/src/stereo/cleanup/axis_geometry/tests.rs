@@ -20,12 +20,12 @@ fn trigonal_axis_endpoints_use_ligand_and_lone_pair_geometry() {
     ] {
         let mol = read_smiles(source).unwrap();
         assert_eq!(
-            atom_is_atropisomeric_sp2_endpoint(mol.graph(), AtomIndex::new(0), 0),
+            atom_is_atropisomeric_sp2_endpoint(&mol, AtomIndex::new(0), 0),
             expected,
             "{source}"
         );
         assert!(!atom_is_atropisomeric_sp2_endpoint(
-            mol.graph(),
+            &mol,
             AtomIndex::new(0),
             1
         ));

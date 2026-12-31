@@ -15,7 +15,6 @@ use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
 use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use crate::structure::Positions;
-use crate::topology::graph::Graph;
 use crate::topology::{AtomIndex, BondIndex, EditMap, Topology};
 use crate::units::{Angle, Length, ANGSTROM_PER_NM};
 
@@ -709,7 +708,7 @@ struct GraphSites {
     bond_ids: Vec<BondIndex>,
 }
 
-fn graph_sites(graph: &Graph, positions: &Positions) -> Result<GraphSites, ChemistryError> {
+fn graph_sites(graph: &Topology, positions: &Positions) -> Result<GraphSites, ChemistryError> {
     if positions.len() != graph.atom_count() {
         return Err(ChemistryError::length_mismatch(LengthMismatch::new(
             Countable::Position,
@@ -781,7 +780,7 @@ pub fn infer_bond_orders(
     positions: &Positions,
     options: &BondOrderOptions,
 ) -> Result<BondOrderAssignment, ChemistryError> {
-    let sites = graph_sites(molecule.graph(), positions)?;
+    let sites = graph_sites(molecule, positions)?;
     let assignment = assign_sites(&sites.atoms, &sites.bonds, options)?;
     Ok(assignment.report(
         &sites.atoms,
@@ -812,7 +811,7 @@ pub fn assign_bond_orders(
     positions: &Positions,
     options: &BondOrderOptions,
 ) -> Result<(Topology, EditMap, BondOrderAssignment), ChemistryError> {
-    let sites = graph_sites(molecule.graph(), positions)?;
+    let sites = graph_sites(molecule, positions)?;
     let assignment = assign_sites(&sites.atoms, &sites.bonds, options)?;
     let mut staged = molecule.edit();
     let mut valence = vec![0_usize; sites.atoms.len()];
@@ -878,7 +877,7 @@ pub fn assign_listed_bond_orders(
     atoms: &[AtomIndex],
     options: &BondOrderOptions,
 ) -> Result<(Topology, EditMap, BondOrderAssignment<AtomIndex, BondIndex>), ChemistryError> {
-    let graph = topology.graph();
+    let graph = topology;
     if positions.len() != graph.atom_count() {
         return Err(ChemistryError::length_mismatch(LengthMismatch::new(
             Countable::Position,

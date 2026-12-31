@@ -25,7 +25,6 @@ use crate::{
         StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
         TetrahedralOrientation, TetrahedralStereo,
     },
-    topology::graph::Graph,
 };
 use crate::{
     normalization::{
@@ -256,7 +255,7 @@ fn assign_implicit_charges(
         .collect::<Vec<_>>();
     let mut found = BTreeMap::<AtomIndex, Vec<ImplicitCharge>>::new();
     for &(id, location) in &atoms {
-        let graph = working_topology(editor).graph();
+        let graph = working_topology(editor);
         let atom = graph.atom(id).expect("staged atoms are live");
         let Some(charges) = implied_charges(graph, id, atom, |_| true) else {
             continue;
@@ -279,7 +278,7 @@ fn assign_implicit_charges(
         found.entry(id).or_default().push(implicit);
     }
     for &(id, location) in &atoms {
-        let graph = working_topology(editor).graph();
+        let graph = working_topology(editor);
         let atom = graph.atom(id).expect("staged atoms are live");
         if is_metal_donor(graph, id, atom) {
             editor
@@ -292,7 +291,7 @@ fn assign_implicit_charges(
                 .push(ImplicitCharge::MetalDonor(location));
         }
     }
-    let graph = working_topology(editor).graph();
+    let graph = working_topology(editor);
     for &(id, location) in &atoms {
         let atom = graph.atom(id).expect("staged atoms are live");
         if let Some(valence) = incomplete_metal_valence(graph, id, atom) {
@@ -876,7 +875,7 @@ pub(crate) fn interpret_molfile_document(
         .collect::<Vec<_>>();
     materialize_molfile_stereo_hydrogens(&mut editor, tetrahedral_centers);
     source_stereo.extend(crate::stereo::marks::molfile_double_bond_geometry_marks(
-        working_topology(&mut editor).graph(),
+        working_topology(&mut editor),
         &source_stereo,
     ));
     let first_location = atom_lines.first().copied();
@@ -894,13 +893,12 @@ pub(crate) fn interpret_molfile_document(
     // A drawn configuration the coordinates do not specify was never
     // asserted, so nothing reports its removal. Classifying the double
     // bonds perceives the graph, which a drawing without E/Z skips.
-    let double_bonds = if crate::stereo::marks::has_specified_double_bond_stereo(
-        working_topology(&mut editor).graph(),
-    ) {
-        molfile_coordinate_double_bonds(working_topology(&mut editor), &geometry)?
-    } else {
-        None
-    };
+    let double_bonds =
+        if crate::stereo::marks::has_specified_double_bond_stereo(working_topology(&mut editor)) {
+            molfile_coordinate_double_bonds(working_topology(&mut editor), &geometry)?
+        } else {
+            None
+        };
     if let Some(double_bonds) = double_bonds {
         crate::normalization::remove_unkept_source_stereo(
             &mut editor,
@@ -1123,10 +1121,9 @@ fn install_v3000_atom_cfg(
         // except that hydrogen, explicit or omitted, is numbered last. A
         // parity at an atom without tetrahedral carriers, as at an inverting
         // or protonated amine nitrogen, marks no stereocenter.
-        let Some(carriers) = crate::stereo::marks::source_tetrahedral_carriers(
-            working_topology(molecule).graph(),
-            center,
-        ) else {
+        let Some(carriers) =
+            crate::stereo::marks::source_tetrahedral_carriers(working_topology(molecule), center)
+        else {
             continue;
         };
         let mut orientation = match parity {
@@ -1157,7 +1154,7 @@ fn install_v3000_atom_cfg(
         }
         if orientation.is_some_and(|asserted| {
             crate::stereo::cleanup::tetrahedral_orientation_at(
-                working_topology(molecule).graph(),
+                working_topology(molecule),
                 geometry,
                 center,
                 &carriers,
@@ -1248,11 +1245,10 @@ fn install_molfile_stereo_groups(
             }
             // The working state numbers stereo densely once some is removed.
             let ids = molecule.stereo_element_ids().collect::<Vec<_>>();
-            let candidates =
-                molfile_stereo_group_members_at_atom(working_topology(molecule).graph(), atom)
-                    .into_iter()
-                    .map(|dense| ids[dense.index()])
-                    .collect::<Vec<_>>();
+            let candidates = molfile_stereo_group_members_at_atom(working_topology(molecule), atom)
+                .into_iter()
+                .map(|dense| ids[dense.index()])
+                .collect::<Vec<_>>();
             let [member] = candidates.as_slice() else {
                 return Err(error(
                     DiagnosticKind::Chemistry,
@@ -1281,7 +1277,7 @@ fn install_molfile_stereo_groups(
 }
 
 pub(super) fn molfile_stereo_group_members_at_atom(
-    molecule: &Graph,
+    molecule: &Topology,
     atom: AtomIndex,
 ) -> Vec<StereoElementId> {
     molecule
@@ -1312,7 +1308,7 @@ pub(super) fn materialize_molfile_stereo_hydrogens(
         return;
     }
     // Fixing one center's hydrogen leaves the others' counts as they were.
-    let graph = working_topology(molecule).graph();
+    let graph = working_topology(molecule);
     let fixed = centers
         .into_iter()
         .filter(|&center| {

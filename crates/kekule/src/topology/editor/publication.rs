@@ -2,7 +2,7 @@
 //! representation it requires.
 use crate::diagnostics::EditError;
 use crate::draft::{Draft, DraftError};
-use crate::molecule::valence_model::explicit_valence;
+use crate::molecule::valence_model::explicit_valence_in;
 use crate::molecule::{Atom, BondOrder};
 
 use super::super::graph::Graph;
@@ -208,7 +208,7 @@ fn is_rdkit_oxohalogen(graph: &Graph, atom_id: AtomIndex, atom: &Atom) -> bool {
     // explicit valence 3, 5 or 7. Bridging ester oxygen is allowed. This reads
     // represented bond/H contributions, never installed perception.
     let explicit =
-        explicit_valence(graph, atom_id) + usize::from(atom.hydrogens.represented_count());
+        explicit_valence_in(graph, atom_id) + usize::from(atom.hydrogens.represented_count());
     if !matches!(explicit, 3 | 5 | 7) {
         return false;
     }

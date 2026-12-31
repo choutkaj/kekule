@@ -543,7 +543,7 @@ impl TopologyEditor {
         let implicit = |value: &Atom| match value.hydrogens {
             ImplicitHydrogens::Fixed(count) => count,
             ImplicitHydrogens::Inferred => {
-                valence_model::rdkit_inferred_hydrogen_count(&self.graph, atom, value)
+                valence_model::rdkit_inferred_hydrogen_count_in(&self.graph, atom, value)
             }
         };
         before.element != after.element
@@ -633,7 +633,7 @@ impl TopologyEditor {
         )
     }
 
-    /// [`validate_represented_stereo`] of the kept stereo.
+    /// [`validate_represented_stereo_in`] of the kept stereo.
     pub(crate) fn validate_stereo(&self) -> Result<(), EditError> {
         let issues = self.stereo_violations();
         if issues.is_empty() {
@@ -723,7 +723,7 @@ impl Graph {
         Ok(match value.hydrogens() {
             ImplicitHydrogens::Fixed(count) => Some(count),
             ImplicitHydrogens::Inferred => {
-                valence_model::rdkit_strict_inferred_hydrogen_count(self, atom, value)
+                valence_model::rdkit_strict_inferred_hydrogen_count_in(self, atom, value)
             }
         })
     }
@@ -1280,13 +1280,25 @@ fn validate_stereo_group<'a>(
 
 /// [`stereo_violations`] as a result for callers that need valid
 /// represented stereo.
-pub(crate) fn validate_represented_stereo(molecule: &Graph) -> Result<(), EditError> {
+pub(crate) fn validate_represented_stereo_in(molecule: &Graph) -> Result<(), EditError> {
     let issues = stereo_violations(molecule);
     if issues.is_empty() {
         Ok(())
     } else {
         Err(EditError::stereo_validation(issues))
     }
+}
+
+/// Checks the represented stereo of `topology` against its graph: every
+/// element's focus and carriers fit, as [`TopologyEditor::validate`] checks
+/// a draft's.
+///
+/// # Errors
+///
+/// [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo)
+/// with every violation found.
+pub fn validate_represented_stereo(topology: &crate::topology::Topology) -> Result<(), EditError> {
+    validate_represented_stereo_in(topology.graph())
 }
 
 /// Checks that a group's members are present and unique; `group` names it.

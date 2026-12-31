@@ -17,7 +17,9 @@ use crate::hydrogens::collapse::{
     AddedHydrogenOrigin, HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen,
     RetainedHydrogen, RetainedHydrogenReason,
 };
-use crate::molecule::valence_model::{rdkit_inferred_hydrogen_count, rdkit_valence_violation};
+use crate::molecule::valence_model::{
+    rdkit_inferred_hydrogen_count_in, rdkit_valence_violation_in,
+};
 use crate::topology::EditMap;
 use crate::{
     molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
@@ -80,7 +82,7 @@ impl TopologyEditor {
         Ok(match value.hydrogens {
             ImplicitHydrogens::Fixed(count) => (usize::from(count), AddedHydrogenOrigin::Fixed),
             ImplicitHydrogens::Inferred => (
-                usize::from(rdkit_inferred_hydrogen_count(&self.graph, atom, value)),
+                usize::from(rdkit_inferred_hydrogen_count_in(&self.graph, atom, value)),
                 AddedHydrogenOrigin::Inferred,
             ),
         })
@@ -90,7 +92,7 @@ impl TopologyEditor {
     /// strict rules.
     pub(crate) fn exceeds_valence(&self, atom: AtomIndex) -> Result<bool, EditError> {
         let value = self.require_atom(atom)?;
-        Ok(rdkit_valence_violation(&self.graph, atom, value).is_some())
+        Ok(rdkit_valence_violation_in(&self.graph, atom, value).is_some())
     }
 
     /// Whether `atom` owes hydrogens: a fixed count that an edit gave more

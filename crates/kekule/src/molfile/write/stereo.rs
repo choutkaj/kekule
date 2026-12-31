@@ -10,7 +10,6 @@ use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use crate::{
     molecule::BondOrder,
     stereo::{has_double_bond_stereo, StereoElement, StereoElementKind},
-    topology::graph::Graph,
 };
 use crate::{
     normalization::normalize_source_stereo,
@@ -72,7 +71,7 @@ pub(super) fn project_molfile_stereo_bond_marks(
                 .is_some_and(|decoded| decoded.kind == target.kind)
     };
     if geometry.is_some() {
-        let marks = molfile_double_bond_geometry_marks(staged.graph(), &[]);
+        let marks = molfile_double_bond_geometry_marks(molecule, &[]);
         decode(&mut staged, &marks).map_err(|error| {
             MOLFILE_WRITE
                 .unsupported("The stereo cannot be read back from the written coordinates.")
@@ -83,7 +82,7 @@ pub(super) fn project_molfile_stereo_bond_marks(
             .filter(|(_, element)| keeps(element))
         {
             if let StereoElementKind::DoubleBond(stereo) = &element.kind {
-                if !has_double_bond_stereo(molecule.graph(), stereo.bond) {
+                if !has_double_bond_stereo(molecule, stereo.bond) {
                     // A drawn alkene specifies E/Z in Molfile, so one without
                     // stereo is written as explicitly unknown.
                     projected.insert(
@@ -113,7 +112,7 @@ pub(super) fn project_molfile_stereo_bond_marks(
                 stereo.bond
             )));
         }
-        let candidates = molfile_projection_candidates(molecule.graph(), target)?;
+        let candidates = molfile_projection_candidates(molecule, target)?;
         // Prefer a mark that also reads right as a drawing; else, when the
         // projection cannot carry the configuration, one that points the
         // way its atom lies in z; else any mark the coordinates confirm.
@@ -188,10 +187,7 @@ pub(super) fn project_molfile_stereo_bond_marks(
             kind: projection.kind,
         })
         .collect::<Vec<_>>();
-    source_marks.extend(molfile_double_bond_geometry_marks(
-        staged.graph(),
-        &source_marks,
-    ));
+    source_marks.extend(molfile_double_bond_geometry_marks(molecule, &source_marks));
     let report = decode(&mut staged, &source_marks).map_err(|error| {
         MOLFILE_WRITE
             .unsupported("The Molfile stereo marks do not reproduce the stereo.")
@@ -276,7 +272,7 @@ fn wedge_kinds(specified: bool) -> &'static [BondMarkKind] {
 
 /// The marks that could state `element`, each on a bond.
 fn molfile_projection_candidates(
-    molecule: &Graph,
+    molecule: &Topology,
     element: &StereoElement,
 ) -> Result<Vec<(BondIndex, MolfileStereoBondProjection)>, FormatError> {
     match &element.kind {

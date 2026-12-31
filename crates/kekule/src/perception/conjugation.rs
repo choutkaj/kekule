@@ -48,7 +48,7 @@ pub fn perceive_conjugation(
             .implicit_hydrogens(id)
             .ok_or(PerceptionStep::Conjugation.unknown_hydrogens(id))?;
         let degree = mol.incident_bonds(id).expect("live atom").count() + h;
-        let total_valence = explicit_valence(mol.graph(), id) + h;
+        let total_valence = explicit_valence(&mol, id) + h;
         let outer = rdkit_outer_electrons(atom);
         let hypervalent = atom.formal_charge() == 0
             && rdkit_default_valence(atom).is_some_and(|v| total_valence > usize::from(v));

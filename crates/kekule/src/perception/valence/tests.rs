@@ -522,18 +522,9 @@ fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
     let molecule = crate::smiles::read("C[CH2]O", &Default::default())
         .unwrap()
         .topology;
-    assert_eq!(
-        super::explicit_valence(molecule.graph(), AtomIndex::new(0)),
-        1
-    );
-    assert_eq!(
-        super::explicit_valence(molecule.graph(), AtomIndex::new(1)),
-        2
-    );
-    assert_eq!(
-        super::explicit_valence(molecule.graph(), AtomIndex::new(2)),
-        1
-    );
+    assert_eq!(super::explicit_valence(&molecule, AtomIndex::new(0)), 1);
+    assert_eq!(super::explicit_valence(&molecule, AtomIndex::new(1)), 2);
+    assert_eq!(super::explicit_valence(&molecule, AtomIndex::new(2)), 1);
     let mut editor = TopologyEditor::new();
     let mut nitrogen = Atom::new(Element::from_symbol("N").unwrap());
     nitrogen.hydrogens = ImplicitHydrogens::Fixed(3);
@@ -543,12 +534,6 @@ fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
         .unwrap();
     editor.add_bond(left, right, BondOrder::Dative).unwrap();
     let molecule = editor.finish().unwrap().0;
-    assert_eq!(
-        super::explicit_valence(molecule.graph(), AtomIndex::new(0)),
-        0
-    );
-    assert_eq!(
-        super::explicit_valence(molecule.graph(), AtomIndex::new(1)),
-        0
-    );
+    assert_eq!(super::explicit_valence(&molecule, AtomIndex::new(0)), 0);
+    assert_eq!(super::explicit_valence(&molecule, AtomIndex::new(1)), 0);
 }

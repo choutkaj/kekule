@@ -121,7 +121,7 @@ fn rank_elements(
     mol: Perceived<'_>,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, ChemistryError> {
-    if let Err(error) = validate_represented_stereo(mol.graph()) {
+    if let Err(error) = validate_represented_stereo(&mol) {
         let crate::diagnostics::EditErrorKind::InvalidStereo(violations) = error.kind() else {
             unreachable!("stereo validation fails only with violations")
         };

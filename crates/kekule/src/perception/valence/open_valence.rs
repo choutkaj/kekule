@@ -30,7 +30,7 @@ pub fn open_valences(molecule: &Topology) -> Vec<OpenValence> {
             };
             let mut inferred = value.clone();
             inferred = inferred.with_hydrogens(ImplicitHydrogens::Inferred);
-            let full = rdkit_inferred_hydrogen_count(molecule.graph(), atom, &inferred);
+            let full = rdkit_inferred_hydrogen_count(molecule, atom, &inferred);
             let missing = full.checked_sub(count).filter(|&missing| missing > 0)?;
             Some(OpenValence { atom, missing })
         })

@@ -291,7 +291,7 @@ pub(super) fn prepare_model(
         }
         if hydrogens == ImplicitHydrogens::Fixed(0)
             && block.reads_without_template(index)
-            && reads_as_metal_donor(topology.graph(), row.atom)
+            && reads_as_metal_donor(topology, row.atom)
         {
             continue;
         }

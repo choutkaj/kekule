@@ -7,7 +7,7 @@ use crate::diagnostics::EditError;
 use crate::hydrogens::collapse::{
     stereo_hydrogen_bindings, AddedHydrogenOrigin, HydrogenCountAdjustment,
 };
-use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
+use crate::molecule::valence_model::rdkit_inferred_hydrogen_count_in;
 use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use crate::stereo::{
     AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind,
@@ -135,7 +135,7 @@ impl TopologyEditor {
             let atom = self.require_atom(*parent)?;
             let keeps_inference = atom.hydrogens.is_inferred()
                 && !fixed_count_parents.contains(parent)
-                && usize::from(rdkit_inferred_hydrogen_count(
+                && usize::from(rdkit_inferred_hydrogen_count_in(
                     self.stored_graph(),
                     *parent,
                     atom,

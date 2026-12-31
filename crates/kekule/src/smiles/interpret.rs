@@ -17,7 +17,6 @@ use crate::{
         AlleneStereo, AxisOrientation, StereoCarrier, StereoElement, StereoElementId,
         StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
     },
-    topology::graph::Graph,
 };
 use crate::{
     normalization::{canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo},
@@ -187,7 +186,7 @@ fn interpret_smiles_program(
                 .set_radical(Some(*radical));
             continue;
         }
-        let graph = working_topology(&mut editor).graph();
+        let graph = working_topology(&mut editor);
         let atom = graph.atom(atom_id).expect("source atom is live");
         if let ImplicitHydrogens::Fixed(hydrogens) = atom.hydrogens {
             let electrons = crate::molecule::valence_model::rdkit_bracket_radical_electrons(
@@ -567,13 +566,13 @@ fn add_smiles_chirality_elements(
             (_, None) => {}
         }
         let carriers = resolve_smiles_tetrahedral_carriers(
-            working_topology(editor).graph(),
+            working_topology(editor),
             center,
             atoms,
             &program.neighbor_orders[pending.center],
         );
         if carriers.len() < 4 {
-            if let Some(partner) = multiple_bond_partner(working_topology(editor).graph(), center) {
+            if let Some(partner) = multiple_bond_partner(working_topology(editor), center) {
                 // OpenSMILES 6.3 proposes marks at both ends as cis/trans.
                 if marked.contains(&partner) {
                     return Err(interpret_error(
@@ -620,7 +619,7 @@ fn add_smiles_chirality_elements(
 }
 
 /// The atom at the other end of a double, triple or quadruple bond of `atom`.
-fn multiple_bond_partner(molecule: &Graph, atom: AtomIndex) -> Option<AtomIndex> {
+fn multiple_bond_partner(molecule: &Topology, atom: AtomIndex) -> Option<AtomIndex> {
     molecule
         .incident_bonds(atom)?
         .find(|(_, bond)| {
@@ -659,7 +658,7 @@ fn add_smiles_allene_element(
                     carriers.push(StereoCarrier::ImplicitHydrogen);
                 }
                 SmilesStereoCarrier::ImplicitHydrogens => {
-                    let graph = working_topology(editor).graph();
+                    let graph = working_topology(editor);
                     let atom = graph.atom(end).expect("allene ends are live");
                     let count = crate::molecule::valence_model::rdkit_inferred_hydrogen_count(
                         graph, end, atom,
@@ -716,7 +715,7 @@ fn add_smiles_allene_element(
 }
 
 fn resolve_smiles_tetrahedral_carriers(
-    mol: &Graph,
+    mol: &Topology,
     center: AtomIndex,
     atoms: &[AtomIndex],
     carriers: &[SmilesStereoCarrier],
@@ -746,7 +745,7 @@ fn resolve_smiles_tetrahedral_carriers(
     carriers
 }
 
-fn smiles_tetrahedral_center_can_have_lone_pair(mol: &Graph, center: AtomIndex) -> bool {
+fn smiles_tetrahedral_center_can_have_lone_pair(mol: &Topology, center: AtomIndex) -> bool {
     mol.atom(center)
         .map(|atom| {
             matches!(

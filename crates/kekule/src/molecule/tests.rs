@@ -90,7 +90,7 @@ fn axis_stereo_rejects_duplicate_and_same_endpoint_references() {
         ));
         assert_eq!(editor, before);
         editor.graph_mut().push_stereo_element(invalid);
-        assert!(crate::topology::validate_represented_stereo(editor.graph()).is_err());
+        assert!(crate::topology::validate_represented_stereo_in(editor.graph()).is_err());
         assert!(matches!(
             finish_error(editor).kind(),
             EditErrorKind::InvalidStereo(_)
@@ -148,7 +148,7 @@ fn stereo_focus_is_unique_and_rejection_preserves_groups() {
             previous: ids[0],
         };
         assert!(
-            crate::topology::validate_represented_stereo(unchecked.graph())
+            crate::topology::validate_represented_stereo_in(unchecked.graph())
                 .map_err(violations)
                 .unwrap_err()
                 .contains(&issue)
@@ -209,14 +209,16 @@ fn tetrahedral_stereo_requires_complete_explicit_neighbor_coverage() {
         Err(EditErrorKind::InvalidStereo(_))
     ));
     assert_eq!(editor, before);
-    assert!(crate::topology::validate_represented_stereo(editor.graph())
-        .map_err(violations)
-        .unwrap_err()
-        .contains(&StereoViolation::UnrepresentedTetrahedralNeighbor {
-            element: id,
-            center,
-            neighbor: extra
-        }));
+    assert!(
+        crate::topology::validate_represented_stereo_in(editor.graph())
+            .map_err(violations)
+            .unwrap_err()
+            .contains(&StereoViolation::UnrepresentedTetrahedralNeighbor {
+                element: id,
+                center,
+                neighbor: extra
+            })
+    );
     assert!(matches!(
         finish_error(editor.clone()).kind(),
         EditErrorKind::InvalidStereo(_)
@@ -233,7 +235,7 @@ fn tetrahedral_stereo_requires_complete_explicit_neighbor_coverage() {
     // The multiple bond is one spatial ligand; a sulfoxide's fourth carrier
     // is its lone pair, and all three explicit neighbors remain represented.
     let sulfoxide = read_smiles("C[S@](=O)CC").unwrap();
-    crate::topology::validate_represented_stereo(sulfoxide.graph()).unwrap();
+    crate::topology::validate_represented_stereo_in(sulfoxide.graph()).unwrap();
     sulfoxide.into_editor().finish().unwrap();
 }
 
@@ -279,7 +281,7 @@ fn stereo_bond_endpoints_reject_more_than_two_explicit_substituents() {
         ));
         assert_eq!(editor, before);
         editor.graph_mut().push_stereo_element(element);
-        let issues = crate::topology::validate_represented_stereo(editor.graph())
+        let issues = crate::topology::validate_represented_stereo_in(editor.graph())
             .map_err(violations)
             .unwrap_err();
         assert!(issues.iter().any(|issue| matches!(issue,

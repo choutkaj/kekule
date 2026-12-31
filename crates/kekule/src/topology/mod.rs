@@ -53,7 +53,9 @@ mod system;
 
 pub use classes::{MoleculeClass, ResidueClass};
 pub(crate) use editor::oxohalogen_rewrites;
-pub(crate) use editor::validate_represented_stereo;
+pub use editor::validate_represented_stereo;
+#[cfg(test)]
+pub(crate) use editor::validate_represented_stereo_in;
 pub use editor::{
     AtomMut, EditMap, PrunedStereo, RepeatedSeparation, StereoRecheck, TopologyEditor,
 };

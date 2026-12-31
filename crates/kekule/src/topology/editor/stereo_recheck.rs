@@ -12,7 +12,7 @@
 
 use super::{PrunedStereo, TopologyEditor};
 use crate::diagnostics::EditError;
-use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
+use crate::molecule::valence_model::rdkit_inferred_hydrogen_count_in;
 use crate::molecule::ImplicitHydrogens;
 use crate::stereo::{
     AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementId,
@@ -242,7 +242,7 @@ impl TopologyEditor {
                 let implicit = match value.hydrogens {
                     ImplicitHydrogens::Fixed(count) => count,
                     ImplicitHydrogens::Inferred => {
-                        rdkit_inferred_hydrogen_count(self.stored_graph(), stereo.center, value)
+                        rdkit_inferred_hydrogen_count_in(self.stored_graph(), stereo.center, value)
                     }
                 };
                 let (had, holds) = traded_carrier(element, usize::from(implicit))?;
@@ -340,7 +340,7 @@ fn implicit_hydrogens(mol: &Topology, atom: AtomIndex) -> Option<usize> {
     Some(match value.hydrogens {
         ImplicitHydrogens::Fixed(count) => usize::from(count),
         ImplicitHydrogens::Inferred => {
-            usize::from(rdkit_inferred_hydrogen_count(mol.graph(), atom, value))
+            usize::from(rdkit_inferred_hydrogen_count_in(mol.graph(), atom, value))
         }
     })
 }

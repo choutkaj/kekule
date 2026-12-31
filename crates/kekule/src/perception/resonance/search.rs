@@ -578,7 +578,7 @@ fn prepare(
             z: usize::from(atom.element().atomic_number()),
             degree: i32::try_from(degree)
                 .map_err(|_| PerceptionStep::ResonanceStructures.invalid_electron_count())?,
-            valence: i32::try_from(explicit_valence(mol.graph(), id) + h)
+            valence: i32::try_from(explicit_valence(&mol, id) + h)
                 .map_err(|_| PerceptionStep::ResonanceStructures.invalid_electron_count())?,
             charge: i32::from(atom.formal_charge()),
             aromatic: mol

@@ -11,7 +11,7 @@ use super::transforms::TautomerTransform;
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::EditError;
 use crate::diagnostics::{Cancellation, ChemistryError};
-use crate::molecule::valence_model::explicit_valence;
+use crate::molecule::valence_model::{explicit_valence, explicit_valence_of};
 use crate::stereo::cleanup::mapped_stereo_elements;
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
@@ -379,10 +379,10 @@ impl<'a> Publisher<'a> {
                 let implicit = state.hydrogens[atom]
                     - u8::try_from(graph_hydrogens).expect("a hydrogen count fits");
                 let charge = state.charges[atom];
-                let valence = explicit_valence(editor.stored_graph(), id);
+                let valence = explicit_valence_of(&editor, id);
                 let changed = input.hydrogens[atom] != state.hydrogens[atom]
                     || input.charges[atom] != charge
-                    || explicit_valence(self.input.graph(), id) != valence;
+                    || explicit_valence(self.input, id) != valence;
                 if changed {
                     // A count the input declares no longer applies.
                     let current = editor.atom(id).expect("an input atom").clone();

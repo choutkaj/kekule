@@ -3,6 +3,7 @@ use crate::stereo::StereoGroupId;
 use crate::topology::graph::Graph;
 use crate::topology::AtomIndex;
 use crate::topology::BondIndex;
+use crate::topology::Topology;
 
 mod cumulated_chain;
 mod violation;
@@ -484,7 +485,7 @@ impl AxisOrientation {
     }
 }
 
-pub(crate) fn has_tetrahedral_stereo(molecule: &Graph, center: AtomIndex) -> bool {
+pub(crate) fn has_tetrahedral_stereo_in(molecule: &Graph, center: AtomIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -493,7 +494,7 @@ pub(crate) fn has_tetrahedral_stereo(molecule: &Graph, center: AtomIndex) -> boo
     })
 }
 
-pub(crate) fn has_double_bond_stereo(molecule: &Graph, bond: BondIndex) -> bool {
+pub(crate) fn has_double_bond_stereo_in(molecule: &Graph, bond: BondIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -502,7 +503,7 @@ pub(crate) fn has_double_bond_stereo(molecule: &Graph, bond: BondIndex) -> bool 
     })
 }
 
-pub(crate) fn has_allene_stereo(molecule: &Graph, center: AtomIndex) -> bool {
+pub(crate) fn has_allene_stereo_in(molecule: &Graph, center: AtomIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -511,7 +512,7 @@ pub(crate) fn has_allene_stereo(molecule: &Graph, center: AtomIndex) -> bool {
     })
 }
 
-pub(crate) fn has_axis_stereo(molecule: &Graph, axis: BondIndex) -> bool {
+pub(crate) fn has_axis_stereo_in(molecule: &Graph, axis: BondIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -761,4 +762,24 @@ impl StereoElementKind {
             Self::Tetrahedral(_) | Self::Axis(_) => None,
         }
     }
+}
+
+/// Whether `topology` stores tetrahedral stereo at `center`.
+pub fn has_tetrahedral_stereo(topology: &Topology, center: AtomIndex) -> bool {
+    has_tetrahedral_stereo_in(topology.graph(), center)
+}
+
+/// Whether `topology` stores double-bond stereo on `bond`.
+pub fn has_double_bond_stereo(topology: &Topology, bond: BondIndex) -> bool {
+    has_double_bond_stereo_in(topology.graph(), bond)
+}
+
+/// Whether `topology` stores allene stereo centred on `center`.
+pub fn has_allene_stereo(topology: &Topology, center: AtomIndex) -> bool {
+    has_allene_stereo_in(topology.graph(), center)
+}
+
+/// Whether `topology` stores axial stereo about `axis`.
+pub fn has_axis_stereo(topology: &Topology, axis: BondIndex) -> bool {
+    has_axis_stereo_in(topology.graph(), axis)
 }

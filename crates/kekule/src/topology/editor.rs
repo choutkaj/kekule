@@ -48,7 +48,9 @@ use fixed_counts::ValenceChanges;
 pub(crate) use hierarchy::DraftHierarchy;
 pub use pnictogens::RepeatedSeparation;
 pub(crate) use publication::oxohalogen_rewrites;
-pub(crate) use stereo::validate_represented_stereo;
+pub use stereo::validate_represented_stereo;
+#[cfg(test)]
+pub(crate) use stereo::validate_represented_stereo_in;
 pub use stereo::PrunedStereo;
 pub use stereo_recheck::StereoRecheck;
 
@@ -612,7 +614,7 @@ impl TopologyEditor {
             let implicit = match value.hydrogens {
                 ImplicitHydrogens::Fixed(count) => count,
                 ImplicitHydrogens::Inferred => {
-                    valence_model::rdkit_inferred_hydrogen_count(&self.graph, atom, value)
+                    valence_model::rdkit_inferred_hydrogen_count_in(&self.graph, atom, value)
                 }
             };
             implicit == 1

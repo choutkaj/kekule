@@ -12,7 +12,6 @@ use std::ops::ControlFlow;
 
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind, LimitExceeded, Resource};
 use crate::molecule::{Atom, BondOrder, ImplicitHydrogens};
-use crate::topology::graph::Graph;
 use crate::topology::{AtomIndex, BondIndex, Topology};
 
 /// The atom that a branch of [`search_matchings`] pairs next.
@@ -240,7 +239,7 @@ pub fn localize_aromatic_bonds(
     molecule: &Topology,
     aromatic_bonds: &BTreeSet<BondIndex>,
 ) -> Result<Vec<(BondIndex, BondOrder)>, ChemistryError> {
-    let graph = molecule.graph();
+    let graph = molecule;
     let mut orders = Vec::with_capacity(aromatic_bonds.len());
     for component in source_aromatic_bond_components(graph, aromatic_bonds) {
         let Some(component_orders) = try_localize_aromatic_component_with_limit(
@@ -267,7 +266,7 @@ pub fn localize_aromatic_bonds(
 /// with the fewest unpaired neighbors is paired first, with the lowest atom
 /// and bond IDs first among equals.
 fn try_localize_aromatic_component_with_limit(
-    molecule: &Graph,
+    molecule: &Topology,
     component: &[AtomIndex],
     aromatic_bonds: &BTreeSet<BondIndex>,
     max_matching_states: usize,
@@ -378,7 +377,7 @@ fn try_localize_aromatic_component_with_limit(
 }
 
 fn source_aromatic_bond_components(
-    molecule: &Graph,
+    molecule: &Topology,
     aromatic_bonds: &BTreeSet<BondIndex>,
 ) -> Vec<Vec<AtomIndex>> {
     let mut adjacency = BTreeMap::<AtomIndex, Vec<AtomIndex>>::new();

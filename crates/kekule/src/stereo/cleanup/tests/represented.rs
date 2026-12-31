@@ -50,8 +50,8 @@ fn stereo_validation_reports_invalid_local_elements_without_mutating() {
     stereo.carriers[2] = StereoCarrier::Atom(b);
     let mol = mol.into_unchecked();
 
-    let error = crate::topology::validate_represented_stereo(mol.graph())
-        .expect_err("invalid stored stereo");
+    let error =
+        crate::topology::validate_represented_stereo(&mol).expect_err("invalid stored stereo");
 
     assert!(mol.stereo_elements().next().is_some());
     // The one validator reports each element's first issue.
@@ -97,7 +97,7 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
         )))
         .expect("tetrahedral stereo element");
 
-    crate::topology::validate_represented_stereo(tetrahedral.graph())
+    crate::topology::validate_represented_stereo(tetrahedral.as_topology().unwrap())
         .expect("implicit hydrogen availability is chemically interpretive");
 
     tetrahedral
@@ -144,7 +144,7 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
         })),
     );
 
-    let error = crate::topology::validate_represented_stereo(double_bond.graph())
+    let error = crate::topology::validate_represented_stereo(double_bond.as_topology().unwrap())
         .expect_err("unavailable double-bond carriers should be reported");
     assert_eq!(
         violations(&error),
@@ -173,7 +173,7 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
         })),
     );
 
-    let error = crate::topology::validate_represented_stereo(axis.graph())
+    let error = crate::topology::validate_represented_stereo(axis.as_topology().unwrap())
         .expect_err("implicit axis carriers should be unsupported");
     assert_eq!(
         violations(&error),
@@ -189,8 +189,7 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
 fn stereo_candidates_use_normalized_and_perceived_hydrogen_state_without_cip_assignment() {
     let molecule = read_smiles("CC(F)(Cl)Br").expect("smiles should parse");
 
-    crate::topology::validate_represented_stereo(molecule.graph())
-        .expect("stored stereo should be valid");
+    crate::topology::validate_represented_stereo(&molecule).expect("stored stereo should be valid");
     let candidates =
         stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default()).unwrap();
 
@@ -335,7 +334,7 @@ fn stereo_validation_accepts_structural_axis_elements() {
         })))
         .expect("axis element");
 
-    crate::topology::validate_represented_stereo(mol.graph())
+    crate::topology::validate_represented_stereo(mol.as_topology().unwrap())
         .expect("axis should be structurally valid");
 
     mol.remove_stereo_element(valid_axis)
@@ -404,7 +403,10 @@ fn implicit_hydrogen_carriers_must_match_hydrogen_counts() {
         implicit_hydrogens: 0,
     };
     assert_eq!(
-        violations(&crate::topology::validate_represented_stereo(editor.graph()).unwrap_err()),
+        violations(
+            &crate::topology::validate_represented_stereo(editor.as_topology().unwrap())
+                .unwrap_err()
+        ),
         [mismatch]
     );
     crate::stereo::cleanup::prune_ineligible_stereo(&mut editor);

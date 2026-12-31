@@ -8,7 +8,7 @@ use super::normalize::{normalize, NormalizationRule};
 use super::options::{StandardizationOptions, StandardizationStep};
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::ChemistryError;
-use crate::molecule::valence_model::explicit_valence;
+use crate::molecule::valence_model::explicit_valence_of;
 use crate::query::QueryGraph;
 use crate::smiles::{self, SmilesWriteOptions};
 use crate::substructure::{PreparedTarget, SubstructureMatchOptions};
@@ -463,7 +463,7 @@ impl Part {
         }
         for atom in touched {
             let charge = editor.atom(atom).expect("live atom").formal_charge();
-            let valence = explicit_valence(editor.stored_graph(), atom);
+            let valence = explicit_valence_of(&editor, atom);
             // A count the input declares no longer applies.
             let current = editor.atom(atom).expect("live atom").clone();
             let current = current.with_hydrogens(ImplicitHydrogens::Inferred);

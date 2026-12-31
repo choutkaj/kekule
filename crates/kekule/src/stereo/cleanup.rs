@@ -11,8 +11,6 @@ use crate::stereo::StereoCarrier;
 use crate::stereo::StereoElement;
 use crate::stereo::StereoElementId;
 use crate::stereo::StereoFocus;
-use crate::topology::graph::Graph;
-use crate::topology::graph::Removals;
 use crate::topology::AtomIndex;
 use crate::topology::BondIndex;
 use crate::topology::{EditMap, Topology};
@@ -181,7 +179,7 @@ pub(crate) fn cumulene_candidate(
     };
     for &bond in bonds {
         if aromaticity.is_some_and(|aromaticity| aromaticity.bond_is_aromatic(bond))
-            || crate::perception::rings::bond_in_ring_smaller_than(mol.graph(), bond, smallest_ring)
+            || crate::perception::rings::bond_in_ring_smaller_than(&mol, bond, smallest_ring)
         {
             return None;
         }
@@ -221,7 +219,7 @@ pub(crate) fn cumulene_candidate(
 fn double_bond_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
     let mut candidates = Vec::new();
     for (bond_id, bond) in mol.bonds() {
-        if !double_bond_geometry_is_supported(mol.graph(), bond_id, bond)
+        if !double_bond_geometry_is_supported(&mol, bond_id, bond)
             || mol
                 .perception()
                 .aromaticity()
@@ -274,7 +272,7 @@ pub(crate) fn locally_eligible_double_bonds(
 /// Ring size is graph-theoretic and independent of the selected ring basis.
 /// A heteroatom endpoint does not by itself exclude cis/trans stereochemistry.
 pub(crate) fn double_bond_geometry_is_supported(
-    mol: &Graph,
+    mol: &Topology,
     bond_id: BondIndex,
     bond: &Bond,
 ) -> bool {
@@ -313,7 +311,7 @@ pub(crate) fn double_bond_endpoint_carriers(
 }
 
 pub(crate) fn atom_axis_carriers(
-    mol: &Graph,
+    mol: &Topology,
     endpoint: AtomIndex,
     axis: BondIndex,
 ) -> Option<Vec<AtomIndex>> {
@@ -338,7 +336,7 @@ pub(crate) fn stereogenic_axes(
 ) -> Result<Vec<StereoCandidate>, ChemistryError> {
     let axes = mol
         .bonds()
-        .filter(|&(axis, _)| !has_axis_stereo(mol.graph(), axis))
+        .filter(|&(axis, _)| !has_axis_stereo(&mol, axis))
         .filter_map(|(axis, _)| axis_candidate(mol, axis))
         .collect();
     stereogenic_axis_candidates(mol, axes, options)
@@ -354,13 +352,13 @@ pub(crate) fn axis_candidate(mol: Perceived<'_>, axis: BondIndex) -> Option<Ster
         return None;
     }
     let (left, right) = bond.endpoints();
-    if !atom_is_atropisomeric_sp2_endpoint(mol.graph(), left, atom_hydrogen_count(mol, left))
-        || !atom_is_atropisomeric_sp2_endpoint(mol.graph(), right, atom_hydrogen_count(mol, right))
+    if !atom_is_atropisomeric_sp2_endpoint(&mol, left, atom_hydrogen_count(mol, left))
+        || !atom_is_atropisomeric_sp2_endpoint(&mol, right, atom_hydrogen_count(mol, right))
     {
         return None;
     }
-    let left_carriers = atom_axis_carriers(mol.graph(), left, axis)?;
-    let right_carriers = atom_axis_carriers(mol.graph(), right, axis)?;
+    let left_carriers = atom_axis_carriers(&mol, left, axis)?;
+    let right_carriers = atom_axis_carriers(&mol, right, axis)?;
     if left_carriers.len() != 2 || right_carriers.len() != 2 {
         return None;
     }
@@ -404,19 +402,15 @@ pub(crate) fn stereogenic_axis_candidates(
 /// annotations decode the same nitrogen centers that coordinate inference
 /// finds. It is read from a perceived copy of the graph; a graph outside the
 /// valence model has no such nitrogen.
-pub(crate) fn nitrogen_lone_pair_is_stereogenic(mol: &Graph, center: AtomIndex) -> bool {
+pub(crate) fn nitrogen_lone_pair_is_stereogenic(mol: &Topology, center: AtomIndex) -> bool {
     if mol
         .atom(center)
         .is_none_or(|atom| atom.element.symbol() != "N")
     {
         return false;
     }
-    let (molecule, compaction) = mol.to_topology(&Removals::default());
-    prepared(&molecule).is_ok_and(|perception| {
-        nitrogen::lone_pair_is_stereogenic(
-            Perceived::unchecked(&molecule, &perception),
-            compaction.atom(center),
-        )
+    prepared(mol).is_ok_and(|perception| {
+        nitrogen::lone_pair_is_stereogenic(Perceived::unchecked(mol, &perception), center)
     })
 }
 
@@ -426,7 +420,7 @@ pub(crate) fn nitrogen_lone_pair_is_stereogenic(mol: &Graph, center: AtomIndex) 
 /// annotations then assert no configuration there, as coordinate inference
 /// finds none. A graph that cannot be perceived keeps its assertion.
 pub(crate) fn nitrogen_exchanges_hydrogen(
-    mol: &Graph,
+    mol: &Topology,
     center: AtomIndex,
     carriers: &[StereoCarrier],
 ) -> bool {
@@ -436,20 +430,8 @@ pub(crate) fn nitrogen_exchanges_hydrogen(
     {
         return false;
     }
-    let (molecule, compaction) = mol.to_topology(&Removals::default());
-    let carriers: Vec<_> = carriers
-        .iter()
-        .map(|carrier| match carrier {
-            StereoCarrier::Atom(atom) => StereoCarrier::Atom(compaction.atom(*atom)),
-            other => *other,
-        })
-        .collect();
-    prepared(&molecule).is_ok_and(|perception| {
-        nitrogen::exchanges_hydrogen(
-            Perceived::unchecked(&molecule, &perception),
-            compaction.atom(center),
-            &carriers,
-        )
+    prepared(mol).is_ok_and(|perception| {
+        nitrogen::exchanges_hydrogen(Perceived::unchecked(mol, &perception), center, carriers)
     })
 }
 

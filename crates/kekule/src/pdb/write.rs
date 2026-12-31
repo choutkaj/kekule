@@ -1682,7 +1682,7 @@ impl<'o> Plan<'o> {
         let entry = DictionaryCharges::get(name);
         atoms.iter().any(|&index| {
             let id = AtomIndex::from_index(index);
-            let graph = topology.graph();
+            let graph = topology;
             let mut read = atom(index).clone();
             if read.formal_charge != 0 {
                 return false;
@@ -2080,7 +2080,7 @@ impl<'o> Plan<'o> {
             }
             if hydrogens == ImplicitHydrogens::Fixed(0)
                 && !templated_of.contains_key(&self.residues[index].key)
-                && reads_as_metal_donor(topology.graph(), atom_id)
+                && reads_as_metal_donor(topology, atom_id)
             {
                 continue;
             }

@@ -19,14 +19,15 @@ fn aromatic_localization_limit_is_structured_and_transactional() {
                 .unwrap()
         })
         .collect::<BTreeSet<_>>();
-    let component = source_aromatic_bond_components(molecule.graph(), &aromatic_bonds)
-        .into_iter()
-        .next()
-        .expect("imported aromatic component");
+    let component =
+        source_aromatic_bond_components(molecule.as_topology().unwrap(), &aromatic_bonds)
+            .into_iter()
+            .next()
+            .expect("imported aromatic component");
     let before = molecule.clone();
 
     let error = try_localize_aromatic_component_with_limit(
-        molecule.graph(),
+        molecule.as_topology().unwrap(),
         &component,
         &aromatic_bonds,
         0,

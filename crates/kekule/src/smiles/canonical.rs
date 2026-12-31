@@ -312,7 +312,7 @@ fn write_canonical_smiles_component(
     atom_style: CanonicalAtomStyle,
     stereo: &SmilesStereoWriteContext,
 ) -> Result<Emission, FormatError> {
-    let rings = crate::perception::rings::compute_ring_membership(mol.graph());
+    let rings = crate::perception::rings::compute_ring_membership(&mol);
     let plan = plan_smiles_component(mol, root, atom_style, |neighbors| {
         sort_canonical_smiles_neighbors(neighbors, ranking, &rings);
     })?;

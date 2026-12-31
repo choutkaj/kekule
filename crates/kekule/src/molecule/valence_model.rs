@@ -2,7 +2,7 @@
 //! charge allow, and the hydrogens [`ImplicitHydrogens::Inferred`] stands for
 //! at an atom of a graph. Valence perception installs what it infers.
 use crate::topology::graph::Graph;
-use crate::topology::AtomIndex;
+use crate::topology::{AtomIndex, Topology};
 use std::fmt;
 
 use super::*;
@@ -110,25 +110,25 @@ impl fmt::Display for ValenceViolation {
 /// non-strict valence perception. Aromaticity uses this only when the atom has
 /// no installed hydrogen assignment, and hydrogen collapse uses it to decide
 /// whether inference reproduces a collapsed count.
-pub(crate) fn rdkit_inferred_hydrogen_count(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> u8 {
-    rdkit_atom_inferred_hydrogen_count(mol, atom_id, atom, false).unwrap_or(0)
+pub(crate) fn rdkit_inferred_hydrogen_count_in(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> u8 {
+    rdkit_atom_inferred_hydrogen_count_in(mol, atom_id, atom, false).unwrap_or(0)
 }
 
 /// The hydrogens strict valence perception infers on `atom` from the graph,
 /// or `None` when the atom breaks its rules.
-pub(crate) fn rdkit_strict_inferred_hydrogen_count(
+pub(crate) fn rdkit_strict_inferred_hydrogen_count_in(
     mol: &Graph,
     atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<u8> {
-    rdkit_atom_inferred_hydrogen_count(mol, atom_id, atom, true).ok()
+    rdkit_atom_inferred_hydrogen_count_in(mol, atom_id, atom, true).ok()
 }
 
 /// The hydrogens the model infers on an atom like `atom`, with its
 /// hydrogens inferred, at represented valence `valence` (bond orders, not
 /// counting radical electrons); `bonded` says whether it has bonds of any
 /// order. `None` when that valence breaks the model's strict rules.
-pub(crate) fn rdkit_hydrogens_at_valence(atom: &Atom, valence: usize, bonded: bool) -> Option<u8> {
+pub fn rdkit_hydrogens_at_valence(atom: &Atom, valence: usize, bonded: bool) -> Option<u8> {
     let inferred = atom.clone().with_hydrogens(ImplicitHydrogens::Inferred);
     hydrogens_at_valence(
         AtomIndex::new(0),
@@ -142,19 +142,19 @@ pub(crate) fn rdkit_hydrogens_at_valence(atom: &Atom, valence: usize, bonded: bo
 }
 
 /// The violation strict valence perception would report for one atom, if any.
-pub(crate) fn rdkit_valence_violation(
+pub(crate) fn rdkit_valence_violation_in(
     mol: &Graph,
     atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<ValenceViolation> {
-    rdkit_atom_inferred_hydrogen_count(mol, atom_id, atom, true).err()
+    rdkit_atom_inferred_hydrogen_count_in(mol, atom_id, atom, true).err()
 }
 
 /// The outer electrons of an atom's element in RDKit 2026.03.3's periodic
 /// table (`atomic_data.cpp`). They belong to the RDKit-like models; they are
 /// not electronic ground states. Every element is listed: a neighbor can
 /// withdraw electrons from a ring that it could not itself join.
-pub(crate) fn rdkit_outer_electrons(atom: &Atom) -> u8 {
+pub fn rdkit_outer_electrons(atom: &Atom) -> u8 {
     // By atomic number.
     const OUTER_ELECTRONS: [u8; 119] = [
         0, 1, 2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
@@ -170,7 +170,7 @@ pub(crate) fn rdkit_outer_electrons(atom: &Atom) -> u8 {
 /// localization. Mirrors RDKit's octet/duet and allowed-valence conventions,
 /// without assigning a spin multiplicity or changing a published graph.
 /// `hydrogens` is the count that the bracket actually encodes, not a storage policy.
-pub(crate) fn rdkit_bracket_radical_electrons(
+pub fn rdkit_bracket_radical_electrons(
     atom: &Atom,
     bond_valence: usize,
     degree: usize,
@@ -215,13 +215,14 @@ pub(crate) fn rdkit_bracket_radical_electrons(
     u8::try_from(electrons).expect("octet deficits with i8 charges fit in u8")
 }
 
-pub(crate) fn rdkit_atom_inferred_hydrogen_count(
+pub(crate) fn rdkit_atom_inferred_hydrogen_count_in(
     mol: &Graph,
     atom_id: AtomIndex,
     atom: &Atom,
     strict: bool,
 ) -> Result<u8, ValenceViolation> {
-    let explicit = explicit_valence(mol, atom_id) + usize::from(atom.hydrogens.represented_count());
+    let explicit =
+        explicit_valence_in(mol, atom_id) + usize::from(atom.hydrogens.represented_count());
     let bonded = mol
         .incident_bonds(atom_id)
         .is_some_and(|mut bonds| bonds.next().is_some());
@@ -376,7 +377,7 @@ fn hydrogens_at_valence(
 }
 
 /// Whether atoms of this element are alkali or alkaline-earth metals.
-pub(crate) const fn is_s_block_metal(atomic_number: u8) -> bool {
+pub const fn is_s_block_metal(atomic_number: u8) -> bool {
     matches!(
         atomic_number,
         3 | 4 | 11 | 12 | 19 | 20 | 37 | 38 | 55 | 56 | 87 | 88
@@ -385,15 +386,16 @@ pub(crate) const fn is_s_block_metal(atomic_number: u8) -> bool {
 
 /// Whether atoms of this element are alkali, alkaline-earth, or p-block
 /// metals, on which [`ValenceModel::RdkitLike`] infers no hydrogens.
-pub(crate) const fn is_main_group_metal(atomic_number: u8) -> bool {
+pub const fn is_main_group_metal(atomic_number: u8) -> bool {
     is_s_block_metal(atomic_number) || matches!(atomic_number, 13 | 31 | 49 | 50 | 81..=84)
 }
 
 /// The hydrogens RDKit's rule, which Molfile readers share, infers on an
 /// atom with inferred hydrogens. It differs from this model on main-group
 /// metals and on hydrogen atoms joined only by zero-order or dative bonds.
-pub(crate) fn rdkit_reader_hydrogens(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> u8 {
-    let explicit = explicit_valence(mol, atom_id) + usize::from(atom.hydrogens.represented_count());
+pub(crate) fn rdkit_reader_hydrogens_in(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> u8 {
+    let explicit =
+        explicit_valence_in(mol, atom_id) + usize::from(atom.hydrogens.represented_count());
     hydrogens_at_valence(atom_id, atom, explicit, true, false, Hydrides::Rdkit).unwrap_or(0)
 }
 
@@ -445,7 +447,7 @@ fn can_be_rdkit_hypervalent_anion(atom: &Atom, effective_atomic_number: u8) -> b
     }
 }
 
-pub(crate) fn explicit_valence(mol: &Graph, atom: AtomIndex) -> usize {
+pub(crate) fn explicit_valence_in(mol: &Graph, atom: AtomIndex) -> usize {
     mol.incident_bonds(atom)
         .into_iter()
         .flatten()
@@ -453,7 +455,9 @@ pub(crate) fn explicit_valence(mol: &Graph, atom: AtomIndex) -> usize {
         .sum()
 }
 
-pub(crate) fn bond_order_valence(order: BondOrder) -> usize {
+/// The valence a bond of `order` adds to each end: zero for zero-order and
+/// dative bonds.
+pub fn bond_order_valence(order: BondOrder) -> usize {
     match order {
         BondOrder::Zero | BondOrder::Dative => 0,
         BondOrder::Single => 1,
@@ -463,12 +467,14 @@ pub(crate) fn bond_order_valence(order: BondOrder) -> usize {
     }
 }
 
-pub(crate) fn allowed_valences(atom: &Atom) -> Option<&'static [u8]> {
+/// The fixed valences the model allows `atom` at its element and formal
+/// charge, or `None` for an element without a rule.
+pub fn allowed_valences(atom: &Atom) -> Option<&'static [u8]> {
     allowed_valences_with_charge(atom.element.atomic_number(), atom.formal_charge)
 }
 
 /// [`allowed_valences`] of an atom of `atomic_number` carrying `charge`.
-pub(crate) fn allowed_valences_with_charge(atomic_number: u8, charge: i8) -> Option<&'static [u8]> {
+pub fn allowed_valences_with_charge(atomic_number: u8, charge: i8) -> Option<&'static [u8]> {
     let original = rdkit_neutral_valence_rule(atomic_number)?;
     let rule = if original.is_only_unrestricted() {
         original
@@ -478,11 +484,15 @@ pub(crate) fn allowed_valences_with_charge(atomic_number: u8, charge: i8) -> Opt
     Some(rule.fixed)
 }
 
-pub(crate) fn rdkit_default_valence(atom: &Atom) -> Option<u8> {
+/// The default valence the model gives a neutral atom of `atom`'s element,
+/// the first of its fixed valences, or `None` for an element without one.
+pub fn rdkit_default_valence(atom: &Atom) -> Option<u8> {
     rdkit_default_valence_for_atomic_number(atom.element.atomic_number())
 }
 
-pub(crate) fn rdkit_charge_adjusted_default_valence(atom: &Atom) -> Option<u8> {
+/// [`rdkit_default_valence`] of the isoelectronic neutral element: the
+/// element `atom`'s formal charge shifts it to.
+pub fn rdkit_charge_adjusted_default_valence(atom: &Atom) -> Option<u8> {
     let adjusted = i16::from(atom.element.atomic_number()) - i16::from(atom.formal_charge);
     rdkit_default_valence_for_atomic_number(u8::try_from(adjusted).ok()?)
 }
@@ -521,7 +531,7 @@ fn rdkit_neutral_valence_rule(atomic_number: u8) -> Option<AllowedValenceRule> {
 /// Whether an element's charge changes its valence the other way than that of
 /// carbon's right neighbors: a cation of it bonds less, an anion more (RDKit
 /// `isEarlyAtom`).
-pub(crate) const fn is_rdkit_early_element(atomic_number: u8) -> bool {
+pub const fn is_rdkit_early_element(atomic_number: u8) -> bool {
     matches!(
         atomic_number,
         3..=5
@@ -536,4 +546,66 @@ pub(crate) const fn is_rdkit_early_element(atomic_number: u8) -> bool {
             | 87..=93
             | 104..=118
     )
+}
+
+/// The hydrogens non-strict valence perception infers on `atom` standing at
+/// `atom_id` of `topology`: zero where the model has no valence for it.
+/// `atom` may differ from the stored atom, to ask what an edit would infer.
+pub fn rdkit_inferred_hydrogen_count(topology: &Topology, atom_id: AtomIndex, atom: &Atom) -> u8 {
+    rdkit_inferred_hydrogen_count_in(topology.graph(), atom_id, atom)
+}
+
+/// The hydrogens strict valence perception infers on `atom` standing at
+/// `atom_id` of `topology`, or `None` when the atom breaks its rules.
+pub fn rdkit_strict_inferred_hydrogen_count(
+    topology: &Topology,
+    atom_id: AtomIndex,
+    atom: &Atom,
+) -> Option<u8> {
+    rdkit_strict_inferred_hydrogen_count_in(topology.graph(), atom_id, atom)
+}
+
+/// The violation strict valence perception would report for `atom` standing
+/// at `atom_id` of `topology`, if any.
+pub fn rdkit_valence_violation(
+    topology: &Topology,
+    atom_id: AtomIndex,
+    atom: &Atom,
+) -> Option<ValenceViolation> {
+    rdkit_valence_violation_in(topology.graph(), atom_id, atom)
+}
+
+/// The hydrogens valence perception infers on `atom` standing at `atom_id`
+/// of `topology`, strictly or permissively.
+///
+/// # Errors
+///
+/// The [`ValenceViolation`] of an atom that breaks the rules: always under
+/// `strict`, and otherwise only where no valence is left to infer from.
+pub fn rdkit_atom_inferred_hydrogen_count(
+    topology: &Topology,
+    atom_id: AtomIndex,
+    atom: &Atom,
+    strict: bool,
+) -> Result<u8, ValenceViolation> {
+    rdkit_atom_inferred_hydrogen_count_in(topology.graph(), atom_id, atom, strict)
+}
+
+/// The hydrogens RDKit's rule, which Molfile readers share, infers on `atom`
+/// standing at `atom_id` of `topology`. It differs from this model on
+/// main-group metals and on hydrogen atoms joined only by zero-order or
+/// dative bonds.
+pub fn rdkit_reader_hydrogens(topology: &Topology, atom_id: AtomIndex, atom: &Atom) -> u8 {
+    rdkit_reader_hydrogens_in(topology.graph(), atom_id, atom)
+}
+
+/// The sum of the bond-order valences of the bonds of `atom` in `topology`,
+/// zero for a missing atom.
+pub fn explicit_valence(topology: &Topology, atom: AtomIndex) -> usize {
+    explicit_valence_in(topology.graph(), atom)
+}
+
+/// [`explicit_valence`] of `atom` in the draft `editor`.
+pub fn explicit_valence_of(editor: &crate::topology::TopologyEditor, atom: AtomIndex) -> usize {
+    explicit_valence_in(editor.stored_graph(), atom)
 }

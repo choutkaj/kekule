@@ -12,7 +12,6 @@ use crate::stereo::DoubleBondStereo;
 use crate::stereo::StereoCarrier;
 use crate::stereo::StereoElementKind;
 use crate::stereo::TetrahedralOrientation;
-use crate::topology::graph::Graph;
 use crate::topology::AtomIndex;
 use crate::topology::Topology;
 
@@ -28,7 +27,7 @@ pub(crate) fn coordinates_contradict(
         StereoElementKind::Tetrahedral(stereo) => stereo
             .orientation
             .zip(tetrahedral_orientation_at(
-                mol.graph(),
+                mol,
                 coordinates,
                 stereo.center,
                 &stereo.carriers,
@@ -36,7 +35,7 @@ pub(crate) fn coordinates_contradict(
             .is_some_and(|(asserted, observed)| asserted != observed),
         StereoElementKind::DoubleBond(stereo) => stereo
             .orientation
-            .zip(double_bond_orientation_at(mol.graph(), coordinates, stereo))
+            .zip(double_bond_orientation_at(mol, coordinates, stereo))
             .is_some_and(|(asserted, observed)| asserted != observed),
         StereoElementKind::Axis(stereo) => stereo
             .orientation
@@ -44,7 +43,7 @@ pub(crate) fn coordinates_contradict(
             .is_some_and(|(asserted, observed)| asserted != observed),
         StereoElementKind::Allene(stereo) => stereo
             .orientation
-            .zip(allene_orientation_at(mol.graph(), coordinates, stereo))
+            .zip(allene_orientation_at(mol, coordinates, stereo))
             .is_some_and(|(asserted, observed)| asserted != observed),
     }
 }
@@ -74,7 +73,7 @@ pub(crate) fn coordinates_contradict(
 /// [`STEREO_ANGLE_TOLERANCE_DEGREES`] out of the plane of the three: an ideal
 /// tetrahedral center lies 19.5° out of that plane, a flat one 0°.
 pub(crate) fn tetrahedral_orientation_at(
-    mol: &Graph,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     center: AtomIndex,
     carriers: &[StereoCarrier],
@@ -173,7 +172,7 @@ fn square_planar_side(directions: &[Vector3]) -> bool {
 /// [`double_bond_orientation_from_points`]. A substituent other than the
 /// endpoint's carrier, like an implicit hydrogen, is on its opposite side.
 pub(crate) fn double_bond_orientation_at(
-    mol: &Graph,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     stereo: &DoubleBondStereo,
 ) -> Option<DoubleBondOrientation> {
@@ -204,7 +203,7 @@ pub(crate) fn double_bond_orientation_at(
 /// [`STEREO_ANGLE_TOLERANCE_DEGREES`] of 0° or 180°, as in a flat drawing,
 /// or a substituent within that tolerance of the line.
 pub(crate) fn allene_orientation_at(
-    mol: &Graph,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     stereo: &AlleneStereo,
 ) -> Option<AxisOrientation> {
@@ -232,7 +231,7 @@ pub(crate) fn allene_orientation_at(
 /// substituent other than its endpoint's carrier reverses its reading.
 /// `None` when a pair gives none or two pairs disagree.
 fn agreed_reading(
-    mol: &Graph,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     (left, left_carrier): (AtomIndex, StereoCarrier),
     (right, right_carrier): (AtomIndex, StereoCarrier),

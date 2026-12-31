@@ -641,7 +641,7 @@ type DictionaryResidueCharges = (Option<BTreeMap<AtomIndex, Option<i8>>>, Vec<(S
 /// Whether an atom with inferred hydrogens has an allowed valence with
 /// `charge` at its bonds.
 fn holds_charge(graph: &mut TopologyEditor, atom_id: AtomIndex, charge: i8) -> bool {
-    let graph = working_topology(graph).graph();
+    let graph = working_topology(graph);
     graph.atom(atom_id).is_some_and(|atom| {
         let mut charged = atom.clone();
         charged.formal_charge = charge;
@@ -1167,7 +1167,7 @@ impl<'r> Resolver<'r, '_> {
                 continue;
             }
             self.graph.require_atom(site.atom).map_err(graph_error)?;
-            let graph = working_topology(self.graph).graph();
+            let graph = working_topology(self.graph);
             let atom = graph.atom(site.atom).expect("a checked atom");
             let charges = match implied_charges(graph, site.atom, atom, may_charge) {
                 None => continue,
@@ -1199,7 +1199,7 @@ impl<'r> Resolver<'r, '_> {
                 if site.stated_charge.is_none()
                     && !block.is_some_and(|atoms| atoms.contains_key(&site.name))
                     && from_dictionary(site.atom).is_none()
-                    && is_acid_hydroxyl(working_topology(self.graph).graph(), site.atom)
+                    && is_acid_hydroxyl(working_topology(self.graph), site.atom)
                     && holds_charge(self.graph, site.atom, -1)
                 {
                     self.graph
@@ -1221,7 +1221,7 @@ impl<'r> Resolver<'r, '_> {
         let mut donors = Vec::new();
         for site in &residue.sites {
             self.graph.require_atom(site.atom).map_err(graph_error)?;
-            let graph = working_topology(self.graph).graph();
+            let graph = working_topology(self.graph);
             let atom = graph.atom(site.atom).expect("a checked atom");
             if is_metal_donor(graph, site.atom, atom) {
                 self.graph
@@ -1233,7 +1233,7 @@ impl<'r> Resolver<'r, '_> {
         }
         for site in &residue.sites {
             self.graph.require_atom(site.atom).map_err(graph_error)?;
-            let graph = working_topology(self.graph).graph();
+            let graph = working_topology(self.graph);
             let atom = graph.atom(site.atom).expect("a checked atom");
             if let Some(valence) = incomplete_metal_valence(graph, site.atom, atom) {
                 incomplete = true;

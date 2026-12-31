@@ -25,7 +25,6 @@ use crate::math::{Point3, Vector3};
 use crate::molecule::Bond;
 use crate::perception::RingMembership;
 use crate::stereo::marks::AtomPositionSource;
-use crate::topology::graph::Graph;
 use crate::topology::AtomIndex;
 use crate::topology::BondIndex;
 use crate::topology::Topology;
@@ -125,7 +124,7 @@ pub fn stereo_from_marks(
     positions: Option<&dyn AtomPositionSource>,
     marks: &[BondMark],
 ) -> Result<MarkedStereo, ChemistryError> {
-    let graph = molecule.graph();
+    let graph = molecule;
     crate::topology::validate_represented_stereo(graph).map_err(source_validation_error)?;
     validate_source_stereo_marks(graph, marks)?;
     let (geometry, source_marks) = (positions, marks);
@@ -228,14 +227,14 @@ pub(crate) fn keeps_source_stereo(
 
 /// Whether the molecule has a specified double-bond configuration, the only
 /// stereo [`keeps_source_stereo`] can decline.
-pub(crate) fn has_specified_double_bond_stereo(molecule: &Graph) -> bool {
+pub(crate) fn has_specified_double_bond_stereo(molecule: &Topology) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(&element.kind, StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_some())
     })
 }
 
 pub(crate) fn molfile_double_bond_geometry_marks(
-    molecule: &Graph,
+    molecule: &Topology,
     existing: &[BondMark],
 ) -> Vec<BondMark> {
     let already_marked = existing
@@ -260,7 +259,7 @@ pub(crate) fn molfile_double_bond_geometry_marks(
 }
 
 fn validate_source_stereo_marks(
-    molecule: &Graph,
+    molecule: &Topology,
     source_marks: &[BondMark],
 ) -> Result<(), ChemistryError> {
     let issues = source_marks
@@ -300,7 +299,7 @@ fn source_validation_error(error: EditError) -> ChemistryError {
 /// is an arbitrary choice of localization, so a wedge on one means the same
 /// whichever order it got.
 fn assemble_tetrahedral_wedges(
-    molecule: &Graph,
+    molecule: &Topology,
     geometry: Option<&dyn AtomPositionSource>,
     source_marks: &[BondMark],
     warnings: &mut Vec<MarkWarning>,
@@ -381,7 +380,7 @@ struct TetrahedralWedgeMark<'a> {
 }
 
 fn tetrahedral_carriers_from_wedge(
-    molecule: &Graph,
+    molecule: &Topology,
     center: AtomIndex,
     marked_carrier: AtomIndex,
 ) -> Option<Vec<StereoCarrier>> {
@@ -396,7 +395,7 @@ fn tetrahedral_carriers_from_wedge(
 }
 
 pub(crate) fn source_tetrahedral_carriers(
-    molecule: &Graph,
+    molecule: &Topology,
     center: AtomIndex,
 ) -> Option<Vec<StereoCarrier>> {
     let atom = molecule.atom(center)?;
@@ -648,7 +647,7 @@ fn four_coordinate_drawing_orientation(
 /// The single bonds from an allene's or cumulene's end to its substituents,
 /// with the substituents, for an end given with its chain neighbor.
 pub(crate) fn allene_end_substituents(
-    molecule: &Graph,
+    molecule: &Topology,
     (end, inner): (AtomIndex, AtomIndex),
 ) -> Vec<(BondIndex, AtomIndex)> {
     molecule
@@ -668,7 +667,7 @@ pub(crate) fn allene_end_substituents(
 /// coordinates decide. Redundant marks must agree, else a warning names the
 /// allene and none is read. A wavy mark makes the configuration unknown.
 fn assemble_allene_wedges(
-    molecule: &Graph,
+    molecule: &Topology,
     geometry: Option<&dyn AtomPositionSource>,
     source_marks: &[BondMark],
     warnings: &mut Vec<MarkWarning>,
@@ -752,7 +751,7 @@ fn assemble_allene_wedges(
 /// A flat drawing, all its atoms at one z, is lifted out of the plane at the
 /// marked end; other coordinates are read as they are.
 fn allene_wedge_orientation(
-    molecule: &Graph,
+    molecule: &Topology,
     geometry: Option<&dyn AtomPositionSource>,
     stereo: &AlleneStereo,
     end: AtomIndex,
@@ -817,7 +816,7 @@ impl AtomPositionSource for LiftedPositions<'_> {
 }
 
 /// The middle bonds of the odd cumulenes, with their ends.
-fn odd_cumulenes(molecule: &Graph) -> Vec<(BondIndex, [(AtomIndex, AtomIndex); 2])> {
+fn odd_cumulenes(molecule: &Topology) -> Vec<(BondIndex, [(AtomIndex, AtomIndex); 2])> {
     molecule
         .bonds()
         .filter_map(|(bond, _)| Some((bond, molecule.odd_cumulene_ends(bond)?)))
@@ -825,7 +824,7 @@ fn odd_cumulenes(molecule: &Graph) -> Vec<(BondIndex, [(AtomIndex, AtomIndex); 2
 }
 
 fn assemble_atropisomeric_axes(
-    molecule: &Graph,
+    molecule: &Topology,
     geometry: Option<&dyn AtomPositionSource>,
     ring_membership: &RingMembership,
     source_marks: &[BondMark],
@@ -875,7 +874,7 @@ fn assemble_atropisomeric_axes(
 }
 
 fn atropisomeric_axis_candidates(
-    molecule: &Graph,
+    molecule: &Topology,
     geometry: Option<&dyn AtomPositionSource>,
     ring_membership: &RingMembership,
     mark: &BondMark,
@@ -915,7 +914,7 @@ fn atropisomeric_axis_candidates(
 }
 
 fn atropisomeric_axis_candidate(
-    molecule: &Graph,
+    molecule: &Topology,
     geometry: Option<&dyn AtomPositionSource>,
     mark: &BondMark,
     axis: (BondIndex, &Bond),
@@ -1070,7 +1069,7 @@ fn axis_reference_z_offset(
 }
 
 fn assemble_directional_double_bonds(
-    molecule: &Graph,
+    molecule: &Topology,
     source_marks: &[BondMark],
     issues: &mut Vec<MarkIssue>,
     used_marks: &mut Vec<BondIndex>,
@@ -1126,7 +1125,7 @@ fn assemble_directional_double_bonds(
 /// give, each end with the bond of the chain it belongs to. Marks where
 /// `bond` already has stereo are used up; ambiguous marks are issues.
 fn pair_directional_marks(
-    molecule: &Graph,
+    molecule: &Topology,
     source_marks: &[BondMark],
     bond: BondIndex,
     [(left, left_focus), (right, right_focus)]: [(AtomIndex, BondIndex); 2],
@@ -1166,7 +1165,7 @@ fn pair_directional_marks(
 }
 
 fn assemble_unknown_double_bonds(
-    molecule: &Graph,
+    molecule: &Topology,
     source_marks: &[BondMark],
     used_marks: &mut Vec<BondIndex>,
 ) -> Vec<StereoElement> {
@@ -1269,7 +1268,7 @@ fn assemble_unknown_double_bonds(
 }
 
 fn assemble_molfile_double_bonds(
-    molecule: &Graph,
+    molecule: &Topology,
     geometry: Option<&dyn AtomPositionSource>,
     marks: &[BondMark],
     used_marks: &mut Vec<BondIndex>,
@@ -1386,7 +1385,7 @@ fn assemble_molfile_double_bonds(
 }
 
 fn source_double_bond_endpoint_carriers(
-    molecule: &Graph,
+    molecule: &Topology,
     endpoint: AtomIndex,
     other_endpoint: AtomIndex,
     focus_bond: BondIndex,
@@ -1416,7 +1415,7 @@ fn source_double_bond_endpoint_carriers(
 }
 
 fn select_directional_mark(
-    molecule: &Graph,
+    molecule: &Topology,
     endpoint: AtomIndex,
     other_endpoint: AtomIndex,
     focus_bond: BondIndex,
@@ -1450,7 +1449,7 @@ fn select_directional_mark(
 }
 
 fn redundant_endpoint_directional_marks(
-    molecule: &Graph,
+    molecule: &Topology,
     endpoint: AtomIndex,
     other_endpoint: AtomIndex,
     focus_bond: BondIndex,
@@ -1480,7 +1479,7 @@ fn redundant_endpoint_directional_marks(
 /// other unassembled marks are errors. `several_axes` names the wedges next
 /// to more than one candidate axis.
 fn report_unassembled_source_marks(
-    molecule: &Graph,
+    molecule: &Topology,
     source_marks: &[BondMark],
     used_marks: &[BondIndex],
     several_axes: &BTreeSet<BondIndex>,
@@ -1523,7 +1522,7 @@ fn report_unassembled_source_marks(
 /// Why the stereo an unassembled wedge marks cannot be represented, or
 /// `None` when its atom cannot be stereogenic.
 fn unrepresentable_wedge_stereo(
-    molecule: &Graph,
+    molecule: &Topology,
     mark: &BondMark,
     several_axes: &BTreeSet<BondIndex>,
 ) -> Option<UnrepresentableStereoReason> {
@@ -1549,7 +1548,7 @@ struct EndpointMark {
 }
 
 fn directional_marks_for_endpoint(
-    molecule: &Graph,
+    molecule: &Topology,
     source_marks: &[BondMark],
     endpoint: AtomIndex,
     focus_bond: BondIndex,

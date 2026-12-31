@@ -1,7 +1,6 @@
 use crate::molecule::Atom;
 use crate::molecule::BondOrder;
-use crate::topology::graph::Graph;
-use crate::topology::AtomIndex;
+use crate::topology::{AtomIndex, Topology};
 
 /// Conservative local trigonal geometry for the three explicit ligands needed
 /// by the supported atropisomer model. This reads localized bonds, charge and
@@ -10,7 +9,7 @@ use crate::topology::AtomIndex;
 /// total implicit H. A multiple bond is one ligand direction, while a localized
 /// lone pair adds a domain (notably in sulfoxides and phosphines).
 pub(crate) fn atom_is_atropisomeric_sp2_endpoint(
-    mol: &Graph,
+    mol: &Topology,
     center: AtomIndex,
     hydrogens: u8,
 ) -> bool {

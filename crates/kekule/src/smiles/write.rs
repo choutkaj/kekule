@@ -66,7 +66,7 @@ pub(super) fn write_source_order_emission(
     // Dropping stereo keeps atoms and bonds, and so the perception.
     let mol = Perceived::unchecked(mol.as_ref(), perception);
     validate_smiles_writeable(mol, mode)?;
-    let rings = compute_ring_membership(mol.graph());
+    let rings = compute_ring_membership(&mol);
     let order_neighbors = |neighbors: &mut [(BondIndex, SmilesBondOrder, AtomIndex)]| {
         neighbors.sort_by_key(|&(bond, order, atom)| (continuation_key(&rings, bond, order), atom));
     };
@@ -1652,7 +1652,7 @@ pub(super) fn validate_smiles_bracket_radical(
         .saturating_add(inferred_hydrogens);
     let electrons = crate::molecule::valence_model::rdkit_bracket_radical_electrons(
         atom,
-        crate::molecule::valence_model::explicit_valence(mol.graph(), atom_id),
+        crate::molecule::valence_model::explicit_valence(mol, atom_id),
         mol.incident_bonds(atom_id)
             .expect("the writer visits live atoms")
             .count(),

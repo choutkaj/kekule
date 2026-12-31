@@ -176,6 +176,50 @@ macro_rules! graph_reads {
                 self.graph.cumulated_chain(bond)
             }
 
+            /// Whether `atom` lies inside a cumulated chain: it has exactly
+            /// two bonds, both double.
+            pub fn is_cumulated_interior(&self, atom: $crate::topology::AtomIndex) -> bool {
+                self.graph.is_cumulated_interior(atom)
+            }
+
+            /// The ends of the cumulated chain whose middle atom is `center`,
+            /// each with its chain neighbor, in chain order: `Some` when the
+            /// chain has an even number of double bonds, as an allene does.
+            pub fn allene_chain_ends(
+                &self,
+                center: $crate::topology::AtomIndex,
+            ) -> Option<[($crate::topology::AtomIndex, $crate::topology::AtomIndex); 2]> {
+                self.graph.allene_chain_ends(center)
+            }
+
+            /// The ends of the cumulated chain whose middle bond is `bond`,
+            /// each with its chain neighbor, in chain order: `Some` when the
+            /// chain has an odd number, at least three, of double bonds, as a
+            /// butatriene does.
+            pub fn odd_cumulene_ends(
+                &self,
+                bond: $crate::topology::BondIndex,
+            ) -> Option<[($crate::topology::AtomIndex, $crate::topology::AtomIndex); 2]> {
+                self.graph.odd_cumulene_ends(bond)
+            }
+
+            /// The ends of the chain of the allene assertion `stereo`, `left`
+            /// then `right`, each with its chain neighbor; `None` when they
+            /// are not the ends of the cumulated chain centered at its center.
+            pub fn allene_stereo_ends(
+                &self,
+                stereo: &$crate::stereo::AlleneStereo,
+            ) -> Option<[($crate::topology::AtomIndex, $crate::topology::AtomIndex); 2]> {
+                self.graph.allene_stereo_ends(stereo)
+            }
+
+            /// Puts `element` in the canonical form this topology stores:
+            /// carriers in canonical order, the orientation following, as
+            /// an editor stores an added element.
+            pub fn canonicalize_stereo_element(&self, element: &mut $crate::stereo::StereoElement) {
+                self.graph.canonicalize_stereo_element(element);
+            }
+
             #[allow(dead_code, reason = "each owner uses a different subset")]
             pub(crate) fn require_atom(
                 &self,

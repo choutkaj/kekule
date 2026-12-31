@@ -46,7 +46,7 @@ impl MolfileAtom<'_> {
     /// instead, or a count that differs from RDKit's rule, which Molfile
     /// readers share, as the none of a metal atom.
     pub(super) fn stated_valence(&self) -> Option<usize> {
-        let graph = self.topology.graph();
+        let graph = self.topology;
         let hydrogens = match self.atom.hydrogens {
             ImplicitHydrogens::Fixed(count) => count,
             ImplicitHydrogens::Inferred => {
@@ -319,7 +319,7 @@ fn check_dative_acceptors(
         let hydrogens = match acceptor.atom.hydrogens {
             ImplicitHydrogens::Fixed(count) => count,
             ImplicitHydrogens::Inferred => {
-                rdkit_inferred_hydrogen_count(acceptor.topology.graph(), acceptor.id, acceptor.atom)
+                rdkit_inferred_hydrogen_count(acceptor.topology, acceptor.id, acceptor.atom)
             }
         };
         if hydrogens > 0 {
@@ -435,9 +435,7 @@ fn project_stereo_groups(molecule: &Topology) -> Result<Vec<MolfileStereoGroup>,
             };
             let atom = candidates
                 .into_iter()
-                .find(|atom| {
-                    molfile_stereo_group_members_at_atom(molecule.graph(), *atom) == [*member]
-                })
+                .find(|atom| molfile_stereo_group_members_at_atom(molecule, *atom) == [*member])
                 .ok_or_else(|| {
                     MOLFILE_WRITE
                         .unsupported("A stereo group member has no atom of its own to list.")

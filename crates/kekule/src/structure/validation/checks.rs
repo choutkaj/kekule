@@ -169,7 +169,7 @@ fn neighbors_of(topology: &Topology, atom: AtomIndex) -> impl Iterator<Item = At
 
 /// The implicit hydrogens of `atom`, which validation has checked.
 fn hydrogens_of(topology: &Topology, atom: AtomIndex) -> usize {
-    implicit_hydrogen_count(topology.graph(), atom).unwrap_or(0)
+    implicit_hydrogen_count(topology, atom).unwrap_or(0)
 }
 
 fn element_of(topology: &Topology, atom: AtomIndex) -> Element {

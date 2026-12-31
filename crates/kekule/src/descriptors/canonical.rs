@@ -210,7 +210,7 @@ struct RingTopologySignature {
 
 /// `ranks` holds the rank of each of `atoms`, in their order.
 fn should_refine_ring_topology(mol: Perceived<'_>, atoms: &[AtomIndex], ranks: &[usize]) -> bool {
-    let membership = compute_ring_membership(mol.graph());
+    let membership = compute_ring_membership(&mol);
     let ring_atoms = (0..atoms.len())
         .filter(|&atom| membership.atom_in_ring(atoms[atom]))
         .collect::<Vec<_>>();
@@ -258,7 +258,7 @@ fn should_refine_ring_topology(mol: Perceived<'_>, atoms: &[AtomIndex], ranks: &
 }
 
 fn ring_topology_signatures(mol: &Topology, atoms: &[AtomIndex]) -> Vec<RingTopologySignature> {
-    let membership = compute_ring_membership(mol.graph());
+    let membership = compute_ring_membership(mol);
     let mut signatures = vec![RingTopologySignature::default(); mol.graph.atom_count()];
     for &root in atoms {
         if membership.atom_in_ring(root) {

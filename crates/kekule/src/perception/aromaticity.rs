@@ -699,11 +699,11 @@ fn aromaticity_implicit_hydrogen_count(
     atom: &Atom,
 ) -> usize {
     mol.implicit_hydrogens(atom_id)
-        .unwrap_or_else(|| usize::from(rdkit_inferred_hydrogen_count(mol.graph(), atom_id, atom)))
+        .unwrap_or_else(|| usize::from(rdkit_inferred_hydrogen_count(&mol, atom_id, atom)))
 }
 
 fn atom_rdkit_aromatic_total_valence(mol: Perceived<'_>, atom_id: AtomIndex, atom: &Atom) -> usize {
-    explicit_valence(mol.graph(), atom_id)
+    explicit_valence(&mol, atom_id)
         .saturating_add(aromaticity_implicit_hydrogen_count(mol, atom_id, atom))
 }
 
@@ -766,7 +766,7 @@ fn atom_explicit_unsaturation(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -
     // Declared H contributes to valence; zero/dative bonds contribute to degree.
     // Negative values behave like zero for both comparisons that use this.
     let degree = mol.incident_bonds(atom_id).map_or(0, Iterator::count);
-    explicit_valence(mol.graph(), atom_id)
+    explicit_valence(mol, atom_id)
         .saturating_add(usize::from(atom.hydrogens().represented_count()))
         .saturating_sub(degree)
 }

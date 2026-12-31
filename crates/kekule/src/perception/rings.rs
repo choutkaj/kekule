@@ -9,12 +9,11 @@ use crate::perception::PerceptionStep;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use crate::molecule::BondOrder;
-use crate::topology::graph::Graph;
 use crate::topology::AtomIndex;
 use crate::topology::BondIndex;
 use crate::topology::Topology;
 
-pub(crate) fn compute_ring_membership(mol: &Graph) -> RingMembership {
+pub(crate) fn compute_ring_membership(mol: &Topology) -> RingMembership {
     let mut graph = vec![Vec::<(AtomIndex, BondIndex)>::new(); mol.atom_count()];
     let mut live_bonds = Vec::new();
     for (bond_id, bond) in mol.bonds() {
@@ -58,7 +57,11 @@ pub(crate) fn compute_ring_membership(mol: &Graph) -> RingMembership {
     membership
 }
 
-pub(crate) fn bond_in_ring_smaller_than(mol: &Graph, bond_id: BondIndex, ring_size: usize) -> bool {
+pub(crate) fn bond_in_ring_smaller_than(
+    mol: &Topology,
+    bond_id: BondIndex,
+    ring_size: usize,
+) -> bool {
     let Some(bond) = mol.bond(bond_id) else {
         return false;
     };
@@ -312,12 +315,12 @@ pub(crate) fn perceive_rings_unchecked(
     options: RingPerceptionOptions,
 ) -> Result<(), ChemistryError> {
     if options.scope == RingPerceptionScope::Membership {
-        let membership = compute_ring_membership(mol.graph());
+        let membership = compute_ring_membership(mol);
         perception.install_ring_membership(membership);
         return Ok(());
     }
     let mut tracker = RingWorkTracker::new(options, mol.atom_count(), mol.bond_count())?;
-    let membership = compute_ring_membership(mol.graph());
+    let membership = compute_ring_membership(mol);
     let (mut rings, mut extras) = figueras_sssr_candidates(mol, &membership, &mut tracker)?;
     if !uncovered_ring_bonds(mol, &membership, &rings).is_empty() {
         // RDKit can exceptionally omit a cyclic bond even after reaching its
@@ -358,7 +361,7 @@ struct ActiveRingGraph {
 
 impl ActiveRingGraph {
     fn new(mol: &Topology) -> Self {
-        Self::with_ring_bonds(mol, &compute_ring_membership(mol.graph()))
+        Self::with_ring_bonds(mol, &compute_ring_membership(mol))
     }
 
     fn with_ring_bonds(mol: &Topology, membership: &RingMembership) -> Self {

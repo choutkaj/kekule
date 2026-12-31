@@ -2,7 +2,7 @@
 //!
 //! Follows `nitrogensCleanup` and `phosphorusCleanup` of RDKit 2026.03.3
 //! `MolOps.cpp`; see LICENSE-RDKit.
-use crate::molecule::valence_model::explicit_valence;
+use crate::molecule::valence_model::explicit_valence_in;
 use crate::molecule::BondOrder;
 use crate::topology::graph::Graph;
 use crate::topology::AtomIndex;
@@ -130,7 +130,7 @@ fn pentavalent(graph: &Graph, symbol: &str) -> Vec<AtomIndex> {
         .filter(|&(id, atom)| {
             atom.element.symbol() == symbol
                 && atom.formal_charge == 0
-                && explicit_valence(graph, id) + usize::from(atom.hydrogens.represented_count())
+                && explicit_valence_in(graph, id) + usize::from(atom.hydrogens.represented_count())
                     == 5
         })
         .map(|(id, _)| id)

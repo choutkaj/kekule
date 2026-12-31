@@ -616,11 +616,6 @@ impl Compaction {
     pub(crate) fn kept_bonds(&self) -> Vec<usize> {
         kept(&self.bonds)
     }
-
-    /// The new index of kept atom `atom`.
-    pub(crate) fn atom(&self, atom: AtomIndex) -> AtomIndex {
-        self.atoms[atom.index()].expect("a kept atom")
-    }
 }
 
 fn kept<Id>(rows: &[Option<Id>]) -> Vec<usize> {

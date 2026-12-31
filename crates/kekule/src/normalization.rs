@@ -49,9 +49,9 @@ pub(crate) fn normalize_source_stereo(
         created_stereo_elements.push(id);
     }
     // Each element was checked against the valid stereo before it.
-    debug_assert!(editor.as_topology().is_some_and(|working| {
-        crate::topology::validate_represented_stereo(working.graph()).is_ok()
-    }));
+    debug_assert!(editor
+        .as_topology()
+        .is_some_and(|working| { crate::topology::validate_represented_stereo(working).is_ok() }));
     Ok(NormalizationReport {
         created_stereo_elements,
         warnings,
