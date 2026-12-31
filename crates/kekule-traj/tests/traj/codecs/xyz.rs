@@ -8,7 +8,7 @@ use kekule::diagnostics::{
     Cancellation, LimitExceeded, Resource, UnsupportedContent, WriteOmission, WriteReport,
 };
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::PropertyValue;
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::{Length, LengthUnit, Time};
 use kekule::xyz::{XyzParseOptions, XyzWriteOptions};
@@ -113,10 +113,7 @@ fn sequential_xyz_is_transactional_reuses_positions_and_clears_stale_state() {
     buffer
         .properties_mut()
         .owner_mut()
-        .insert(
-            PropertyKey::new("stale").unwrap(),
-            PropertyValue::Bool(true),
-        )
+        .insert(String::from("stale"), PropertyValue::Bool(true))
         .unwrap();
 
     assert!(reader.read_next(&mut buffer).unwrap());

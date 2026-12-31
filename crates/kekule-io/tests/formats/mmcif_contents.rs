@@ -10,7 +10,7 @@ use kekule_core::diagnostics::{
 };
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyUnit};
+use kekule_core::properties::PropertyColumn;
 use kekule_core::structure::Structure;
 use kekule_io::formats::{AltLocPolicy, ModelSelection, StructureInterpretOptions};
 use kekule_io::mmcif::{self, MmcifEntityClassifications, MmcifParseOptions, MmcifWriteOptions};
@@ -665,7 +665,7 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
         .properties()
         .atoms()
         .iter()
-        .all(|(key, _)| !key.as_str().starts_with("mmcif.")));
+        .all(|(key, _)| !key.starts_with("mmcif.")));
     let first = molecule(0);
 
     let mut asym_ids = first
@@ -1968,11 +1968,8 @@ covale A N 1 A CA 1 doub
         .properties_mut()
         .atoms_mut()
         .insert(
-            PropertyKey::new("analysis_score").unwrap(),
-            PropertyColumn::Real {
-                unit: PropertyUnit::Dimensionless,
-                values: vec![Some(3.0), None, None, None],
-            },
+            String::from("analysis_score"),
+            PropertyColumn::Real(vec![Some(3.0), None, None, None]),
         )
         .unwrap();
     let mut block = mmcif::MmcifBlockSource::structure(&original);
@@ -2018,7 +2015,7 @@ covale A N 1 A CA 1 doub
         .structure()
         .properties()
         .atoms()
-        .get(&PropertyKey::new("analysis_score").unwrap())
+        .get(&String::from("analysis_score"))
         .is_none());
     let topology = round_trip.structure().topology();
     let first = topology.molecules().next().unwrap();

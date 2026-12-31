@@ -10,8 +10,8 @@
 //! Bulk values are raw `f64` arrays in documented fixed units: positions in
 //! nm, velocities in nm/ps, forces in kJ/(mol nm), times in ps, charges in e,
 //! B-factors in nm². A coordinate file in another length unit names it with a
-//! [`LengthUnit`], and real property values and columns carry a
-//! [`PropertyUnit`](crate::properties::PropertyUnit).
+//! [`LengthUnit`]. Real property values carry no unit: the documentation of
+//! each key states it.
 //!
 //! # Example
 //!

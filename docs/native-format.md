@@ -21,7 +21,7 @@ not by the file name.
   (chains and residues in order with their label and author identifiers,
   component IDs, sequence numbers, and insertion codes, each atom's residue,
   and its label and author names). It also preserves properties at every
-  scope with their units, every geometry of a structure or structure set with
+  scope, every geometry of a structure or structure set with
   its positions, cell, occupancies, B factors, velocities, forces, time, MD
   step, and own properties, and a set's owner properties.
   Provenance round-trips field by field and compares equal. It is what the
@@ -64,19 +64,20 @@ not by the file name.
 ## Versioning and compatibility
 
 The header carries one format version, `NATIVE_FORMAT_VERSION`, which is
-**2**. The reader reads every version from `NATIVE_FORMAT_OLDEST`, which is
-**2**, to the newest. Before 1.0 ([SPEC](../SPEC.md#stability)) the format
+**3**. The reader reads every version from `NATIVE_FORMAT_OLDEST`, which is
+**3**, to the newest. Before 1.0 ([SPEC](../SPEC.md#stability)) the format
 changes freely and keeps no readers for older versions; the rules below for
 additions, codes, and breaks bind from 1.0, and before it any change may
 instead raise both versions. Version 2 dropped the molecule
 kind, molecule definitions and instances, atom sites, classes, and stored
 perception of version 1, and the structure set's order, columns, column
 periods, and description record (`GEXT`); a geometry's time and MD step are
-its own fields, and a cell always stores its origin. A version outside the range is rejected with
+its own fields, and a cell always stores its origin. Version 3 dropped the
+unit of real property values and columns, and a key is any string. A version outside the range is rejected with
 `NativeReadErrorKind::Version` of kind `DiagnosticKind::Unsupported`: "The
-input is in native format version 3, written by a newer Kekule. Update
+input is in native format version 4, written by a newer Kekule. Update
 Kekule to read it." for a newer one, and "The input is in native format
-version 1, which this Kekule no longer reads. Write it again with the Kekule
+version 2, which this Kekule no longer reads. Write it again with the Kekule
 that wrote it, in another format." for an older one. Version 0 is not a
 version and is rejected as invalid.
 
@@ -94,7 +95,8 @@ These change the format without changing the version:
 - a new trailing field of a chunk or of a length-prefixed entry, with a
   stated default for files that lack it;
 - a new column of a columnar record, as a trailing field;
-- a new property value type, or a new trailing field of `unit`;
+- a new property value type, or a new trailing field of a property value or
+  column;
 - a new object kind;
 - a new code of an annotation enum (see [Enumerated codes](#enumerated-codes)).
 
@@ -140,8 +142,7 @@ meaning of fields an older reader does know needs a new critical chunk.
 Fields of a chunk or entry are append-only. A field is never removed,
 reordered, or reinterpreted, and a tag or code is never reused. Shared field
 encodings (`strings`, `packed`, …) are frozen; a change is a new
-encoding used by new fields. `unit` is an entry, so it grows by trailing
-fields like any entry, and its existing fields are frozen.
+encoding used by new fields.
 
 ### Breaks
 
@@ -153,7 +154,7 @@ stay readable, and the main decoder never branches on the version.
 
 ### Freezing
 
-The fixture files are kept in generations: `v2/`, then `v2-2/`, `v2-3/`, and
+The fixture files are kept in generations: `v3/`, then `v3-2/`, `v3-3/`, and
 so on, named by the format version they hold. Before 1.0 there is one
 generation, and it changes in place. Release 1.0, and every release after
 it, freezes the newest generation: a `RELEASED` file in its folder marks the
@@ -296,7 +297,7 @@ A record repeated within a chunk is stored in one of two ways:
   are append-only like a chunk's, and the reader skips trailing bytes it does
   not know. An entry may hold entries; each lies within its parent's length.
 
-Stereo elements, property values and columns, units, polymer entities, and
+Stereo elements, property values and columns, polymer entities, and
 assemblies are entries. Atoms, bonds, stereo groups, chains, residues,
 provenance atoms, and coordination records are columns. A component that
 repeats at object level and can be large is a chunk of its own: each
@@ -366,26 +367,23 @@ clockwise/counterclockwise (tetrahedral, axis, allene) or together/opposite
 `0` absolute, `1` relative, `2` racemic, `3` and, `4` or. An element's group
 is implied by group membership.
 
-### Properties and units
+### Properties
 
 ```text
 owner      := entry_count:count (key:str type:u8 length:u32 value)[entry_count]
-value      := bool | i64 | f64 unit | str            type 0, 1, 2, 3
+value      := bool | i64 | f64 | str                 type 0, 1, 2, 3
 table      := row_count:count column_count:count
               (key:str type:u8 length:u32 column)[column_count]
-column     := present:bits(row_count) cell[populated]           type 0, 1, 3
-            | unit present:bits(row_count) f64[populated]       type 2
-unit       := length:u32 symbol:str
+column     := present:bits(row_count) cell[populated]           type 0, 1, 2, 3
 ```
 
-Keys are valid `PropertyKey`s, strictly ascending in byte order within each
-owner or table, skipped entries included. `type` is `0` bool (cells `bool`),
-`1` int (`i64`), `2` real (`f64` in the `unit`), or `3` string (`str`). Each
-value and column is an entry of `length` bytes, and a reader skips one of a
-type it does not know. A stored column has at least one present cell. A
-unit is the symbol of a `PropertyUnit`, such as `nm`, `kJ/mol` or `1` for a
-pure number; the reader rejects a symbol it does not know. A unit is an entry
-too, so a new field of it is a trailing addition.
+Keys are any strings, strictly ascending in byte order within each owner or
+table, skipped entries included; the reader bounds a key's length by
+`NativeReadOptions::max_string_bytes` before it allocates it. `type` is `0`
+bool (cells `bool`), `1` int (`i64`), `2` real (`f64`), or `3` string
+(`str`). A real carries no unit: the documentation of its key states it.
+Each value and column is an entry of `length` bytes, and a reader skips one
+of a type it does not know. A stored column has at least one present cell.
 
 ```text
 topology_properties  := owner table(atoms) table(bonds) table(chains) table(residues)
@@ -569,7 +567,7 @@ Decoder checks:
 | Owner | Checks |
 | --- | --- |
 | Topology | Atomic numbers 1–118. A radical's spin is `0` or a multiplicity `m` with `1 <= m <= electrons + 1` and `m` of the other parity than the electron count; no spin without electrons. An inferred hydrogen declaration has count `0`. Known bond orders, stereo kinds, carriers, orientations, and group kinds. Chain labels and residue names present. |
-| Properties | Valid, strictly ascending keys. One row per entity of the table's scope. At least one present cell per column. Units named by a known symbol. |
+| Properties | Strictly ascending keys within the string size limit. One row per entity of the table's scope. At least one present cell per column. |
 | Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies, B factors, and the time finite. |
 | Structure set | Provenance, when the set states it, numbers one per geometry. |
 | Provenance | Known structural codes. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |

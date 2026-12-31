@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 use std::io::Write;
 
-use kekule_core::properties::{OwnerProperties, PropertyUnit, PropertyValue, MAX_PROPERTY_KEY_LEN};
+use kekule_core::properties::{OwnerProperties, PropertyValue};
 use kekule_core::structure::{AsStructureView, Structure, StructureSet, StructureView};
 
 use super::document::{SdfDataField, SdfRead};
@@ -32,11 +32,9 @@ impl From<MolfileWriteOptions> for SdfWriteOptions {
 }
 
 /// The data field, and geometry property, that holds a geometry's energy by
-/// convention: a real of an energy unit, written as any real property is,
-/// beside a `kekule.energy.unit` field naming its unit, such as `kJ/mol`
-/// ([`PropertyUnit::KilojoulePerMole`](kekule_core::properties::PropertyUnit::KilojoulePerMole)).
-/// Kekule neither requires nor reserves it: it is the one name for hosts
-/// that exchange energies through SDF, so that their files agree.
+/// convention: a real in kJ/mol, written as any real property is. Kekule
+/// neither requires nor reserves it: it is the one name for hosts that
+/// exchange energies through SDF, so that their files agree.
 pub const ENERGY_FIELD: &str = "kekule.energy";
 
 /// An SDF record carries a geometry's own properties as data fields.
@@ -54,17 +52,16 @@ const SDF_CARRIES: Carries = Carries {
 ///
 /// The geometry's own properties follow the data fields, a field per value
 /// named by its key: an integer or a boolean (`true`, `false`) as text, a
-/// real in the shortest decimal text that reads back to it, with a
-/// `<key>.unit` field naming any unit but dimensionless, and a string as it
-/// is. A geometry's time and MD step, and the velocities, forces,
+/// real in the shortest decimal text that reads back to it, and a string as
+/// it is. A geometry's time and MD step, and the velocities, forces,
 /// occupancies, and B factors of a geometry or structure, fail unless
 /// [`MolfileWriteOptions::geometry_metadata`] omits them. Per-atom
-/// properties and a value SDF cannot carry (an empty or space-padded string,
-/// one SDF cannot frame, or a real with a unit whose key leaves no room for
-/// `.unit`) fail unless [`MolfileWriteOptions::properties`] omits them. A
-/// value named like another field of the record, or like the `<key>.unit`
-/// field of a real value, fails with `Inconsistent`. Text that reads as a
-/// number or a boolean reads back as one.
+/// properties, a key that is no data field name (an empty or padded key, or
+/// one with angle brackets or line breaks), and a value SDF cannot carry (an
+/// empty or space-padded string, or one SDF cannot frame) fail unless
+/// [`MolfileWriteOptions::properties`] omits them. A value named like
+/// another field of the record fails with `Inconsistent`. Text that reads as
+/// a number or a boolean reads back as one.
 #[derive(Debug, Clone, Copy)]
 pub struct SdfRecordSource<'a> {
     /// The structure view the record's CTAB is written from.
@@ -310,71 +307,48 @@ fn write_record(
     writer.write_all(b"$$$$\n").map_err(sink)
 }
 
-/// The suffix of the data field naming a real cell's unit.
-const UNIT_SUFFIX: &str = ".unit";
-
-/// A geometry's own properties as data fields, in key order. A value SDF
-/// cannot carry fails under [`UnrepresentablePolicy::Fail`] and is
-/// otherwise left out, the record counting once. A value named like the
-/// unit field of a real value fails with `Inconsistent`, as the reader would
-/// take it for that unit.
+/// A geometry's own properties as data fields, in key order. A key or
+/// value SDF cannot carry fails under [`UnrepresentablePolicy::Fail`] and is
+/// otherwise left out, the record counting once.
 fn property_fields(
     properties: &OwnerProperties,
     policy: UnrepresentablePolicy,
     omissions: &mut Omissions,
 ) -> Result<Vec<SdfDataField>, FormatError> {
-    let reals = properties
-        .iter()
-        .filter(|(_, value)| matches!(value, PropertyValue::Real { .. }))
-        .map(|(key, _)| key.as_str())
-        .collect::<BTreeSet<_>>();
-    if let Some((key, _)) = properties.iter().find(|(key, _)| {
-        key.as_str()
-            .strip_suffix(UNIT_SUFFIX)
-            .is_some_and(|base| reals.contains(base))
-    }) {
-        return Err(FormatError::write(
-            Format::Sdf,
-            DiagnosticKind::Inconsistent,
-            format!("The geometry property {key:?} has the name of a unit field."),
-        )
-        .with_detail(FormatErrorDetail::DataField {
-            name: key.as_str().to_owned(),
-        }));
-    }
     let mut fields = Vec::new();
     let mut omitted = false;
-    for (key, value) in properties.iter() {
-        let name = key.as_str();
-        let cell = match value {
-            PropertyValue::Bool(value) => Some(vec![SdfDataField::new(name, value.to_string())]),
-            PropertyValue::Int(value) => Some(vec![SdfDataField::new(name, value.to_string())]),
-            PropertyValue::Real { value, unit } => {
-                // `{:?}` keeps a decimal point or an exponent, so the reader
-                // takes the value back as a real.
-                let number = SdfDataField::new(name, format!("{value:?}"));
-                if *unit == PropertyUnit::Dimensionless {
-                    Some(vec![number])
-                } else {
-                    // The reader takes the unit field back only under a
-                    // name that is a property key.
-                    let fits = name.len() + UNIT_SUFFIX.len() <= MAX_PROPERTY_KEY_LEN;
-                    fits.then(|| {
-                        vec![
-                            number,
-                            SdfDataField::new(format!("{name}{UNIT_SUFFIX}"), unit.symbol()),
-                        ]
-                    })
-                }
+    for (name, value) in properties.iter() {
+        if !valid_field_name(name) {
+            if policy == UnrepresentablePolicy::Omit {
+                omitted = true;
+                continue;
             }
+            return Err(FormatError::write(
+                Format::Sdf,
+                DiagnosticKind::Unsupported,
+                format!(
+                    "SDF cannot write the property key {name:?}. A data field name must be \
+                     non-empty and unpadded, without angle brackets or line breaks."
+                ),
+            )
+            .with_detail(FormatErrorDetail::DataField {
+                name: name.to_owned(),
+            }));
+        }
+        let cell = match value {
+            PropertyValue::Bool(value) => Some(SdfDataField::new(name, value.to_string())),
+            PropertyValue::Int(value) => Some(SdfDataField::new(name, value.to_string())),
+            // `{:?}` keeps a decimal point or an exponent, so the reader
+            // takes the value back as a real.
+            PropertyValue::Real(value) => Some(SdfDataField::new(name, format!("{value:?}"))),
             PropertyValue::String(value) => {
                 let field = SdfDataField::new(name, value);
                 let framed = validate_data_field(&field).is_ok();
-                (framed && !value.is_empty() && value.trim() == value).then(|| vec![field])
+                (framed && !value.is_empty() && value.trim() == value).then_some(field)
             }
         };
         match cell {
-            Some(cell) => fields.extend(cell),
+            Some(cell) => fields.push(cell),
             None if policy == UnrepresentablePolicy::Fail => {
                 return Err(FormatError::write(
                     Format::Sdf,
@@ -413,6 +387,12 @@ fn validate_title(title: &str) -> Result<(), FormatError> {
     Ok(())
 }
 
+/// Whether `name` frames as a data field name that reads back as itself:
+/// not empty or padded, without angle brackets or line breaks.
+fn valid_field_name(name: &str) -> bool {
+    !name.is_empty() && name.trim() == name && !name.contains(['<', '>', '\r', '\n'])
+}
+
 fn validate_data_field(field: &SdfDataField) -> Result<(), FormatError> {
     let invalid = |message: String| {
         Err(
@@ -424,7 +404,7 @@ fn validate_data_field(field: &SdfDataField) -> Result<(), FormatError> {
         )
     };
     let name = field.name();
-    if name.is_empty() || name.trim() != name || name.contains(['<', '>', '\r', '\n']) {
+    if !valid_field_name(name) {
         return invalid(format!(
             "The data field name {name:?} is empty, padded, or holds angle brackets or line breaks."
         ));

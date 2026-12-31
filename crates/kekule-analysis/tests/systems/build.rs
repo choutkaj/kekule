@@ -9,7 +9,7 @@ use kekule_core::units::Length;
 use kekule_core::{
     math::{Lattice, PeriodicCell, Point3, Vector3},
     molecule::{Element, VanDerWaalsRadiusSource},
-    properties::{PropertyKey, PropertyValue},
+    properties::PropertyValue,
     structure::{Positions, Structure},
     topology::{MoleculeClass, ResidueClass},
 };
@@ -35,9 +35,6 @@ fn options() -> SolventOptions {
 }
 fn points(m: &Structure) -> Vec<Point3> {
     m.positions().values().to_vec()
-}
-fn key(name: &str) -> PropertyKey {
-    PropertyKey::new(name).unwrap()
 }
 
 #[test]
@@ -394,7 +391,7 @@ fn original_entities_properties_and_existing_water_survive() {
     editor
         .properties_mut()
         .owner_mut()
-        .insert(key("topology_note"), PropertyValue::Int(1))
+        .insert("topology_note", PropertyValue::Int(1))
         .unwrap();
     let (topology, map) = editor.finish().unwrap();
     let mut m = source.edited(topology, &map, &[]).unwrap();
@@ -403,12 +400,12 @@ fn original_entities_properties_and_existing_water_survive() {
     m.geometry_mut()
         .properties_mut()
         .owner_mut()
-        .insert(key("model_note"), PropertyValue::Int(2))
+        .insert("model_note", PropertyValue::Int(2))
         .unwrap();
     m.geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .set_value(key("atom_note"), ids[0], Some(PropertyValue::Int(3)))
+        .set_value("atom_note", ids[0], Some(PropertyValue::Int(3)))
         .unwrap();
     build::add_periodic_box(&mut m, &BoxSizing::Dimensions(Vector3::new(3.0, 3.0, 3.0))).unwrap();
     let before = m.clone();
@@ -418,19 +415,11 @@ fn original_entities_properties_and_existing_water_survive() {
         ids
     );
     assert_eq!(&points(&m)[..ids.len()], points(&before));
-    let atom_note = |atom| {
-        m.properties()
-            .atoms()
-            .value(&key("atom_note"), atom)
-            .unwrap()
-    };
+    let atom_note = |atom| m.properties().atoms().value("atom_note", atom).unwrap();
     assert_eq!(atom_note(ids[0]), Some(PropertyValue::Int(3)));
     assert_eq!(atom_note(m.topology().atom_ids().nth(3).unwrap()), None);
-    assert_eq!(
-        report.cleared_topology_properties,
-        vec![key("topology_note")]
-    );
-    assert_eq!(report.cleared_geometry_properties, vec![key("model_note")]);
+    assert_eq!(report.cleared_topology_properties, vec!["topology_note"]);
+    assert_eq!(report.cleared_geometry_properties, vec!["model_note"]);
     assert_eq!(
         chain_record(m.topology().chain(chain).unwrap()),
         chain_record(before.topology().chain(chain).unwrap())

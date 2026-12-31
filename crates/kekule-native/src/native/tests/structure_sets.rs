@@ -29,7 +29,7 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
     )
     .unwrap()
     .0;
-    assert_eq!(bytes[8..12], 2u32.to_le_bytes(), "format version 2");
+    assert_eq!(bytes[8..12], 3u32.to_le_bytes(), "format version 3");
     assert_eq!(bytes[12], 3);
     let plain = native::write(&set, NativeWriteOptions::default())
         .unwrap()

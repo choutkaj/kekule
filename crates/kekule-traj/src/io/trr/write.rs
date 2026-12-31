@@ -595,7 +595,7 @@ pub(super) fn has_unwritten_owner_properties(
 ) -> bool {
     match policy {
         TrrLambdaPolicy::FrameProperty => {
-            owner.len() > usize::from(owner.get(&trr_lambda_key()).is_some())
+            owner.len() > usize::from(owner.get(TRR_LAMBDA_PROPERTY).is_some())
         }
         TrrLambdaPolicy::RequireZero => !owner.is_empty(),
     }
@@ -617,7 +617,7 @@ pub(super) fn writer_lambda(
     match policy {
         TrrLambdaPolicy::FrameProperty => {
             let other = if omit {
-                owner.get(&trr_lambda_key()).is_none()
+                owner.get(TRR_LAMBDA_PROPERTY).is_none()
             } else {
                 owner.len() != 1 || tables
             };
@@ -632,18 +632,14 @@ pub(super) fn writer_lambda(
                     ),
                 ));
             }
-            match owner.get(&trr_lambda_key()) {
-                Some(PropertyValue::Real { value, unit })
-                    if value.is_finite() && *unit == PropertyUnit::Dimensionless =>
-                {
-                    Ok(*value)
-                }
+            match owner.get(TRR_LAMBDA_PROPERTY) {
+                Some(PropertyValue::Real(value)) if value.is_finite() => Ok(*value),
                 _ => Err(codec_context(
                     TrajectoryIoErrorKind::InconsistentMetadata,
                     TrajectoryIoOperation::WriteFrame,
                     Some(FORMAT),
                     source_label,
-                    Reason::new("The lambda property is not one finite, dimensionless number."),
+                    Reason::new("The lambda property is not one finite real number."),
                 )),
             }
         }

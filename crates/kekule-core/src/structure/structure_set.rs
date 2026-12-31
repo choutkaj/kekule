@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::diagnostics::{Countable, EditError, IndexOutOfRange, LengthMismatch, TopologyMismatch};
 use crate::math::RigidTransform;
-use crate::properties::{OwnerProperties, PropertyColumn, PropertyKey, PropertyValue};
+use crate::properties::{OwnerProperties, PropertyColumn, PropertyValue};
 use crate::topology::{AtomSelection, Topology, TopologyPropertiesMut};
 
 use super::geometry_validation::check_atom_count;
@@ -57,7 +57,7 @@ pub struct StructureSet {
     /// Each with one position per atom of `topology`.
     geometries: Vec<Geometry>,
     properties: OwnerProperties,
-    /// The one type and unit of each own property key of the geometries.
+    /// The one type of each own property key of the geometries.
     kinds: ScalarKinds,
 }
 
@@ -165,7 +165,7 @@ impl StructureSet {
     /// last. Whole-geometry replacement goes through [`Self::replace`].
     ///
     /// The editor keeps each of the geometry's own property keys at the type
-    /// and unit the key has in the other geometries of the set.
+    /// the key has in the other geometries of the set.
     pub fn get_mut(&mut self, index: usize) -> Option<GeometryMut<'_>> {
         let kinds = &mut self.kinds;
         self.geometries
@@ -184,32 +184,32 @@ impl StructureSet {
     /// The own property under `key` of every geometry, as one column with a
     /// cell per geometry; a geometry without the key has a missing cell.
     /// `None` when no geometry has the key. A set keeps each key at one type
-    /// and unit across its geometries, so the column always exists.
+    /// across its geometries, so the column always exists.
     ///
     /// ```
-    /// use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+    /// use kekule::properties::{PropertyColumn, PropertyValue};
     /// use kekule::structure::{Geometry, Positions, StructureSet};
     ///
     /// let topology = kekule::smiles::read("O", &Default::default())?.topology;
-    /// let energy = PropertyKey::new("energy")?;
+    /// // The energy of each geometry, in kJ/mol.
     /// let mut first = Geometry::new(Positions::zeros(topology.atom_count()));
-    /// let value = PropertyValue::real(-1.5, PropertyUnit::KilojoulePerMole)?;
-    /// first.properties_mut().owner_mut().insert(energy.clone(), value)?;
+    /// let value = PropertyValue::real(-1.5)?;
+    /// first.properties_mut().owner_mut().insert("energy", value)?;
     /// let second = Geometry::new(Positions::zeros(topology.atom_count()));
     /// let set = StructureSet::from_geometries(topology, [first, second])?;
     /// assert_eq!(
-    ///     set.column(&energy),
-    ///     Some(PropertyColumn::Real { unit: PropertyUnit::KilojoulePerMole, values: vec![Some(-1.5), None] }),
+    ///     set.column("energy"),
+    ///     Some(PropertyColumn::Real(vec![Some(-1.5), None])),
     /// );
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn column(&self, key: &PropertyKey) -> Option<PropertyColumn> {
+    pub fn column(&self, key: &str) -> Option<PropertyColumn> {
         let values = self
             .geometries
             .iter()
             .map(|geometry| geometry.properties().owner().get(key))
             .collect::<Vec<_>>();
-        // Every value of the key has the first one's type and unit.
+        // Every value of the key has the first one's type.
         macro_rules! cells {
             ($variant:ident) => {
                 values
@@ -225,16 +225,7 @@ impl StructureSet {
             PropertyValue::Bool(_) => PropertyColumn::Bool(cells!(Bool)),
             PropertyValue::Int(_) => PropertyColumn::Int(cells!(Int)),
             PropertyValue::String(_) => PropertyColumn::String(cells!(String)),
-            PropertyValue::Real { unit, .. } => PropertyColumn::Real {
-                unit: *unit,
-                values: values
-                    .iter()
-                    .map(|value| match value {
-                        Some(PropertyValue::Real { value, .. }) => Some(*value),
-                        _ => None,
-                    })
-                    .collect(),
-            },
+            PropertyValue::Real(_) => PropertyColumn::Real(cells!(Real)),
         })
     }
 
@@ -256,7 +247,7 @@ impl StructureSet {
     ///
     /// [`EditErrorKind::InvalidGeometry`](crate::diagnostics::EditErrorKind::InvalidGeometry) for a geometry without one position
     /// per atom of the topology, and [`EditErrorKind::SetPropertyTypeMismatch`](crate::diagnostics::EditErrorKind::SetPropertyTypeMismatch) for an
-    /// own property of another type or unit than in the other geometries.
+    /// own property of another type than in the other geometries.
     pub fn push(&mut self, geometry: Geometry) -> Result<usize, EditError> {
         self.check_atom_count(&geometry)?;
         self.check_kinds(&geometry, None, self.geometries.len())?;
@@ -406,7 +397,7 @@ impl StructureSet {
     }
 
     /// Checks that the own properties of `geometry`, entering at `index` in
-    /// place of a geometry with `replacing`, keep one type and unit per key.
+    /// place of a geometry with `replacing`, keep one type per key.
     fn check_kinds(
         &self,
         geometry: &Geometry,
@@ -417,10 +408,7 @@ impl StructureSet {
             .kinds
             .mismatch(geometry.properties().owner(), replacing)
         {
-            Some(key) => Err(EditError::geometry_property_type_mismatch(
-                key.clone(),
-                index,
-            )),
+            Some(key) => Err(EditError::geometry_property_type_mismatch(key, index)),
             None => Ok(()),
         }
     }

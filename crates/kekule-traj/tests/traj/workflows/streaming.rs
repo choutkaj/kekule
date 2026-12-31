@@ -5,7 +5,7 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use kekule::math::{Point3, Vector3};
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::PropertyValue;
 use kekule::structure::{Geometry, Positions, StructureView, Velocities};
 use kekule::topology::Topology;
 use kekule::units::Time;
@@ -191,7 +191,7 @@ fn readers_keep_no_stale_state_of_an_earlier_frame() {
     stale
         .properties_mut()
         .owner_mut()
-        .insert(PropertyKey::new("energy").unwrap(), PropertyValue::Int(3))
+        .insert(String::from("energy"), PropertyValue::Int(3))
         .unwrap();
     stale.set_cell(Some(
         kekule::math::PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap(),

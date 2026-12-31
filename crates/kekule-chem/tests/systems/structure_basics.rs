@@ -5,15 +5,11 @@ use crate::support::{dense_array_failure, edit_failure, edit_result};
 use kekule_core::diagnostics::{Countable, EditErrorKind, LengthMismatch, TopologyMismatch};
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Geometry, Positions, Structure, StructureSet};
 use kekule_core::topology::{AtomIndex, AtomSelection, BondIndex, Topology, TopologyEditor};
 use kekule_core::units::{Area, Length};
 use std::sync::Arc;
-
-fn key(name: &str) -> PropertyKey {
-    PropertyKey::new(name).unwrap()
-}
 
 const ATOM0: AtomIndex = AtomIndex::new(0);
 
@@ -150,11 +146,11 @@ fn structure_subset_projects_entity_state_and_drops_owner_properties() {
     let mut properties = geometry.properties_mut();
     properties
         .owner_mut()
-        .insert(key("energy"), PropertyValue::Int(3))
+        .insert("energy", PropertyValue::Int(3))
         .unwrap();
     properties
         .atoms_mut()
-        .set_value(key("selected"), ATOM0, Some(PropertyValue::Bool(true)))
+        .set_value("selected", ATOM0, Some(PropertyValue::Bool(true)))
         .unwrap();
     let selection = AtomSelection::from_atoms(structure.shared_topology(), [atom]).unwrap();
     let subset = structure.subset(&selection).unwrap();
@@ -164,7 +160,7 @@ fn structure_subset_projects_entity_state_and_drops_owner_properties() {
         subset
             .properties()
             .atoms()
-            .value(&key("selected"), ATOM0)
+            .value("selected", ATOM0)
             .unwrap(),
         Some(PropertyValue::Bool(true))
     );

@@ -2,7 +2,7 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::PropertyValue;
 use kekule::topology::Topology;
 use kekule::units::{Length, Time};
 use kekule_traj::io::dcd::{
@@ -759,10 +759,7 @@ fn indexed_dcd_restoration_failure_does_not_publish_or_change_destination() {
     destination
         .properties_mut()
         .owner_mut()
-        .insert(
-            PropertyKey::new("sentinel").unwrap(),
-            PropertyValue::Bool(true),
-        )
+        .insert(String::from("sentinel"), PropertyValue::Bool(true))
         .unwrap();
     let before = buffer_snapshot(&destination);
     control.arm_at_current_position();

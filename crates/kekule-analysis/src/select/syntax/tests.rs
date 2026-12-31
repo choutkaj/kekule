@@ -1,7 +1,7 @@
-//! The conformance corpus pins every keyword, unit, comparison, and class
-//! name in its role: a keyword where it acts as one, a unit after the
-//! number of a `within` and of a `property`, a class name after `resclass`
-//! or `molclass`.
+//! The conformance corpus pins every keyword, distance unit, comparison,
+//! and class name in its role: a keyword where it acts as one, a distance
+//! unit after the number of a `within`, a class name after `resclass` or
+//! `molclass`. A unit after a property value is a parse error.
 
 use std::collections::BTreeSet;
 
@@ -194,20 +194,15 @@ fn the_corpus_uses_every_keyword_as_a_keyword() {
 }
 
 #[test]
-fn the_corpus_uses_every_unit_after_within_and_property() {
+fn the_corpus_uses_every_distance_unit_after_within() {
     let acting = acting();
-    // Whether `keyword` is the last of `within` and `property` before a use.
-    let after = |used: &Use, keyword: &str| {
+    // Whether `within` is the last of `within` and `property` before a use.
+    let after_within = |used: &Use| {
         used.before
             .iter()
             .rev()
             .find(|word| matches!(**word, "within" | "property"))
-            .is_some_and(|word| *word == keyword)
-    };
-    let used_after = |spelling: &str, keyword: &str| {
-        acting
-            .iter()
-            .any(|used| used.word == spelling && after(used, keyword))
+            .is_some_and(|word| *word == "within")
     };
     for &(spelling, _) in UNITS {
         assert!(unit(spelling).is_some(), "{spelling} is a unit");
@@ -215,15 +210,35 @@ fn the_corpus_uses_every_unit_after_within_and_property() {
     let missing = UNITS
         .iter()
         .map(|&(spelling, _)| spelling)
-        .filter(|spelling| distance_unit(spelling).is_some() && !used_after(spelling, "within"))
+        .filter(|spelling| {
+            distance_unit(spelling).is_some()
+                && !acting
+                    .iter()
+                    .any(|used| used.word == *spelling && after_within(used))
+        })
         .collect();
     assert_none_missing("distance units after within", missing);
-    let missing = UNITS
-        .iter()
-        .map(|&(spelling, _)| spelling)
-        .filter(|spelling| !used_after(spelling, "property"))
-        .collect();
-    assert_none_missing("units after property", missing);
+}
+
+#[test]
+fn every_unit_after_a_property_number_is_refused() {
+    let message = "Property values have no unit. Write the number in the property's own unit.";
+    for &(spelling, _) in UNITS {
+        for text in [
+            format!("property q < 1.5 {spelling}"),
+            format!("property q 1 {spelling}"),
+            format!("property q 1-2 {spelling}"),
+            format!("property q 1 {spelling} to 2"),
+            format!("property q 1 to 2 {spelling}"),
+        ] {
+            let error = parse(&text, &SelectParseOptions::default()).unwrap_err();
+            assert!(error.to_string().ends_with(message), "{text}: {error}");
+            let start = text.rfind(spelling).unwrap();
+            assert_eq!(error.span(), Some(start..start + spelling.len()), "{text}");
+        }
+        // Quoted, the spelling is a value.
+        assert!(parsed(&format!("property q 1 \"{spelling}\"")).is_some());
+    }
 }
 
 #[test]

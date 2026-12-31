@@ -3,16 +3,12 @@
 
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomIndex, TopologyEditor};
 use kekule_core::units::Area;
 
 const ATOM0: AtomIndex = AtomIndex::new(0);
-
-fn key(name: &str) -> PropertyKey {
-    PropertyKey::new(name).unwrap()
-}
 
 /// Carbon monoxide at the origin and 1 nm along x, and its carbon.
 fn carbon_monoxide() -> (Structure, AtomIndex) {
@@ -45,7 +41,7 @@ fn structure_atom_reads_join_topology_chemistry_with_geometry_state() {
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .set_value(key("charge"), ATOM0, Some(PropertyValue::Int(-1)))
+        .set_value("charge", ATOM0, Some(PropertyValue::Int(-1)))
         .unwrap();
 
     let topology = structure.topology();
@@ -58,7 +54,7 @@ fn structure_atom_reads_join_topology_chemistry_with_geometry_state() {
         structure
             .properties()
             .atoms()
-            .value(&key("charge"), carbon)
+            .value("charge", carbon)
             .unwrap(),
         Some(PropertyValue::Int(-1))
     );
@@ -67,7 +63,7 @@ fn structure_atom_reads_join_topology_chemistry_with_geometry_state() {
         topology
             .properties()
             .atoms()
-            .value(&key("charge"), carbon)
+            .value("charge", carbon)
             .unwrap(),
         None
     );

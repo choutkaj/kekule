@@ -5,7 +5,7 @@ use super::{
     error_type, CapacityExceeded, GeometryErrorKind, IndexOutOfRange, LengthMismatch,
     TopologyMismatch,
 };
-use crate::properties::{PropertyDomain, PropertyKey, PropertyUnit};
+use crate::properties::PropertyDomain;
 use crate::stereo::{StereoElementId, StereoGroupId, StereoViolation};
 use crate::topology::{AtomIndex, BondIndex, ChainIndex, HierarchyIdKind, ResidueIndex};
 
@@ -99,8 +99,6 @@ pub enum EditErrorKind {
         /// The number of words supplied.
         actual: usize,
     },
-    /// The text is not a valid property key.
-    InvalidPropertyKey,
     /// The text is not a namespaced name.
     InvalidNamespacedName,
     /// A column, row set, array or replacement has the wrong length.
@@ -115,13 +113,13 @@ pub enum EditErrorKind {
     /// A property column or value has another type than the existing column.
     PropertyTypeMismatch {
         /// The key of the existing column.
-        key: PropertyKey,
+        key: String,
     },
-    /// A geometry property has another type or unit than the same property
-    /// of the other geometries of its structure set.
+    /// A geometry property has another type than the same property of the
+    /// other geometries of its structure set.
     SetPropertyTypeMismatch {
         /// The key of the property.
-        key: PropertyKey,
+        key: String,
         /// The geometry the value belongs to, where known.
         geometry: Option<usize>,
     },
@@ -129,13 +127,6 @@ pub enum EditErrorKind {
     NonFinite {
         /// The row of the value, or `None` for a single value.
         index: Option<usize>,
-    },
-    /// A real value's unit does not convert to the unit of its column.
-    IncompatibleUnits {
-        /// The unit of the existing column.
-        column: PropertyUnit,
-        /// The unit of the value or column written to it.
-        value: PropertyUnit,
     },
     /// Atoms were added to a geometry whose velocities or forces lack them.
     AddedAtomDynamics {

@@ -355,7 +355,7 @@ impl Geometry {
 /// [`Structure::from_parts`].
 ///
 /// A geometry of a set keeps each of its own property keys at the one type
-/// and unit the key has in the other geometries of the set.
+/// the key has in the other geometries of the set.
 #[derive(Debug)]
 pub struct GeometryMut<'a> {
     geometry: &'a mut Geometry,
@@ -446,14 +446,14 @@ impl GeometryMut<'_> {
     ///
     /// Those of [`Geometry::set_properties`], and, in a set,
     /// [`EditErrorKind::SetPropertyTypeMismatch`](crate::diagnostics::EditErrorKind::SetPropertyTypeMismatch)
-    /// for an own value of another type or unit than the key has in the
-    /// other geometries; nothing changes.
+    /// for an own value of another type than the key has in the other
+    /// geometries; nothing changes.
     pub fn set_properties(&mut self, properties: GeometryProperties) -> Result<(), EditError> {
         if let Some(kinds) = self.kinds.as_deref() {
             if let Some(key) =
                 kinds.mismatch(properties.owner(), Some(self.geometry.properties().owner()))
             {
-                return Err(EditError::set_property_type_mismatch(key.clone()));
+                return Err(EditError::set_property_type_mismatch(key));
             }
         }
         let previous = self.geometry.properties().owner().clone();
@@ -467,7 +467,7 @@ impl GeometryMut<'_> {
 
     /// Length-preserving mutable access to geometry annotations; see
     /// [`Geometry::properties_mut`]. In a set, its own values keep one type
-    /// and unit per key across the set.
+    /// per key across the set.
     pub fn properties_mut(&mut self) -> GeometryPropertiesMut<'_> {
         GeometryPropertiesMut::in_set(
             &mut Arc::make_mut(&mut self.geometry.data).properties,

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use kekule::diagnostics::{Cancellation, Progress, ProgressCallback, UnrepresentablePolicy};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::PropertyValue;
 use kekule::structure::{Geometry, Positions};
 use kekule::topology::Topology;
 use kekule::units::Time;
@@ -535,8 +535,8 @@ fn appending_with_settings_other_than_the_file_records_is_refused() {
             .properties_mut()
             .owner_mut()
             .insert(
-                PropertyKey::new("gromacs.trr.lambda").unwrap(),
-                PropertyValue::real(0.25, PropertyUnit::Dimensionless).unwrap(),
+                String::from("gromacs.trr.lambda"),
+                PropertyValue::real(0.25).unwrap(),
             )
             .unwrap();
         frame

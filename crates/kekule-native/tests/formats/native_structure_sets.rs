@@ -3,7 +3,7 @@
 
 use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError};
 use kekule_core::math::Point3;
-use kekule_core::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Geometry, Positions, StructureSet};
 use kekule_core::units::Time;
 use kekule_native::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
@@ -48,13 +48,7 @@ fn geometries(carried: Carried) -> StructureSet {
                 geometry
                     .properties_mut()
                     .owner_mut()
-                    .insert(
-                        PropertyKey::new("angle").unwrap(),
-                        PropertyValue::Real {
-                            value: VALUES[index],
-                            unit: PropertyUnit::Degree,
-                        },
-                    )
+                    .insert(String::from("angle"), PropertyValue::Real(VALUES[index]))
                     .unwrap();
             }
         }

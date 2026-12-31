@@ -14,7 +14,7 @@ use kekule_analysis::clustering::{
 use kekule_analysis::diagnostics::AnalysisErrorKind;
 use kekule_core::diagnostics::{Countable, GeometryErrorKind, IndexOutOfRange};
 use kekule_core::math::{Matrix3, Point3, RigidTransform, Vector3};
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Geometry, Positions, StructureSet};
 use kekule_core::topology::{AtomSelection, Topology};
 use kekule_core::units::Length;
@@ -335,7 +335,7 @@ fn a_heavier_sample_in_no_cluster_leaves_the_cluster_populations_exact() {
 #[test]
 fn cluster_populations_sum_their_members_weights() {
     let (_, mut set, weights) = two_shapes();
-    let key = PropertyKey::new("source").unwrap();
+    let key = String::from("source");
     set.properties_mut()
         .insert(key.clone(), PropertyValue::Int(7))
         .unwrap();

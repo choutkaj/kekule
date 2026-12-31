@@ -320,7 +320,7 @@ pub enum AnalysisErrorKind {
         /// The term's byte span.
         span: Range<usize>,
     },
-    /// A value does not fit the property column's type or unit.
+    /// A value does not fit the property column's type.
     PropertyType {
         /// The term's byte span.
         span: Range<usize>,

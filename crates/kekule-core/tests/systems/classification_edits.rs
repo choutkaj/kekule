@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use kekule_core::molecule::{Atom, Element};
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::topology::{
     AtomIndex, AtomSelection, MoleculeClass, ResidueClass, Topology, TopologyEditor,
 };
@@ -223,7 +223,7 @@ fn no_op_property_and_append_edits_keep_untouched_classes() {
     editor
         .properties_mut()
         .owner_mut()
-        .insert(PropertyKey::new("label").unwrap(), PropertyValue::Int(1))
+        .insert(String::from("label"), PropertyValue::Int(1))
         .unwrap();
     assert_eq!(
         water_classes(&editor.finish().unwrap().0),

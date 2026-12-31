@@ -1,6 +1,6 @@
 //! Property tables and the guard that writes them.
 
-use super::{PropertyColumn, PropertyKey, PropertyRow, PropertyValue, PropertyValueRef};
+use super::{PropertyColumn, PropertyRow, PropertyValue, PropertyValueRef};
 use crate::diagnostics::{Countable, EditError, IndexOutOfRange, LengthMismatch};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -16,9 +16,9 @@ use std::marker::PhantomData;
 /// missing values.
 pub struct PropertyTable<R> {
     len: usize,
-    columns: BTreeMap<PropertyKey, PropertyColumn>,
+    columns: BTreeMap<String, PropertyColumn>,
     /// The number of populated cells of each column.
-    populated: BTreeMap<PropertyKey, usize>,
+    populated: BTreeMap<String, usize>,
     /// Rows of entities deleted from a draft; empty outside one.
     removed: BTreeSet<usize>,
     row: PhantomData<fn() -> R>,
@@ -77,20 +77,22 @@ impl<R> PropertyTable<R> {
 
     /// The column stored under `key`, or `None` when no cell of it is
     /// populated.
-    pub fn get(&self, key: &PropertyKey) -> Option<&PropertyColumn> {
+    pub fn get(&self, key: &str) -> Option<&PropertyColumn> {
         self.columns.get(key)
     }
 
-    /// Columns in deterministic key order.
+    /// Columns in byte-wise key order.
     pub fn iter(
         &self,
-    ) -> impl ExactSizeIterator<Item = (&PropertyKey, &PropertyColumn)> + DoubleEndedIterator {
-        self.columns.iter()
+    ) -> impl ExactSizeIterator<Item = (&str, &PropertyColumn)> + DoubleEndedIterator {
+        self.columns
+            .iter()
+            .map(|(key, column)| (key.as_str(), column))
     }
 
-    /// Column keys in deterministic order.
-    pub fn keys(&self) -> impl ExactSizeIterator<Item = &PropertyKey> + DoubleEndedIterator {
-        self.columns.keys()
+    /// Column keys in byte-wise order.
+    pub fn keys(&self) -> impl ExactSizeIterator<Item = &str> + DoubleEndedIterator {
+        self.columns.keys().map(String::as_str)
     }
 }
 
@@ -115,7 +117,7 @@ impl<R: PropertyRow> PropertyTable<R> {
     /// # Errors
     ///
     /// As [`Self::value_ref`].
-    pub fn value(&self, key: &PropertyKey, row: R) -> Result<Option<PropertyValue>, EditError> {
+    pub fn value(&self, key: &str, row: R) -> Result<Option<PropertyValue>, EditError> {
         self.cell(key, row.row())
             .map(|value| value.map(PropertyValueRef::to_value))
     }
@@ -129,11 +131,7 @@ impl<R: PropertyRow> PropertyTable<R> {
     /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when `row` is outside the table, even
     /// when the key is absent, and [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) when it is a
     /// deleted entity's.
-    pub fn value_ref(
-        &self,
-        key: &PropertyKey,
-        row: R,
-    ) -> Result<Option<PropertyValueRef<'_>>, EditError> {
+    pub fn value_ref(&self, key: &str, row: R) -> Result<Option<PropertyValueRef<'_>>, EditError> {
         self.cell(key, row.row())
     }
 }
@@ -153,7 +151,7 @@ impl<R> PropertyTable<R> {
     /// Borrows the cell of row `index`.
     pub(crate) fn cell(
         &self,
-        key: &PropertyKey,
+        key: &str,
         index: usize,
     ) -> Result<Option<PropertyValueRef<'_>>, EditError> {
         self.check_live(index)?;
@@ -165,16 +163,14 @@ impl<R> PropertyTable<R> {
     }
 
     /// Inserts or replaces a complete column transactionally, returning the
-    /// replaced one.
-    ///
-    /// Replacing a real column keeps its unit and converts compatible input
-    /// values to it. An all-missing input removes the key.
+    /// replaced one. An all-missing input removes the key.
     #[doc(hidden)]
     pub fn insert(
         &mut self,
-        key: PropertyKey,
-        mut column: PropertyColumn,
+        key: impl Into<String>,
+        column: PropertyColumn,
     ) -> Result<Option<PropertyColumn>, EditError> {
+        let key = key.into();
         if column.len() != self.len {
             return Err(EditError::length_mismatch(LengthMismatch::new(
                 Countable::Value,
@@ -195,23 +191,15 @@ impl<R> PropertyTable<R> {
             return Ok(self.columns.remove(&key));
         }
         if let Some(existing) = self.columns.get(&key) {
-            column = match (existing, column) {
-                (PropertyColumn::Real { unit, .. }, column @ PropertyColumn::Real { .. }) => {
-                    column.converted_to(*unit)?
-                }
-                (existing, column)
-                    if std::mem::discriminant(existing) == std::mem::discriminant(&column) =>
-                {
-                    column
-                }
-                _ => return Err(EditError::property_type_mismatch(key)),
-            };
+            if std::mem::discriminant(existing) != std::mem::discriminant(&column) {
+                return Err(EditError::property_type_mismatch(&key));
+            }
         }
         self.populated.insert(key.clone(), column.populated_len());
         Ok(self.columns.insert(key, column))
     }
 
-    pub(crate) fn remove(&mut self, key: &PropertyKey) -> Option<PropertyColumn> {
+    pub(crate) fn remove(&mut self, key: &str) -> Option<PropertyColumn> {
         self.populated.remove(key);
         self.columns.remove(key)
     }
@@ -226,7 +214,7 @@ impl<R> PropertyTable<R> {
     /// column that becomes all-missing.
     pub(crate) fn set_cell(
         &mut self,
-        key: PropertyKey,
+        key: String,
         index: usize,
         value: Option<PropertyValue>,
     ) -> Result<(), EditError> {
@@ -247,10 +235,7 @@ impl<R> PropertyTable<R> {
             let mut column = match &value {
                 PropertyValue::Bool(_) => PropertyColumn::Bool(vec![None; self.len]),
                 PropertyValue::Int(_) => PropertyColumn::Int(vec![None; self.len]),
-                PropertyValue::Real { unit, .. } => PropertyColumn::Real {
-                    unit: *unit,
-                    values: vec![None; self.len],
-                },
+                PropertyValue::Real(_) => PropertyColumn::Real(vec![None; self.len]),
                 PropertyValue::String(_) => PropertyColumn::String(vec![None; self.len]),
             };
             assign_value(&mut column, index, Some(value));
@@ -258,15 +243,9 @@ impl<R> PropertyTable<R> {
             self.columns.insert(key, column);
             return Ok(());
         };
-        let value = match value {
-            Some(value) => Some(
-                match value_for_column(column, &key, index, value.as_ref())? {
-                    PropertyValueRef::Real { value, unit } => PropertyValue::Real { value, unit },
-                    _ => value,
-                },
-            ),
-            None => None,
-        };
+        if let Some(value) = &value {
+            check_value_for_column(column, &key, value.as_ref())?;
+        }
         let was_populated = column.is_populated_at(index);
         let column = self
             .columns
@@ -294,7 +273,7 @@ impl<R> PropertyTable<R> {
     /// succeeds or the table is unchanged. Updates apply in order.
     pub(crate) fn set_cells(
         &mut self,
-        key: PropertyKey,
+        key: String,
         values: impl IntoIterator<Item = (usize, Option<PropertyValue>)>,
     ) -> Result<(), EditError> {
         let mut staged = Self {
@@ -411,7 +390,7 @@ impl<R> PropertyTable<R> {
         for (key, column) in source.iter() {
             for (index, &row) in rows.iter().enumerate() {
                 if let Some(value) = column.value(index)? {
-                    self.set_cell(key.clone(), row, Some(value))?;
+                    self.set_cell(key.to_owned(), row, Some(value))?;
                 }
             }
         }
@@ -428,7 +407,7 @@ impl<R> PropertyTable<R> {
             };
             for index in 0..column.len() {
                 if let Some(value) = column.value_ref(index)? {
-                    value_for_column(own, key, index, value)?;
+                    check_value_for_column(own, key, value)?;
                 }
             }
         }
@@ -513,29 +492,26 @@ impl<'a, R: PropertyRow> PropertyTableMut<'a, R> {
     }
 
     /// Inserts or replaces a complete column, returning the replaced one.
-    ///
-    /// Replacing a real column keeps its unit and converts compatible input
-    /// values. An all-missing input removes the key.
+    /// Any string is a key. An all-missing input removes the key.
     ///
     /// # Errors
     ///
     /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when the column length differs from
     /// the number of rows, [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a NaN or
     /// infinite real value, [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch) when an existing
-    /// column under `key` has another type,
-    /// [`EditErrorKind::IncompatibleUnits`](crate::diagnostics::EditErrorKind::IncompatibleUnits) when real values do not convert
-    /// to the existing column's unit, and [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) when
-    /// a value lands in a deleted entity's row.
+    /// column under `key` has another type, and
+    /// [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) when a value lands in a deleted entity's
+    /// row.
     pub fn insert(
         &mut self,
-        key: PropertyKey,
+        key: impl Into<String>,
         column: PropertyColumn,
     ) -> Result<Option<PropertyColumn>, EditError> {
         self.table.insert(key, column)
     }
 
     /// Removes and returns the column under `key`, if present.
-    pub fn remove(&mut self, key: &PropertyKey) -> Option<PropertyColumn> {
+    pub fn remove(&mut self, key: &str) -> Option<PropertyColumn> {
         self.table.remove(key)
     }
 
@@ -546,26 +522,22 @@ impl<'a, R: PropertyRow> PropertyTableMut<'a, R> {
 
     /// Sets or clears one cell, removing a column that becomes all-missing.
     ///
-    /// Setting a cell of an absent key creates a column of the value's type
-    /// (and unit, for a real value); a real value written to an existing real
-    /// column is converted to its unit.
+    /// Setting a cell of an absent key creates a column of the value's type.
     ///
     /// # Errors
     ///
     /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when `row` is outside the table,
     /// [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) for a value in a deleted entity's row,
-    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a NaN or infinite real value,
-    /// before or after conversion, [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch) when the
-    /// existing column has another type, and
-    /// [`EditErrorKind::IncompatibleUnits`](crate::diagnostics::EditErrorKind::IncompatibleUnits) when the value's unit is of
-    /// another kind than the column's.
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a NaN or infinite real value, and
+    /// [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch) when the existing column has
+    /// another type.
     pub fn set_value(
         &mut self,
-        key: PropertyKey,
+        key: impl Into<String>,
         row: R,
         value: Option<PropertyValue>,
     ) -> Result<(), EditError> {
-        self.table.set_cell(key, row.row(), value)
+        self.table.set_cell(key.into(), row.row(), value)
     }
 
     /// Applies several cell updates to one column: either every update
@@ -577,45 +549,28 @@ impl<'a, R: PropertyRow> PropertyTableMut<'a, R> {
     /// The first error [`Self::set_value`] would return for an update.
     pub fn set_values(
         &mut self,
-        key: PropertyKey,
+        key: impl Into<String>,
         values: impl IntoIterator<Item = (R, Option<PropertyValue>)>,
     ) -> Result<(), EditError> {
         self.table.set_cells(
-            key,
+            key.into(),
             values.into_iter().map(|(row, value)| (row.row(), value)),
         )
     }
 }
 
-/// `value` as `column` stores it at `index`: of the column's type, with a real
-/// value converted to the column's unit and still finite.
-fn value_for_column<'a>(
+/// Fails when `value` is not of the type of `column`.
+fn check_value_for_column(
     column: &PropertyColumn,
-    key: &PropertyKey,
-    index: usize,
-    value: PropertyValueRef<'a>,
-) -> Result<PropertyValueRef<'a>, EditError> {
+    key: &str,
+    value: PropertyValueRef<'_>,
+) -> Result<(), EditError> {
     match (column, value) {
         (PropertyColumn::Bool(_), PropertyValueRef::Bool(_))
         | (PropertyColumn::Int(_), PropertyValueRef::Int(_))
-        | (PropertyColumn::String(_), PropertyValueRef::String(_)) => Ok(value),
-        (
-            PropertyColumn::Real { unit, .. },
-            PropertyValueRef::Real {
-                value,
-                unit: source_unit,
-            },
-        ) => {
-            let factor = source_unit
-                .conversion_factor_to(*unit)
-                .ok_or_else(|| EditError::incompatible_units(*unit, source_unit))?;
-            let value = value * factor;
-            if !value.is_finite() {
-                return Err(EditError::non_finite_property(Some(index)));
-            }
-            Ok(PropertyValueRef::Real { value, unit: *unit })
-        }
-        _ => Err(EditError::property_type_mismatch(key.clone())),
+        | (PropertyColumn::Real(_), PropertyValueRef::Real(_))
+        | (PropertyColumn::String(_), PropertyValueRef::String(_)) => Ok(()),
+        _ => Err(EditError::property_type_mismatch(key)),
     }
 }
 
@@ -631,7 +586,7 @@ fn assign_value(column: &mut PropertyColumn, index: usize, value: Option<Propert
         (PropertyColumn::String(values), Some(PropertyValue::String(value))) => {
             values[index] = Some(value);
         }
-        (PropertyColumn::Real { values, .. }, Some(PropertyValue::Real { value, .. })) => {
+        (PropertyColumn::Real(values), Some(PropertyValue::Real(value))) => {
             values[index] = Some(value);
         }
         _ => unreachable!("a property cell is checked against its column before assignment"),

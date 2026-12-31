@@ -1,6 +1,6 @@
 use crate::diagnostics::EditError;
 use crate::molecule::BondOrder;
-use crate::properties::{PropertyKey, PropertyValue};
+use crate::properties::PropertyValue;
 use crate::test_fixtures::{carbon, charged_atom, oxygen, sorted_atom_ids, sorted_bond_ids};
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -312,9 +312,9 @@ fn properties_can_be_mutated_without_topology_changes() {
     let bond = mol
         .add_bond(a, b, BondOrder::Single)
         .expect("bond should be valid");
-    let name = PropertyKey::new("name").unwrap();
-    let role = PropertyKey::new("role").unwrap();
-    let source = PropertyKey::new("source").unwrap();
+    let name = String::from("name");
+    let role = String::from("role");
+    let source = String::from("source");
     mol.properties_mut()
         .owner_mut()
         .insert(

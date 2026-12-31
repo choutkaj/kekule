@@ -6,7 +6,7 @@ use std::sync::Arc;
 use kekule_chem::smiles;
 use kekule_core::diagnostics::EditErrorKind;
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
-use kekule_core::properties::{OwnerProperties, PropertyKey, PropertyUnit, PropertyValue};
+use kekule_core::properties::{OwnerProperties, PropertyValue};
 use kekule_core::structure::{Geometry, GeometryBuilder, Positions};
 use kekule_core::units::{LengthUnit, Time};
 
@@ -31,16 +31,8 @@ fn a_built_geometry_has_the_state_given_in_nm() {
     let forces = [Vector3::new(0.0, -1.0, 0.0); 3];
     let cell = PeriodicCell::orthorhombic(Vector3::new(2.0, 3.0, 4.0), [true; 3]).unwrap();
     let mut owner = OwnerProperties::new();
-    let key = PropertyKey::new("lambda").unwrap();
-    owner
-        .insert(
-            key.clone(),
-            PropertyValue::Real {
-                value: 0.5,
-                unit: PropertyUnit::Dimensionless,
-            },
-        )
-        .unwrap();
+    let key = String::from("lambda");
+    owner.insert(key.clone(), PropertyValue::Real(0.5)).unwrap();
     let geometry = GeometryBuilder::new(&POINTS[..])
         .with_length_unit(LengthUnit::Angstrom)
         .with_cell(cell)

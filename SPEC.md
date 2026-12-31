@@ -352,7 +352,7 @@ whose row type names the entity domain, and one scalar map,
 
 Per-geometry values, such as each frame's energy or the fields a source
 states per record or coordinate model, are scalar properties of each
-geometry. A `StructureSet` checks that a key has one type and unit across its
+geometry. A `StructureSet` checks that a key has one type across its
 geometries when a geometry enters or is edited, so `StructureSet::column`,
 which reads one key across the set, cannot fail. A key is a plain string. A
 column has one type, missing entries are explicit, and a column always has one

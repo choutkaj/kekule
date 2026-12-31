@@ -11,7 +11,6 @@ use kekule_core::diagnostics::{
     DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
 };
 use kekule_core::molecule::Element;
-use kekule_core::properties::{PropertyKey, PropertyUnit};
 use kekule_core::topology::{MoleculeClass, ResidueClass};
 
 /// Every reserved keyword; an unquoted value equal to one ends a value list.
@@ -255,7 +254,9 @@ struct Parser<'a> {
     options: &'a SelectParseOptions,
 }
 
-/// Every unit spelling a number may carry, and its canonical spelling.
+/// Every unit spelling the language recognizes after a number, and its
+/// canonical spelling. A `within` distance takes the units of length; after a
+/// property value every unit is an error, since property values have none.
 pub(crate) const UNITS: &[(&str, &str)] = &[
     ("A", "A"),
     ("Å", "A"),
@@ -274,31 +275,17 @@ pub(crate) const UNITS: &[(&str, &str)] = &[
     ("rad", "rad"),
 ];
 
-/// A recognized unit spelling and its canonical spelling.
-fn unit(word: &str) -> Option<(PropertyUnit, &'static str)> {
-    let &(_, canonical) = UNITS.iter().find(|&&(spelling, _)| spelling == word)?;
-    let unit = match canonical {
-        "A" => PropertyUnit::Angstrom,
-        "nm" => PropertyUnit::Nanometer,
-        "pm" => PropertyUnit::Picometer,
-        "bohr" => PropertyUnit::Bohr,
-        "Da" => PropertyUnit::Dalton,
-        "e" => PropertyUnit::ElementaryCharge,
-        "K" => PropertyUnit::Kelvin,
-        "ps" => PropertyUnit::Picosecond,
-        "fs" => PropertyUnit::Femtosecond,
-        "kJ/mol" => PropertyUnit::KilojoulePerMole,
-        "kcal/mol" => PropertyUnit::KilocaloriePerMole,
-        "deg" => PropertyUnit::Degree,
-        "rad" => PropertyUnit::Radian,
-        _ => return None,
-    };
-    Some((unit, canonical))
+/// The canonical spelling of a recognized unit spelling.
+fn unit(word: &str) -> Option<&'static str> {
+    UNITS
+        .iter()
+        .find(|&&(spelling, _)| spelling == word)
+        .map(|&(_, canonical)| canonical)
 }
 
 /// A recognized distance unit spelling: a unit of length.
 fn distance_unit(word: &str) -> Option<DistanceUnit> {
-    Some(match unit(word)?.1 {
+    Some(match unit(word)? {
         "A" => DistanceUnit::Angstrom,
         "nm" => DistanceUnit::Nanometer,
         "pm" => DistanceUnit::Picometer,
@@ -804,10 +791,8 @@ impl Parser<'_> {
     }
 
     fn property(&mut self, start: usize) -> Result<Node, FormatError> {
-        let (text, _, span) = self.word("a property key")?;
-        let key = PropertyKey::new(text).map_err(|error| {
-            invalid(self.input, span.clone(), "The property key is invalid.").with_source(error)
-        })?;
+        // Any string is a key; quote one that is no bare word.
+        let (key, _, span) = self.word("a property key")?;
         let field = Field::Property(key.clone());
         if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Op(_))) || self.at_value()
         {
@@ -835,6 +820,7 @@ impl Parser<'_> {
             }
             let (text, quoted, value_span) = self.word("a value after the comparison")?;
             let value = self.literal(&field, &text, quoted, value_span.clone())?;
+            self.refuse_unit(&value)?;
             return Ok(Node {
                 kind: NodeKind::Compare { field, op, value },
                 span: Span(start..value_span.end.max(self.previous_end())),
@@ -857,15 +843,16 @@ impl Parser<'_> {
                             self.literal(&field, low, false, low_span),
                             self.literal(&field, high, false, high_span),
                         ) {
-                            values.push(range(low, high));
+                            self.refuse_unit(&high)?;
+                            values.push(ValueMatch::Range(low, high));
                             continue;
                         }
                     }
                 }
             }
-            // The value, with any unit after it, then possibly `to` and the
-            // range's end.
+            // The value, then possibly `to` and the range's end.
             let low = self.literal(&field, &text, quoted, span.clone())?;
+            self.refuse_unit(&low)?;
             if self.peek_keyword() == Some("to") {
                 if !field.is_ordered() {
                     return Err(syntax(
@@ -877,7 +864,8 @@ impl Parser<'_> {
                 self.position += 1;
                 let (high_text, high_quoted, high_span) = self.word("the end of a range")?;
                 let high = self.literal(&field, &high_text, high_quoted, high_span)?;
-                values.push(range(low, high));
+                self.refuse_unit(&high)?;
+                values.push(ValueMatch::Range(low, high));
                 continue;
             }
             values.push(ValueMatch::Exact(low));
@@ -901,8 +889,36 @@ impl Parser<'_> {
             .map_or(0, |token| token.span.end)
     }
 
+    /// Refuses a unit after a property number: property values have none.
+    fn refuse_unit(&self, literal: &Literal) -> Result<(), FormatError> {
+        if !matches!(
+            literal,
+            Literal::Property {
+                number: Some(_),
+                ..
+            }
+        ) {
+            return Ok(());
+        }
+        match self.peek() {
+            Some(Token {
+                kind:
+                    TokenKind::Word {
+                        text,
+                        quoted: false,
+                    },
+                span,
+            }) if is_unit(text) => Err(syntax(
+                self.input,
+                span.clone(),
+                "Property values have no unit. Write the number in the property's own unit.",
+            )),
+            _ => Ok(()),
+        }
+    }
+
     fn literal(
-        &mut self,
+        &self,
         field: &Field,
         text: &str,
         quoted: bool,
@@ -917,14 +933,12 @@ impl Parser<'_> {
         };
         Ok(match field.value_type() {
             FieldType::Integer => Literal::Integer(text.parse().map_err(|_| fail("an integer"))?),
-            FieldType::Real => Literal::Real {
-                value: text
-                    .parse::<f64>()
+            FieldType::Real => Literal::Real(
+                text.parse::<f64>()
                     .ok()
                     .filter(|value| value.is_finite())
                     .ok_or_else(|| fail("a finite number"))?,
-                unit: None,
-            },
+            ),
             FieldType::Text => Literal::Text(text.to_owned()),
             FieldType::Element => {
                 Literal::Element(element(text).ok_or_else(|| fail("an element symbol"))?)
@@ -945,17 +959,9 @@ impl Parser<'_> {
             ),
             FieldType::Property => {
                 let number = if quoted { None } else { property_number(text) };
-                let unit = match (number, self.peek_keyword().and_then(unit)) {
-                    (Some(_), Some(unit)) => {
-                        self.position += 1;
-                        Some(unit)
-                    }
-                    _ => None,
-                };
                 Literal::Property {
                     text: text.to_owned(),
                     number,
-                    unit,
                 }
             }
         })
@@ -985,34 +991,10 @@ pub(crate) fn is_property_range(word: &str) -> bool {
     })
 }
 
-/// Whether a bare word reads as a unit after a property number.
+/// Whether a bare word reads as a unit after a number, which a property
+/// value refuses.
 pub(crate) fn is_unit(word: &str) -> bool {
     unit(word).is_some()
-}
-
-/// A range whose property bounds share a unit written on only one of them,
-/// as in `property q 1-2 e`.
-fn range(mut low: Literal, mut high: Literal) -> ValueMatch {
-    if let (
-        Literal::Property {
-            unit: low_unit,
-            number: Some(_),
-            ..
-        },
-        Literal::Property {
-            unit: high_unit,
-            number: Some(_),
-            ..
-        },
-    ) = (&mut low, &mut high)
-    {
-        match (&*low_unit, &*high_unit) {
-            (None, Some(unit)) => *low_unit = Some(*unit),
-            (Some(unit), None) => *high_unit = Some(*unit),
-            _ => {}
-        }
-    }
-    ValueMatch::Range(low, high)
 }
 
 /// Appends `node`, splicing in the operands of a nested operator of the

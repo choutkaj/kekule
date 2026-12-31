@@ -8,7 +8,7 @@ use kekule::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydr
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityOptions};
 use kekule::perception::valence::perceive_valence;
 use kekule::perception::Perception;
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::PropertyValue;
 use kekule::stereo::{
     AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
     StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
@@ -770,7 +770,7 @@ fn atom_map_only_mutation_keeps_owner_properties() {
     let atom = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
-    let owner_key = PropertyKey::new("calculation_label").unwrap();
+    let owner_key = String::from("calculation_label");
     molecule
         .properties_mut()
         .owner_mut()

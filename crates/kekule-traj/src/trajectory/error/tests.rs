@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use kekule_core::diagnostics::{EditError, EditErrorKind};
 use kekule_core::math::Point3;
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Geometry, Positions, StructureSet};
 
 use super::{TrajectoryIoError, TrajectoryIoErrorKind};
@@ -68,7 +68,7 @@ fn another_set_failure_stays_the_source() {
         geometry
             .properties_mut()
             .owner_mut()
-            .insert(PropertyKey::new("energy").unwrap(), value)
+            .insert(String::from("energy"), value)
             .unwrap();
         geometry
     };

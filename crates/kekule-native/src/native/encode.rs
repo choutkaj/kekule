@@ -13,7 +13,7 @@ use crc32fast::Hasher as Crc32;
 use kekule_core::diagnostics::{Count, DiagnosticKind, Format, FormatError};
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
 use kekule_core::properties::{
-    OwnerProperties, PropertyColumn, PropertyRow, PropertyTable, PropertyUnit, PropertyValue,
+    OwnerProperties, PropertyColumn, PropertyRow, PropertyTable, PropertyValue,
 };
 use kekule_core::structure::{Geometry, GeometryProperties, Structure, StructureSet};
 use kekule_core::{
@@ -166,11 +166,6 @@ struct Encoder<'w, W: Write> {
 
 fn unrepresentable(message: impl Into<String>) -> FormatError {
     FormatError::write(Format::Native, DiagnosticKind::Unsupported, message)
-}
-
-/// The payload length of the entry of `unit`: its symbol.
-fn unit_length(unit: PropertyUnit) -> usize {
-    4 + unit.symbol().len()
 }
 
 /// The stored length of `value`, which must be below [`ABSENT_STRING`].
@@ -605,30 +600,22 @@ impl<W: Write> Encoder<'_, W> {
 
     // Properties.
 
-    /// A unit as an entry: its symbol.
-    fn unit(&mut self, unit: PropertyUnit) -> Result {
-        self.sized(unit_length(unit), |e| e.str(unit.symbol()))
-    }
-
     /// Owner values: each a key, a type, and the value as an entry.
     fn owner(&mut self, owner: &OwnerProperties) -> Result {
         self.count(owner.len())?;
         for (key, value) in owner.iter() {
-            self.str(key.as_str())?;
+            self.str(key)?;
             let (code, length) = match value {
                 PropertyValue::Bool(_) => (0, 1),
                 PropertyValue::Int(_) => (1, 8),
-                PropertyValue::Real { unit, .. } => (2, 12 + unit_length(*unit)),
+                PropertyValue::Real(_) => (2, 8),
                 PropertyValue::String(value) => (3, 4 + value.len()),
             };
             self.u8(code)?;
             self.sized(length, |e| match value {
                 PropertyValue::Bool(value) => e.bool(*value),
                 PropertyValue::Int(value) => e.i64(*value),
-                PropertyValue::Real { value, unit } => {
-                    e.f64(*value)?;
-                    e.unit(*unit)
-                }
+                PropertyValue::Real(value) => e.f64(*value),
                 PropertyValue::String(value) => e.str(value),
             })?;
         }
@@ -643,14 +630,11 @@ impl<W: Write> Encoder<'_, W> {
         self.count(table.iter().len())?;
         let flags = rows.div_ceil(8);
         for (key, column) in table.iter() {
-            self.str(key.as_str())?;
+            self.str(key)?;
             let (code, length) = match column {
                 PropertyColumn::Bool(values) => (0, flags + values.iter().flatten().count()),
                 PropertyColumn::Int(values) => (1, flags + 8 * values.iter().flatten().count()),
-                PropertyColumn::Real { unit, values } => (
-                    2,
-                    4 + unit_length(*unit) + flags + 8 * values.iter().flatten().count(),
-                ),
+                PropertyColumn::Real(values) => (2, flags + 8 * values.iter().flatten().count()),
                 PropertyColumn::String(values) => (
                     3,
                     flags
@@ -674,8 +658,7 @@ impl<W: Write> Encoder<'_, W> {
                     e.bits(values.iter().map(Option::is_some))?;
                     e.records(values.iter().flatten().map(|value| value.to_le_bytes()))
                 }
-                PropertyColumn::Real { unit, values } => {
-                    e.unit(*unit)?;
+                PropertyColumn::Real(values) => {
                     e.bits(values.iter().map(Option::is_some))?;
                     e.records(values.iter().flatten().map(|value| value.to_le_bytes()))
                 }

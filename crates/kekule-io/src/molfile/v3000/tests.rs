@@ -6,7 +6,7 @@ use crate::test_fixtures::{
 };
 use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
 use kekule_core::math::Point3;
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::Structure;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule_core::{
@@ -696,7 +696,7 @@ M  END
     assert!(mol
         .properties()
         .owner()
-        .get(&PropertyKey::new("sdf.title").unwrap())
+        .get(&String::from("sdf.title"))
         .is_none());
     let atom0 = mol.atom(AtomIndex::new(0)).expect("atom exists");
     let atom1 = mol.atom(AtomIndex::new(1)).expect("atom exists");
@@ -1009,7 +1009,7 @@ fn mol_v3000_writer_round_trips_supported_metadata() {
         .properties_mut()
         .owner_mut()
         .insert(
-            PropertyKey::new("sdf.title").unwrap(),
+            String::from("sdf.title"),
             PropertyValue::String("metadata title".to_owned()),
         )
         .unwrap();
@@ -1017,7 +1017,7 @@ fn mol_v3000_writer_round_trips_supported_metadata() {
         .properties_mut()
         .owner_mut()
         .insert(
-            PropertyKey::new("sdf.program").unwrap(),
+            String::from("sdf.program"),
             PropertyValue::String("metadata program".to_owned()),
         )
         .unwrap();
@@ -1025,7 +1025,7 @@ fn mol_v3000_writer_round_trips_supported_metadata() {
         .properties_mut()
         .owner_mut()
         .insert(
-            PropertyKey::new("sdf.comment").unwrap(),
+            String::from("sdf.comment"),
             PropertyValue::String("metadata comment".to_owned()),
         )
         .unwrap();
@@ -1073,7 +1073,7 @@ fn mol_v3000_writer_round_trips_supported_metadata() {
     assert!(reparsed
         .properties()
         .owner()
-        .get(&PropertyKey::new("sdf.title").unwrap())
+        .get(&String::from("sdf.title"))
         .is_none());
     assert_eq!(
         reparsed

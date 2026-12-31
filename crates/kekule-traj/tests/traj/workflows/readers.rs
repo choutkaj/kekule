@@ -22,10 +22,10 @@ fn topology() -> Arc<Topology> {
 
 #[test]
 fn geometries_reject_mismatched_annotation_rows() {
-    use kekule::properties::{PropertyColumn, PropertyKey};
+    use kekule::properties::PropertyColumn;
     use kekule::structure::{Geometry, Positions};
 
-    let key = PropertyKey::new("tag").unwrap();
+    let key = String::from("tag");
     let positions = Positions::zeros(1);
     // Annotations of a larger structure do not fit this topology's rows.
     let mut larger = Geometry::new(Positions::zeros(2));

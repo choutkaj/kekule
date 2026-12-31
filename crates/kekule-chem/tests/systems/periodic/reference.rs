@@ -4,7 +4,7 @@ use kekule_core::diagnostics::{GeometryError, GeometryErrorKind, TopologyMismatc
 use std::sync::Arc;
 
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::periodic::{self, MoleculeImager};
 use kekule_core::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
 use kekule_core::units::Time;
@@ -32,10 +32,7 @@ fn frame(points: &[[f64; 3]], cell: Option<PeriodicCell>, index: usize) -> Geome
     frame
         .properties_mut()
         .owner_mut()
-        .insert(
-            PropertyKey::new("label").unwrap(),
-            PropertyValue::Int(index as i64),
-        )
+        .insert(String::from("label"), PropertyValue::Int(index as i64))
         .unwrap();
     frame
 }

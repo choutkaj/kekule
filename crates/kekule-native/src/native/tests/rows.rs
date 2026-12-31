@@ -10,7 +10,7 @@ use crate::native::{self, NativeReadOptions, NativeWriteOptions};
 use kekule_core::diagnostics::Format;
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use kekule_core::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomIndex, ResidueIndex, Topology, TopologyEditor};
 
@@ -102,7 +102,7 @@ fn waters_structure() -> Structure {
     properties
         .residues_mut()
         .set_value(
-            PropertyKey::new("count").unwrap(),
+            String::from("count"),
             ResidueIndex::new(1),
             Some(PropertyValue::Int(-3)),
         )
@@ -110,12 +110,9 @@ fn waters_structure() -> Structure {
     properties
         .atoms_mut()
         .set_value(
-            PropertyKey::new("charge").unwrap(),
+            String::from("charge"),
             AtomIndex::new(4),
-            Some(PropertyValue::Real {
-                value: 0.5,
-                unit: PropertyUnit::Dimensionless,
-            }),
+            Some(PropertyValue::Real(0.5)),
         )
         .unwrap();
     let atoms = topology.atom_count();

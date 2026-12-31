@@ -17,7 +17,7 @@ use kekule_analysis::diagnostics::AnalysisErrorKind;
 use kekule_core::diagnostics::TopologyMismatch;
 use kekule_core::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use kekule_core::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule_core::topology::TopologyEditor;
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
@@ -236,18 +236,15 @@ fn superposition_rotates_complete_geometric_state_and_preserves_metadata() {
             Forces::new(vec![Vector3::new(0.0, 1.0, 0.0); 4]).unwrap(),
         ))
         .unwrap();
-    let score = PropertyKey::new("score").unwrap();
-    let label = PropertyKey::new("label").unwrap();
+    let score = String::from("score");
+    let label = String::from("label");
     let mut properties = moving_frame.properties_mut();
     properties
         .atoms_mut()
         .set_value(
             score.clone(),
             AtomIndex::new(0),
-            Some(PropertyValue::Real {
-                value: 0.7,
-                unit: PropertyUnit::Dimensionless,
-            }),
+            Some(PropertyValue::Real(0.7)),
         )
         .unwrap();
     properties
@@ -452,7 +449,7 @@ fn split_and_fused_workflows_keep_collection_and_item_properties() {
         Point3::new(0.0, 1.0, 0.0),
     ];
     let moving = reference.map(|point| Point3::new(point.x + 4.0, point.y - 2.0, point.z + 1.0));
-    let key = PropertyKey::new("simulation").unwrap();
+    let key = String::from("simulation");
     let mut annotated = frame(&moving);
     annotated
         .properties_mut()
@@ -697,14 +694,14 @@ fn correspondence_fixture() -> (
         properties
             .owner_mut()
             .insert(
-                PropertyKey::new("label").unwrap(),
+                String::from("label"),
                 PropertyValue::String(format!("frame {index}")),
             )
             .unwrap();
         properties
             .atoms_mut()
             .set_value(
-                PropertyKey::new("tag").unwrap(),
+                String::from("tag"),
                 AtomIndex::new(4),
                 Some(PropertyValue::String("moving site".into())),
             )
@@ -715,7 +712,7 @@ fn correspondence_fixture() -> (
     trajectory
         .properties_mut()
         .insert(
-            PropertyKey::new("source").unwrap(),
+            String::from("source"),
             PropertyValue::String("moving system".into()),
         )
         .unwrap();

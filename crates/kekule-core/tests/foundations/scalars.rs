@@ -1,20 +1,39 @@
-//! Typed scalars: each kind converts between its units with the same factors
-//! as property units, and keeps its own arithmetic.
-
-use kekule_core::properties::PropertyUnit;
+//! Typed scalars: each kind converts between its units by the ratio of their
+//! SI scales, and keeps its own arithmetic.
 use kekule_core::units::{Angle, Area, Charge, Length, MolarEnergy, Temperature, Time};
 
 /// The Avogadro constant of the 2019 SI, `6.022 140 76e23 1/mol`.
 const AVOGADRO: f64 = 6.022_140_76e23;
 
-/// `value` converted from `from` to `to` as a property value converts.
-fn converted(value: f64, from: PropertyUnit, to: PropertyUnit) -> f64 {
-    value * from.conversion_factor_to(to).unwrap()
+/// The SI scales of the units the scalars convert between: the 2019 SI, and
+/// CODATA 2018 for the bohr and the hartree.
+#[allow(non_upper_case_globals)]
+mod si {
+    pub(super) const Nanometer: f64 = 1.0e-9;
+    pub(super) const Angstrom: f64 = 1.0e-10;
+    pub(super) const Picometer: f64 = 1.0e-12;
+    pub(super) const Bohr: f64 = 5.291_772_109_03e-11;
+    pub(super) const SquareNanometer: f64 = 1.0e-18;
+    pub(super) const SquareAngstrom: f64 = 1.0e-20;
+    pub(super) const Radian: f64 = 1.0;
+    pub(super) const Degree: f64 = std::f64::consts::PI / 180.0;
+    pub(super) const Picosecond: f64 = 1.0e-12;
+    pub(super) const Femtosecond: f64 = 1.0e-15;
+    pub(super) const Kilojoule: f64 = 1.0e3;
+    pub(super) const KilojoulePerMole: f64 = 1.0e3;
+    pub(super) const KilocaloriePerMole: f64 = 4.184e3;
+    pub(super) const Hartree: f64 = 4.359_744_722_207_1e-18;
+    pub(super) const Electronvolt: f64 = 1.602_176_634e-19;
+}
+
+/// `value` converted from a unit of SI scale `from` to one of scale `to`.
+fn converted(value: f64, from: f64, to: f64) -> f64 {
+    value * (from / to)
 }
 
 #[test]
-fn conversions_match_the_property_unit_factors_exactly() {
-    use PropertyUnit as U;
+fn conversions_are_the_ratios_of_the_si_scales_exactly() {
+    use si as U;
     for value in [0.0, 1.0, 1.5, -2.25, 3.0e-7, 123.456] {
         let length = Length::from_angstrom(value);
         assert_eq!(length.as_nm(), converted(value, U::Angstrom, U::Nanometer));
@@ -60,6 +79,25 @@ fn conversions_match_the_property_unit_factors_exactly() {
             converted(value * AVOGADRO, U::Electronvolt, U::Kilojoule)
         );
     }
+}
+
+#[test]
+fn molecular_energies_reach_molar_units_through_avogadro() {
+    let per_hartree = MolarEnergy::from_hartree_per_molecule(1.0);
+    let per_electronvolt = MolarEnergy::from_electronvolts_per_molecule(1.0);
+    // CODATA 2018 (Tiesinga et al., Rev. Mod. Phys. 2021, 93, 025010): the
+    // Hartree energy in eV, 27.211 386 245 988(53).
+    let hartree = per_hartree.as_kj_per_mol() / per_electronvolt.as_kj_per_mol();
+    assert!((hartree - 27.211_386_245_988).abs() < 5.3e-11, "{hartree}");
+    // 1 eV per particle is the Faraday constant in kJ/mol, exactly
+    // 96.485 332 123 310 0184 in the 2019 SI (e times the Avogadro constant).
+    let faraday = per_electronvolt.as_kj_per_mol();
+    assert!((faraday - 96.485_332_123_310_02).abs() < 1e-12, "{faraday}");
+    // The product of the CODATA 2018 Hartree energy and Avogadro constant.
+    let joules = per_hartree.as_kj_per_mol();
+    assert!((joules - 2_625.499_639_479_9).abs() < 1e-8, "{joules}");
+    let calories = per_hartree.as_kcal_per_mol();
+    assert!((calories - 627.509_474_063).abs() < 1e-8, "{calories}");
 }
 
 #[test]

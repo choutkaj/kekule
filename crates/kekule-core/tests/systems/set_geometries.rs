@@ -7,16 +7,12 @@ use crate::support::{dense_array_failure, edit_result};
 use kekule_core::diagnostics::{Countable, EditErrorKind, LengthMismatch};
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule_core::properties::{PropertyColumn, PropertyValue};
 use kekule_core::structure::{Positions, Structure, StructureSet};
 use kekule_core::topology::TopologyEditor;
 use kekule_core::topology::{AtomIndex, AtomSelection};
 
 const ATOM0: AtomIndex = AtomIndex::new(0);
-
-fn key(name: &str) -> PropertyKey {
-    PropertyKey::new(name).unwrap()
-}
 
 /// Carbon monoxide at the origin and 1 nm along x, and its carbon.
 fn carbon_monoxide() -> (Structure, AtomIndex) {
@@ -43,7 +39,7 @@ fn geometry_editor_preserves_dimensions_and_validated_values() {
         assert!(member
             .properties_mut()
             .atoms_mut()
-            .insert(key("short"), PropertyColumn::Int(vec![Some(1)]))
+            .insert("short", PropertyColumn::Int(vec![Some(1)]))
             .is_err());
         assert_eq!(member.properties(), &properties);
         assert_eq!(
@@ -65,31 +61,31 @@ fn set_and_geometry_properties_are_separate() {
     let mut properties = geometry.properties_mut();
     properties
         .atoms_mut()
-        .set_value(key("member_atom"), ATOM0, Some(PropertyValue::Int(1)))
+        .set_value("member_atom", ATOM0, Some(PropertyValue::Int(1)))
         .unwrap();
     let mut set = StructureSet::from_structures([structure]).unwrap();
     set.properties_mut()
-        .insert(key("collection"), PropertyValue::Bool(true))
+        .insert("collection", PropertyValue::Bool(true))
         .unwrap();
     set.get_mut(0)
         .unwrap()
         .properties_mut()
         .owner_mut()
-        .insert(key("member"), PropertyValue::Int(1))
+        .insert("member", PropertyValue::Int(1))
         .unwrap();
     assert!(!set.properties().is_empty());
-    assert_eq!(set.properties().get(&key("member")), None);
+    assert_eq!(set.properties().get("member"), None);
     let member = set.get(0).unwrap();
-    assert_eq!(member.properties().owner().get(&key("collection")), None);
+    assert_eq!(member.properties().owner().get("collection"), None);
     assert_eq!(
-        member.properties().owner().get(&key("member")),
+        member.properties().owner().get("member"),
         Some(&PropertyValue::Int(1))
     );
     assert_eq!(
         member
             .properties()
             .atoms()
-            .value(&key("member_atom"), ATOM0)
+            .value("member_atom", ATOM0)
             .unwrap(),
         Some(PropertyValue::Int(1))
     );

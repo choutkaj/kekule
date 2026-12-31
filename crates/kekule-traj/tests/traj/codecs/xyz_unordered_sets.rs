@@ -7,7 +7,7 @@ use kekule::diagnostics::{
     WriteOmission, WriteReport,
 };
 use kekule::math::{PeriodicCell, Vector3};
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::PropertyValue;
 use kekule::structure::{StructureSet, Velocities};
 use kekule::units::Area;
 use kekule::units::Time;
@@ -236,7 +236,7 @@ fn occupancies_and_b_factors_are_always_omitted_with_a_report() {
 
 #[test]
 fn properties_are_rejected_or_omitted_at_every_level() {
-    let key = || PropertyKey::new("label").unwrap();
+    let key = || String::from("label");
     let value = || PropertyValue::Bool(true);
     let omit_properties = || XyzWriteOptions {
         properties: UnrepresentablePolicy::Omit,
@@ -358,10 +358,7 @@ fn a_policy_changes_only_whether_what_xyz_cannot_store_is_dropped() {
         .unwrap()
         .properties_mut()
         .owner_mut()
-        .insert(
-            PropertyKey::new("label").unwrap(),
-            PropertyValue::Bool(true),
-        )
+        .insert(String::from("label"), PropertyValue::Bool(true))
         .unwrap();
     let plain = plain();
     for policy in [UnrepresentablePolicy::Fail, UnrepresentablePolicy::Omit] {

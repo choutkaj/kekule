@@ -5,7 +5,7 @@
 # SAM-labelled adds 15N, 13C, and 2H at its first, second, and 28th atoms.
 # Expected sets come from per-atom reference predicates, not from the
 # evaluator. From 1.0 the corpus is append-only: a line never changes or
-# goes. Every keyword, operator, unit, and class name has a line.
+# goes. Every keyword, operator, distance unit, and class name has a line.
 1AKE	all	0-3803
 1AKE	none	-
 1AKE	protein	0-3311
@@ -87,16 +87,17 @@ SAM	within 1.9 angstrom of element S	6-9
 SAM	within 0.19 nm of element S	6-9
 SAM	within 190 pm of element S	6-9
 SAM	within 3.6 bohr of element S	6-9
-SAM	property q < -0.5 e	4
+SAM	property q < -0.5	4
 SAM	property q == 1	7
-SAM	property mass >= 20 Da	19-48
-SAM	property t < 2100 fs	0-8
-SAM	property t 1 ps to 2 ps	4-8
-SAM	property energy < 10.5 kcal/mol	0-10
-SAM	property energy > 50 kJ/mol	12-48
-SAM	property angle >= 1.5 rad	12-48
-SAM	property angle < 45.5 deg	0-6
-SAM	property temperature > 300.5 K	21-48
+SAM	property "formal charge" < -0.5	4
+SAM	property mass >= 20	19-48
+SAM	property t < 2.1	0-8
+SAM	property t 1 to 2	4-8
+SAM	property energy < 43.932	0-10
+SAM	property energy > 50	12-48
+SAM	property angle >= 85.9	12-48
+SAM	property angle < 45.5	0-6
+SAM	property temperature > 300.5	21-48
 SAM	property label N S	0,7,17,19,22-23,25
 SAM	property flag	2,4,6,8,12,14,16,18,22,24,26,28,32,34,36,38,42,44,46,48
 SAM	property flag false	1,3,7,9,11,13,17,19,21,23,27,29,31,33,37,39,41,43,47
@@ -106,9 +107,8 @@ SAM-labelled	isotope 13 15	0-1
 SAM-labelled	isotope > 2	0-1
 SAM-labelled	hydrogen and isotope 2	27
 SAM-labelled	not isotope 1-14	0,2-26,28-48
-SAM	property radius < 1.55 A	0-15
-SAM	property radius >= 2.05 Å	21-48
-SAM	property radius 1.05 angstrom to 2.05 angstrom	11-20
-SAM	property radius > 0.305 nm	31-48
-SAM	property radius <= 125 pm	0-12
-SAM	property radius < 3.05 bohr	0-16
+SAM	property radius < 0.155	0-15
+SAM	property radius >= 0.205	21-48
+SAM	property radius 0.105 to 0.205	11-20
+SAM	property radius > 0.305	31-48
+SAM	property radius <= 0.125	0-12

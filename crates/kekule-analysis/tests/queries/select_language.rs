@@ -18,7 +18,7 @@ use kekule_chem::smiles;
 use kekule_core::diagnostics::{DiagnosticKind, Format};
 use kekule_core::math::Point3;
 use kekule_core::molecule::Element;
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyUnit};
+use kekule_core::properties::PropertyColumn;
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{
     AtomIndex, AtomSelection, ChainIndex, MoleculeClass, ResidueClass, ResidueIndex, Topology,
@@ -77,13 +77,26 @@ fn canonical_printing_normalizes_and_round_trips() {
         ("name \"C1'\" C1'", "name C1' C1'"),
         ("resname \"and\" 'x y'", "resname \"and\" \"x y\""),
         ("smarts [OH]", "smarts \"[OH]\""),
-        ("property q < -0.5 e", "property q < -0.5 e"),
+        ("property q < -0.5", "property q < -0.5"),
         ("property q '12' 12", "property q \"12\" 12"),
         ("property flag", "property flag"),
         ("property tag a-b", "property tag a-b"),
-        ("property q 1-2 e", "property q 1 e to 2 e"),
-        ("property q -1 to 2 e", "property q -1 e to 2 e"),
-        // Text that would read back as a range or a unit stays quoted.
+        ("property q 1-2", "property q 1 to 2"),
+        ("property q -1 to 2", "property q -1 to 2"),
+        // Any string is a key: one that is no identifier prints quoted.
+        ("property force-field.v1 1", "property force-field.v1 1"),
+        ("property \"a b\" > 3", "property \"a b\" > 3"),
+        ("property '2nd' 1-2", "property \"2nd\" 1 to 2"),
+        ("property 2nd", "property \"2nd\""),
+        ("property 'x\"y\\\\z' == 1", "property \"x\\\"y\\\\z\" == 1"),
+        ("property \"\" X", "property \"\" X"),
+        ("property 'unicode_µ' < 1", "property \"unicode_µ\" < 1"),
+        (
+            "property \"(and)\" and water",
+            "property \"(and)\" and water",
+        ),
+        // Text that would read back as a range or a refused unit stays
+        // quoted.
         ("property tag \"1-2\"", "property tag \"1-2\""),
         (
             "property tag '-1-2' \"1--2\" \"1-2e-3\"",
@@ -96,7 +109,7 @@ fn canonical_printing_normalizes_and_round_trips() {
             "property label 5 'A' \"Å\" \"kJ/mol\" \"kcal/mol\"",
             "property label 5 \"A\" \"Å\" \"kJ/mol\" \"kcal/mol\"",
         ),
-        ("property label 5 K K", "property label 5 K \"K\""),
+        ("property label K K", "property label \"K\" \"K\""),
         ("property label == \"K\"", "property label == \"K\""),
         ("resclass amino_acid dna", "resclass amino_acid dna"),
         ("molclass small_molecule", "molclass small_molecule"),
@@ -134,7 +147,7 @@ fn canonical_printing_normalizes_and_round_trips() {
 
 #[test]
 fn parse_errors_are_typed_and_located() {
-    let cases: [(&str, DiagnosticKind, std::ops::Range<usize>); 12] = [
+    let cases: [(&str, DiagnosticKind, std::ops::Range<usize>); 16] = [
         ("protein water", DiagnosticKind::Syntax, 8..13),
         ("resname", DiagnosticKind::Syntax, 7..7),
         ("(protein", DiagnosticKind::Syntax, 0..1),
@@ -147,6 +160,10 @@ fn parse_errors_are_typed_and_located() {
         ("frobnicate", DiagnosticKind::Syntax, 0..10),
         ("resname \"ALA", DiagnosticKind::Syntax, 8..12),
         ("", DiagnosticKind::Syntax, 0..0),
+        ("property q < -0.5 e", DiagnosticKind::Syntax, 18..19),
+        ("property q 1-2 e", DiagnosticKind::Syntax, 15..16),
+        ("property t 1 ps to 2", DiagnosticKind::Syntax, 13..15),
+        ("property \"a b\" 1 to 2 nm", DiagnosticKind::Syntax, 22..24),
     ];
     for (input, kind, span) in cases {
         let error = select::parse(input, SelectParseOptions::default()).unwrap_err();
@@ -573,8 +590,8 @@ mod sam {
     }
 }
 
-/// SAM from the dictionary's ideal coordinates, with atom
-/// properties of every unit dimension the language names.
+/// SAM from the dictionary's ideal coordinates, with real, text, boolean,
+/// and integer atom properties.
 fn sam_structure() -> Structure {
     sam_with("")
 }
@@ -599,7 +616,7 @@ fn sam_with(records: &str) -> Structure {
         .molfile
         .structure;
     let count = structure.topology().atom_count();
-    let charges = structure
+    let charges: Vec<_> = structure
         .topology()
         .atoms()
         .map(|(_, atom)| Some(f64::from(atom.formal_charge())))
@@ -612,24 +629,21 @@ fn sam_with(records: &str) -> Structure {
             (element != Element::H).then(|| element.symbol().to_owned())
         })
         .collect();
-    let real = |unit, value: fn(usize) -> f64| PropertyColumn::Real {
-        unit,
-        values: (0..count).map(|index| Some(value(index))).collect(),
+    let real = |value: fn(usize) -> f64| {
+        PropertyColumn::Real((0..count).map(|index| Some(value(index))).collect())
     };
+    // Each real in its own unit: q and "formal charge" in e, mass in Da,
+    // radius in nm, t in ps, energy in kJ/mol, angle in degrees, and
+    // temperature in K.
     let columns = [
-        (
-            "q",
-            PropertyColumn::Real {
-                unit: PropertyUnit::ElementaryCharge,
-                values: charges,
-            },
-        ),
-        ("mass", real(PropertyUnit::Dalton, sam::mass)),
-        ("radius", real(PropertyUnit::Nanometer, sam::radius)),
-        ("t", real(PropertyUnit::Picosecond, sam::time)),
-        ("energy", real(PropertyUnit::KilojoulePerMole, sam::energy)),
-        ("angle", real(PropertyUnit::Degree, sam::angle)),
-        ("temperature", real(PropertyUnit::Kelvin, sam::temperature)),
+        ("formal charge", PropertyColumn::Real(charges.clone())),
+        ("q", PropertyColumn::Real(charges)),
+        ("mass", real(sam::mass)),
+        ("radius", real(sam::radius)),
+        ("t", real(sam::time)),
+        ("energy", real(sam::energy)),
+        ("angle", real(sam::angle)),
+        ("temperature", real(sam::temperature)),
         ("label", PropertyColumn::String(labels)),
         (
             "flag",
@@ -643,9 +657,7 @@ fn sam_with(records: &str) -> Structure {
     let mut properties = structure.topology_properties_mut();
     let mut atoms = properties.atoms_mut();
     for (name, column) in columns {
-        atoms
-            .insert(PropertyKey::new(name).unwrap(), column)
-            .unwrap();
+        atoms.insert(String::from(name), column).unwrap();
     }
     structure
 }
@@ -972,30 +984,33 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
                 atom.element() == Element::S
             })
         }),
-        each("SAM", "property q < -0.5 e", |atom| atom.charge() == -1),
+        each("SAM", "property q < -0.5", |atom| atom.charge() == -1),
         each("SAM", "property q == 1", |atom| atom.charge() == 1),
-        each("SAM", "property mass >= 20 Da", |atom| {
+        each("SAM", "property \"formal charge\" < -0.5", |atom| {
+            atom.charge() == -1
+        }),
+        each("SAM", "property mass >= 20", |atom| {
             sam::mass(atom.index()) >= 20.0
         }),
-        each("SAM", "property t < 2100 fs", |atom| {
+        each("SAM", "property t < 2.1", |atom| {
             sam::time(atom.index()) < 2.1
         }),
-        each("SAM", "property t 1 ps to 2 ps", |atom| {
+        each("SAM", "property t 1 to 2", |atom| {
             (1.0..=2.0).contains(&sam::time(atom.index()))
         }),
-        each("SAM", "property energy < 10.5 kcal/mol", |atom| {
-            sam::energy(atom.index()) < 10.5 * 4.184
+        each("SAM", "property energy < 43.932", |atom| {
+            sam::energy(atom.index()) < 43.932
         }),
-        each("SAM", "property energy > 50 kJ/mol", |atom| {
+        each("SAM", "property energy > 50", |atom| {
             sam::energy(atom.index()) > 50.0
         }),
-        each("SAM", "property angle >= 1.5 rad", |atom| {
-            sam::angle(atom.index()) >= 1.5_f64.to_degrees()
+        each("SAM", "property angle >= 85.9", |atom| {
+            sam::angle(atom.index()) >= 85.9
         }),
-        each("SAM", "property angle < 45.5 deg", |atom| {
+        each("SAM", "property angle < 45.5", |atom| {
             sam::angle(atom.index()) < 45.5
         }),
-        each("SAM", "property temperature > 300.5 K", |atom| {
+        each("SAM", "property temperature > 300.5", |atom| {
             sam::temperature(atom.index()) > 300.5
         }),
         each("SAM", "property label N S", |atom| {
@@ -1029,25 +1044,20 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
                 .isotope()
                 .is_some_and(|number| (1..=14).contains(&number))
         }),
-        each("SAM", "property radius < 1.55 A", |atom| {
+        each("SAM", "property radius < 0.155", |atom| {
             sam::radius(atom.index()) < 0.155
         }),
-        each("SAM", "property radius >= 2.05 Å", |atom| {
+        each("SAM", "property radius >= 0.205", |atom| {
             sam::radius(atom.index()) >= 0.205
         }),
-        each(
-            "SAM",
-            "property radius 1.05 angstrom to 2.05 angstrom",
-            |atom| (0.105..=0.205).contains(&sam::radius(atom.index())),
-        ),
-        each("SAM", "property radius > 0.305 nm", |atom| {
+        each("SAM", "property radius 0.105 to 0.205", |atom| {
+            (0.105..=0.205).contains(&sam::radius(atom.index()))
+        }),
+        each("SAM", "property radius > 0.305", |atom| {
             sam::radius(atom.index()) > 0.305
         }),
-        each("SAM", "property radius <= 125 pm", |atom| {
+        each("SAM", "property radius <= 0.125", |atom| {
             sam::radius(atom.index()) <= 0.125
-        }),
-        each("SAM", "property radius < 3.05 bohr", |atom| {
-            sam::radius(atom.index()) < 3.05 * 0.052_917_721_090_3
         }),
     ]
 }
@@ -1100,7 +1110,7 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
          # SAM-labelled adds 15N, 13C, and 2H at its first, second, and 28th atoms.\n\
          # Expected sets come from per-atom reference predicates, not from the\n\
          # evaluator. From 1.0 the corpus is append-only: a line never changes or\n\
-         # goes. Every keyword, operator, unit, and class name has a line.\n",
+         # goes. Every keyword, operator, distance unit, and class name has a line.\n",
     );
     for (name, expression, predicate) in cases() {
         let (structure, perception) = &structures[name];
@@ -1427,28 +1437,22 @@ fn polar_hydrogen_takes_thiol_hydrogens() {
 }
 
 #[test]
-fn properties_compare_in_their_units_and_scopes() {
+fn properties_compare_in_their_own_units_and_scopes() {
     let mut topology = smiles::read("CCO", &Default::default()).unwrap().topology;
-    let key = |name: &str| PropertyKey::new(name).unwrap();
+    let key = |name: &str| String::from(name);
     {
         let mut properties = topology.properties_mut();
         let mut atoms = properties.atoms_mut();
         atoms
             .insert(
                 key("q"),
-                PropertyColumn::Real {
-                    unit: PropertyUnit::ElementaryCharge,
-                    values: vec![Some(-0.2), Some(0.1), Some(-0.6)],
-                },
+                PropertyColumn::Real(vec![Some(-0.2), Some(0.1), Some(-0.6)]),
             )
             .unwrap();
         atoms
             .insert(
                 key("radius"),
-                PropertyColumn::Real {
-                    unit: PropertyUnit::Nanometer,
-                    values: vec![Some(0.17), None, Some(0.15)],
-                },
+                PropertyColumn::Real(vec![Some(0.17), None, Some(0.15)]),
             )
             .unwrap();
         atoms
@@ -1484,8 +1488,8 @@ fn properties_compare_in_their_units_and_scopes() {
             .collect::<Vec<_>>()
     };
     assert_eq!(indices("property q < 0"), [0, 2]);
-    assert_eq!(indices("property q < -0.5 e"), [2]);
-    assert_eq!(indices("property radius > 1.6 A"), [0]);
+    assert_eq!(indices("property q < -0.5"), [2]);
+    assert_eq!(indices("property radius > 0.16"), [0]);
     assert_eq!(indices("property radius 0.15"), [2]);
     assert_eq!(indices("property tag x"), [0]);
     assert_eq!(indices("property flag"), [0]);
@@ -1503,14 +1507,27 @@ fn properties_compare_in_their_units_and_scopes() {
         error("property missing 1").kind(),
         AnalysisErrorKind::UnknownProperty { .. }
     ));
-    assert!(matches!(
-        error("property q > 1 nm").kind(),
-        AnalysisErrorKind::PropertyType { .. }
-    ));
-    assert!(matches!(
-        error("property tag 1 nm").kind(),
-        AnalysisErrorKind::PropertyType { .. }
-    ));
+    for text in ["property q > x", "property flag 1"] {
+        assert!(
+            matches!(error(text).kind(), AnalysisErrorKind::PropertyType { .. }),
+            "{text}"
+        );
+    }
+    // A property value has no unit: one after it is a parse error.
+    for text in [
+        "property q > 1 nm",
+        "property radius > 1.6 A",
+        "property tag 1 nm",
+    ] {
+        let error = select::parse(text, SelectParseOptions::default()).unwrap_err();
+        assert_eq!(error.kind(), DiagnosticKind::Syntax, "{text}");
+        assert!(
+            error.to_string().ends_with(
+                "Property values have no unit. Write the number in the property's own unit."
+            ),
+            "{text}: {error}"
+        );
+    }
 }
 
 struct Resolver {

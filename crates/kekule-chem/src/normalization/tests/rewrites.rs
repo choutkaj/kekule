@@ -12,7 +12,7 @@ use crate::{
 };
 use kekule_core::math::Point3;
 use kekule_core::molecule::BondOrder;
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::topology::TopologyEditor;
 use kekule_core::topology::{AtomIndex, BondIndex};
 
@@ -318,7 +318,7 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
         .properties_mut()
         .owner_mut()
         .insert(
-            PropertyKey::new("source").unwrap(),
+            String::from("source"),
             PropertyValue::String("fixture".to_owned()),
         )
         .unwrap();
@@ -326,7 +326,7 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
         .properties_mut()
         .atoms_mut()
         .set_value(
-            PropertyKey::new("label").unwrap(),
+            String::from("label"),
             AtomIndex::new(0),
             Some(PropertyValue::Int(7)),
         )
@@ -336,7 +336,7 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
         .properties_mut()
         .bonds_mut()
         .set_value(
-            PropertyKey::new("source").unwrap(),
+            String::from("source"),
             first_bond,
             Some(PropertyValue::Bool(true)),
         )

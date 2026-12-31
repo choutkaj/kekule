@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kekule_core::diagnostics::{GeometryError, GeometryErrorKind, TopologyMismatch};
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule_core::properties::{PropertyColumn, PropertyValue};
 use kekule_core::structure::periodic;
 use kekule_core::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
@@ -84,13 +84,13 @@ fn making_whole_preserves_complete_metadata_source_and_topology_and_supports_in_
     source_frame
         .properties_mut()
         .owner_mut()
-        .insert(PropertyKey::new("frame").unwrap(), PropertyValue::Int(7))
+        .insert(String::from("frame"), PropertyValue::Int(7))
         .unwrap();
     source_frame
         .properties_mut()
         .atoms_mut()
         .insert(
-            PropertyKey::new("atom").unwrap(),
+            String::from("atom"),
             PropertyColumn::Int(vec![Some(1), Some(2)]),
         )
         .unwrap();
@@ -98,7 +98,7 @@ fn making_whole_preserves_complete_metadata_source_and_topology_and_supports_in_
     source
         .properties_mut()
         .insert(
-            PropertyKey::new("run").unwrap(),
+            String::from("run"),
             PropertyValue::String("original".into()),
         )
         .unwrap();

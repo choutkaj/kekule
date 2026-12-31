@@ -10,7 +10,7 @@ use crate::test_fixtures::{
 };
 use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::math::Point3;
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::topology::Topology;
 use kekule_core::topology::{AtomIndex, BondIndex};
 use kekule_core::{
@@ -365,7 +365,7 @@ fn discrete_chemical_perception_changes_only_perception_state() {
         .properties_mut()
         .owner_mut()
         .insert(
-            PropertyKey::new("perception_purity_fixture").unwrap(),
+            String::from("perception_purity_fixture"),
             PropertyValue::String("molecule property".to_owned()),
         )
         .unwrap();
@@ -373,7 +373,7 @@ fn discrete_chemical_perception_changes_only_perception_state() {
         .properties_mut()
         .atoms_mut()
         .set_value(
-            PropertyKey::new("atom_note").unwrap(),
+            String::from("atom_note"),
             annotated_atom,
             Some(PropertyValue::Bool(true)),
         )
@@ -382,7 +382,7 @@ fn discrete_chemical_perception_changes_only_perception_state() {
         .properties_mut()
         .bonds_mut()
         .set_value(
-            PropertyKey::new("bond_note").unwrap(),
+            String::from("bond_note"),
             annotated_bond,
             Some(PropertyValue::Int(7)),
         )

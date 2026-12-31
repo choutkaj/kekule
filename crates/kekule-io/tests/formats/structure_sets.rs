@@ -5,7 +5,7 @@ use kekule_core::diagnostics::{
     DiagnosticKind, SourceLocation, UnrepresentablePolicy, WriteOmission,
 };
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
-use kekule_core::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule_core::topology::{AtomIndex, AtomSelection};
 use kekule_core::units::{Length, Time};
@@ -199,10 +199,6 @@ fn methanes() -> StructureSet {
     StructureSet::from_structures(structures).unwrap()
 }
 
-fn key(name: &str) -> PropertyKey {
-    PropertyKey::new(name).unwrap()
-}
-
 /// A three-geometry set of one methane carbon, geometry `i` with the own
 /// properties `step` 4 i and `angle` 30 i - 60 degrees.
 fn methane_series() -> StructureSet {
@@ -214,18 +210,12 @@ fn methane_series() -> StructureSet {
         geometry
             .properties_mut()
             .owner_mut()
-            .insert(key("step"), PropertyValue::Int(i64::from(index) * 4))
+            .insert("step", PropertyValue::Int(i64::from(index) * 4))
             .unwrap();
         geometry
             .properties_mut()
             .owner_mut()
-            .insert(
-                key("angle"),
-                PropertyValue::Real {
-                    value: f64::from(index) * 30.0 - 60.0,
-                    unit: PropertyUnit::Degree,
-                },
-            )
+            .insert("angle", PropertyValue::Real(f64::from(index) * 30.0 - 60.0))
             .unwrap();
         geometry
     });
@@ -263,14 +253,13 @@ fn sdf_structure_sets_carry_the_properties_of_their_geometries() {
     }
 
     // Each geometry's own properties are its record's data fields, in key
-    // order, a real's unit beside it, and they read back as the geometry's
-    // own properties.
+    // order, and they read back as the geometry's own properties.
     let series = methane_series();
     let text = sdf::write(&series, SdfWriteOptions::default()).unwrap().0;
     let records = interpret_records(&text);
     let expected = [("-60.0", "0"), ("-30.0", "4"), ("0.0", "8")]
         .map(|(angle, step)| {
-            [("angle", angle), ("angle.unit", "deg"), ("step", step)]
+            [("angle", angle), ("step", step)]
                 .map(|(name, value)| (name.to_owned(), value.to_owned()))
                 .to_vec()
         })
@@ -443,7 +432,7 @@ fn sdf_structure_sets_state_only_what_the_records_state() {
                 .properties()
                 .owner()
                 .iter()
-                .map(|(key, value)| (key.as_str(), value.clone()))
+                .map(|(key, value)| (key, value.clone()))
                 .collect::<Vec<_>>();
             assert_eq!(properties, *expected);
         }
@@ -455,8 +444,8 @@ fn sdf_structure_sets_state_only_what_the_records_state() {
 }
 
 /// A two-geometry methane set whose geometries have the own real `angle`
-/// -1.5 and 0.25 in `unit`.
-fn angle_set(unit: PropertyUnit) -> StructureSet {
+/// -1.5 and 0.25.
+fn angle_set() -> StructureSet {
     let topology = kekule_chem::smiles::read("C", &Default::default())
         .unwrap()
         .topology;
@@ -466,7 +455,7 @@ fn angle_set(unit: PropertyUnit) -> StructureSet {
         geometry
             .properties_mut()
             .owner_mut()
-            .insert(key("angle"), PropertyValue::Real { value, unit })
+            .insert("angle", PropertyValue::Real(value))
             .unwrap();
         geometry
     });
@@ -474,30 +463,19 @@ fn angle_set(unit: PropertyUnit) -> StructureSet {
 }
 
 #[test]
-fn sdf_property_units_are_the_unit_constants() {
-    for &unit in PropertyUnit::ALL {
-        let set = angle_set(unit);
-        let read = sdf_round_trip(&set, SdfWriteOptions::default());
-        assert_eq!(read.len(), 2, "{unit}");
-        for (left, right) in read.iter().zip(&set) {
-            assert_eq!(
-                left.properties().owner(),
-                right.properties().owner(),
-                "{unit}"
-            );
-            let Some(PropertyValue::Real {
-                unit: read_unit, ..
-            }) = left.properties().owner().get(&key("angle"))
-            else {
-                panic!("{unit} gives a real property");
-            };
-            assert_eq!(read_unit.to_string(), unit.to_string());
-        }
+fn sdf_real_properties_round_trip_as_plain_fields() {
+    let set = angle_set();
+    let text = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
+    assert!(!text.contains(".unit"), "{text}");
+    let read = sdf_round_trip(&set, SdfWriteOptions::default());
+    assert_eq!(read.len(), 2);
+    for (left, right) in read.iter().zip(&set) {
+        assert_eq!(left.properties().owner(), right.properties().owner());
     }
 }
 
 #[test]
-fn sdf_unit_fields_that_differ_between_records_name_no_unit() {
+fn sdf_unit_fields_are_plain_fields() {
     let records = [
         methane_record(0.0, &[("angle", "1"), ("angle.unit", "A")]),
         methane_record(1.0, &[("angle", "2"), ("angle.unit", "nm")]),
@@ -506,10 +484,25 @@ fn sdf_unit_fields_that_differ_between_records_name_no_unit() {
     for (geometry, (angle, unit)) in set.iter().zip([(1, "A"), (2, "nm")]) {
         let owner = geometry.properties().owner();
         assert_eq!(owner.len(), 2);
-        assert_eq!(owner.get(&key("angle")), Some(&PropertyValue::Int(angle)));
+        assert_eq!(owner.get("angle"), Some(&PropertyValue::Int(angle)));
         assert_eq!(
-            owner.get(&key("angle.unit")),
+            owner.get("angle.unit"),
             Some(&PropertyValue::String(unit.to_owned()))
+        );
+    }
+    // Reals whose records all name one unit keep the unit field too.
+    let records = [
+        methane_record(0.0, &[("angle", "1.5"), ("angle.unit", "A")]),
+        methane_record(1.0, &[("angle", "2.5"), ("angle.unit", "A")]),
+    ];
+    let set = sdf::structure_set(&records).unwrap();
+    for (geometry, angle) in set.iter().zip([1.5, 2.5]) {
+        let owner = geometry.properties().owner();
+        assert_eq!(owner.len(), 2);
+        assert_eq!(owner.get("angle"), Some(&PropertyValue::Real(angle)));
+        assert_eq!(
+            owner.get("angle.unit"),
+            Some(&PropertyValue::String("A".to_owned()))
         );
     }
 }

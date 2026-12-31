@@ -7,7 +7,7 @@ use std::{
 };
 
 use kekule::alignment::superpose;
-use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::PropertyValue;
 use kekule::structure::{Forces, Positions, StructureSet, StructureView, Velocities};
 use kekule_traj::io::dcd::DcdWriteOptions;
 use kekule_traj::io::trr::{TrrScalarPrecision, TrrWriteOptions};
@@ -295,7 +295,7 @@ fn rejected_saves_leave_no_destination_or_temporary_file() {
     let mut annotated = time_ordered(linear_carbon_topology(3), [Frame::new(Positions::zeros(3))]);
     annotated
         .properties_mut()
-        .insert(PropertyKey::new("run").unwrap(), PropertyValue::Int(2))
+        .insert(String::from("run"), PropertyValue::Int(2))
         .unwrap();
     for (trajectory, expected) in [
         (
@@ -528,13 +528,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
             .unwrap()
             .properties_mut()
             .owner_mut()
-            .insert(
-                PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap(),
-                PropertyValue::Real {
-                    value: 0.0,
-                    unit: PropertyUnit::Dimensionless,
-                },
-            )
+            .insert(String::from(TRR_LAMBDA_PROPERTY), PropertyValue::Real(0.0))
             .unwrap();
     }
     // Save the annotated input so both workflows exercise actual file readers.

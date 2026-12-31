@@ -1,7 +1,6 @@
 //! The messages of failed [`super::StructureSet`] operations.
 
 use crate::diagnostics::{EditError, EditErrorKind};
-use crate::properties::PropertyKey;
 
 impl EditError {
     /// A constructor received no structures.
@@ -13,15 +12,15 @@ impl EditError {
         )
     }
 
-    /// A geometry entering the set has an own property of another type or
-    /// unit than the same property of the other geometries.
-    pub(crate) fn geometry_property_type_mismatch(key: PropertyKey, geometry: usize) -> Self {
+    /// A geometry entering the set has an own property of another type than
+    /// the same property of the other geometries.
+    pub(crate) fn geometry_property_type_mismatch(key: &str, geometry: usize) -> Self {
         let message = format!(
-            "The property \"{key}\" of geometry {geometry} has another type or unit than in the other geometries."
+            "The property {key:?} of geometry {geometry} has another type than in the other geometries."
         );
         Self::new(
             EditErrorKind::SetPropertyTypeMismatch {
-                key,
+                key: key.to_owned(),
                 geometry: Some(geometry),
             },
             message,

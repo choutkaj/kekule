@@ -2,7 +2,7 @@
 use kekule_core::diagnostics::{DiagnosticKind, EditError, Format, FormatError, TopologyMismatch};
 use std::collections::BTreeMap;
 
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyUnit};
+use kekule_core::properties::PropertyColumn;
 use kekule_core::structure::{Geometry, StructureSet};
 
 use super::document::SdfRead;
@@ -44,7 +44,7 @@ pub(crate) fn sdf_structure_set<'a>(
                 geometry
                     .properties_mut()
                     .owner_mut()
-                    .insert(key.clone(), value)
+                    .insert(key, value)
                     .expect("stored cells are valid");
             }
         }
@@ -53,28 +53,15 @@ pub(crate) fn sdf_structure_set<'a>(
 }
 
 /// The columns the records' data fields state, one cell per record, as
-/// [`crate::sdf::structure_set`] describes. A unit field that gives a real
-/// field its unit is no column of its own.
-fn record_columns(records: &[&SdfRead]) -> Vec<(PropertyKey, PropertyColumn)> {
-    // A unit field names its real field's unit even when the unit field's
-    // own name is too long to be a key.
-    let candidate = |name: &str| {
-        PropertyKey::new(name).is_ok()
-            || name
-                .strip_suffix(".unit")
-                .is_some_and(|base| PropertyKey::new(base).is_ok())
-    };
-    // Each candidate name's trimmed value per record; `None` marks a name
-    // that some record repeats.
+/// [`crate::sdf::structure_set`] describes.
+fn record_columns<'a>(records: &[&'a SdfRead]) -> Vec<(&'a str, PropertyColumn)> {
+    // Each name's trimmed value per record; `None` marks a name that some
+    // record repeats.
     let mut fields = BTreeMap::<&str, Option<Vec<Option<&str>>>>::new();
     for (index, record) in records.iter().enumerate() {
         for field in &record.data_fields {
-            let name = field.name();
-            if !candidate(name) {
-                continue;
-            }
             let entry = fields
-                .entry(name)
+                .entry(field.name())
                 .or_insert_with(|| Some(vec![None; records.len()]));
             if let Some(values) = entry {
                 if values[index].is_some() {
@@ -85,10 +72,10 @@ fn record_columns(records: &[&SdfRead]) -> Vec<(PropertyKey, PropertyColumn)> {
             }
         }
     }
-    let fields = fields
+    fields
         .into_iter()
         .filter_map(|(name, values)| Some((name, values?)))
-        .map(|(name, values)| {
+        .filter_map(|(name, values)| {
             // A missing token is a missing cell in a numeric field, so a
             // field of only missing tokens gives no column. Text keeps it.
             let numeric = values
@@ -101,65 +88,12 @@ fn record_columns(records: &[&SdfRead]) -> Vec<(PropertyKey, PropertyColumn)> {
                     value.filter(|value| !value.is_empty() && !(numeric && missing(value)))
                 })
                 .collect::<Vec<_>>();
-            (name, values)
-        })
-        .filter(|(_, values)| values.iter().any(Option::is_some))
-        .collect::<BTreeMap<_, _>>();
-    let mut units = BTreeMap::<&str, PropertyUnit>::new();
-    for (name, values) in &fields {
-        if let Some(unit) = record_unit(&fields, name, values) {
-            units.insert(name, unit);
-        }
-    }
-    fields
-        .iter()
-        .filter(|(name, _)| {
-            !name
-                .strip_suffix(".unit")
-                .is_some_and(|base| units.contains_key(base))
-        })
-        .filter_map(|(name, values)| {
-            // A unit field of no real field is a column only under a key.
-            let key = PropertyKey::new(*name).ok()?;
-            let column = units.get(name).map_or_else(
-                || text_column(values),
-                |&unit| PropertyColumn::Real {
-                    unit,
-                    values: values
-                        .iter()
-                        .map(|value| value.and_then(|value| value.parse().ok()))
-                        .collect(),
-                },
-            );
-            Some((key, column))
+            values
+                .iter()
+                .any(Option::is_some)
+                .then(|| (name, text_column(&values)))
         })
         .collect()
-}
-
-/// The unit of the real field `name`: the one symbol its unit field holds on
-/// exactly the records that have a value of `name`.
-fn record_unit(
-    fields: &BTreeMap<&str, Vec<Option<&str>>>,
-    name: &str,
-    values: &[Option<&str>],
-) -> Option<PropertyUnit> {
-    if !values.iter().flatten().all(|value| real(value).is_some()) {
-        return None;
-    }
-    let symbols = fields.get(format!("{name}.unit").as_str())?;
-    if symbols
-        .iter()
-        .zip(values)
-        .any(|(symbol, value)| symbol.is_some() != value.is_some())
-    {
-        return None;
-    }
-    let mut present = symbols.iter().flatten();
-    let symbol = *present.next()?;
-    if present.any(|other| *other != symbol) {
-        return None;
-    }
-    PropertyUnit::from_symbol(symbol)
 }
 
 /// Whether a value marks a missing number: empty, `NaN`, `N/A`, or `NA`, in
@@ -196,10 +130,7 @@ fn text_column(values: &[Option<&str>]) -> PropertyColumn {
         return PropertyColumn::Int(values);
     }
     if let Some(values) = all(values, real) {
-        return PropertyColumn::Real {
-            unit: PropertyUnit::Dimensionless,
-            values,
-        };
+        return PropertyColumn::Real(values);
     }
     let boolean = |value: &str| match value {
         "true" => Some(true),

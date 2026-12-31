@@ -349,7 +349,7 @@ fn every_codec_writer_refuses_to_continue_after_a_write_cut_off_partway() {
 /// A set of `count` one-carbon geometries, the last with the own value
 /// `bias`.
 fn methane_set_with_last_bias(count: usize) -> kekule::structure::StructureSet {
-    use kekule::properties::{PropertyKey, PropertyValue};
+    use kekule::properties::PropertyValue;
     let topology = Arc::new(
         kekule::smiles::read("C", &Default::default())
             .unwrap()
@@ -359,7 +359,7 @@ fn methane_set_with_last_bias(count: usize) -> kekule::structure::StructureSet {
         Geometry::new(Positions::from_angstrom([Point3::new(index as f64, 0.0, 0.0)]).unwrap())
     });
     let mut set = kekule::structure::StructureSet::from_geometries(topology, geometries).unwrap();
-    let key = PropertyKey::new("bias").unwrap();
+    let key = String::from("bias");
     set.get_mut(count - 1)
         .unwrap()
         .properties_mut()

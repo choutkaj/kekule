@@ -617,7 +617,7 @@ fn every_code_provenance() -> StructureProvenance {
     provenance
 }
 
-/// The folder of the newest native fixture generation: `v2`, then `v2-2`,
+/// The folder of the newest native fixture generation: `v3`, then `v3-2`,
 /// and so on.
 pub(super) fn newest_generation() -> std::path::PathBuf {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

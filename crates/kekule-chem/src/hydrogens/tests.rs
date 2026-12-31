@@ -3,7 +3,7 @@ use crate::perception::Perception;
 use crate::perception::{valence as valence_api, valence::ValenceOptions};
 use crate::test_fixtures::{carbon, element_atom};
 use kekule_core::hydrogens::RetainedHydrogenReason;
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::{
     molecule::{BondOrder, ImplicitHydrogens},
     stereo::{
@@ -40,7 +40,7 @@ fn remove_hydrogens_reports_lossy_hydrogens_as_retained() {
         .properties_mut()
         .atoms_mut()
         .set_value(
-            PropertyKey::new("source").unwrap(),
+            String::from("source"),
             property_hydrogen,
             Some(PropertyValue::String("kept".into())),
         )

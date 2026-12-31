@@ -91,10 +91,7 @@ fn value_ranges_match_what_every_value_of_the_list_matches() {
         assert_eq!(ranges.contains(&compare), expected, "{name}");
     }
     // Reals compare scaled, and properties by cell: neither takes ranges.
-    let real = [ValueMatch::Exact(Literal::Real {
-        value: 1.0,
-        unit: None,
-    })];
+    let real = [ValueMatch::Exact(Literal::Real(1.0))];
     assert!(ValueRanges::new(&real).is_none());
 }
 

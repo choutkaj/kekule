@@ -1,6 +1,6 @@
 //! Typed property columns.
 
-use super::{PropertyUnit, PropertyValue, PropertyValueRef};
+use super::{PropertyValue, PropertyValueRef};
 use crate::diagnostics::{Countable, EditError, IndexOutOfRange};
 
 /// One homogeneous optional-valued property column.
@@ -13,13 +13,8 @@ pub enum PropertyColumn {
     Bool(Vec<Option<bool>>),
     /// Signed integer cells.
     Int(Vec<Option<i64>>),
-    /// Real cells sharing one unit.
-    Real {
-        /// The unit of every value.
-        unit: PropertyUnit,
-        /// The magnitudes, in `unit`.
-        values: Vec<Option<f64>>,
-    },
+    /// Real cells, in the unit the key's documentation states.
+    Real(Vec<Option<f64>>),
     /// UTF-8 string cells.
     String(Vec<Option<String>>),
 }
@@ -30,7 +25,7 @@ impl PropertyColumn {
         match self {
             Self::Bool(values) => values.len(),
             Self::Int(values) => values.len(),
-            Self::Real { values, .. } => values.len(),
+            Self::Real(values) => values.len(),
             Self::String(values) => values.len(),
         }
     }
@@ -45,7 +40,7 @@ impl PropertyColumn {
         match self {
             Self::Bool(values) => values.iter().all(Option::is_none),
             Self::Int(values) => values.iter().all(Option::is_none),
-            Self::Real { values, .. } => values.iter().all(Option::is_none),
+            Self::Real(values) => values.iter().all(Option::is_none),
             Self::String(values) => values.iter().all(Option::is_none),
         }
     }
@@ -76,15 +71,13 @@ impl PropertyColumn {
         Ok(match self {
             Self::Bool(values) => values[index].map(PropertyValueRef::Bool),
             Self::Int(values) => values[index].map(PropertyValueRef::Int),
-            Self::Real { unit, values } => {
-                values[index].map(|value| PropertyValueRef::Real { value, unit: *unit })
-            }
+            Self::Real(values) => values[index].map(PropertyValueRef::Real),
             Self::String(values) => values[index].as_deref().map(PropertyValueRef::String),
         })
     }
 
     pub(super) fn validate(&self) -> Result<(), EditError> {
-        if let Self::Real { values, .. } = self {
+        if let Self::Real(values) = self {
             if let Some(index) = values
                 .iter()
                 .position(|value| value.is_some_and(|value| !value.is_finite()))
@@ -95,39 +88,11 @@ impl PropertyColumn {
         Ok(())
     }
 
-    pub(super) fn converted_to(self, unit: PropertyUnit) -> Result<Self, EditError> {
-        let Self::Real {
-            unit: source_unit,
-            values,
-        } = self
-        else {
-            return Ok(self);
-        };
-        let factor = source_unit
-            .conversion_factor_to(unit)
-            .ok_or_else(|| EditError::incompatible_units(unit, source_unit))?;
-        let values = values
-            .into_iter()
-            .enumerate()
-            .map(|(index, value)| {
-                let converted = value.map(|value| value * factor);
-                if converted.is_some_and(|value| !value.is_finite()) {
-                    return Err(EditError::non_finite_property(Some(index)));
-                }
-                Ok(converted)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self::Real { unit, values })
-    }
-
     pub(super) fn select_indices(&self, indices: &[usize]) -> Self {
         match self {
             Self::Bool(values) => Self::Bool(indices.iter().map(|index| values[*index]).collect()),
             Self::Int(values) => Self::Int(indices.iter().map(|index| values[*index]).collect()),
-            Self::Real { unit, values } => Self::Real {
-                unit: *unit,
-                values: indices.iter().map(|index| values[*index]).collect(),
-            },
+            Self::Real(values) => Self::Real(indices.iter().map(|index| values[*index]).collect()),
             Self::String(values) => {
                 Self::String(indices.iter().map(|index| values[*index].clone()).collect())
             }
@@ -148,13 +113,12 @@ impl PropertyColumn {
                     .map(|index| index.and_then(|index| values[index]))
                     .collect(),
             ),
-            Self::Real { unit, values } => Self::Real {
-                unit: *unit,
-                values: indices
+            Self::Real(values) => Self::Real(
+                indices
                     .iter()
                     .map(|index| index.and_then(|index| values[index]))
                     .collect(),
-            },
+            ),
             Self::String(values) => Self::String(
                 indices
                     .iter()
@@ -168,7 +132,7 @@ impl PropertyColumn {
         match self {
             Self::Bool(values) => values.iter().filter(|value| value.is_some()).count(),
             Self::Int(values) => values.iter().filter(|value| value.is_some()).count(),
-            Self::Real { values, .. } => values.iter().filter(|value| value.is_some()).count(),
+            Self::Real(values) => values.iter().filter(|value| value.is_some()).count(),
             Self::String(values) => values.iter().filter(|value| value.is_some()).count(),
         }
     }
@@ -177,7 +141,7 @@ impl PropertyColumn {
         match self {
             Self::Bool(values) => values[index].is_some(),
             Self::Int(values) => values[index].is_some(),
-            Self::Real { values, .. } => values[index].is_some(),
+            Self::Real(values) => values[index].is_some(),
             Self::String(values) => values[index].is_some(),
         }
     }
@@ -186,7 +150,7 @@ impl PropertyColumn {
         match self {
             Self::Bool(values) => values.resize(len, None),
             Self::Int(values) => values.resize(len, None),
-            Self::Real { values, .. } => values.resize(len, None),
+            Self::Real(values) => values.resize(len, None),
             Self::String(values) => values.resize(len, None),
         }
     }
@@ -195,7 +159,7 @@ impl PropertyColumn {
         match self {
             Self::Bool(values) => values[index] = None,
             Self::Int(values) => values[index] = None,
-            Self::Real { values, .. } => values[index] = None,
+            Self::Real(values) => values[index] = None,
             Self::String(values) => values[index] = None,
         }
     }

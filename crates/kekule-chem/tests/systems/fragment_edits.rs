@@ -6,7 +6,7 @@ use std::sync::Arc;
 use kekule_chem::smiles;
 use kekule_core::diagnostics::{GeometryError, GeometryErrorKind, TopologyMismatch};
 use kekule_core::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{AngleEdit, DihedralEdit, DistanceEdit, Positions, Structure};
 use kekule_core::topology::{AtomIndex, AtomSelection};
 use kekule_core::units::{Angle, Length};
@@ -437,7 +437,7 @@ fn all_edits_preserve_shared_topology_cell_properties_and_chemistry() {
         .properties_mut()
         .owner_mut()
         .insert(
-            PropertyKey::new("test.note").unwrap(),
+            String::from("test.note"),
             PropertyValue::String("preserved".into()),
         )
         .unwrap();

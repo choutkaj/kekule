@@ -24,9 +24,7 @@ use super::{
 use crc32fast::Hasher as Crc32;
 use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource};
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
-use kekule_core::properties::{
-    OwnerProperties, PropertyColumn, PropertyKey, PropertyTable, PropertyUnit, PropertyValue,
-};
+use kekule_core::properties::{OwnerProperties, PropertyColumn, PropertyTable, PropertyValue};
 use kekule_core::structure::{
     Forces, Geometry, GeometryProperties, Positions, Structure, StructureSet, Velocities,
 };
@@ -1033,23 +1031,11 @@ impl<R: Read> Decoder<'_, R> {
 
     // Properties.
 
-    fn unit(&mut self) -> Result<PropertyUnit> {
-        self.entry(Self::unit_fields)
-    }
-
-    fn unit_fields(&mut self) -> Result<PropertyUnit> {
-        let symbol = self.str()?;
-        PropertyUnit::from_symbol(&symbol)
-            .ok_or_else(|| self.invalid(format!("The stored unit {symbol:?} is unknown.")))
-    }
-
-    fn key(&mut self, previous: Option<&PropertyKey>) -> Result<PropertyKey> {
-        let text = self.str()?;
-        let key = PropertyKey::new(text).map_err(|error| {
-            self.invalid("A stored property key is not valid.")
-                .with_source(error)
-        })?;
-        if previous.is_some_and(|previous| previous >= &key) {
+    /// A property key: any string within the string size limit, which
+    /// [`Self::str`] checks before it allocates.
+    fn key(&mut self, previous: Option<&str>) -> Result<String> {
+        let key = self.str()?;
+        if previous.is_some_and(|previous| previous >= key.as_str()) {
             return Err(self.invalid("The stored property keys are not in ascending order."));
         }
         Ok(key)
@@ -1060,7 +1046,7 @@ impl<R: Read> Decoder<'_, R> {
         let mut owner = OwnerProperties::new();
         let mut previous = None;
         for _ in 0..count {
-            let key = self.key(previous.as_ref())?;
+            let key = self.key(previous.as_deref())?;
             let code = self.u8()?;
             // A value of a type this Kekule does not know is skipped.
             if let Some(value) = self.entry(|decoder| decoder.owner_value(code))? {
@@ -1079,11 +1065,7 @@ impl<R: Read> Decoder<'_, R> {
         Ok(Some(match code {
             0 => PropertyValue::Bool(self.bool()?),
             1 => PropertyValue::Int(self.i64()?),
-            2 => {
-                let value = self.f64()?;
-                let unit = self.unit()?;
-                PropertyValue::Real { value, unit }
-            }
+            2 => PropertyValue::Real(self.f64()?),
             3 => PropertyValue::String(self.str()?),
             _ => return Ok(None),
         }))
@@ -1135,7 +1117,7 @@ impl<R: Read> Decoder<'_, R> {
         let mut table = PropertyTable::new(rows);
         let mut previous = None;
         for _ in 0..count {
-            let key = self.key(previous.as_ref())?;
+            let key = self.key(previous.as_deref())?;
             let code = self.u8()?;
             // A column of a type this Kekule does not know is skipped.
             if let Some(column) = self.entry(|decoder| decoder.column(code, rows))? {
@@ -1162,12 +1144,8 @@ impl<R: Read> Decoder<'_, R> {
                 PropertyColumn::Int(self.fixed_cells(&present, i64::from_le_bytes)?)
             }
             2 => {
-                let unit = self.unit()?;
                 let present = self.bits(rows)?;
-                PropertyColumn::Real {
-                    unit,
-                    values: self.fixed_cells(&present, f64::from_le_bytes)?,
-                }
+                PropertyColumn::Real(self.fixed_cells(&present, f64::from_le_bytes)?)
             }
             3 => {
                 let present = self.bits(rows)?;

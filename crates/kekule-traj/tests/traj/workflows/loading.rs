@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyValue};
 use kekule::units::LengthUnit;
 use kekule_traj::io::trr::{TrrLambdaPolicy, TrrReadOptions, TrrWriteOptions, TRR_LAMBDA_PROPERTY};
 use kekule_traj::io::xyz::XyzReadOptions;
@@ -83,7 +83,7 @@ fn loading_retains_trr_cell_vectors_time_step_and_properties() {
         Default::default(),
     )
     .unwrap();
-    let lambda_key = PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap();
+    let lambda_key = String::from(TRR_LAMBDA_PROPERTY);
     for (index, frame) in frames_of(&trajectory).iter().enumerate() {
         let index = index as f64;
         assert!(frame.cell().is_some());
@@ -97,10 +97,7 @@ fn loading_retains_trr_cell_vectors_time_step_and_properties() {
         assert_eq!(frame.step(), Some(index as u64));
         assert_eq!(
             frame.properties().owner().get(&lambda_key),
-            Some(&PropertyValue::Real {
-                value: 0.125 + index * 0.125,
-                unit: PropertyUnit::Dimensionless,
-            })
+            Some(&PropertyValue::Real(0.125 + index * 0.125))
         );
     }
 }
@@ -108,11 +105,8 @@ fn loading_retains_trr_cell_vectors_time_step_and_properties() {
 #[test]
 fn geometries_read_from_a_trr_file_keep_their_lambda_as_their_own_value() {
     let topology = topology(&["C", "H", "O"], &[(0, 1), (0, 2)]);
-    let lambda_key = PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap();
-    let lambda = |index: usize| PropertyValue::Real {
-        value: 0.125 + index as f64 * 0.125,
-        unit: PropertyUnit::Dimensionless,
-    };
+    let lambda_key = String::from(TRR_LAMBDA_PROPERTY);
+    let lambda = |index: usize| PropertyValue::Real(0.125 + index as f64 * 0.125);
     let file = open_indexed_trajectory(
         fixture("mdanalysis-2.9.0-three-atoms.trr"),
         topology,
@@ -139,17 +133,14 @@ fn geometries_read_from_a_trr_file_keep_their_lambda_as_their_own_value() {
     }
     assert_eq!(
         loaded.column(&lambda_key),
-        Some(PropertyColumn::Real {
-            values: vec![Some(0.125), Some(0.25)],
-            unit: PropertyUnit::Dimensionless,
-        })
+        Some(PropertyColumn::Real(vec![Some(0.125), Some(0.25)]))
     );
 }
 
 #[test]
 fn a_lambda_written_to_trr_reads_back_on_each_geometry() {
     let topology = topology(&["C", "H", "O"], &[(0, 1), (0, 2)]);
-    let lambda_key = PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap();
+    let lambda_key = String::from(TRR_LAMBDA_PROPERTY);
     let loaded = read_structure_set(
         fixture("mdanalysis-2.9.0-three-atoms.trr"),
         Arc::clone(&topology),

@@ -221,10 +221,15 @@ pub(super) fn solvate(
             .topology()
             .properties()
             .owner()
-            .iter()
-            .map(|(k, _)| k.clone())
+            .keys()
+            .map(str::to_owned)
             .collect(),
-        cleared_geometry_properties: structure.properties().owner().keys().cloned().collect(),
+        cleared_geometry_properties: structure
+            .properties()
+            .owner()
+            .keys()
+            .map(str::to_owned)
+            .collect(),
     };
     let mut editor = structure.topology().edit();
     // Appending clears owner values, as the report lists.

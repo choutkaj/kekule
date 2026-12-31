@@ -10,17 +10,13 @@ use kekule_core::diagnostics::{
 };
 use kekule_core::math::{Lattice, Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule_core::properties::{PropertyColumn, PropertyValue};
 use kekule_core::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule_core::topology::TopologyEditor;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
 use kekule_core::units::{Area, Length, Time};
 
 const ATOM0: AtomIndex = AtomIndex::new(0);
-
-fn key(name: &str) -> PropertyKey {
-    PropertyKey::new(name).unwrap()
-}
 
 /// Carbon monoxide at the origin and 1 nm along x, its carbon, and its bond.
 fn carbon_monoxide() -> (Structure, AtomIndex, BondIndex) {
@@ -152,20 +148,14 @@ fn geometry_views_write_the_sdf_records_they_always_wrote() {
         carbon_record("0.0000", "") + &carbon_record("1.0000", "")
     );
 
-    // A geometry writes its own properties, a real with its unit, as data
-    // fields.
+    // A geometry writes its own properties as data fields, a real as its
+    // number alone.
     let mut scan = set_at(&[0.0]);
     scan.get_mut(0)
         .unwrap()
         .properties_mut()
         .owner_mut()
-        .insert(
-            key("angle"),
-            PropertyValue::Real {
-                value: 30.0,
-                unit: PropertyUnit::Degree,
-            },
-        )
+        .insert("angle", PropertyValue::Real(30.0))
         .unwrap();
     let views = scan.iter().collect::<Vec<_>>();
     let written = kekule_io::sdf::write(
@@ -174,10 +164,7 @@ fn geometry_views_write_the_sdf_records_they_always_wrote() {
     )
     .unwrap()
     .0;
-    assert_eq!(
-        written,
-        carbon_record("0.0000", ">  <angle>\n30.0\n\n>  <angle.unit>\ndeg\n\n")
-    );
+    assert_eq!(written, carbon_record("0.0000", ">  <angle>\n30.0\n\n"));
 }
 
 #[test]
@@ -217,12 +204,12 @@ fn empty_selections() {
     let mut frames = set_at(&[0.0, 1.0]);
     frames
         .properties_mut()
-        .insert(key("run"), PropertyValue::Int(7))
+        .insert("run", PropertyValue::Int(7))
         .unwrap();
     let none = frames.select([]).unwrap();
     assert!(none.is_empty());
     assert_eq!(none.properties(), frames.properties());
-    assert_eq!(none.column(&key("run")), None);
+    assert_eq!(none.column("run"), None);
     frames.remove(1).unwrap();
     frames.remove(0).unwrap();
     assert!(frames.is_empty());
@@ -272,9 +259,7 @@ fn every_error_reads_as_a_sentence() {
             "The structure has a different topology layout.",
         ),
         (
-            three
-                .replace_positions([single_position(0.0)])
-                .unwrap_err(),
+            three.replace_positions([single_position(0.0)]).unwrap_err(),
             EditErrorKind::LengthMismatch(LengthMismatch::new(Countable::Geometry, 3, 1)),
             "There is 1 geometry instead of 3.",
         ),
@@ -283,10 +268,10 @@ fn every_error_reads_as_a_sentence() {
                 .push(with_energy(2.0, PropertyValue::Int(3)))
                 .unwrap_err(),
             EditErrorKind::SetPropertyTypeMismatch {
-                key: key("energy"),
+                key: "energy".to_owned(),
                 geometry: Some(2),
             },
-            "The property \"energy\" of geometry 2 has another type or unit than in the other geometries.",
+            "The property \"energy\" of geometry 2 has another type than in the other geometries.",
         ),
         (
             invalid.clone(),
@@ -378,9 +363,9 @@ fn geometry_replacement_publishes_the_whole_geometry() {
     let original = Geometry::new(structure.positions().clone());
     let mut set =
         StructureSet::from_geometries(Arc::clone(&topology), [original.clone(), original]).unwrap();
-    let score = key("score");
+    let score = "score";
     set.properties_mut()
-        .insert(score.clone(), PropertyValue::Int(9))
+        .insert(score, PropertyValue::Int(9))
         .unwrap();
     let set_properties = set.properties().clone();
     let original = set.get(0).unwrap().payload().clone();
@@ -389,7 +374,7 @@ fn geometry_replacement_publishes_the_whole_geometry() {
     replacement
         .properties_mut()
         .owner_mut()
-        .insert(score.clone(), PropertyValue::Int(1))
+        .insert(score, PropertyValue::Int(1))
         .unwrap();
     replacement
         .properties_mut()
@@ -430,7 +415,7 @@ fn sets_select_chosen_geometries_of_another_set_without_consuming_it() {
         StructureSet::from_geometries(structure.shared_topology(), frames).unwrap();
     trajectory
         .properties_mut()
-        .insert(key("run"), PropertyValue::Int(7))
+        .insert("run", PropertyValue::Int(7))
         .unwrap();
     // The copy keeps the set properties.
     assert_eq!(
@@ -653,27 +638,24 @@ fn each_geometry_carries_its_own_time_and_step() {
     assert_ne!(timed, Geometry::new(single_position(0.0)));
 }
 
-/// A one-atom geometry at `x` with its own property `energy`.
+/// A one-atom geometry at `x` with its own property `energy`, in kJ/mol.
 fn with_energy(x: f64, value: PropertyValue) -> Geometry {
     let mut geometry = Geometry::new(single_position(x));
     geometry
         .properties_mut()
         .owner_mut()
-        .insert(key("energy"), value)
+        .insert("energy", value)
         .unwrap();
     geometry
 }
 
 fn kilojoules(value: f64) -> PropertyValue {
-    PropertyValue::Real {
-        value,
-        unit: PropertyUnit::KilojoulePerMole,
-    }
+    PropertyValue::Real(value)
 }
 
 #[test]
-fn each_own_property_key_has_one_type_and_unit_across_the_set() {
-    let energy = key("energy");
+fn each_own_property_key_has_one_type_across_the_set() {
+    let energy = String::from("energy");
     let topology = Arc::new(single_atom_topology());
     let mut set = StructureSet::from_geometries(
         Arc::clone(&topology),
@@ -687,25 +669,18 @@ fn each_own_property_key_has_one_type_and_unit_across_the_set() {
     // A column reads the key across the set; a geometry without it is a gap.
     assert_eq!(
         set.column(&energy),
-        Some(PropertyColumn::Real {
-            unit: PropertyUnit::KilojoulePerMole,
-            values: vec![Some(0.0), None, Some(2.0)],
-        })
+        Some(PropertyColumn::Real(vec![Some(0.0), None, Some(2.0)]))
     );
     // Set properties are no geometry properties.
     set.properties_mut()
-        .insert(key("run"), PropertyValue::Int(7))
+        .insert("run", PropertyValue::Int(7))
         .unwrap();
-    assert_eq!(set.column(&key("run")), None);
+    assert_eq!(set.column("run"), None);
 
-    // An edit to another type or unit, even a convertible one, is refused
-    // and changes nothing.
+    // An edit to another type is refused and changes nothing.
     let before = format!("{set:?}");
-    let kilocalories = PropertyValue::Real {
-        value: 1.0,
-        unit: PropertyUnit::KilocaloriePerMole,
-    };
-    for value in [PropertyValue::Int(3), kilocalories.clone()] {
+    let text = PropertyValue::String("1".into());
+    for value in [PropertyValue::Int(3), text.clone()] {
         for index in [0, 1] {
             assert_eq!(
                 set.get_mut(index)
@@ -776,17 +751,8 @@ fn each_own_property_key_has_one_type_and_unit_across_the_set() {
     );
     set.get_mut(0).unwrap().properties_mut().clear();
     assert_eq!(set.column(&energy), None);
-    set.push(with_energy(2.0, kilocalories)).unwrap();
-    assert_eq!(
-        set.replace(2, mismatched),
-        Ok(with_energy(
-            2.0,
-            PropertyValue::Real {
-                value: 1.0,
-                unit: PropertyUnit::KilocaloriePerMole,
-            }
-        ))
-    );
+    set.push(with_energy(2.0, text.clone())).unwrap();
+    assert_eq!(set.replace(2, mismatched), Ok(with_energy(2.0, text)));
     // A selection keeps the rule for the geometries it holds.
     let mut alone = set.select([0]).unwrap();
     alone
@@ -965,13 +931,13 @@ fn structures_reject_rows_of_other_dimensions() {
 fn structure_view_materialization_clones_geometry_and_shares_topology() {
     let mut source = Structure::new(single_atom_topology(), single_position(1.0)).unwrap();
     let topology = source.shared_topology();
-    let score = key("score");
+    let score = "score";
     let atom = topology.atom_ids().next().unwrap();
     source
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .set_value(score.clone(), ATOM0, Some(PropertyValue::Int(4)))
+        .set_value(score, ATOM0, Some(PropertyValue::Int(4)))
         .unwrap();
     let owned = source.as_structure_view().to_structure();
 
@@ -981,13 +947,13 @@ fn structure_view_materialization_clones_geometry_and_shares_topology() {
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .set_value(score.clone(), ATOM0, Some(PropertyValue::Int(8)))
+        .set_value(score, ATOM0, Some(PropertyValue::Int(8)))
         .unwrap();
     source
         .set_position(atom, Point3::new(9.0, 0.0, 0.0))
         .unwrap();
     assert_eq!(
-        owned.properties().atoms().value(&score, ATOM0).unwrap(),
+        owned.properties().atoms().value(score, ATOM0).unwrap(),
         Some(PropertyValue::Int(4))
     );
     assert_eq!(owned.position(atom).unwrap().x, 1.0);

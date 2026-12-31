@@ -4,10 +4,10 @@ use super::super::{FrameTimingPolicy, ZeroBoxPolicy};
 use super::FIELDS;
 use kekule_core::diagnostics::StatePolicies;
 use kekule_core::diagnostics::{UnrepresentablePolicy, UnsupportedContent};
-use kekule_core::properties::PropertyKey;
 use kekule_core::units::Time;
 
-/// Stable frame-property key used to preserve the GROMACS TRR lambda scalar.
+/// The frame-property key that preserves the GROMACS TRR lambda scalar: a
+/// real, unitless, the coupling parameter of a free-energy calculation.
 pub const TRR_LAMBDA_PROPERTY: &str = "gromacs.trr.lambda";
 
 /// Native scalar width used by one TRR writer or frame.
@@ -132,8 +132,4 @@ impl TrrWriteOptions {
             cell: UnrepresentablePolicy::Fail,
         }
     }
-}
-
-pub(super) fn trr_lambda_key() -> PropertyKey {
-    PropertyKey::new(TRR_LAMBDA_PROPERTY).expect("TRR lambda property key is valid")
 }

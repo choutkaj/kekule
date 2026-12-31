@@ -13,7 +13,7 @@ use kekule_chem::stereo::coordinates::{infer_coordinate_stereo, CoordinateStereo
 use kekule_core::hydrogens::RetainedHydrogenReason;
 use kekule_core::math::{Point3, Vector3};
 use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomIndex, ResidueIndex, TopologyEditor};
 use kekule_core::units::Length;
@@ -232,7 +232,7 @@ fn completed(symbol: &str, charge: i8) -> (Draft, AtomIndex, Vec<AtomIndex>) {
 fn selections_with_hydrogens_and_no_changes_are_safe() {
     let (methane, carbon, hydrogens) = completed("C", 0);
     let mut methane = methane.finish();
-    let energy = PropertyKey::new("energy").unwrap();
+    let energy = String::from("energy");
     methane
         .geometry_mut()
         .properties_mut()
@@ -707,7 +707,7 @@ fn fixed_counts_are_materialized_and_restored() {
         .properties_mut()
         .atoms_mut()
         .set_value(
-            PropertyKey::new("charge").unwrap(),
+            String::from("charge"),
             annotated,
             Some(PropertyValue::Int(1)),
         )
