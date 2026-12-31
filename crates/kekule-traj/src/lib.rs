@@ -49,9 +49,6 @@
 //! Ok(rmsf.finish()?)
 //! # }
 //! ```
-#[macro_use]
-extern crate kekule_core;
-
 mod trajectory;
 
 pub mod io;
