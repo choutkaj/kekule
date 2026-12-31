@@ -14,7 +14,8 @@ This release rebuilds the structure layer around one word per concept: a
 of many, with optional log weights and a `Clustering` of its geometries
 beside it.
 The library is five crates under the `kekule` umbrella, and `kekule-traj`
-builds on the public API of `kekule-core` and `kekule-io` alone. Structure
+builds on the public API of `kekule-core`, `kekule-chem` and `kekule-io`
+alone. Structure
 sets read lazily from trajectory files, including files still being
 written. It adds a native binary format, a selection language, a PDB
 writer, XYZ interpretation, builder geometry, non-covalent interactions,
@@ -974,9 +975,10 @@ messages are sentences, and breaking changes run through the workspace.
   `MolfileInterpretation`, `MolfileInterpretationReport`,
   `MolfileAtomMapping`, `MolfileBondMapping`, `SdfDocument`, `SdfRecord`,
   `SdfParseOptions`, `SdfRecordInterpretation` and
-  `SdfRecordInterpretationReport` are removed. Multi-frame XYZ keeps
+  `SdfRecordInterpretationReport` are removed. Multi-frame XYZ kept
   `xyz::parse_str`, `xyz::frames` and `XyzDocument::interpret_structure_set`
-  for now. Readings, texts and writers are unchanged; `sdf::read` fails on
+  until it moved to `kekule-traj` (see Removed). Readings, texts and writers
+  are unchanged; `sdf::read` fails on
   an input of no records or of more than one.
 
 - **Breaking:** Parallel work runs on rayon behind an optional `parallel`
@@ -2020,6 +2022,32 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Removed
 
+- **Breaking:** Multi-frame XYZ is read only by `kekule-traj`, against a
+  caller's topology. `kekule::xyz` keeps `read` of one frame, which
+  `XyzReadOptions::frame` selects, `write` and `write_to` of one structure,
+  `XyzFrameWriter`, and the frame grammar in `xyz::frame`. `XyzDocument`,
+  `XyzFrame`, `XyzAtom`, `XyzFrames`, `XyzParseOptions`, `xyz::parse_str`,
+  `xyz::parse_reader`, `xyz::frames`, `XyzDocument::interpret_structure_set`,
+  `XyzStructureSetInterpretOptions`, `XyzStructureSetInterpretation`,
+  `XyzSource::structure_set`, and `From<&StructureSet>` for `XyzSource` are
+  removed. To read the frames of a file, read its first frame with
+  `xyz::read` and `XyzFrameSelection::First` for the topology, then the
+  frames against it with `kekule_traj::io::read_structure_set`, `XyzReader`,
+  or `IndexedXyzReader`. These check that each frame lists the topology's
+  elements but do not infer its bonds again, so frames whose distances give
+  other bonds no longer fail. Write the geometries of a set as frames with
+  `kekule_traj::io::write_structure_set` or `write_structure_set_to`, or an
+  `XyzWriter`: they write each frame once it is checked rather than checking
+  the whole set first, refuse a set's own properties under every policy, and
+  treat occupancies and B factors as geometry metadata. The parse limits are
+  `XyzReadOptions::max_input_bytes` and `max_atom_records`, with defaults
+  `XyzReadOptions::DEFAULT_MAX_INPUT_BYTES` and `DEFAULT_MAX_ATOM_RECORDS`;
+  `xyz::read` still parses every frame against them, but keeps only the
+  selected one. `kekule_traj::io::xyz::XyzWriter::new` takes an optional
+  `Perception` after the topology, which its report reads inferred hydrogen
+  counts from, as `XyzSource::perception` does, and fails for one of another
+  topology; the format-agnostic writers take none. `kekule-traj` depends on
+  `kekule-chem` for it.
 - **Breaking:** `SmilesRecords::new`, `SdfRecords::new`, and
   `XyzFrames::new` are removed: `smiles::records`, `sdf::records`, and
   `xyz::frames` open a record stream.

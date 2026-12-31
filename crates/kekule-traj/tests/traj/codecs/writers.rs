@@ -77,6 +77,7 @@ fn open<W: Write + Seek + 'static>(
             XyzWriter::new(
                 sink,
                 topology,
+                None,
                 TrajectoryWriteOptions {
                     source_label: Some(label),
                     ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
@@ -413,7 +414,7 @@ fn every_writer_refuses_an_empty_topology_as_unsupported_before_writing() {
         };
         let topology = Arc::clone(&empty);
         let error = match format {
-            TrajectoryFormat::Xyz => XyzWriter::new(&mut sink, topology, options).err(),
+            TrajectoryFormat::Xyz => XyzWriter::new(&mut sink, topology, None, options).err(),
             TrajectoryFormat::Dcd => DcdWriter::new(&mut sink, topology, options).err(),
             TrajectoryFormat::Trr => TrrWriter::new(&mut sink, topology, options).err(),
             TrajectoryFormat::Xtc => XtcWriter::new(&mut sink, topology, options).err(),
