@@ -1525,7 +1525,7 @@ fn topology_atoms_have_the_domains_of_draft_atoms() {
     .to_vec();
     for entry in ["9UOH", "1IRO"] {
         let path = format!(
-            "{}/tests/fixtures/mmcif/{entry}.cif",
+            "{}/../kekule/tests/fixtures/mmcif/{entry}.cif",
             env!("CARGO_MANIFEST_DIR")
         );
         structures.push(

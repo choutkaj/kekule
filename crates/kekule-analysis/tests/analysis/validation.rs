@@ -29,7 +29,10 @@ fn structure(smiles: &str, points: &[[f64; 3]]) -> Structure {
 
 /// A fixture's first coordinate model, as read.
 fn fixture(path: &str) -> Structure {
-    let path = format!("{}/tests/fixtures/{path}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!(
+        "{}/../kekule/tests/fixtures/{path}",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let text = std::fs::read_to_string(&path).unwrap();
     read(&text, path.ends_with(".pdb"))
 }
@@ -326,7 +329,7 @@ fn chain_breaks_leave_polymers_quiet_and_collapsed_hydrogens_are_reported() {
     // Crambin without residue 10: the residues beside the gap are short of
     // valence, as the file leaves them.
     let text = std::fs::read_to_string(format!(
-        "{}/tests/fixtures/pdb/1CRN.pdb",
+        "{}/../kekule/tests/fixtures/pdb/1CRN.pdb",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();
@@ -405,7 +408,7 @@ fn open_polymer_valences_are_reported_on_request() {
     // side chains, its capped ends, and the cysteines and histidines that
     // hold the zinc have complete valences.
     let text = std::fs::read_to_string(format!(
-        "{}/tests/fixtures/pdb/1ZNF-model1.pdb",
+        "{}/../kekule/tests/fixtures/pdb/1ZNF-model1.pdb",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();

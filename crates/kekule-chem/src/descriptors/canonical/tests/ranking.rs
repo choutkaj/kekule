@@ -1,7 +1,7 @@
 use crate::descriptors;
 use crate::perception::{Perceived, Perception};
 use crate::test_fixtures::{carbon, perceive, read_smiles};
-use kekule_core::molecule::{AtomRadical, BondOrder, ImplicitHydrogens};
+use kekule_core::molecule::{AtomRadical, BondOrder};
 use kekule_core::topology::AtomIndex;
 
 #[test]
@@ -86,47 +86,6 @@ fn canonical_ranking_uses_isotope_hydrogens_and_atom_maps() {
         ranking.rank_of(AtomIndex::new(0)),
         ranking.rank_of(AtomIndex::new(1))
     );
-}
-
-#[test]
-fn canonical_ranking_uses_current_hydrogen_counts_without_changing_declarations() {
-    let mut builder = kekule_core::topology::TopologyEditor::new();
-    let mut fixed = carbon();
-    fixed = fixed.with_hydrogens(ImplicitHydrogens::Fixed(3));
-    let fixed = builder.add_atom(fixed).expect("fixed carbon");
-    let inferred = builder.add_atom(carbon()).expect("inferred carbon");
-    builder
-        .add_bond(fixed, inferred, BondOrder::Single)
-        .expect("bond");
-    let molecule = builder.finish().expect("connected graph").0;
-    let unperceived = descriptors::canonical_atom_ranking(
-        Perceived::new(&molecule, &Perception::empty(&molecule)).unwrap(),
-    );
-    assert_ne!(unperceived.rank_of(fixed), unperceived.rank_of(inferred));
-    let perception = perceive(&molecule).expect("ethane-like graph perceives");
-
-    assert_eq!(
-        perception
-            .valence()
-            .and_then(|valence| valence.inferred_hydrogen_count(fixed)),
-        Some(0)
-    );
-    assert_eq!(
-        perception
-            .valence()
-            .and_then(|valence| valence.inferred_hydrogen_count(inferred)),
-        Some(3)
-    );
-    let before = molecule.clone();
-    let ranking =
-        descriptors::canonical_atom_ranking(Perceived::new(&molecule, &perception).unwrap());
-    assert_eq!(ranking.rank_of(fixed), ranking.rank_of(inferred));
-    assert_eq!(molecule, before);
-    assert_eq!(
-        molecule.atom(fixed).unwrap().hydrogens(),
-        ImplicitHydrogens::Fixed(3)
-    );
-    assert!(molecule.atom(inferred).unwrap().hydrogens().is_inferred());
 }
 
 #[test]

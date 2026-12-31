@@ -1,15 +1,12 @@
 use crate::perception::valence as valence_api;
 use crate::perception::Perception;
-use crate::test_fixtures::{
-    carbon, coordinate_axis_graph, element_atom, oxygen, perceive, read_smiles,
-    read_smiles_asserting, read_smiles_component,
+use crate::stereo::cip::{
+    CipAssignment, CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport, CipSkipped,
+    CipSkippedReason,
 };
-use crate::{
-    stereo::cip::{
-        CipAssignment, CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport, CipSkipped,
-        CipSkippedReason,
-    },
-    stereo::coordinates::CoordinateStereoOptions,
+use crate::test_fixtures::{
+    carbon, element_atom, oxygen, perceive, read_smiles, read_smiles_asserting,
+    read_smiles_component,
 };
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
@@ -199,37 +196,6 @@ fn cip_skips_axis_with_equivalent_endpoint_ligands_as_nonstereogenic() {
 }
 
 #[test]
-fn cip_assigns_axis_descriptor_after_coordinate_stereo_materialization() {
-    let (molecule, positions, _axis) = coordinate_axis_graph(true);
-    let (mol, _, materialization_report) =
-        crate::stereo::coordinates::materialize_coordinate_stereo(
-            &molecule,
-            &positions,
-            CoordinateStereoOptions { infer_axes: true },
-        )
-        .expect("coordinate axis materialization");
-    assert_eq!(materialization_report.created_elements.len(), 1);
-
-    let mut perception = perceive_hydrogens(&mol);
-
-    let report = assign_cip(&mol, &mut perception);
-
-    assert_eq!(
-        report.assigned,
-        vec![CipAssignment {
-            element: StereoElementId::new(0),
-            descriptor: StereoDescriptor::P,
-        }]
-    );
-    assert_eq!(
-        perception
-            .cip()
-            .and_then(|cip| cip.cip_descriptor(StereoElementId::new(0))),
-        Some(StereoDescriptor::P)
-    );
-}
-
-#[test]
 fn cip_assigns_pseudo_axis_descriptors_for_pseudoasymmetric_endpoint_ordering() {
     for (orientation, expected) in [
         (AxisOrientation::CounterClockwise, StereoDescriptor::LowerM),
@@ -276,113 +242,6 @@ fn cip_axis_with_two_enantiomorphic_endpoint_pairs_is_absolute() {
             perception.cip().and_then(|cip| cip.cip_descriptor(element)),
             Some(expected)
         );
-    }
-}
-
-#[test]
-fn cip_default_depth_resolves_a_remote_constitutional_difference() {
-    let smiles = format!("F[C@](Cl)({}O){}", "C".repeat(40), "C".repeat(41));
-    let molecule = read_smiles(&smiles).expect("long acyclic ligands");
-    let mut perception = perceive(&molecule).expect("perceive");
-    let previous = perception.clone();
-    let error = crate::stereo::cip::assign_cip_descriptors(
-        &molecule,
-        &mut perception,
-        CipAssignmentOptions {
-            max_depth: 32,
-            ..CipAssignmentOptions::default()
-        },
-    )
-    .expect_err("the distinguishing atom is beyond depth 32");
-    assert!(matches!(
-        cip_failures(&error),
-        [CipAssignmentFailure::LimitExceeded { element, limit }]
-            if *element == StereoElementId::new(0)
-                && limit.resource() == kekule_core::diagnostics::Resource::DigraphDepth
-                && limit.limit() == 32
-    ));
-    assert_eq!(perception, previous);
-    // Cl > F > oxygen-terminated carbon chain > hydrocarbon chain. The
-    // represented orientation gives R, independently checked with RDKit.
-    assert_eq!(
-        assign_cip(&molecule, &mut perception).assigned,
-        vec![CipAssignment {
-            element: StereoElementId::new(0),
-            descriptor: StereoDescriptor::R,
-        }]
-    );
-}
-
-#[test]
-fn cip_stops_at_the_first_distinguishing_shell_within_the_node_budget() {
-    for smiles in ["F[C@](Cl)(CCCO)CCCC", "CCCC[C@@](Cl)(F)CCCO"] {
-        let molecule = read_smiles(smiles).expect("shell regression");
-        let mut perception = perceive(&molecule).expect("perceive");
-        let expected = assign_cip(&molecule, &mut perception);
-        assert_eq!(expected.assigned.len(), 1);
-        let actual = crate::stereo::cip::assign_cip_descriptors(
-            &molecule,
-            &mut perception,
-            CipAssignmentOptions {
-                max_depth: 32,
-                max_nodes: 10,
-            },
-        )
-        .expect("ten ligand nodes suffice to reach the distinguishing oxygen");
-        assert_eq!(actual, expected);
-        let previous = perception.clone();
-        let error = crate::stereo::cip::assign_cip_descriptors(
-            &molecule,
-            &mut perception,
-            CipAssignmentOptions {
-                max_depth: 32,
-                max_nodes: 9,
-            },
-        )
-        .expect_err("the first distinguishing shell must fit in its entirety");
-        assert!(matches!(
-            cip_failures(&error),
-            [CipAssignmentFailure::LimitExceeded { element, limit }]
-                if *element == StereoElementId::new(0)
-                    && limit.resource() == kekule_core::diagnostics::Resource::DigraphNodes
-                    && limit.limit() == 9
-        ));
-        assert_eq!(perception, previous);
-    }
-}
-
-#[test]
-fn cip_depth_limit_cannot_promote_isotope_rule_or_claim_nonstereogenicity() {
-    // The second center, `F[C@](Cl)(CCCC)CCCC`, has two butyls, so
-    // interpretation would drop its `@`.
-    let butyls = read_smiles_asserting(
-        "FC(Cl)(CCCC)CCCC",
-        1,
-        [0, 2, 3, 7].map(|atom| StereoCarrier::Atom(AtomIndex::new(atom))),
-        TetrahedralOrientation::CounterClockwise,
-    );
-    let isotopes = read_smiles("N[C@@H]([13CH2]CCC)CCCCO").expect("depth regression");
-    for molecule in [isotopes, butyls] {
-        let mut perception = perceive(&molecule).expect("perceive");
-        assign_cip(&molecule, &mut perception);
-        let previous = perception.clone();
-        let error = crate::stereo::cip::assign_cip_descriptors(
-            &molecule,
-            &mut perception,
-            CipAssignmentOptions {
-                max_depth: 0,
-                ..CipAssignmentOptions::default()
-            },
-        )
-        .expect_err("a truncated constitutional tie cannot be resolved");
-        assert!(matches!(
-            cip_failures(&error),
-            [CipAssignmentFailure::LimitExceeded { element, limit }]
-                if *element == StereoElementId::new(0)
-                    && limit.resource() == kekule_core::diagnostics::Resource::DigraphDepth
-                    && limit.limit() == 0
-        ));
-        assert_eq!(perception, previous);
     }
 }
 

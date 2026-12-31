@@ -4,6 +4,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod aromaticity;
 mod cip;
 mod coordinate_stereo;
 mod cumulated_chains;
@@ -22,6 +23,7 @@ mod resonance;
 mod rings;
 mod rotatable_bonds;
 mod standardization;
+mod stereo_cleanup;
 mod stereo_edits;
 mod stereo_marks;
 mod tautomers;

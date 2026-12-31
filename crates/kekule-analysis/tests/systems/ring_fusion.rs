@@ -1,14 +1,17 @@
 //! Fusing ring fragments onto bonds of placement drafts.
 use crate::settling::Draft;
-use kekule_analysis::build::placement::{ideal_bond_length, AttachmentSite, FragmentKind};
-use kekule_analysis::build::{fragment, fragments};
+use kekule_analysis::build::fragment;
+use kekule_analysis::build::fragments;
+use kekule_analysis::build::placement::{
+    ideal_bond_length, AttachmentSite, FragmentKind, Placement,
+};
 use kekule_analysis::diagnostics::AnalysisErrorKind;
 use kekule_chem::perception::{Perceived, Perception};
 use kekule_chem::smiles::{self, SmilesWriteOptions};
 use kekule_core::math::{Point3, Vector3};
 use kekule_core::molecule::{BondOrder, ImplicitHydrogens};
 use kekule_core::structure::{Positions, Structure};
-use kekule_core::topology::{AtomIndex, BondIndex, PrunedStereo, Topology};
+use kekule_core::topology::{AtomIndex, BondIndex, PrunedStereo, Topology, TopologyEditor};
 use kekule_core::units::Length;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1037,4 +1040,42 @@ fn the_fusion_bond_joins_two_ring_carbons_away_from_heteroatoms() {
     }
     assert_eq!(fusion_locants("methyl"), None);
     assert_eq!(fusion_locants("phenyl"), None);
+}
+
+/// (E)-2-butene in the xy plane, its methyls opposite: its draft and
+/// positions.
+fn trans_butene() -> (TopologyEditor, Vec<Point3>) {
+    let topology = kekule_chem::smiles::read("C/C=C/C", &Default::default())
+        .unwrap()
+        .topology;
+    let positions = vec![
+        Point3::new(-0.075, 0.13, 0.0),
+        Point3::origin(),
+        Point3::new(0.134, 0.0, 0.0),
+        Point3::new(0.209, -0.13, 0.0),
+    ];
+    (topology.edit(), positions)
+}
+
+#[test]
+fn a_refused_fusion_leaves_the_draft_and_stereo_alone() {
+    let (mut editor, mut positions) = trans_butene();
+    let bond = editor
+        .bonds()
+        .find(|(_, bond)| bond.order() == BondOrder::Double)
+        .unwrap()
+        .0;
+    let published = |editor: &TopologyEditor| editor.clone().finish().unwrap().0;
+    let before = published(&editor);
+    assert_eq!(before.stereo_elements().count(), 1);
+    let points = positions.clone();
+    for name in ["benzene", "methyl"] {
+        let mut placement = Placement::new(&mut editor, &mut positions).unwrap();
+        assert!(placement
+            .fuse_fragment(bond, fragment(name).unwrap())
+            .is_err());
+        assert!(editor.pruned_stereo().is_empty(), "{name}");
+        assert_eq!(published(&editor), before, "{name}");
+        assert_eq!(positions, points, "{name}");
+    }
 }

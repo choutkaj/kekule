@@ -1,16 +1,108 @@
 //! CIP descriptors of stereo read from Molfiles, checked against RDKit.
 
-use crate::test_fixtures::{
-    implicit_h_wedge_geometry_molblock, perceive, rdkit_bms986142_atrop4_molblock,
-    rdkit_bms986142_atrop5_molblock, rdkit_jdq443_atrop1_molblock,
-    rdkit_macrocycle8_ortho_hash_molblock, rdkit_macrocycle8_ortho_wedge_molblock,
-    rdkit_rp6306_atrop3_molblock, rdkit_rp6306_atrop4_molblock, rdkit_rp6306_atrop_molblock,
-    rdkit_zm374979_atrop1_molblock, rdkit_zm374979_atrop2_molblock, read_molfile,
-};
 use kekule_chem::perception::Perception;
 use kekule_chem::stereo::cip::{CipAssignment, CipAssignmentReport};
 use kekule_core::stereo::{StereoDescriptor, StereoElementId};
 use kekule_core::topology::Topology;
+use kekule_io::molfile;
+use std::sync::Arc;
+
+fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
+    Ok(Perception::of(molecule)?)
+}
+
+fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
+    let topology = molfile::read(input, &Default::default())?
+        .structure
+        .shared_topology();
+    exactly_one(Arc::unwrap_or_clone(topology), "molfile")
+}
+
+/// `topology`, which must hold exactly one molecule.
+fn exactly_one(topology: Topology, source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
+    let count = topology.molecule_count();
+    if count != 1 {
+        return Err(format!("expected one molecule from {source}, found {count}").into());
+    }
+    Ok(topology)
+}
+
+fn implicit_h_wedge_geometry_molblock() -> &'static str {
+    "\
+implicit H geometry wedge
+kekule
+
+  4  3  0  0  0  0            999 V2000
+    0.0000    0.0000    0.0000 C   0  0  0  0  0  4  0  0  0  0  0  0
+    1.0000    0.0000    0.0000 F   0  0  0  0  0  0  0  0  0  0  0  0
+   -1.0000   -1.0000    0.0000 Cl  0  0  0  0  0  0  0  0  0  0  0  0
+    0.0000   -1.0000    0.0000 Br  0  0  0  0  0  0  0  0  0  0  0  0
+  1  2  1  6  0  0  0
+  1  3  1  0  0  0  0
+  1  4  1  0  0  0  0
+M  END
+"
+}
+
+fn rdkit_rp6306_atrop_molblock() -> &'static str {
+    include_str!(
+        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/RP-6306_atrop1.mol"
+    )
+}
+
+fn rdkit_rp6306_atrop3_molblock() -> &'static str {
+    include_str!(
+        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/RP-6306_atrop3.mol"
+    )
+}
+
+fn rdkit_rp6306_atrop4_molblock() -> &'static str {
+    include_str!(
+        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/RP-6306_atrop4.mol"
+    )
+}
+
+fn rdkit_bms986142_atrop4_molblock() -> &'static str {
+    include_str!(
+        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/BMS-986142_atrop4.mol"
+    )
+}
+
+fn rdkit_bms986142_atrop5_molblock() -> &'static str {
+    include_str!(
+        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/BMS-986142_atrop5.mol"
+    )
+}
+
+fn rdkit_jdq443_atrop1_molblock() -> &'static str {
+    include_str!(
+        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/JDQ443_atrop1.mol"
+    )
+}
+
+fn rdkit_zm374979_atrop1_molblock() -> &'static str {
+    include_str!(
+        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/ZM374979_atrop1.mol"
+    )
+}
+
+fn rdkit_zm374979_atrop2_molblock() -> &'static str {
+    include_str!(
+        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/ZM374979_atrop2.mol"
+    )
+}
+
+fn rdkit_macrocycle8_ortho_wedge_molblock() -> &'static str {
+    include_str!(
+        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/macrocycle-8-ortho-wedge.mol"
+    )
+}
+
+fn rdkit_macrocycle8_ortho_hash_molblock() -> &'static str {
+    include_str!(
+        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/macrocycle-8-ortho-hash.mol"
+    )
+}
 
 fn assign_cip(mol: &Topology, perception: &mut Perception) -> CipAssignmentReport {
     kekule_chem::stereo::cip::assign_cip_descriptors(mol, perception, Default::default())

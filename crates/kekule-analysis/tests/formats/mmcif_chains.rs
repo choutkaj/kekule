@@ -395,7 +395,10 @@ fn a_molecule_outside_the_hierarchy_takes_a_name_no_chain_states() {
 }
 
 fn mmcif_fixture(name: &str) -> StructureInterpretation {
-    let path = format!("{}/tests/fixtures/mmcif/{name}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!(
+        "{}/../kekule/tests/fixtures/mmcif/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
     mmcif::parse_str(&std::fs::read_to_string(path).unwrap(), Default::default())
         .unwrap()
         .interpret(Default::default())

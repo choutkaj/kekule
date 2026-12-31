@@ -3,23 +3,18 @@
 
 use crate::molfile;
 use crate::test_fixtures::{
-    carbon, element_atom, implicit_h_wedge_geometry_molblock, perceive,
-    rdkit_bms986142_atrop5_molblock, rdkit_macrocycle8_ortho_hash_molblock,
+    implicit_h_wedge_geometry_molblock, rdkit_macrocycle8_ortho_hash_molblock,
     rdkit_macrocycle8_ortho_wedge_molblock, rdkit_rp6306_atrop3_molblock,
-    rdkit_rp6306_atrop_molblock, rdkit_zm374979_atrop1_molblock, rdkit_zm374979_atrop2_molblock,
-    read_molfile, read_molfile_with_report, read_sdf_molecules, read_smiles, test_positions,
-    test_structure, tetrahedral_marked_graph,
+    rdkit_rp6306_atrop_molblock, read_molfile_with_report, read_sdf_molecules, read_smiles,
+    test_positions, test_structure, tetrahedral_marked_graph,
 };
 use kekule_core::math::Point3;
+use kekule_core::stereo::{
+    AxisOrientation, StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation,
+    TetrahedralStereo,
+};
 use kekule_core::structure::Structure;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
-use kekule_core::{
-    molecule::{BondOrder, ImplicitHydrogens},
-    stereo::{
-        AxisOrientation, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
-        TetrahedralOrientation, TetrahedralStereo,
-    },
-};
 
 #[test]
 fn interpretation_assembles_molfile_wedge_into_tetrahedral_element() {
@@ -65,82 +60,6 @@ M  END
         }
         other => panic!("expected tetrahedral stereo, found {other:?}"),
     }
-}
-
-#[test]
-fn canonical_tetrahedral_stereo_is_identical_across_smiles_molfile_and_manual_sources() {
-    let smiles = read_smiles("F[C@](Cl)(Br)I").expect("tetrahedral SMILES should interpret");
-    let expected = smiles
-        .stereo_elements()
-        .next()
-        .expect("SMILES should create canonical tetrahedral stereo")
-        .1
-        .clone();
-
-    let structure = tetrahedral_drawing(&smiles);
-    for written in [
-        molfile::write(
-            &structure,
-            molfile::MolfileWriteOptions {
-                version: molfile::MolfileWriteVersion::V2000,
-                ..molfile::MolfileWriteOptions::default()
-            },
-        )
-        .expect("canonical stereo should project to V2000")
-        .0,
-        molfile::write(
-            &structure,
-            molfile::MolfileWriteOptions {
-                version: molfile::MolfileWriteVersion::V3000,
-                ..molfile::MolfileWriteOptions::default()
-            },
-        )
-        .expect("canonical stereo should project to V3000")
-        .0,
-    ] {
-        let interpreted = read_molfile(&written).expect("projected Molfile should interpret");
-        let actual = interpreted
-            .stereo_elements()
-            .next()
-            .expect("Molfile should recreate canonical tetrahedral stereo")
-            .1;
-        assert_eq!(actual, &expected);
-    }
-
-    let mut manual = kekule_core::topology::TopologyEditor::new();
-    let fluorine = manual
-        .add_atom(element_atom("F"))
-        .expect("atom identifier capacity");
-    let center = manual.add_atom(carbon()).expect("atom identifier capacity");
-    let chlorine = manual
-        .add_atom(element_atom("Cl"))
-        .expect("atom identifier capacity");
-    let bromine = manual
-        .add_atom(element_atom("Br"))
-        .expect("atom identifier capacity");
-    let iodine = manual
-        .add_atom(element_atom("I"))
-        .expect("atom identifier capacity");
-    for carrier in [fluorine, chlorine, bromine, iodine] {
-        manual
-            .add_bond(center, carrier, BondOrder::Single)
-            .expect("tetrahedral carrier bond");
-    }
-    let manual_id = manual
-        .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
-            TetrahedralStereo {
-                center,
-                carriers: [
-                    StereoCarrier::Atom(fluorine),
-                    StereoCarrier::Atom(chlorine),
-                    StereoCarrier::Atom(bromine),
-                    StereoCarrier::Atom(iodine),
-                ],
-                orientation: Some(TetrahedralOrientation::Clockwise),
-            },
-        )))
-        .expect("manual canonical stereo element");
-    assert_eq!(manual.stereo_element(manual_id).unwrap(), &expected);
 }
 
 #[test]
@@ -302,65 +221,6 @@ fn interpretation_prefers_exocyclic_molfile_atropisomeric_axis() {
 }
 
 #[test]
-fn interpretation_materializes_omitted_hydrogen_alongside_atrop_stereo() {
-    let (molecule, report) = read_molfile_with_report(rdkit_bms986142_atrop5_molblock())
-        .expect("source valence defines the omitted hydrogen");
-    assert_eq!(report.created_stereo_elements.len(), 2);
-    assert_eq!(
-        molecule.atom(AtomIndex::new(10)).unwrap().hydrogens(),
-        ImplicitHydrogens::Fixed(1)
-    );
-    assert!(molecule.stereo_elements().any(|(_, element)| matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(8))));
-    let mut perception = perceive(&molecule).unwrap();
-    let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
-        &molecule,
-        &mut perception,
-        Default::default(),
-    )
-    .unwrap();
-    assert_eq!(
-        assigned
-            .assigned
-            .iter()
-            .map(|assignment| assignment.descriptor)
-            .collect::<Vec<_>>(),
-        vec![StereoDescriptor::S, StereoDescriptor::P]
-    );
-}
-
-#[test]
-fn interpretation_preserves_one_ring_endpoint_atrop_and_omitted_hydrogen() {
-    for fixture in [
-        rdkit_zm374979_atrop1_molblock(),
-        rdkit_zm374979_atrop2_molblock(),
-    ] {
-        let (molecule, report) =
-            read_molfile_with_report(fixture).expect("omitted source hydrogen interprets");
-        assert_eq!(report.created_stereo_elements.len(), 2);
-        assert_eq!(
-            molecule.atom(AtomIndex::new(3)).unwrap().hydrogens(),
-            ImplicitHydrogens::Fixed(1)
-        );
-        assert!(molecule.stereo_elements().any(|(_, element)| matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(33))));
-        let mut perception = perceive(&molecule).unwrap();
-        let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
-            &molecule,
-            &mut perception,
-            Default::default(),
-        )
-        .unwrap();
-        assert_eq!(
-            assigned
-                .assigned
-                .iter()
-                .map(|assignment| assignment.descriptor)
-                .collect::<Vec<_>>(),
-            vec![StereoDescriptor::R, StereoDescriptor::M]
-        );
-    }
-}
-
-#[test]
 fn interpretation_assembles_ring_internal_molfile_atrop_axis() {
     for fixture in [
         rdkit_macrocycle8_ortho_wedge_molblock(),
@@ -471,83 +331,6 @@ fn coordinate_tetrahedron(v3000: bool, points: &[[f64; 3]], mark: u8) -> String 
 }
 
 #[test]
-fn molfile_unmarked_3d_tetrahedra_use_shared_geometry_without_installing_perception() {
-    for v3000 in [false, true] {
-        for explicit_count in [3, 4] {
-            let mut descriptors = Vec::new();
-            for reflected in [false, true] {
-                let sign = if reflected { -1.0 } else { 1.0 };
-                let points = [
-                    [0.0, 0.0, 0.0],
-                    [sign, 0.0, 0.0],
-                    [0.0, 1.0, 0.0],
-                    [0.0, 0.0, 1.0],
-                    [-sign, -1.0, -1.0],
-                ];
-                let source = coordinate_tetrahedron(v3000, &points[..=explicit_count], 0);
-                let (molecule, report) = read_molfile_with_report(&source).unwrap();
-                assert_eq!(report.created_stereo_elements.len(), 1);
-                assert!(report.issues.is_empty());
-                if explicit_count == 3 {
-                    assert_eq!(
-                        molecule.atom(AtomIndex::new(0)).unwrap().hydrogens(),
-                        ImplicitHydrogens::Fixed(1)
-                    );
-                }
-                let mut perception = perceive(&molecule).unwrap();
-                let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
-                    &molecule,
-                    &mut perception,
-                    Default::default(),
-                )
-                .unwrap();
-                assert_eq!(assigned.assigned.len(), 1);
-                let descriptor = assigned.assigned[0].descriptor;
-                // Independently checked with RDKit 2026.03.3 from these CTAB
-                // coordinates, including the omitted fourth hydrogen.
-                let expected = if (explicit_count == 3) != reflected {
-                    StereoDescriptor::R
-                } else {
-                    StereoDescriptor::S
-                };
-                assert_eq!(descriptor, expected);
-                descriptors.push(descriptor);
-            }
-            assert_ne!(descriptors[0], descriptors[1]);
-        }
-    }
-}
-
-#[test]
-fn molfile_3d_tetrahedral_inference_is_scale_rotation_and_translation_invariant() {
-    for scale in [1.0e-100, 1.0, 1.0e100] {
-        for rotated in [false, true] {
-            let points = [
-                [0.0, 0.0, 0.0],
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                [0.0, 0.0, 1.0],
-            ]
-            .map(|[x, y, z]| {
-                let [x, y, z] = if rotated { [z, x, y] } else { [x, y, z] };
-                [scale * (x + 2.0), scale * (y - 3.0), scale * (z + 4.0)]
-            });
-            let source = coordinate_tetrahedron(true, &points, 0);
-            let (molecule, _) = read_molfile_with_report(&source).unwrap();
-            let mut perception = perceive(&molecule).unwrap();
-            let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
-                &molecule,
-                &mut perception,
-                Default::default(),
-            )
-            .unwrap();
-            assert_eq!(assigned.assigned.len(), 1);
-            assert_eq!(assigned.assigned[0].descriptor, StereoDescriptor::R);
-        }
-    }
-}
-
-#[test]
 fn molfile_3d_inference_preserves_unknown_and_rejects_degenerate_or_symmetric_sites() {
     for v3000 in [false, true] {
         let points = [
@@ -635,13 +418,6 @@ fn molfile_writers_preserve_unasserted_3d_tetrahedra_as_unknown() {
         }
         assert_eq!(structure, before);
     }
-}
-
-fn wedged_tetrahedron(symbol: &str, charge_code: u8, mirror: bool) -> String {
-    let y = if mirror { -1.0 } else { 1.0 };
-    format!(
-        "stereo drawing\nkekule\n\n  4  3  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 {symbol:<3} 0  {charge_code}  0  0  0  0\n    1.0000    0.0000    0.0000 F   0  0  0  0  0  0\n   -1.0000    0.0000    0.0000 Cl  0  0  0  0  0  0\n    0.0000{y:10.4}    0.0000 Br  0  0  0  0  0  0\n  1  2  1  1  0  0  0\n  1  3  1  0  0  0  0\n  1  4  1  0  0  0  0\nM  END\n"
-    )
 }
 
 fn wedge_drawing(points: &[[f64; 2]], scale: f64, mirror: f64, v3000: bool) -> String {
@@ -765,67 +541,6 @@ fn molfile_specified_tetrahedral_export_requires_a_drawing() {
             result.is_err(),
             "a degenerate drawing cannot preserve specified stereo"
         );
-    }
-}
-
-#[test]
-fn crowded_wedge_drawing_respects_carrier_permutations() {
-    let points = [
-        [6.3981, -0.4499],
-        [6.3820, -1.4914],
-        [7.2641, 0.0501],
-        [6.1950, -0.0800],
-        [5.5320, 0.0501],
-    ];
-    for (order, expected) in [
-        ([2, 3, 4], StereoDescriptor::S),
-        ([3, 4, 2], StereoDescriptor::S),
-        ([4, 2, 3], StereoDescriptor::S),
-        ([2, 4, 3], StereoDescriptor::R),
-        ([4, 3, 2], StereoDescriptor::R),
-        ([3, 2, 4], StereoDescriptor::R),
-    ] {
-        let permuted = [
-            points[0],
-            points[1],
-            points[order[0]],
-            points[order[1]],
-            points[order[2]],
-        ];
-        for v3000 in [false, true] {
-            let source = wedge_drawing(&permuted, 1.0, 1.0, v3000);
-            let molecule = read_molfile(&source).unwrap();
-            let mut perception = perceive(&molecule).unwrap();
-            let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
-                &molecule,
-                &mut perception,
-                Default::default(),
-            )
-            .unwrap();
-            assert_eq!(assigned.assigned.len(), 1);
-            assert_eq!(assigned.assigned[0].descriptor, expected, "{source}");
-        }
-    }
-}
-
-#[test]
-fn molfile_wedges_use_drawing_geometry_for_hydrogen_and_lone_pair_carriers() {
-    // RDKit 2026.03.5 AssignCIPLabels gives S for the original drawing,
-    // and R after reflection, for all four fourth-carrier chemistries.
-    for (symbol, charge_code) in [("C", 0), ("S", 0), ("S", 3), ("P", 0)] {
-        for (mirror, expected) in [(false, StereoDescriptor::S), (true, StereoDescriptor::R)] {
-            let source = wedged_tetrahedron(symbol, charge_code, mirror);
-            let molecule = read_molfile(&source).expect("wedged center interprets");
-            let mut perception = perceive(&molecule).expect("valence perceives");
-            let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
-                &molecule,
-                &mut perception,
-                Default::default(),
-            )
-            .unwrap();
-            assert_eq!(assigned.assigned.len(), 1, "{symbol} {charge_code}");
-            assert_eq!(assigned.assigned[0].descriptor, expected, "{source}");
-        }
     }
 }
 

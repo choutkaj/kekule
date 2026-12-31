@@ -199,42 +199,6 @@ pub(crate) fn rdkit_rp6306_atrop3_molblock() -> &'static str {
     )
 }
 
-pub(crate) fn rdkit_rp6306_atrop4_molblock() -> &'static str {
-    include_str!(
-        "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/RP-6306_atrop4.mol"
-    )
-}
-
-pub(crate) fn rdkit_bms986142_atrop4_molblock() -> &'static str {
-    include_str!(
-        "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/BMS-986142_atrop4.mol"
-    )
-}
-
-pub(crate) fn rdkit_bms986142_atrop5_molblock() -> &'static str {
-    include_str!(
-        "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/BMS-986142_atrop5.mol"
-    )
-}
-
-pub(crate) fn rdkit_jdq443_atrop1_molblock() -> &'static str {
-    include_str!(
-        "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/JDQ443_atrop1.mol"
-    )
-}
-
-pub(crate) fn rdkit_zm374979_atrop1_molblock() -> &'static str {
-    include_str!(
-        "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/ZM374979_atrop1.mol"
-    )
-}
-
-pub(crate) fn rdkit_zm374979_atrop2_molblock() -> &'static str {
-    include_str!(
-        "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/ZM374979_atrop2.mol"
-    )
-}
-
 pub(crate) fn rdkit_macrocycle8_ortho_wedge_molblock() -> &'static str {
     include_str!(
         "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/macrocycle-8-ortho-wedge.mol"

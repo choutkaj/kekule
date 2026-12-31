@@ -19,7 +19,7 @@ use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
 
 fn load(entry: &str) -> Structure {
     let path = format!(
-        "{}/tests/fixtures/mmcif/{entry}.cif",
+        "{}/../kekule/tests/fixtures/mmcif/{entry}.cif",
         env!("CARGO_MANIFEST_DIR")
     );
     kekule_io::mmcif::parse_str(&std::fs::read_to_string(path).unwrap(), Default::default())

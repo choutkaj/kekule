@@ -1,6 +1,7 @@
 //! Molecular formulas, masses, and rotatable bonds.
+use kekule_chem::descriptors;
 use kekule_chem::descriptors::{
-    self, atomic_mass, average_mass, molecular_formula, monoisotopic_mass, RotatableBondOptions,
+    atomic_mass, average_mass, molecular_formula, monoisotopic_mass, RotatableBondOptions,
 };
 use kekule_chem::diagnostics::ChemistryErrorKind;
 use kekule_chem::perception::{Perceived, Perception};
@@ -164,4 +165,53 @@ fn atomic_masses_are_neutral_and_do_not_require_a_molecule() {
     assert_eq!(atomic_mass(carbon, Some(12)).unwrap(), 12.0);
     assert!((atomic_mass(carbon, Some(13)).unwrap() - 13.003_354_835).abs() < 1e-7);
     assert!(atomic_mass(carbon, Some(999)).is_none());
+}
+
+fn carbon() -> Atom {
+    Atom::new(Element::from_symbol("C").expect("carbon should be available"))
+}
+
+fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
+    Ok(Perception::of(molecule)?)
+}
+
+#[test]
+fn canonical_ranking_uses_current_hydrogen_counts_without_changing_declarations() {
+    let mut builder = kekule_core::topology::TopologyEditor::new();
+    let mut fixed = carbon();
+    fixed = fixed.with_hydrogens(ImplicitHydrogens::Fixed(3));
+    let fixed = builder.add_atom(fixed).expect("fixed carbon");
+    let inferred = builder.add_atom(carbon()).expect("inferred carbon");
+    builder
+        .add_bond(fixed, inferred, BondOrder::Single)
+        .expect("bond");
+    let molecule = builder.finish().expect("connected graph").0;
+    let unperceived = descriptors::canonical_atom_ranking(
+        Perceived::new(&molecule, &Perception::empty(&molecule)).unwrap(),
+    );
+    assert_ne!(unperceived.rank_of(fixed), unperceived.rank_of(inferred));
+    let perception = perceive(&molecule).expect("ethane-like graph perceives");
+
+    assert_eq!(
+        perception
+            .valence()
+            .and_then(|valence| valence.inferred_hydrogen_count(fixed)),
+        Some(0)
+    );
+    assert_eq!(
+        perception
+            .valence()
+            .and_then(|valence| valence.inferred_hydrogen_count(inferred)),
+        Some(3)
+    );
+    let before = molecule.clone();
+    let ranking =
+        descriptors::canonical_atom_ranking(Perceived::new(&molecule, &perception).unwrap());
+    assert_eq!(ranking.rank_of(fixed), ranking.rank_of(inferred));
+    assert_eq!(molecule, before);
+    assert_eq!(
+        molecule.atom(fixed).unwrap().hydrogens(),
+        ImplicitHydrogens::Fixed(3)
+    );
+    assert!(molecule.atom(inferred).unwrap().hydrogens().is_inferred());
 }

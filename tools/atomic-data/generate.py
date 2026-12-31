@@ -40,7 +40,7 @@ def main() -> int:
         type=Path,
         default=Path(__file__).resolve().parents[2]
         / "crates"
-        / "kekule"
+        / "kekule-chem"
         / "src"
         / "descriptors"
         / "data.rs",

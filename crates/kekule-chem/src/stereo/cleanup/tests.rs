@@ -1,2 +1,1 @@
 mod represented;
-mod symmetry;

@@ -6,6 +6,8 @@ use kekule_chem::perception::Perception;
 use kekule_core::topology::{AtomIndex, BondIndex};
 
 use crate::support::read_smiles;
+use kekule_core::molecule::BondOrder;
+use kekule_core::molecule::{Atom, Element};
 
 fn detected(smiles: &str) -> Vec<BondIndex> {
     detected_with_options(smiles, RotatableBondOptions::STRICT)
@@ -90,4 +92,54 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
             .bond_ids(),
         expected
     );
+}
+
+fn carbon() -> Atom {
+    Atom::new(Element::from_symbol("C").expect("carbon should be available"))
+}
+
+fn element_atom(symbol: &str) -> Atom {
+    Atom::new(Element::from_symbol(symbol).expect("test element should be available"))
+}
+
+#[test]
+fn unsupported_focus_bond_orders_are_never_rotatable() {
+    for order in [
+        BondOrder::Zero,
+        BondOrder::Double,
+        BondOrder::Triple,
+        BondOrder::Quadruple,
+        BondOrder::Dative,
+    ] {
+        let mut builder = kekule_core::topology::TopologyEditor::new();
+        let atoms = (0..4)
+            .map(|index| {
+                // Sulfur accommodates the high represented valence when the
+                // focus is quadruple; carbon would fail strict perception.
+                let atom = if matches!(index, 1 | 2) {
+                    element_atom("S")
+                } else {
+                    carbon()
+                };
+                builder.add_atom(atom).expect("chain atom")
+            })
+            .collect::<Vec<_>>();
+        builder
+            .add_bond(atoms[0], atoms[1], BondOrder::Single)
+            .expect("left terminal bond");
+        builder
+            .add_bond(atoms[1], atoms[2], order)
+            .expect("focus bond");
+        builder
+            .add_bond(atoms[2], atoms[3], BondOrder::Single)
+            .expect("right terminal bond");
+        let molecule = builder.finish().expect("chain should be connected").0;
+
+        assert!(
+            descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
+                .unwrap()
+                .is_empty(),
+            "{order:?} focus bond should not be rotatable"
+        );
+    }
 }

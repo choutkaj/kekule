@@ -7,7 +7,7 @@ language models can write it from what they already know. An expression is
 parsed once into a `select::SelectionExpr` and evaluated against a topology or a
 structure into a `topology::AtomSelection`.
 
-The API lives in [`kekule::select`](../crates/kekule/src/lib.rs); the
+The API lives in [`kekule::select`](../crates/kekule-analysis/src/select/mod.rs); the
 implementation is in [`select`](../crates/kekule-analysis/src/select/mod.rs).
 
 ```rust

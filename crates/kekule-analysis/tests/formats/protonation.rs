@@ -54,7 +54,7 @@ pub(super) fn residue_sites(
     offset: [f64; 3],
 ) -> Vec<Site> {
     let path = format!(
-        "{}/data/components/{component}.cif",
+        "{}/../kekule-io/data/components/{component}.cif",
         env!("CARGO_MANIFEST_DIR")
     );
     let text = std::fs::read_to_string(path).unwrap();
@@ -1429,7 +1429,10 @@ fn a_hydrogen_and_a_deuterium_at_other_alternate_locations_are_one_site() {
 fn writers_take_the_component_library_readers_use() {
     // A component that only the caller's library has, without OXT: its C
     // keeps no hydrogen, which only that library's readers fix again.
-    let path = format!("{}/data/components/ALA.cif", env!("CARGO_MANIFEST_DIR"));
+    let path = format!(
+        "{}/../kekule-io/data/components/ALA.cif",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let text = std::fs::read_to_string(path)
         .unwrap()
         .replace("data_ALA", "data_XAL")
@@ -1721,7 +1724,10 @@ fn a_base_whose_neutral_form_has_no_hydrogen_there_is_neutral_without_it() {
     // Histidine as a component of the caller's library, which has none of
     // the bundle's tautomers: the imidazolium with +1 on ND1. Without HD1,
     // ND1 is the neutral base, which has no hydrogen there.
-    let path = format!("{}/data/components/HIS.cif", env!("CARGO_MANIFEST_DIR"));
+    let path = format!(
+        "{}/../kekule-io/data/components/HIS.cif",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let text = std::fs::read_to_string(path)
         .unwrap()
         .replace("data_HIS", "data_XHS")
@@ -2676,7 +2682,10 @@ fn aromatic_bond_tables_read_every_protonation_state_as_explicit_orders_do() {
 fn an_amidine_with_one_hydrogen_more_is_the_cation() {
     // Arginine as a component of the caller's library in its neutral form,
     // the imine `CZ=NH2` with one hydrogen, read from the guanidinium.
-    let path = format!("{}/data/components/ARG.cif", env!("CARGO_MANIFEST_DIR"));
+    let path = format!(
+        "{}/../kekule-io/data/components/ARG.cif",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let text = std::fs::read_to_string(path)
         .unwrap()
         .replace("ARG NH2  NH2  N 1 1", "ARG NH2  NH2  N 0 1")

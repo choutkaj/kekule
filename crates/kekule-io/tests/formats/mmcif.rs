@@ -1,8 +1,10 @@
 use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
 
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perceived;
+use kekule_chem::perception::Perception;
 use kekule_core::units::Length;
 use kekule_io::mmcif;
+use kekule_io::mmcif::MmcifParseOptions;
 
 const MINIMAL_MMCIF: &str = r#"
 data_demo
@@ -1243,4 +1245,85 @@ fn mmcif_1ake_preserves_declared_sequence_and_polymer_connectivity() {
     assert_eq!(protein.indices().len(), 3312);
     assert_eq!(a.structure().occupancies(), b.structure().occupancies());
     assert_eq!(a.structure().b_factors(), b.structure().b_factors());
+}
+
+const SINGLE_SITE: &str = "data_x\nloop_\n_entity.id\n_entity.type\n1 water\nloop_\n_struct_asym.id\n_struct_asym.entity_id\nA 1\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n_atom_site.label_entity_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\nO O HOH A 1 1.0 2.0 3.0\n";
+
+#[test]
+fn mmcif_atom_site_row_limit_stops_at_the_first_excess_row() {
+    use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
+    let options = |max_atom_site_rows| MmcifParseOptions {
+        max_atom_site_rows,
+        ..MmcifParseOptions::default()
+    };
+    // Each unterminated quote follows the excess row and is never tokenized.
+    for (input, max_rows, line) in [
+        ("data_x\nloop_\n_atom_site.id\n1\n2\n'open\n", 1, 5),
+        (
+            "data_x\nloop_\n_atom_site.id\n_atom_site.type_symbol\n1 C\n2 'open\n",
+            1,
+            6,
+        ),
+        (
+            "data_x\nloop_\n_atom_site.id\n_atom_site.type_symbol\n1 C\n2\n",
+            1,
+            6,
+        ),
+        (
+            "data_x\nloop_\n_x.id\n_atom_site.id\n1 1\n2 2 'open\n",
+            1,
+            6,
+        ),
+        ("data_x\nloop_\n_atom_site.id\n1\n'open\n", 0, 4),
+    ] {
+        let error = mmcif::parse_str(input, options(max_rows)).unwrap_err();
+        assert_eq!(
+            (error.kind(), error.location(), error.message()),
+            (
+                DiagnosticKind::Limit,
+                Some(SourceLocation::at_line(line)),
+                format!(
+                    "The _atom_site table exceeds its row limit: {} {} of {max_rows}.",
+                    max_rows + 1,
+                    if max_rows == 0 { "row" } else { "rows" }
+                )
+                .as_str()
+            ),
+            "{input:?}"
+        );
+    }
+    for (input, max_rows, tag, rows) in [
+        (
+            "data_x\nloop_\n_atom_site.id\n1\nloop_\n_x.id\n1\n",
+            1,
+            "_atom_site.id",
+            1,
+        ),
+        ("data_x\nloop_\n_atom_site.id\n", 0, "_atom_site.id", 0),
+        ("data_x\nloop_\n_x.id\n1\n2\n", 1, "_x.id", 2),
+    ] {
+        let document = mmcif::parse_str(input, options(max_rows)).unwrap();
+        let table = document.blocks()[0].loop_with_tag(tag).unwrap();
+        assert_eq!(table.row_count(), rows, "{input:?}");
+    }
+}
+
+#[test]
+fn mmcif_readers_enforce_limits_while_reading_and_match_string_parsing() {
+    use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
+    assert_eq!(
+        mmcif::parse_reader(SINGLE_SITE.as_bytes(), Default::default()).unwrap(),
+        mmcif::parse_str(SINGLE_SITE, Default::default()).unwrap()
+    );
+    let limited = MmcifParseOptions {
+        max_input_bytes: 8,
+        ..MmcifParseOptions::default()
+    };
+    let error = mmcif::parse_reader(SINGLE_SITE.as_bytes(), limited).unwrap_err();
+    assert_eq!(
+        (error.kind(), error.location()),
+        (DiagnosticKind::Limit, Some(SourceLocation::at_line(1)))
+    );
+    let error = mmcif::parse_reader([b'd', b'a', 0xff].as_slice(), Default::default()).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::Io);
 }

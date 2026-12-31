@@ -1,6 +1,5 @@
 use crate::descriptors;
-use crate::test_fixtures::{carbon, element_atom, read_smiles};
-use kekule_core::molecule::BondOrder;
+use crate::test_fixtures::{carbon, read_smiles};
 use kekule_core::topology::{AtomIndex, BondIndex};
 
 use crate::descriptors::RotatableBondOptions;
@@ -130,48 +129,6 @@ fn strict_terminal_triple_and_symmetric_group_exclusions_are_applied() {
     assert!(detected("BrC(Br)(Br)CC").is_empty());
     assert!(detected("CC(C)(C)CC").is_empty());
     assert_eq!(detected("CC(C)CC").len(), 1);
-}
-
-#[test]
-fn unsupported_focus_bond_orders_are_never_rotatable() {
-    for order in [
-        BondOrder::Zero,
-        BondOrder::Double,
-        BondOrder::Triple,
-        BondOrder::Quadruple,
-        BondOrder::Dative,
-    ] {
-        let mut builder = kekule_core::topology::TopologyEditor::new();
-        let atoms = (0..4)
-            .map(|index| {
-                // Sulfur accommodates the high represented valence when the
-                // focus is quadruple; carbon would fail strict perception.
-                let atom = if matches!(index, 1 | 2) {
-                    element_atom("S")
-                } else {
-                    carbon()
-                };
-                builder.add_atom(atom).expect("chain atom")
-            })
-            .collect::<Vec<_>>();
-        builder
-            .add_bond(atoms[0], atoms[1], BondOrder::Single)
-            .expect("left terminal bond");
-        builder
-            .add_bond(atoms[1], atoms[2], order)
-            .expect("focus bond");
-        builder
-            .add_bond(atoms[2], atoms[3], BondOrder::Single)
-            .expect("right terminal bond");
-        let molecule = builder.finish().expect("chain should be connected").0;
-
-        assert!(
-            descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
-                .unwrap()
-                .is_empty(),
-            "{order:?} focus bond should not be rotatable"
-        );
-    }
 }
 
 #[test]
