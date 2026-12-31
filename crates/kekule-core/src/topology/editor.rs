@@ -857,30 +857,32 @@ impl TopologyEditor {
     /// # Panics
     ///
     /// When `id` names no live bond.
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub fn reverse_bond_storage(&mut self, id: BondIndex) {
         let bond = self.graph.bond_mut(id).expect("reversed bond is live");
         std::mem::swap(&mut bond.a, &mut bond.b);
     }
 
-    /// [`Self::set_bond_order`] without settling hydrogen counts. Not part of
-    /// the API.
-    #[doc(hidden)]
-    pub fn set_order_unsettled(
-        &mut self,
-        id: BondIndex,
-        order: BondOrder,
-    ) -> Result<(), EditError> {
-        let bond = self.require_bond(id)?;
-        if bond.order == order {
-            return Ok(());
+    test_support_fn! {
+        /// [`Self::set_bond_order`] without settling hydrogen counts. Not part of
+        /// the API.
+        fn set_order_unsettled(
+            &mut self,
+            id: BondIndex,
+            order: BondOrder,
+        ) -> Result<(), EditError> {
+            let bond = self.require_bond(id)?;
+            if bond.order == order {
+                return Ok(());
+            }
+            self.take_stereo_baseline();
+            self.chemistry_changed();
+            self.graph.bond_mut(id).expect("checked bond").order = order;
+            self.prune_stereo_for_bond(id);
+            self.prune_invalid_cumulenes();
+            Ok(())
         }
-        self.take_stereo_baseline();
-        self.chemistry_changed();
-        self.graph.bond_mut(id).expect("checked bond").order = order;
-        self.prune_stereo_for_bond(id);
-        self.prune_invalid_cumulenes();
-        Ok(())
     }
 
     /// Rewires a bond to new endpoints, keeping its order; see

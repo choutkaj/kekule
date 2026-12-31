@@ -18,16 +18,17 @@ pub struct TopologyProperties {
 }
 
 impl TopologyProperties {
-    /// Empty annotations with the given numbers of atom, bond, chain, and
-    /// residue rows. Not part of the API.
-    #[doc(hidden)]
-    pub fn with_rows(atoms: usize, bonds: usize, chains: usize, residues: usize) -> Self {
-        Self {
-            owner: OwnerProperties::new(),
-            atoms: PropertyTable::new(atoms),
-            bonds: PropertyTable::new(bonds),
-            chains: PropertyTable::new(chains),
-            residues: PropertyTable::new(residues),
+    test_support_fn! {
+        /// Empty annotations with the given numbers of atom, bond, chain, and
+        /// residue rows. Not part of the API.
+        fn with_rows(atoms: usize, bonds: usize, chains: usize, residues: usize) -> Self {
+            Self {
+                owner: OwnerProperties::new(),
+                atoms: PropertyTable::new(atoms),
+                bonds: PropertyTable::new(bonds),
+                chains: PropertyTable::new(chains),
+                residues: PropertyTable::new(residues),
+            }
         }
     }
 

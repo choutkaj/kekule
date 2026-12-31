@@ -36,6 +36,9 @@ workspace = true
 # Runs independent work on rayon. Every result equals the single-threaded one,
 # for every thread count.
 parallel = ["dep:rayon"]
+# Exists for the tests of this workspace's crates and is not API: it makes the
+# hidden editor and view methods they inject malformed state with public.
+test-support = []
 
 [dependencies]
 rayon = { workspace = true, optional = true }

@@ -59,20 +59,23 @@ below it: an item a higher crate needs is a public, checked operation of the
 lower one, and an operation that needs a higher crate moves up (alignment is a
 function of `kekule-analysis`, not a method of `StructureSet`). Plumbing that
 only the workspace's own crates share, such as error constructors,
-cancellation and parallel helpers, reader steps, editor internals, the fields
-native persistence reads, and the unchecked edits tests inject malformed state
-with, is public but `#[doc(hidden)]`, outside the API, and may change in any
-release; it is never a second path to a documented item. Hidden plumbing only
+cancellation and parallel helpers, reader steps, editor internals, and the
+fields native persistence reads, is public but `#[doc(hidden)]`, outside the
+API, and may change in any release; it is never a second path to a documented
+item. Methods that only the tests of other workspace crates call, such as the
+unchecked edits that inject malformed state, are not public in a normal build:
+they are public, and hidden, only with their crate's `test-support` feature,
+which only those crates' dev-dependencies enable. Hidden plumbing only
 shrinks: an invariant test holds each crate's count of `#[doc(hidden)]` items
-at a checked-in number, a change that hides fewer lowers it, and no change
-raises it. Readers build topologies with the public editor and call the public
-kernels of `kekule-chem`. SMILES and SMARTS live in `kekule-chem` because
-canonical labels, tautomers, and standardization use them. Trajectories are a
-separate crate because their codecs need only a geometry and a frame grammar;
-multi-frame XYZ is read only there, with the frame grammar of
-`kekule_io::xyz`. Potentials are a contract crate so that molecular mechanics,
-implicit solvent, and later quantum or machine-learned potentials stay
-separate crates of their own.
+in a normal build at a checked-in number, a change that hides fewer lowers it,
+and no change raises it. Readers build topologies with the public editor and
+call the public kernels of `kekule-chem`. SMILES and SMARTS live in
+`kekule-chem` because canonical labels, tautomers, and standardization use
+them. Trajectories are a separate crate because their codecs need only a
+geometry and a frame grammar; multi-frame XYZ is read only there, with the
+frame grammar of `kekule_io::xyz`. Potentials are a contract crate so that
+molecular mechanics, implicit solvent, and later quantum or machine-learned
+potentials stay separate crates of their own.
 
 Optional features are `parallel` in `kekule-core` and the crates above it,
 which runs independent work on `rayon`, and `kekule-nagl`'s `ash`, which bundles

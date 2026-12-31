@@ -330,18 +330,20 @@ impl TopologyEditor {
         );
     }
 
-    /// A dense copy of the draft without publication's checks or
-    /// canonicalization, for internal algorithms that read a draft as a
-    /// topology. Indices are renumbered as at publication; a draft without
-    /// removals keeps them. Not part of the API: tests of the workspace
-    /// crates read drafts with it.
-    #[doc(hidden)]
-    pub fn snapshot(&self) -> (Topology, EditMap) {
-        self.clone().into_dense()
+    test_support_fn! {
+        /// A dense copy of the draft without publication's checks or
+        /// canonicalization, for internal algorithms that read a draft as a
+        /// topology. Indices are renumbered as at publication; a draft without
+        /// removals keeps them. Not part of the API: tests of the workspace
+        /// crates read drafts with it.
+        fn snapshot(&self) -> (Topology, EditMap) {
+            self.clone().into_dense()
+        }
     }
 
     /// Publishes without checks or canonicalization, for tests that perceive
     /// or inject what publication would reject. Not part of the API.
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub fn into_unchecked(self) -> Topology {
         self.into_dense().0

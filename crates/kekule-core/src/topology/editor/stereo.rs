@@ -216,22 +216,24 @@ impl TopologyEditor {
         Ok(previous)
     }
 
-    /// Stores `element` in place of element `id` without validation or
-    /// canonicalization, for hydrogen transforms that rename a carrier while
-    /// its graph atom is about to change; publication validates the result.
-    /// Not part of the API: tests of the workspace crates inject malformed
-    /// stereo with it.
-    #[doc(hidden)]
-    pub fn set_stereo_element_unchecked(&mut self, id: StereoElementId, element: StereoElement) {
-        *self
-            .graph
-            .stereo_element_mut(id)
-            .expect("live stereo element") = element;
+    test_support_fn! {
+        /// Stores `element` in place of element `id` without validation or
+        /// canonicalization, for hydrogen transforms that rename a carrier while
+        /// its graph atom is about to change; publication validates the result.
+        /// Not part of the API: tests of the workspace crates inject malformed
+        /// stereo with it.
+        fn set_stereo_element_unchecked(&mut self, id: StereoElementId, element: StereoElement) {
+            *self
+                .graph
+                .stereo_element_mut(id)
+                .expect("live stereo element") = element;
+        }
     }
 
     /// Stores `element` as a new stereo element without validation or
     /// canonicalization. Not part of the API: tests of the workspace crates
     /// inject what checked editing rejects, and publication validates it.
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub fn push_stereo_element_unchecked(&mut self, element: StereoElement) -> StereoElementId {
         self.chemistry_changed();

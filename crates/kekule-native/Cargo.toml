@@ -43,5 +43,7 @@ kekule-io.workspace = true
 # Documentation examples use the umbrella paths. A path-only dependency is
 # dropped from the package.
 kekule = { path = "../kekule" }
+# The unit tests read and build stored rows with the hidden methods of `test-support`.
+kekule-core = { workspace = true, features = ["test-support"] }
 # The test support runs work on pools of several sizes.
 rayon.workspace = true

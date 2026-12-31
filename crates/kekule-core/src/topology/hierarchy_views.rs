@@ -202,10 +202,11 @@ impl<'a> ResidueView<'a> {
         self.topology.hierarchy.residue_atoms(self.index)
     }
 
-    /// This residue's label row. Not part of the API.
-    #[doc(hidden)]
-    pub fn labels(self) -> &'a ResidueLabels {
-        &self.record().labels
+    test_support_fn! {
+        /// This residue's label row. Not part of the API.
+        fn labels(self) -> &'a ResidueLabels {
+            &self.record().labels
+        }
     }
 
     fn record(self) -> &'a super::hierarchy::ResidueRecord {
