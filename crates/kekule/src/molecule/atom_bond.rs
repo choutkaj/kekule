@@ -218,7 +218,7 @@ impl AtomRadical {
 
     /// Whether the multiplicity says more than the electron count does: a
     /// single electron's doublet is implied, any other assertion is not.
-    pub(crate) const fn has_explicit_spin(self) -> bool {
+    pub const fn has_explicit_spin(self) -> bool {
         self.spin_multiplicity.is_some() && self.electron_count != 1
     }
 }
@@ -265,11 +265,14 @@ impl Bond {
         self.order
     }
 
-    pub(crate) fn connects(&self, a: AtomIndex, b: AtomIndex) -> bool {
+    /// Whether the bond joins `a` and `b`, in either order.
+    pub fn connects(&self, a: AtomIndex, b: AtomIndex) -> bool {
         (self.a == a && self.b == b) || (self.a == b && self.b == a)
     }
 
-    pub(crate) fn other_atom(&self, atom: AtomIndex) -> AtomIndex {
+    /// The end of the bond that is not `atom`; the first end, `a`, when
+    /// `atom` is not an end.
+    pub fn other_atom(&self, atom: AtomIndex) -> AtomIndex {
         if self.a == atom {
             self.b
         } else {

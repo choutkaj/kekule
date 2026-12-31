@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The threads independent work may spread over: rayon's current pool with
 /// the `parallel` feature, one without it.
-pub(crate) fn threads() -> usize {
+pub fn threads() -> usize {
     #[cfg(feature = "parallel")]
     {
         rayon::current_num_threads().max(1)
@@ -24,7 +24,7 @@ pub(crate) fn threads() -> usize {
 }
 
 /// `work(index)` for every index of `0..count`, in index order.
-pub(crate) fn map<R: Send>(count: usize, work: impl Fn(usize) -> R + Sync + Send) -> Vec<R> {
+pub fn map<R: Send>(count: usize, work: impl Fn(usize) -> R + Sync + Send) -> Vec<R> {
     #[cfg(feature = "parallel")]
     {
         use rayon::prelude::*;
@@ -38,7 +38,7 @@ pub(crate) fn map<R: Send>(count: usize, work: impl Fn(usize) -> R + Sync + Send
 /// Splits `0..len` into at most [`threads`] contiguous ranges of at least
 /// `min_chunk` items, runs `work` on each, and returns the results in range
 /// order. Too little work for two ranges runs `work(0..len)` alone.
-pub(crate) fn map_ranges<R: Send>(
+pub fn map_ranges<R: Send>(
     len: usize,
     min_chunk: usize,
     work: impl Fn(Range<usize>) -> R + Sync + Send,
@@ -49,7 +49,7 @@ pub(crate) fn map_ranges<R: Send>(
 
 /// [`map_ranges`] over `0..weights.len()`, with ranges of near-equal total
 /// weight instead of near-equal length, and no least length.
-pub(crate) fn map_weighted_ranges<R: Send>(
+pub fn map_weighted_ranges<R: Send>(
     weights: &[usize],
     work: impl Fn(Range<usize>) -> R + Sync + Send,
 ) -> Vec<R> {
@@ -93,26 +93,33 @@ fn chunk_count(threads: usize, len: usize, min_chunk: usize) -> usize {
 /// results cannot matter, because the stage reports the first failure in
 /// item order.
 #[derive(Debug)]
-pub(crate) struct FirstFailure(AtomicUsize);
+pub struct FirstFailure(AtomicUsize);
+
+impl Default for FirstFailure {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl FirstFailure {
-    pub(crate) const fn new() -> Self {
+    /// A stage with no failure yet.
+    pub const fn new() -> Self {
         Self(AtomicUsize::new(usize::MAX))
     }
 
-    pub(crate) fn record(&self, index: usize) {
+    pub fn record(&self, index: usize) {
         self.0.fetch_min(index, Ordering::Relaxed);
     }
 
     /// Whether an item before `index` has failed.
-    pub(crate) fn precedes(&self, index: usize) -> bool {
+    pub fn precedes(&self, index: usize) -> bool {
         self.0.load(Ordering::Relaxed) < index
     }
 }
 
 /// Why a work item stopped before its last index.
 #[derive(Debug)]
-pub(crate) enum Stop<E> {
+pub enum Stop<E> {
     /// An index failed with this error.
     Error(E),
     /// An earlier work item's index failed, so this item's results cannot
@@ -129,7 +136,7 @@ impl<E> From<E> for Stop<E> {
 impl<E> Stop<E> {
     /// The error of the first stopped work item in order. A superseded item
     /// always follows the failed one that superseded it.
-    pub(crate) fn into_error(self) -> E {
+    pub fn into_error(self) -> E {
         match self {
             Self::Error(error) => error,
             Self::Superseded => unreachable!("a failed work item precedes every superseded one"),

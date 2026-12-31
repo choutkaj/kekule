@@ -8,7 +8,7 @@ use crate::molecule::BondOrder;
 /// The sentence for the `field` of a geometry that `format` cannot carry: of
 /// the 1-based geometry `geometry` of a set, or of a lone geometry for `None`.
 /// Set properties belong to the whole set.
-pub(crate) fn unrepresentable_state(
+pub fn unrepresentable_state(
     format: impl std::fmt::Display,
     field: GeometryField,
     geometry: Option<usize>,
@@ -27,7 +27,7 @@ pub(crate) fn unrepresentable_state(
 
 /// The name of a bond order in a sentence, such as `double` in `the double
 /// order of bond 3`.
-pub(crate) fn bond_order_name(order: BondOrder) -> &'static str {
+pub fn bond_order_name(order: BondOrder) -> &'static str {
     match order {
         BondOrder::Zero => "zero",
         BondOrder::Single => "single",
@@ -39,7 +39,8 @@ pub(crate) fn bond_order_name(order: BondOrder) -> &'static str {
 }
 
 /// A formal charge in e with its sign, such as `+1`; zero is `0`.
-pub(crate) struct Signed(pub(crate) i8);
+#[derive(Debug, Clone, Copy)]
+pub struct Signed(pub i8);
 
 impl fmt::Display for Signed {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -52,7 +53,7 @@ impl fmt::Display for Signed {
 
 /// A count written with thousands separators, such as `69,248,000`.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Count(pub(crate) usize);
+pub struct Count(pub usize);
 
 impl fmt::Display for Count {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

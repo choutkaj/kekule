@@ -54,7 +54,8 @@ impl ValenceViolation {
     }
 
     /// The same violation of `atom`, as when publication renumbers atoms.
-    pub(crate) fn with_atom(mut self, atom: AtomIndex) -> Self {
+    #[doc(hidden)]
+    pub fn with_atom(mut self, atom: AtomIndex) -> Self {
         match &mut self {
             Self::InvalidFormalCharge { atom: old, .. }
             | Self::ValenceExceeded { atom: old, .. }

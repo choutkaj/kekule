@@ -6,7 +6,8 @@ use crate::diagnostics::{CapacityExceeded, Countable};
 
 /// An identifier defined by `fixed_u32_id!`: its inherent `new`, `raw`, and
 /// `index` for generic code, and `from_index` for the crate.
-pub(crate) trait FixedId: Copy + Ord {
+#[doc(hidden)]
+pub trait FixedId: Copy + Ord {
     fn new(raw: u32) -> Self;
     fn raw(self) -> u32;
     fn index(self) -> usize {
@@ -19,6 +20,10 @@ pub(crate) trait FixedId: Copy + Ord {
     }
 }
 
+/// Defines a `u32` identifier type; exported for the other kekule crates,
+/// not part of the API.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! fixed_u32_id {
     ($(#[$meta:meta])* $name:ident) => {
         $(#[$meta])*
@@ -45,7 +50,7 @@ macro_rules! fixed_u32_id {
             }
         }
 
-        impl crate::fixed_u32_id::FixedId for $name {
+        impl $crate::fixed_u32_id::FixedId for $name {
             fn new(raw: u32) -> Self {
                 Self(raw)
             }
@@ -55,7 +60,7 @@ macro_rules! fixed_u32_id {
         }
     };
     ($(#[$meta:meta])* $name:ident, $display:literal) => {
-        fixed_u32_id!($(#[$meta])* $name);
+        $crate::fixed_u32_id!($(#[$meta])* $name);
 
         impl std::fmt::Display for $name {
             fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -67,7 +72,8 @@ macro_rules! fixed_u32_id {
 
 /// The ID at position `index`, which a collection of `index` items allocates
 /// next.
-pub(crate) fn checked_id<T: FixedId>(index: usize, kind: Countable) -> Result<T, CapacityExceeded> {
+#[doc(hidden)]
+pub fn checked_id<T: FixedId>(index: usize, kind: Countable) -> Result<T, CapacityExceeded> {
     u32::try_from(index)
         .map(T::new)
         .map_err(|_| CapacityExceeded::new(kind))

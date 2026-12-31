@@ -306,7 +306,7 @@ impl TopologyEditor {
     }
 
     /// Removes every stereo element and group, restarting their IDs.
-    pub(crate) fn clear_stereo(&mut self) {
+    pub fn clear_stereo(&mut self) {
         self.chemistry_changed();
         self.graph.clear_stereo();
         self.removed.stereo_elements.clear();
@@ -337,13 +337,6 @@ impl TopologyEditor {
     #[cfg(test)]
     pub(crate) fn into_unchecked(self) -> Topology {
         self.into_dense().0
-    }
-
-    /// [`Self::snapshot`] of a draft that has removed no atoms or bonds, so
-    /// the copy keeps their indices.
-    pub(crate) fn snapshot_keeping_ids(&self) -> Topology {
-        debug_assert!(self.removed.atoms.is_empty() && self.removed.bonds.is_empty());
-        self.snapshot().0
     }
 
     /// Applies the removals and renumbers once.

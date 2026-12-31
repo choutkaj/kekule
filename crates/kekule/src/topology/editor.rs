@@ -167,7 +167,7 @@ impl TopologyEditor {
 
     /// Whether graph edits settle fixed implicit-hydrogen counts; see
     /// [`Self::unsettled`].
-    pub(crate) fn set_settles(&mut self, settles: bool) {
+    pub fn set_settles(&mut self, settles: bool) {
         self.settles = settles;
         if !settles {
             self.hydrogen_deficits.clear();

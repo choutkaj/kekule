@@ -31,11 +31,10 @@ mod represented;
 
 pub use cleanup::StereoSearchOptions;
 pub use ids::{StereoElementId, StereoGroupId};
-pub(crate) use represented::StereoFocus;
 pub use represented::{
     has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,
     AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter,
     DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementKind, StereoGroup, StereoGroupKind, StereoViolation, TetrahedralOrientation,
-    TetrahedralStereo,
+    StereoElementKind, StereoFocus, StereoGroup, StereoGroupKind, StereoViolation,
+    TetrahedralOrientation, TetrahedralStereo,
 };

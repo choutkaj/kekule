@@ -31,7 +31,8 @@ mod scalar;
 
 pub use length_unit::LengthUnit;
 pub use scalar::{Angle, Area, Charge, Length, MolarEnergy, Temperature, Time};
-pub(crate) use scalar::{ANGSTROM_PER_NM, NM_PER_ANGSTROM};
+#[doc(hidden)]
+pub use scalar::{ANGSTROM_PER_NM, NM_PER_ANGSTROM};
 
 #[cfg(test)]
 mod tests;

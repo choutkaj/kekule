@@ -75,7 +75,15 @@ impl Default for Topology {
 /// The identity of one topology layout: minted by each build or chemical
 /// edit and kept by property edits and clones; a perception records it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct LayoutId(u64);
+#[doc(hidden)]
+pub struct LayoutId(u64);
+
+impl Topology {
+    #[doc(hidden)]
+    pub fn layout_id(&self) -> LayoutId {
+        self.layout
+    }
+}
 
 impl LayoutId {
     pub(crate) fn mint() -> Self {

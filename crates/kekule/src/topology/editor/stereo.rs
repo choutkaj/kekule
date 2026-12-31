@@ -633,8 +633,15 @@ impl TopologyEditor {
         )
     }
 
-    /// [`validate_represented_stereo_in`] of the kept stereo.
-    pub(crate) fn validate_stereo(&self) -> Result<(), EditError> {
+    /// Checks the kept stereo against the draft's graph as [`Self::finish`]
+    /// checks it, and nothing else: every element's focus and carriers fit,
+    /// and its groups are consistent.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo)
+    /// with every violation found.
+    pub fn validate_stereo(&self) -> Result<(), EditError> {
         let issues = self.stereo_violations();
         if issues.is_empty() {
             Ok(())

@@ -258,11 +258,8 @@ impl LimitExceeded {
     }
 
     /// Returns `Err` when `observed` exceeds `limit`.
-    pub(crate) const fn check(
-        resource: Resource,
-        limit: usize,
-        observed: usize,
-    ) -> Result<(), Self> {
+    #[doc(hidden)]
+    pub const fn check(resource: Resource, limit: usize, observed: usize) -> Result<(), Self> {
         if observed > limit {
             Err(Self::new(resource, limit, observed))
         } else {

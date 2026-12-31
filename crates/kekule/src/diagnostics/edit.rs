@@ -165,22 +165,26 @@ pub enum EditErrorKind {
 
 /// Errors whose message is the text of a shared payload.
 impl EditError {
-    pub(crate) fn capacity(error: CapacityExceeded) -> Self {
+    #[doc(hidden)]
+    pub fn capacity(error: CapacityExceeded) -> Self {
         let message = error.to_string();
         Self::new(EditErrorKind::Capacity(error), message)
     }
 
-    pub(crate) fn topology_mismatch(mismatch: TopologyMismatch) -> Self {
+    #[doc(hidden)]
+    pub fn topology_mismatch(mismatch: TopologyMismatch) -> Self {
         let message = mismatch.to_string();
         Self::new(EditErrorKind::TopologyMismatch(mismatch), message)
     }
 
-    pub(crate) fn length_mismatch(error: LengthMismatch) -> Self {
+    #[doc(hidden)]
+    pub fn length_mismatch(error: LengthMismatch) -> Self {
         let message = error.to_string();
         Self::new(EditErrorKind::LengthMismatch(error), message)
     }
 
-    pub(crate) fn index_out_of_range(error: IndexOutOfRange) -> Self {
+    #[doc(hidden)]
+    pub fn index_out_of_range(error: IndexOutOfRange) -> Self {
         let message = error.to_string();
         Self::new(EditErrorKind::IndexOutOfRange(error), message)
     }

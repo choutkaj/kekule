@@ -165,7 +165,7 @@ fn molecule_standing(topology: &Topology, elements: &[StereoElementId]) -> Vec<S
         .zip(&standing)
         .filter_map(|(&id, value)| (*value == Standing::Unrepresentable).then_some(id))
         .collect::<Vec<_>>();
-    let held;
+    let mut held;
     let analyzed_mol: &Topology = if unrepresentable.is_empty() {
         topology
     } else {
@@ -176,8 +176,8 @@ fn molecule_standing(topology: &Topology, elements: &[StereoElementId]) -> Vec<S
                 .expect("a live stereo element");
         }
         // Only stereo goes, so atom and bond IDs stay.
-        held = editor.snapshot().0;
-        &held
+        held = editor;
+        held.as_topology().expect("only stereo was removed")
     };
     let Ok(candidates) = super::detect_stereo_candidates(analyzed_mol, Default::default()) else {
         return standing;
@@ -203,9 +203,9 @@ fn molecule_standing(topology: &Topology, elements: &[StereoElementId]) -> Vec<S
             .remove_stereo_element(id)
             .expect("a live stereo element");
         // Only stereo goes, so atom and bond IDs stay.
-        let without = editor.snapshot().0;
+        let without = editor.as_topology().expect("only stereo was removed");
         match stereogenic_axis_candidates(
-            Perceived::unchecked(&without, &perception),
+            Perceived::unchecked(without, &perception),
             vec![candidate],
             StereoSearchOptions::default(),
         ) {

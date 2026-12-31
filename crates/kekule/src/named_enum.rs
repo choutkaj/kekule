@@ -5,6 +5,8 @@
 /// `Display` and `FromStr` that write and read the name, from one list of
 /// variants in declaration order. The compiler checks that the list is
 /// complete. The second argument is the noun of the error message.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! named_enum {
     (
         $(#[$meta:meta])*
@@ -36,13 +38,13 @@ macro_rules! named_enum {
 
         /// Reads a [`Self::name`], in its exact spelling.
         impl std::str::FromStr for $enum {
-            type Err = crate::diagnostics::UnknownName;
+            type Err = $crate::diagnostics::UnknownName;
 
             fn from_str(name: &str) -> Result<Self, Self::Err> {
                 Self::ALL
                     .into_iter()
                     .find(|value| value.name() == name)
-                    .ok_or_else(|| crate::diagnostics::UnknownName::new($what, name))
+                    .ok_or_else(|| $crate::diagnostics::UnknownName::new($what, name))
             }
         }
     };

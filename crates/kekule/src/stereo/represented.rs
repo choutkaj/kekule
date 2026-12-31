@@ -135,14 +135,18 @@ pub enum StereoElementKind {
     Allene(AlleneStereo),
 }
 
+/// What a stereo element is about: its centre atom or its bond.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum StereoFocus {
+pub enum StereoFocus {
+    /// The centre of a tetrahedral or allene element.
     Atom(AtomIndex),
+    /// The bond of a double-bond or axis element.
     Bond(BondIndex),
 }
 
 impl StereoElementKind {
-    pub(crate) fn focus(&self) -> StereoFocus {
+    /// The centre or bond the element is about.
+    pub fn focus(&self) -> StereoFocus {
         match self {
             Self::Tetrahedral(stereo) => StereoFocus::Atom(stereo.center),
             Self::DoubleBond(stereo) => StereoFocus::Bond(stereo.bond),
@@ -409,7 +413,8 @@ impl std::fmt::Display for StereoCarrier {
 }
 
 impl StereoCarrier {
-    pub(crate) const fn canonical_order_key(self) -> (u8, u32) {
+    #[doc(hidden)]
+    pub const fn canonical_order_key(self) -> (u8, u32) {
         match self {
             Self::Atom(atom) => (0, atom.raw()),
             Self::ImplicitHydrogen => (1, 0),
@@ -432,7 +437,8 @@ pub enum TetrahedralOrientation {
 }
 
 impl TetrahedralOrientation {
-    pub(crate) const fn inverted(self) -> Self {
+    /// The opposite handedness.
+    pub const fn inverted(self) -> Self {
         match self {
             Self::Clockwise => Self::CounterClockwise,
             Self::CounterClockwise => Self::Clockwise,
@@ -452,7 +458,8 @@ pub enum DoubleBondOrientation {
 }
 
 impl DoubleBondOrientation {
-    pub(crate) const fn inverted(self) -> Self {
+    /// The opposite relation.
+    pub const fn inverted(self) -> Self {
         match self {
             Self::Together => Self::Opposite,
             Self::Opposite => Self::Together,
@@ -477,7 +484,8 @@ pub enum AxisOrientation {
 }
 
 impl AxisOrientation {
-    pub(crate) const fn inverted(self) -> Self {
+    /// The opposite handedness.
+    pub const fn inverted(self) -> Self {
         match self {
             Self::Clockwise => Self::CounterClockwise,
             Self::CounterClockwise => Self::Clockwise,

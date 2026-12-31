@@ -131,8 +131,8 @@ pub fn state_coordinate_stereo(
     }
     // The inverted configurations decide which configurations the others
     // fix, so the new foci are inferred for the restated molecule.
-    let (restated, _) = staged.snapshot();
-    let inferred = infer_coordinate_stereo(&restated, positions, options)?;
+    let restated = staged.as_topology().expect("only stereo was replaced");
+    let inferred = infer_coordinate_stereo(restated, positions, options)?;
     let created_elements = add_inferred(&mut staged, inferred.elements)?;
     staged
         .validate_stereo()

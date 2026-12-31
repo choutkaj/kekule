@@ -169,7 +169,12 @@ pub(super) fn without_unknown_stereo(mol: &Topology) -> Cow<'_, Topology> {
             .remove_stereo_element(id)
             .expect("collected live stereo element");
     }
-    Cow::Owned(unmarked.snapshot_keeping_ids())
+    Cow::Owned(
+        unmarked
+            .as_topology()
+            .expect("only stereo was removed")
+            .clone(),
+    )
 }
 
 pub(super) fn validate_smiles_writeable(

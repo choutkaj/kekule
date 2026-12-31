@@ -115,7 +115,8 @@
 #![warn(rustdoc::broken_intra_doc_links)]
 
 #[macro_use]
-mod fixed_u32_id;
+#[doc(hidden)]
+pub mod fixed_u32_id;
 #[macro_use]
 mod named_enum;
 
@@ -140,7 +141,8 @@ pub mod molecule;
 pub mod molfile;
 pub mod native;
 pub mod normalization;
-mod par;
+#[doc(hidden)]
+pub mod par;
 pub mod pdb;
 pub mod perception;
 pub mod prelude;

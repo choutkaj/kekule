@@ -340,7 +340,7 @@ fn stereo_projections(
     // A 3D Molfile implicitly asserts configurations even without wedges.
     // Add unknown annotations in detached writer state where the source graph
     // makes no assertion, so writing a conformation cannot invent chemistry.
-    let staged;
+    let mut staged;
     let molecule = if let Some(geometry) = geometry {
         let inferred = molfile_coordinate_stereo(molecule, geometry)
             .map_err(|error| {
@@ -374,8 +374,8 @@ fn stereo_projections(
                         .with_source(error)
                 })?;
             }
-            staged = editor.snapshot_keeping_ids();
-            &staged
+            staged = editor;
+            staged.as_topology().expect("only stereo was added")
         }
     } else {
         molecule
