@@ -1,6 +1,6 @@
 # Bundled builder fragments
 
-`crates/kekule/src/build/fragments/library.rs` holds the fragment library
+`crates/kekule-analysis/src/build/fragments/library.rs` holds the fragment library
 of `kekule::build::fragments`: one record per fragment, the PubChem computed
 3D conformer (MMFF94s-optimized, from OpenEye OMEGA) of the fragment's
 capped parent compound, with explicit hydrogens. PubChem data are in the
@@ -12,7 +12,7 @@ public domain. The library is a Rust table, so building it parses no file.
 formats it:
 
 ```
-python -I tools/fragments/build_fragments.py <directory of downloaded records> crates/kekule/src/build/fragments/library.rs
+python -I tools/fragments/build_fragments.py <directory of downloaded records> crates/kekule-analysis/src/build/fragments/library.rs
 cargo fmt --all
 ```
 

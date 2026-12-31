@@ -5,7 +5,10 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation, normalize_line_endings, read_bounded};
+use kekule_core::diagnostics::{
+    normalize_line_endings, read_bounded, DiagnosticKind, Format, FormatError, LimitExceeded,
+    Resource, SourceLocation,
+};
 
 mod category;
 pub(crate) use category::MmcifCategory;

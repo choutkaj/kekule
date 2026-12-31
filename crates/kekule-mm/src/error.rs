@@ -6,7 +6,9 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use kekule_core::diagnostics::{ErrorData, IndexOutOfRange, LengthMismatch, LimitExceeded, TopologyMismatch};
+use kekule_core::diagnostics::{
+    ErrorData, IndexOutOfRange, LengthMismatch, LimitExceeded, TopologyMismatch,
+};
 use kekule_core::error_type;
 use kekule_core::topology::AtomIndex;
 

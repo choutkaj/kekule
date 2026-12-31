@@ -1,20 +1,20 @@
 use crate::diagnostics::ChemistryErrorKind;
-use kekule_core::math::Point3;
 use crate::perception::aromaticity::AromaticityOptions;
+use crate::perception::Perception;
 use crate::perception::{aromaticity as aromaticity_api, valence as valence_api};
-use kekule_core::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{
     carbon, chain_text, element_atom, oxygen, read_smiles, read_smiles_with_report,
     CanonicalizeFixture,
 };
-use kekule_core::topology::TopologyEditor;
-use kekule_core::topology::{AtomIndex, BondIndex};
-use kekule_core::molecule::BondOrder;
-use crate::perception::Perception;
 use crate::{
     normalization::canonicalize_molecule_for_publication,
     stereo::marks::{BondMark, BondMarkKind, MarkIssue},
 };
+use kekule_core::math::Point3;
+use kekule_core::molecule::BondOrder;
+use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::topology::TopologyEditor;
+use kekule_core::topology::{AtomIndex, BondIndex};
 
 fn oxo_halide(oxo_count: usize) -> (TopologyEditor, AtomIndex, Vec<AtomIndex>, Vec<BondIndex>) {
     let mut molecule = TopologyEditor::new();

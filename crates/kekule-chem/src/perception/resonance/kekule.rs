@@ -9,7 +9,10 @@ use crate::perception::aromaticity::kekulization::{
     breadth_first_sequence, first_matching, MatchOrder, SearchStep,
 };
 use crate::perception::Perceived;
-use kekule_core::stereo::{AxisOrientation, DoubleBondOrientation, StereoCarrier, StereoElementKind, TetrahedralOrientation};
+use kekule_core::stereo::{
+    AxisOrientation, DoubleBondOrientation, StereoCarrier, StereoElementKind,
+    TetrahedralOrientation,
+};
 
 /// The canonical atom ranks [`orders`] kekulizes by, indexed by atom, for
 /// callers that choose the atoms of double bonds themselves.

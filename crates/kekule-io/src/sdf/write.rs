@@ -2,15 +2,18 @@
 use std::collections::BTreeSet;
 use std::io::Write;
 
-use kekule_core::properties::{MAX_PROPERTY_KEY_LEN, OwnerProperties, PropertyUnit, PropertyValue};
+use kekule_core::properties::{OwnerProperties, PropertyUnit, PropertyValue, MAX_PROPERTY_KEY_LEN};
 use kekule_core::structure::{AsStructureView, Structure, StructureSet, StructureView};
 
 use super::document::{SdfDataField, SdfRead};
-use kekule_core::diagnostics::Carries;
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField, Omissions, UnrepresentablePolicy, WriteOmission, WriteReport, unrepresentable_state};
 use crate::formats::write_policy::check_geometry_state;
 use crate::molfile::write::render_structure;
 use crate::molfile::MolfileWriteOptions;
+use kekule_core::diagnostics::Carries;
+use kekule_core::diagnostics::{
+    unrepresentable_state, DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField,
+    Omissions, UnrepresentablePolicy, WriteOmission, WriteReport,
+};
 
 /// Options of SDF writing: the [`MolfileWriteOptions`] each record's CTAB is
 /// written with. The policies apply per record, and the report counts the

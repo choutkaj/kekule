@@ -5,13 +5,15 @@
 //
 // The enumeration search follows RDKit 2026.03.3 (Paolo Tosco, 2015), distributed under
 // the BSD 3-Clause license reproduced in LICENSE-RDKit in this crate.
-use kekule_core::diagnostics::{Cancellation, Countable, IndexOutOfRange, LimitExceeded, ProgressCallback};
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
+use crate::perception::PerceptionStep;
 use crate::perception::{Perceived, Perception};
+use kekule_core::diagnostics::{
+    Cancellation, Countable, IndexOutOfRange, LimitExceeded, ProgressCallback,
+};
+use kekule_core::molecule::{BondOrder, ImplicitHydrogens};
 use kekule_core::topology::Topology;
 use kekule_core::topology::{AtomIndex, BondIndex};
-use kekule_core::molecule::{BondOrder, ImplicitHydrogens};
-use crate::perception::PerceptionStep;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod delocalization;

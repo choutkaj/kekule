@@ -1,6 +1,5 @@
 use crate::diagnostics::ChemistryError;
 use crate::perception::{AromaticityModel, Perception, RingBasisModel, RingSet, ValenceModel};
-use kekule_core::topology::Topology;
 use crate::{
     perception::aromaticity::perceive_aromaticity_in_place,
     perception::conjugation::perceive_conjugation,
@@ -8,6 +7,7 @@ use crate::{
     perception::rings::{perceive_rings_unchecked, RingPerceptionOptions},
     perception::valence::{perceive_valence, ValenceOptions},
 };
+use kekule_core::topology::Topology;
 
 /// The models [`Perception::new`] perceives under. [`Default`] is the
 /// profile [`Perception::of`] computes: RDKit-like valence with strict

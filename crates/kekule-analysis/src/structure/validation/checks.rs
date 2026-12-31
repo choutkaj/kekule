@@ -6,7 +6,7 @@ use crate::build::placement::{
 };
 use kekule_core::diagnostics::TopologyMismatch;
 use kekule_core::fixed_u32_id::FixedId;
-use kekule_core::math::{self, Point3, PointGrid, bounding_box};
+use kekule_core::math::{self, bounding_box, Point3, PointGrid};
 use kekule_core::molecule::Atom;
 use kekule_core::molecule::{BondOrder, Element};
 use kekule_core::structure::StructureView;
@@ -158,7 +158,12 @@ fn atom_of(topology: &Topology, atom: AtomIndex) -> &Atom {
 fn bonds_of(
     topology: &Topology,
     atom: AtomIndex,
-) -> impl Iterator<Item = (kekule_core::topology::BondIndex, &kekule_core::molecule::Bond)> + '_ {
+) -> impl Iterator<
+    Item = (
+        kekule_core::topology::BondIndex,
+        &kekule_core::molecule::Bond,
+    ),
+> + '_ {
     topology.incident_bonds(atom).into_iter().flatten()
 }
 

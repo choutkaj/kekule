@@ -1,7 +1,10 @@
 //! Encoding of structure provenance.
 
 use kekule_io::assembly::Assembly;
-use kekule_io::provenance::{AtomProvenance, EntityKind, EntityPolymerType, PolymerEntity, SequenceSource, StructureProvenance, SymmetryLink};
+use kekule_io::provenance::{
+    AtomProvenance, EntityKind, EntityPolymerType, PolymerEntity, SequenceSource,
+    StructureProvenance, SymmetryLink,
+};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::Write;

@@ -8,8 +8,8 @@
 //! The pairing that includes the most target atoms wins, then the one that
 //! keeps the target bond's order, then the one that keeps the most fragment
 //! double bonds.
+use kekule_chem::perception::aromaticity::{search_matchings, MatchOrder};
 use kekule_core::molecule::BondOrder;
-use kekule_chem::perception::aromaticity::{MatchOrder, search_matchings};
 use kekule_core::topology::Topology;
 use kekule_core::topology::{AtomIndex, BondIndex};
 use std::collections::{BTreeMap, BTreeSet};

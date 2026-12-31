@@ -3,13 +3,13 @@ use crate::perception::{
     aromaticity as aromaticity_api, rings as rings_api, rings::RingPerceptionOptions,
     valence as valence_api, valence::ValenceOptions,
 };
+use crate::perception::{Perceived, Perception, RingMembership};
 use crate::smiles as smiles_api;
 use crate::test_fixtures::{read_smiles, represented_molecule_snapshot, CanonicalizeFixture};
+use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
 use kekule_core::topology::TopologyEditor;
-use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
-use crate::perception::{Perceived, Perception, RingMembership};
 
 #[test]
 fn quadruple_bonds_contribute_four_to_both_endpoint_valences() {

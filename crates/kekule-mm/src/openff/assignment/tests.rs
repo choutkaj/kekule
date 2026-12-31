@@ -1,6 +1,6 @@
 use super::*;
-use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_chem::smiles;
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 
 #[test]
 fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
@@ -56,8 +56,10 @@ impl ChargeModel for Unreachable {
     fn charge(
         &self,
         _: Molecule<'_>,
-    ) -> std::result::Result<kekule_chem::charges::MoleculeCharges, kekule_chem::diagnostics::ChemistryError>
-    {
+    ) -> std::result::Result<
+        kekule_chem::charges::MoleculeCharges,
+        kekule_chem::diagnostics::ChemistryError,
+    > {
         panic!("library charges must not invoke the model")
     }
 }

@@ -1,22 +1,39 @@
 //! Interpretation of Molfile and SDF records: the represented graph, stereo
 //! from bond marks, atom parities, and 3D coordinates, and one structure per
 //! record, with a source-line report.
-use kekule_core::diagnostics::{CapacityExceeded, Count, Countable, DiagnosticKind, Format, FormatError, Issue, Severity, SourceLocation};
-use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
 use crate::sdf::SdfDataField;
+use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
+use kekule_core::diagnostics::{
+    CapacityExceeded, Count, Countable, DiagnosticKind, Format, FormatError, Issue, Severity,
+    SourceLocation,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::num::{NonZeroU16, NonZeroU32};
 
+use kekule_chem::perception::valence::{
+    implied_charges, incomplete_metal_valence, is_metal_donor, ImpliedCharges,
+};
+use kekule_chem::{
+    normalization::{
+        canonicalize_molecule_for_publication, finish_draft, localize_source_aromatic_bonds,
+        working_topology,
+    },
+    stereo::marks::{BondMark, BondMarkKind, MarkWarning},
+};
 use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::math::Point3;
 use kekule_core::molecule::valence_model::ValenceViolation;
-use kekule_chem::perception::valence::{ImpliedCharges, implied_charges, incomplete_metal_valence, is_metal_donor};
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule_core::units::LengthUnit;
-use kekule_core::{molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens}, stereo::{StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo}};
-use kekule_chem::{normalization::{canonicalize_molecule_for_publication, finish_draft, localize_source_aromatic_bonds, working_topology}, stereo::marks::{BondMark, BondMarkKind, MarkWarning}};
+use kekule_core::{
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    stereo::{
+        StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
+        TetrahedralOrientation, TetrahedralStereo,
+    },
+};
 
 use super::document::{
     MolfileAtom, MolfileAtomParity, MolfileBondOrder, MolfileBondStereo, MolfileDocument,
@@ -858,10 +875,12 @@ pub(crate) fn interpret_molfile_document(
         .chain(atom_cfg.iter().map(|(atom, _, _)| *atom))
         .collect::<Vec<_>>();
     materialize_molfile_stereo_hydrogens(&mut editor, tetrahedral_centers);
-    source_stereo.extend(kekule_chem::stereo::marks::molfile_double_bond_geometry_marks(
-        working_topology(&mut editor),
-        &source_stereo,
-    ));
+    source_stereo.extend(
+        kekule_chem::stereo::marks::molfile_double_bond_geometry_marks(
+            working_topology(&mut editor),
+            &source_stereo,
+        ),
+    );
     let first_location = atom_lines.first().copied();
     let mut contradicted_parities = Vec::new();
     let mut publication_report =
@@ -877,12 +896,13 @@ pub(crate) fn interpret_molfile_document(
     // A drawn configuration the coordinates do not specify was never
     // asserted, so nothing reports its removal. Classifying the double
     // bonds perceives the graph, which a drawing without E/Z skips.
-    let double_bonds =
-        if kekule_chem::stereo::marks::has_specified_double_bond_stereo(working_topology(&mut editor)) {
-            molfile_coordinate_double_bonds(working_topology(&mut editor), &geometry)?
-        } else {
-            None
-        };
+    let double_bonds = if kekule_chem::stereo::marks::has_specified_double_bond_stereo(
+        working_topology(&mut editor),
+    ) {
+        molfile_coordinate_double_bonds(working_topology(&mut editor), &geometry)?
+    } else {
+        None
+    };
     if let Some(double_bonds) = double_bonds {
         kekule_chem::normalization::remove_unkept_source_stereo(
             &mut editor,
@@ -1105,9 +1125,10 @@ fn install_v3000_atom_cfg(
         // except that hydrogen, explicit or omitted, is numbered last. A
         // parity at an atom without tetrahedral carriers, as at an inverting
         // or protonated amine nitrogen, marks no stereocenter.
-        let Some(carriers) =
-            kekule_chem::stereo::marks::source_tetrahedral_carriers(working_topology(molecule), center)
-        else {
+        let Some(carriers) = kekule_chem::stereo::marks::source_tetrahedral_carriers(
+            working_topology(molecule),
+            center,
+        ) else {
             continue;
         };
         let mut orientation = match parity {

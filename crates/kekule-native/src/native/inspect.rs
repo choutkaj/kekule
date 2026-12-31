@@ -11,8 +11,8 @@ use std::io::{ErrorKind, Read};
 
 use super::chunks::{self, Tag, KEND, KNOWN, MAX_BLOCK_BYTES};
 use super::{check_magic, NativeKind, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION};
-use kekule_core::diagnostics::{Count, DiagnosticKind, Format, FormatError};
 use crc32fast::Hasher as Crc32;
+use kekule_core::diagnostics::{Count, DiagnosticKind, Format, FormatError};
 
 /// Bytes skipped per read of a block's payload.
 const SKIP_BYTES: usize = 64 * 1024;

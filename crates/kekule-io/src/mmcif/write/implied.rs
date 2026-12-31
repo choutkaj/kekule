@@ -8,7 +8,6 @@
 //! ([`crate::formats::residue_bonds`]), so a bond is left unstated
 //! only when reading the block gives it back with its order.
 use super::prepare::{AtomRow, ConnectionRow, Implied};
-use kekule_chem::bond_orders::within_bonding_distance;
 use crate::components::{Component, ResidueTemplate, TemplateSources};
 use crate::formats::residue_bonds::inference::{
     adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, match_template,
@@ -20,9 +19,10 @@ use crate::formats::residue_bonds::{
     overfull_atoms, reader_protonation, reader_state, standard_link, true_ends, Protonation,
     ReaderState, ResidueEvidence, StandardLink,
 };
+use kekule_chem::bond_orders::within_bonding_distance;
+use kekule_chem::perception::valence::is_metal;
 use kekule_core::math::Point3;
 use kekule_core::molecule::{BondOrder, Element, ImplicitHydrogens};
-use kekule_chem::perception::valence::is_metal;
 use kekule_core::topology::AtomIndex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;

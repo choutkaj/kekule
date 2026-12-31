@@ -16,12 +16,12 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::SMILES_WRITE;
+use crate::perception::rings::{compute_ring_membership, ordered_atom_pair};
 use kekule_core::diagnostics::{FormatError, LimitExceeded, Resource};
 use kekule_core::molecule::Atom;
 use kekule_core::molecule::AtomRadical;
 use kekule_core::molecule::BondOrder;
 use kekule_core::molecule::ImplicitHydrogens;
-use crate::perception::rings::{compute_ring_membership, ordered_atom_pair};
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::BondIndex;
 use kekule_core::topology::{Molecule, Topology};

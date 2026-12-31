@@ -877,6 +877,22 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** The library is five crates, each built only on the ones below
+  it: `kekule-core` (topologies and their editor, molecules, the hierarchy,
+  represented stereo, properties, selections, geometries, structures and
+  sets, crystal symmetry), `kekule-chem` (perception, stereo, hydrogens,
+  SMILES and SMARTS, tautomers, standardization, descriptors, charges),
+  `kekule-io` (the file formats, components, provenance and assembly
+  definitions), `kekule-analysis` (building, alignment, sequence alignment,
+  clustering, DSSP, interactions, validation, selections) and
+  `kekule-native` (the native format and format detection). `kekule`
+  re-exports them under the paths it had, with `prelude`, and its `parallel`
+  feature turns on theirs. Code that names items through `kekule::` paths
+  compiles unchanged. `kekule-traj` depends on `kekule-core` and
+  `kekule-io`, `kekule-potentials` on `kekule-core`, and `kekule-mm`,
+  `kekule-solvation` and `kekule-nagl` on `kekule-core` and `kekule-chem`,
+  instead of on `kekule`; their items name the same types. The hidden
+  `kekule::error_type!` macro is `kekule_core::error_type!`.
 - **Breaking:** `ValenceViolation` moved from `perception::valence` to
   `molecule::valence_model`, now a public module: the valence model of
   represented chemistry defines it, and every public item has one path.

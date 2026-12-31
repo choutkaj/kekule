@@ -1,15 +1,28 @@
 use crate::perception::valence as valence_api;
+use crate::perception::Perception;
 use crate::test_fixtures::{
-    carbon, coordinate_axis_graph, element_atom, oxygen,
-    perceive, read_smiles, read_smiles_asserting,
-    read_smiles_component,
+    carbon, coordinate_axis_graph, element_atom, oxygen, perceive, read_smiles,
+    read_smiles_asserting, read_smiles_component,
+};
+use crate::{
+    stereo::cip::{
+        CipAssignment, CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport, CipSkipped,
+        CipSkippedReason,
+    },
+    stereo::coordinates::CoordinateStereoOptions,
 };
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
 use kekule_core::topology::TopologyEditor;
-use kekule_core::{diagnostics::UnknownHydrogenCount, molecule::BondOrder, stereo::{AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo}};
-use crate::perception::Perception;
-use crate::{stereo::cip::{CipAssignment, CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport, CipSkipped, CipSkippedReason}, stereo::coordinates::CoordinateStereoOptions};
+use kekule_core::{
+    diagnostics::UnknownHydrogenCount,
+    molecule::BondOrder,
+    stereo::{
+        AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
+        StereoDescriptor, StereoElement, StereoElementId, StereoElementKind,
+        TetrahedralOrientation, TetrahedralStereo,
+    },
+};
 use std::num::NonZeroU16;
 
 fn assign_cip(mol: &Topology, perception: &mut Perception) -> CipAssignmentReport {
@@ -188,12 +201,13 @@ fn cip_skips_axis_with_equivalent_endpoint_ligands_as_nonstereogenic() {
 #[test]
 fn cip_assigns_axis_descriptor_after_coordinate_stereo_materialization() {
     let (molecule, positions, _axis) = coordinate_axis_graph(true);
-    let (mol, _, materialization_report) = crate::stereo::coordinates::materialize_coordinate_stereo(
-        &molecule,
-        &positions,
-        CoordinateStereoOptions { infer_axes: true },
-    )
-    .expect("coordinate axis materialization");
+    let (mol, _, materialization_report) =
+        crate::stereo::coordinates::materialize_coordinate_stereo(
+            &molecule,
+            &positions,
+            CoordinateStereoOptions { infer_axes: true },
+        )
+        .expect("coordinate axis materialization");
     assert_eq!(materialization_report.created_elements.len(), 1);
 
     let mut perception = perceive_hydrogens(&mol);
@@ -1826,9 +1840,12 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
             .expect("second stereo element exists");
     });
     let mut first_only_perception = perceive(&first_only).expect("fixture perceives");
-    let report =
-        crate::stereo::cip::assign_cip_descriptors(&first_only, &mut first_only_perception, options)
-            .expect("the first center is assignable within the resource limit");
+    let report = crate::stereo::cip::assign_cip_descriptors(
+        &first_only,
+        &mut first_only_perception,
+        options,
+    )
+    .expect("the first center is assignable within the resource limit");
     assert_eq!(
         report.assigned,
         vec![CipAssignment {
@@ -1868,10 +1885,10 @@ fn failed_cip_validation_preserves_previous_stereo_section() {
         .expect("connecting bond");
     let element = StereoElementId::new(0);
     let mut stored = StereoElement::new(StereoElementKind::Tetrahedral(TetrahedralStereo {
-            center,
-            carriers: [StereoCarrier::Atom(adjacent); 4],
-            orientation: None,
-        }));
+        center,
+        carriers: [StereoCarrier::Atom(adjacent); 4],
+        orientation: None,
+    }));
     mol.push_stereo_element_unchecked(stored.clone());
     // Inject nonadjacency through internal storage to test defensive CIP
     // validation; checked editing now rejects this malformed reference.
@@ -1885,8 +1902,9 @@ fn failed_cip_validation_preserves_previous_stereo_section() {
     perception.install_cip_descriptor(element, StereoDescriptor::R);
     let before = installed_cip_descriptors(&perception);
 
-    let error = crate::stereo::cip::assign_cip_descriptors(&mol, &mut perception, Default::default())
-        .expect_err("invalid stored stereo should reject CIP assignment");
+    let error =
+        crate::stereo::cip::assign_cip_descriptors(&mol, &mut perception, Default::default())
+            .expect_err("invalid stored stereo should reject CIP assignment");
 
     assert!(cip_failures(&error)
         .iter()

@@ -4,7 +4,10 @@ mod packing;
 pub use boxes::{add_periodic_box, BoxShape, BoxSizing};
 
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
-use kekule_core::diagnostics::{CapacityExceeded, Countable, GeometryError, LengthMismatch, LimitExceeded, Resource, TopologyMismatch};
+use kekule_core::diagnostics::{
+    CapacityExceeded, Countable, GeometryError, LengthMismatch, LimitExceeded, Resource,
+    TopologyMismatch,
+};
 use kekule_core::structure::Structure;
 use kekule_core::{math::Point3, properties::PropertyKey, topology::Topology, units::Length};
 use std::sync::Arc;

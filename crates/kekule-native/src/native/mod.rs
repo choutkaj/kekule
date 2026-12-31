@@ -69,10 +69,10 @@ mod inspect;
 mod restore;
 
 use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError};
-use kekule_io::formats::{StructureInterpretation, StructureSetInterpretation};
-use kekule_io::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
 use kekule_core::structure::{Structure, StructureSet};
 use kekule_core::topology::Topology;
+use kekule_io::formats::{StructureInterpretation, StructureSetInterpretation};
+use kekule_io::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
 
 pub(crate) use decode::read_native;
 pub(crate) use encode::{write_native, write_native_to};

@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use kekule_core::molecule::BondOrder;
 use kekule_chem::perception::Perceived;
+use kekule_core::molecule::BondOrder;
 
 const HYDROGEN: u8 = 1;
 const CARBON: u8 = 6;

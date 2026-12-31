@@ -47,3 +47,4 @@ kekule-io.workspace = true
 kekule = { path = "../kekule" }
 # Determinism tests compare a one-thread pool with a pool of several threads.
 rayon.workspace = true
+flate2.workspace = true

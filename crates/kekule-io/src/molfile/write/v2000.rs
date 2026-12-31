@@ -1,8 +1,8 @@
 //! V2000 CTAB rendering of a prepared record.
-use kekule_core::diagnostics::FormatError;
 use crate::formats::write_policy::MOLFILE_WRITE;
 use crate::molfile::v2000::{V2000_MAX_ATOMS, V2000_MAX_BONDS};
 use crate::molfile::MolfileVersion;
+use kekule_core::diagnostics::FormatError;
 
 use super::record::{bond_code, bond_stereo_code, radical_code, MolfileAtom};
 use super::MolfileRecord;

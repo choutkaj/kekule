@@ -6,7 +6,7 @@ use crate::alignment::{
 };
 use kekule_core::diagnostics::{Countable, IndexOutOfRange};
 use kekule_core::math::DisjointSets;
-use kekule_core::par::{FirstFailure, Stop, map_ranges};
+use kekule_core::par::{map_ranges, FirstFailure, Stop};
 use kekule_core::structure::StructureSet;
 use kekule_core::units::Length;
 

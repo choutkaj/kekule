@@ -4,10 +4,12 @@ use std::io::Write;
 use kekule_core::structure::{AsStructureView, Structure, StructureView};
 use kekule_core::topology::Topology;
 
-use kekule_core::diagnostics::{Carries, StatePolicies};
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, UnrepresentablePolicy, WriteReport};
 use crate::formats::write_policy::{check_geometry_state, MOLFILE_WRITE};
 use crate::molfile::MolfileVersion;
+use kekule_core::diagnostics::{Carries, StatePolicies};
+use kekule_core::diagnostics::{
+    DiagnosticKind, Format, FormatError, UnrepresentablePolicy, WriteReport,
+};
 
 mod record;
 mod stereo;

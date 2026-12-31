@@ -6,9 +6,9 @@
 //! instead of ranking with
 //! none.
 use crate::diagnostics::ChemistryError;
+use crate::perception::Perception;
 use kekule_core::diagnostics::EditError;
 use kekule_core::diagnostics::LimitExceeded;
-use crate::perception::Perception;
 use kekule_core::stereo::StereoDescriptor;
 use kekule_core::stereo::StereoElementId;
 use kekule_core::{diagnostics::UnknownHydrogenCount, stereo::StereoViolation};

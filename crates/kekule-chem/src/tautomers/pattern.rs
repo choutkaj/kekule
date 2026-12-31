@@ -5,9 +5,9 @@
 //! it finds, on localized bonds, so it evaluates the same parsed expressions
 //! over the compact state instead.
 use super::frame::{Frame, State};
-use kekule_core::molecule::BondOrder;
 use crate::query::{AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryGraph};
 use crate::smarts;
+use kekule_core::molecule::BondOrder;
 
 /// Which bonds a pattern sees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

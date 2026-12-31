@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufReader, Read};
 use std::ops::Range;
 
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation, read_line};
+use kekule_core::diagnostics::{
+    read_line, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
+};
 
 use super::cx::{parse_cx_fields, SmilesCxField};
 use super::entry_points::SmilesRead;

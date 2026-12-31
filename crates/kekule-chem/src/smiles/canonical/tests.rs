@@ -1,7 +1,7 @@
 use super::*;
-use kekule_core::diagnostics::DiagnosticKind;
 use crate::perception::Perceived;
 use crate::perception::Perception;
+use kekule_core::diagnostics::DiagnosticKind;
 use kekule_core::molecule::Element;
 use kekule_core::topology::TopologyEditor;
 

@@ -5,9 +5,9 @@
 use super::eligibility::{interchangeable_chalcogen, AtomIdentity};
 use super::*;
 use crate::descriptors::{dense_ranks, refine_infallibly};
+use crate::perception::Perceived;
 use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::math::DisjointSets;
-use crate::perception::Perceived;
 use kekule_core::stereo::AxisOrientation;
 use kekule_core::stereo::DoubleBondOrientation;
 use kekule_core::stereo::StereoCarrier;

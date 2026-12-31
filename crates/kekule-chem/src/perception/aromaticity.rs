@@ -4,7 +4,6 @@
 //! bond order in represented graph chemistry.
 pub(crate) mod kekulization;
 use crate::diagnostics::ChemistryError;
-use kekule_core::diagnostics::{LimitExceeded, Resource};
 use crate::perception::rings::perceive_rings;
 use crate::perception::rings::RingPerceptionOptions;
 use crate::perception::rings::RingPerceptionScope;
@@ -15,13 +14,17 @@ use crate::perception::Ring;
 use crate::perception::RingBasisState;
 use crate::perception::RingPerception;
 use crate::perception::RingSet;
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 pub use kekulization::localize_aromatic_bonds;
 #[doc(hidden)]
 pub use kekulization::{search_matchings, MatchOrder, SearchStep};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 
-use kekule_core::molecule::valence_model::{explicit_valence, rdkit_charge_adjusted_default_valence, rdkit_default_valence, rdkit_inferred_hydrogen_count, rdkit_outer_electrons};
+use kekule_core::molecule::valence_model::{
+    explicit_valence, rdkit_charge_adjusted_default_valence, rdkit_default_valence,
+    rdkit_inferred_hydrogen_count, rdkit_outer_electrons,
+};
 use kekule_core::molecule::Atom;
 use kekule_core::molecule::AtomRadical;
 use kekule_core::molecule::BondOrder;

@@ -1,6 +1,8 @@
 //! [`NaglModel`] as a [`ChargeModel`] of Kekule's charge contract, and the
 //! origin detail of its charges.
-use kekule_chem::charges::{ChargeDetail, ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges};
+use kekule_chem::charges::{
+    ChargeDetail, ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges,
+};
 use kekule_chem::diagnostics::ChemistryError;
 use kekule_core::topology::Molecule;
 

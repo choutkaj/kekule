@@ -6,9 +6,9 @@ use kekule_chem::bond_orders::{beyond_bonding_distance, within_bonding_distance}
 use std::collections::BTreeMap;
 
 use crate::components::{Component, ComponentBond, ComponentLinking, TemplateSources};
+use kekule_chem::perception::valence::{metal_bond_reading, MetalBondReading};
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use kekule_chem::perception::valence::{MetalBondReading, metal_bond_reading};
 
 use super::protonation::{AtomEvidence, AtomState, ResidueEvidence};
 use super::{

@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-#[cfg(doc)]
-use kekule_core::diagnostics::GeometryErrorKind;
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use kekule_core::diagnostics::GeometryError;
+#[cfg(doc)]
+use kekule_core::diagnostics::GeometryErrorKind;
 use kekule_core::structure::observation::{merged_total, next_total};
 use kekule_core::topology::{AtomIndex, Topology};
 

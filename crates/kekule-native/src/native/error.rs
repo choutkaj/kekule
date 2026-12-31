@@ -3,7 +3,11 @@
 use std::fmt;
 
 #[cfg(doc)]
-use kekule_core::{diagnostics::{DiagnosticKind, FormatError}, structure::{Structure, StructureSet}, topology::Topology};
+use kekule_core::{
+    diagnostics::{DiagnosticKind, FormatError},
+    structure::{Structure, StructureSet},
+    topology::Topology,
+};
 #[cfg(doc)]
 use kekule_io::provenance::{SourcedStructure, SourcedStructureSet};
 

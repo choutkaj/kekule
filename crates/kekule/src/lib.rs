@@ -116,9 +116,9 @@
 // always had here. A module that several crates share re-exports each name
 // from the crate that defines it.
 
+pub use kekule_analysis::alignment;
 #[doc(hidden)]
 pub use kekule_core::fixed_u32_id;
-pub use kekule_analysis::alignment;
 
 pub mod assembly {
     //! Biological assemblies and the structures they make.
@@ -131,16 +131,19 @@ pub mod assembly {
     //! [`StructureProvenance::assemblies`](crate::provenance::StructureProvenance::assemblies)
     //! lists those of a structure read from them, and [`assemble`] builds one.
 
-    pub use kekule_analysis::assembly::{assemble, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyReport, AssemblyStereoLoss, AssemblyStructure};
+    pub use kekule_analysis::assembly::{
+        assemble, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyReport,
+        AssemblyStereoLoss, AssemblyStructure,
+    };
     pub use kekule_io::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
 }
-pub use kekule_chem::bond_orders;
 pub use kekule_analysis::build;
-pub use kekule_chem::charges;
 pub use kekule_analysis::clustering;
-pub use kekule_io::components;
-pub use kekule_core::crystal;
+pub use kekule_chem::bond_orders;
+pub use kekule_chem::charges;
 pub use kekule_chem::descriptors;
+pub use kekule_core::crystal;
+pub use kekule_io::components;
 
 pub mod diagnostics {
     //! Shared diagnostics of format parsing, interpretation and writing, and the
@@ -180,10 +183,21 @@ pub mod diagnostics {
     //! ```
 
     pub use kekule_analysis::diagnostics::{AnalysisError, AnalysisErrorKind};
-    pub use kekule_core::diagnostics::{AtomField, Cancellation, Cancelled, CapacityExceeded, Carries, CellReason, Countable, DiagnosticKind, EditError, EditErrorKind, Format, FormatError, FormatErrorDetail, FormatStage, GeometryError, GeometryErrorKind, GeometryField, IndexOutOfRange, Issue, LengthMismatch, LimitExceeded, Progress, ProgressCallback, Resource, Severity, SourceLocation, StatePolicies, TopologyMismatch, UnknownHydrogenCount, UnknownName, UnrepresentablePolicy, UnsupportedContent, WriteOmission, WriteReport};
     pub use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
     #[doc(hidden)]
-    pub use kekule_core::diagnostics::{bond_order_name, Count, error_type, ErrorData, frame_fields, normalize_line_endings, Omissions, property_fields, read_bounded, read_line, Signed, structure_omission, unrepresentable_state, WriteErrors};
+    pub use kekule_core::diagnostics::{
+        bond_order_name, error_type, frame_fields, normalize_line_endings, property_fields,
+        read_bounded, read_line, structure_omission, unrepresentable_state, Count, ErrorData,
+        Omissions, Signed, WriteErrors,
+    };
+    pub use kekule_core::diagnostics::{
+        AtomField, Cancellation, Cancelled, CapacityExceeded, Carries, CellReason, Countable,
+        DiagnosticKind, EditError, EditErrorKind, Format, FormatError, FormatErrorDetail,
+        FormatStage, GeometryError, GeometryErrorKind, GeometryField, IndexOutOfRange, Issue,
+        LengthMismatch, LimitExceeded, Progress, ProgressCallback, Resource, Severity,
+        SourceLocation, StatePolicies, TopologyMismatch, UnknownHydrogenCount, UnknownName,
+        UnrepresentablePolicy, UnsupportedContent, WriteOmission, WriteReport,
+    };
 }
 pub use kekule_analysis::dssp;
 
@@ -226,8 +240,15 @@ pub mod formats {
     //! What the source states beyond the structure, such as its crystal and
     //! assemblies, is its [`provenance`](crate::provenance).
 
+    pub use kekule_io::formats::{
+        AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
+        AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector,
+        ConnectivityOptions, CoordinationReading, EntityMetadataPolicy, ModelSelection,
+        SourceResidueId, SourceResiduePosition, StructureInterpretOptions, StructureInterpretation,
+        StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
+        UnknownElementPolicy,
+    };
     pub use kekule_native::formats::{detect_structure_format, StructureFormat};
-    pub use kekule_io::formats::{AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection, AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions, CoordinationReading, EntityMetadataPolicy, ModelSelection, SourceResidueId, SourceResiduePosition, StructureInterpretation, StructureInterpretationReport, StructureInterpretOptions, StructureSetInterpretation, StructureSetInterpretOptions, UnknownElementPolicy};
 }
 
 pub mod hydrogens {
@@ -258,26 +279,33 @@ pub mod hydrogens {
     //! # Ok::<(), Box<dyn std::error::Error>>(())
     //! ```
 
-    pub use kekule_chem::hydrogens::{add_hydrogens, AddedHydrogen, AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, remove_hydrogens};
-    pub use kekule_core::hydrogens::{AddedHydrogenOrigin, HydrogenCountAdjustment, removable_hydrogen, RemovedHydrogen, RemoveHydrogensReport, RetainedHydrogen, RetainedHydrogenReason, stereo_hydrogen_is_collapsible, stereo_hydrogen_parents};
+    pub use kekule_chem::hydrogens::{
+        add_hydrogens, remove_hydrogens, AddHydrogensOptions, AddHydrogensReport,
+        AddHydrogensScope, AddedHydrogen,
+    };
+    pub use kekule_core::hydrogens::{
+        removable_hydrogen, stereo_hydrogen_is_collapsible, stereo_hydrogen_parents,
+        AddedHydrogenOrigin, HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen,
+        RetainedHydrogen, RetainedHydrogenReason,
+    };
 }
 pub use kekule_analysis::interactions;
-pub use kekule_core::math;
-pub use kekule_io::mmcif;
-pub use kekule_core::molecule;
-pub use kekule_io::molfile;
-pub use kekule_native::native;
+pub use kekule_analysis::select;
 #[doc(hidden)]
 pub use kekule_chem::normalization;
+pub use kekule_chem::perception;
+pub use kekule_chem::query;
+pub use kekule_core::math;
+pub use kekule_core::molecule;
 #[doc(hidden)]
 pub use kekule_core::par;
-pub use kekule_io::pdb;
-pub use kekule_chem::perception;
 pub use kekule_core::properties;
+pub use kekule_io::mmcif;
+pub use kekule_io::molfile;
+pub use kekule_io::pdb;
 pub use kekule_io::provenance;
-pub use kekule_chem::query;
 pub use kekule_io::sdf;
-pub use kekule_analysis::select;
+pub use kekule_native::native;
 
 pub mod sequence {
     //! One-letter codes of residues and the sequences of polymer chains.
@@ -341,7 +369,10 @@ pub mod sequence {
     //! ```
 
     pub use kekule_analysis::sequence::{align, SequenceAlignment, SequenceScoring};
-    pub use kekule_io::sequence::{chain_sequences, ChainMonomer, ChainSequence, CodeOrigin, component_code, residue_code, ResidueCode, SequenceOptions};
+    pub use kekule_io::sequence::{
+        chain_sequences, component_code, residue_code, ChainMonomer, ChainSequence, CodeOrigin,
+        ResidueCode, SequenceOptions,
+    };
 }
 pub use kekule_chem::smarts;
 pub use kekule_chem::smiles;
@@ -377,7 +408,13 @@ pub mod stereo {
     pub use kekule_chem::stereo::marks;
 
     pub use kekule_chem::stereo::StereoSearchOptions;
-    pub use kekule_core::stereo::{AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter, DoubleBondOrientation, DoubleBondStereo, has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind, StereoFocus, StereoGroup, StereoGroupId, StereoGroupKind, StereoViolation, TetrahedralOrientation, TetrahedralStereo};
+    pub use kekule_core::stereo::{
+        has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,
+        AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter,
+        DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
+        StereoElementId, StereoElementKind, StereoFocus, StereoGroup, StereoGroupId,
+        StereoGroupKind, StereoViolation, TetrahedralOrientation, TetrahedralStereo,
+    };
 }
 
 pub mod structure {
@@ -558,14 +595,20 @@ pub mod structure {
         //! ```
 
         pub use kekule_chem::structure::measure::{bond_dihedral, bond_dihedrals, BondDihedral};
-        pub use kekule_core::structure::measure::{angle, ConnectivityCheck, dihedral, distance, NeighborSearch, within};
+        pub use kekule_core::structure::measure::{
+            angle, dihedral, distance, within, ConnectivityCheck, NeighborSearch,
+        };
     }
+    pub use kekule_analysis::structure::validation;
     #[doc(hidden)]
     pub use kekule_core::structure::observation;
     pub use kekule_core::structure::periodic;
-    pub use kekule_analysis::structure::validation;
 
-    pub use kekule_core::structure::{AngleEdit, AsStructureView, DihedralEdit, DistanceEdit, Forces, Geometry, GeometryBuilder, GeometryIter, GeometryMut, GeometryProperties, GeometryPropertiesMut, MergeMismatch, OwnerPropertiesMut, Positions, Structure, StructureSet, StructureView, Velocities};
+    pub use kekule_core::structure::{
+        AngleEdit, AsStructureView, DihedralEdit, DistanceEdit, Forces, Geometry, GeometryBuilder,
+        GeometryIter, GeometryMut, GeometryProperties, GeometryPropertiesMut, MergeMismatch,
+        OwnerPropertiesMut, Positions, Structure, StructureSet, StructureView, Velocities,
+    };
 }
 pub use kekule_chem::substructure;
 pub use kekule_chem::tautomers;
@@ -574,7 +617,6 @@ pub use kekule_core::units;
 pub use kekule_io::xyz;
 
 pub use kekule_core::DraftError;
-
 
 pub mod prelude;
 

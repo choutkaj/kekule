@@ -26,5 +26,8 @@ pub use decode::{
 /// geometry is dense [`Positions`](kekule_core::structure::Positions).
 pub trait AtomPositionSource {
     /// The position of `atom`, if the source states one.
-    fn position_value(&self, atom: kekule_core::topology::AtomIndex) -> Option<kekule_core::math::Point3>;
+    fn position_value(
+        &self,
+        atom: kekule_core::topology::AtomIndex,
+    ) -> Option<kekule_core::math::Point3>;
 }

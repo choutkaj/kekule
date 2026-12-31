@@ -18,9 +18,9 @@
 //!
 //! Every other center follows RDKit; [`geometry`] returns `None` for it.
 
-use kekule_core::molecule::BondOrder;
 use kekule_chem::perception::hybridization::Hybridization;
 use kekule_chem::perception::Perceived;
+use kekule_core::molecule::BondOrder;
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
 

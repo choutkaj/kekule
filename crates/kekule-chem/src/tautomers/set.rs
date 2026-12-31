@@ -9,14 +9,17 @@ use super::options::TautomerOptions;
 use super::score::score;
 use super::transforms::TautomerTransform;
 use crate::bond_orders::hydrogen_declaration;
-use kekule_core::diagnostics::EditError;
-use kekule_core::diagnostics::Cancellation;
 use crate::diagnostics::ChemistryError;
-use kekule_core::molecule::valence_model::{explicit_valence, explicit_valence_of};
 use crate::stereo::cleanup::mapped_stereo_elements;
+use kekule_core::diagnostics::Cancellation;
+use kekule_core::diagnostics::EditError;
+use kekule_core::molecule::valence_model::{explicit_valence, explicit_valence_of};
 use kekule_core::topology::Topology;
 use kekule_core::topology::{AtomIndex, BondIndex};
-use kekule_core::{molecule::{BondOrder, ImplicitHydrogens}, stereo::StereoElement};
+use kekule_core::{
+    molecule::{BondOrder, ImplicitHydrogens},
+    stereo::StereoElement,
+};
 
 /// Whether an enumeration found every tautomer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

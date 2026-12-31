@@ -4,11 +4,11 @@ use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
+use kekule_chem::perception::valence::is_metal;
 use kekule_core::crystal::{Crystal, SymmetryCopy};
 use kekule_core::diagnostics::{Cancellation, FormatError};
 use kekule_core::math::DisjointSets;
 use kekule_core::molecule::BondOrder;
-use kekule_chem::perception::valence::is_metal;
 
 use super::atom_site::AtomRow;
 use super::connectivity::OrderSource;

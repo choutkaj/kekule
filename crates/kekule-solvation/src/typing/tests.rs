@@ -1,4 +1,6 @@
-use kekule_chem::perception::aromaticity::{AromaticityModel, AromaticityOptions, perceive_aromaticity};
+use kekule_chem::perception::aromaticity::{
+    perceive_aromaticity, AromaticityModel, AromaticityOptions,
+};
 use kekule_core::topology::Topology;
 
 use super::atom_types;

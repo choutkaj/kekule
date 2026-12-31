@@ -6,9 +6,12 @@ use std::borrow::Cow;
 use std::io::Write;
 use std::sync::Arc;
 
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField, LimitExceeded, Omissions, Resource, UnrepresentablePolicy, WriteOmission, WriteReport, unrepresentable_state};
-use kekule_core::diagnostics::{Carries, StatePolicies};
 use crate::formats::write_policy::{check_geometry_state, record_multi_model_structure_set};
+use kekule_core::diagnostics::{
+    unrepresentable_state, DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField,
+    LimitExceeded, Omissions, Resource, UnrepresentablePolicy, WriteOmission, WriteReport,
+};
+use kekule_core::diagnostics::{Carries, StatePolicies};
 use kekule_core::math::Point3;
 use kekule_core::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use kekule_core::topology::Topology;

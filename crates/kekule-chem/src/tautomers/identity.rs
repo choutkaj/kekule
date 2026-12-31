@@ -7,19 +7,22 @@ use super::error;
 use super::frame::{Frame, State};
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::ChemistryError;
-use kekule_core::molecule::valence_model::explicit_valence;
+use crate::perception::{AromaticityModel, ValenceValidation};
 use crate::smiles::{self, SmilesWriteOptions};
-use kekule_core::topology::Topology;
-use kekule_core::topology::TopologyEditor;
-use kekule_core::topology::{AtomIndex, BondIndex};
 use crate::{
     hydrogens::AddHydrogensOptions,
     perception::aromaticity::perceive_aromaticity_in_place,
     perception::valence::{perceive_valence, ValenceOptions},
     stereo::cleanup::{mapped_stereo_elements, stereo_is_stale},
 };
-use kekule_core::{molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens}, stereo::{StereoElementId, StereoElementKind}};
-use crate::perception::{AromaticityModel, ValenceValidation};
+use kekule_core::molecule::valence_model::explicit_valence;
+use kekule_core::topology::Topology;
+use kekule_core::topology::TopologyEditor;
+use kekule_core::topology::{AtomIndex, BondIndex};
+use kekule_core::{
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    stereo::{StereoElementId, StereoElementKind},
+};
 
 /// A represented stereo element and what must not change for it to stay.
 #[derive(Debug)]

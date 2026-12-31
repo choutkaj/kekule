@@ -9,9 +9,9 @@ use super::{
     HEADER_BYTES, MAGIC, MAX_DECIMALS, MAX_DIRECTORY_BYTES, MAX_RECORD_BYTES, STEREO,
 };
 use crate::components::{Component, ComponentBondOrder, ComponentDetails};
+use crc32fast::Hasher as Crc32;
 use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError};
 use kekule_core::stereo::StereoDescriptor;
-use crc32fast::Hasher as Crc32;
 
 fn write_error(kind: DiagnosticKind, message: impl Into<String>) -> FormatError {
     FormatError::write(Format::ComponentDictionary, kind, message)

@@ -1,9 +1,9 @@
 //! Reads mmCIF `_atom_site`, `_entity`, and `_struct_asym` rows into typed
 //! atom rows, the source-neutral input of interpretation.
 use super::types::poll_every;
-use kekule_core::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use crate::mmcif::cif::{structure_error, MmcifBlock, MmcifCategory, MmcifValue};
 use crate::provenance::EntityKind;
+use kekule_core::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use kekule_core::topology::{is_ion, is_water};
 use std::collections::{BTreeMap, BTreeSet};
 

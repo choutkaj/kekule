@@ -2,8 +2,8 @@
 
 use std::error::Error;
 
-use kekule_core::diagnostics::{Cancelled, LimitExceeded};
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
+use kekule_core::diagnostics::{Cancelled, LimitExceeded};
 use kekule_core::topology::AtomIndex;
 
 /// The options fix or free `atom`, which the molecule does not have.

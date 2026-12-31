@@ -58,7 +58,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use kekule_core::diagnostics::{LimitExceeded, Resource, UnsupportedContent, WriteOmission, WriteReport};
+use kekule_core::diagnostics::{
+    LimitExceeded, Resource, UnsupportedContent, WriteOmission, WriteReport,
+};
 use kekule_core::structure::{Geometry, StructureView};
 use std::fmt;
 use std::io::{self, BufRead, Seek, SeekFrom, Write};

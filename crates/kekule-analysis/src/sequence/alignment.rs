@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use kekule_io::sequence::ChainSequence;
 use kekule_core::topology::polymer::PolymerKind;
+use kekule_io::sequence::ChainSequence;
 
 /// How [`align`] scores an alignment. [`align`] picks it from the kinds of
 /// the two chains.

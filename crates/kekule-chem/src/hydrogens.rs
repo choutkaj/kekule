@@ -28,14 +28,17 @@ use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule_core::diagnostics::{LimitExceeded, Resource, TopologyMismatch};
 use std::collections::{BTreeMap, BTreeSet};
 
-use kekule_core::diagnostics::{EditError, EditErrorKind};
-use kekule_core::topology::{AtomIndex, BondIndex, EditMap, Topology};
-use kekule_core::{molecule::ImplicitHydrogens, stereo::{AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind}};
 use crate::perception::{Perception, PerceptionStep};
+use kekule_core::diagnostics::{EditError, EditErrorKind};
 use kekule_core::hydrogens::{
     removable_hydrogen, stereo_hydrogen_is_collapsible, stereo_hydrogen_parents,
     AddedHydrogenOrigin, RemoveHydrogensReport, RemovedHydrogen, RetainedHydrogen,
     RetainedHydrogenReason,
+};
+use kekule_core::topology::{AtomIndex, BondIndex, EditMap, Topology};
+use kekule_core::{
+    molecule::ImplicitHydrogens,
+    stereo::{AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind},
 };
 
 /// Which implicit hydrogen counts [`add_hydrogens`] materializes.
@@ -493,7 +496,6 @@ fn validate_implicit_stereo_count(
     }
     Ok(())
 }
-
 
 #[cfg(test)]
 mod tests;

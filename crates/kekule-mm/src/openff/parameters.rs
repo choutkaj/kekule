@@ -1,5 +1,11 @@
-use kekule_chem::{charges::{ChargeOrigin, PartialCharges}, diagnostics::ChemistryError};
-use kekule_core::{topology::{AtomIndex, Topology}, units::{Angle, Length, MolarEnergy}};
+use kekule_chem::{
+    charges::{ChargeOrigin, PartialCharges},
+    diagnostics::ChemistryError,
+};
+use kekule_core::{
+    topology::{AtomIndex, Topology},
+    units::{Angle, Length, MolarEnergy},
+};
 use std::{collections::BTreeMap, sync::Arc};
 
 /// Source rule retained for reproducibility and inspection.

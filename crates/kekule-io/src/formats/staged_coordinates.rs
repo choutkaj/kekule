@@ -1,8 +1,8 @@
 //! Sparse coordinates staged while a format graph is built.
 
+use kekule_chem::stereo::marks::AtomPositionSource;
 use kekule_core::diagnostics::{CapacityExceeded, Countable, EditError, EditErrorKind};
 use kekule_core::math::Point3;
-use kekule_chem::stereo::marks::AtomPositionSource;
 use kekule_core::structure::Positions;
 use kekule_core::topology::{AtomIndex, Topology};
 use kekule_core::units::LengthUnit;

@@ -1,8 +1,8 @@
 //! Reads entries of the wwPDB Protonation Variants Companion Dictionary
 //! (`aa-variants-v1.cif`) as protonation variants of their parent components.
 
-use kekule_core::diagnostics::{DiagnosticKind, FormatError};
 use crate::mmcif::cif::MmcifBlock;
+use kekule_core::diagnostics::{DiagnosticKind, FormatError};
 
 use super::dictionary::component_from_block;
 use super::{component_error, Component, ComponentBondOrder, ComponentLinking};

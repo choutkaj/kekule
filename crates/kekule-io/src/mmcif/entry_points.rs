@@ -1,9 +1,9 @@
 //! The public mmCIF entry points that `crate::mmcif` re-exports.
 
 use super::write::write_mmcif_to;
-use kekule_core::diagnostics::FormatError;
 use crate::mmcif::cif::{MmcifDocument, MmcifParseOptions};
 use crate::mmcif::{MmcifBlockSource, MmcifWriteOptions};
+use kekule_core::diagnostics::FormatError;
 
 /// Parses a structural mmCIF data document without assigning molecular
 /// meaning. `options` sets the syntax and resource limits.

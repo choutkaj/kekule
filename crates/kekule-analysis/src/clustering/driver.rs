@@ -10,7 +10,7 @@ use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use kekule_core::diagnostics::Count;
 use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::math::Point3;
-use kekule_core::par::{FirstFailure, Stop, map_ranges, threads};
+use kekule_core::par::{map_ranges, threads, FirstFailure, Stop};
 use kekule_core::structure::observation::check_log_weights;
 use kekule_core::structure::{StructureSet, StructureView};
 use kekule_core::topology::AtomIndex;

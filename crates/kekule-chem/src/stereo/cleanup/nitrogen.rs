@@ -2,9 +2,9 @@
 //! and hydrogen exchange at protonated amines. This is a discrete stereo
 //! model, not a prediction of an inversion barrier.
 use super::*;
-use kekule_core::molecule::valence_model::{rdkit_default_valence, rdkit_outer_electrons};
 use crate::perception::aromaticity::count_rdkit_like_atom_pi_electrons;
 use crate::perception::Perceived;
+use kekule_core::molecule::valence_model::{rdkit_default_valence, rdkit_outer_electrons};
 use kekule_core::stereo::StereoCarrier;
 
 pub(super) fn classified(mol: &Topology, center: AtomIndex) -> bool {

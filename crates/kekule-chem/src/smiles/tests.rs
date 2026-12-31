@@ -1,19 +1,27 @@
 use super::cx::{SmilesCxFieldKind, SmilesCxStereoGroupKind};
-use kekule_core::diagnostics::{DiagnosticKind, Issue, SourceLocation};
+use crate::perception::{Perceived, Perception};
+use crate::smiles as smiles_api;
 use crate::smiles::SmilesReadOptions;
 use crate::test_fixtures::{
     canonical_smiles_round_trip, carbon, chain_text, element_atom, perceive, read_smiles,
     read_smiles_components,
 };
+use kekule_core::diagnostics::{DiagnosticKind, Issue, SourceLocation};
 use kekule_core::topology::TopologyEditor;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
-use kekule_core::{molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens}, stereo::{DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo}};
-use crate::perception::{Perceived, Perception};
-use crate::smiles as smiles_api;
+use kekule_core::{
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    stereo::{
+        DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
+        StereoElementKind, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
+    },
+};
 use std::num::{NonZeroU16, NonZeroU32};
 
 /// Parses one record as [`smiles_api::read`] does, without reading it.
-fn parse(source: &str) -> Result<super::parse::SmilesDocument, kekule_core::diagnostics::FormatError> {
+fn parse(
+    source: &str,
+) -> Result<super::parse::SmilesDocument, kekule_core::diagnostics::FormatError> {
     super::parse::parse_smiles_record(source, 1, SmilesReadOptions::default())
 }
 
@@ -157,9 +165,12 @@ fn phosphine_smiles_preserve_bracket_hydrogen_and_lone_pair() {
         assert!(stereo.carriers.contains(&StereoCarrier::ImplicitHydrogen));
         assert!(stereo.carriers.contains(&StereoCarrier::ImplicitLonePair));
         let mut perception = perceive(&molecule).unwrap();
-        let assigned =
-            crate::stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
-                .unwrap();
+        let assigned = crate::stereo::cip::assign_cip_descriptors(
+            &molecule,
+            &mut perception,
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(assigned.assigned[0].descriptor, expected, "{source}");
 
         let written = smiles_api::write(

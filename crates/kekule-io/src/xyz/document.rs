@@ -7,7 +7,9 @@
 use std::io::{BufRead, BufReader, Read};
 
 use kekule_core::diagnostics::read_line;
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation, read_bounded};
+use kekule_core::diagnostics::{
+    read_bounded, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
+};
 use kekule_core::math::Point3;
 use kekule_core::molecule::Element;
 

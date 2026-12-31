@@ -4,8 +4,8 @@
 use std::error::Error;
 
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
-use kekule_core::diagnostics::{LimitExceeded, Resource};
 use crate::stereo::cip::CipAssignmentFailure;
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 
 /// A configured bound of
 /// [`StereoSearchOptions`](crate::stereo::StereoSearchOptions) is zero.

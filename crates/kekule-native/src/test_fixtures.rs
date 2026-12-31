@@ -3,8 +3,8 @@
 //!
 //! Tests import what they use by name; nothing here is glob-imported.
 
-use kekule_core::topology::Topology;
 use kekule_chem::smiles as smiles_api;
+use kekule_core::topology::Topology;
 
 /// The messages of `error` and its sources, joined by `: `.
 pub(crate) fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
@@ -54,4 +54,3 @@ pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::E
 }
 
 // Test-only re-encoding of focused source fixtures. No chemistry is generated.
-

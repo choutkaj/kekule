@@ -21,14 +21,27 @@ use super::{
     check_magic, NativeKind, NativeObject, NativeReadErrorKind, NativeReadOptions,
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
+use crc32fast::Hasher as Crc32;
 use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource};
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
-use kekule_core::properties::{OwnerProperties, PropertyColumn, PropertyKey, PropertyTable, PropertyUnit, PropertyValue};
-use kekule_core::structure::{Forces, Geometry, GeometryProperties, Positions, Structure, StructureSet, Velocities};
-use kekule_core::topology::{AtomIndex, BondIndex, ChainIndex, ResidueIndex, ResidueLabels, Topology, TopologyProperties};
+use kekule_core::properties::{
+    OwnerProperties, PropertyColumn, PropertyKey, PropertyTable, PropertyUnit, PropertyValue,
+};
+use kekule_core::structure::{
+    Forces, Geometry, GeometryProperties, Positions, Structure, StructureSet, Velocities,
+};
+use kekule_core::topology::{
+    AtomIndex, BondIndex, ChainIndex, ResidueIndex, ResidueLabels, Topology, TopologyProperties,
+};
 use kekule_core::units::Time;
-use kekule_core::{molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens}, stereo::{AlleneStereo, AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo}};
-use crc32fast::Hasher as Crc32;
+use kekule_core::{
+    molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens},
+    stereo::{
+        AlleneStereo, AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo,
+        StereoCarrier, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
+        TetrahedralOrientation, TetrahedralStereo,
+    },
+};
 
 mod provenance;
 mod rows;

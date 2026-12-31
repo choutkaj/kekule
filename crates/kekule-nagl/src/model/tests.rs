@@ -4,9 +4,10 @@ use super::*;
 fn lookup_preparation_drops_isotopes_without_mutating_input() {
     // PubChem CID 143783 from the locked pubchem-100k corpus. The OpenFF
     // Toolkit's charge representation retains no isotopic masses.
-    let mut input = kekule_chem::smiles::read("[2H]C([2H])([2H])C([2H])([2H])SCC", &Default::default())
-        .unwrap()
-        .topology;
+    let mut input =
+        kekule_chem::smiles::read("[2H]C([2H])([2H])C([2H])([2H])SCC", &Default::default())
+            .unwrap()
+            .topology;
     let perception = kekule_chem::perception::Perception::of(&input).unwrap();
     kekule_chem::hydrogens::add_hydrogens(&mut input, &perception, Default::default()).unwrap();
     let before = input.clone();

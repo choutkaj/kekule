@@ -1,8 +1,8 @@
 use super::{
     default_bond_expression, syntax_error, unsupported_error, BondExpression, FormatError,
 };
-use kekule_core::fixed_u32_id::FixedId;
 use crate::query::{QueryAtomId, QueryBondId, QueryGraphBuilder, QueryStereoConstraint};
+use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::stereo::TetrahedralOrientation;
 use std::ops::Range;
 

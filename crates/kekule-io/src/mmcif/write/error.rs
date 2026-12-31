@@ -2,13 +2,16 @@
 use crate::provenance::EntityKind;
 use std::fmt;
 
-use kekule_core::diagnostics::{AtomField, CellReason, DiagnosticKind, GeometryField, LengthMismatch, Signed, bond_order_name, unrepresentable_state};
-use kekule_core::molecule::BondOrder;
-use kekule_core::topology::{AtomIndex, BondIndex, MoleculeClass};
-#[cfg(doc)]
-use kekule_core::diagnostics::{FormatError, UnrepresentablePolicy};
 #[cfg(doc)]
 use crate::mmcif::{MmcifBlockSource, MmcifWriteOptions};
+use kekule_core::diagnostics::{
+    bond_order_name, unrepresentable_state, AtomField, CellReason, DiagnosticKind, GeometryField,
+    LengthMismatch, Signed,
+};
+#[cfg(doc)]
+use kekule_core::diagnostics::{FormatError, UnrepresentablePolicy};
+use kekule_core::molecule::BondOrder;
+use kekule_core::topology::{AtomIndex, BondIndex, MoleculeClass};
 
 /// The most decimal places the writer gives coordinates.
 pub(crate) const MAX_COORDINATE_PRECISION: usize = 15;

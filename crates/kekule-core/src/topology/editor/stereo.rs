@@ -222,11 +222,7 @@ impl TopologyEditor {
     /// Not part of the API: tests of the workspace crates inject malformed
     /// stereo with it.
     #[doc(hidden)]
-    pub fn set_stereo_element_unchecked(
-        &mut self,
-        id: StereoElementId,
-        element: StereoElement,
-    ) {
+    pub fn set_stereo_element_unchecked(&mut self, id: StereoElementId, element: StereoElement) {
         *self
             .graph
             .stereo_element_mut(id)

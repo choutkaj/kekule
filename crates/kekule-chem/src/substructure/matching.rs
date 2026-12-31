@@ -3,8 +3,8 @@
 use std::fmt;
 
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
-use kekule_core::diagnostics::{LimitExceeded, Resource};
 use crate::query::{QueryAtomId, QueryGraph};
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
 

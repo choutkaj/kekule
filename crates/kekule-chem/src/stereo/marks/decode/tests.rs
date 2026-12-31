@@ -1,17 +1,19 @@
 //! Stereo read from SMILES direction marks, Molfile wedges, 3D tetrahedra,
 //! atropisomeric axes and V3000 stereo groups.
 
-use kekule_core::math::Point3;
 use crate::stereo::marks::AtomPositionSource;
 use crate::test_fixtures::{
-    carbon, element_atom, perceive,
-    read_smiles, tetrahedral_marked_graph, CanonicalizeFixture,
+    carbon, element_atom, perceive, read_smiles, tetrahedral_marked_graph, CanonicalizeFixture,
 };
-use kekule_core::topology::{AtomIndex, BondIndex, TopologyEditor};
-use kekule_core::{molecule::BondOrder, stereo::{StereoCarrier, StereoElementKind}};
 use crate::{
     normalization::canonicalize_molecule_for_publication,
     stereo::marks::{BondMark, BondMarkKind, MarkIssue, MarkWarning},
+};
+use kekule_core::math::Point3;
+use kekule_core::topology::{AtomIndex, BondIndex, TopologyEditor};
+use kekule_core::{
+    molecule::BondOrder,
+    stereo::{StereoCarrier, StereoElementKind},
 };
 
 #[test]
@@ -452,4 +454,3 @@ fn source_stereo_canonicalization_drops_and_reports_the_unpaired_mark() {
     );
     assert_eq!(molecule.stereo_elements().count(), 1);
 }
-

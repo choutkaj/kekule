@@ -1,14 +1,20 @@
 use crate::diagnostics::ChemistryErrorKind;
 use crate::hydrogens::AddHydrogensOptions;
-use kekule_core::hydrogens::{AddedHydrogenOrigin, RetainedHydrogenReason};
+use crate::perception::Perception;
 use crate::perception::{valence as valence_api, valence::ValenceOptions};
-use kekule_core::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{carbon, element_atom, perceive, read_smiles};
+use kekule_core::hydrogens::{AddedHydrogenOrigin, RetainedHydrogenReason};
+use kekule_core::properties::{PropertyKey, PropertyValue};
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
 use kekule_core::topology::TopologyEditor;
-use kekule_core::{molecule::{BondOrder, ImplicitHydrogens}, stereo::{DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind}};
-use crate::perception::Perception;
+use kekule_core::{
+    molecule::{BondOrder, ImplicitHydrogens},
+    stereo::{
+        DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind,
+        StereoGroup, StereoGroupKind,
+    },
+};
 use std::num::{NonZeroU16, NonZeroU32};
 
 fn perceived_smiles(input: &str) -> (Topology, Perception) {

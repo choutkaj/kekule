@@ -5,10 +5,12 @@
 //! see THIRD_PARTY.md. Hybridization is
 //! [`HybridizationModel::RdkitLike`], which reads a dative bond's metal as
 //! its acceptor, as preparation requires.
-use kekule_core::molecule::BondOrder;
-use kekule_chem::perception::hybridization::{AtomHybridizations, Hybridization, atom_hybridizations};
-use kekule_chem::perception::{PreparationPolicy, prepare};
+use kekule_chem::perception::hybridization::{
+    atom_hybridizations, AtomHybridizations, Hybridization,
+};
+use kekule_chem::perception::{prepare, PreparationPolicy};
 use kekule_chem::perception::{Perceived, Perception};
+use kekule_core::molecule::BondOrder;
 use kekule_core::topology::{AtomIndex, Molecule, Topology};
 
 use crate::{ForceFieldError, ForceFieldErrorKind};

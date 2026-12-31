@@ -1,7 +1,7 @@
 //! The public PDB entry points that `crate::pdb` re-exports.
 
-use kekule_core::diagnostics::FormatError;
 use crate::pdb::{PdbDocument, PdbParseOptions, PdbSource, PdbWriteOptions};
+use kekule_core::diagnostics::FormatError;
 
 /// Parses a PDB entry into typed records without assigning molecular
 /// meaning. `options` sets the resource limits.

@@ -12,10 +12,10 @@ use crate::components::{
     Component, ComponentBond as TemplateBond, ComponentBondOrder as TemplateOrder,
     ComponentDictionary, ComponentLibrary, ComponentLinking, LoadedTemplates,
 };
+use kekule_chem::perception::valence::{is_metal, is_metal_donor};
 use kekule_core::diagnostics::{Format, FormatError};
 use kekule_core::math::Point3;
 use kekule_core::molecule::{BondOrder, Element, ImplicitHydrogens};
-use kekule_chem::perception::valence::{is_metal, is_metal_donor};
 use kekule_core::topology::{AtomIndex, Molecule, Topology};
 
 mod disulfides;

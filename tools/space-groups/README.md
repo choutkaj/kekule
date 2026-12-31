@@ -1,6 +1,6 @@
 # Space-group settings
 
-`crates/kekule/data/space_groups/settings.tsv` holds the 230 space groups in
+`crates/kekule-core/data/space_groups/settings.tsv` holds the 230 space groups in
 532 settings: 527 tabulated ones and five that only the PDB archive uses
 (`C 1 21 1`, `I 1 21 1`, `P 21 21 2 A`, `C 4 21 2`, `F 4 2 2`). Each line
 gives a setting's number in International Tables A, its Hermann-Mauguin

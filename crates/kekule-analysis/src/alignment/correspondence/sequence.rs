@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use super::labels::author_label;
 use super::{AmbiguousLabel, AtomCorrespondence, CorrespondenceSide};
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
-use crate::sequence::{SequenceAlignment, align, scores_alike};
-use kekule_io::sequence::{ChainSequence, SequenceOptions, chain_sequences};
+use crate::sequence::{align, scores_alike, SequenceAlignment};
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
+use kekule_io::sequence::{chain_sequences, ChainSequence, SequenceOptions};
 
 /// An [`AtomCorrespondence`] from [`AtomCorrespondence::from_sequence`],
 /// with the alignment, the two chains, and the selected atoms of each side it

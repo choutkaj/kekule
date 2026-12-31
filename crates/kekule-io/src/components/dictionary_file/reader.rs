@@ -13,8 +13,8 @@ use super::{
     MAX_DIRECTORY_BYTES, TRAILER_BYTES,
 };
 use crate::components::{bundled, ComponentLibrary};
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError};
 use crc32fast::Hasher as Crc32;
+use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError};
 
 /// Entries each of the cache's two generations holds.
 const CACHED_ENTRIES: usize = 512;

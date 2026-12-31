@@ -4,13 +4,13 @@
 use std::collections::BTreeSet;
 
 use crate::diagnostics::ChemistryError;
-use kekule_core::diagnostics::EditError;
 use crate::perception::aromaticity::localize_aromatic_bonds;
 use crate::stereo::cleanup::plan_stereo_cleanup;
 use crate::stereo::marks::{
     could_not_create_stereo_element, keeps_source_stereo, stereo_from_marks, AtomPositionSource,
     BondMark, MarkWarning, MarkedStereo,
 };
+use kekule_core::diagnostics::EditError;
 use kekule_core::stereo::{StereoElement, StereoElementId, StereoElementKind};
 use kekule_core::topology::{BondIndex, EditMap, Topology, TopologyEditor};
 
@@ -54,9 +54,9 @@ pub fn normalize_source_stereo(
         created_stereo_elements.push(id);
     }
     // Each element was checked against the valid stereo before it.
-    debug_assert!(editor
-        .as_topology()
-        .is_some_and(|working| { kekule_core::topology::validate_represented_stereo(working).is_ok() }));
+    debug_assert!(editor.as_topology().is_some_and(|working| {
+        kekule_core::topology::validate_represented_stereo(working).is_ok()
+    }));
     Ok(NormalizationReport {
         created_stereo_elements,
         warnings,

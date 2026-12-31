@@ -8,18 +8,18 @@ use super::implied::{
 use super::{fail, invalid_structure, MmcifWriteOptions};
 use super::{MmcifSharedCategory, MmcifWriteErrorKind};
 use crate::components::{structure_element_symbol, ResidueNames, TemplateSources};
-use kekule_core::diagnostics::AtomField;
-use kekule_core::diagnostics::{Format, FormatError};
-use kekule_core::diagnostics::{UnrepresentablePolicy, WriteOmission};
 use crate::formats::residue_bonds::{
     link_sides, reads_as_metal_donor, water_atom_name, writer_templates,
 };
+use kekule_chem::perception::Perception;
+use kekule_core::diagnostics::AtomField;
+use kekule_core::diagnostics::{Format, FormatError};
+use kekule_core::diagnostics::{UnrepresentablePolicy, WriteOmission};
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, ImplicitHydrogens};
-use kekule_chem::perception::Perception;
 use kekule_core::structure::StructureView;
 use kekule_core::topology::{AtomIndex, Molecule, ResidueIndex, Topology};
-use kekule_core::units::{ANGSTROM_PER_NM, Area};
+use kekule_core::units::{Area, ANGSTROM_PER_NM};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq)]

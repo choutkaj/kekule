@@ -15,8 +15,10 @@ use super::write::{
 };
 use super::SMILES_WRITE;
 use super::{SmilesReadOptions, SmilesRecords};
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, WriteReport};
 use crate::perception::check_perception;
+use kekule_core::diagnostics::{
+    DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, WriteReport,
+};
 use kekule_core::stereo::StereoElementId;
 use kekule_core::topology::{AtomIndex, Molecule, Topology};
 

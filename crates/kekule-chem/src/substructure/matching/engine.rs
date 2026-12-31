@@ -1,11 +1,14 @@
 use super::*;
+use crate::perception::Perceived;
+use crate::perception::{RingBasisState, RingPerception};
+use crate::query::{AtomPredicate, BondPredicate, QueryBond, QueryStereoConstraint};
 use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::fixed_u32_id::FixedId;
-use crate::perception::Perceived;
-use crate::query::{AtomPredicate, BondPredicate, QueryBond, QueryStereoConstraint};
 use kekule_core::topology::BondIndex;
-use kekule_core::{molecule::Element, stereo::{DoubleBondOrientation, StereoElementKind}};
-use crate::perception::{RingBasisState, RingPerception};
+use kekule_core::{
+    molecule::Element,
+    stereo::{DoubleBondOrientation, StereoElementKind},
+};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -494,7 +497,10 @@ impl Context<'_, '_> {
         for double in query.bond_ids() {
             let bond = query.bond(double).expect("query bond");
             if !bond.expression().contains_predicate(|p| {
-                matches!(p, BondPredicate::Order(kekule_core::molecule::BondOrder::Double))
+                matches!(
+                    p,
+                    BondPredicate::Order(kekule_core::molecule::BondOrder::Double)
+                )
             }) {
                 continue;
             }

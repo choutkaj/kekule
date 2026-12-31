@@ -1,19 +1,22 @@
 //! Interaction features perceived once per topology.
 
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
-use kekule_core::diagnostics::TopologyMismatch;
-use kekule_core::fixed_u32_id::FixedId;
 use kekule_chem::perception::Perceived;
 use kekule_chem::perception::Perception;
+use kekule_core::diagnostics::TopologyMismatch;
+use kekule_core::fixed_u32_id::FixedId;
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
+use kekule_chem::{
+    perception::valence::is_metal,
+    perception::{complete_ring_set, perceive_molecule},
+};
 use kekule_core::math::{self, Point3, Vector3};
 use kekule_core::molecule::{BondOrder, Element};
 use kekule_core::structure::AsStructureView;
 use kekule_core::topology::{AtomIndex, Topology};
-use kekule_chem::{perception::valence::is_metal, perception::{complete_ring_set, perceive_molecule}};
 
 /// The sign of a charged group's charge. Closed: a charge is positive or
 /// negative.

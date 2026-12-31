@@ -109,7 +109,7 @@ conversions to chosen atoms of a draft with positions, placing new hydrogens at
 ideal positions; inferred counts come from the valence model on the draft's
 current graph, so they need no perception. They return the same report types,
 naming atoms by their draft indices. See
-[placement](../crates/kekule/src/build/placement.rs).
+[placement](../crates/kekule-analysis/src/build/placement.rs).
 
 Conversions change representation, not protonation. They invalidate perception
 after graph edits; recompute it before reading inferred counts. Conversion does

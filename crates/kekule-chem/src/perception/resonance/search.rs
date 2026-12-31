@@ -1,9 +1,9 @@
 // Rust adaptation of RDKit 2026.03.3 Resonance.cpp, Copyright (C) 2015
 // Paolo Tosco. BSD 3-Clause; see LICENSE-RDKit in the crate root.
 use super::*;
+use crate::perception::Perceived;
 use kekule_core::diagnostics::{LimitExceeded, Progress, Resource};
 use kekule_core::molecule::valence_model::{explicit_valence, rdkit_outer_electrons};
-use crate::perception::Perceived;
 use std::collections::VecDeque;
 
 /// The work budget of a search, and the cancellation it polls and the

@@ -1,19 +1,22 @@
 use super::expression::MAX_QUERY_EXPRESSION_DEPTH;
 use super::graph::MAX_QUERY_TOTAL_ATOMS;
 use crate::diagnostics::ChemistryErrorKind;
-use kekule_core::diagnostics::{LimitExceeded, Resource};
-use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
 use crate::query::*;
 use crate::smarts::{self, SmartsParseOptions};
 use crate::substructure::*;
+use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 
 use crate::perception::rings::RingPerceptionOptions;
+use crate::perception::{Perceived, Perception};
 use crate::test_fixtures::{
     byte_offset, carbon, deterministic_text_mutations, perceive, read_smiles,
 };
 use kekule_core::topology::Topology;
-use kekule_core::{molecule::{Atom, BondOrder, Element}, stereo::{DoubleBondOrientation, TetrahedralOrientation}};
-use crate::perception::{Perceived, Perception};
+use kekule_core::{
+    molecule::{Atom, BondOrder, Element},
+    stereo::{DoubleBondOrientation, TetrahedralOrientation},
+};
 
 fn perceived(input: &str) -> (Topology, Perception) {
     let molecule = read_smiles(input).expect("test target should parse");

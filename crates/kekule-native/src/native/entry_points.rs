@@ -1,9 +1,9 @@
 //! The public native-format entry points that `crate::native` re-exports.
 
-use kekule_core::diagnostics::{FormatError, WriteReport};
 use crate::native::{
     NativeInspection, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
 };
+use kekule_core::diagnostics::{FormatError, WriteReport};
 
 /// Encodes one object into a new byte vector, with its report.
 ///

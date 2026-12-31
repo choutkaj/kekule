@@ -3,8 +3,8 @@ use crate::perception::Perceived;
 use crate::perception::Perception;
 use std::collections::{BTreeMap, BTreeSet};
 
-use kekule_core::molecule::{Bond, BondOrder, Element, ImplicitHydrogens};
 use crate::perception::PerceptionStep;
+use kekule_core::molecule::{Bond, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::topology::Topology;
 use kekule_core::topology::{AtomIndex, BondIndex};
 

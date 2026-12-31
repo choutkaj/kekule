@@ -7,7 +7,7 @@ Run from the repository root:
 
 The source is the complete wwPDB Chemical Component Dictionary
 (`components.cif.gz`), which is public domain (CC0 1.0). The output,
-`crates/kekule/data/components/codes.tsv`, lists every component whose type
+`crates/kekule-io/data/components/codes.tsv`, lists every component whose type
 links it into a polypeptide or a polynucleotide, with its one-letter code and
 parents. `codes.lock.json` records the source's checksum and release.
 """
@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-OUTPUT = ROOT / "crates/kekule/data/components/codes.tsv"
+OUTPUT = ROOT / "crates/kekule-io/data/components/codes.tsv"
 LOCK = HERE / "codes.lock.json"
 URL = "https://files.wwpdb.org/pub/pdb/data/monomers/components.cif.gz"
 ITEMS = ("id", "type", "one_letter_code", "mon_nstd_parent_comp_id", "pdbx_modified_date")

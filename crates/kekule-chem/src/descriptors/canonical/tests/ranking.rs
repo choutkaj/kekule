@@ -1,8 +1,8 @@
 use crate::descriptors;
-use crate::test_fixtures::{carbon, perceive, read_smiles};
-use kekule_core::topology::AtomIndex;
-use kekule_core::molecule::{AtomRadical, BondOrder, ImplicitHydrogens};
 use crate::perception::{Perceived, Perception};
+use crate::test_fixtures::{carbon, perceive, read_smiles};
+use kekule_core::molecule::{AtomRadical, BondOrder, ImplicitHydrogens};
+use kekule_core::topology::AtomIndex;
 
 #[test]
 fn canonical_ranking_groups_symmetric_atoms() {

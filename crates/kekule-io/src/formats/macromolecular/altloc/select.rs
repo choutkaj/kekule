@@ -1,9 +1,9 @@
 //! Alternate-location selection and inventory over typed atom rows.
 use super::super::types::{poll, poll_every};
-use kekule_core::diagnostics::{Cancellation, DiagnosticKind, FormatError};
-use kekule_core::math::DisjointSets;
 use crate::mmcif::cif::structure_error;
 use crate::provenance::EntityKind;
+use kekule_core::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use kekule_core::math::DisjointSets;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::atom_site::AtomRow;

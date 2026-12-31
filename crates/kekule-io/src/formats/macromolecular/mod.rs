@@ -20,8 +20,8 @@ mod types;
 use crate::assembly::Assembly;
 use crate::provenance::{PolymerEntity, StructureProvenance};
 
-use kekule_core::crystal::Crystal;
 use crate::mmcif::cif::structure_error;
+use kekule_core::crystal::Crystal;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use kekule_core::diagnostics::{Cancellation, DiagnosticKind, FormatError, GeometryError};

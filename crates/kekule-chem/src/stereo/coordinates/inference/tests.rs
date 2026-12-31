@@ -1,13 +1,19 @@
 //! Stereo inferred from 2D drawings and 3D coordinates.
 
-use kekule_core::math::Point3;
+use crate::stereo::coordinates::CoordinateStereoOptions;
 use crate::test_fixtures::{
     carbon, coordinate_axis_graph, element_atom, insert_unchecked_stereo, test_positions,
     tetrahedral_marked_graph,
 };
+use kekule_core::math::Point3;
 use kekule_core::topology::AtomIndex;
-use kekule_core::{molecule::{BondOrder, ImplicitHydrogens}, stereo::{AxisOrientation, DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation, TetrahedralStereo}};
-use crate::stereo::coordinates::CoordinateStereoOptions;
+use kekule_core::{
+    molecule::{BondOrder, ImplicitHydrogens},
+    stereo::{
+        AxisOrientation, DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement,
+        StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
+    },
+};
 
 #[test]
 fn coordinate_stereo_inference_is_read_only_and_materializes_tetrahedral_stereo() {
@@ -354,9 +360,10 @@ fn coordinate_stereo_reports_asserted_configurations_the_coordinates_contradict(
         ),
         ("axis", axis, axis_positions, axis_options),
     ] {
-        let (molecule, _, report) =
-            crate::stereo::coordinates::materialize_coordinate_stereo(&molecule, &positions, options)
-                .unwrap();
+        let (molecule, _, report) = crate::stereo::coordinates::materialize_coordinate_stereo(
+            &molecule, &positions, options,
+        )
+        .unwrap();
         let mut molecule = molecule.into_editor();
         assert_eq!(report.disagreements, [], "{label}");
         let [id] = report.created_elements[..] else {

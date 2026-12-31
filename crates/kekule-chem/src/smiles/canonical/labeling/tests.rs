@@ -14,7 +14,10 @@ fn incomplete_search_never_publishes_a_candidate() {
     )
     .err()
     .expect("search is incomplete");
-    assert_eq!(error.kind(), kekule_core::diagnostics::DiagnosticKind::Limit);
+    assert_eq!(
+        error.kind(),
+        kekule_core::diagnostics::DiagnosticKind::Limit
+    );
     assert_eq!(
         error.limit_exceeded(),
         Some(LimitExceeded::new(Resource::SearchStates, 1, 2))
@@ -27,7 +30,10 @@ fn incomplete_search_never_publishes_a_candidate() {
     )
     .err()
     .expect("refinement is incomplete");
-    assert_eq!(error.kind(), kekule_core::diagnostics::DiagnosticKind::Limit);
+    assert_eq!(
+        error.kind(),
+        kekule_core::diagnostics::DiagnosticKind::Limit
+    );
     assert_eq!(
         error
             .limit_exceeded()

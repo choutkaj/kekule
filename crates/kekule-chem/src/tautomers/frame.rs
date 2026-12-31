@@ -17,13 +17,25 @@ use std::collections::{BTreeSet, HashMap};
 
 use super::error;
 use crate::diagnostics::ChemistryError;
-use kekule_core::molecule::valence_model::{allowed_valences_with_charge, bond_order_valence, is_rdkit_early_element, rdkit_valence_violation};
+use crate::perception::ValenceValidation;
+use crate::{
+    hydrogens::remove_hydrogens_keeping,
+    perception::aromaticity::kekulization::{
+        breadth_first_sequence, first_matching, MatchOrder, SearchStep,
+    },
+    perception::aromaticity::perceive_aromatic_perimeters_in_place,
+    perception::resonance::canonical_kekule_ranks,
+    perception::rings::{perceive_rings, RingPerceptionOptions, RingPerceptionScope},
+    perception::valence::{perceive_valence, ValenceOptions},
+};
+use kekule_core::hydrogens::RemoveHydrogensReport;
+use kekule_core::molecule::valence_model::{
+    allowed_valences_with_charge, bond_order_valence, is_rdkit_early_element,
+    rdkit_valence_violation,
+};
+use kekule_core::molecule::{Atom, Bond, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::topology::Topology;
 use kekule_core::topology::{AtomIndex, BondIndex};
-use crate::{hydrogens::remove_hydrogens_keeping, perception::aromaticity::kekulization::{MatchOrder, SearchStep, breadth_first_sequence, first_matching}, perception::aromaticity::perceive_aromatic_perimeters_in_place, perception::resonance::canonical_kekule_ranks, perception::rings::{RingPerceptionOptions, RingPerceptionScope, perceive_rings}, perception::valence::{ValenceOptions, perceive_valence}};
-use kekule_core::hydrogens::RemoveHydrogensReport;
-use kekule_core::molecule::{Atom, Bond, BondOrder, Element, ImplicitHydrogens};
-use crate::perception::ValenceValidation;
 
 /// Most branches one kekulization may take. Fused systems of ligands need a
 /// handful.

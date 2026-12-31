@@ -3,11 +3,13 @@
 
 use std::io::{BufReader, Read};
 
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation, read_line};
 use crate::molfile::document::{
     parse_molfile_lines, MolfileDocument, MolfileLines, MolfileReadOptions,
 };
 use crate::molfile::MolfileRead;
+use kekule_core::diagnostics::{
+    read_line, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
+};
 
 /// Options of [`read`](crate::sdf::read) and
 /// [`records`](crate::sdf::records): record limits and whether reading is

@@ -3,16 +3,23 @@
 use std::collections::BTreeMap;
 
 use super::stereo::project_molfile_stereo_bond_marks;
-use kekule_core::math::Point3;
-use kekule_core::molecule::valence_model::{explicit_valence, rdkit_inferred_hydrogen_count, rdkit_reader_hydrogens};
 use kekule_chem::stereo::marks::BondMarkKind;
+use kekule_chem::{
+    perception::valence::{is_metal, onium_hydrogens},
+    stereo::marks::AtomPositionSource,
+};
+use kekule_core::math::Point3;
+use kekule_core::molecule::valence_model::{
+    explicit_valence, rdkit_inferred_hydrogen_count, rdkit_reader_hydrogens,
+};
 use kekule_core::structure::StructureView;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
 use kekule_core::units::ANGSTROM_PER_NM;
-use kekule_core::{molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens}, stereo::{StereoElementKind, StereoGroupKind}};
-use kekule_chem::{perception::valence::{is_metal, onium_hydrogens}, stereo::marks::AtomPositionSource};
+use kekule_core::{
+    molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens},
+    stereo::{StereoElementKind, StereoGroupKind},
+};
 
-use kekule_core::diagnostics::FormatError;
 use crate::formats::write_policy::MOLFILE_WRITE;
 use crate::molfile::document::{MolfileBondStereo, MolfileStereoGroupKind};
 use crate::molfile::interpret::{
@@ -20,6 +27,7 @@ use crate::molfile::interpret::{
     molfile_coordinate_stereo, molfile_coordinates_are_flat, molfile_stereo_group_members_at_atom,
 };
 use crate::molfile::MolfileVersion;
+use kekule_core::diagnostics::FormatError;
 
 const PROGRAM: &str = "kekule";
 

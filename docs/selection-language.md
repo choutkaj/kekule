@@ -8,7 +8,7 @@ parsed once into a `select::SelectionExpr` and evaluated against a topology or a
 structure into a `topology::AtomSelection`.
 
 The API lives in [`kekule::select`](../crates/kekule/src/lib.rs); the
-implementation is in [`select`](../crates/kekule/src/select/mod.rs).
+implementation is in [`select`](../crates/kekule-analysis/src/select/mod.rs).
 
 ```rust
 use kekule::select::{self, SelectEvaluateOptions, SelectParseOptions};

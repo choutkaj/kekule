@@ -58,9 +58,9 @@ fn fragments_placed_alone_take_their_locants_and_distinct_names() {
 
 #[test]
 fn new_atoms_never_take_a_name_the_template_places_elsewhere() {
+    use kekule_core::molecule::Element;
     use kekule_io::components::ComponentLibrary;
     use kekule_io::components::ResidueNames;
-    use kekule_core::molecule::Element;
     let library = ComponentLibrary::bundled();
     let templates = Some((
         library.get("LEU").unwrap(),
@@ -81,9 +81,9 @@ fn new_atoms_never_take_a_name_the_template_places_elsewhere() {
 
 #[test]
 fn a_template_atom_taken_by_its_alternate_name_is_taken() {
+    use kekule_core::molecule::Element;
     use kekule_io::components::ComponentLibrary;
     use kekule_io::components::ResidueNames;
-    use kekule_core::molecule::Element;
     let library = ComponentLibrary::bundled();
     let templates = Some((
         library.get("LEU").unwrap(),

@@ -59,9 +59,10 @@ below it: an item a higher crate needs is a public, checked operation of the
 lower one, and an operation that needs a higher crate moves up (alignment is a
 function of `kekule-analysis`, not a method of `StructureSet`). Plumbing that
 only the workspace's own crates share, such as error constructors,
-cancellation and parallel helpers, reader steps, editor internals, and the
-fields native persistence reads, is public but `#[doc(hidden)]`, outside the
-API, and may change in any release; it is never a second path to a documented
+cancellation and parallel helpers, reader steps, editor internals, the
+fields native persistence reads, and the unchecked edits tests inject
+malformed state with, is public but `#[doc(hidden)]`, outside the API, and may
+change in any release; it is never a second path to a documented
 item. Readers build topologies with the public editor and call the public
 kernels of `kekule-chem`. SMILES and SMARTS live in `kekule-chem` because
 canonical labels, tautomers, and standardization use them. Trajectories are a
@@ -606,10 +607,12 @@ A module's unit tests live in `<module>/tests.rs` (or files under
 `<module>/tests/` when large), declared once as `#[cfg(test)] mod tests;`. No
 inline test modules. Shared unit fixtures live in `crate::test_fixtures`.
 
-A test that needs only the public API is an integration test. Each crate's
-integration tests build one binary per domain under `tests/<domain>/main.rs`,
-sharing `tests/support/`. Cross-domain invariants over the external corpus
-have their own binary.
+A test that needs only the public API is an integration test, in the lowest
+crate whose dependencies it needs. Each crate's integration tests build one
+binary per domain under `tests/<domain>/main.rs`, sharing `tests/support/`,
+and read the fixtures in `crates/kekule/tests/fixtures`. Cross-domain
+invariants over the external corpus, and tests of the paths `kekule`
+re-exports, are the umbrella's.
 
 Benchmark fixtures are externally supplied; toy molecules belong only in
 focused unit regressions. Comparisons are never weakened, tolerances never

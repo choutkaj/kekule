@@ -13,10 +13,10 @@
 //! - `CONECT` for the bonds a reader cannot derive from the Chemical
 //!   Component Dictionary;
 //! - `END`.
+use crate::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
 use kekule_chem::bond_orders::within_bonding_distance;
 use kekule_core::diagnostics::{Countable, LengthMismatch};
 use kekule_core::fixed_u32_id::FixedId;
-use crate::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::io::Write;
@@ -27,9 +27,6 @@ use crate::components::{
     structure_element_symbol, Component, ComponentDictionary, ComponentLibrary, DictionaryCharges,
     ResidueTemplate, TemplateSources,
 };
-use kekule_core::diagnostics::{AtomField, CellReason, Format, FormatError, GeometryErrorKind};
-use kekule_core::diagnostics::{Carries, StatePolicies};
-use kekule_core::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
 use crate::formats::macromolecular::pdb::{
     place_sequence, read_residues, ChainMember, PdbResidue, PdbSite,
 };
@@ -47,13 +44,18 @@ use crate::formats::residue_bonds::{
 use crate::formats::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
 };
-use kekule_core::math::{PeriodicCell, Point3};
 use crate::mmcif::write::cell_values;
+use kekule_chem::perception::valence::{implied_charges, is_metal, MetalBondReading};
+use kekule_core::diagnostics::{AtomField, CellReason, Format, FormatError, GeometryErrorKind};
+use kekule_core::diagnostics::{Carries, StatePolicies};
+use kekule_core::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
+use kekule_core::math::{PeriodicCell, Point3};
 use kekule_core::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use kekule_chem::perception::valence::{MetalBondReading, implied_charges, is_metal};
 use kekule_core::structure::{AsStructureView, Structure, StructureSet, StructureView};
-use kekule_core::topology::{AtomIndex, ChainIndex, MoleculeClass, ResidueClass, ResidueIndex, Topology, is_water};
-use kekule_core::units::{ANGSTROM_PER_NM, Area};
+use kekule_core::topology::{
+    is_water, AtomIndex, ChainIndex, MoleculeClass, ResidueClass, ResidueIndex, Topology,
+};
+use kekule_core::units::{Area, ANGSTROM_PER_NM};
 
 /// PDB carries occupancies and B factors, and a cell when [`entry_cell`]
 /// can write it.

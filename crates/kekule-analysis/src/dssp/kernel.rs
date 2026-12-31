@@ -4,11 +4,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use kekule_core::diagnostics::{LimitExceeded, Resource};
-use kekule_core::math::{DisjointSets, Point3, PointGrid, bounding_box};
+use kekule_core::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use kekule_core::structure::StructureView;
 use kekule_core::topology::polymer::{self, BackboneRole, PolymerKind};
-use kekule_core::topology::{AtomIndex, ChainIndex, ResidueClass, ResidueIndex, ResidueView, Topology};
-use kekule_core::units::{ANGSTROM_PER_NM, Angle, MolarEnergy};
+use kekule_core::topology::{
+    AtomIndex, ChainIndex, ResidueClass, ResidueIndex, ResidueView, Topology,
+};
+use kekule_core::units::{Angle, MolarEnergy, ANGSTROM_PER_NM};
 
 use super::assignment::dssp_limit;
 use super::*;

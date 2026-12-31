@@ -2,18 +2,18 @@
 //! orders, charges, descriptors, standardization, tautomers and substructure
 //! queries.
 
-use kekule_core::diagnostics::error_type;
-use kekule_core::diagnostics::{IndexOutOfRange, LengthMismatch, LimitExceeded, TopologyMismatch};
 use crate::charges::ChargeModelName;
-use kekule_core::molecule::valence_model::ValenceViolation;
+use crate::perception::PerceptionStep;
 use crate::query::{QueryAtomId, QueryBondId, QueryStereoViolation};
 use crate::stereo::cip::CipAssignmentFailure;
 use crate::stereo::marks::MarkIssue;
 use crate::substructure::{QueryPerception, SubstructureMatchWork};
+use kekule_core::diagnostics::error_type;
+use kekule_core::diagnostics::{IndexOutOfRange, LengthMismatch, LimitExceeded, TopologyMismatch};
+use kekule_core::molecule::valence_model::ValenceViolation;
 use kekule_core::topology::{AtomIndex, BondIndex};
 use kekule_core::units::Charge;
 use kekule_core::{diagnostics::UnknownHydrogenCount, molecule::Element, stereo::StereoElementId};
-use crate::perception::PerceptionStep;
 
 error_type!(
     /// A failure of chemistry: perception, hydrogens, preparation, stereo, bond

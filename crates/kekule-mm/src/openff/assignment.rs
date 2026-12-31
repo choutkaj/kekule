@@ -5,7 +5,13 @@ use crate::openff::{
 };
 use crate::{ForceFieldError, ForceFieldErrorKind};
 use kekule_chem::perception::{Perceived, Perception};
-use kekule_chem::{charges::{ChargeModel, PartialCharges}, diagnostics::{ChemistryError, ChemistryErrorKind}, perception::aromaticity::{self, AromaticityModel, AromaticityOptions}, perception::{PreparationPolicy, prepare}, substructure::{PreparedTarget, SubstructureMatchOptions, TaggedQuery, TupleMode}};
+use kekule_chem::{
+    charges::{ChargeModel, PartialCharges},
+    diagnostics::{ChemistryError, ChemistryErrorKind},
+    perception::aromaticity::{self, AromaticityModel, AromaticityOptions},
+    perception::{prepare, PreparationPolicy},
+    substructure::{PreparedTarget, SubstructureMatchOptions, TaggedQuery, TupleMode},
+};
 use kekule_core::topology::{AtomIndex, Molecule, RepeatedSeparation, Topology};
 
 use std::{

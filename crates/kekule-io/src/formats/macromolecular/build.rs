@@ -1,18 +1,23 @@
 //! Builds molecules, provenance, and the topology hierarchy from the selected
 //! atom rows of one coordinate model.
 use super::types::{poll, poll_every};
-use kekule_chem::bond_orders::{COVALENT_BOND_TOLERANCE_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM, covalent_bonding_radius};
-use kekule_core::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use crate::mmcif::cif::structure_error;
 use crate::provenance::{AtomProvenance, EntityKind};
+use kekule_chem::bond_orders::{
+    covalent_bonding_radius, COVALENT_BOND_TOLERANCE_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
+};
+use kekule_core::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use std::collections::{BTreeMap, HashMap};
 
-use kekule_core::fixed_u32_id::FixedId;
-use kekule_core::math::{Point3, PointGrid, bounding_box};
 use kekule_chem::normalization::{canonicalize_molecule_for_publication, finish_draft};
+use kekule_core::fixed_u32_id::FixedId;
+use kekule_core::math::{bounding_box, Point3, PointGrid};
 use kekule_core::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule_core::units::LengthUnit;
-use kekule_core::{molecule::{Atom, Element}, stereo::StereoElement};
+use kekule_core::{
+    molecule::{Atom, Element},
+    stereo::StereoElement,
+};
 
 use super::atom_site::AtomRow;
 use super::connections::{DeclaredConnection, InstanceUnion};

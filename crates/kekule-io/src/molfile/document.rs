@@ -3,9 +3,12 @@
 
 use std::fmt;
 
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation, normalize_line_endings};
-use kekule_core::math::Point3;
 use crate::sdf::{parse_data_items, SdfDataField};
+use kekule_core::diagnostics::{
+    normalize_line_endings, DiagnosticKind, Format, FormatError, LimitExceeded, Resource,
+    SourceLocation,
+};
+use kekule_core::math::Point3;
 
 use super::interpret::{interpret_molfile_document, MolfileRead};
 use super::v2000::parse_v2000_ctab;

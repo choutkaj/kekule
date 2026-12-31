@@ -1,5 +1,5 @@
-use kekule_core::molecule::{BondOrder, Element};
 use kekule_chem::smiles;
+use kekule_core::molecule::{BondOrder, Element};
 
 use super::*;
 

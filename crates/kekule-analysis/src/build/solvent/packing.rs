@@ -1,7 +1,11 @@
 use super::neighbors::Neighbors;
 use super::*;
 use kekule_core::diagnostics::Countable;
-use kekule_core::{math::{Lattice, PeriodicCell, Vector3}, molecule::{Atom, BondOrder, Element, VanDerWaalsRadiusSource}, topology::{ChainIndex, MoleculeClass, Topology, TopologyEditor}};
+use kekule_core::{
+    math::{Lattice, PeriodicCell, Vector3},
+    molecule::{Atom, BondOrder, Element, VanDerWaalsRadiusSource},
+    topology::{ChainIndex, MoleculeClass, Topology, TopologyEditor},
+};
 
 // TIP3P oxygen LJ sigma * 2^(1/6)/2, matching OpenMM's exclusion convention.
 const WATER_RADIUS: f64 = 0.315_075_240_657_512_4 * 0.5612310241546865;
@@ -508,7 +512,13 @@ pub(super) fn not_fully_periodic() -> AnalysisError {
 /// non-stereogenic.
 fn finish_pruned(
     mut editor: kekule_core::topology::TopologyEditor,
-) -> Result<(kekule_core::topology::Topology, kekule_core::topology::EditMap), kekule_core::diagnostics::EditError> {
+) -> Result<
+    (
+        kekule_core::topology::Topology,
+        kekule_core::topology::EditMap,
+    ),
+    kekule_core::diagnostics::EditError,
+> {
     kekule_chem::stereo::cleanup::prune_ineligible_stereo(&mut editor);
     editor.finish().map_err(|error| error.into_parts().0)
 }

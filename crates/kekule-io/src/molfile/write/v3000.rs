@@ -1,6 +1,6 @@
 //! V3000 CTAB rendering of a prepared record.
-use kekule_core::diagnostics::FormatError;
 use crate::molfile::MolfileVersion;
+use kekule_core::diagnostics::FormatError;
 
 use super::record::{bond_code, bond_stereo_code, radical_code};
 use super::MolfileRecord;

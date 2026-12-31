@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use kekule_core::math::{Cell, CellHasher, Point3, PointGrid, bounding_box};
+use kekule_core::math::{bounding_box, Cell, CellHasher, Point3, PointGrid};
 
 /// A grid measured once searches around candidates, rather than gathering
 /// lists for them, when it has at most this many candidates per distinct

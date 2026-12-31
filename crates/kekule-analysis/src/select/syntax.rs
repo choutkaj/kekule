@@ -7,7 +7,9 @@ use super::ast::{
     Span, ValueMatch,
 };
 use super::{SelectParseOptions, SelectionExpr};
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation};
+use kekule_core::diagnostics::{
+    DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
+};
 use kekule_core::molecule::Element;
 use kekule_core::properties::{PropertyKey, PropertyUnit};
 use kekule_core::topology::{MoleculeClass, ResidueClass};

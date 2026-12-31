@@ -5,7 +5,10 @@ use std::ops::Range;
 
 use kekule_core::diagnostics::{DiagnosticKind, FormatError, UnsupportedContent};
 use kekule_core::topology::{AtomIndex, TopologyEditor};
-use kekule_core::{molecule::AtomRadical, stereo::{StereoElementKind, StereoGroup, StereoGroupKind}};
+use kekule_core::{
+    molecule::AtomRadical,
+    stereo::{StereoElementKind, StereoGroup, StereoGroupKind},
+};
 
 use super::interpret::interpret_error as error;
 use super::parse::{parse_error, SmilesDocument};

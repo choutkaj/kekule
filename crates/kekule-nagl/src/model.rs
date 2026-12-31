@@ -2,8 +2,17 @@
 use crate::search::options;
 use crate::{bundle, config, features, network};
 use crate::{identity, Error, ErrorKind, NaglErrorKind, Result};
-use kekule_chem::{diagnostics::{ChemistryError, ChemistryErrorKind}, perception::{Perceived, Perception, PreparationPolicy, prepare}, query::QueryGraph, smarts, substructure::PreparedTarget};
-use kekule_core::{molecule::Element, topology::{AtomIndex, Molecule, RepeatedSeparation, Topology}};
+use kekule_chem::{
+    diagnostics::{ChemistryError, ChemistryErrorKind},
+    perception::{prepare, Perceived, Perception, PreparationPolicy},
+    query::QueryGraph,
+    smarts,
+    substructure::PreparedTarget,
+};
+use kekule_core::{
+    molecule::Element,
+    topology::{AtomIndex, Molecule, RepeatedSeparation, Topology},
+};
 use std::{collections::BTreeSet, path::Path};
 
 /// Checkpoint identity declared by an OFFXML handler or exported model bundle.

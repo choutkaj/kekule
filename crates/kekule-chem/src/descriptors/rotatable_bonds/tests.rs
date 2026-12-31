@@ -1,6 +1,6 @@
 use crate::descriptors;
-use kekule_core::molecule::BondOrder;
 use crate::test_fixtures::{carbon, element_atom, read_smiles};
+use kekule_core::molecule::BondOrder;
 use kekule_core::topology::{AtomIndex, BondIndex};
 
 use crate::descriptors::RotatableBondOptions;

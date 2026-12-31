@@ -1,9 +1,9 @@
 //! The configurations atom positions show: the readings that coordinate
 //! inference, source interpretation and writers share.
+use crate::stereo::marks::AtomPositionSource;
 use kekule_core::math::{Point3, Vector3};
 use kekule_core::molecule::Bond;
 use kekule_core::molecule::BondOrder;
-use crate::stereo::marks::AtomPositionSource;
 use kekule_core::stereo::AlleneStereo;
 use kekule_core::stereo::AxisOrientation;
 use kekule_core::stereo::AxisStereo;

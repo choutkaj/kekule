@@ -7,13 +7,13 @@
 //! reached.
 mod open_valence;
 use crate::diagnostics::ChemistryError;
+use crate::perception::Perception;
+use crate::perception::PerceptionStep;
 use kekule_core::molecule::valence_model::ValenceViolation;
 use kekule_core::molecule::valence_model::*;
 use kekule_core::molecule::Atom;
 use kekule_core::molecule::BondOrder;
 use kekule_core::molecule::Element;
-use crate::perception::Perception;
-use crate::perception::PerceptionStep;
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
 pub use open_valence::{open_valences, OpenValence};

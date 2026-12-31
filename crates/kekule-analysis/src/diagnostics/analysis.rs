@@ -4,12 +4,15 @@
 
 use std::ops::Range;
 
-use kekule_core::diagnostics::error_type;
-use kekule_core::diagnostics::{CapacityExceeded, EditError, GeometryError, IndexOutOfRange, LengthMismatch, LimitExceeded, TopologyMismatch, UnknownHydrogenCount};
 use crate::alignment::{AlignmentGeometry, AmbiguousLabel, CorrespondenceSide};
 use crate::interactions::InteractionCriterion;
-use kekule_core::molecule::{BondOrder, Element};
 use crate::structure::validation::ValidationOption;
+use kekule_core::diagnostics::error_type;
+use kekule_core::diagnostics::{
+    CapacityExceeded, EditError, GeometryError, IndexOutOfRange, LengthMismatch, LimitExceeded,
+    TopologyMismatch, UnknownHydrogenCount,
+};
+use kekule_core::molecule::{BondOrder, Element};
 use kekule_core::topology::polymer::BackboneRole;
 use kekule_core::topology::{AtomIndex, BondIndex, ResidueIndex};
 

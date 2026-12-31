@@ -1,8 +1,5 @@
 //! The interpretation of a document or one of its blocks as macromolecular
 //! structures.
-#[cfg(doc)]
-use kekule_core::diagnostics::DiagnosticKind;
-use kekule_core::diagnostics::FormatError;
 use crate::formats::macromolecular::{
     alternate_location_inventory, interpret_mmcif, interpret_mmcif_block,
     interpret_mmcif_structure_set, interpret_mmcif_structure_set_block, AltLocResidue,
@@ -10,6 +7,9 @@ use crate::formats::macromolecular::{
     StructureSetInterpretation,
 };
 use crate::mmcif::cif::{MmcifBlock, MmcifDocument};
+#[cfg(doc)]
+use kekule_core::diagnostics::DiagnosticKind;
+use kekule_core::diagnostics::FormatError;
 
 impl MmcifDocument {
     /// Interprets the exactly one structural block as one selected coordinate

@@ -11,9 +11,9 @@ use std::sync::OnceLock;
 
 use super::mixture::{Mixture, Part, StandardizationChange};
 use crate::diagnostics::ChemistryError;
-use kekule_core::molecule::Element;
 use crate::query::QueryGraph;
 use crate::smarts;
+use kekule_core::molecule::Element;
 
 /// Name and heavy atoms of the salts and solvents, in the order they are
 /// removed.

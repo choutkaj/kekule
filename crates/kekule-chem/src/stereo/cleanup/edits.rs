@@ -455,7 +455,9 @@ fn implicit_hydrogens(mol: Perceived<'_>, atom: AtomIndex) -> Option<usize> {
         Some(match value.hydrogens() {
             ImplicitHydrogens::Fixed(count) => usize::from(count),
             ImplicitHydrogens::Inferred => usize::from(
-                kekule_core::molecule::valence_model::rdkit_inferred_hydrogen_count(&mol, atom, value),
+                kekule_core::molecule::valence_model::rdkit_inferred_hydrogen_count(
+                    &mol, atom, value,
+                ),
             ),
         })
     })

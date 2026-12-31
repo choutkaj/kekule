@@ -13,10 +13,10 @@ use std::sync::OnceLock;
 use super::mixture::{Edit, Mixture, Site, StandardizationChange};
 use super::options::StandardizationOptions;
 use crate::diagnostics::ChemistryError;
-use kekule_core::molecule::valence_model::is_rdkit_early_element;
-use kekule_core::molecule::Element;
 use crate::query::QueryGraph;
 use crate::smarts;
+use kekule_core::molecule::valence_model::is_rdkit_early_element;
+use kekule_core::molecule::Element;
 use kekule_core::topology::AtomIndex;
 
 /// Name, acid and conjugate base, from the strongest acid to the weakest. The

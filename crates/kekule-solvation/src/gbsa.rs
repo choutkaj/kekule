@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use kekule_chem::charges::PartialCharges;
+use kekule_chem::perception::{prepare, PreparationPolicy};
 use kekule_core::math::{Point3, Vector3};
-use kekule_chem::perception::{PreparationPolicy, prepare};
 use kekule_core::structure::StructureView;
 use kekule_core::topology::{AtomIndex, Topology};
 use kekule_core::units::{Length, MolarEnergy};

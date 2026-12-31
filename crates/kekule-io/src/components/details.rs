@@ -1,8 +1,8 @@
 //! What a dictionary entry states about its component beside the template:
 //! its place in the dictionary and its names in other notations.
 
-use kekule_core::diagnostics::FormatError;
 use crate::mmcif::cif::MmcifBlock;
+use kekule_core::diagnostics::FormatError;
 
 use super::dictionary::{category, check_component, parent_ids};
 

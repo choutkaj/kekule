@@ -4,14 +4,14 @@
 //! bonds its paths reach, so neutral regions of a large molecule cost one scan
 //! of the formal charges.
 use crate::diagnostics::ChemistryError;
+use crate::perception::rings::compute_ring_membership;
+use crate::perception::Perceived;
+use crate::perception::{AromaticityPerception, PerceptionStep, ResonanceGroup, RingMembership};
 use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::molecule::valence_model::{allowed_valences_with_charge, explicit_valence};
-use crate::perception::rings::compute_ring_membership;
-use crate::perception::Perceived;
-use kekule_core::topology::{AtomIndex, BondIndex};
 use kekule_core::molecule::BondOrder;
-use crate::perception::{AromaticityPerception, PerceptionStep, ResonanceGroup, RingMembership};
+use kekule_core::topology::{AtomIndex, BondIndex};
 use std::borrow::Cow;
 
 const C: u8 = 6;

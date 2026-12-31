@@ -11,9 +11,9 @@
 //! them take their places in it as label sequence numbers
 //! ([`align_sequences`]). Only such a sequence says which residues a polymer
 //! lacks.
-use kekule_chem::bond_orders::within_bonding_distance;
 use crate::mmcif::cif::structure_error;
 use crate::provenance::EntityKind;
+use kekule_chem::bond_orders::within_bonding_distance;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::types::{poll, poll_every};
@@ -39,8 +39,8 @@ use super::{
     UnknownElementPolicy,
 };
 use crate::components::{parse_structure_element_symbol, ComponentLinking, TemplateSources};
-use kekule_core::math::{DisjointSets, Point3};
 use crate::pdb::{PdbAtom, PdbAtomKind, PdbConect, PdbDocument, PdbPartner};
+use kekule_core::math::{DisjointSets, Point3};
 use kekule_core::topology::{is_ion, is_water};
 
 pub(crate) fn interpret_pdb(

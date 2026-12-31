@@ -8,7 +8,10 @@ use crate::provenance::{EntityKind, SourcedStructure, SourcedStructureSet, Struc
 use super::altloc::{AltLocDecision, AltLocPolicy, KeptAlternative, SourceResidueId};
 use super::crystal::CrystalFinding;
 use crate::components::{ComponentDictionary, ComponentLibrary};
-use kekule_core::diagnostics::{Cancellation, Cancelled, Count, DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, Signed};
+use kekule_core::diagnostics::{
+    Cancellation, Cancelled, Count, DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue,
+    Signed,
+};
 use kekule_core::molecule::BondOrder;
 use kekule_core::structure::{Structure, StructureSet};
 use kekule_core::topology::{AtomIndex, Topology};

@@ -2,8 +2,8 @@
 //! checked.
 
 use super::provenance::{find, parts, provenance, read, resealed};
-use kekule_core::diagnostics::{DiagnosticKind, Format};
 use crate::native::{self, NativeSource, NativeWriteOptions};
+use kekule_core::diagnostics::{DiagnosticKind, Format};
 
 /// Steps that mark where the geometries' steps are stored.
 const STEPS: [u64; 2] = [0x1111_2222_3333_4444, 0x1111_2222_3333_4445];

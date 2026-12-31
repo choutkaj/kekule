@@ -9,18 +9,18 @@
 //! not the standard one of the cell places the cell. Non-crystallographic
 //! operators whose copies the source leaves out are reported, and those
 //! copies are not made.
-use kekule_core::fixed_u32_id::FixedId;
 use crate::provenance::AtomProvenance;
+use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::topology::AtomIndex;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use crate::mmcif::cif::MmcifBlock;
+use crate::provenance::SymmetryLink;
 use kekule_core::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use kekule_core::diagnostics::{FormatError, GeometryErrorKind};
 use kekule_core::math::{CellParameters, Matrix3, PeriodicCell, Point3, Vector3};
-use crate::mmcif::cif::MmcifBlock;
-use crate::provenance::SymmetryLink;
-use kekule_core::units::{ANGSTROM_PER_NM, Length, NM_PER_ANGSTROM};
+use kekule_core::units::{Length, ANGSTROM_PER_NM, NM_PER_ANGSTROM};
 
 use super::atom_site::{optional, AtomRow};
 use super::connections::DeclaredBond;

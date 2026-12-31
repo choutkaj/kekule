@@ -1257,7 +1257,8 @@ impl<'a> BracketParser<'a> {
             }
             b'@' => {
                 let (mut stereo, end) = AtomStereo::parse(self.source, self.cursor, self.base)?;
-                let same = stereo.orientation == kekule_core::stereo::TetrahedralOrientation::Clockwise;
+                let same =
+                    stereo.orientation == kekule_core::stereo::TetrahedralOrientation::Clockwise;
                 stereo.orientation = kekule_core::stereo::TetrahedralOrientation::Clockwise;
                 if let Some(existing) = &self.stereo {
                     if existing.inline_hydrogen != stereo.inline_hydrogen {

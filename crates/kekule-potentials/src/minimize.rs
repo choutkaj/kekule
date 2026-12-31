@@ -34,7 +34,9 @@ use std::fmt;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use kekule_core::diagnostics::{Cancellation, Cancelled, Progress, ProgressCallback, TopologyMismatch};
+use kekule_core::diagnostics::{
+    Cancellation, Cancelled, Progress, ProgressCallback, TopologyMismatch,
+};
 use kekule_core::math::{Point3, Vector3};
 use kekule_core::structure::{Positions, Structure, StructureView};
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology};

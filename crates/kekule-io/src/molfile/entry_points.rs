@@ -1,7 +1,7 @@
 //! The public Molfile entry points that `crate::molfile` re-exports.
 
-use kekule_core::diagnostics::FormatError;
 use crate::molfile::{MolfileRead, MolfileReadOptions, MolfileSource, MolfileWriteOptions};
+use kekule_core::diagnostics::FormatError;
 
 /// Reads one V2000 or V3000 Molfile as one structure, interpreting its
 /// graph, its stereo marks and parities, and the configurations its 3D

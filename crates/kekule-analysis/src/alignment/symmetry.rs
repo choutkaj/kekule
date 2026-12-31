@@ -1,9 +1,9 @@
 //! Symmetry-equivalent atom permutations for symmetry-corrected RMSD.
 
 use kekule_chem::descriptors::{dense_ranks, refine_infallibly};
-use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_chem::perception::Perceived;
 use kekule_chem::perception::Perception;
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 use std::collections::VecDeque;
 
 use kekule_core::molecule::Element;

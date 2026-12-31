@@ -2,13 +2,16 @@
 
 use super::MmcifWriteErrorKind;
 use super::{fail, invalid_structure, MmcifEntityClassifications};
+use crate::provenance::{EntityKind, StructureProvenance};
+use kekule_chem::perception::Perception;
 use kekule_core::diagnostics::{AtomField, FormatError};
 use kekule_core::fixed_u32_id::FixedId;
-use kekule_chem::perception::Perception;
-use crate::provenance::{EntityKind, StructureProvenance};
 use kekule_core::structure::StructureView;
 use kekule_core::topology::polymer::atom_name;
-use kekule_core::topology::{AtomIndex, ChainView, MoleculeClass, ResidueClass, ResidueIndex, ResidueView, Topology, UniqueMolecules};
+use kekule_core::topology::{
+    AtomIndex, ChainView, MoleculeClass, ResidueClass, ResidueIndex, ResidueView, Topology,
+    UniqueMolecules,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::molfile::MolfileReadOptions;
 use kekule_core::diagnostics::{DiagnosticKind, LimitExceeded, Resource};
 use kekule_core::math::Point3;
-use crate::molfile::MolfileReadOptions;
 
 use super::document::{
     MolfileAtom, MolfileAtomParity, MolfileBond, MolfileBondOrder, MolfileBondStereo, MolfileCtab,

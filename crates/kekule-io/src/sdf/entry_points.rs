@@ -1,7 +1,7 @@
 //! The public SDF entry points that `crate::sdf` re-exports.
 
-use kekule_core::diagnostics::FormatError;
 use crate::sdf::{SdfRead, SdfReadOptions, SdfRecords, SdfWriteInput, SdfWriteOptions};
+use kekule_core::diagnostics::FormatError;
 
 /// Assembles read records, in order, into one structure set whose
 /// geometries share the first record's topology, record `i` becoming geometry

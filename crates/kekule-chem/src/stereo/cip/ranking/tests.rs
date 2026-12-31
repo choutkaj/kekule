@@ -1,6 +1,6 @@
 use super::*;
-use kekule_core::diagnostics::Resource;
 use crate::perception::{Perceived, Perception};
+use kekule_core::diagnostics::Resource;
 use kekule_core::molecule::Atom;
 use kekule_core::molecule::Element;
 use kekule_core::stereo::AxisOrientation;

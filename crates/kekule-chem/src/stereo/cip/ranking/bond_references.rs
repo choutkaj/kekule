@@ -1,8 +1,8 @@
 //! Read-only CIP reference selection; atom IDs resolve only complete ties.
 
 use super::*;
-use kekule_core::diagnostics::UnknownHydrogenCount;
 use crate::perception::Perceived;
+use kekule_core::diagnostics::UnknownHydrogenCount;
 use kekule_core::stereo::StereoCarrier;
 use kekule_core::topology::BondIndex;
 
@@ -45,7 +45,8 @@ pub(crate) fn bond_reference_atoms(
         return Ok((left[0] != right[0]).then_some([left[0], b, c, right[0]]));
     }
     if let Err(error) = kekule_core::topology::validate_represented_stereo(&mol) {
-        let kekule_core::diagnostics::EditErrorKind::InvalidStereo(violations) = error.kind() else {
+        let kekule_core::diagnostics::EditErrorKind::InvalidStereo(violations) = error.kind()
+        else {
             unreachable!("stereo validation fails only with violations")
         };
         return Err(RankingError::InvalidStereo {

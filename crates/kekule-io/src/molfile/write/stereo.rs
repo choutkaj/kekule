@@ -2,13 +2,22 @@
 //! by decoding it as the reader does.
 use std::collections::{BTreeMap, BTreeSet};
 
-use kekule_core::diagnostics::FormatError;
 use crate::formats::write_policy::MOLFILE_WRITE;
-use kekule_core::math::Point3;
 use kekule_chem::stereo::marks::AtomPositionSource;
+use kekule_chem::{
+    normalization::normalize_source_stereo,
+    stereo::marks::{
+        allene_end_substituents, keeps_source_stereo, molfile_double_bond_geometry_marks, BondMark,
+        BondMarkKind,
+    },
+};
+use kekule_core::diagnostics::FormatError;
+use kekule_core::math::Point3;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
-use kekule_core::{molecule::BondOrder, stereo::{StereoElement, StereoElementKind, has_double_bond_stereo}};
-use kekule_chem::{normalization::normalize_source_stereo, stereo::marks::{BondMark, BondMarkKind, allene_end_substituents, keeps_source_stereo, molfile_double_bond_geometry_marks}};
+use kekule_core::{
+    molecule::BondOrder,
+    stereo::{has_double_bond_stereo, StereoElement, StereoElementKind},
+};
 
 /// A Molfile bond mark and the atom the bond is written from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,7 +147,11 @@ pub(super) fn project_molfile_stereo_bond_marks(
         let selected = selected.or(toward_z).or(confirmed);
         let Some((bond, projection)) = selected else {
             if geometry.is_some_and(|geometry| {
-                kekule_chem::stereo::cleanup::coordinates_contradict(molecule, geometry, &target.kind)
+                kekule_chem::stereo::cleanup::coordinates_contradict(
+                    molecule,
+                    geometry,
+                    &target.kind,
+                )
             }) {
                 let focus = match &target.kind {
                     StereoElementKind::Tetrahedral(stereo) => {

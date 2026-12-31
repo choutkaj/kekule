@@ -8,11 +8,10 @@ use super::normalize::{normalize, NormalizationRule};
 use super::options::{StandardizationOptions, StandardizationStep};
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::ChemistryError;
-use kekule_core::molecule::valence_model::explicit_valence_of;
+use crate::perception::ValenceValidation;
 use crate::query::QueryGraph;
 use crate::smiles::{self, SmilesWriteOptions};
 use crate::substructure::{PreparedTarget, SubstructureMatchOptions};
-use kekule_core::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
 use crate::{
     descriptors::canonical_atom_ranking,
     hydrogens::remove_hydrogens_keeping,
@@ -20,8 +19,12 @@ use crate::{
     perception::rings::{perceive_rings, RingPerceptionOptions},
     perception::valence::{perceive_valence, ValenceOptions},
 };
-use kekule_core::{molecule::{Atom, BondOrder, Element, ImplicitHydrogens}, stereo::{StereoElement, StereoElementId, StereoElementKind, StereoFocus}};
-use crate::perception::ValenceValidation;
+use kekule_core::molecule::valence_model::explicit_valence_of;
+use kekule_core::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
+use kekule_core::{
+    molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
+    stereo::{StereoElement, StereoElementId, StereoElementKind, StereoFocus},
+};
 
 /// Something [`standardize`] did, in terms of the atoms and molecules of the
 /// topology it was given.

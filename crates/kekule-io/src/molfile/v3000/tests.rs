@@ -1,12 +1,21 @@
+use crate::molfile;
+use crate::molfile::parse_molfile_document;
+use crate::test_fixtures::{
+    carbon, molfile_failure, oxygen, perceive, read_molfile, read_molfile_with_report, read_smiles,
+    test_positions, FailureStage, MolfileInterpretationTestExt,
+};
 use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
 use kekule_core::math::Point3;
-use crate::molfile::parse_molfile_document;
 use kekule_core::properties::{PropertyKey, PropertyValue};
 use kekule_core::structure::Structure;
-use crate::test_fixtures::{FailureStage, MolfileInterpretationTestExt, carbon, molfile_failure, oxygen, perceive, read_molfile, read_molfile_with_report, read_smiles, test_positions};
 use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
-use kekule_core::{molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens}, stereo::{DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, TetrahedralOrientation, TetrahedralStereo}};
-use crate::molfile;
+use kekule_core::{
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    stereo::{
+        DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
+        StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
+    },
+};
 use std::num::{NonZeroU16, NonZeroU32};
 
 #[test]
@@ -189,9 +198,12 @@ fn v3000_atom_cfg_yields_to_contradicting_3d_coordinates() {
             issues => panic!("CFG={cfg}: {issues:?}"),
         }
         let mut perception = perceive(&molecule).unwrap();
-        let assigned =
-            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
-                .unwrap();
+        let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
+            &molecule,
+            &mut perception,
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(
             assigned
                 .assigned
@@ -223,9 +235,13 @@ fn v3000_atom_cfg_numbers_explicit_hydrogen_last_regardless_of_atom_row() {
         let molecule = read_molfile(&reordered).unwrap();
         let mut perception = perceive(&molecule).unwrap();
         assert_eq!(
-            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
-                .unwrap()
-                .assigned[0]
+            kekule_chem::stereo::cip::assign_cip_descriptors(
+                &molecule,
+                &mut perception,
+                Default::default()
+            )
+            .unwrap()
+            .assigned[0]
                 .descriptor,
             StereoDescriptor::S
         );
@@ -581,10 +597,13 @@ fn molfile_structure_e_z_preserves_explicit_carrier_pairs_and_explicit_hydrogen(
     for smiles in ["F/C(Cl)=C(Br)/I", "[H]/C(F)=C(Cl)/Br"] {
         let molecule = read_smiles(smiles).unwrap();
         let mut perception = perceive(&molecule).unwrap();
-        let expected =
-            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
-                .unwrap()
-                .assigned;
+        let expected = kekule_chem::stereo::cip::assign_cip_descriptors(
+            &molecule,
+            &mut perception,
+            Default::default(),
+        )
+        .unwrap()
+        .assigned;
         let structure = Structure::new(
             molecule.clone(),
             test_positions(vec![
@@ -659,7 +678,10 @@ M  END
     let [issue] = report.issues.as_slice() else {
         panic!("one issue: {:?}", report.issues);
     };
-    assert_eq!(issue.severity(), kekule_core::diagnostics::Severity::Warning);
+    assert_eq!(
+        issue.severity(),
+        kekule_core::diagnostics::Severity::Warning
+    );
     assert!(
         issue
             .message()
@@ -789,7 +811,10 @@ M  END
         .expect("undeclared hydrogen policy interprets")
         .into_molecule();
     assert_eq!(
-        molecule.atom(AtomIndex::new(0)).expect("carbon").hydrogens(),
+        molecule
+            .atom(AtomIndex::new(0))
+            .expect("carbon")
+            .hydrogens(),
         ImplicitHydrogens::Inferred
     );
 
@@ -1146,14 +1171,13 @@ fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
     let a = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
-    molecule
-        .push_stereo_element_unchecked(StereoElement::new(StereoElementKind::Tetrahedral(
-            TetrahedralStereo {
-                center: a,
-                carriers: [StereoCarrier::ImplicitHydrogen; 4],
-                orientation: Some(TetrahedralOrientation::Clockwise),
-            },
-        )));
+    molecule.push_stereo_element_unchecked(StereoElement::new(StereoElementKind::Tetrahedral(
+        TetrahedralStereo {
+            center: a,
+            carriers: [StereoCarrier::ImplicitHydrogen; 4],
+            orientation: Some(TetrahedralOrientation::Clockwise),
+        },
+    )));
     let molecule = molecule.into_unchecked();
     assert!(molfile::write(
         &molecule,

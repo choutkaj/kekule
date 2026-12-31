@@ -25,6 +25,17 @@ The architectural contract lives in [`SPEC.md`](https://github.com/choutkaj/keku
 cargo add kekule
 ```
 
+`kekule` re-exports five library crates under one path per module. A crate
+that needs only part of the library can depend on the lowest one it uses:
+
+| Crate | Provides |
+| --- | --- |
+| [`kekule-core`](https://crates.io/crates/kekule-core) | Units, math, diagnostics, elements, atoms and bonds, `Topology` and its editor, molecules, the hierarchy, represented stereo, properties, selections, geometries, structures and structure sets, and crystal symmetry |
+| [`kekule-chem`](https://crates.io/crates/kekule-chem) | Perception, CIP, stereo perception, hydrogens, canonical labels, SMILES, SMARTS and substructure search, tautomers, standardization, descriptors, preparation, and charges |
+| [`kekule-io`](https://crates.io/crates/kekule-io) | Molfile and SDF, XYZ, CIF and mmCIF, PDB, chemical component dictionaries, structure provenance, and assembly definitions |
+| [`kekule-analysis`](https://crates.io/crates/kekule-analysis) | Building, alignment and RMSD, sequence alignment, clustering, DSSP, interactions, structure validation, and the selection language |
+| [`kekule-native`](https://crates.io/crates/kekule-native) | The native format, and detection of every format Kekule reads |
+
 Sister crates add the rest of the workspace:
 
 | Crate | Provides |
@@ -202,10 +213,12 @@ Currently not accepting contributions.
 `kekule` is available under either the [Apache License 2.0](https://github.com/choutkaj/kekule/blob/main/LICENSE-APACHE) or the [MIT license](https://github.com/choutkaj/kekule/blob/main/LICENSE-MIT), at your option.
 
 Bundled third-party code and data keep their own licences, which each crate's
-`license` field declares: `kekule` contains RDKit-derived code
-([BSD-3-Clause](https://github.com/choutkaj/kekule/blob/main/crates/kekule/LICENSE-RDKit)),
-the OpenMM TIP3P water box (MIT), and the published EEQ parameters and covalent
-radii as tad-multicharge and tad-mctc give them (Apache-2.0);
+`license` field declares: `kekule-core` and `kekule-chem` contain RDKit-derived
+code
+([BSD-3-Clause](https://github.com/choutkaj/kekule/blob/main/crates/kekule-chem/LICENSE-RDKit)),
+`kekule-chem` the published EEQ parameters and covalent radii as
+tad-multicharge and tad-mctc give them (Apache-2.0), and `kekule-analysis` the
+OpenMM TIP3P water box (MIT);
 `kekule-nagl` and `kekule-mm`
 contain RDKit-derived code (BSD-3-Clause); `kekule-nagl` ports
 openff-nagl (MIT); and `kekule-mm`, `kekule-nagl` and `kekule-openff-ash`

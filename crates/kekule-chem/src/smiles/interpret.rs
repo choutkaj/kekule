@@ -6,14 +6,22 @@ use std::num::{NonZeroU16, NonZeroU32};
 use std::ops::Range;
 
 use crate::diagnostics::ChemistryError;
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, Issue, SourceLocation, UnsupportedContent};
-use kekule_core::fixed_u32_id::FixedId;
 use crate::normalization::{finish_draft, localize_source_aromatic_bonds, working_topology};
-use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
-use kekule_core::{molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens}, stereo::{AlleneStereo, AxisOrientation, StereoCarrier, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo}};
 use crate::{
     normalization::{canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo},
     stereo::marks::{BondMark, BondMarkKind, MarkWarning},
+};
+use kekule_core::diagnostics::{
+    DiagnosticKind, Format, FormatError, Issue, SourceLocation, UnsupportedContent,
+};
+use kekule_core::fixed_u32_id::FixedId;
+use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
+use kekule_core::{
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    stereo::{
+        AlleneStereo, AxisOrientation, StereoCarrier, StereoElement, StereoElementId,
+        StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
+    },
 };
 
 use super::cx::{CxFeatures, CxStereoGroup};

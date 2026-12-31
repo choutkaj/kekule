@@ -2,22 +2,27 @@
 //! evidence: the source's own component bond table or connection records,
 //! component templates, polymer and branch linkage, and, for residues nothing
 //! else covers, covalent radii.
-use kekule_core::diagnostics::{Cancellation, DiagnosticKind, FormatError};
-use kekule_chem::diagnostics::ChemistryErrorKind;
 use crate::mmcif::cif::{structure_error, MmcifBlock, MmcifCategory};
+use kekule_chem::diagnostics::ChemistryErrorKind;
+use kekule_core::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet};
 
-use kekule_chem::bond_orders::within_bonding_distance;
-use kekule_chem::bond_orders::{BondOrderOptions, SiteAtom, SiteBond, assign_sites, hydrogen_declaration, kept_valence};
 use crate::components::{
     Component, ComponentBond as TemplateBond, ComponentLinking, DictionaryCharges, LoadedTemplates,
     ResidueTemplate,
 };
+use kekule_chem::bond_orders::within_bonding_distance;
+use kekule_chem::bond_orders::{
+    assign_sites, hydrogen_declaration, kept_valence, BondOrderOptions, SiteAtom, SiteBond,
+};
+use kekule_chem::normalization::{localize_source_aromatic_bonds, working_topology};
+use kekule_chem::perception::valence::{
+    implied_charges, incomplete_metal_valence, is_metal_donor, onium_hydrogens, ImpliedCharges,
+    MetalBondReading,
+};
 use kekule_core::math::Point3;
 use kekule_core::molecule::valence_model::rdkit_valence_violation;
 use kekule_core::molecule::{BondOrder, Element, ImplicitHydrogens};
-use kekule_chem::normalization::{localize_source_aromatic_bonds, working_topology};
-use kekule_chem::perception::valence::{ImpliedCharges, MetalBondReading, implied_charges, incomplete_metal_valence, is_metal_donor, onium_hydrogens};
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::TopologyEditor;
 

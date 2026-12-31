@@ -1,6 +1,6 @@
 use super::*;
-use kekule_core::molecule::Element;
 use crate::perception::{Perceived, Perception};
+use kekule_core::molecule::Element;
 
 #[test]
 fn atom_signature_preserves_large_graph_degree() {

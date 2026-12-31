@@ -1,15 +1,19 @@
 //! Native round trips of provenance that holds every variant of every field,
 //! and rejection of corrupt provenance.
 
-use kekule_io::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
+use crate::native::{self, NativeReadOptions, NativeSource, NativeWriteOptions};
 use kekule_core::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use kekule_core::diagnostics::{DiagnosticKind, Format};
 use kekule_core::math::{Matrix3, PeriodicCell, Point3, Vector3};
-use crate::native::{self, NativeReadOptions, NativeSource, NativeWriteOptions};
-use kekule_io::provenance::{AtomProvenance, EntityKind, EntityMonomer, EntityPolymerType, PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource, SourcedStructureSet, StructureProvenance, SymmetryLink};
-use kekule_io::sequence::{CodeOrigin, ResidueCode};
 use kekule_core::structure::{Structure, StructureSet};
 use kekule_core::topology::{AtomIndex, ChainIndex, ResidueIndex};
+use kekule_io::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
+use kekule_io::provenance::{
+    AtomProvenance, EntityKind, EntityMonomer, EntityPolymerType, PolymerEntity,
+    PolymerEntityInstance, SequencePosition, SequenceSource, SourcedStructureSet,
+    StructureProvenance, SymmetryLink,
+};
+use kekule_io::sequence::{CodeOrigin, ResidueCode};
 
 const MODELS: &str = "data_demo
 loop_
@@ -616,7 +620,8 @@ fn every_code_provenance() -> StructureProvenance {
 /// The folder of the newest native fixture generation: `v2`, then `v2-2`,
 /// and so on.
 pub(super) fn newest_generation() -> std::path::PathBuf {
-    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../kekule/tests/fixtures/native");
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../kekule/tests/fixtures/native");
     let generation = |name: &str| {
         let rest = name.strip_prefix('v')?;
         let (version, number) = rest.split_once('-').unwrap_or((rest, "1"));

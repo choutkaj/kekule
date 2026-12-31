@@ -3,16 +3,26 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use kekule_io::components::is_cysteine;
 use crate::diagnostics::AnalysisError;
+use kekule_chem::{
+    bond_orders::{
+        covalent_bonding_radius, within_bonding_distance, COVALENT_BOND_TOLERANCE_ANGSTROM,
+    },
+    perception::valence::is_metal,
+};
 use kekule_core::diagnostics::EditError;
 use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::math::{Point3, Vector3};
 use kekule_core::molecule::valence_model::is_s_block_metal;
 use kekule_core::structure::{Geometry, Structure};
-use kekule_core::topology::{AtomIndex, AtomSelection, BondIndex, ChainIndex, EditMap, Topology, TopologyEditor};
-use kekule_chem::{bond_orders::{COVALENT_BOND_TOLERANCE_ANGSTROM, covalent_bonding_radius, within_bonding_distance}, perception::valence::is_metal};
-use kekule_core::{molecule::{BondOrder, Element}, stereo::{StereoCarrier, StereoElement, StereoElementKind}};
+use kekule_core::topology::{
+    AtomIndex, AtomSelection, BondIndex, ChainIndex, EditMap, Topology, TopologyEditor,
+};
+use kekule_core::{
+    molecule::{BondOrder, Element},
+    stereo::{StereoCarrier, StereoElement, StereoElementKind},
+};
+use kekule_io::components::is_cysteine;
 
 #[cfg(doc)]
 use crate::diagnostics::AnalysisErrorKind;
@@ -572,7 +582,13 @@ fn copy_name(id: &str, suffix: Option<&str>) -> String {
 /// non-stereogenic.
 fn finish_pruned(
     mut editor: kekule_core::topology::TopologyEditor,
-) -> Result<(kekule_core::topology::Topology, kekule_core::topology::EditMap), kekule_core::diagnostics::EditError> {
+) -> Result<
+    (
+        kekule_core::topology::Topology,
+        kekule_core::topology::EditMap,
+    ),
+    kekule_core::diagnostics::EditError,
+> {
     kekule_chem::stereo::cleanup::prune_ineligible_stereo(&mut editor);
     editor.finish().map_err(|error| error.into_parts().0)
 }

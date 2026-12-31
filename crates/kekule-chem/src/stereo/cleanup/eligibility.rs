@@ -1,7 +1,7 @@
 use super::atom_hydrogen_count;
+use crate::perception::Perceived;
 use kekule_core::molecule::Atom;
 use kekule_core::molecule::BondOrder;
-use crate::perception::Perceived;
 use kekule_core::stereo::StereoCarrier;
 use kekule_core::topology::AtomIndex;
 

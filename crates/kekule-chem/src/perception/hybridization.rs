@@ -9,13 +9,13 @@
 // BSD 3-Clause; see LICENSE-RDKit in the crate root.
 
 use crate::diagnostics::ChemistryError;
+use crate::perception::Perceived;
+use crate::perception::{ConjugationPerception, PerceptionStep};
 use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::molecule::valence_model::rdkit_outer_electrons;
-use crate::perception::Perceived;
+use kekule_core::molecule::{Bond, BondOrder};
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
-use kekule_core::molecule::{Bond, BondOrder};
-use crate::perception::{ConjugationPerception, PerceptionStep};
 
 /// An atom's hybridization: the set of orbitals its bonds and lone pairs
 /// occupy.

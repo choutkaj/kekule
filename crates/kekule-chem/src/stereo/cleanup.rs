@@ -1,9 +1,9 @@
 //! Stereogenic candidate detection and chemical cleanup of represented
 //! stereo assertions.
 use crate::diagnostics::ChemistryError;
+use crate::perception::Perceived;
 use kekule_core::molecule::Bond;
 use kekule_core::molecule::BondOrder;
-use crate::perception::Perceived;
 use kekule_core::stereo::has_axis_stereo;
 use kekule_core::stereo::CumulatedChain;
 use kekule_core::stereo::CumulatedChainCenter;

@@ -9,12 +9,20 @@ use super::{
     NativeContent, NativeKind, NativeSource, NativeWriteOptions, NATIVE_FORMAT_VERSION,
     NATIVE_MAGIC,
 };
+use crc32fast::Hasher as Crc32;
 use kekule_core::diagnostics::{Count, DiagnosticKind, Format, FormatError};
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
-use kekule_core::properties::{OwnerProperties, PropertyColumn, PropertyRow, PropertyTable, PropertyUnit, PropertyValue};
+use kekule_core::properties::{
+    OwnerProperties, PropertyColumn, PropertyRow, PropertyTable, PropertyUnit, PropertyValue,
+};
 use kekule_core::structure::{Geometry, GeometryProperties, Structure, StructureSet};
-use kekule_core::{molecule::{AtomRadical, BondOrder, ImplicitHydrogens}, stereo::{AxisOrientation, DoubleBondOrientation, StereoCarrier, StereoElementKind, StereoGroupKind, TetrahedralOrientation}};
-use crc32fast::Hasher as Crc32;
+use kekule_core::{
+    molecule::{AtomRadical, BondOrder, ImplicitHydrogens},
+    stereo::{
+        AxisOrientation, DoubleBondOrientation, StereoCarrier, StereoElementKind, StereoGroupKind,
+        TetrahedralOrientation,
+    },
+};
 
 use kekule_core::topology::Topology;
 

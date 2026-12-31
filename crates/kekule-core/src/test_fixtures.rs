@@ -119,55 +119,142 @@ pub(crate) fn smiles_topology(smiles: &str) -> Topology {
             orientation: Some(TetrahedralOrientation::Clockwise),
         }))
     };
-    let (atoms, bonds, stereo): (&[(&str, ImplicitHydrogens)], &[(u32, u32, BondOrder)], Vec<StereoElement>) =
-        match smiles {
-            "F[C@](Cl)(Br)I" => (
-                &[("F", Inferred), ("C", Fixed(0)), ("Cl", Inferred), ("Br", Inferred), ("I", Inferred)],
-                &[(0, 1, Single), (1, 2, Single), (1, 3, Single), (1, 4, Single)],
-                vec![tetrahedral(1, [atom(0), atom(2), atom(3), atom(4)])],
-            ),
-            "F[C@H](Cl)[C@H](F)Cl" => (
-                &[("F", Inferred), ("C", Fixed(1)), ("Cl", Inferred), ("C", Fixed(1)), ("F", Inferred), ("Cl", Inferred)],
-                &[(0, 1, Single), (1, 2, Single), (1, 3, Single), (3, 4, Single), (3, 5, Single)],
-                vec![
-                    tetrahedral(1, [atom(0), atom(2), atom(3), StereoCarrier::ImplicitHydrogen]),
-                    tetrahedral(3, [atom(1), atom(4), atom(5), StereoCarrier::ImplicitHydrogen]),
-                ],
-            ),
-            "C[S@](=O)CC" => (
-                &[("C", Inferred), ("S", Fixed(0)), ("O", Inferred), ("C", Inferred), ("C", Inferred)],
-                &[(0, 1, Single), (1, 2, Double), (1, 3, Single), (3, 4, Single)],
-                vec![tetrahedral(1, [atom(0), atom(2), atom(3), StereoCarrier::ImplicitLonePair])],
-            ),
-            "CCCC" => (
-                &[("C", Inferred), ("C", Inferred), ("C", Inferred), ("C", Inferred)],
-                &[(0, 1, Single), (1, 2, Single), (2, 3, Single)],
-                vec![],
-            ),
-            "CCC1CC1" => (
-                &[("C", Inferred), ("C", Inferred), ("C", Inferred), ("C", Inferred), ("C", Inferred)],
-                &[(0, 1, Single), (1, 2, Single), (2, 3, Single), (3, 4, Single), (2, 4, Single)],
-                vec![],
-            ),
-            "F/C=C/F" => (
-                &[("F", Inferred), ("C", Inferred), ("C", Inferred), ("F", Inferred)],
-                &[(0, 1, Single), (1, 2, Double), (2, 3, Single)],
-                vec![StereoElement::new(StereoElementKind::DoubleBond(DoubleBondStereo {
+    let (atoms, bonds, stereo): (
+        &[(&str, ImplicitHydrogens)],
+        &[(u32, u32, BondOrder)],
+        Vec<StereoElement>,
+    ) = match smiles {
+        "F[C@](Cl)(Br)I" => (
+            &[
+                ("F", Inferred),
+                ("C", Fixed(0)),
+                ("Cl", Inferred),
+                ("Br", Inferred),
+                ("I", Inferred),
+            ],
+            &[
+                (0, 1, Single),
+                (1, 2, Single),
+                (1, 3, Single),
+                (1, 4, Single),
+            ],
+            vec![tetrahedral(1, [atom(0), atom(2), atom(3), atom(4)])],
+        ),
+        "F[C@H](Cl)[C@H](F)Cl" => (
+            &[
+                ("F", Inferred),
+                ("C", Fixed(1)),
+                ("Cl", Inferred),
+                ("C", Fixed(1)),
+                ("F", Inferred),
+                ("Cl", Inferred),
+            ],
+            &[
+                (0, 1, Single),
+                (1, 2, Single),
+                (1, 3, Single),
+                (3, 4, Single),
+                (3, 5, Single),
+            ],
+            vec![
+                tetrahedral(
+                    1,
+                    [atom(0), atom(2), atom(3), StereoCarrier::ImplicitHydrogen],
+                ),
+                tetrahedral(
+                    3,
+                    [atom(1), atom(4), atom(5), StereoCarrier::ImplicitHydrogen],
+                ),
+            ],
+        ),
+        "C[S@](=O)CC" => (
+            &[
+                ("C", Inferred),
+                ("S", Fixed(0)),
+                ("O", Inferred),
+                ("C", Inferred),
+                ("C", Inferred),
+            ],
+            &[
+                (0, 1, Single),
+                (1, 2, Double),
+                (1, 3, Single),
+                (3, 4, Single),
+            ],
+            vec![tetrahedral(
+                1,
+                [atom(0), atom(2), atom(3), StereoCarrier::ImplicitLonePair],
+            )],
+        ),
+        "CCCC" => (
+            &[
+                ("C", Inferred),
+                ("C", Inferred),
+                ("C", Inferred),
+                ("C", Inferred),
+            ],
+            &[(0, 1, Single), (1, 2, Single), (2, 3, Single)],
+            vec![],
+        ),
+        "CCC1CC1" => (
+            &[
+                ("C", Inferred),
+                ("C", Inferred),
+                ("C", Inferred),
+                ("C", Inferred),
+                ("C", Inferred),
+            ],
+            &[
+                (0, 1, Single),
+                (1, 2, Single),
+                (2, 3, Single),
+                (3, 4, Single),
+                (2, 4, Single),
+            ],
+            vec![],
+        ),
+        "F/C=C/F" => (
+            &[
+                ("F", Inferred),
+                ("C", Inferred),
+                ("C", Inferred),
+                ("F", Inferred),
+            ],
+            &[(0, 1, Single), (1, 2, Double), (2, 3, Single)],
+            vec![StereoElement::new(StereoElementKind::DoubleBond(
+                DoubleBondStereo {
                     bond: BondIndex::new(1),
                     left: AtomIndex::new(1),
                     right: AtomIndex::new(2),
                     left_carrier: atom(0),
                     right_carrier: atom(3),
                     orientation: Some(DoubleBondOrientation::Opposite),
-                }))],
-            ),
-            "F[C@]1(Cl)CCNC1" => (
-                &[("F", Inferred), ("C", Fixed(0)), ("Cl", Inferred), ("C", Inferred), ("C", Inferred), ("N", Inferred), ("C", Inferred)],
-                &[(0, 1, Single), (1, 2, Single), (1, 3, Single), (3, 4, Single), (4, 5, Single), (5, 6, Single), (1, 6, Single)],
-                vec![tetrahedral(1, [atom(0), atom(2), atom(3), atom(6)])],
-            ),
-            other => panic!("no hand-built topology for SMILES {other:?}"),
-        };
+                },
+            ))],
+        ),
+        "F[C@]1(Cl)CCNC1" => (
+            &[
+                ("F", Inferred),
+                ("C", Fixed(0)),
+                ("Cl", Inferred),
+                ("C", Inferred),
+                ("C", Inferred),
+                ("N", Inferred),
+                ("C", Inferred),
+            ],
+            &[
+                (0, 1, Single),
+                (1, 2, Single),
+                (1, 3, Single),
+                (3, 4, Single),
+                (4, 5, Single),
+                (5, 6, Single),
+                (1, 6, Single),
+            ],
+            vec![tetrahedral(1, [atom(0), atom(2), atom(3), atom(6)])],
+        ),
+        other => panic!("no hand-built topology for SMILES {other:?}"),
+    };
     let mut editor = TopologyEditor::new();
     for &(symbol, hydrogens) in atoms {
         editor

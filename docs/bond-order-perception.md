@@ -3,7 +3,7 @@
 `kekule::bond_orders` reads bond orders, formal charges and hydrogen counts
 from 3D coordinates. This page says what it does, how to call it, how it was
 validated, and where it is wrong. The method and its references are in the
-[module documentation](../crates/kekule/src/bond_orders.rs).
+[module documentation](../crates/kekule-chem/src/bond_orders.rs).
 
 ## When to use it
 

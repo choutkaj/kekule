@@ -5,6 +5,6 @@
  "cctbx": "2026.11",
  "archive_sha256": "05b858ce282ab493e652ab15fbfcb46b1f8860d7b100c8c0ce58c6e3383044f1",
  "settings": 532,
- "output": "crates/kekule/data/space_groups/settings.tsv",
+ "output": "crates/kekule-core/data/space_groups/settings.tsv",
  "output_sha256": "00853a74f8f7c8f44e90fdcffe9dcfa8ed7e9ca4f0844ff7fb8db30935a6f355"
 }

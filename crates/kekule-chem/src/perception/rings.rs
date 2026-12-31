@@ -3,9 +3,9 @@
 //! Ring perception installs derived state and never changes represented
 //! bond orders.
 use crate::diagnostics::ChemistryError;
-use kekule_core::diagnostics::{LimitExceeded, Resource};
 use crate::perception::Perception;
 use crate::perception::PerceptionStep;
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use kekule_core::molecule::BondOrder;

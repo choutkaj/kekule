@@ -3,9 +3,18 @@ use crate::config::Feature;
 use crate::model::Prepared;
 use crate::{Error, ErrorKind, Result};
 
-use kekule_core::{diagnostics::{EditError, LimitExceeded, Resource}, molecule::{Atom, BondOrder, Element}, topology::{AtomIndex, Topology, TopologyEditor}};
+use kekule_core::{
+    diagnostics::{EditError, LimitExceeded, Resource},
+    molecule::{Atom, BondOrder, Element},
+    topology::{AtomIndex, Topology, TopologyEditor},
+};
 
-use kekule_chem::{perception::{Perceived, Perception}, query::QueryGraph, smarts, substructure::{PreparedTarget, TaggedQuery, TupleMode}};
+use kekule_chem::{
+    perception::{Perceived, Perception},
+    query::QueryGraph,
+    smarts,
+    substructure::{PreparedTarget, TaggedQuery, TupleMode},
+};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},

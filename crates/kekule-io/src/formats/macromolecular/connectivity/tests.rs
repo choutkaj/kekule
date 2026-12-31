@@ -36,12 +36,12 @@ fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
 }
 
 use crate::components::ComponentLibrary;
-use kekule_core::fixed_u32_id::FixedId;
 use crate::formats::macromolecular::Finding;
 use crate::formats::{
     BondEvidence, ConnectivityOptions, CoordinationReading, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation,
 };
+use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::topology::AtomIndex;
 
 /// A minimal block whose `rows` are `type name component asym seq x y z`.

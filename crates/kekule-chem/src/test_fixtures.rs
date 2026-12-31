@@ -4,16 +4,19 @@
 //! Tests import what they use by name; nothing here is glob-imported.
 
 use crate::diagnostics::ChemistryError;
-use kekule_core::math::Point3;
-use crate::smiles::SmilesRead;
-use kekule_core::structure::Positions;
-use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
-use kekule_core::{molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens}, stereo::{StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId}};
 use crate::perception::{Perceived, Perception};
 use crate::smiles as smiles_api;
+use crate::smiles::SmilesRead;
 use crate::{
     normalization::{canonicalize_molecule_for_publication, NormalizationReport},
     stereo::marks::BondMark,
+};
+use kekule_core::math::Point3;
+use kekule_core::structure::Positions;
+use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
+use kekule_core::{
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    stereo::{StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId},
 };
 
 /// The messages of `error` and its sources, joined by `: `.
@@ -413,4 +416,3 @@ pub(crate) fn insert_unchecked_stereo(
 }
 
 // Test-only re-encoding of focused source fixtures. No chemistry is generated.
-

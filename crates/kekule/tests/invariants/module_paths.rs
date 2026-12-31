@@ -2,9 +2,11 @@
 //! implements it, never a file of re-exports over a private tree elsewhere in
 //! the crate.
 //!
-//! The test reads the crate's own sources: it follows the `pub mod`
-//! declarations from `lib.rs` and lists every public `use` of a public module
-//! file that reaches outside the module (`crate::` or `super::`) or is a glob.
+//! The test reads the sources of the five library crates: it follows the
+//! `pub mod` declarations from each `lib.rs` and lists every public `use` of a
+//! public module file that reaches outside the module (`crate::`, `super::`,
+//! or another crate of the workspace) or is a glob. `kekule` itself is the
+//! one crate that re-exports the others.
 //! `#[cfg(test)]` and `#[cfg(doc)]` items, which a library build does not
 //! have, are not counted.
 
@@ -14,6 +16,15 @@ use std::path::{Path, PathBuf};
 /// and the prelude.
 const REPEATING_FILES: [&str; 2] = ["lib.rs", "prelude.rs"];
 
+/// The library crates `kekule` re-exports.
+const CRATES: [&str; 5] = [
+    "kekule-core",
+    "kekule-chem",
+    "kekule-io",
+    "kekule-analysis",
+    "kekule-native",
+];
+
 /// A public module re-exports only items its own directory defines, and no
 /// public `use` is a glob.
 ///
@@ -21,21 +32,29 @@ const REPEATING_FILES: [&str; 2] = ["lib.rs", "prelude.rs"];
 /// follows the `pub mod` declarations from `lib.rs`, inline ones included.
 #[test]
 fn public_modules_reexport_only_their_own_items() {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut items = Vec::new();
-    let mut pending = vec![(source.join("lib.rs"), Vec::new())];
-    while let Some((file, module)) = pending.pop() {
-        let text = std::fs::read_to_string(&file).unwrap();
-        let module_file = ModuleFile::text(&text, &module);
-        let name = file.strip_prefix(&source).unwrap().display().to_string();
-        let name = name.replace('\\', "/");
-        if !REPEATING_FILES.contains(&name.as_str()) {
+    for crate_name in CRATES {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(crate_name)
+            .join("src");
+        let mut pending = vec![(source.join("lib.rs"), Vec::new())];
+        while let Some((file, module)) = pending.pop() {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let module_file = ModuleFile::text(&text, &module);
+            let name = file.strip_prefix(&source).unwrap().display().to_string();
+            let name = name.replace('\\', "/");
             items.extend(
                 (module_file.reexports.iter())
-                    .map(|(line, path)| format!("{name}:{line}: `pub use {path}`")),
+                    .filter(|(_, path)| {
+                        !REPEATING_FILES.contains(&name.as_str()) || path.starts_with("kekule_")
+                    })
+                    .map(|(line, path)| {
+                        format!("{crate_name}/src/{name}:{line}: `pub use {path}`")
+                    }),
             );
+            pending.extend(child_files(&file, &module, module_file.children));
         }
-        pending.extend(child_files(&file, &module, module_file.children));
     }
     assert!(
         items.is_empty(),
@@ -157,7 +176,7 @@ fn reaches_outside(path: &[Token]) -> bool {
     let first = path.iter().find(|token| token.kind != Kind::PathSeparator);
     let outside = matches!(
         first.map(|token| &token.kind),
-        Some(Kind::Word(word)) if word == "crate" || word == "super"
+        Some(Kind::Word(word)) if word == "crate" || word == "super" || word.starts_with("kekule_")
     );
     outside
         || path

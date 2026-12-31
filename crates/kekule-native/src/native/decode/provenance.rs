@@ -1,15 +1,18 @@
 //! Decoding of structure provenance.
 
 use kekule_io::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
-use kekule_io::provenance::{AtomProvenance, EntityKind, EntityMonomer, EntityPolymerType, PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource, StructureProvenance, SymmetryLink};
+use kekule_io::provenance::{
+    AtomProvenance, EntityKind, EntityMonomer, EntityPolymerType, PolymerEntity,
+    PolymerEntityInstance, SequencePosition, SequenceSource, StructureProvenance, SymmetryLink,
+};
 use std::io::Read;
 
 use super::{Decoder, Result};
 use kekule_core::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use kekule_core::diagnostics::{Count, DiagnosticKind, GeometryError, Resource};
 use kekule_core::math::{Matrix3, PeriodicCell, Vector3};
-use kekule_io::sequence::{CodeOrigin, ResidueCode};
 use kekule_core::topology::{AtomIndex, ChainIndex, ResidueIndex, Topology};
+use kekule_io::sequence::{CodeOrigin, ResidueCode};
 
 impl<R: Read> Decoder<'_, R> {
     /// `count` unsigned values of the width the input states.

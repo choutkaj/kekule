@@ -11,9 +11,9 @@ use std::sync::OnceLock;
 
 use super::mixture::{Edit, Edited, Mixture, Part, StandardizationChange};
 use crate::diagnostics::ChemistryError;
-use kekule_core::molecule::BondOrder;
 use crate::query::QueryGraph;
 use crate::smarts;
+use kekule_core::molecule::BondOrder;
 use kekule_core::topology::AtomIndex;
 
 /// Most rules applied to one molecule, as in RDKit.

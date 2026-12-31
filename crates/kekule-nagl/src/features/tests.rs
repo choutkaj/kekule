@@ -57,9 +57,10 @@ fn complete_ash_features_match_pinned_external_reference() {
         if r["features"]["status"] != "ok" {
             continue;
         }
-        let m = kekule_chem::smiles::read(r["mapped_smiles"].as_str().unwrap(), &Default::default())
-            .unwrap()
-            .topology;
+        let m =
+            kekule_chem::smiles::read(r["mapped_smiles"].as_str().unwrap(), &Default::default())
+                .unwrap()
+                .topology;
         let prepared = crate::model::prepare_molecule(m.molecule(0).unwrap()).unwrap();
         let m = &prepared.topology;
         let specs = r["features"]["values"]

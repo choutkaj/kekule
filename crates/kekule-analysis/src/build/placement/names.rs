@@ -2,9 +2,11 @@
 //! next free number in a residue; for a fragment placed alone, its ring
 //! locants.
 use super::Fragment;
-use kekule_io::components::{ComponentLibrary, ResidueNames, TemplateSources, name_prefix, numbered};
 use kekule_core::molecule::Element;
 use kekule_core::topology::{AtomIndex, ResidueIndex, TopologyEditor};
+use kekule_io::components::{
+    name_prefix, numbered, ComponentLibrary, ResidueNames, TemplateSources,
+};
 use std::collections::BTreeMap;
 
 /// Allocates names within residues for one placement operation, reading each

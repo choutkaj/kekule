@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 
 use crate::diagnostics::ChemistryError;
-use kekule_core::par::{self, FirstFailure, Stop};
+use crate::perception::Perception;
 use crate::perception::PerceptionPart;
 use crate::perception::{perceive_molecule_under, PerceptionOptions};
-use crate::perception::Perception;
+use kekule_core::par::{self, FirstFailure, Stop};
 use kekule_core::stereo::{StereoElementId, StereoFocus};
 
 use kekule_core::topology::{AtomIndex, BondIndex, Molecule, Topology, UniqueMolecules};

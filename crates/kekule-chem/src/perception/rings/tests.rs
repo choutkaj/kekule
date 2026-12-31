@@ -1,8 +1,8 @@
 use super::*;
 use crate::diagnostics::ChemistryErrorKind;
-use kekule_core::diagnostics::{LimitExceeded, Resource};
 use crate::perception::Perception;
 use crate::perception::PerceptionStep;
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::molecule::Atom;
 use kekule_core::molecule::Element;
 use kekule_core::topology::TopologyEditor;

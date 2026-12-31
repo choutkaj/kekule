@@ -1,13 +1,13 @@
 use crate::perception::{Perceived, Perception};
 use std::sync::Arc;
 
-use kekule_core::diagnostics::{GeometryError, GeometryErrorKind, TopologyMismatch};
 use crate::stereo::cip::{bond_reference_atoms, CipAssignmentOptions};
+use kekule_core::diagnostics::{GeometryError, GeometryErrorKind, TopologyMismatch};
 use kekule_core::structure::StructureView;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
 use kekule_core::units::Angle;
 
-use kekule_core::structure::measure::{ConnectivityCheck, dihedral};
+use kekule_core::structure::measure::{dihedral, ConnectivityCheck};
 
 /// A deterministic reference quartet for a bond, bound to one topology layout.
 ///

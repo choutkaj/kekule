@@ -15,7 +15,7 @@ use kekule_core::molecule::valence_model::rdkit_hydrogens_at_valence;
 use kekule_core::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::structure::Positions;
 use kekule_core::topology::{AtomIndex, BondIndex, EditMap, Topology};
-use kekule_core::units::{ANGSTROM_PER_NM, Angle, Length};
+use kekule_core::units::{Angle, Length, ANGSTROM_PER_NM};
 
 /// The [`Default`] bound of [`BondOrderOptions::max_search_states`].
 ///

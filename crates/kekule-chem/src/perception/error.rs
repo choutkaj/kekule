@@ -1,8 +1,8 @@
 //! The failures of the perception area, as [`ChemistryError`]s.
 
+use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule_core::diagnostics::UnknownHydrogenCount;
 use kekule_core::diagnostics::{Cancelled, IndexOutOfRange, LimitExceeded, TopologyMismatch};
-use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule_core::molecule::valence_model::ValenceViolation;
 use kekule_core::topology::{AtomIndex, BondIndex};
 

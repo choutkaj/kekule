@@ -1,7 +1,7 @@
 //! Focused regressions for the CIF source-syntax boundary.
-use kekule_core::diagnostics::FormatErrorDetail;
 use crate::mmcif::{self, MmcifParseOptions};
 use crate::test_fixtures::{error_detail, singleton_loops_as_scalars, token};
+use kekule_core::diagnostics::FormatErrorDetail;
 
 const SINGLE_SITE: &str = "data_x\nloop_\n_entity.id\n_entity.type\n1 water\nloop_\n_struct_asym.id\n_struct_asym.entity_id\nA 1\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n_atom_site.label_entity_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\nO O HOH A 1 1.0 2.0 3.0\n";
 

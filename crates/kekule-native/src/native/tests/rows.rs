@@ -6,10 +6,10 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::provenance::{read, resealed};
+use crate::native::{self, NativeReadOptions, NativeWriteOptions};
 use kekule_core::diagnostics::Format;
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use crate::native::{self, NativeReadOptions, NativeWriteOptions};
 use kekule_core::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomIndex, ResidueIndex, Topology, TopologyEditor};

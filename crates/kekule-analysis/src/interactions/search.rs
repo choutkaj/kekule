@@ -6,9 +6,9 @@ use kekule_core::fixed_u32_id::FixedId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use kekule_chem::perception::valence::is_metal;
 use kekule_core::math::{self, Point3, PointGrid, Vector3};
 use kekule_core::molecule::Element;
-use kekule_chem::perception::valence::is_metal;
 use kekule_core::structure::{AsStructureView, StructureView};
 use kekule_core::topology::{AtomIndex, AtomSelection, ResidueIndex, Topology};
 use kekule_core::units::{Angle, Length};

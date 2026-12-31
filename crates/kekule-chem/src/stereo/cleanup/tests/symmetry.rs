@@ -1,9 +1,12 @@
+use crate::perception::Perception;
+use crate::stereo::cleanup::StereoCandidate;
 use crate::test_fixtures::read_smiles;
+use kekule_core::stereo::{
+    DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind,
+    StereoGroupKind,
+};
 use kekule_core::topology::TopologyEditor;
 use kekule_core::topology::{AtomIndex, BondIndex};
-use crate::perception::Perception;
-use kekule_core::stereo::{DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind, StereoGroupKind};
-use crate::stereo::cleanup::StereoCandidate;
 
 #[test]
 fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
@@ -20,7 +23,8 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
     ] {
         let original = read_smiles(source).unwrap();
         let expected =
-            crate::stereo::cleanup::detect_stereo_candidates(&original, Default::default()).unwrap();
+            crate::stereo::cleanup::detect_stereo_candidates(&original, Default::default())
+                .unwrap();
         for shift in [1, 3] {
             let mut order: Vec<_> = original.atoms().collect();
             order.reverse();

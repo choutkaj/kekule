@@ -82,7 +82,9 @@ use crate::{
     TrajectoryReader, TrajectoryWriter,
 };
 use header::{ANGSTROM_PER_NM, NM_PER_ANGSTROM};
-use kekule_core::diagnostics::{GeometryField, LimitExceeded, Resource, WriteOmission, WriteReport};
+use kekule_core::diagnostics::{
+    GeometryField, LimitExceeded, Resource, WriteOmission, WriteReport,
+};
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
 use kekule_core::structure::GeometryBuilder;
 use kekule_core::topology::Topology;

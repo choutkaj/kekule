@@ -1,6 +1,6 @@
 use crate::diagnostics::ChemistryErrorKind;
-use kekule_core::diagnostics::Resource;
 use crate::perception::aromaticity::*;
+use kekule_core::diagnostics::Resource;
 
 fn neighbors_for_edges(size: usize, edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
     let mut neighbors = vec![Vec::new(); size];

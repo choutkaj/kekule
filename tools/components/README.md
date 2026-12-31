@@ -1,6 +1,6 @@
 # Bundled component templates
 
-`crates/kekule/data/components` holds unmodified entries of the wwPDB
+`crates/kekule-io/data/components` holds unmodified entries of the wwPDB
 [Chemical Component Dictionary](https://www.wwpdb.org/data/ccd) (CCD), one
 file per component as served by RCSB at
 `https://files.rcsb.org/ligands/view/<ID>.cif`. Kekule embeds them as the
@@ -40,12 +40,12 @@ The selection was fixed before use, by role rather than by observed frequency:
 The dictionary defines histidine only as the imidazolium cation, and aspartic
 and glutamic acids protonated on `OD2` and `OE2`. Kekule derives the two
 neutral histidine tautomers and the acids protonated on `OD1` and `OE1` in code
-(`crates/kekule/src/components/bundled.rs`); they are not dictionary
+(`crates/kekule-io/src/components/bundled.rs`); they are not dictionary
 entries.
 
 ## One-letter codes
 
-`crates/kekule/data/components/codes.tsv` lists every dictionary component
+`crates/kekule-io/data/components/codes.tsv` lists every dictionary component
 whose type links it into a polypeptide or a polynucleotide (about 2,700),
 with its one-letter code (`_chem_comp.one_letter_code`) and parents
 (`_chem_comp.mon_nstd_parent_comp_id`), so that modified residues the bundle
@@ -55,7 +55,7 @@ dictionary, `components.cif.gz`, and records the source in
 
 ## Formal charges
 
-`crates/kekule/data/components/charges.tsv` lists every dictionary
+`crates/kekule-io/data/components/charges.tsv` lists every dictionary
 component with an atom whose `_chem_comp_atom.charge` is nonzero or unknown
 (`?`), with each atom's name and charge. Uncharged hydrogens are left out,
 and an atom's element is written only when it is not the first letter of

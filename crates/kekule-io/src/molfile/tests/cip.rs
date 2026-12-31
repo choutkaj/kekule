@@ -1,17 +1,16 @@
 //! CIP descriptors of stereo read from Molfiles, checked against RDKit.
 
 use crate::test_fixtures::{
-    implicit_h_wedge_geometry_molblock,
-    perceive, rdkit_bms986142_atrop4_molblock, rdkit_bms986142_atrop5_molblock,
-    rdkit_jdq443_atrop1_molblock, rdkit_macrocycle8_ortho_hash_molblock,
-    rdkit_macrocycle8_ortho_wedge_molblock, rdkit_rp6306_atrop3_molblock,
-    rdkit_rp6306_atrop4_molblock, rdkit_rp6306_atrop_molblock, rdkit_zm374979_atrop1_molblock,
-    rdkit_zm374979_atrop2_molblock, read_molfile,
+    implicit_h_wedge_geometry_molblock, perceive, rdkit_bms986142_atrop4_molblock,
+    rdkit_bms986142_atrop5_molblock, rdkit_jdq443_atrop1_molblock,
+    rdkit_macrocycle8_ortho_hash_molblock, rdkit_macrocycle8_ortho_wedge_molblock,
+    rdkit_rp6306_atrop3_molblock, rdkit_rp6306_atrop4_molblock, rdkit_rp6306_atrop_molblock,
+    rdkit_zm374979_atrop1_molblock, rdkit_zm374979_atrop2_molblock, read_molfile,
 };
-use kekule_core::topology::Topology;
-use kekule_core::stereo::{StereoDescriptor, StereoElementId};
 use kekule_chem::perception::Perception;
 use kekule_chem::stereo::cip::{CipAssignment, CipAssignmentReport};
+use kekule_core::stereo::{StereoDescriptor, StereoElementId};
+use kekule_core::topology::Topology;
 
 fn assign_cip(mol: &Topology, perception: &mut Perception) -> CipAssignmentReport {
     kekule_chem::stereo::cip::assign_cip_descriptors(mol, perception, Default::default())

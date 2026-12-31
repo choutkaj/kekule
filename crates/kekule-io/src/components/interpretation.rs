@@ -7,15 +7,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use kekule_chem::diagnostics::ChemistryErrorKind;
+use kekule_chem::stereo::cip::assign_cip_descriptors;
+use kekule_chem::stereo::coordinates::materialize_coordinate_stereo;
 use kekule_core::diagnostics::{DiagnosticKind, FormatError, Issue, Severity};
 use kekule_core::math::Point3;
 use kekule_core::molecule::valence_model::ValenceViolation;
-use kekule_chem::stereo::cip::assign_cip_descriptors;
-use kekule_chem::stereo::coordinates::materialize_coordinate_stereo;
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule_core::units::LengthUnit;
-use kekule_core::{molecule::{Atom, BondOrder, ImplicitHydrogens}, stereo::{StereoDescriptor, StereoElementKind}};
+use kekule_core::{
+    molecule::{Atom, BondOrder, ImplicitHydrogens},
+    stereo::{StereoDescriptor, StereoElementKind},
+};
 
 use crate::components::{component_error, Component, ComponentCoordinates};
 use crate::formats::residue_bonds::{

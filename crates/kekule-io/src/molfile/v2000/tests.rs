@@ -1,9 +1,17 @@
-use kekule_core::diagnostics::{DiagnosticKind, FormatStage, SourceLocation};
 use crate::molfile::parse_molfile_document;
-use crate::test_fixtures::{FailureStage, MolfileInterpretationTestExt, carbon, molfile_failure, read_molfile, read_molfile_with_report, read_sdf_molecules, read_smiles};
-use kekule_core::topology::{AtomIndex, BondIndex};
-use kekule_core::{molecule::{AtomRadical, BondOrder, ImplicitHydrogens}, stereo::{DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind}};
+use crate::test_fixtures::{
+    carbon, molfile_failure, read_molfile, read_molfile_with_report, read_sdf_molecules,
+    read_smiles, FailureStage, MolfileInterpretationTestExt,
+};
 use crate::{molfile, sdf};
+use kekule_core::diagnostics::{DiagnosticKind, FormatStage, SourceLocation};
+use kekule_core::topology::{AtomIndex, BondIndex};
+use kekule_core::{
+    molecule::{AtomRadical, BondOrder, ImplicitHydrogens},
+    stereo::{
+        DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind,
+    },
+};
 use std::num::{NonZeroU16, NonZeroU32};
 
 #[test]
@@ -351,7 +359,10 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
     let undeclared = "undeclared hydrogen policy\nkekule\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nM  END\n";
     let molecule = read_molfile(undeclared).expect("undeclared V2000 atom interprets");
     assert_eq!(
-        molecule.atom(AtomIndex::new(0)).expect("carbon").hydrogens(),
+        molecule
+            .atom(AtomIndex::new(0))
+            .expect("carbon")
+            .hydrogens(),
         ImplicitHydrogens::Inferred
     );
 }

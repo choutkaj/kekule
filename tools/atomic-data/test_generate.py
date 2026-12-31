@@ -13,7 +13,7 @@ spec.loader.exec_module(generator)
 
 class GeneratorOutputTests(unittest.TestCase):
     def test_default_output_is_the_repository_descriptor_table(self):
-        self.assert_output([], REPOSITORY / "crates/kekule/src/descriptors/data.rs")
+        self.assert_output([], REPOSITORY / "crates/kekule-chem/src/descriptors/data.rs")
 
     def test_explicit_output_is_respected(self):
         output = REPOSITORY / "target/atomic-data-test/output.rs"

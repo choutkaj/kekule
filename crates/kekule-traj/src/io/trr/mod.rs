@@ -82,7 +82,10 @@ use crate::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
     TrajectoryReader, TrajectoryWriter,
 };
-use kekule_core::diagnostics::{GeometryField, LimitExceeded, Resource, UnrepresentablePolicy, UnsupportedContent, WriteOmission, WriteReport};
+use kekule_core::diagnostics::{
+    GeometryField, LimitExceeded, Resource, UnrepresentablePolicy, UnsupportedContent,
+    WriteOmission, WriteReport,
+};
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
 use kekule_core::properties::PropertyUnit;
 use kekule_core::properties::{OwnerProperties, PropertyValue};

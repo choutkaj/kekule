@@ -4,8 +4,8 @@ use super::data;
 use super::formula::add_count;
 use super::{average_mass, molecular_formula, monoisotopic_mass};
 use crate::diagnostics::ChemistryErrorKind;
-use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
 use crate::perception::{Perceived, Perception};
+use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
 
 fn element(symbol: &str) -> Element {
     Element::from_symbol(symbol).expect("test element")

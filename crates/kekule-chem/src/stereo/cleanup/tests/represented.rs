@@ -1,13 +1,20 @@
 //! Validation, candidate detection and installation of represented stereo.
 
-use kekule_core::diagnostics::EditError;
+use crate::stereo::cleanup::StereoCandidate;
 use crate::test_fixtures::{
     carbon, element_atom, insert_unchecked_stereo, oxygen, perceive, read_smiles,
 };
-use kekule_core::topology::AtomIndex;
-use kekule_core::{molecule::{BondOrder, ImplicitHydrogens}, stereo::{AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo}};
+use kekule_core::diagnostics::EditError;
 use kekule_core::stereo::StereoViolation;
-use crate::stereo::cleanup::StereoCandidate;
+use kekule_core::topology::AtomIndex;
+use kekule_core::{
+    molecule::{BondOrder, ImplicitHydrogens},
+    stereo::{
+        AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
+        StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation,
+        TetrahedralStereo,
+    },
+};
 
 #[test]
 fn stereo_validation_reports_invalid_local_elements_without_mutating() {
@@ -21,10 +28,10 @@ fn stereo_validation_reports_invalid_local_elements_without_mutating() {
     let element = insert_unchecked_stereo(
         &mut mol,
         StereoElement::new(StereoElementKind::Tetrahedral(TetrahedralStereo {
-                center,
-                carriers: [StereoCarrier::Atom(a); 4],
-                orientation: None,
-            })),
+            center,
+            carriers: [StereoCarrier::Atom(a); 4],
+            orientation: None,
+        })),
     );
     // Inject nonadjacency through internal storage to test the diagnostic;
     // checked editing now rejects this malformed reference.
@@ -39,8 +46,8 @@ fn stereo_validation_reports_invalid_local_elements_without_mutating() {
     mol.set_stereo_element_unchecked(element, stored);
     let mol = mol.into_unchecked();
 
-    let error =
-        kekule_core::topology::validate_represented_stereo(&mol).expect_err("invalid stored stereo");
+    let error = kekule_core::topology::validate_represented_stereo(&mol)
+        .expect_err("invalid stored stereo");
 
     assert!(mol.stereo_elements().next().is_some());
     // The one validator reports each element's first issue.
@@ -133,8 +140,9 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
         })),
     );
 
-    let error = kekule_core::topology::validate_represented_stereo(double_bond.as_topology().unwrap())
-        .expect_err("unavailable double-bond carriers should be reported");
+    let error =
+        kekule_core::topology::validate_represented_stereo(double_bond.as_topology().unwrap())
+            .expect_err("unavailable double-bond carriers should be reported");
     assert_eq!(
         violations(&error),
         vec![StereoViolation::UnsupportedDoubleBondCarrier {
@@ -178,7 +186,8 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
 fn stereo_candidates_use_normalized_and_perceived_hydrogen_state_without_cip_assignment() {
     let molecule = read_smiles("CC(F)(Cl)Br").expect("smiles should parse");
 
-    kekule_core::topology::validate_represented_stereo(&molecule).expect("stored stereo should be valid");
+    kekule_core::topology::validate_represented_stereo(&molecule)
+        .expect("stored stereo should be valid");
     let candidates =
         crate::stereo::cleanup::detect_stereo_candidates(&molecule, Default::default()).unwrap();
 
@@ -232,7 +241,8 @@ fn stereo_candidates_include_pyramidal_pnictogens_and_tetracoordinate_multiple_b
     ] {
         let molecule = read_smiles(input).unwrap();
         let candidates =
-            crate::stereo::cleanup::detect_stereo_candidates(&molecule, Default::default()).unwrap();
+            crate::stereo::cleanup::detect_stereo_candidates(&molecule, Default::default())
+                .unwrap();
         let carriers = candidates.iter().find_map(|candidate| match candidate {
             StereoCandidate::Tetrahedral { center, carriers } if *center == AtomIndex::new(0) => {
                 Some(carriers)

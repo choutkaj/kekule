@@ -10,19 +10,26 @@ use crate::build::placement::{
     invalid_valence, no_free_position, not_replaceable_hydrogen, stereo_hydrogen,
     unknown_bond_length, unsupported_geometry,
 };
-use kekule_io::components::{ComponentLibrary, TemplateSources};
 use crate::diagnostics::AnalysisError;
+use kekule_chem::hydrogens::{
+    AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen,
+};
 use kekule_core::diagnostics::{Countable, EditError, LengthMismatch, LimitExceeded, Resource};
 use kekule_core::fixed_u32_id::FixedId;
-use kekule_chem::hydrogens::{AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen};
 use kekule_core::hydrogens::{AddedHydrogenOrigin, RemoveHydrogensReport, RetainedHydrogenReason};
 use kekule_core::math::{Point3, Vector3};
 use kekule_core::molecule::valence_model::rdkit_hydrogens_at_valence;
 use kekule_core::structure::{GeometryProperties, Structure};
 use kekule_core::topology::DraftHydrogenError;
-use kekule_core::topology::{AtomIndex, BondIndex, EditMap, ResidueIndex, Topology, TopologyEditor};
+use kekule_core::topology::{
+    AtomIndex, BondIndex, EditMap, ResidueIndex, Topology, TopologyEditor,
+};
 use kekule_core::units::Length;
-use kekule_core::{molecule::{Atom, BondOrder, Element}, stereo::StereoCarrier};
+use kekule_core::{
+    molecule::{Atom, BondOrder, Element},
+    stereo::StereoCarrier,
+};
+use kekule_io::components::{ComponentLibrary, TemplateSources};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(doc)]
@@ -1265,7 +1272,13 @@ fn bond_length(a: Element, b: Element, order: BondOrder) -> Result<f64, Analysis
 /// non-stereogenic.
 fn finish_pruned(
     mut editor: kekule_core::topology::TopologyEditor,
-) -> Result<(kekule_core::topology::Topology, kekule_core::topology::EditMap), kekule_core::diagnostics::EditError> {
+) -> Result<
+    (
+        kekule_core::topology::Topology,
+        kekule_core::topology::EditMap,
+    ),
+    kekule_core::diagnostics::EditError,
+> {
     kekule_chem::stereo::cleanup::prune_ineligible_stereo(&mut editor);
     editor.finish().map_err(|error| error.into_parts().0)
 }

@@ -1,7 +1,7 @@
 use super::*;
-use kekule_core::diagnostics::{LimitExceeded, Resource};
 use crate::perception::Perceived;
 use crate::perception::Perception;
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::stereo::StereoElementId;
 use kekule_core::stereo::StereoElementKind;
 

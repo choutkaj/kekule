@@ -21,14 +21,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
-use kekule_core::diagnostics::{EditError, EditErrorKind};
-use kekule_core::math::{Point3, Vector3};
-use kekule_core::molecule::Bond;
 use crate::perception::RingMembership;
 use crate::stereo::marks::AtomPositionSource;
-use kekule_core::topology::AtomIndex;
-use kekule_core::topology::BondIndex;
-use kekule_core::topology::Topology;
 use crate::{
     perception::rings::compute_ring_membership,
     stereo::cleanup::{
@@ -37,6 +31,12 @@ use crate::{
         tetrahedral_orientation_from_points,
     },
 };
+use kekule_core::diagnostics::{EditError, EditErrorKind};
+use kekule_core::math::{Point3, Vector3};
+use kekule_core::molecule::Bond;
+use kekule_core::topology::AtomIndex;
+use kekule_core::topology::BondIndex;
+use kekule_core::topology::Topology;
 
 /// A stereo mark a source states on a bond, drawn from `from`, one of its
 /// atoms.

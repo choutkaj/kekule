@@ -1,7 +1,11 @@
 //! What writers share: the write failures of the molecule-encoding writers
 //! (SMILES and Molfile CTABs), and the checks of geometry state a format
 //! cannot carry.
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField, Omissions, StatePolicies, UnrepresentablePolicy, WriteErrors, WriteOmission, frame_fields, property_fields, structure_omission};
+use kekule_core::diagnostics::{
+    frame_fields, property_fields, structure_omission, DiagnosticKind, Format, FormatError,
+    FormatErrorDetail, GeometryField, Omissions, StatePolicies, UnrepresentablePolicy, WriteErrors,
+    WriteOmission,
+};
 use kekule_core::structure::{StructureSet, StructureView};
 
 pub(crate) const MOLFILE_WRITE: WriteErrors = WriteErrors::new(Format::Molfile);

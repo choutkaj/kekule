@@ -5,12 +5,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::components::{parent_ids, ComponentLinking, TemplateSources};
-use kekule_core::diagnostics::{DiagnosticKind, FormatError};
 use crate::provenance::{
     EntityMonomer, EntityPolymerType, PolymerEntity, PolymerEntityInstance, SequencePosition,
     SequenceSource,
 };
 use crate::sequence::{CodeOrigin, CodeSources, ResidueCode, StatedComponent};
+use kekule_core::diagnostics::{DiagnosticKind, FormatError};
 use kekule_core::topology::Topology;
 
 use super::atom_site::{optional, optional_i32, required, required_i32, row_error, AtomRow, Field};

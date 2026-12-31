@@ -1,18 +1,20 @@
 //! Public writer API and orchestration of planning, preparation, and emission.
 use crate::components::{ComponentDictionary, ComponentLibrary};
-#[cfg(doc)]
-use kekule_core::diagnostics::TopologyMismatch;
-use kekule_core::diagnostics::{Carries, StatePolicies};
-use kekule_core::diagnostics::{CellReason, DiagnosticKind, Format, FormatError, GeometryError, GeometryErrorKind};
-use kekule_core::diagnostics::{Countable, LengthMismatch};
-use kekule_core::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
 use crate::formats::macromolecular::{StructureInterpretation, StructureSetInterpretation};
 use crate::formats::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
 };
-use kekule_core::math::PeriodicCell;
-use kekule_chem::perception::{Perceived, Perception};
 use crate::provenance::{EntityKind, SourcedStructure, SourcedStructureSet, StructureProvenance};
+use kekule_chem::perception::{Perceived, Perception};
+#[cfg(doc)]
+use kekule_core::diagnostics::TopologyMismatch;
+use kekule_core::diagnostics::{Carries, StatePolicies};
+use kekule_core::diagnostics::{
+    CellReason, DiagnosticKind, Format, FormatError, GeometryError, GeometryErrorKind,
+};
+use kekule_core::diagnostics::{Countable, LengthMismatch};
+use kekule_core::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
+use kekule_core::math::PeriodicCell;
 use kekule_core::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;

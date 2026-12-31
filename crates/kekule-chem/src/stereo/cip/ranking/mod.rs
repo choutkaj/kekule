@@ -1,8 +1,8 @@
 use crate::diagnostics::ChemistryError;
-use kekule_core::diagnostics::{LimitExceeded, Resource};
 use crate::perception::Perceived;
 use crate::perception::Perception;
 use crate::stereo::cip::CipPerception;
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::stereo::AlleneStereo;
 use kekule_core::stereo::AxisStereo;
 use kekule_core::stereo::StereoCarrier;
@@ -122,7 +122,8 @@ fn rank_elements(
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, ChemistryError> {
     if let Err(error) = validate_represented_stereo(&mol) {
-        let kekule_core::diagnostics::EditErrorKind::InvalidStereo(violations) = error.kind() else {
+        let kekule_core::diagnostics::EditErrorKind::InvalidStereo(violations) = error.kind()
+        else {
             unreachable!("stereo validation fails only with violations")
         };
         return Err(crate::stereo::cleanup::error::cip_assignment(

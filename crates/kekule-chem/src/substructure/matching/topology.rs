@@ -1,6 +1,6 @@
 use super::*;
-use kekule_core::diagnostics::TopologyMismatch;
 use crate::perception::{Perceived, Perception};
+use kekule_core::diagnostics::TopologyMismatch;
 use kekule_core::topology::{AtomIndex, Topology};
 use std::ops::ControlFlow;
 use std::sync::Arc;

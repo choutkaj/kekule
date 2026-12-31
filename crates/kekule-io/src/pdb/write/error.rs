@@ -1,13 +1,19 @@
 //! The failures specific to the PDB writer.
 use std::fmt;
 
-use kekule_core::diagnostics::{AtomField, CellReason, Count, DiagnosticKind, GeometryField, LengthMismatch, Signed, bond_order_name, unrepresentable_state};
-use kekule_core::molecule::BondOrder;
-use kekule_core::topology::{AtomIndex, BondIndex};
 #[cfg(doc)]
-use crate::{components::ComponentLibrary, pdb::{PdbChainIdPolicy, PdbWriteOptions}};
+use crate::{
+    components::ComponentLibrary,
+    pdb::{PdbChainIdPolicy, PdbWriteOptions},
+};
 #[cfg(doc)]
 use kekule_core::diagnostics::FormatError;
+use kekule_core::diagnostics::{
+    bond_order_name, unrepresentable_state, AtomField, CellReason, Count, DiagnosticKind,
+    GeometryField, LengthMismatch, Signed,
+};
+use kekule_core::molecule::BondOrder;
+use kekule_core::topology::{AtomIndex, BondIndex};
 
 /// The largest atom serial number five hybrid-36 columns hold.
 pub(crate) const MAX_ATOM_SERIAL: i64 = 87_440_031;

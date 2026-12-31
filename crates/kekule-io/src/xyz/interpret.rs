@@ -1,15 +1,22 @@
 //! Interprets XYZ frames as structures whose connectivity is inferred from
 //! interatomic distances.
 
-use kekule_chem::bond_orders::{FALLBACK_COVALENT_RADIUS_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM, covalent_bonding_radius};
+use kekule_chem::bond_orders::{
+    covalent_bonding_radius, FALLBACK_COVALENT_RADIUS_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
+};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
-use kekule_chem::bond_orders::{BondOrderAssignment, BondOrderIssue, BondOrderOptions, SiteAtom, SiteBond, assign_sites};
+use kekule_chem::bond_orders::{
+    assign_sites, BondOrderAssignment, BondOrderIssue, BondOrderOptions, SiteAtom, SiteBond,
+};
 use kekule_chem::diagnostics::ChemistryErrorKind;
-use kekule_core::diagnostics::{Count, DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, LimitExceeded, Resource, Severity, SourceLocation, UnsupportedContent};
+use kekule_core::diagnostics::{
+    Count, DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, LimitExceeded, Resource,
+    Severity, SourceLocation, UnsupportedContent,
+};
 use kekule_core::fixed_u32_id::FixedId;
-use kekule_core::math::{DisjointSets, Point3, PointGrid, bounding_box};
+use kekule_core::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use kekule_core::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::structure::{Geometry, Positions, Structure, StructureSet};
 use kekule_core::topology::{AtomIndex, Topology, TopologyEditor};
@@ -989,7 +996,8 @@ impl Frame {
                 }
             }
         }
-        let (topology, _) = kekule_chem::normalization::finish_draft(editor).map_err(structure_error)?;
+        let (topology, _) =
+            kekule_chem::normalization::finish_draft(editor).map_err(structure_error)?;
         let positions = Positions::from_scaled(self.points.clone(), unit.nm_per_unit())
             .map_err(structure_error)?;
         Structure::new(topology, positions).map_err(structure_error)

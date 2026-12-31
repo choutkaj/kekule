@@ -15,8 +15,6 @@ use kekule_core::stereo::TetrahedralStereo;
 use std::collections::BTreeMap;
 
 use crate::diagnostics::ChemistryError;
-use kekule_core::diagnostics::{Countable, LengthMismatch};
-use kekule_core::math::Point3;
 use crate::stereo::cleanup::{
     allene_orientation_at, axis_orientation_in, coordinates_contradict, detect_stereo_candidates,
     double_bond_orientation_at, mapped_stereo_elements, perceived_for_stereo, plan_stereo_cleanup,
@@ -24,6 +22,8 @@ use crate::stereo::cleanup::{
     StereoSearchOptions,
 };
 use crate::stereo::marks::AtomPositionSource;
+use kekule_core::diagnostics::{Countable, LengthMismatch};
+use kekule_core::math::Point3;
 use kekule_core::structure::Positions;
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::{EditMap, Topology, TopologyEditor};

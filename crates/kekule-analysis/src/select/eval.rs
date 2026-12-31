@@ -22,7 +22,10 @@ use kekule_core::par::{map, threads};
 use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use kekule_core::structure::StructureView;
 use kekule_core::topology::polymer::{self, BackboneRole, PolymerKind};
-use kekule_core::topology::{AtomIndex, AtomSelection, Expansion, MoleculeClass, ResidueClass, ResidueView, Topology, expand_mask};
+use kekule_core::topology::{
+    expand_mask, AtomIndex, AtomSelection, Expansion, MoleculeClass, ResidueClass, ResidueView,
+    Topology,
+};
 use kekule_core::units::{Area, Length};
 
 type Result<T> = std::result::Result<T, AnalysisError>;
@@ -680,14 +683,15 @@ impl<'a> Evaluator<'a> {
             )
             .with_source(source)
         };
-        let query = kekule_chem::smarts::parse_str(pattern, Default::default()).map_err(|source| {
-            let (term, span) = self.term(node);
-            AnalysisError::new(
-                AnalysisErrorKind::InvalidSmarts { span },
-                format!("The term {term:?} is not valid SMARTS."),
-            )
-            .with_source(source)
-        })?;
+        let query =
+            kekule_chem::smarts::parse_str(pattern, Default::default()).map_err(|source| {
+                let (term, span) = self.term(node);
+                AnalysisError::new(
+                    AnalysisErrorKind::InvalidSmarts { span },
+                    format!("The term {term:?} is not valid SMARTS."),
+                )
+                .with_source(source)
+            })?;
         let empty;
         let perception = match self.perception {
             Some(perception) => perception,
@@ -698,8 +702,9 @@ impl<'a> Evaluator<'a> {
         };
         // The perception was filtered to fit the topology, and an empty one
         // is the topology's own.
-        let target = kekule_chem::substructure::PreparedTopologyTarget::new(self.topology, perception)
-            .expect("the perception fits the topology");
+        let target =
+            kekule_chem::substructure::PreparedTopologyTarget::new(self.topology, perception)
+                .expect("the perception fits the topology");
         let mut bits = Bits::empty(self.len());
         target
             .visit(&query, self.options.smarts, |matched| {

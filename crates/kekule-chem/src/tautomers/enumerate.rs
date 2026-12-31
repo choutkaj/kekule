@@ -12,12 +12,15 @@ use super::options::TautomerOptions;
 use super::pattern::BondView;
 use super::set::TautomerCompletion;
 use super::transforms::{compiled, CompiledTransform, TautomerTransform};
-use kekule_core::diagnostics::{Cancellation, Progress, ProgressCallback};
 use crate::diagnostics::ChemistryError;
+use kekule_core::diagnostics::{Cancellation, Progress, ProgressCallback};
 use kekule_core::hydrogens::RemoveHydrogensReport;
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
-use kekule_core::{molecule::{BondOrder, Element}, stereo::StereoElementId};
+use kekule_core::{
+    molecule::{BondOrder, Element},
+    stereo::StereoElementId,
+};
 
 /// One tautomer found by the closure.
 #[derive(Debug)]

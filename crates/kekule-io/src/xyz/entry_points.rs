@@ -1,9 +1,9 @@
 //! The public XYZ entry points that `crate::xyz` re-exports.
 
-use kekule_core::diagnostics::{FormatError, WriteReport};
 use crate::xyz::{
     XyzDocument, XyzFrames, XyzParseOptions, XyzRead, XyzReadOptions, XyzSource, XyzWriteOptions,
 };
+use kekule_core::diagnostics::{FormatError, WriteReport};
 
 /// Reads one frame of an XYZ input as a structure, with connectivity
 /// inferred from interatomic distances. By default the input must hold

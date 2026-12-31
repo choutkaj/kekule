@@ -16,7 +16,9 @@
 //! hexadecimal when only that reading names an atom.
 use std::collections::{BTreeSet, HashSet};
 
-use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation, read_bounded};
+use kekule_core::diagnostics::{
+    read_bounded, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
+};
 use kekule_core::math::Point3;
 
 use crate::formats::macromolecular::{

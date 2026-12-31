@@ -7,7 +7,7 @@ Run from the repository root:
 
 The source is the complete wwPDB Chemical Component Dictionary
 (`components.cif.gz`), which is public domain (CC0 1.0). The output,
-`crates/kekule/data/components/charges.tsv`, lists every component with a
+`crates/kekule-io/data/components/charges.tsv`, lists every component with a
 nonzero or unknown (`?`) atom charge, with the charge of each of its atoms
 other than uncharged hydrogens. `charges.lock.json` records the
 source's checksum and release.
@@ -23,7 +23,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-OUTPUT = ROOT / "crates/kekule/data/components/charges.tsv"
+OUTPUT = ROOT / "crates/kekule-io/data/components/charges.tsv"
 LOCK = HERE / "charges.lock.json"
 URL = "https://files.wwpdb.org/pub/pdb/data/monomers/components.cif.gz"
 HEADER = """\

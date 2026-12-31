@@ -1,19 +1,22 @@
-use kekule_core::diagnostics::{LimitExceeded, Resource};
-use kekule_core::math::Point3;
 use crate::perception::aromaticity::AromaticityOptions;
+use crate::perception::Perception;
 use crate::perception::{
     aromaticity as aromaticity_api, rings as rings_api, rings::RingPerceptionOptions,
 };
-use kekule_core::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{
     carbon, element_atom, oxygen, perceive, read_smiles, represented_molecule_snapshot,
     ring_molecule, sorted_atom_ids, sorted_bond_ids, test_positions, tetrahedral_marked_graph,
     CanonicalizeFixture,
 };
+use kekule_core::diagnostics::{LimitExceeded, Resource};
+use kekule_core::math::Point3;
+use kekule_core::properties::{PropertyKey, PropertyValue};
 use kekule_core::topology::Topology;
 use kekule_core::topology::{AtomIndex, BondIndex};
-use kekule_core::{molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens}, stereo::{StereoGroup, StereoGroupKind}};
-use crate::perception::Perception;
+use kekule_core::{
+    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    stereo::{StereoGroup, StereoGroupKind},
+};
 
 // Defensive algorithm validation must also handle invalid internal staging;
 // public insertion rejects these malformed assertions before allocating a slot.
@@ -491,10 +494,14 @@ fn perceive_does_not_infer_or_materialize_coordinate_stereo() {
 
     assert!(molecule.stereo_elements().next().is_none());
     assert_eq!(
-        crate::stereo::coordinates::infer_coordinate_stereo(&molecule, &positions, Default::default())
-            .expect("separate coordinate inference")
-            .elements
-            .len(),
+        crate::stereo::coordinates::infer_coordinate_stereo(
+            &molecule,
+            &positions,
+            Default::default()
+        )
+        .expect("separate coordinate inference")
+        .elements
+        .len(),
         1
     );
 }

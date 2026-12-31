@@ -16,9 +16,9 @@
 //! conjugation: its atom is not mancude and its duplicate keeps the real atomic
 //! number.
 
-use kekule_core::molecule::Bond;
 use crate::perception::Perceived;
 use crate::perception::RingMembership;
+use kekule_core::molecule::Bond;
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
 

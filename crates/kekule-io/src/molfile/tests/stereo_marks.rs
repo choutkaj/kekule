@@ -1,8 +1,7 @@
 //! Stereo read from SMILES direction marks, Molfile wedges, 3D tetrahedra,
 //! atropisomeric axes and V3000 stereo groups.
 
-use kekule_core::math::Point3;
-use kekule_core::structure::Structure;
+use crate::molfile;
 use crate::test_fixtures::{
     carbon, element_atom, implicit_h_wedge_geometry_molblock, perceive,
     rdkit_bms986142_atrop5_molblock, rdkit_macrocycle8_ortho_hash_molblock,
@@ -11,9 +10,16 @@ use crate::test_fixtures::{
     read_molfile, read_molfile_with_report, read_sdf_molecules, read_smiles, test_positions,
     test_structure, tetrahedral_marked_graph,
 };
+use kekule_core::math::Point3;
+use kekule_core::structure::Structure;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
-use kekule_core::{molecule::{BondOrder, ImplicitHydrogens}, stereo::{AxisOrientation, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, TetrahedralOrientation, TetrahedralStereo}};
-use crate::molfile;
+use kekule_core::{
+    molecule::{BondOrder, ImplicitHydrogens},
+    stereo::{
+        AxisOrientation, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
+        TetrahedralOrientation, TetrahedralStereo,
+    },
+};
 
 #[test]
 fn interpretation_assembles_molfile_wedge_into_tetrahedral_element() {
@@ -306,9 +312,12 @@ fn interpretation_materializes_omitted_hydrogen_alongside_atrop_stereo() {
     );
     assert!(molecule.stereo_elements().any(|(_, element)| matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(8))));
     let mut perception = perceive(&molecule).unwrap();
-    let assigned =
-        kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
-            .unwrap();
+    let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
+        &molecule,
+        &mut perception,
+        Default::default(),
+    )
+    .unwrap();
     assert_eq!(
         assigned
             .assigned
@@ -334,9 +343,12 @@ fn interpretation_preserves_one_ring_endpoint_atrop_and_omitted_hydrogen() {
         );
         assert!(molecule.stereo_elements().any(|(_, element)| matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(33))));
         let mut perception = perceive(&molecule).unwrap();
-        let assigned =
-            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
-                .unwrap();
+        let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
+            &molecule,
+            &mut perception,
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(
             assigned
                 .assigned

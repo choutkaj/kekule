@@ -3,12 +3,17 @@
 //! keeps.
 
 use super::provenance::{find, read, resealed};
-use kekule_core::diagnostics::{DiagnosticKind, EditError, EditErrorKind, FormatError};
 use crate::native::restore::{self, ChainParts, ResidueParts, TopologyParts};
 use crate::native::{self, NativeWriteOptions};
 use crate::test_fixtures::{chain_text, read_smiles};
-use kekule_core::topology::{AtomIndex, ChainIndex, ResidueIndex, ResidueLabels, TopologyProperties};
-use kekule_core::{molecule::{Atom, Bond, BondOrder, Element}, stereo::{StereoElementId, StereoGroup, StereoGroupKind}};
+use kekule_core::diagnostics::{DiagnosticKind, EditError, EditErrorKind, FormatError};
+use kekule_core::topology::{
+    AtomIndex, ChainIndex, ResidueIndex, ResidueLabels, TopologyProperties,
+};
+use kekule_core::{
+    molecule::{Atom, Bond, BondOrder, Element},
+    stereo::{StereoElementId, StereoGroup, StereoGroupKind},
+};
 
 fn bond(a: u32, b: u32) -> Bond {
     Bond::new(AtomIndex::new(a), AtomIndex::new(b), BondOrder::Single)

@@ -16,8 +16,8 @@ pub use reader::ComponentDictionary;
 use std::sync::Arc;
 
 use super::{companion, component_error, Component, ComponentDetails};
-use kekule_core::diagnostics::{DiagnosticKind, FormatError};
 use crate::mmcif::cif::MmcifBlock;
+use kekule_core::diagnostics::{DiagnosticKind, FormatError};
 use kekule_core::stereo::StereoDescriptor;
 
 /// The file name extension of a component dictionary file, without its dot.

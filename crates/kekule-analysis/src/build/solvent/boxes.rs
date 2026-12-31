@@ -2,7 +2,10 @@ use super::center;
 use super::packing::not_fully_periodic;
 use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use kekule_core::structure::Structure;
-use kekule_core::{math::{Lattice, PeriodicCell, Vector3}, units::Length};
+use kekule_core::{
+    math::{Lattice, PeriodicCell, Vector3},
+    units::Length,
+};
 
 /// The cell shape for [`BoxSizing::Padding`]. Every shape has the same
 /// minimum image distance, the computed width.

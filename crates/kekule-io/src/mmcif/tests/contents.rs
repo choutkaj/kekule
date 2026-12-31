@@ -1,12 +1,12 @@
+use crate::mmcif::{self, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions};
+use crate::provenance::{AtomProvenance, EntityKind, StructureProvenance};
 use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::math::Point3;
-use crate::mmcif::{self, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions};
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use crate::provenance::{AtomProvenance, EntityKind, StructureProvenance};
 
-use kekule_core::structure::{Positions, Structure};
 use crate::test_fixtures::{mmcif_issue, test_positions};
-use kekule_core::topology::{AtomIndex, TopologyEditor, polymer};
+use kekule_core::structure::{Positions, Structure};
+use kekule_core::topology::{polymer, AtomIndex, TopologyEditor};
 
 const SPLIT_SOURCE_CHAIN: &str = r#"
 data_split_source_chain

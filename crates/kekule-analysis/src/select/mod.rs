@@ -53,10 +53,10 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::diagnostics::AnalysisError;
+use kekule_chem::substructure::SubstructureMatchOptions;
 use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError};
 use kekule_core::math::Point3;
 use kekule_core::structure::{AsStructureView, Positions, StructureView};
-use kekule_chem::substructure::SubstructureMatchOptions;
 use kekule_core::topology::{AtomSelection, Topology};
 
 pub use ast::HostTermKind;

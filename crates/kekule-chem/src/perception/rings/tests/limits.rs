@@ -1,5 +1,5 @@
 use crate::diagnostics::ChemistryErrorKind;
-use kekule_core::diagnostics::{LimitExceeded, Resource};
+use crate::perception::Perception;
 use crate::perception::PerceptionStep;
 use crate::perception::{
     aromaticity as aromaticity_api, aromaticity::AromaticityOptions, rings as rings_api,
@@ -7,9 +7,9 @@ use crate::perception::{
 };
 use crate::smiles as smiles_api;
 use crate::test_fixtures::{carbon, read_smiles, ring_molecule, CanonicalizeFixture};
-use kekule_core::topology::AtomIndex;
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::molecule::BondOrder;
-use crate::perception::Perception;
+use kekule_core::topology::AtomIndex;
 
 #[test]
 fn ring_set_reports_symmetric_cycles_for_fused_rings() {

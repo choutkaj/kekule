@@ -1,6 +1,8 @@
 //! Disulfides that no record states, found from the positions of cysteine
 //! `SG` atoms.
-use kekule_chem::bond_orders::{COVALENT_BOND_TOLERANCE_ANGSTROM, covalent_bonding_radius, within_bonding_distance};
+use kekule_chem::bond_orders::{
+    covalent_bonding_radius, within_bonding_distance, COVALENT_BOND_TOLERANCE_ANGSTROM,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::components::is_cysteine;

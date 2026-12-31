@@ -3,12 +3,14 @@
 // Copyright (C) 2001-2024 Greg Landrum and other RDKit contributors.
 // BSD 3-Clause; see LICENSE-RDKit in the crate root.
 use crate::diagnostics::ChemistryError;
-use kekule_core::molecule::valence_model::{explicit_valence, rdkit_default_valence, rdkit_outer_electrons};
-use kekule_core::molecule::BondOrder;
 use crate::perception::aromaticity::count_rdkit_like_atom_pi_electrons;
 use crate::perception::Perceived;
 use crate::perception::Perception;
 use crate::perception::PerceptionStep;
+use kekule_core::molecule::valence_model::{
+    explicit_valence, rdkit_default_valence, rdkit_outer_electrons,
+};
+use kekule_core::molecule::BondOrder;
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::BondIndex;
 use kekule_core::topology::Topology;

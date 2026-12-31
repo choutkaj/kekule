@@ -9,8 +9,14 @@
 
 use kekule_core::diagnostics::{DiagnosticKind, EditError, EditErrorKind, Format, FormatError};
 use kekule_core::fixed_u32_id::FixedId;
-use kekule_core::topology::{AtomIndex, ChainIndex, EditMap, ResidueIndex, ResidueLabels, Topology, TopologyEditor, TopologyProperties};
-use kekule_core::{molecule::{Atom, Bond}, stereo::{StereoElement, StereoElementKind, StereoGroup}};
+use kekule_core::topology::{
+    AtomIndex, ChainIndex, EditMap, ResidueIndex, ResidueLabels, Topology, TopologyEditor,
+    TopologyProperties,
+};
+use kekule_core::{
+    molecule::{Atom, Bond},
+    stereo::{StereoElement, StereoElementKind, StereoGroup},
+};
 
 /// The editor rejected a stored atom, bond, stereo assertion, or hierarchy
 /// entry; `error` is the cause.

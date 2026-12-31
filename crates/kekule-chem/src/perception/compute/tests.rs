@@ -1,17 +1,20 @@
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
-use kekule_core::math::Point3;
-use kekule_core::molecule::valence_model::ValenceViolation;
 use crate::perception::aromaticity::AromaticityOptions;
 use crate::perception::{
     aromaticity as aromaticity_api, valence as valence_api, valence::ValenceOptions,
 };
+use crate::perception::{Perception, RingMembership};
 use crate::stereo::marks::{BondMark, BondMarkKind, MarkIssue, MarkWarning};
 use crate::test_fixtures::{
     carbon, chain_text, charged_atom, element_atom, oxygen, read_smiles, CanonicalizeFixture,
 };
+use kekule_core::math::Point3;
+use kekule_core::molecule::valence_model::ValenceViolation;
 use kekule_core::topology::{AtomIndex, BondIndex};
-use kekule_core::{molecule::{Atom, BondOrder, Element, ImplicitHydrogens}, stereo::StereoElementKind};
-use crate::perception::{Perception, RingMembership};
+use kekule_core::{
+    molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
+    stereo::StereoElementKind,
+};
 
 #[test]
 fn interpretation_and_default_perception_are_separate() {
@@ -115,9 +118,12 @@ fn default_perception_does_not_assign_coordinate_only_stereo() {
 
     assert_eq!(molecule.stereo_elements().count(), 0);
 
-    let inferred =
-        crate::stereo::coordinates::infer_coordinate_stereo(&molecule, &positions, Default::default())
-            .expect("direct coordinate inference should succeed");
+    let inferred = crate::stereo::coordinates::infer_coordinate_stereo(
+        &molecule,
+        &positions,
+        Default::default(),
+    )
+    .expect("direct coordinate inference should succeed");
     assert_eq!(inferred.elements.len(), 1);
     assert_eq!(molecule.stereo_elements().count(), 0);
 
@@ -288,7 +294,10 @@ fn normalization_cleanup_charge_separates_chlorine_oxo_bonds() {
         .canonicalize_fixture()
         .expect("representation cleanup");
 
-    assert_eq!(molecule.atom(chlorine).expect("chlorine").formal_charge(), 1);
+    assert_eq!(
+        molecule.atom(chlorine).expect("chlorine").formal_charge(),
+        1
+    );
     assert_eq!(molecule.atom(oxo).expect("oxygen").formal_charge(), -1);
     assert_eq!(
         molecule
