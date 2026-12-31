@@ -27,6 +27,7 @@ mod mmcif_write;
 mod molfile_cip;
 mod molfile_stereo;
 mod molfile_stereo_marks;
+mod molfile_stereo_reads;
 mod molfile_stereo_round_trips;
 mod molfile_v2000;
 mod molfile_v3000;

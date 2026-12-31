@@ -12,7 +12,7 @@ use kekule_core::diagnostics::DiagnosticKind;
 use kekule_core::diagnostics::FormatStage;
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use kekule_core::structure::{Positions, Structure};
+use kekule_core::structure::Positions;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use std::sync::Arc;
 
@@ -139,11 +139,6 @@ impl MolfileInterpretationTestExt for MolfileRead {
     }
 }
 
-pub(crate) fn test_structure(topology: &Topology) -> Structure {
-    let positions = test_positions(vec![Point3::default(); topology.atom_count()]);
-    Structure::new(topology.clone(), positions).expect("test structure builds")
-}
-
 pub(crate) fn element_atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).expect("test element should be available"))
 }
@@ -170,44 +165,9 @@ pub(crate) fn tetrahedral_marked_graph() -> (TopologyEditor, AtomIndex, Vec<Atom
     (mol, center, carriers, bonds[0])
 }
 
-pub(crate) fn implicit_h_wedge_geometry_molblock() -> &'static str {
-    "\
-implicit H geometry wedge
-kekule
-
-  4  3  0  0  0  0            999 V2000
-    0.0000    0.0000    0.0000 C   0  0  0  0  0  4  0  0  0  0  0  0
-    1.0000    0.0000    0.0000 F   0  0  0  0  0  0  0  0  0  0  0  0
-   -1.0000   -1.0000    0.0000 Cl  0  0  0  0  0  0  0  0  0  0  0  0
-    0.0000   -1.0000    0.0000 Br  0  0  0  0  0  0  0  0  0  0  0  0
-  1  2  1  6  0  0  0
-  1  3  1  0  0  0  0
-  1  4  1  0  0  0  0
-M  END
-"
-}
-
 pub(crate) fn rdkit_rp6306_atrop_molblock() -> &'static str {
     include_str!(
         "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/RP-6306_atrop1.mol"
-    )
-}
-
-pub(crate) fn rdkit_rp6306_atrop3_molblock() -> &'static str {
-    include_str!(
-        "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/RP-6306_atrop3.mol"
-    )
-}
-
-pub(crate) fn rdkit_macrocycle8_ortho_wedge_molblock() -> &'static str {
-    include_str!(
-        "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/macrocycle-8-ortho-wedge.mol"
-    )
-}
-
-pub(crate) fn rdkit_macrocycle8_ortho_hash_molblock() -> &'static str {
-    include_str!(
-        "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/macrocycle-8-ortho-hash.mol"
     )
 }
 
