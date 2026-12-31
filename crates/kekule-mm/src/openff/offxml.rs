@@ -196,7 +196,7 @@ impl ForceField {
     ///
     /// let mut force_field = ForceField::rosemary()?;
     /// force_field.append(&ForceField::divalent_ions_opc3()?)?;
-    /// let zinc = smiles::to_topology("[Zn+2]")?;
+    /// let zinc = smiles::read("[Zn+2]", &Default::default())?.topology;
     /// let parameters = force_field.parameterize(zinc, ChargeMethod::LibraryOnly)?;
     /// assert_eq!(parameters.charges(), &[2.0]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())

@@ -73,7 +73,7 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
 
 #[test]
 fn a_sourced_set_of_no_geometries_is_a_structure_set_by_its_header() {
-    let topology = smiles::to_topology("O").unwrap();
+    let topology = smiles::read("O", &Default::default()).unwrap().topology;
     let set = StructureSet::from_geometries(topology, Vec::new()).unwrap();
     let written = native::write(
         NativeSource::sourced_structure_set(&set, &[]),

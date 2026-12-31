@@ -36,7 +36,7 @@ impl Topology {
     /// ```
     /// use kekule::{smiles, topology::AtomSelection};
     ///
-    /// let topology = smiles::to_topology("CCO.[OH2]")?;
+    /// let topology = smiles::read("CCO.[OH2]", &Default::default())?.topology;
     /// let water = AtomSelection::from_atoms(topology.clone(), [kekule::topology::AtomIndex::new(3)])?;
     /// let (subset, map) = topology.subset(&water)?;
     /// assert_eq!(subset.atom_count(), 1);
@@ -67,7 +67,7 @@ impl Topology {
     /// ```
     /// use kekule::smiles;
     ///
-    /// let topology = smiles::to_topology("CCO")?;
+    /// let topology = smiles::read("CCO", &Default::default())?.topology;
     /// let (ordered, map) = topology.in_hierarchy_order();
     /// assert_eq!(ordered.atom_count(), 3);
     /// assert_eq!(map.atom(kekule::topology::AtomIndex::new(2)).map(|atom| atom.index()), Some(2));

@@ -48,7 +48,11 @@ impl ChargeModel for Fixed {
 
 fn water_and_ammonium() -> Arc<Topology> {
     // Atom order H O H, then H N H H H.
-    Arc::new(smiles::to_topology("[H]O[H].[H][N+]([H])([H])[H]").unwrap())
+    Arc::new(
+        smiles::read("[H]O[H].[H][N+]([H])([H])[H]", &Default::default())
+            .unwrap()
+            .topology,
+    )
 }
 
 #[test]
@@ -316,8 +320,16 @@ impl ChargeModel for PerMolecule {
 fn unique_molecule_charges_expand_to_interleaved_molecules() {
     // Two methanes and one ammonia, with the molecules' atoms interleaved
     // in atom order.
-    let methane = Arc::new(smiles::to_topology("[H]C([H])([H])[H]").unwrap());
-    let ammonia = Arc::new(smiles::to_topology("[H]N([H])[H]").unwrap());
+    let methane = Arc::new(
+        smiles::read("[H]C([H])([H])[H]", &Default::default())
+            .unwrap()
+            .topology,
+    );
+    let ammonia = Arc::new(
+        smiles::read("[H]N([H])[H]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let mut order = Vec::new();
     for atom in 0..5 {
         order.extend([(0, atom), (2, atom)]);
@@ -361,7 +373,9 @@ fn a_molecule_the_model_refuses_is_named() {
     let model = PerMolecule {
         calls: std::cell::Cell::new(0),
     };
-    let topology = smiles::to_topology("[H]C([H])([H])[H].[H]O[H]").unwrap();
+    let topology = smiles::read("[H]C([H])([H])[H].[H]O[H]", &Default::default())
+        .unwrap()
+        .topology;
     let error = charges::assign(&model, topology).unwrap_err();
     assert_eq!(
         error.kind(),
@@ -389,7 +403,9 @@ impl ChargeModel for Short {
 
 #[test]
 fn molecule_charges_need_one_per_molecule_atom() {
-    let topology = smiles::to_topology("[H]C([H])([H])[H]").unwrap();
+    let topology = smiles::read("[H]C([H])([H])[H]", &Default::default())
+        .unwrap()
+        .topology;
     let error = charges::assign(&Short, topology).unwrap_err();
     assert_eq!(
         crate::support::error_chain(&error),
@@ -399,7 +415,11 @@ fn molecule_charges_need_one_per_molecule_atom() {
 
 #[test]
 fn kekule_models_record_their_names_and_options() {
-    let topology = Arc::new(smiles::to_topology("[H]O[H].[Na+]").unwrap());
+    let topology = Arc::new(
+        smiles::read("[H]O[H].[Na+]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let formal = charges::assign(&FormalCharges, Arc::clone(&topology)).unwrap();
     assert_eq!(formal.charges(), &[0.0, 0.0, 0.0, 1.0]);
     assert!(formal

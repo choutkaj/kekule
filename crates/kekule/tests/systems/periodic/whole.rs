@@ -14,7 +14,11 @@ use kekule::topology::{AtomIndex, AtomSelection};
 fn structure(smiles: &str, points: &[[f64; 3]], cell: Option<PeriodicCell>) -> Structure {
     let points = points.iter().map(|&[x, y, z]| Point3::new(x, y, z));
     let positions = Positions::from_nm(points.collect::<Vec<_>>()).unwrap();
-    let mut structure = Structure::new(smiles::to_topology(smiles).unwrap(), positions).unwrap();
+    let mut structure = Structure::new(
+        smiles::read(smiles, &Default::default()).unwrap().topology,
+        positions,
+    )
+    .unwrap();
     structure.geometry_mut().set_cell(cell);
     structure
 }

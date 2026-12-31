@@ -15,7 +15,9 @@ use kekule::{
 use std::sync::Arc;
 
 fn structure(smiles: &str) -> Structure {
-    let topology = kekule::smiles::to_topology(smiles).unwrap();
+    let topology = kekule::smiles::read(smiles, &Default::default())
+        .unwrap()
+        .topology;
     let atoms = topology.atom_count();
     Structure::new(topology, Positions::zeros(atoms)).unwrap()
 }
@@ -443,15 +445,13 @@ fn original_entities_properties_and_existing_water_survive() {
 #[test]
 fn externally_supplied_solute_and_increasing_boxes() {
     // Existing externally sourced CIP corpus molecule; no generated benchmark solute.
-    let doc = kekule::sdf::parse_str(
+    let solute = kekule::sdf::read(
         include_str!("../fixtures/cip/VS132.sdf"),
-        Default::default(),
+        &Default::default(),
     )
-    .unwrap();
-    let solute = doc.records()[0]
-        .interpret(Default::default())
-        .unwrap()
-        .into_structure();
+    .unwrap()
+    .molfile
+    .structure;
     let mut previous = 0;
     for size in [3.0, 4.0, 6.0] {
         let mut m = solute.clone();

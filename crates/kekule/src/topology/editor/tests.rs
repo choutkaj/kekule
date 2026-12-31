@@ -48,7 +48,9 @@ fn stereo_publication_issues_have_diagnostic_display_messages() {
 
 #[test]
 fn publication_rejects_a_stereo_focus_changed_by_internal_graph_code() {
-    let molecule = crate::smiles::to_topology("F/C=C/F").unwrap();
+    let molecule = crate::smiles::read("F/C=C/F", &Default::default())
+        .unwrap()
+        .topology;
     let (element, stereo) = molecule.stereo_elements().next().unwrap();
     let StereoElementKind::DoubleBond(stereo) = &stereo.kind else {
         panic!("expected double-bond stereo");
@@ -74,7 +76,9 @@ fn publication_rejects_a_stereo_focus_changed_by_internal_graph_code() {
 
 #[test]
 fn publication_rejects_nonadjacent_stereo_carriers_from_internal_graph_code() {
-    let molecule = crate::smiles::to_topology("F[C@]1(Cl)CCNC1").unwrap();
+    let molecule = crate::smiles::read("F[C@]1(Cl)CCNC1", &Default::default())
+        .unwrap()
+        .topology;
     let (element, original) = molecule.stereo_elements().next().unwrap();
     let mut invalid = original.clone();
     let StereoElementKind::Tetrahedral(stereo) = &mut invalid.kind else {

@@ -251,7 +251,7 @@ pub struct CipPerception {
 ///
 /// ```
 /// use kekule::{perception::Perception, smiles};
-/// let benzene = smiles::to_topology("c1ccccc1")?;
+/// let benzene = smiles::read("c1ccccc1", &Default::default())?.topology;
 /// let perception = Perception::of(&benzene)?;
 /// let aromaticity = perception.aromaticity().expect("perceived");
 /// assert_eq!(aromaticity.atoms().len(), 6);

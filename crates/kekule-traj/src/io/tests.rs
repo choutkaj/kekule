@@ -54,7 +54,11 @@ fn a_clone_of_an_indexed_trajectory_reads_nothing() {
     use kekule::math::Point3;
     use kekule::structure::{Geometry, Positions, StructureSet};
 
-    let topology = std::sync::Arc::new(kekule::smiles::to_topology("CC").unwrap());
+    let topology = std::sync::Arc::new(
+        kekule::smiles::read("CC", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let mut set = StructureSet::new(std::sync::Arc::clone(&topology));
     for shift in [0.0, 0.1, 0.2] {
         let points = vec![Point3::new(shift, 0.0, 0.0), Point3::new(0.15, shift, 0.0)];
@@ -103,7 +107,11 @@ fn a_release_waits_for_the_reads_running() {
     use std::sync::{mpsc, Arc};
     use std::time::Duration;
 
-    let topology = std::sync::Arc::new(kekule::smiles::to_topology("CC").unwrap());
+    let topology = std::sync::Arc::new(
+        kekule::smiles::read("CC", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let mut set = StructureSet::new(Arc::clone(&topology));
     for shift in [0.0, 0.1, 0.2] {
         let points = vec![Point3::new(shift, 0.0, 0.0), Point3::new(0.15, shift, 0.0)];

@@ -12,7 +12,9 @@ use kekule::topology::{
 use std::sync::Arc;
 
 fn molecule(text: &str) -> Topology {
-    kekule::smiles::to_topology(text).unwrap()
+    kekule::smiles::read(text, &Default::default())
+        .unwrap()
+        .topology
 }
 
 fn topology(text: &str) -> Arc<Topology> {
@@ -47,11 +49,9 @@ fn deleting_a_substituent_gives_its_fixed_neighbor_a_hydrogen() {
 fn deleting_an_explicit_hydrogen_keeps_the_count_of_a_fixed_parent() {
     // Water from an XYZ file fixes the oxygen at zero implicit hydrogens.
     let xyz = "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n";
-    let structure = kekule::xyz::parse_str(xyz, Default::default())
+    let structure = kekule::xyz::read(xyz, &Default::default())
         .unwrap()
-        .interpret(Default::default())
-        .unwrap()
-        .into_structure();
+        .structure;
     assert_eq!(
         hydrogens(structure.topology(), 0),
         ImplicitHydrogens::Fixed(0)
@@ -786,7 +786,9 @@ fn a_center_made_nitrogen_loses_its_implicit_hydrogen_stereo() {
 /// `text` as a structure with explicit hydrogens, its heavy atoms at
 /// `points` (nm), as a 3D model shows them.
 fn explicit_structure(text: &str, points: &[[f64; 3]]) -> Structure {
-    let topology = kekule::smiles::to_topology(text).unwrap();
+    let topology = kekule::smiles::read(text, &Default::default())
+        .unwrap()
+        .topology;
     let positions = Positions::from_nm(
         points
             .iter()
@@ -973,7 +975,9 @@ fn an_atom_attached_at_a_lone_pair_takes_its_place() {
         ("CC[N@]1CC1(C)C", "O", -1, "CC[N@@+]1([O-])CC1(C)C"),
         ("CC[N@@]1CC1(C)C", "O", -1, "CC[N@+]1([O-])CC1(C)C"),
     ] {
-        let topology = kekule::smiles::to_topology(text).unwrap();
+        let topology = kekule::smiles::read(text, &Default::default())
+            .unwrap()
+            .topology;
         let positions = Positions::from_nm(
             points
                 .iter()

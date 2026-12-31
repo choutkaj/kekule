@@ -296,7 +296,7 @@ impl ForceField {
     /// use kekule_mm::openff::ForceField;
     ///
     /// // Rosemary has no parameters for boron.
-    /// let borane = smiles::to_topology("[H]C([H])([H])B([H])[H]")?;
+    /// let borane = smiles::read("[H]C([H])([H])B([H])[H]", &Default::default())?.topology;
     /// let molecule = borane.molecule(0).unwrap();
     /// let labels = ForceField::rosemary()?.label_molecule(molecule)?;
     /// assert_eq!(labels.bonds.len(), 3);
@@ -393,7 +393,7 @@ impl ForceField {
     /// )?;
     ///
     /// // Two water molecules: H O H H O H in dense atom order.
-    /// let topology = smiles::to_topology("[H]O[H].[H]O[H]")?;
+    /// let topology = smiles::read("[H]O[H].[H]O[H]", &Default::default())?.topology;
     /// let parameters = force_field.parameterize(topology, ChargeMethod::LibraryOnly)?;
     /// assert_eq!(parameters.bonds().len(), 4);
     /// assert_eq!(parameters.angles().len(), 2);
@@ -442,7 +442,7 @@ impl ForceField {
     /// use kekule_mm::openff::ForceField;
     ///
     /// // A chain that ends at an aldehyde with a hydrogen missing.
-    /// let topology = smiles::to_topology("[H]N([H])C([H])([H])[C+]=O")?;
+    /// let topology = smiles::read("[H]N([H])C([H])([H])[C+]=O", &Default::default())?.topology;
     /// let model = NaglModel::ash()?;
     /// let rosemary = ForceField::rosemary()?;
     /// assert!(rosemary.parameterize(topology.clone(), &model).is_err());

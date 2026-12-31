@@ -1,10 +1,10 @@
 //! The texts of interpretation issues: sentences that name atoms and bonds
 //! as the source does.
 
-use kekule::diagnostics::{Issue, Severity, SourceLocation, UnsupportedContent};
+use kekule::diagnostics::{Issue, Severity, SourceLocation};
 use kekule::stereo::marks::UnrepresentableStereoReason;
 use kekule::topology::AtomIndex;
-use kekule::xyz::XyzInterpretOptions;
+use kekule::xyz::XyzReadOptions;
 
 use crate::support::{issue_containing, issue_messages};
 
@@ -51,22 +51,14 @@ fn star(symbols: &[&str]) -> String {
 
 /// The issues of a Molfile record, in order.
 fn molfile_issues(text: &str) -> Vec<Issue> {
-    let interpretation = kekule::molfile::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap_or_else(|error| panic!("{error}\n{text}"));
-    interpretation.report().issues.to_vec()
+    kekule::molfile::read(text, &Default::default())
+        .unwrap_or_else(|error| panic!("{error}\n{text}"))
+        .issues
 }
 
 /// The issues of one XYZ frame.
-fn xyz_issues(text: &str, options: XyzInterpretOptions) -> Vec<Issue> {
-    kekule::xyz::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(options)
-        .unwrap()
-        .report()
-        .issues
-        .to_vec()
+fn xyz_issues(text: &str, options: XyzReadOptions) -> Vec<Issue> {
+    kekule::xyz::read(text, &options).unwrap().issues
 }
 
 /// Bromochlorofluoromethane with a wedge from carbon to fluorine, and
@@ -146,11 +138,11 @@ fn molfile_records() -> Vec<String> {
 }
 
 /// Frames whose interpretation has issues, with their options.
-fn xyz_frames() -> Vec<(String, XyzInterpretOptions)> {
+fn xyz_frames() -> Vec<(String, XyzReadOptions)> {
     let s = 1.09 * 3.0_f64.sqrt() / 2.0;
-    let columns = XyzInterpretOptions {
-        extra_columns: UnsupportedContent::Report,
-        ..XyzInterpretOptions::default()
+    let columns = XyzReadOptions {
+        lenient: true,
+        ..XyzReadOptions::default()
     };
     vec![
         (
@@ -257,14 +249,12 @@ fn xyz_issues_number_atoms_from_one() {
 
 #[test]
 fn interpreted_xyz_reports_carry_displayable_issues() {
-    let interpretation = kekule::xyz::parse_str(
+    let read = kekule::xyz::read(
         "3\nwater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n",
-        Default::default(),
+        &Default::default(),
     )
-    .unwrap()
-    .interpret(Default::default())
     .unwrap();
-    let issues = &interpretation.report().issues;
+    let issues = &read.issues;
     let unknown = issue_containing(issues, "states no bond orders or charges");
     assert_eq!(
         unknown.message(),
@@ -303,17 +293,13 @@ M  END
 
 #[test]
 fn unsupported_coordinate_valence_names_the_atom_by_its_line() {
-    let interpretation = kekule::molfile::parse_str(UNSUPPORTED_VALENCE, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
-    let report = interpretation.report();
-    let [issue] = report.issues.as_slice() else {
-        panic!("{:?}", report.issues);
+    let read = kekule::molfile::read(UNSUPPORTED_VALENCE, &Default::default()).unwrap();
+    let [issue] = read.issues.as_slice() else {
+        panic!("{:?}", read.issues);
     };
-    let oxygen = report.atom_mappings[3];
-    assert_eq!(oxygen.location, SourceLocation::at_line(11));
-    assert_eq!(issue.location(), Some(oxygen.location));
+    let oxygen = read.atom_lines[3];
+    assert_eq!(oxygen, SourceLocation::at_line(11));
+    assert_eq!(issue.location(), Some(oxygen));
     assert_eq!(issue.severity(), Severity::Warning);
     // The atoms are numbered in the file: the oxygen is its fourth, and
     // every atom whose valence is outside the model is of the second

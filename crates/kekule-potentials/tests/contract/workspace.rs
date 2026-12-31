@@ -114,7 +114,9 @@ fn entry_points_check_the_layout_and_the_cell_before_the_potential_computes() {
     };
     // An independently equal topology does not share the layout.
     let other = crate::support::structure_of(
-        kekule::smiles::to_topology("CCO").unwrap(),
+        kekule::smiles::read("CCO", &Default::default())
+            .unwrap()
+            .topology,
         &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
     );
     let view = other.as_structure_view();
@@ -232,7 +234,9 @@ impl Potential for WrongCount {
 fn entry_points_reject_a_gradient_of_another_count() {
     let structure = start();
     let other = crate::support::structure_of(
-        kekule::smiles::to_topology("CCCO").unwrap(),
+        kekule::smiles::read("CCCO", &Default::default())
+            .unwrap()
+            .topology,
         &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0], [0.3, 0.0, 0.0]],
     );
     let potential = WrongCount {

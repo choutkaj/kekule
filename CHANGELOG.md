@@ -857,6 +857,42 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** The line formats read one record with one call,
+  `read(text, &options)`, which returns the owner and its issues; reading is
+  strict by default and an options field `lenient` allows what lenient
+  reading allowed. `smiles::read` returns a `SmilesRead` (topology, line,
+  name, CX extension, atom spans, bond offsets, created stereo, omitted CX fields,
+  issues) under `SmilesReadOptions`; `xyz::read` reads one frame into an
+  `XyzRead` (structure, frame, comment, inferred bonds, bond orders, issues)
+  under `XyzReadOptions`; `molfile::read` returns a `MolfileRead`
+  (structure, version, header lines, chiral flag, data fields, atom and bond
+  lines, created stereo, omitted content, issues) under
+  `MolfileReadOptions`; and `sdf::read` reads an input of one record into
+  an `SdfRead` (record number, location, its `MolfileRead`, data fields)
+  under `SdfReadOptions`. `smiles::records` and `sdf::records` stream
+  records already read. `lenient` replaces `UnsupportedContent::Report` in
+  `SmilesInterpretOptions` and `MolfileInterpretOptions`,
+  `XyzInterpretOptions::extra_columns`, and
+  `SdfParseOptions::allow_missing_final_delimiter`; the parse limits are
+  fields of the read options. `XyzFrameSelection` stays a field of
+  `XyzReadOptions`. `smiles::parse_str`, `parse_reader` and `to_topology`
+  (read `smiles::read(text, &Default::default())?.topology`),
+  `molfile::parse_str` and `parse_reader`, `sdf::parse_str` and
+  `parse_reader`, `SmilesDocument::interpret_base`,
+  `XyzDocument::interpret`, `SdfRecordInterpretation::new` (write a record
+  with `SdfRecordSource`), and `SmilesDocument`, `SmilesParseOptions`,
+  `SmilesInterpretOptions`, `SmilesInterpretation`,
+  `SmilesInterpretationReport`, `SmilesAtomMapping`, `SmilesBondMapping`,
+  `XyzInterpretOptions`, `XyzInterpretation`, `MolfileDocument`,
+  `MolfileParseOptions`, `MolfileInterpretOptions`,
+  `MolfileInterpretation`, `MolfileInterpretationReport`,
+  `MolfileAtomMapping`, `MolfileBondMapping`, `SdfDocument`, `SdfRecord`,
+  `SdfParseOptions`, `SdfRecordInterpretation` and
+  `SdfRecordInterpretationReport` are removed. Multi-frame XYZ keeps
+  `xyz::parse_str`, `xyz::frames` and `XyzDocument::interpret_structure_set`
+  for now. Readings, texts and writers are unchanged; `sdf::read` fails on
+  an input of no records or of more than one.
+
 - **Breaking:** Parallel work runs on rayon behind an optional `parallel`
   feature (off by default) of `kekule`, forwarded by `kekule-traj`,
   `kekule-potentials`, `kekule-mm`, `kekule-solvation` and `kekule-nagl`.

@@ -13,7 +13,7 @@ use kekule::{
 };
 
 fn molecule(smi: &str) -> (Topology, Perception) {
-    let m = smiles::to_topology(smi).unwrap();
+    let m = smiles::read(smi, &Default::default()).unwrap().topology;
     let p = Perception::of(&m).unwrap();
     (m, p)
 }
@@ -120,7 +120,7 @@ fn resonance_perception_is_default_and_follows_aromaticity() {
 
 #[test]
 fn missing_prerequisites_do_not_install_empty_state() {
-    let m = smiles::to_topology("CC").unwrap();
+    let m = smiles::read("CC", &Default::default()).unwrap().topology;
     let mut p = Perception::empty(&m);
     let before = p.clone();
     assert_eq!(
@@ -478,7 +478,7 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
             if message
                 == "Cannot enumerate resonance structures because the resonance structure limit is 1. Use 0 or at least 2."
     ));
-    let m = smiles::to_topology("CC").unwrap();
+    let m = smiles::read("CC", &Default::default()).unwrap().topology;
     let mut p = Perception::empty(&m);
     perception::aromaticity::perceive_aromaticity(&m, &mut p, AromaticityOptions::default())
         .unwrap();
@@ -493,7 +493,9 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     // Neutral molecules need no hydrogen counts; a charge's path does.
     perceive_resonance(&m, &mut p).unwrap();
     assert!(p.resonance().unwrap().groups().is_empty());
-    let m = smiles::to_topology("CC(=O)[O-]").unwrap();
+    let m = smiles::read("CC(=O)[O-]", &Default::default())
+        .unwrap()
+        .topology;
     let mut p = Perception::empty(&m);
     perception::aromaticity::perceive_aromaticity(&m, &mut p, AromaticityOptions::default())
         .unwrap();

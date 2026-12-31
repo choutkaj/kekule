@@ -280,8 +280,8 @@ HETATM 3 O O HOH B 2 . 5.000 0.000 0.000 201 X O 1
 
 #[test]
 fn atoms_without_hierarchy_are_unpaired() {
-    let moving = smiles::to_topology("CCO").unwrap();
-    let reference = smiles::to_topology("CCO").unwrap();
+    let moving = smiles::read("CCO", &Default::default()).unwrap().topology;
+    let reference = smiles::read("CCO", &Default::default()).unwrap().topology;
     let paired = AtomCorrespondence::from_labels(
         &AtomSelection::all(moving),
         &AtomSelection::all(reference),

@@ -11,7 +11,7 @@
 //! use kekule::stereo::{cip, StereoDescriptor};
 //!
 //! // L-alanine.
-//! let alanine = smiles::to_topology("C[C@H](N)C(=O)O")?;
+//! let alanine = smiles::read("C[C@H](N)C(=O)O", &Default::default())?.topology;
 //! assert_eq!(alanine.stereo_elements().count(), 1);
 //!
 //! let mut perception = kekule::perception::Perception::of(&alanine)?;

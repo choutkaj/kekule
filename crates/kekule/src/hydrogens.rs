@@ -11,7 +11,7 @@
 //! ```
 //! use kekule::{perception::Perception, smiles};
 //!
-//! let mut ethanol = smiles::to_topology("CCO")?;
+//! let mut ethanol = smiles::read("CCO", &Default::default())?.topology;
 //! let added = ethanol.add_hydrogens(&Perception::of(&ethanol)?, Default::default())?;
 //! assert_eq!(added.added.len(), 6);
 //! assert_eq!(ethanol.atom_count(), 9);

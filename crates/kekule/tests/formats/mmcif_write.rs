@@ -98,13 +98,10 @@ fn issue<T: std::fmt::Debug>(result: Result<T, FormatError>) -> MmcifWriteErrorK
 }
 
 fn glucoside() -> Structure {
-    sdf::parse_str(GLUCOSIDE, Default::default())
+    sdf::read(GLUCOSIDE, &Default::default())
         .unwrap()
-        .records()[0]
-        .interpret(Default::default())
-        .unwrap()
-        .structure()
-        .clone()
+        .molfile
+        .structure
 }
 
 fn read_back(text: &str) -> Structure {

@@ -46,7 +46,9 @@ fn bulk_positions_copy_the_exact_slice_that_was_validated() {
     let finite = [Point3::new(1.0, 2.0, 3.0)];
     let invalid = [Point3::new(f64::NAN, 0.0, 0.0)];
     let mut structure = Structure::new(
-        kekule::smiles::to_topology("C").unwrap(),
+        kekule::smiles::read("C", &Default::default())
+            .unwrap()
+            .topology,
         Positions::zeros(1),
     )
     .unwrap();
@@ -177,7 +179,11 @@ fn scalar_and_column_views_preserve_each_property_kind() {
 
 #[test]
 fn structural_error_chains_wrap_the_array_error() {
-    let structure = Structure::new(smiles::to_topology("C").unwrap(), Positions::zeros(1)).unwrap();
+    let structure = Structure::new(
+        smiles::read("C", &Default::default()).unwrap().topology,
+        Positions::zeros(1),
+    )
+    .unwrap();
     let mut set = StructureSet::from_structures([structure]).unwrap();
     let error = set.replace_positions([Positions::zeros(2)]).unwrap_err();
     let geometry = error.source().unwrap();
@@ -196,23 +202,11 @@ fn structural_error_chains_wrap_the_array_error() {
 }
 
 #[test]
-fn borrowed_document_conversion_keeps_source_and_consuming_interpretation_moves_storage() {
-    let document = smiles::parse_str("CC", Default::default()).unwrap();
-    let first = document
-        .interpret(Default::default())
-        .unwrap()
-        .into_topology();
-    let second = document
-        .interpret(Default::default())
-        .unwrap()
-        .into_topology();
-    assert_eq!(first, second);
-    assert_eq!(document.source(), "CC");
-
-    let interpretation = document.interpret(Default::default()).unwrap();
-    let id = interpretation.topology().atom_ids().next().unwrap();
-    let atom_storage = interpretation.topology().atom(id).unwrap() as *const _;
-    let molecule = interpretation.into_topology();
+fn consuming_a_read_moves_its_storage() {
+    let read = smiles::read("CC", &Default::default()).unwrap();
+    let id = read.topology.atom_ids().next().unwrap();
+    let atom_storage = read.topology.atom(id).unwrap() as *const _;
+    let molecule = read.topology;
     assert_eq!(molecule.atom(id).unwrap() as *const _, atom_storage);
     let editor = molecule.into_editor();
     assert_eq!(editor.atom(id).unwrap() as *const _, atom_storage);
@@ -220,7 +214,7 @@ fn borrowed_document_conversion_keeps_source_and_consuming_interpretation_moves_
 
 #[test]
 fn copy_view_materialization_retains_owner_and_creates_independent_geometry() {
-    let molecule = smiles::to_topology("CC").unwrap();
+    let molecule = smiles::read("CC", &Default::default()).unwrap().topology;
     let source = Structure::new(
         molecule,
         Positions::from_angstrom(vec![Point3::origin(), Point3::new(1.5, 0.0, 0.0)]).unwrap(),
@@ -277,7 +271,9 @@ fn failed_publication_returns_the_editor_by_ownership_transfer() {
     let failed = editor.finish().unwrap_err();
     let mut editor = failed.into_draft();
     assert_eq!(editor.normalize_oxohalogens(), [chlorine]);
-    editor.append(&smiles::to_topology("C").unwrap()).unwrap();
+    editor
+        .append(&smiles::read("C", &Default::default()).unwrap().topology)
+        .unwrap();
     assert_eq!(editor.finish().unwrap().0.atom_count(), 6);
 }
 

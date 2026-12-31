@@ -14,7 +14,7 @@ use crate::topology::Topology;
 /// ```
 /// use kekule::perception::{aromaticity::AromaticityModel, Perception, PerceptionOptions};
 ///
-/// let azulene = kekule::smiles::to_topology("c1cc2cccccc2c1")?;
+/// let azulene = kekule::smiles::read("c1cc2cccccc2c1", &Default::default())?.topology;
 /// let options = PerceptionOptions {
 ///     aromaticity: AromaticityModel::Mdl,
 ///     ..PerceptionOptions::default()

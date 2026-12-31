@@ -1,11 +1,11 @@
-//! Explicit assembly of interpreted SDF records into one structure set.
+//! Explicit assembly of read SDF records into one structure set.
 use crate::diagnostics::{DiagnosticKind, EditError, Format, FormatError, TopologyMismatch};
 use std::collections::BTreeMap;
 
 use crate::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use crate::structure::{Geometry, StructureSet};
 
-use super::document::SdfRecordInterpretation;
+use super::document::SdfRead;
 
 fn set_error(error: EditError) -> FormatError {
     FormatError::interpret(
@@ -19,23 +19,24 @@ fn set_error(error: EditError) -> FormatError {
 /// See [`crate::sdf::structure_set`]. Every record must have an equal
 /// topology: the same atoms, bonds, stereo, and hierarchy in the same order.
 pub(crate) fn sdf_structure_set<'a>(
-    records: impl IntoIterator<Item = &'a SdfRecordInterpretation>,
+    records: impl IntoIterator<Item = &'a SdfRead>,
 ) -> Result<StructureSet, FormatError> {
     let records = records.into_iter().collect::<Vec<_>>();
     let topology = records
         .first()
         .ok_or_else(|| set_error(EditError::empty_source()))?
-        .structure()
+        .molfile
+        .structure
         .shared_topology();
     let mut geometries = Vec::with_capacity(records.len());
     for (index, record) in records.iter().enumerate() {
-        if *record.structure().topology() != *topology {
+        if *record.molfile.structure.topology() != *topology {
             return Err(
                 set_error(EditError::topology_mismatch(TopologyMismatch::Structure))
                     .in_record(index + 1),
             );
         }
-        geometries.push(Geometry::new(record.structure().positions().clone()));
+        geometries.push(Geometry::new(record.molfile.structure.positions().clone()));
     }
     for (key, column) in record_columns(&records) {
         for (index, geometry) in geometries.iter_mut().enumerate() {
@@ -54,7 +55,7 @@ pub(crate) fn sdf_structure_set<'a>(
 /// The columns the records' data fields state, one cell per record, as
 /// [`crate::sdf::structure_set`] describes. A unit field that gives a real
 /// field its unit is no column of its own.
-fn record_columns(records: &[&SdfRecordInterpretation]) -> Vec<(PropertyKey, PropertyColumn)> {
+fn record_columns(records: &[&SdfRead]) -> Vec<(PropertyKey, PropertyColumn)> {
     // A unit field names its real field's unit even when the unit field's
     // own name is too long to be a key.
     let candidate = |name: &str| {
@@ -67,7 +68,7 @@ fn record_columns(records: &[&SdfRecordInterpretation]) -> Vec<(PropertyKey, Pro
     // that some record repeats.
     let mut fields = BTreeMap::<&str, Option<Vec<Option<&str>>>>::new();
     for (index, record) in records.iter().enumerate() {
-        for field in record.data_fields() {
+        for field in &record.data_fields {
             let name = field.name();
             if !candidate(name) {
                 continue;

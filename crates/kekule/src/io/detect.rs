@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::native::{NATIVE_FILE_EXTENSION, NATIVE_MAGIC};
-use super::smiles::{parse_str as parse_smiles, SmilesParseOptions};
+use super::smiles::{parse_smiles_record, SmilesReadOptions};
 use super::xyz::atom_line::looks_like_xyz;
 
 /// A file format that holds structures, as
@@ -163,7 +163,7 @@ fn content_format(text: &str) -> Option<StructureFormat> {
         return Some(StructureFormat::Xyz);
     }
     let word = first.split_whitespace().next()?;
-    parse_smiles(word, SmilesParseOptions::default())
+    parse_smiles_record(word, 1, SmilesReadOptions::default())
         .is_ok()
         .then_some(StructureFormat::Smiles)
 }

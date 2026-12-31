@@ -68,7 +68,11 @@ fn imaged(set: &StructureSet, frame: usize, reference: usize) -> Result<Geometry
 fn a_molecule_crossing_the_boundary_is_imaged_onto_references_before_and_after_it() {
     // An ethane-like C–C molecule and a lone O atom. Between frames 0 and 1 the
     // C–C molecule crosses x = 1 and is wrapped back; the O atom stays put.
-    let topology = Arc::new(kekule::smiles::to_topology("CC.O").unwrap());
+    let topology = Arc::new(
+        kekule::smiles::read("CC.O", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let before = frame(
         &[[0.9, 0.5, 0.5], [1.05, 0.5, 0.5], [0.5, 0.5, 0.5]],
         Some(cubic()),

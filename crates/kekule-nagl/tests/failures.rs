@@ -63,7 +63,7 @@ mod ash {
     use kekule_nagl::{NaglError, NaglErrorKind, NaglModel, NaglOrigin, NaglSource};
 
     fn molecule(text: &str) -> Topology {
-        smiles::to_topology(text).unwrap()
+        smiles::read(text, &Default::default()).unwrap().topology
     }
 
     /// Charges the only molecule of `topology`.

@@ -55,7 +55,10 @@ fn hierarchy_views_read_what_the_editor_staged() {
 
 #[test]
 fn editor_hierarchy_membership_stays_aligned_during_bulk_assembly_and_membership_edits() {
-    let mut editor = kekule::smiles::to_topology("O").unwrap().into_editor();
+    let mut editor = kekule::smiles::read("O", &Default::default())
+        .unwrap()
+        .topology
+        .into_editor();
     editor.clear();
     let chain = editor.add_chain("A", None).unwrap();
     let mut residues = Vec::new();

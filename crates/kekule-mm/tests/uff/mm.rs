@@ -30,7 +30,9 @@ const GEOMETRY: [[f64; 3]; 7] = [
 ];
 
 fn topology(copies: usize) -> Arc<Topology> {
-    let molecule = kekule::smiles::to_topology(ACETALDEHYDE).unwrap();
+    let molecule = kekule::smiles::read(ACETALDEHYDE, &Default::default())
+        .unwrap()
+        .topology;
     Arc::new(crate::combined_all(std::iter::repeat_n(
         Arc::new(molecule),
         copies,
@@ -461,7 +463,11 @@ fn potentials_are_shareable_trait_objects() {
 fn eeq_graph_charges_add_electrostatics_where_gasteiger_has_no_parameters() {
     use kekule::charges::{self, EeqGraph, Gasteiger};
 
-    let topology = Arc::new(kekule::smiles::to_topology("Cl[Zn]Cl.Cl[Zn]Cl").unwrap());
+    let topology = Arc::new(
+        kekule::smiles::read("Cl[Zn]Cl.Cl[Zn]Cl", &Default::default())
+            .unwrap()
+            .topology,
+    );
     assert!(charges::assign(&Gasteiger::default(), Arc::clone(&topology)).is_err());
     let points = [0.0, 0.4]
         .iter()
@@ -544,7 +550,9 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
 fn van_der_waals_pairs_end_at_ten_minimum_distances() {
     // Two hydrogen molecules side by side; UFF's H_ minimum distance is
     // 0.2886 nm, so pairs interact up to 2.886 nm.
-    let molecule = kekule::smiles::to_topology("[H][H]").unwrap();
+    let molecule = kekule::smiles::read("[H][H]", &Default::default())
+        .unwrap()
+        .topology;
     let topology = Arc::new(crate::combined_all(std::iter::repeat_n(
         Arc::new(molecule),
         2,
@@ -592,7 +600,9 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
     let mut molecules_read = Vec::new();
     let mut coordinates = Vec::new();
     for &(text, heavy) in molecules {
-        let mut molecule = kekule::smiles::to_topology(text).unwrap();
+        let mut molecule = kekule::smiles::read(text, &Default::default())
+            .unwrap()
+            .topology;
         let perception = kekule::perception::Perception::of(&molecule).unwrap();
         molecule
             .add_hydrogens(&perception, Default::default())

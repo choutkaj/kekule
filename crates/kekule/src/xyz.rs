@@ -1,27 +1,28 @@
-//! XYZ parsing, structure interpretation, and writing.
+//! XYZ reading, structure sets of frames, and writing.
 //!
 //! An XYZ file is a sequence of frames, each an atom count, a comment line,
 //! and one element and three coordinates per atom. It states no bonds, so
-//! interpretation infers connectivity from interatomic distances and
+//! reading infers connectivity from interatomic distances and
 //! covalent radii (Cordero et al. 2008), with the tolerances and fallback
 //! radius [`XyzInterpretationReport`] states.
 //!
-//! Interpretation never guesses chemistry the file does not state. Every
+//! Reading never guesses chemistry the file does not state. Every
 //! inferred bond is single, except that a bond between a metal and a
 //! non-metal is dative, as for PDB `CONECT` records; bond orders, formal
 //! charges, radicals, and stereo are not assigned unless
-//! [`XyzInterpretOptions::bond_orders`] asks to perceive them. XYZ
+//! [`XyzReadOptions::bond_orders`] asks to perceive them. XYZ
 //! lists every atom, so every atom has a fixed implicit hydrogen count of
 //! zero and perception never adds hydrogens. Each connected component is one molecule, under a synthetic
-//! hierarchy of one `UNL` residue per molecule in chain `A`. The report
+//! hierarchy of one `UNL` residue per molecule in chain `A`. The read
 //! lists every inferred bond with its distance and cutoff, atoms that used
 //! the fallback radius, atoms too close to bond, and omitted content. The
 //! comment line is kept verbatim and not interpreted, and columns after the
 //! coordinates, such as extended XYZ properties, are rejected unless
-//! [`XyzInterpretOptions::extra_columns`] reports them as omitted.
+//! [`XyzReadOptions::lenient`] reports them as omitted.
 //!
-//! One frame becomes a [`Structure`](crate::structure::Structure); several
-//! frames of the same atoms become a
+//! [`read`] reads one frame as a [`Structure`](crate::structure::Structure);
+//! [`parse_str`] and [`XyzDocument::interpret_structure_set`] read several
+//! frames of the same atoms as a
 //! [`StructureSet`](crate::structure::StructureSet) without an order, and
 //! every frame must infer the same bonds. Atom lines keep their source
 //! order as dense atom order, so the XYZ trajectory reader of `kekule-traj`
@@ -40,13 +41,11 @@
 //! use kekule::xyz;
 //!
 //! let text = "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n";
-//! let document = xyz::parse_str(text, Default::default())?;
-//! let interpretation = document.interpret(Default::default())?;
-//! assert_eq!(interpretation.topology().molecule_count(), 1);
-//! let report = interpretation.report();
-//! assert_eq!(report.comment, "water");
-//! assert_eq!(report.inferred_bonds.len(), 2);
-//! assert!(report
+//! let read = xyz::read(text, &Default::default())?;
+//! assert_eq!(read.structure.topology().molecule_count(), 1);
+//! assert_eq!(read.comment, "water");
+//! assert_eq!(read.inferred_bonds.len(), 2);
+//! assert!(read
 //!     .inferred_bonds
 //!     .iter()
 //!     .all(|bond| bond.order == BondOrder::Single));
@@ -55,11 +54,11 @@
 
 pub mod frame;
 
-pub use crate::io::xyz::entry_points::{frames, parse_reader, parse_str, write, write_to};
+pub use crate::io::xyz::entry_points::{frames, parse_reader, parse_str, read, write, write_to};
 pub use crate::io::xyz::XyzFrameWriter;
 pub use crate::io::{
     XyzAtom, XyzDocument, XyzFrame, XyzFrameSelection, XyzFrames, XyzInferredBond,
-    XyzInterpretOptions, XyzInterpretation, XyzInterpretationReport, XyzParseOptions, XyzSource,
+    XyzInterpretationReport, XyzParseOptions, XyzRead, XyzReadOptions, XyzSource,
     XyzStructureSetInterpretOptions, XyzStructureSetInterpretation, XyzWriteOptions,
     DEFAULT_XYZ_MAX_ATOM_CONTACTS,
 };

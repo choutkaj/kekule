@@ -35,7 +35,7 @@ pub enum BondSelectionMode {
 /// ```
 /// use kekule::{smiles, topology::{BondIndex, BondSelection}};
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let topology = smiles::to_topology("CCC")?;
+/// let topology = smiles::read("CCC", &Default::default())?.topology;
 /// let selected = BondSelection::from_bonds(topology.clone(), [BondIndex::new(0)])?;
 /// let mut editor = topology.edit();
 /// editor.delete_bonds(selected.indices().iter().copied())?;

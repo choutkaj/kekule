@@ -21,20 +21,12 @@ use crate::molecule::{
 };
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 
-use super::cx::{CxFeatures, CxStereoGroup, SmilesCxField};
+use super::cx::{CxFeatures, CxStereoGroup};
+use super::entry_points::SmilesRead;
 use super::parse::{
     PendingChirality, SmilesAtomSyntax, SmilesBondToken, SmilesChiralityClass,
     SmilesChiralityToken, SmilesDirectionToken, SmilesDocument, SmilesProgram, SmilesStereoCarrier,
 };
-
-/// Policy for SMILES interpretation.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct SmilesInterpretOptions {
-    /// What to do with CXSMILES fields Kekule does not interpret. They fail
-    /// interpretation by default; [`UnsupportedContent::Report`] omits them and
-    /// lists them in [`SmilesInterpretation::omitted_cx_field_spans`].
-    pub unsupported: UnsupportedContent,
-}
 
 /// A SMILES interpretation failure concerning byte `offset` of a record.
 pub(super) fn interpret_error(
@@ -46,161 +38,69 @@ pub(super) fn interpret_error(
         .at(SourceLocation::at_column(1, offset + 1))
 }
 
-/// Correspondence between one interpreted atom and its source atom.
-///
-/// Atom `i` of the interpretation's topology is atom `i` of the record, as
-/// CXSMILES atom references count it.
+/// The source span of one interpreted atom.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SmilesAtomMapping {
-    /// The atom in the topology, which is also its zero-based position in
-    /// the record.
-    pub atom: AtomIndex,
-    /// Byte range of the atom token in [`SmilesDocument::source`].
-    pub source_span: Range<usize>,
+pub(super) struct SmilesAtomMapping {
+    pub(super) atom: AtomIndex,
+    pub(super) source_span: Range<usize>,
 }
 
-/// Correspondence between one interpreted bond and its source syntax.
+/// The source offset of one interpreted bond.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SmilesBondMapping {
-    /// The bond in the topology.
-    pub bond: BondIndex,
-    /// Byte offset of the bond's source syntax in [`SmilesDocument::source`];
-    /// for a directional bond, the offset of its `/` or `\`.
-    pub source_offset: usize,
+pub(super) struct SmilesBondMapping {
+    pub(super) bond: BondIndex,
+    pub(super) source_offset: usize,
 }
 
 /// Source correspondence and issues of one interpreted SMILES record.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SmilesInterpretationReport {
-    /// One mapping per atom of the topology, in atom order.
-    pub atom_mappings: Vec<SmilesAtomMapping>,
-    /// One mapping per bond of the topology, in bond order.
-    pub bond_mappings: Vec<SmilesBondMapping>,
-    /// Canonical stereo elements decoded from directional source bond syntax.
-    pub created_stereo_elements: Vec<StereoElementId>,
-    /// The stereo marks the topology omits, each an issue naming its atoms
-    /// by their index in the interpretation's topology, with the byte column
-    /// of the mark's atom or bond in the record.
-    ///
-    /// The topology omits a mark that asserts what nothing there can hold,
-    /// and the mark stays in the [`SmilesDocument`]:
-    /// - an `@` or `@@` at an atom that is no stereocenter: a nitrogen that
-    ///   inverts, as in an open-chain amine (`C[N@](CC)CCC`), or exchanges
-    ///   its hydrogen, as a protonated amine (`C[N@H+](CC)CCC`) does; a
-    ///   phosphate phosphorus (`CO[P@](=O)(O)OC`); a bridgehead of an
-    ///   achiral cage, as of norbornane (`C1C[C@@H]2CC[C@H]1C2`); an atom
-    ///   with two equivalent ligands; or an atom that a multiple bond leaves
-    ///   with fewer than four neighbors, as the ring atom of
-    ///   `CC=[C@@]1CCC[C@H](O)C1`. Except for the last, the rules are those
-    ///   of
-    ///   [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates);
-    /// - directional marks that assert an E/Z configuration a double bond
-    ///   cannot have: the bond is aromatic, or an endpoint bears two
-    ///   equivalent substituents, as the methyls of `C/C(C)=C/C` or the ring
-    ///   branches of ethylidenecyclohexane (`C/C=C1/CCCCC1`) do. An odd
-    ///   cumulene, such as a butatriene, is named by its middle bond;
-    /// - an `@` or `@@` at the middle atom of an allene that cannot have a
-    ///   configuration: an end bears two equivalent substituents, as the
-    ///   methyls of 3-methylbuta-1,2-diene (`C[CH]=[C@]=C(C)C`) do, or the
-    ///   chain lies in a ring of fewer than eight atoms;
-    /// - a `/` or `\` without a partner mark across a double bond that can
-    ///   have E/Z: the bond is next to no double bond, the double bond's
-    ///   other end has no mark, or the double bond is in a ring of fewer than
-    ///   eight atoms, as RDKit ignores it.
-    pub issues: Vec<Issue>,
+pub(super) struct SmilesInterpretationReport {
+    pub(super) atom_mappings: Vec<SmilesAtomMapping>,
+    pub(super) bond_mappings: Vec<SmilesBondMapping>,
+    pub(super) created_stereo_elements: Vec<StereoElementId>,
+    pub(super) issues: Vec<Issue>,
 }
 
-/// Canonical interpretation of one SMILES record as one topology.
-///
-/// Dot-separated components are molecules of the one topology
-/// ([`Topology::molecules`]); its atoms are in source order.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SmilesInterpretation {
-    topology: Topology,
-    report: SmilesInterpretationReport,
-    name: Option<String>,
-    cx_extension: Option<String>,
-    omitted_cx_extension_span: Option<Range<usize>>,
-    pub(super) omitted_cx_fields: Vec<SmilesCxField>,
-}
-
-impl SmilesInterpretation {
-    /// The record name; `None` when the record has none.
-    pub fn name(&self) -> Option<&str> {
-        self.name.as_deref()
-    }
-
-    /// Original extension retained as format metadata, including vertical bars.
-    pub fn cx_extension(&self) -> Option<&str> {
-        self.cx_extension.as_deref()
-    }
-
-    /// The extension omitted by an explicit base-SMILES projection, if any.
-    /// A normal, complete interpretation never silently omits an extension.
-    pub fn omitted_cx_extension_span(&self) -> Option<Range<usize>> {
-        self.omitted_cx_extension_span.clone()
-    }
-
-    /// The byte span in the record of every extension field the
-    /// interpretation omitted, in source order: those
-    /// [`UnsupportedContent::Report`] lets it leave out, or all of them for a
-    /// base-SMILES projection.
-    pub fn omitted_cx_field_spans(&self) -> impl ExactSizeIterator<Item = Range<usize>> + '_ {
-        self.omitted_cx_fields
-            .iter()
-            .map(|field| field.span.clone())
-    }
-
-    /// The topology, without perception or hierarchy.
-    pub fn topology(&self) -> &Topology {
-        &self.topology
-    }
-
-    /// Source correspondence and issues.
-    pub fn report(&self) -> &SmilesInterpretationReport {
-        &self.report
-    }
-
-    /// Consumes the interpretation into its topology.
-    pub fn into_topology(self) -> Topology {
-        self.topology
-    }
-
-    /// Splits the interpretation into its topology and report.
-    pub fn into_parts(self) -> (Topology, SmilesInterpretationReport) {
-        (self.topology, self.report)
-    }
-}
-
-/// Interprets the document, or only its base SMILES without `options`.
+/// Reads the document: unsupported CX fields fail unless `lenient`, which
+/// omits them and lists their spans.
 pub(super) fn interpret_document(
     document: &SmilesDocument,
-    options: Option<SmilesInterpretOptions>,
-) -> Result<SmilesInterpretation, FormatError> {
-    match options {
-        Some(options) => CxFeatures::interpret(document, options.unsupported),
-        None => Ok(CxFeatures {
-            omitted: document.cx_fields().to_vec(),
-            ..CxFeatures::default()
-        }),
-    }
-    .and_then(|cx| {
-        let (topology, report) = interpret_smiles_program(
-            &document.program,
-            &cx.groups,
-            document.source(),
-            &cx.radicals,
-        )?;
-        Ok(SmilesInterpretation {
-            topology,
-            report,
-            name: document.name().map(str::to_owned),
-            cx_extension: document.cx_extension().map(str::to_owned),
-            omitted_cx_extension_span: document.cx_extension_span().filter(|_| options.is_none()),
-            omitted_cx_fields: cx.omitted,
+    lenient: bool,
+) -> Result<SmilesRead, FormatError> {
+    let unsupported = if lenient {
+        UnsupportedContent::Report
+    } else {
+        UnsupportedContent::Reject
+    };
+    CxFeatures::interpret(document, unsupported)
+        .and_then(|cx| {
+            let (topology, report) = interpret_smiles_program(
+                &document.program,
+                &cx.groups,
+                document.source(),
+                &cx.radicals,
+            )?;
+            Ok(SmilesRead {
+                topology,
+                line: document.line(),
+                name: document.name().map(str::to_owned),
+                cx_extension: document.cx_extension().map(str::to_owned),
+                atom_spans: report
+                    .atom_mappings
+                    .into_iter()
+                    .map(|mapping| mapping.source_span)
+                    .collect(),
+                bond_offsets: report
+                    .bond_mappings
+                    .iter()
+                    .map(|mapping| mapping.source_offset)
+                    .collect(),
+                created_stereo_elements: report.created_stereo_elements,
+                omitted_cx_fields: cx.omitted.into_iter().map(|field| field.span).collect(),
+                issues: report.issues,
+            })
         })
-    })
-    .map_err(|error| error.on_line(document.line()))
+        .map_err(|error| error.on_line(document.line()))
 }
 
 fn interpret_smiles_program(

@@ -17,7 +17,7 @@ const WATER: &str = r#"<SMIRNOFF version="0.3" aromaticity_model="OEAroModel_MDL
 </SMIRNOFF>"#;
 
 fn molecule(text: &str) -> Topology {
-    smiles::to_topology(text).unwrap()
+    smiles::read(text, &Default::default()).unwrap().topology
 }
 
 fn ids(indices: &[u32]) -> Vec<AtomIndex> {

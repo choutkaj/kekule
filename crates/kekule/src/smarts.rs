@@ -9,7 +9,7 @@
 //! ```
 //! use kekule::{smarts, smiles, substructure::PreparedTarget};
 //!
-//! let succinic_acid = smiles::to_topology("OC(=O)CCC(=O)O")?;
+//! let succinic_acid = smiles::read("OC(=O)CCC(=O)O", &Default::default())?.topology;
 //! let perception = kekule::perception::Perception::of(&succinic_acid)?;
 //! let carboxylic_acid = smarts::parse_str("C(=O)[OX2H1]", Default::default())?;
 //! let target = PreparedTarget::new(kekule::perception::Perceived::new(&succinic_acid, &perception)?);

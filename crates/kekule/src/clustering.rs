@@ -51,7 +51,7 @@
 //!
 //! // Acetate, then a rotamer with its oxygens exchanged, then a distinct
 //! // conformer 5 kJ/mol higher.
-//! let topology = kekule::smiles::to_topology("CC(=O)[O-]")?;
+//! let topology = kekule::smiles::read("CC(=O)[O-]", &Default::default())?.topology;
 //! let mut conformers = StructureSet::new(topology.clone());
 //! for (o2, o3) in [(1.1, -1.1), (-1.1, 1.1), (1.1, -0.3)] {
 //!     let points = [

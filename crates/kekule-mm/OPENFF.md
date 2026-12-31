@@ -115,7 +115,7 @@ use kekule::smiles;
 use kekule_nagl::NaglModel;
 use kekule_mm::openff::{ChargeMethod, ForceField};
 
-let mut molecule = smiles::to_topology("CCO")?;
+let mut molecule = smiles::read("CCO", &Default::default())?.topology;
 let perception = kekule::perception::Perception::of(&molecule)?;
 molecule.add_hydrogens(&perception, Default::default())?;
 let model = NaglModel::ash()?;
@@ -124,7 +124,7 @@ let parameters = rosemary.parameterize(molecule, &model)?;
 assert_eq!(parameters.charge_origins().len(), 1);
 
 // Library-charged systems need no model.
-let sodium = smiles::to_topology("[Na+]")?;
+let sodium = smiles::read("[Na+]", &Default::default())?.topology;
 let ion = rosemary.parameterize(sodium, ChargeMethod::LibraryOnly)?;
 assert_eq!(ion.charges(), &[1.0]);
 

@@ -36,7 +36,7 @@
 //! use kekule::structure::{Geometry, Positions, StructureView};
 //! use kekule_traj::{TrajectoryReader, TrajectoryWriter};
 //!
-//! let topology = Arc::new(smiles::to_topology("[He]")?);
+//! let topology = Arc::new(smiles::read("[He]", &Default::default())?.topology);
 //!
 //! // Frame steps must follow the writer's step sequence exactly.
 //! let options = DcdWriteOptions {

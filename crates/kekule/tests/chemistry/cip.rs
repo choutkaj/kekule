@@ -199,7 +199,7 @@ fn exocyclic_carbonyl_duplicates_keep_oxygen() {
 }
 
 fn perceived(source: &str) -> (Topology, Perception) {
-    let molecule = smiles::to_topology(source).unwrap();
+    let molecule = smiles::read(source, &Default::default()).unwrap().topology;
     let perception = Perception::of(&molecule).unwrap();
     (molecule, perception)
 }
@@ -319,7 +319,9 @@ fn partial_assignments_agree_with_the_complete_one() {
 #[test]
 fn a_partial_assignment_still_needs_a_sound_molecule() {
     // Without valence perception no hydrogen count is known.
-    let molecule = smiles::to_topology("F[C@H](Cl)C").unwrap();
+    let molecule = smiles::read("F[C@H](Cl)C", &Default::default())
+        .unwrap()
+        .topology;
     let mut perception = Perception::empty(&molecule);
     let error = assign_rankable_cip_descriptors(&molecule, &mut perception, Default::default())
         .unwrap_err();
@@ -334,7 +336,10 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
     assert!(perception.cip().is_none());
 
     // A nonstereogenic element is skipped, not unranked.
-    let mut editor = smiles::to_topology("FC(Cl)(C)C").unwrap().into_editor();
+    let mut editor = smiles::read("FC(Cl)(C)C", &Default::default())
+        .unwrap()
+        .topology
+        .into_editor();
     let carriers = [0, 2, 3, 4].map(|index| StereoCarrier::Atom(AtomIndex::new(index)));
     let center = TetrahedralStereo::new(
         AtomIndex::new(1),
@@ -361,4 +366,21 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
     let report = assign_rankable_cip_descriptors(&molecule, &mut perception, none).unwrap();
     assert!(report.skipped.is_empty());
     assert_eq!(report.unranked.len(), 1);
+}
+
+#[test]
+fn symmetric_stereo_assertions_do_not_create_cip_centers() {
+    let smiles = "C1[C@H]2C[C@H]3C[C@@H]1C[C@@H](C2)C3";
+    let molecule = smiles::read(smiles, &Default::default())
+        .expect("SMILES")
+        .topology;
+    let mut perception = Perception::of(&molecule).expect("perceive");
+    let report =
+        assign_cip_descriptors(&molecule, &mut perception, CipAssignmentOptions::default())
+            .expect("CIP");
+    assert!(
+        report.assigned.is_empty(),
+        "{smiles}: {:?}",
+        report.assigned
+    );
 }

@@ -83,7 +83,7 @@
 //!     }
 //! }
 //!
-//! let topology = smiles::to_topology("[H][H]")?;
+//! let topology = smiles::read("[H][H]", &Default::default())?.topology;
 //! let points = vec![Point3::new(0.3, 0.0, 0.0), Point3::new(0.0, 0.4, 0.0)];
 //! let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 //! let potential = Tether(structure.shared_topology());

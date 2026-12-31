@@ -25,7 +25,7 @@
 //! ```
 //! use kekule::{smiles, topology::MoleculeClass};
 //!
-//! let topology = smiles::to_topology("CCO.[OH2]")?;
+//! let topology = smiles::read("CCO.[OH2]", &Default::default())?.topology;
 //! assert_eq!(topology.molecule_count(), 2);
 //! assert_eq!(topology.atom_count(), 4);
 //! let water = topology.molecules().nth(1).unwrap();

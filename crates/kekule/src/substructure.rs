@@ -11,7 +11,7 @@
 //! use kekule::substructure::{PreparedTarget, SubstructureMatchOptions};
 //! use kekule::{smarts, smiles};
 //!
-//! let toluene = smiles::to_topology("Cc1ccccc1")?;
+//! let toluene = smiles::read("Cc1ccccc1", &Default::default())?.topology;
 //! let perception = kekule::perception::Perception::of(&toluene)?;
 //! let aromatic_carbon = smarts::parse_str("c", Default::default())?;
 //! let target = PreparedTarget::new(kekule::perception::Perceived::new(&toluene, &perception)?);

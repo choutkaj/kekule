@@ -175,7 +175,7 @@ struct Kept {
 /// use kekule_traj::io::{append_trajectory, KeepFrames, TrajectoryWriteOptions};
 /// use kekule_traj::{TrajectoryFormat, TrajectoryWriter};
 ///
-/// let topology = Arc::new(smiles::to_topology("CC")?);
+/// let topology = Arc::new(smiles::read("CC", &Default::default())?.topology);
 /// // The run was checkpointed at step 5000 and restarts from there.
 /// let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
 /// let (mut writer, report) =

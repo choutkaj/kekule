@@ -1,38 +1,28 @@
 //! The public Molfile entry points that `crate::molfile` re-exports.
 
 use crate::diagnostics::FormatError;
-use crate::io::{MolfileDocument, MolfileParseOptions, MolfileSource, MolfileWriteOptions};
+use crate::io::{MolfileRead, MolfileReadOptions, MolfileSource, MolfileWriteOptions};
 
-/// Parses one V2000 or V3000 Molfile into its typed connection table
-/// without assigning canonical meaning. `options` bounds the input and the
-/// parsed table.
+/// Reads one V2000 or V3000 Molfile as one structure, interpreting its
+/// graph, its stereo marks and parities, and the configurations its 3D
+/// coordinates specify, leaving explicitly unknown ones unknown. Content
+/// Kekule does not read fails unless [`MolfileReadOptions::lenient`] omits
+/// it. No perception runs; a valence outside the coordinate-stereo model
+/// keeps the graph and is reported.
 ///
 /// # Errors
 ///
-/// Returns a [`FormatError`] of kind
+/// A [`FormatError`] located at the offending line: kind
 /// [`DiagnosticKind::Limit`](crate::diagnostics::DiagnosticKind::Limit)
-/// when the input exceeds `options`, and `Syntax`, `InvalidValue`,
+/// when the input exceeds `options`; `Syntax`, `InvalidValue`,
 /// `InvalidReference`, `Inconsistent` or `Unsupported` when the connection
-/// table is malformed or uses content Kekule does not read.
-pub fn parse_str(
-    input: &str,
-    options: MolfileParseOptions,
-) -> Result<MolfileDocument, FormatError> {
-    crate::io::parse_molfile_document(input, options)
-}
-
-/// Reads and parses one Molfile from `reader`.
-///
-/// # Errors
-///
-/// As [`parse_str`]. The configured byte limit is enforced while reading;
-/// a read failure or non-UTF-8 input fails with
-/// [`DiagnosticKind::Io`](crate::diagnostics::DiagnosticKind::Io).
-pub fn parse_reader(
-    reader: impl std::io::Read,
-    options: MolfileParseOptions,
-) -> Result<MolfileDocument, FormatError> {
-    crate::io::parse_molfile_reader(reader, options)
+/// table is malformed or uses content Kekule does not read, including
+/// unsupported content of a strict read and valences Kekule cannot resolve;
+/// `InvalidValue` for an unknown element symbol or an out-of-range charge
+/// or mass; `Inconsistent` for a declared valence below the bonded valence;
+/// and `Chemistry` when the represented chemistry cannot be published.
+pub fn read(text: &str, options: &MolfileReadOptions) -> Result<MolfileRead, FormatError> {
+    crate::io::parse_molfile_document(text, *options)?.read(options.lenient)
 }
 
 /// Writes one CTAB from a molecule (zero coordinates) or a structure, with

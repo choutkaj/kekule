@@ -2,11 +2,9 @@ use super::*;
 use crate::molecule::{Perceived, Perception};
 
 fn perceived(smiles: &str) -> (Topology, Perception) {
-    let molecule = crate::smiles::parse_str(smiles, Default::default())
-        .expect("parse")
-        .interpret(Default::default())
-        .expect("interpret")
-        .into_topology();
+    let molecule = crate::smiles::read(smiles, &Default::default())
+        .expect("read")
+        .topology;
     let perception = Perception::of(&molecule).expect("perceive");
     (molecule, perception)
 }

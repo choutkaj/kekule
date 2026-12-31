@@ -4,7 +4,8 @@ use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::perception::aromaticity::{
     localize_aromatic_bonds, perceive_aromaticity, AromaticityModel, AromaticityOptions,
 };
-use kekule::perception::rings::RingPerceptionOptions;
+use kekule::perception::rings::{perceive_rings, RingPerceptionOptions};
+use kekule::perception::valence::perceive_valence;
 use kekule::perception::Perception;
 use kekule::smiles;
 use kekule::stereo::cip::assign_cip_descriptors;
@@ -13,7 +14,7 @@ use kekule::topology::{Topology, TopologyEditor};
 use crate::support::aromaticity_cases;
 
 fn molecule(source: &str) -> Topology {
-    smiles::to_topology(source).unwrap()
+    smiles::read(source, &Default::default()).unwrap().topology
 }
 
 #[test]
@@ -415,7 +416,9 @@ fn a_depth_first_ring_basis_is_a_perception_warning() {
         [kekule::perception::PerceptionWarning::RingBasisFallback]
     );
 
-    let benzene = smiles::to_topology("c1ccccc1").unwrap();
+    let benzene = smiles::read("c1ccccc1", &Default::default())
+        .unwrap()
+        .topology;
     assert!(Perception::of(&benzene).unwrap().warnings().is_empty());
 
     // A topology holding both molecules reports the cage's warning once.
@@ -469,4 +472,53 @@ fn source_aromatic_bonds_count_once_whatever_order_they_hold() {
             .count();
         assert_eq!(doubles, 1);
     }
+}
+
+#[test]
+fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
+    let source = "On2c1-c(ccc2)ccn1";
+    let read = smiles::read(source, &Default::default()).expect("reads");
+    let explicit_single_offset = source.find('-').expect("explicit single marker") + 1;
+    let fusion_single = read
+        .bond_offsets
+        .iter()
+        .position(|&offset| offset == explicit_single_offset)
+        .map(|bond| kekule::topology::BondIndex::new(bond as u32))
+        .expect("explicit fusion single mapping");
+    let molecule = read.topology;
+    assert_eq!(
+        molecule.bond(fusion_single).unwrap().order(),
+        BondOrder::Single
+    );
+    let mut perception = Perception::empty(&molecule);
+    let valence = perceive_valence(&molecule, &mut perception, Default::default());
+    assert!(valence.is_ok(), "{valence:#?}");
+    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).expect("rings");
+
+    perceive_aromaticity(&molecule, &mut perception, AromaticityOptions::default())
+        .expect("fused aromaticity");
+
+    let fusion = molecule.bond(fusion_single).expect("fusion bond");
+    // Represented chemistry keeps the single bond; the rings are aromatic
+    // only together, and the fusion bond is aromatic with them.
+    assert_eq!(fusion.order(), BondOrder::Single);
+    assert_eq!(
+        perception
+            .aromaticity()
+            .map(|aromaticity| aromaticity.bond_is_aromatic(fusion_single)),
+        Some(true)
+    );
+    assert_eq!(
+        molecule
+            .atoms()
+            .filter(|(atom_id, atom)| {
+                atom.element().symbol() != "O"
+                    && perception
+                        .aromaticity()
+                        .map(|aromaticity| aromaticity.atom_is_aromatic(*atom_id))
+                        == Some(true)
+            })
+            .count(),
+        9
+    );
 }

@@ -18,6 +18,8 @@ use kekule::stereo::{
 use kekule::structure::Positions;
 use kekule::topology::{AtomIndex, Topology};
 
+use crate::support::read_smiles_with_report;
+
 type V = [f64; 3];
 
 fn sub(a: V, b: V) -> V {
@@ -49,8 +51,9 @@ fn unit(a: V) -> V {
 }
 
 fn smiles(text: &str) -> Topology {
-    let molecule =
-        kekule::smiles::to_topology(text).unwrap_or_else(|error| panic!("{text}: {error}"));
+    let molecule = kekule::smiles::read(text, &Default::default())
+        .map(|read| read.topology)
+        .unwrap_or_else(|error| panic!("{text}: {error}"));
     Perception::of(&molecule).unwrap();
     molecule
 }
@@ -260,12 +263,12 @@ fn without_stereo(molecule: &Topology) -> Topology {
 }
 
 fn sdf(text: &str) -> (Topology, Vec<V>) {
-    let structure = kekule::sdf::parse_str(text, Default::default())
+    let structure = kekule::sdf::records(text.as_bytes(), &Default::default())
+        .next()
+        .expect("one record")
         .unwrap()
-        .records()[0]
-        .interpret(Default::default())
-        .unwrap()
-        .into_structure();
+        .molfile
+        .structure;
     first_molecule(&structure)
 }
 
@@ -840,7 +843,9 @@ fn quinine_keeps_its_five_configurations_from_3d() {
 }
 
 fn read(source: &str) -> Topology {
-    kekule::smiles::to_topology(source).unwrap_or_else(|error| panic!("{source}: {error}"))
+    kekule::smiles::read(source, &Default::default())
+        .map(|read| read.topology)
+        .unwrap_or_else(|error| panic!("{source}: {error}"))
 }
 
 /// Tetrahedral, nitrogen and double-bond candidate counts, with hydrogens
@@ -1105,4 +1110,48 @@ fn cage_stereoisomers_have_one_canonical_smiles_by_every_route() {
     }
     assert_eq!(forms.len(), 14);
     assert_eq!(distinct.len(), forms.len());
+}
+
+#[test]
+fn interpretation_owns_source_stereo_before_default_perception() {
+    let report = read_smiles_with_report("C/C=C\\F").expect("directional smiles should interpret");
+    let molecule = &report.topology;
+
+    assert_eq!(report.created_stereo_elements.len(), 1);
+    assert_eq!(molecule.stereo_elements().count(), 1);
+
+    let perception = Perception::of(molecule).expect("directional perception");
+
+    assert_eq!(molecule.stereo_elements().count(), 1);
+    assert!(perception.cip().is_none());
+}
+
+#[test]
+fn interpretation_canonicalizes_source_stereo_before_perception() {
+    let read = kekule::smiles::read("F/C=C/c1ccccc1", &Default::default()).expect("SMILES reads");
+
+    assert_eq!(read.created_stereo_elements.len(), 1);
+    let molecule = read.topology;
+    assert!(molecule
+        .bonds()
+        .all(|(_, bond)| matches!(bond.order(), BondOrder::Single | BondOrder::Double)));
+
+    let represented_before = molecule.clone();
+    let perception = Perception::of(&molecule).expect("default perception succeeds");
+    assert_eq!(
+        molecule.atoms().collect::<Vec<_>>(),
+        represented_before.atoms().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        molecule.bonds().collect::<Vec<_>>(),
+        represented_before.bonds().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        molecule.stereo_elements().collect::<Vec<_>>(),
+        represented_before.stereo_elements().collect::<Vec<_>>()
+    );
+    assert!(perception.valence().is_some());
+    assert!(perception.rings().is_some());
+    assert!(perception.aromaticity().is_some());
+    assert!(perception.cip().is_none());
 }

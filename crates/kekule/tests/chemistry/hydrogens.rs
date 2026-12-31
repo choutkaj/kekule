@@ -15,7 +15,7 @@ fn missing_valence() -> (ChemistryErrorKind, String) {
 }
 
 fn parse(source: &str) -> Topology {
-    smiles::to_topology(source).unwrap()
+    smiles::read(source, &Default::default()).unwrap().topology
 }
 
 fn view<'a>(molecule: &'a Topology, perception: &'a Perception) -> Perceived<'a> {
@@ -321,11 +321,7 @@ fn valence_infers_no_hydrides_on_main_group_metals() {
 
 /// Reads `input` without perceiving it.
 fn unperceived(input: &str) -> Topology {
-    smiles::parse_str(input, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
-        .into_topology()
+    smiles::read(input, &Default::default()).unwrap().topology
 }
 
 #[test]

@@ -182,7 +182,7 @@ impl std::panic::RefUnwindSafe for MinimizationObserver {}
 /// use kekule::topology::{AtomIndex, AtomSelection};
 /// use kekule_potentials::{MinimizationScope, PositionRestraint};
 ///
-/// let topology = smiles::to_topology("CCO")?;
+/// let topology = smiles::read("CCO", &Default::default())?.topology;
 /// let oxygen = AtomIndex::new(2);
 /// let scope = MinimizationScope {
 ///     moving: AtomSelection::from_atoms(topology, [oxygen])?,

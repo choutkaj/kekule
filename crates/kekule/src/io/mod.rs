@@ -43,14 +43,10 @@ pub use mmcif::{
     MmcifBlockSource, MmcifEntityClassifications, MmcifSharedCategory, MmcifWriteErrorKind,
     MmcifWriteOptions,
 };
-pub(crate) use molfile::{
-    parse_molfile_document, parse_molfile_reader, write_molfile, write_molfile_to,
-};
+pub(crate) use molfile::{parse_molfile_document, write_molfile, write_molfile_to};
 pub use molfile::{
-    MolfileAtomMapping, MolfileBondMapping, MolfileDocument, MolfileInterpretOptions,
-    MolfileInterpretation, MolfileInterpretationReport, MolfileParseOptions, MolfileSource,
-    MolfileUnsupported, MolfileUnsupportedContent, MolfileVersion, MolfileWriteOptions,
-    MolfileWriteVersion,
+    MolfileRead, MolfileReadOptions, MolfileSource, MolfileUnsupported, MolfileUnsupportedContent,
+    MolfileVersion, MolfileWriteOptions, MolfileWriteVersion,
 };
 pub(crate) use native::{inspect_native, read_native, write_native, write_native_to};
 pub use native::{
@@ -72,22 +68,15 @@ pub(crate) use pdb::{
 pub use pdb::{
     PdbChainIdPolicy, PdbDocument, PdbParseOptions, PdbSource, PdbWriteErrorKind, PdbWriteOptions,
 };
-pub(crate) use sdf::{
-    parse_sdf_document, parse_sdf_reader, sdf_structure_set, write_sdf, write_sdf_to,
-};
+pub(crate) use sdf::{sdf_structure_set, write_sdf, write_sdf_to};
 pub use sdf::{
-    SdfDataField, SdfDocument, SdfParseOptions, SdfRecord, SdfRecordInterpretation,
-    SdfRecordInterpretationReport, SdfRecordSource, SdfRecords, SdfWriteInput, SdfWriteOptions,
-    SDF_ENERGY_FIELD,
-};
-pub use smiles::{
-    SmilesAtomMapping, SmilesBondMapping, SmilesDocument, SmilesInterpretOptions,
-    SmilesInterpretation, SmilesInterpretationReport, SmilesParseOptions, SmilesRecords,
+    SdfDataField, SdfRead, SdfReadOptions, SdfRecordSource, SdfRecords, SdfWriteInput,
+    SdfWriteOptions, SDF_ENERGY_FIELD,
 };
 pub(crate) use xyz::{parse_xyz_reader, parse_xyz_str};
 pub use xyz::{
     XyzAtom, XyzDocument, XyzFrame, XyzFrameSelection, XyzFrames, XyzInferredBond,
-    XyzInterpretOptions, XyzInterpretation, XyzInterpretationReport, XyzParseOptions, XyzSource,
+    XyzInterpretationReport, XyzParseOptions, XyzRead, XyzReadOptions, XyzSource,
     XyzStructureSetInterpretOptions, XyzStructureSetInterpretation, XyzWriteOptions,
     DEFAULT_XYZ_MAX_ATOM_CONTACTS,
 };

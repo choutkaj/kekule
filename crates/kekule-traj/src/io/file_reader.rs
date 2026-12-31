@@ -456,7 +456,7 @@ impl IndexedFileTrajectoryReader {
     /// use kekule_traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
     /// use kekule_traj::{SeekableTrajectoryReader, TrajectoryReader};
     ///
-    /// let topology = smiles::to_topology("CC")?;
+    /// let topology = smiles::read("CC", &Default::default())?.topology;
     /// // The trajectory of a running simulation.
     /// let options = TrajectoryOpenOptions {
     ///     growing: true,
@@ -719,7 +719,7 @@ pub fn read_structure_set(
 /// use kekule::smiles;
 /// use kekule_traj::{io::open_trajectory, TrajectoryReader};
 ///
-/// let topology = std::sync::Arc::new(smiles::to_topology("CC")?);
+/// let topology = std::sync::Arc::new(smiles::read("CC", &Default::default())?.topology);
 /// let mut reader = open_trajectory("ethane.xyz", topology.clone(), Default::default())?;
 /// let mut frame = kekule::structure::Geometry::default();
 /// while reader.read_next(&mut frame)? {
@@ -881,7 +881,7 @@ pub fn open_trajectory(
 /// ```no_run
 /// use kekule_traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
 ///
-/// let topology = kekule::smiles::to_topology("CC")?;
+/// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
 /// let reader = open_indexed_trajectory("run.xtc", topology.clone(), Default::default())?;
 /// // Keep the index to open the file again without scanning it.
 /// let index = reader.to_frame_index().to_bytes();
@@ -905,7 +905,7 @@ pub fn open_trajectory(
 /// use kekule::smiles;
 /// use kekule_traj::io::{open_indexed_trajectory, IndexedOpenOptions};
 ///
-/// let topology = smiles::to_topology("CC")?;
+/// let topology = smiles::read("CC", &Default::default())?.topology;
 /// let cancel = Arc::new(AtomicBool::new(false));
 /// let (done, frames) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
 /// let (seen_done, seen_frames) = (Arc::clone(&done), Arc::clone(&frames));

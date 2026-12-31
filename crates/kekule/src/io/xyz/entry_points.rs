@@ -1,10 +1,46 @@
 //! The public XYZ entry points that `crate::xyz` re-exports.
 
 use crate::diagnostics::{FormatError, WriteReport};
-use crate::io::{XyzDocument, XyzFrames, XyzParseOptions, XyzSource, XyzWriteOptions};
+use crate::io::{
+    XyzDocument, XyzFrames, XyzParseOptions, XyzRead, XyzReadOptions, XyzSource, XyzWriteOptions,
+};
 
-/// Parses XYZ frames without assigning molecular meaning. `options` sets
-/// the resource limits.
+/// Reads one frame of an XYZ input as a structure, with connectivity
+/// inferred from interatomic distances. By default the input must hold
+/// exactly one frame; [`XyzReadOptions::frame`] selects one of several.
+///
+/// ```
+/// use kekule::molecule::BondOrder;
+/// use kekule::xyz;
+///
+/// let text = "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n";
+/// let read = xyz::read(text, &Default::default())?;
+/// assert_eq!(read.structure.topology().molecule_count(), 1);
+/// assert_eq!(read.comment, "water");
+/// assert_eq!(read.inferred_bonds.len(), 2);
+/// assert!(read.inferred_bonds.iter().all(|bond| bond.order == BondOrder::Single));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// A [`FormatError`] of format
+/// [`Format::Xyz`](crate::diagnostics::Format::Xyz): the errors of
+/// [`parse_str`] for the text; and `InvalidValue` for an unknown element, a
+/// frame without atoms, or a coordinate that is not finite or lies beyond
+/// 1e15 Å, `Unsupported` for further columns unless reading is
+/// [lenient](XyzReadOptions::lenient), `Inconsistent` when the frame
+/// selection does not match the input, `Limit` when an atom has more
+/// contacts than `options` allows, and `Chemistry` when the structure
+/// cannot be published.
+pub fn read(text: &str, options: &XyzReadOptions) -> Result<XyzRead, FormatError> {
+    let document = crate::io::parse_xyz_str(text, options.parse_options())?;
+    crate::io::xyz::interpret::interpret_xyz(&document, options)
+}
+
+/// Parses the frames of a multi-frame XYZ input without assigning molecular
+/// meaning, for [`XyzDocument::interpret_structure_set`]; [`read`] reads one
+/// frame. `options` sets the resource limits.
 ///
 /// Blank lines may follow the last frame; any other content after them
 /// is a syntax error. Empty input has no frames.
@@ -55,10 +91,10 @@ pub fn parse_reader(
 /// assert_eq!(first.comment(), "helium");
 /// assert!(frames.next().unwrap().is_err());
 /// assert!(frames.next().is_none());
-/// let structure = XyzDocument::new(vec![first])
-///     .interpret(Default::default())?
-///     .into_structure();
-/// assert_eq!(structure.topology().atom_count(), 1);
+/// let set = XyzDocument::new(vec![first])
+///     .interpret_structure_set(Default::default())?
+///     .into_structure_set();
+/// assert_eq!(set.topology().atom_count(), 1);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -89,9 +125,7 @@ pub fn frames<R: std::io::Read>(reader: R, options: XyzParseOptions) -> XyzFrame
 /// use kekule::xyz;
 ///
 /// let text = "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n";
-/// let structure = xyz::parse_str(text, Default::default())?
-///     .interpret(Default::default())?
-///     .into_structure();
+/// let structure = xyz::read(text, &Default::default())?.structure;
 /// let options = xyz::XyzWriteOptions {
 ///     decimal_places: 3,
 ///     comment: "water".into(),

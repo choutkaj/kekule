@@ -6,7 +6,9 @@ use super::atom_types;
 /// The types of a SMILES string's atoms in order, then of its hydrogens, each
 /// with its neighbor's index.
 fn typed(smiles: &str) -> (Vec<String>, Vec<(usize, String)>) {
-    let mut molecule = kekule::smiles::to_topology(smiles).unwrap();
+    let mut molecule = kekule::smiles::read(smiles, &Default::default())
+        .unwrap()
+        .topology;
     let perception = kekule::perception::Perception::of(&molecule).unwrap();
     molecule
         .add_hydrogens(&perception, Default::default())
@@ -152,7 +154,9 @@ fn hydrogens_elsewhere_have_no_qualifier() {
         ("[H]Cl", vec!["H", "Cl"]),
         ("[H]P([H])[H]", vec!["H", "P", "H", "H"]),
     ] {
-        let mut molecule = kekule::smiles::to_topology(smiles).unwrap();
+        let mut molecule = kekule::smiles::read(smiles, &Default::default())
+            .unwrap()
+            .topology;
         assert_eq!(types(&mut molecule), expected, "{smiles}");
     }
 }

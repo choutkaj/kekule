@@ -11,7 +11,7 @@
 //! use kekule_nagl::NaglModel;
 //! use kekule_mm::openff::ForceField;
 //!
-//! let mut topology = smiles::to_topology("CCO")?;
+//! let mut topology = smiles::read("CCO", &Default::default())?.topology;
 //! let perception = kekule::perception::Perception::of(&topology)?;
 //! topology.add_hydrogens(&perception, Default::default())?;
 //! let atoms = topology.atom_count();

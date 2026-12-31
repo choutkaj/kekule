@@ -60,7 +60,9 @@ fn atom(raw: u32) -> AtomIndex {
 /// Methanol C and O with a water oxygen between them, at x = 0, 1, 2 Å.
 /// SMILES keeps the written atom order across its components.
 fn interleaved() -> (Structure, [AtomIndex; 3]) {
-    let topology = smiles::to_topology("C1.O.O1").unwrap();
+    let topology = smiles::read("C1.O.O1", &Default::default())
+        .unwrap()
+        .topology;
     let order = [atom(0), atom(1), atom(2)];
     assert_eq!(symbols(&topology), ["C", "O", "O"]);
     assert_eq!(topology.molecule(0).unwrap().atoms(), [order[0], order[2]]);
@@ -85,7 +87,9 @@ fn atom_order_maps_rows_and_positions() {
 
     // Appending a molecule keeps the order and adds its atoms after.
     let mut extended = topology.edit();
-    let ammonia = extended.append(&smiles::to_topology("N").unwrap()).unwrap();
+    let ammonia = extended
+        .append(&smiles::read("N", &Default::default()).unwrap().topology)
+        .unwrap();
     let (extended, map) = extended.finish().unwrap();
     let appended = map.atom(ammonia.atom(atom(0)).unwrap()).unwrap();
     assert_eq!(appended, atom(3));
@@ -98,7 +102,9 @@ fn atom_order_maps_rows_and_positions() {
 #[test]
 fn smiles_topology_keeps_source_order_across_dot_separated_components() {
     // The ring closure joins the first and last atoms across the dots.
-    let topology = smiles::to_topology("C1.O.C1").unwrap();
+    let topology = smiles::read("C1.O.C1", &Default::default())
+        .unwrap()
+        .topology;
     assert_eq!(topology.molecule_count(), 2);
     assert_eq!(symbols(&topology), ["C", "O", "C"]);
     assert_eq!(topology.molecule(0).unwrap().atoms(), [atom(0), atom(2)]);

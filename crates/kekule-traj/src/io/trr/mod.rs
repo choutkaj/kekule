@@ -35,7 +35,7 @@
 //! use kekule::structure::{Geometry, Positions, StructureView};
 //! use kekule_traj::{TrajectoryReader, TrajectoryWriter};
 //!
-//! let topology = Arc::new(smiles::to_topology("[He]")?);
+//! let topology = Arc::new(smiles::read("[He]", &Default::default())?.topology);
 //! let mut frame = Geometry::new(Positions::zeros(topology.atom_count()));
 //! let points = vec![Point3::new(0.25, 0.5, 0.0)];
 //! frame.set_positions(&points)?;

@@ -14,7 +14,7 @@ use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
 use kekule::pdb::{self, PdbWriteOptions};
 use kekule::properties::PropertyUnit;
 use kekule::provenance::EntityKind;
-use kekule::sdf::{self, SdfDataField, SdfRecordInterpretation, SdfWriteOptions};
+use kekule::sdf::{self, SdfDataField, SdfRead, SdfWriteOptions};
 use kekule::smiles::{self, SmilesWriteMode, SmilesWriteOptions};
 use kekule::structure::{
     Forces, Geometry, Positions, Structure, StructureSet, StructureView, Velocities,
@@ -23,7 +23,9 @@ use kekule::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule::units::{Length, Time};
 
 fn molecule(source: &str) -> Topology {
-    let topology = smiles::to_topology(source).expect("SMILES interprets");
+    let topology = smiles::read(source, &Default::default())
+        .expect("SMILES interprets")
+        .topology;
     assert_eq!(topology.molecule_count(), 1);
     topology
 }
@@ -38,7 +40,9 @@ fn joined<'a>(parts: impl IntoIterator<Item = &'a Topology>) -> Topology {
 }
 
 fn structure(source: &str, points: &[[f64; 3]]) -> Structure {
-    let topology = smiles::to_topology(source).expect("topology interprets");
+    let topology = smiles::read(source, &Default::default())
+        .expect("topology interprets")
+        .topology;
     let positions = Positions::from_angstrom(
         points
             .iter()
@@ -134,7 +138,7 @@ fn smiles_write_to_emits_each_record_as_one_line() {
     for source in ["OCC", "[Na+].[Cl-]"] {
         let report = smiles::write_to(
             &mut output,
-            &smiles::to_topology(source).unwrap(),
+            &smiles::read(source, &Default::default()).unwrap().topology,
             SmilesWriteOptions::canonical(),
         )
         .unwrap();
@@ -211,11 +215,9 @@ fn molfile_3d_wedges_read_right_as_a_drawing() {
             .unwrap()
     };
     let read = |text: &str| {
-        molfile::parse_str(text, Default::default())
-            .unwrap()
-            .interpret(Default::default())
+        molfile::read(text, &Default::default())
             .unwrap_or_else(|error| panic!("{error}\n{text}"))
-            .into_structure()
+            .structure
     };
     for mirror in [false, true] {
         for (ax, ay) in [(0.0, 0.0), (0.4, 0.7), (2.0, 0.3), (-1.0, 2.5), (1.3, -0.9)] {
@@ -326,15 +328,14 @@ fn molfile_v3000_continues_records_past_80_columns() {
         [first.as_str(), "M  V30 CHG=-1 MASS=13 VAL=3"],
         "{text}"
     );
-    let reread = molfile::parse_str(&text, Default::default()).unwrap();
-    let reread = reread.interpret(Default::default()).unwrap();
-    let (_, atom) = reread.topology().atoms().next().unwrap();
+    let reread = molfile::read(&text, &Default::default()).unwrap();
+    let (_, atom) = reread.structure.topology().atoms().next().unwrap();
     assert_eq!(atom.formal_charge(), -1);
     assert_eq!(atom.isotope().map(|mass| mass.get()), Some(13));
     // Positions convert units when read, so the written numbers do as well.
     let written = structure("[13CH3-]", &[[stored.x, stored.y, stored.z]]);
     assert_eq!(
-        reread.structure().positions().get(0),
+        reread.structure.positions().get(0),
         written.positions().get(0)
     );
 }
@@ -367,12 +368,8 @@ fn molfile_chiral_flag_states_whether_stereo_is_absolute() {
         )
         .unwrap()
         .0;
-        let document = molfile::parse_str(&text, Default::default()).unwrap();
-        assert_eq!(
-            document.chiral_flag(),
-            chiral,
-            "{source} {version:?}\n{text}"
-        );
+        let read = molfile::read(&text, &Default::default()).unwrap();
+        assert_eq!(read.chiral_flag, chiral, "{source} {version:?}\n{text}");
     }
 }
 
@@ -421,10 +418,7 @@ fn molfile_structure_flattens_disconnected_topology_and_preserves_coordinates() 
         .0;
     assert!(text.contains("V2000"));
 
-    let interpreted = (molfile::parse_str(&text, Default::default()).unwrap())
-        .interpret(Default::default())
-        .unwrap();
-    let round_trip_structure = interpreted.into_structure();
+    let round_trip_structure = molfile::read(&text, &Default::default()).unwrap().structure;
     assert_eq!(round_trip_structure.topology().molecule_count(), 2);
     for (index, expected) in [
         Point3::new(1.25, 2.5, 3.75),
@@ -467,10 +461,9 @@ fn molfile_version_policy_promotes_counts_and_explicit_v2000_fails() {
     assert!(promoted.contains("V3000"));
     assert!(promoted.contains("M  V30 COUNTS 1000 0 0 0 0"));
     assert_eq!(
-        (molfile::parse_str(&promoted, Default::default()).unwrap())
-            .interpret(Default::default())
+        molfile::read(&promoted, &Default::default())
             .unwrap()
-            .into_structure()
+            .structure
             .topology()
             .molecule_count(),
         1_000
@@ -581,7 +574,7 @@ fn molfile_writes_a_marked_flat_drawing_on_the_z_zero_plane() {
             Some(DRAWING_HEADER),
             "{version:?}\n{text}"
         );
-        let document = molfile::parse_str(&text, Default::default()).unwrap();
+        let read = molfile::read(&text, &Default::default()).unwrap();
         // The bond mark is the fourth V2000 column and `CFG` in V3000.
         let marked = match version {
             MolfileWriteVersion::V2000 => text
@@ -598,10 +591,7 @@ fn molfile_writes_a_marked_flat_drawing_on_the_z_zero_plane() {
                 .count(),
         };
         assert_eq!(marked, 1, "{version:?}\n{text}");
-        let written = document
-            .interpret(Default::default())
-            .unwrap()
-            .into_structure();
+        let written = read.structure;
         let z = (0..written.atom_count())
             .map(|atom| {
                 let position = written.positions().get(atom).unwrap();
@@ -617,13 +607,10 @@ fn molfile_writes_a_marked_flat_drawing_on_the_z_zero_plane() {
     }
 }
 
-fn interpret_records(text: &str) -> Vec<SdfRecordInterpretation> {
-    sdf::parse_str(text, Default::default())
+fn interpret_records(text: &str) -> Vec<SdfRead> {
+    sdf::records(text.as_bytes(), &Default::default())
+        .collect::<Result<Vec<_>, _>>()
         .unwrap()
-        .records()
-        .iter()
-        .map(|record| record.interpret(Default::default()).unwrap())
-        .collect()
 }
 
 #[test]
@@ -637,7 +624,8 @@ fn sdf_writes_independent_structures_and_set_geometries_in_order() {
     assert_eq!(interpreted.len(), 2);
     assert_eq!(
         interpreted[0]
-            .structure()
+            .molfile
+            .structure
             .topology()
             .atoms()
             .next()
@@ -649,7 +637,8 @@ fn sdf_writes_independent_structures_and_set_geometries_in_order() {
     );
     assert_eq!(
         interpreted[1]
-            .structure()
+            .molfile
+            .structure
             .topology()
             .atoms()
             .next()
@@ -672,10 +661,11 @@ fn sdf_writes_independent_structures_and_set_geometries_in_order() {
     assert_eq!(records.len(), 2);
     // An unordered set's geometries carry no data fields.
     assert_eq!(data_fields(&records), [Vec::new(), Vec::new()]);
-    assert!(records.iter().all(|record| record.title().is_empty()));
+    assert!(records.iter().all(|record| record.molfile.title.is_empty()));
     assert!(
         (records[0]
-            .structure()
+            .molfile
+            .structure
             .positions()
             .get(0)
             .unwrap()
@@ -687,7 +677,8 @@ fn sdf_writes_independent_structures_and_set_geometries_in_order() {
     );
     assert!(
         (records[1]
-            .structure()
+            .molfile
+            .structure
             .positions()
             .get(0)
             .unwrap()
@@ -710,12 +701,12 @@ fn conformer_set() -> StructureSet {
     StructureSet::from_structures([first, later]).unwrap()
 }
 
-fn data_fields(records: &[SdfRecordInterpretation]) -> Vec<Vec<(String, String)>> {
+fn data_fields(records: &[SdfRead]) -> Vec<Vec<(String, String)>> {
     records
         .iter()
         .map(|record| {
             record
-                .data_fields()
+                .data_fields
                 .iter()
                 .map(|field| (field.name().to_owned(), field.value().to_owned()))
                 .collect::<Vec<_>>()
@@ -1071,7 +1062,7 @@ fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
     let written = sdf::write(&read, SdfWriteOptions::default()).unwrap().0;
     let records = interpret_records(&written);
     assert!(records[1]
-        .data_fields()
+        .data_fields
         .iter()
         .all(|field| field.name() != "score"));
     let reread = sdf::structure_set(&records).unwrap();
@@ -1153,7 +1144,7 @@ fn sdf_a_field_repeated_in_a_record_is_no_geometry_property() {
         Some(PropertyColumn::Int(vec![Some(3), Some(5)]))
     );
     // The records keep every field.
-    assert_eq!(records[0].data_fields().len(), 3);
+    assert_eq!(records[0].data_fields.len(), 3);
 }
 
 /// One-atom methane geometries with exactly one piece of geometry state each:
@@ -1693,17 +1684,24 @@ fn sdf_rejects_titles_and_data_fields_that_would_break_record_framing() {
 
 #[test]
 fn sdf_explicit_records_preserve_title_and_data_fields() {
-    let record = SdfRecordInterpretation::new(
-        "named record",
-        structure("CO.O", &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [3.0, 0.0, 0.0]]),
-        vec![SdfDataField::new("SOURCE", "round trip")],
-    );
-    let text = sdf::write(&[record], SdfWriteOptions::default()).unwrap().0;
+    let structure = structure("CO.O", &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [3.0, 0.0, 0.0]]);
+    let fields = [SdfDataField::new("SOURCE", "round trip")];
+    let record = sdf::SdfRecordSource {
+        title: "named record",
+        data_fields: &fields,
+        ..sdf::SdfRecordSource::structure(&structure)
+    };
+    let text = sdf::write([record], SdfWriteOptions::default()).unwrap().0;
     let records = interpret_records(&text);
-    assert_eq!(records[0].title(), "named record");
-    assert_eq!(records[0].data_fields()[0].name(), "SOURCE");
-    assert_eq!(records[0].data_fields()[0].value(), "round trip");
-    assert_eq!(records[0].structure().topology().molecule_count(), 2);
+    assert_eq!(records[0].molfile.title, "named record");
+    assert_eq!(records[0].data_fields[0].name(), "SOURCE");
+    assert_eq!(records[0].data_fields[0].value(), "round trip");
+    assert_eq!(records[0].molfile.structure.topology().molecule_count(), 2);
+    // A read record writes back with its title and data fields.
+    assert_eq!(
+        sdf::write(&records, SdfWriteOptions::default()).unwrap().0,
+        text
+    );
 }
 
 #[test]
@@ -2455,8 +2453,8 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
         let mut titled = source;
         titled.title = "ethanol 1";
         let text = molfile::write(titled, Default::default()).unwrap().0;
-        let document = molfile::parse_str(&text, Default::default()).unwrap();
-        assert_eq!(document.title(), "ethanol 1");
+        let read = molfile::read(&text, &Default::default()).unwrap();
+        assert_eq!(read.title, "ethanol 1");
         let mut titled = source;
         titled.title = "a\nb";
         assert_eq!(
@@ -2475,9 +2473,9 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
         .map(|(text, _)| text)
         .unwrap();
     assert_eq!(line, "CCO ethanol 1");
-    let document = smiles::parse_str(&line, Default::default()).unwrap();
-    assert_eq!(document.name(), Some("ethanol 1"));
-    let topology = smiles::to_topology("CCO.O").unwrap();
+    let read = smiles::read(&line, &Default::default()).unwrap();
+    assert_eq!(read.name.as_deref(), Some("ethanol 1"));
+    let topology = smiles::read("CCO.O", &Default::default()).unwrap().topology;
     let mut named2 = smiles::SmilesSource::topology(&topology);
     named2.name = Some("solution");
     assert_eq!(
@@ -3036,7 +3034,7 @@ fn mmcif_geometries_share_the_first_geometry_s_entities() {
 #[test]
 fn atom_field_messages_agree_with_their_subjects() {
     let message = |source: &str, mmcif: bool| {
-        let topology = smiles::to_topology(source).unwrap();
+        let topology = smiles::read(source, &Default::default()).unwrap().topology;
         let atoms = topology.atom_count();
         let structure = Structure::new(topology, Positions::zeros(atoms)).unwrap();
         let error = if mmcif {
@@ -3727,7 +3725,8 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
             let written = smiles::write(original, options)
                 .map(|(text, _)| text)
                 .unwrap();
-            let restored = smiles::to_topology(&written)
+            let restored = smiles::read(&written, &Default::default())
+                .map(|read| read.topology)
                 .unwrap_or_else(|error| panic!("{source} -> {written}: {error}"));
             let perception = Perception::of(&restored).unwrap();
             let restored = Perceived::new(&restored, &perception).unwrap();

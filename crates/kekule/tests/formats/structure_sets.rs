@@ -1,12 +1,13 @@
 //! Readers that interpret structure sets: what each format states of the
 //! geometries, and the sets they build.
 
-use kekule::diagnostics::{DiagnosticKind, UnrepresentablePolicy, WriteOmission};
+use kekule::diagnostics::{DiagnosticKind, SourceLocation, UnrepresentablePolicy, WriteOmission};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::{self, MmcifWriteOptions};
+use kekule::molfile::{MolfileRead, MolfileVersion};
 use kekule::pdb::{self, PdbWriteOptions};
 use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
-use kekule::sdf::{self, SdfDataField, SdfRecordInterpretation, SdfWriteOptions};
+use kekule::sdf::{self, SdfDataField, SdfRead, SdfWriteOptions};
 use kekule::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::{AtomIndex, AtomSelection};
 use kekule::units::{Length, Time};
@@ -151,18 +152,41 @@ fn assert_waters(set: &StructureSet) {
     }
 }
 
-fn interpret_records(text: &str) -> Vec<SdfRecordInterpretation> {
-    sdf::parse_str(text, Default::default())
+fn interpret_records(text: &str) -> Vec<SdfRead> {
+    sdf::records(text.as_bytes(), &Default::default())
+        .collect::<Result<Vec<_>, _>>()
         .unwrap()
-        .records()
-        .iter()
-        .map(|record| record.interpret(Default::default()).unwrap())
-        .collect()
+}
+
+/// A record of `structure` with an empty header and `data_fields`, as a
+/// host builds one.
+fn sdf_record(structure: Structure, data_fields: Vec<SdfDataField>) -> SdfRead {
+    SdfRead {
+        record: 1,
+        location: SourceLocation::at_line(1),
+        molfile: MolfileRead {
+            structure,
+            version: MolfileVersion::V2000,
+            title: String::new(),
+            program: String::new(),
+            comment: String::new(),
+            chiral_flag: false,
+            data_fields: Vec::new(),
+            atom_lines: Vec::new(),
+            bond_lines: Vec::new(),
+            created_stereo_elements: Vec::new(),
+            omitted: Vec::new(),
+            issues: Vec::new(),
+        },
+        data_fields,
+    }
 }
 
 /// Two methane conformers at 0 and 1 A along x.
 fn methanes() -> StructureSet {
-    let topology = kekule::smiles::to_topology("C").unwrap();
+    let topology = kekule::smiles::read("C", &Default::default())
+        .unwrap()
+        .topology;
     let structures = [0.0, 1.0].map(|x| {
         Structure::new(
             topology.clone(),
@@ -180,7 +204,9 @@ fn key(name: &str) -> PropertyKey {
 /// A three-geometry set of one methane carbon, geometry `i` with the own
 /// properties `step` 4 i and `angle` 30 i - 60 degrees.
 fn methane_series() -> StructureSet {
-    let topology = kekule::smiles::to_topology("C").unwrap();
+    let topology = kekule::smiles::read("C", &Default::default())
+        .unwrap()
+        .topology;
     let geometries = (0..3_i32).map(|index| {
         let mut geometry = Geometry::new(Positions::zeros(1));
         geometry
@@ -205,12 +231,12 @@ fn methane_series() -> StructureSet {
 }
 
 /// The data fields of each record, as name and value.
-fn record_fields(records: &[SdfRecordInterpretation]) -> Vec<Vec<(String, String)>> {
+fn record_fields(records: &[SdfRead]) -> Vec<Vec<(String, String)>> {
     records
         .iter()
         .map(|record| {
             record
-                .data_fields()
+                .data_fields
                 .iter()
                 .map(|field| (field.name().to_owned(), field.value().to_owned()))
                 .collect()
@@ -226,7 +252,7 @@ fn sdf_structure_sets_carry_the_properties_of_their_geometries() {
     let text = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
     assert!(!text.contains("kekule."), "{text}");
     let records = interpret_records(&text);
-    assert!(records.iter().all(|record| record.data_fields().is_empty()));
+    assert!(records.iter().all(|record| record.data_fields.is_empty()));
     let read = sdf::structure_set(&records).unwrap();
     assert_eq!(read.len(), 2);
     for (left, right) in read.iter().zip(&set) {
@@ -285,14 +311,13 @@ fn sdf_structure_sets_carry_the_properties_of_their_geometries() {
 #[test]
 fn sdf_records_of_different_topologies_do_not_form_a_structure_set() {
     let water = Structure::new(
-        kekule::smiles::to_topology("O").unwrap(),
+        kekule::smiles::read("O", &Default::default())
+            .unwrap()
+            .topology,
         Positions::from_angstrom([Point3::new(0.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
-    let records = [
-        methane_record(0.0, &[]),
-        SdfRecordInterpretation::new("", water, Vec::new()),
-    ];
+    let records = [methane_record(0.0, &[]), sdf_record(water, Vec::new())];
     let error = sdf::structure_set(&records).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
@@ -303,8 +328,10 @@ fn sdf_records_of_different_topologies_do_not_form_a_structure_set() {
 }
 
 /// One methane record at `x` with `fields`.
-fn methane_record(x: f64, fields: &[(&str, &str)]) -> SdfRecordInterpretation {
-    let topology = kekule::smiles::to_topology("C").unwrap();
+fn methane_record(x: f64, fields: &[(&str, &str)]) -> SdfRead {
+    let topology = kekule::smiles::read("C", &Default::default())
+        .unwrap()
+        .topology;
     let structure = Structure::new(
         topology,
         Positions::from_angstrom([Point3::new(x, 0.0, 0.0)]).unwrap(),
@@ -314,7 +341,7 @@ fn methane_record(x: f64, fields: &[(&str, &str)]) -> SdfRecordInterpretation {
         .iter()
         .map(|(name, value)| SdfDataField::new(*name, *value))
         .collect();
-    SdfRecordInterpretation::new("", structure, fields)
+    sdf_record(structure, fields)
 }
 
 /// The set an SDF text of `set` reads back as.
@@ -419,7 +446,7 @@ fn sdf_structure_sets_state_only_what_the_records_state() {
             assert_eq!(properties, *expected);
         }
         assert!(records.iter().all(|record| record
-            .data_fields()
+            .data_fields
             .iter()
             .all(|field| field.name().starts_with("kekule."))));
     }
@@ -428,7 +455,9 @@ fn sdf_structure_sets_state_only_what_the_records_state() {
 /// A two-geometry methane set whose geometries have the own real `angle`
 /// -1.5 and 0.25 in `unit`.
 fn angle_set(unit: PropertyUnit) -> StructureSet {
-    let topology = kekule::smiles::to_topology("C").unwrap();
+    let topology = kekule::smiles::read("C", &Default::default())
+        .unwrap()
+        .topology;
     let geometries = [(0.0, -1.5), (1.0, 0.25)].map(|(x, value)| {
         let mut geometry =
             Geometry::new(Positions::from_angstrom([Point3::new(x, 0.0, 0.0)]).unwrap());
@@ -507,14 +536,12 @@ fn xyz_structure_sets_carry_no_times_or_steps() {
 /// Four frames of one water, each with a cell, velocities, a time, and a
 /// step.
 fn water_frames() -> StructureSet {
-    let structure = kekule::xyz::parse_str(
+    let structure = kekule::xyz::read(
         "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n",
-        Default::default(),
+        &Default::default(),
     )
     .unwrap()
-    .interpret(Default::default())
-    .unwrap()
-    .into_structure();
+    .structure;
     let cell = PeriodicCell::orthorhombic(
         (Vector3::new(20.0, 21.0, 22.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],

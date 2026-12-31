@@ -119,19 +119,15 @@ fn shape_angles(shape: AtomShape) -> &'static [f64] {
 
 /// PDB chemical components' ideal coordinates, with their hydrogens.
 fn components() -> Vec<(String, Structure)> {
-    let document = kekule::sdf::parse_str(
-        include_str!("../fixtures/placement/ccd-ideal.sdf"),
-        Default::default(),
+    kekule::sdf::records(
+        include_str!("../fixtures/placement/ccd-ideal.sdf").as_bytes(),
+        &Default::default(),
     )
-    .unwrap();
-    document
-        .records()
-        .iter()
-        .map(|record| {
-            let interpreted = record.interpret(Default::default()).unwrap();
-            (record.title().to_owned(), interpreted.into_structure())
-        })
-        .collect()
+    .map(|record| {
+        let record = record.unwrap();
+        (record.molfile.title, record.molfile.structure)
+    })
+    .collect()
 }
 
 #[test]
@@ -505,7 +501,9 @@ fn chains_grow_anti_and_multiple_bonds_set_the_shape() {
 /// Positions of a molecule from SMILES with the center at the origin and the
 /// given neighbor directions, in atom order after the center.
 fn star(smiles_text: &str, directions: &[Vector3]) -> Draft {
-    let topology = smiles::to_topology(smiles_text).unwrap();
+    let topology = smiles::read(smiles_text, &Default::default())
+        .unwrap()
+        .topology;
     let mut points = vec![Point3::origin()];
     for direction in directions {
         points.push(Point3::origin() + *direction * 0.16);
@@ -580,7 +578,9 @@ fn atoms_over_their_valence_are_named() {
 #[test]
 fn attaching_replaces_hydrogens_and_keeps_stereo() {
     // L-alanine with explicit hydrogens, completed in a draft.
-    let topology = smiles::to_topology("C[C@@H](C(=O)O)N").unwrap();
+    let topology = smiles::read("C[C@@H](C(=O)O)N", &Default::default())
+        .unwrap()
+        .topology;
     let atoms = topology.atom_count();
     let ideal_positions = [
         Point3::new(-0.1, 0.13, 0.0),
@@ -669,7 +669,9 @@ fn attaching_replaces_hydrogens_and_keeps_stereo() {
 
 #[test]
 fn fixed_counts_are_materialized_and_restored() {
-    let topology = smiles::to_topology("[CH3][NH2]").unwrap();
+    let topology = smiles::read("[CH3][NH2]", &Default::default())
+        .unwrap()
+        .topology;
     let mut editor = Draft::of(
         &Structure::new(
             topology,
@@ -1515,7 +1517,7 @@ fn topology_atoms_have_the_domains_of_draft_atoms() {
         "[Zn+2].N",
     ]
     .map(|smiles| {
-        let topology = smiles::to_topology(smiles).unwrap();
+        let topology = smiles::read(smiles, &Default::default()).unwrap().topology;
         let positions = Positions::zeros(topology.atom_count());
         Structure::new(topology, positions).unwrap()
     })
@@ -1586,12 +1588,10 @@ pub(crate) fn flat_chfclbr(wedge: u8, hydrogen: bool) -> Structure {
 $$$$
 "
     );
-    kekule::sdf::parse_str(&text, Default::default())
+    kekule::sdf::read(&text, &Default::default())
         .unwrap()
-        .records()[0]
-        .interpret(Default::default())
-        .unwrap()
-        .into_structure()
+        .molfile
+        .structure
 }
 
 /// How many stored stereo elements of `structure`'s one molecule its

@@ -443,7 +443,7 @@ impl PairFits<'_, '_> {
 /// use kekule::topology::AtomSelection;
 /// use kekule::units::Length;
 ///
-/// let topology = kekule::smiles::to_topology("CCO")?;
+/// let topology = kekule::smiles::read("CCO", &Default::default())?.topology;
 /// let mut set = StructureSet::new(topology.clone());
 /// for stretch in [1.0, 1.0, 1.01, 1.3, 1.31] {
 ///     let points = [

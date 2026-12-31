@@ -1,6 +1,6 @@
 //! Allene and cumulene stereo in SMILES, Molfile and native files.
 
-use kekule::diagnostics::Severity;
+use kekule::diagnostics::{FormatStage, Severity};
 use kekule::math::Point3;
 use kekule::perception::{Perceived, Perception};
 use kekule::stereo::{AlleneStereo, StereoElementKind, StereoGroupKind};
@@ -44,21 +44,23 @@ fn allenes(molecule: &Topology) -> Vec<AlleneStereo> {
 }
 
 fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    let topology = molfile::parse_str(input, Default::default())?
-        .interpret(Default::default())?
-        .into_topology();
+    let topology = molfile::read(input, &Default::default())?
+        .structure
+        .shared_topology();
     assert_eq!(topology.molecule_count(), 1, "one molecule");
     Ok(std::sync::Arc::unwrap_or_clone(topology))
 }
 
 fn read_molfile_with_report(
     input: &str,
-) -> Result<(Topology, molfile::MolfileInterpretationReport), Box<dyn std::error::Error>> {
-    let (structure, report, _) = molfile::parse_str(input, Default::default())?
-        .interpret(Default::default())?
-        .into_parts();
-    assert_eq!(structure.topology().molecule_count(), 1, "one molecule");
-    Ok((structure.topology().clone(), report))
+) -> Result<(Topology, molfile::MolfileRead), Box<dyn std::error::Error>> {
+    let read = molfile::read(input, &Default::default())?;
+    assert_eq!(
+        read.structure.topology().molecule_count(),
+        1,
+        "one molecule"
+    );
+    Ok((read.structure.topology().clone(), read))
 }
 
 /// An error with its chain of causes.
@@ -76,27 +78,27 @@ fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
 #[test]
 fn allene_class_marks_must_name_an_allene() {
     for source in ["C[C@AL1](F)(Cl)Br", "CC=C=[C@AL1]=CC", "C=C[C@AL2]C=C"] {
-        let error = smiles_api::parse_str(source, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .err();
-        assert!(error.is_some(), "{source}");
+        let error = smiles_api::read(source, &Default::default()).err();
+        assert_eq!(
+            error.map(|error| error.stage()),
+            Some(FormatStage::Interpret),
+            "{source}"
+        );
     }
-    let error = smiles_api::parse_str("CC=[C@TH1]=CC", Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .err();
-    assert!(error.is_some());
+    let error = smiles_api::read("CC=[C@TH1]=CC", &Default::default()).err();
+    assert_eq!(
+        error.map(|error| error.stage()),
+        Some(FormatStage::Interpret)
+    );
 }
 
 #[test]
 fn chirality_inside_a_cumulated_chain_names_the_allene_rule() {
     for source in ["CC=[C@]=C=O", "CC=[C@]=C=[C@]=CC", "CC=C=[C@]=C=C=CC"] {
-        let error = smiles_api::parse_str(source, Default::default())
-            .unwrap()
-            .interpret(Default::default())
+        let error = smiles_api::read(source, &Default::default())
             .err()
             .unwrap_or_else(|| panic!("{source} reads"));
+        assert_eq!(error.stage(), FormatStage::Interpret, "{source}: {error}");
         assert!(
             chain_text(&error).contains("not the middle atom of an allene"),
             "{source}: {error}"
@@ -134,8 +136,8 @@ fn smiles_round_trips_keep_the_axis() {
     }
     // Small rings have no allene stereo; their marks are dropped and
     // reported.
-    let (molecule, report) = read_smiles_with_report("C1=[C@]=CCCC1").unwrap();
-    assert_eq!(molecule.stereo_elements().count(), 0);
+    let report = read_smiles_with_report("C1=[C@]=CCCC1").unwrap();
+    assert_eq!(report.topology.stereo_elements().count(), 0);
     assert_eq!(
         issue_messages(&report.issues),
         [

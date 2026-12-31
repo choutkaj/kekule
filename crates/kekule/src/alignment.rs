@@ -51,7 +51,7 @@
 //! use kekule::structure::{Structure, Positions};
 //! use kekule::topology::AtomSelection;
 //!
-//! let topology = smiles::to_topology("CCC")?;
+//! let topology = smiles::read("CCC", &Default::default())?.topology;
 //! let moving_points = [
 //!     Point3::new(0.0, 0.0, 0.0),
 //!     Point3::new(1.0, 0.0, 0.0),

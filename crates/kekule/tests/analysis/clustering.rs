@@ -107,7 +107,11 @@ fn log_populations(clustering: &Clustering, weights: &[Option<f64>]) -> Vec<f64>
 
 /// Shape A, A moved, its mirror B, and B moved, weighted 1, 3, 2, 1.
 fn two_shapes() -> (Arc<Topology>, StructureSet, Weights) {
-    let topology = Arc::new(kekule::smiles::to_topology("CCCC").unwrap());
+    let topology = Arc::new(
+        kekule::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let members = [
         (shape(false, false), 1.0),
         (shape(false, true), 3.0),
@@ -257,7 +261,11 @@ fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
 fn symmetric_radius_clustering_merges_rotamers() {
     // Acetate and a copy with its oxygens exchanged, lifted out of the plane
     // so no rotation exchanges them.
-    let topology = Arc::new(kekule::smiles::to_topology("CC(=O)[O-]").unwrap());
+    let topology = Arc::new(
+        kekule::smiles::read("CC(=O)[O-]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let acetate = |o2: f64, o3: f64| {
         vec![
             Point3::new(0.0, 0.0, 0.0),
@@ -675,7 +683,9 @@ fn pairwise_rmsd_fits_every_unordered_pair_of_samples_once() {
 /// Five members of one shape and weights of these linear weights.
 fn weighted_members(weights: [f64; 5]) -> (StructureSet, Weights) {
     conformers(
-        kekule::smiles::to_topology("CCCC").unwrap(),
+        kekule::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
         weights.map(|weight| (shape(false, false), weight)),
     )
 }
@@ -747,7 +757,9 @@ fn hierarchical_clusters_are_represented_by_weighted_medoids() {
     // Summed distances beyond `f64::MAX` still compare: 2.3e308, 2.1e308,
     // and 2.0e308 nm make member 2 the medoid.
     let (three, _) = conformers(
-        kekule::smiles::to_topology("CCCC").unwrap(),
+        kekule::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
         [1.0; 3].map(|weight| (shape(false, false), weight)),
     );
     assert_eq!(
@@ -880,7 +892,9 @@ fn k_medoids_minimizes_the_weighted_distance_to_medoids() {
     // Summed distances beyond `f64::MAX` still compare: member 2 is the
     // medoid at 2.0e308 nm.
     let (three, _) = conformers(
-        kekule::smiles::to_topology("CCCC").unwrap(),
+        kekule::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
         [1.0; 3].map(|weight| (shape(false, false), weight)),
     );
     assert_eq!(
@@ -894,7 +908,9 @@ fn k_medoids_keeps_each_medoid_in_its_own_cluster() {
     // Identical members: every choice ties, so the lowest indices become
     // medoids, and the free member joins the lower one.
     let (identical, weights) = conformers(
-        kekule::smiles::to_topology("CCCC").unwrap(),
+        kekule::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
         [1.0; 3].map(|weight| (shape(false, false), weight)),
     );
     let zeros = DistanceMatrix::from_condensed(3, vec![0.0; 3]).unwrap();
@@ -926,7 +942,11 @@ fn k_medoids_rejects_invalid_cluster_counts_and_matrices() {
             actual: 2,
         }
     );
-    let empty = StructureSet::new(kekule::smiles::to_topology("CCCC").unwrap());
+    let empty = StructureSet::new(
+        kekule::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let none = DistanceMatrix::from_condensed(0, Vec::new()).unwrap();
     assert_eq!(
         empty.cluster_k_medoids(&none, None, 0).unwrap(),

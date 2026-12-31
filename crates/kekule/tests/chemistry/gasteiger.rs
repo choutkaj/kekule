@@ -13,7 +13,7 @@ use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
 
 fn perceived(text: &str) -> (Topology, Perception) {
-    let molecule = smiles::to_topology(text).unwrap();
+    let molecule = smiles::read(text, &Default::default()).unwrap().topology;
     let perception = Perception::of(&molecule).unwrap();
     (molecule, perception)
 }
@@ -181,7 +181,9 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
     // A lone ion keeps its formal charge, as in RDKit.
     let salt = charges::assign(
         &Gasteiger::default(),
-        smiles::to_topology("[Na+].[Cl-]").unwrap(),
+        smiles::read("[Na+].[Cl-]", &Default::default())
+            .unwrap()
+            .topology,
     )
     .unwrap();
     assert_eq!(salt.charges(), &[1.0, -1.0]);
@@ -189,7 +191,7 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
 
 #[test]
 fn unperceived_molecules_fail_on_hybridization() {
-    let molecule = smiles::to_topology("CCO").unwrap();
+    let molecule = smiles::read("CCO", &Default::default()).unwrap().topology;
     let empty = Perception::empty(&molecule);
     let error = gasteiger_charges(
         Perceived::new(&molecule, &empty).unwrap(),
@@ -231,7 +233,9 @@ fn an_atom_collected_twice_breaks_conservation_and_the_model_refuses_it() {
 fn the_model_names_the_molecule_with_implicit_hydrogens() {
     // The carbons and oxygen of ethanol, atoms 3 to 5 of the topology, all
     // have implicit hydrogens; the error names them by topology index.
-    let topology = smiles::to_topology("[H]O[H].CCO").unwrap();
+    let topology = smiles::read("[H]O[H].CCO", &Default::default())
+        .unwrap()
+        .topology;
     let error = charges::assign(&Gasteiger::default(), topology).unwrap_err();
     let ChemistryErrorKind::ChargeModel {
         molecule: Some(molecule),

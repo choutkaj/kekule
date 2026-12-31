@@ -9,7 +9,8 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     // External one-record seed files include a trailing line ending.
-    let Ok(topology) = smiles::to_topology(input.trim()) else {
+    let Ok(topology) = smiles::read(input.trim(), &Default::default()).map(|read| read.topology)
+    else {
         return;
     };
     let mask = data.iter().fold(0u8, |sum, b| sum.wrapping_add(*b)) & 31;

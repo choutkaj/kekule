@@ -11,6 +11,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use kekule::diagnostics::FormatStage;
 use kekule::math::Point3;
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions};
 use kekule::perception::Perception;
@@ -159,25 +160,32 @@ $$$$
 ",
                     );
                 }
-                if let Ok(document) = sdf::parse_str(&record_text, Default::default()) {
-                    for record in document.records() {
-                        if let Ok(interpretation) = record.interpret(Default::default()) {
-                            check_structure(interpretation.structure().clone());
-                            checked += 1;
-                        }
+                let records =
+                    sdf::records(record_text.as_bytes(), &Default::default()).collect::<Vec<_>>();
+                // Every record must parse; one that parses but does not read
+                // is skipped.
+                let parsed = records.iter().all(|record| {
+                    record
+                        .as_ref()
+                        .map_or_else(|error| error.stage() != FormatStage::Parse, |_| true)
+                });
+                if parsed {
+                    for read in records.into_iter().flatten() {
+                        check_structure(read.molfile.structure);
+                        checked += 1;
                     }
-                } else if let Ok(interpretation) = molfile::parse_str(&text, Default::default())
-                    .and_then(|document| document.interpret(Default::default()))
-                {
-                    check_structure(interpretation.into_structure());
+                } else if let Ok(read) = molfile::read(&text, &Default::default()) {
+                    check_structure(read.structure);
                     checked += 1;
                 }
             }
             "smi" => {
                 let line = text.lines().next().unwrap_or_default();
-                let Ok(topology) =
-                    smiles::to_topology(line.split_whitespace().next().unwrap_or(""))
-                else {
+                let Ok(topology) = smiles::read(
+                    line.split_whitespace().next().unwrap_or(""),
+                    &Default::default(),
+                )
+                .map(|read| read.topology) else {
                     continue;
                 };
                 let decoded = round_trip(&topology).into_topology().expect("a topology");

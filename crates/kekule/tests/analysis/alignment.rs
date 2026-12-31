@@ -982,7 +982,11 @@ fn nanometers(positions: &Positions) -> Vec<Point3> {
 
 #[test]
 fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
-    let topology = Arc::new(kekule::smiles::to_topology("CC(=O)[O-]").unwrap());
+    let topology = Arc::new(
+        kekule::smiles::read("CC(=O)[O-]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let reference = acetate_structure(&topology, &acetate_points(false));
     let swapped = acetate_structure(&topology, &acetate_points(true));
     let all = AtomSelection::all(Arc::clone(&topology));
@@ -1012,7 +1016,9 @@ fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
     assert_eq!(fit.selected_atom_count, 4);
 
     let foreign = SymmetricSelection::new(&AtomSelection::all(
-        kekule::smiles::to_topology("CC(=O)[O-]").unwrap(),
+        kekule::smiles::read("CC(=O)[O-]", &Default::default())
+            .unwrap()
+            .topology,
     ))
     .unwrap();
     assert_eq!(
@@ -1027,7 +1033,11 @@ fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
 
 #[test]
 fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
-    let topology = Arc::new(kekule::smiles::to_topology("CC(=O)[O-]").unwrap());
+    let topology = Arc::new(
+        kekule::smiles::read("CC(=O)[O-]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let reference = acetate_points(false);
     let moved_swapped = transformed(&acetate_points(true), quarter_turn());
     let members = [reference.to_vec(), moved_swapped.clone()]
@@ -1083,7 +1093,11 @@ fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
     assert_close(report.alignment(1).unwrap().rmsd.as_nm(), 0.0, 1.0e-12);
 
     // An empty collection still validates the selection binding.
-    let foreign = Arc::new(kekule::smiles::to_topology("CC(=O)[O-]").unwrap());
+    let foreign = Arc::new(
+        kekule::smiles::read("CC(=O)[O-]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let foreign = SymmetricSelection::new(&AtomSelection::all(Arc::clone(&foreign))).unwrap();
     let structure = acetate_structure(&topology, &reference);
     assert_eq!(

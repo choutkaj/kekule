@@ -22,7 +22,7 @@
 //!
 //! use kekule::perception::{Perceived, Perception};
 //!
-//! let ethanol = kekule::smiles::to_topology("CCO")?;
+//! let ethanol = kekule::smiles::read("CCO", &Default::default())?.topology;
 //! // SMILES leaves ethanol's hydrogens to inference.
 //! let unperceived = Perception::empty(&ethanol);
 //! let error = molecular_formula(Perceived::new(&ethanol, &unperceived)?).unwrap_err();

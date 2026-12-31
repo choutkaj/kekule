@@ -4,7 +4,9 @@ use super::*;
 fn lookup_preparation_drops_isotopes_without_mutating_input() {
     // PubChem CID 143783 from the locked pubchem-100k corpus. The OpenFF
     // Toolkit's charge representation retains no isotopic masses.
-    let mut input = kekule::smiles::to_topology("[2H]C([2H])([2H])C([2H])([2H])SCC").unwrap();
+    let mut input = kekule::smiles::read("[2H]C([2H])([2H])C([2H])([2H])SCC", &Default::default())
+        .unwrap()
+        .topology;
     let perception = kekule::perception::Perception::of(&input).unwrap();
     input
         .add_hydrogens(&perception, Default::default())
@@ -24,7 +26,9 @@ fn lookup_preparation_drops_isotopes_without_mutating_input() {
 fn lookup_preparation_names_the_input_atoms_of_an_isotope_free_copy() {
     // Water is atoms 0 to 2; the deuterated methanol's carbon, atom 5, has
     // implicit hydrogens.
-    let input = kekule::smiles::to_topology("[H]O[H].[2H]OC").unwrap();
+    let input = kekule::smiles::read("[H]O[H].[2H]OC", &Default::default())
+        .unwrap()
+        .topology;
     let error = lookup_molecule(input.molecule(1).unwrap()).unwrap_err();
     assert_eq!(*error.kind(), ErrorKind::UnsupportedMolecule);
     assert_eq!(error.atoms(), [AtomIndex::new(5)]);
@@ -42,7 +46,9 @@ fn an_unsupported_molecule_keeps_the_preparation_failures_causes() {
             .collect::<Vec<_>>()
     };
     for text in ["COC", "[H]C([H])([H])[C]([H])[H]"] {
-        let input = kekule::smiles::to_topology(text).unwrap();
+        let input = kekule::smiles::read(text, &Default::default())
+            .unwrap()
+            .topology;
         let error = prepare_molecule(input.molecule(0).unwrap()).unwrap_err();
         assert_eq!(*error.kind(), ErrorKind::UnsupportedMolecule, "{text}");
         // The failure displays the preparation failure transparently, so its
@@ -60,7 +66,9 @@ fn lookup_selects_exact_entry_molecules_ignoring_isotopes() {
     // Heavy water selects the same Ash entry as water, as upstream does.
     let model = NaglModel::ash().unwrap();
     let select = |smiles: &str| {
-        let m = kekule::smiles::to_topology(smiles).unwrap();
+        let m = kekule::smiles::read(smiles, &Default::default())
+            .unwrap()
+            .topology;
         model
             .lookup_key(m.molecule(0).unwrap())
             .unwrap()

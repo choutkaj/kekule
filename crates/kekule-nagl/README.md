@@ -10,7 +10,7 @@ use kekule::{charges, perception::Perception, smiles};
 use kekule_nagl::NaglModel;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut topology = smiles::to_topology("CCO")?;
+    let mut topology = smiles::read("CCO", &Default::default())?.topology;
     let perception = Perception::of(&topology)?;
     topology.add_hydrogens(&perception, Default::default())?;
     let model = NaglModel::ash()?;

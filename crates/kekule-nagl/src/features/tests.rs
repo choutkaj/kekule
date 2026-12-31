@@ -2,7 +2,9 @@ use crate::model::Prepared;
 use kekule::topology::Topology;
 
 fn explicit_hydrogens(smiles: &str) -> Topology {
-    let mut molecule = kekule::smiles::to_topology(smiles).unwrap();
+    let mut molecule = kekule::smiles::read(smiles, &Default::default())
+        .unwrap()
+        .topology;
     let perception = kekule::perception::Perception::of(&molecule).unwrap();
     molecule
         .add_hydrogens(&perception, Default::default())
@@ -57,7 +59,9 @@ fn complete_ash_features_match_pinned_external_reference() {
         if r["features"]["status"] != "ok" {
             continue;
         }
-        let m = kekule::smiles::to_topology(r["mapped_smiles"].as_str().unwrap()).unwrap();
+        let m = kekule::smiles::read(r["mapped_smiles"].as_str().unwrap(), &Default::default())
+            .unwrap()
+            .topology;
         let prepared = crate::model::prepare_molecule(m.molecule(0).unwrap()).unwrap();
         let m = &prepared.topology;
         let specs = r["features"]["values"]

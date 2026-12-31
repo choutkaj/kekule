@@ -709,7 +709,9 @@ fn topology_deletions_prune_referencing_stereo_state() {
 
 #[test]
 fn bond_stereo_focus_rejects_duplicate_or_conflicting_axis_assertions() {
-    let molecule = kekule::smiles::to_topology("F/C=C/Cl").unwrap();
+    let molecule = kekule::smiles::read("F/C=C/Cl", &Default::default())
+        .unwrap()
+        .topology;
     let mut editor = molecule.into_editor();
     let element = editor.stereo_elements().next().unwrap().1.clone();
     assert!(matches!(

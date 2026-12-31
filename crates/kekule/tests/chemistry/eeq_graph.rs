@@ -12,7 +12,10 @@ use kekule::smiles;
 use kekule::topology::TopologyEditor;
 
 fn assign(text: &str) -> Result<PartialCharges, ChemistryError> {
-    charges::assign(&EeqGraph, smiles::to_topology(text).unwrap())
+    charges::assign(
+        &EeqGraph,
+        smiles::read(text, &Default::default()).unwrap().topology,
+    )
 }
 
 fn values(text: &str) -> Vec<f64> {

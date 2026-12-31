@@ -146,7 +146,8 @@ fn an_end_with_two_equal_substituents_has_no_axis() {
         ("CC(C)=[C@@]=C(C)C", 3),
         ("CC=[C@]=C(C)C", 2),
     ] {
-        let (molecule, report) = read_smiles_with_report(source).unwrap();
+        let report = read_smiles_with_report(source).unwrap();
+        let molecule = &report.topology;
         assert_eq!(molecule.stereo_elements().count(), 0, "{source}");
         assert_eq!(
             issue_messages(&report.issues),
@@ -202,7 +203,8 @@ fn ring_butatrienes_have_e_z_only_in_large_rings() {
     for (size, stereo) in [(8, false), (10, false), (13, false), (14, true), (16, true)] {
         let bridge = "C".repeat(size - 4);
         let marked = format!(r"C/1=C=C=C\{bridge}1");
-        let (molecule, report) = read_smiles_with_report(&marked).unwrap();
+        let report = read_smiles_with_report(&marked).unwrap();
+        let molecule = &report.topology;
         assert_eq!(
             molecule.stereo_elements().count(),
             usize::from(stereo),
@@ -231,11 +233,13 @@ fn ring_butatrienes_have_e_z_only_in_large_rings() {
         );
     }
     // A hexapentaene needs sixteen.
-    let (molecule, _) =
-        read_smiles_with_report(&format!(r"C/1=C=C=C=C=C\{}1", "C".repeat(9))).unwrap();
+    let molecule = read_smiles_with_report(&format!(r"C/1=C=C=C=C=C\{}1", "C".repeat(9)))
+        .unwrap()
+        .topology;
     assert_eq!(molecule.stereo_elements().count(), 0);
-    let (molecule, _) =
-        read_smiles_with_report(&format!(r"C/1=C=C=C=C=C\{}1", "C".repeat(10))).unwrap();
+    let molecule = read_smiles_with_report(&format!(r"C/1=C=C=C=C=C\{}1", "C".repeat(10)))
+        .unwrap()
+        .topology;
     assert_eq!(molecule.stereo_elements().count(), 1);
     // Allenes keep their axis from eight atoms on.
     assert_eq!(

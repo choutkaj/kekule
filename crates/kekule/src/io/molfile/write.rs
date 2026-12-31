@@ -74,11 +74,11 @@ impl MolfileWriteOptions {
 ///
 /// ```
 /// use kekule::molfile::{self, MolfileSource};
-/// let ethanol = kekule::smiles::to_topology("CCO")?;
+/// let ethanol = kekule::smiles::read("CCO", &Default::default())?.topology;
 /// let mut source = MolfileSource::topology(&ethanol);
 /// source.title = "ethanol";
 /// let (text, _) = molfile::write(source, Default::default())?;
-/// assert_eq!(molfile::parse_str(&text, Default::default())?.title(), "ethanol");
+/// assert_eq!(molfile::read(&text, &Default::default())?.title, "ethanol");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Copy)]

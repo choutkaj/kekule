@@ -2,14 +2,14 @@ use kekule::descriptors::molecular_formula;
 use kekule::molecule::{Atom, Element, ImplicitHydrogens};
 use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
 use kekule::perception::{Perceived, Perception};
-use kekule::sdf::{self, SdfRecordInterpretation, SdfWriteOptions};
+use kekule::sdf::{self, SdfRecordSource, SdfWriteOptions};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{Topology, TopologyEditor};
 use std::num::NonZeroU32;
 
 fn molecule(source: &str) -> Topology {
-    smiles::to_topology(source).unwrap()
+    smiles::read(source, &Default::default()).unwrap().topology
 }
 
 /// The molecular formula of `molecule` under its default perception.
@@ -272,15 +272,8 @@ fn molfile_control_text_in_positional_headers_is_not_a_terminator() {
         for header in 0..3 {
             let mut lines = written.lines().collect::<Vec<_>>();
             lines[header] = "M  END";
-            let document = molfile::parse_str(&lines.join("\n"), Default::default()).unwrap();
-            assert_eq!(
-                document
-                    .interpret(Default::default())
-                    .unwrap()
-                    .topology()
-                    .atom_count(),
-                2
-            );
+            let read = molfile::read(&lines.join("\n"), &Default::default()).unwrap();
+            assert_eq!(read.structure.topology().atom_count(), 2);
         }
     }
 }
@@ -296,34 +289,30 @@ fn sdf_control_text_title_round_trips_or_is_rejected_before_writing() {
     )
     .unwrap()
     .0;
-    let structure = molfile::parse_str(&mol, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
-        .into_structure();
+    let structure = molfile::read(&mol, &Default::default()).unwrap().structure;
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
         let options = SdfWriteOptions::from(MolfileWriteOptions {
             version,
             ..MolfileWriteOptions::default()
         });
-        let record = SdfRecordInterpretation::new("M  END", structure.clone(), Vec::new());
-        let written = sdf::write(&[record], options).unwrap().0;
-        let document = sdf::parse_str(&written, Default::default()).unwrap();
-        assert_eq!(document.records().len(), 1);
-        assert_eq!(document.records()[0].title(), "M  END");
-        assert_eq!(
-            document.records()[0]
-                .interpret(Default::default())
-                .unwrap()
-                .into_structure()
-                .topology()
-                .atom_count(),
-            2
-        );
+        let record = SdfRecordSource {
+            title: "M  END",
+            ..SdfRecordSource::structure(&structure)
+        };
+        let written = sdf::write([record], options).unwrap().0;
+        let records = sdf::records(written.as_bytes(), &Default::default())
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].molfile.title, "M  END");
+        assert_eq!(records[0].molfile.structure.topology().atom_count(), 2);
         for title in ["$$$$", " $$$$ "] {
-            let record = SdfRecordInterpretation::new(title, structure.clone(), Vec::new());
+            let record = SdfRecordSource {
+                title,
+                ..SdfRecordSource::structure(&structure)
+            };
             let mut output = Vec::new();
-            assert!(sdf::write_to(&mut output, &[record], options).is_err());
+            assert!(sdf::write_to(&mut output, [record], options).is_err());
             assert!(output.is_empty());
         }
     }
@@ -353,10 +342,9 @@ fn v3000_preserves_fixed_zero_hydrogens_without_changing_inferred_or_nonzero_cou
         )
         .unwrap()
         .0;
-        let restored = molfile::parse_str(&written, Default::default())
+        let restored = molfile::read(&written, &Default::default())
             .unwrap()
-            .interpret(Default::default())
-            .unwrap()
+            .structure
             .topology()
             .clone();
         assert_eq!(graph(&original), graph(&restored), "{source} -> {written}");
@@ -386,15 +374,13 @@ fn automatic_molfile_and_sdf_promotion_preserve_zero_hydrogens_on_repeated_molec
         .0;
     assert!(molfile.contains("V3000"));
     assert!(sdf.contains("V3000"));
-    let molfile_structure = molfile::parse_str(&molfile, Default::default())
+    let molfile_structure = molfile::read(&molfile, &Default::default())
         .unwrap()
-        .interpret(Default::default())
+        .structure;
+    let sdf_structure = sdf::read(&sdf, &Default::default())
         .unwrap()
-        .into_structure();
-    let sdf_structure = sdf::parse_str(&sdf, Default::default()).unwrap().records()[0]
-        .interpret(Default::default())
-        .unwrap()
-        .into_structure();
+        .molfile
+        .structure;
     for restored in [molfile_structure, sdf_structure] {
         assert_eq!(restored.topology().molecule_count(), 1_000);
         assert!(restored

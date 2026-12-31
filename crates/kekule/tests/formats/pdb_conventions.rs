@@ -1041,7 +1041,9 @@ fn pdb_writes_metal_bonds_a_reader_gives_back() {
     assert_eq!(bonds(read(&written).structure()), bonds(&structure));
 
     // A covalent bond to an ammine nitrogen would read back as dative.
-    let topology = smiles::to_topology("[H][N]([H])([H])[Pt]Cl").unwrap();
+    let topology = smiles::read("[H][N]([H])([H])[Pt]Cl", &Default::default())
+        .unwrap()
+        .topology;
     let structure = Structure::new(topology, Positions::zeros(6)).unwrap();
     let hydrogens = PdbWriteOptions {
         implicit_hydrogens: UnrepresentablePolicy::Omit,

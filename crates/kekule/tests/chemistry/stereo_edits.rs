@@ -11,7 +11,9 @@ use kekule::{
 };
 
 fn molecule(text: &str) -> Topology {
-    kekule::smiles::to_topology(text).unwrap()
+    kekule::smiles::read(text, &Default::default())
+        .unwrap()
+        .topology
 }
 
 /// How the editor reports the stereo elements `ids` of `source` when an edit

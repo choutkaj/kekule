@@ -23,7 +23,7 @@
 //! use kekule::structure::{measure::{self, ConnectivityCheck}, Structure, Positions};
 //!
 //! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.125, 0.0, 0.0)])?;
-//! let structure = Structure::new(smiles::to_topology("CO")?, positions)?;
+//! let structure = Structure::new(smiles::read("CO", &Default::default())?.topology, positions)?;
 //! let [c, o] = <[_; 2]>::try_from(structure.topology().atom_ids().collect::<Vec<_>>()).unwrap();
 //! let length = measure::distance(
 //!     structure.as_structure_view(), c, o, ConnectivityCheck::ConsecutiveBonds,

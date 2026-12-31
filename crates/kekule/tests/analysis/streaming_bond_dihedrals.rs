@@ -12,7 +12,9 @@ use crate::frames::{time_ordered, Frame};
 
 #[test]
 fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry() {
-    let molecule = smiles::to_topology("CC(C)C(C)C").unwrap();
+    let molecule = smiles::read("CC(C)C(C)C", &Default::default())
+        .unwrap()
+        .topology;
     let perception = Perception::of(&molecule).unwrap();
     let points = [
         Point3::new(1.0, 0.0, 0.0),

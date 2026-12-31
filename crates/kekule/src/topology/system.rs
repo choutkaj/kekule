@@ -27,7 +27,7 @@ use crate::molecule::{BondOrder, Perception};
 /// properties.
 ///
 /// ```
-/// let topology = kekule::smiles::to_topology("CCO.[OH2]")?;
+/// let topology = kekule::smiles::read("CCO.[OH2]", &Default::default())?.topology;
 /// assert_eq!(topology.atom_count(), 4);
 /// assert_eq!(topology.molecule_count(), 2);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -124,10 +124,10 @@ impl Topology {
     /// ```
     /// use kekule::smiles;
     ///
-    /// let source = smiles::to_topology("c1ccccc1")?;
+    /// let source = smiles::read("c1ccccc1", &Default::default())?.topology;
     /// let copy = source.clone();
     /// assert!(copy.shares_layout(&source));
-    /// let rebuilt = smiles::to_topology("c1ccccc1")?;
+    /// let rebuilt = smiles::read("c1ccccc1", &Default::default())?.topology;
     /// assert!(rebuilt == source && !rebuilt.shares_layout(&source));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```

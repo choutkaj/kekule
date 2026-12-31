@@ -77,7 +77,7 @@ pub trait RmsdScope<'a>: sealed::Sealed {
 /// use kekule::structure::{Positions, Structure};
 /// use kekule::topology::AtomSelection;
 ///
-/// let topology = kekule::smiles::to_topology("CCO")?;
+/// let topology = kekule::smiles::read("CCO", &Default::default())?.topology;
 /// let at = |x: f64| -> Result<Structure, Box<dyn std::error::Error>> {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0), Point3::new(0.0, 1.0, 0.0)];
 ///     Ok(Structure::new(topology.clone(), Positions::from_angstrom(points)?)?)
@@ -187,7 +187,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
 /// use kekule::structure::{Positions, Geometry, StructureSet};
 /// use kekule::topology::AtomSelection;
 ///
-/// let topology = kekule::smiles::to_topology("CCO")?;
+/// let topology = kekule::smiles::read("CCO", &Default::default())?.topology;
 /// let mut set = StructureSet::new(topology.clone());
 /// for x in [0.0, 0.1, 0.2, 0.3] {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0), Point3::new(0.0, 0.1, 0.0)];
@@ -389,7 +389,7 @@ pub trait Superpose<'a>: sealed::Sealed {
 /// use kekule::structure::{Positions, Geometry, StructureSet};
 /// use kekule::topology::AtomSelection;
 ///
-/// let topology = kekule::smiles::to_topology("CCO")?;
+/// let topology = kekule::smiles::read("CCO", &Default::default())?.topology;
 /// let mut set = StructureSet::new(topology.clone());
 /// for x in [0.0, 0.5] {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(x + 0.1, 0.0, 0.0), Point3::new(x, 0.1, 0.0)];

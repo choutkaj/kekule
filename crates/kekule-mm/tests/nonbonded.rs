@@ -39,7 +39,9 @@ fn positions(points: Vec<Point3>) -> Positions {
 fn helium(points: &[[f64; 3]]) -> Structure {
     let smiles = vec!["[He]"; points.len()].join(".");
     let points = points.iter().map(|&[x, y, z]| Point3::new(x, y, z));
-    let topology = kekule::smiles::to_topology(&smiles).unwrap();
+    let topology = kekule::smiles::read(&smiles, &Default::default())
+        .unwrap()
+        .topology;
     Structure::new(topology, positions(points.collect())).unwrap()
 }
 
@@ -810,7 +812,11 @@ fn fixed_atoms_leave_out_a_constant() {
         let again = partial.with_fixed_atoms(&none).unwrap().evaluate(view);
         assert_eq!(again, whole.evaluate(view));
     }
-    let other = AtomSelection::all(kekule::smiles::to_topology("O").unwrap());
+    let other = AtomSelection::all(
+        kekule::smiles::read("O", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let error = MmPotential::new(parameterized(&structure)).with_fixed_atoms(&other);
     assert_eq!(
         error.unwrap_err().kind(),
@@ -906,7 +912,9 @@ fn scattered_atoms_are_listed_too() {
 
 #[test]
 fn cutoffs_dielectrics_and_skins_are_checked() {
-    let topology = kekule::smiles::to_topology("[He].[He]").unwrap();
+    let topology = kekule::smiles::read("[He].[He]", &Default::default())
+        .unwrap()
+        .topology;
     let system = MmSystem::builder(topology).build().unwrap();
     assert_eq!(system.coulomb_cutoff(), CoulombCutoff::None);
     assert_eq!(system.dielectric(), Dielectric::Constant(1.0));

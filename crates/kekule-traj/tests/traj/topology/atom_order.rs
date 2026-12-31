@@ -97,7 +97,9 @@ fn mmcif_topology_reads_external_coordinates_in_atom_site_order() {
 
     // An engine writes coordinates in the structure file's row order. DCD
     // carries no atom identity, so write it through an unrelated topology.
-    let external = kekule::smiles::to_topology("C.O.C").unwrap();
+    let external = kekule::smiles::read("C.O.C", &Default::default())
+        .unwrap()
+        .topology;
     let rows = ROW_X.map(|x| Point3::new(x, 0.0, 0.0)).to_vec();
     let mut frame = Frame::new(Positions::from_angstrom(rows).unwrap());
     frame.set_step(Some(0));

@@ -4,7 +4,9 @@ use crate::topology::TopologyEditor;
 
 #[test]
 fn canonical_input_complexity_accepts_the_boundary() {
-    let molecule = crate::smiles::to_topology("CC").unwrap();
+    let molecule = crate::smiles::read("CC", &Default::default())
+        .unwrap()
+        .topology;
     let perception = Perception::of(&molecule).unwrap();
     let molecule = Perceived::new(&molecule, &perception).unwrap();
     assert_eq!(
@@ -41,7 +43,9 @@ fn canonical_export_bounds_compact_graph_storage_before_scratch_allocation() {
         .unwrap(),
         "C"
     );
-    let chain = crate::smiles::to_topology("CCC").unwrap();
+    let chain = crate::smiles::read("CCC", &Default::default())
+        .unwrap()
+        .topology;
     let perception = Perception::of(&chain).unwrap();
     let error = write_canonical_smiles_with_limits(
         Perceived::new(&chain, &perception).unwrap(),

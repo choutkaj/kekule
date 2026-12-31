@@ -350,11 +350,9 @@ fn large_untemplated_structure_round_trips_through_mmcif() {
             ));
         }
     }
-    let structure = kekule::xyz::parse_str(&text, Default::default())
+    let structure = kekule::xyz::read(&text, &Default::default())
         .unwrap()
-        .interpret(Default::default())
-        .unwrap()
-        .into_structure();
+        .structure;
     assert_eq!(structure.topology().bond_count(), 32_000);
     let options = MmcifWriteOptions {
         implicit_hydrogens: UnrepresentablePolicy::Omit,

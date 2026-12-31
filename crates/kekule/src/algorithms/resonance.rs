@@ -136,7 +136,7 @@ impl Default for ResonanceOptions {
 /// ```
 /// use kekule::{perception::resonance::perceive_resonance, smiles};
 /// use kekule::perception::Perception;
-/// let acetate = smiles::to_topology("CC(=O)[O-]")?;
+/// let acetate = smiles::read("CC(=O)[O-]", &Default::default())?.topology;
 /// let mut perception = Perception::of(&acetate)?;
 /// let resonance = perception.resonance().expect("default perception");
 /// assert_eq!(resonance.groups().len(), 1);
@@ -321,7 +321,7 @@ impl ResonanceStructures<'_> {
 ///
 /// ```
 /// use kekule::{smiles, perception::resonance::{enumerate_resonance, ResonanceOptions}};
-/// let acetate = smiles::to_topology("CC(=O)[O-]")?;
+/// let acetate = smiles::read("CC(=O)[O-]", &Default::default())?.topology;
 /// let perception = kekule::perception::Perception::of(&acetate)?;
 /// let acetate = kekule::perception::Perceived::new(&acetate, &perception)?;
 /// let forms = enumerate_resonance(acetate, ResonanceOptions::default())?;

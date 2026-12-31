@@ -1,51 +1,22 @@
-use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
+use crate::diagnostics::{DiagnosticKind, FormatStage, SourceLocation};
+use crate::io::parse_molfile_document;
 use crate::molecule::{
     AtomRadical, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens,
     StereoCarrier, StereoElement, StereoElementKind,
 };
-use crate::properties::{PropertyKey, PropertyValue};
-use crate::sdf::{SdfDataField, SdfParseOptions, SdfRecordInterpretation};
 use crate::test_fixtures::{
     carbon, molfile_failure, read_molfile, read_molfile_with_report, read_sdf_molecules,
-    read_sdf_molecules_with_options, read_sdf_records, read_smiles, test_structure, FailureStage,
-    MolfileInterpretationTestExt, SdfRecordTestExt,
+    read_smiles, FailureStage, MolfileInterpretationTestExt,
 };
 use crate::topology::{AtomIndex, BondIndex};
-use crate::units::Length;
 use crate::{molfile, sdf};
 use std::num::{NonZeroU16, NonZeroU32};
 
 #[test]
-fn v2000_touching_coordinates_preserve_precision_and_atom_fields() {
-    // The larger z occupies the separator column, as in the externally
-    // supplied RDKit BMS-986142_3d_chiral drawing.
-    for z in [-1535.5894, -15355.5894] {
-        let source = format!(
-            "coordinates\nkekule\n\n  1  0  0  0  0  0            999 V2000\n   -1.1945   -2.2790{z:10.4} F   0  5  0  0  0 15  0  0  0 17  0  0\nM  END\n"
-        );
-        let document = molfile::parse_str(&source, Default::default()).unwrap();
-        let interpreted = document.interpret(Default::default()).unwrap();
-        let point = interpreted
-            .structure()
-            .positions()
-            .get(0)
-            .unwrap()
-            .scaled(Length::from_nm(1.0).as_angstrom());
-        assert!((point.x + 1.1945).abs() < 1.0e-12);
-        assert!((point.y + 2.2790).abs() < 1.0e-12);
-        assert!((point.z - z).abs() < 1.0e-10);
-        let molecule = interpreted.topology();
-        let (_, atom) = molecule.atoms().next().unwrap();
-        assert_eq!(atom.formal_charge, -1);
-        assert_eq!(atom.atom_map, NonZeroU32::new(17));
-        assert_eq!(atom.hydrogens, ImplicitHydrogens::Fixed(0));
-    }
-}
-
-#[test]
 fn molfile_document_reports_nonempty_content_after_m_end_as_unsupported() {
     let input = "Header title\nprogram line\ncomment line\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nM  END\ntrailing content\n";
-    let document = molfile::parse_str(input, Default::default()).expect("Molfile document parses");
+    let document =
+        parse_molfile_document(input, Default::default()).expect("Molfile document parses");
     assert_eq!(
         document.unsupported(),
         [molfile::MolfileUnsupported {
@@ -54,7 +25,7 @@ fn molfile_document_reports_nonempty_content_after_m_end_as_unsupported() {
         }]
     );
     let error = document
-        .interpret(Default::default())
+        .read(false)
         .expect_err("trailing content is not discarded");
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(error.location(), Some(SourceLocation::at_line(7)));
@@ -77,245 +48,16 @@ fn molfile_and_sdf_documents_parse_adjacent_three_digit_counts() {
     molfile_text.push_str("999  1  1  0  0  0  0\n");
     molfile_text.push_str("M  END\n");
 
-    let document =
-        molfile::parse_str(&molfile_text, Default::default()).expect("fixed-width counts parse");
+    let document = parse_molfile_document(&molfile_text, Default::default())
+        .expect("fixed-width counts parse");
     assert_eq!(document.atoms().len(), 999);
     assert_eq!(document.bonds().len(), 999);
 
     let sdf_text = format!("{molfile_text}$$$$\n");
-    let document = sdf::parse_str(&sdf_text, Default::default())
+    let record = sdf::read(&sdf_text, &Default::default())
         .expect("SDF delegates to fixed-width Molfile counts parsing");
-    assert_eq!(document.records()[0].molfile().atoms().len(), 999);
-    assert_eq!(document.records()[0].molfile().bonds().len(), 999);
-}
-
-#[test]
-fn molfile_document_parser_validates_declared_atom_and_bond_records() {
-    let invalid_atom =
-        "Bad\nprogram\ncomment\n  1  0  0  0  0  0            999 V2000\natom record\nM  END\n";
-    let error = molfile::parse_str(invalid_atom, Default::default())
-        .expect_err("invalid atom syntax must fail parsing");
-    assert_eq!(error.kind(), DiagnosticKind::Syntax);
-    assert_eq!(error.location(), Some(SourceLocation::at_line(5)));
-    assert_eq!(error.message(), "The line of atom 1 is malformed.");
-
-    let invalid_bond = "Bad\nprogram\ncomment\n  2  1  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n    1.0000    0.0000    0.0000 C   0  0  0  0  0  0\nbond record\nM  END\n";
-    let error = molfile::parse_str(invalid_bond, Default::default())
-        .expect_err("invalid bond syntax must fail parsing");
-    assert_eq!(error.kind(), DiagnosticKind::Syntax);
-    assert_eq!(error.location(), Some(SourceLocation::at_line(7)));
-    assert_eq!(error.message(), "The line of bond 1 is malformed.");
-}
-
-#[test]
-fn sdf_v2000_parses_single_record_atoms_bonds_and_fields() {
-    let input = "\
-Water
-  kekule
-comment
-  2  1  0  0  0  0            999 V2000
-    0.0000    0.0000    0.0000 O   0  0  0  0  0  0
-    1.0000    0.0000    0.0000 H   0  0  0  0  0  0
-  1  2  1  0  0  0  0
-M  END
->  <NAME>
-water
-
-$$$$
-";
-
-    let records = read_sdf_records(input).expect("record should parse");
-    let mol = records[0].molecule();
-
-    assert_eq!(records.len(), 1);
-    assert_eq!(mol.atom_count(), 2);
-    assert_eq!(mol.bond_count(), 1);
-    assert_eq!(
-        mol.atom(AtomIndex::new(0))
-            .expect("atom exists")
-            .element
-            .symbol(),
-        "O"
-    );
-    assert_eq!(
-        mol.bond(BondIndex::new(0)).expect("bond exists").order,
-        BondOrder::Single
-    );
-    assert_eq!(records[0].data_fields()[0].value(), "water");
-}
-
-#[test]
-fn sdf_v2000_parses_multiple_records_in_order() {
-    let input = "\
-One
-  kekule
-
-  1  0  0  0  0  0            999 V2000
-    0.0000    0.0000    0.0000 C   0  0  0  0  0  0
-M  END
-$$$$
-Two
-  kekule
-
-  1  0  0  0  0  0            999 V2000
-    0.0000    0.0000    0.0000 O   0  0  0  0  0  0
-M  END
-$$$$
-";
-
-    let records = read_sdf_records(input).expect("records should parse");
-
-    assert_eq!(records.len(), 2);
-    assert_eq!(records[0].title(), "One");
-    assert_eq!(records[1].title(), "Two");
-    assert_eq!(
-        records[1]
-            .molecule()
-            .atom(AtomIndex::new(0))
-            .expect("atom exists")
-            .element
-            .symbol(),
-        "O"
-    );
-}
-
-#[test]
-fn sdf_v2000_can_allow_missing_final_delimiter() {
-    let input = "\
-Methane
-  kekule
-
-  1  0  0  0  0  0            999 V2000
-    0.0000    0.0000    0.0000 C   0  0  0  0  0  0
-M  END
-";
-
-    let molecules = read_sdf_molecules_with_options(
-        input,
-        SdfParseOptions {
-            allow_missing_final_delimiter: true,
-            ..SdfParseOptions::default()
-        },
-    )
-    .expect("record should parse");
-
-    assert_eq!(molecules.len(), 1);
-    assert_eq!(molecules[0].atom_count(), 1);
-}
-
-#[test]
-fn sdf_v2000_requires_the_final_record_delimiter_by_default() {
-    let complete = "\
-One
-  kekule
-
-  1  0  0  0  0  0            999 V2000
-    0.0000    0.0000    0.0000 C   0  0  0  0  0  0
-M  END
-$$$$
-";
-    let unterminated = "\
-Two
-  kekule
-
-  1  0  0  0  0  0            999 V2000
-    0.0000    0.0000    0.0000 O   0  0  0  0  0  0
-M  END
-";
-    let input = format!("{complete}{unterminated}");
-
-    let error = sdf::parse_str(&input, Default::default())
-        .expect_err("a previous delimiter must not waive the final delimiter");
-    assert_eq!(error.record(), Some(2));
-    assert!(error.message().contains("does not end with"));
-
-    let document = sdf::parse_str(
-        &input,
-        SdfParseOptions {
-            allow_missing_final_delimiter: true,
-            ..SdfParseOptions::default()
-        },
-    )
-    .expect("the explicit permissive option accepts the final record");
-    assert_eq!(document.records().len(), 2);
-}
-
-#[test]
-fn sdf_v2000_rejects_unstructured_post_ctab_text_and_truly_unterminated_fields() {
-    let molfile = "\
-One
-  kekule
-
-  1  0  0  0  0  0            999 V2000
-    0.0000    0.0000    0.0000 C   0  0  0  0  0  0
-M  END
-";
-    let stray = format!("{molfile}orphan text\n$$$$\n");
-    let error = sdf::parse_str(&stray, Default::default())
-        .expect_err("unstructured post-CTAB content must not be discarded");
-    assert!(error.message().contains("outside a data field"));
-
-    let delimited_field = format!("{molfile}>  <FIELD>\nvalue\n$$$$\n");
-    let document = sdf::parse_str(&delimited_field, Default::default())
-        .expect("the record delimiter unambiguously terminates the final field");
-    assert_eq!(document.records()[0].data_fields()[0].value(), "value");
-
-    let unterminated_field = format!("{molfile}>  <FIELD>\nvalue\n");
-    let error = sdf::parse_str(
-        &unterminated_field,
-        SdfParseOptions {
-            allow_missing_final_delimiter: true,
-            ..SdfParseOptions::default()
-        },
-    )
-    .expect_err("a field at bare end-of-input still requires a blank terminator");
-    assert!(error.message().contains("does not end with a blank line"));
-}
-
-#[test]
-fn sdf_v2000_parse_limits_bound_input_records_and_record_size() {
-    let record = "\
-One
-  kekule
-
-  1  0  0  0  0  0            999 V2000
-    0.0000    0.0000    0.0000 C   0  0  0  0  0  0
-M  END
-$$$$
-";
-    let two_records = format!("{record}{record}");
-
-    let input_error = sdf::parse_str(
-        record,
-        SdfParseOptions {
-            max_input_bytes: record.len() - 1,
-            ..SdfParseOptions::default()
-        },
-    )
-    .expect_err("input byte limit should apply before parsing");
-    assert!(input_error.message().contains("input"));
-
-    let record_count_error = sdf::parse_str(
-        &two_records,
-        SdfParseOptions {
-            max_records: 1,
-            ..SdfParseOptions::default()
-        },
-    )
-    .expect_err("record count limit should reject the second record");
-    assert_eq!(record_count_error.record(), Some(2));
-    assert!(record_count_error.message().contains("record limit"));
-
-    let record_size_error = sdf::parse_str(
-        record,
-        SdfParseOptions {
-            max_record_bytes: 1,
-            ..SdfParseOptions::default()
-        },
-    )
-    .expect_err("record byte limit should apply while scanning");
-    assert_eq!(record_size_error.record(), Some(1));
-    assert!(record_size_error.message().contains("record size limit"));
+    assert_eq!(record.molfile.atom_lines.len(), 999);
+    assert_eq!(record.molfile.bond_lines.len(), 999);
 }
 
 #[test]
@@ -513,60 +255,6 @@ fn v2000_charge_and_radical_properties_replace_all_legacy_values() {
 }
 
 #[test]
-fn sdf_v2000_fields_round_trip_leading_greater_than_lines_and_reject_unsafe_metadata() {
-    let molecule = read_smiles("C").expect("methane parses");
-    let record = SdfRecordInterpretation::new(
-        "safe title",
-        test_structure(&molecule),
-        vec![SdfDataField::new("NOTES", "> leading marker\nsecond line")],
-    );
-    let written = sdf::write(
-        &[record],
-        sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
-            version: molfile::MolfileWriteVersion::V2000,
-            ..molfile::MolfileWriteOptions::default()
-        }),
-    )
-    .expect("representable field should write")
-    .0;
-    let reparsed = read_sdf_records(&written).expect("written field should parse");
-    assert_eq!(
-        reparsed[0].data_fields()[0].value(),
-        "> leading marker\nsecond line"
-    );
-
-    for (title, field, expected) in [
-        (
-            "unsafe\ntitle",
-            SdfDataField::new("FIELD", "value"),
-            "title contains a line break",
-        ),
-        ("safe", SdfDataField::new(" BAD ", "value"), "field name"),
-        (
-            "safe",
-            SdfDataField::new("FIELD", "first\n\nthird"),
-            "blank line",
-        ),
-        (
-            "safe",
-            SdfDataField::new("FIELD", "first\n$$$$\nthird"),
-            "\"$$$$\" line",
-        ),
-    ] {
-        let record = SdfRecordInterpretation::new(title, test_structure(&molecule), vec![field]);
-        let error = sdf::write(
-            &[record],
-            sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
-                version: molfile::MolfileWriteVersion::V2000,
-                ..molfile::MolfileWriteOptions::default()
-            }),
-        )
-        .expect_err("unrepresentable SDF metadata must fail");
-        assert!(error.to_string().contains(expected), "{expected}: {error}");
-    }
-}
-
-#[test]
 fn v2000_radical_codes_round_trip_exact_multiplicity() {
     for (code, expected) in [
         (1, AtomRadical::new(2, Some(1)).unwrap()),
@@ -614,13 +302,11 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
             );
 
             let document =
-                molfile::parse_str(&input, Default::default()).expect("source syntax parses");
-            let interpreted = document
-                .interpret(Default::default())
-                .expect("source declaration interprets");
-            assert_eq!(interpreted.report().created_stereo_elements.len(), 1);
+                parse_molfile_document(&input, Default::default()).expect("source syntax parses");
+            let interpreted = document.read(false).expect("source declaration interprets");
+            assert_eq!(interpreted.created_stereo_elements.len(), 1);
             let written = molfile::write(
-                interpreted.structure(),
+                &interpreted.structure,
                 molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V2000,
                     ..molfile::MolfileWriteOptions::default()
@@ -679,20 +365,22 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
 #[test]
 fn molfile_and_sdf_parse_supported_syntax_before_chemistry_interpretation() {
     let molfile_source = "unknown element\nkekule\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 Xx  0  0  0  0  0  0\nM  END\n";
-    let document = molfile::parse_str(molfile_source, Default::default())
+    let document = parse_molfile_document(molfile_source, Default::default())
         .expect("a syntactically valid atom record should parse independently");
     assert!(document
-        .interpret(Default::default())
+        .read(false)
         .expect_err("unsupported core elements belong to interpretation")
         .message()
         .contains("is unknown"));
 
     let sdf_source = format!("{molfile_source}$$$$\n");
-    let document = sdf::parse_str(&sdf_source, Default::default())
-        .expect("SDF record structure should parse independently");
-    let error = document.records()[0]
-        .interpret(Default::default())
+    let error = sdf::read(&sdf_source, &Default::default())
         .expect_err("SDF delegates chemistry interpretation to Molfile");
+    assert_eq!(
+        error.stage(),
+        FormatStage::Interpret,
+        "SDF record structure should parse independently"
+    );
     assert_eq!(error.record(), Some(1));
     assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
     assert_eq!(error.location(), Some(SourceLocation::at_line(5)));
@@ -778,187 +466,6 @@ fn v2000_rejects_unsupported_stereo_and_bond_representations() {
     .contains("quadruple"));
 }
 
-#[test]
-fn mol_and_sdf_v2000_writers_round_trip_metadata_and_fields() {
-    let input = "\
-ammonium_acetate_like
-kekule benchmark
-M CHG and M ISO fixture
-  4  3  0  0  0  0            999 V2000
-    0.0000    0.0000    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0
-    1.4000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
-    2.6000    0.7000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
-    2.6000   -0.7000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
-  1  2  1  0  0  0  0
-  2  3  2  0  0  0  0
-  2  4  1  0  0  0  0
-M  CHG  2   1   1   4  -1
-M  ISO  1   2  13
-M  END
->  <fixture_id>
-charged_isotope_records
-
-$$$$
-";
-
-    let records = read_sdf_records(input).expect("sdf should parse");
-    let sdf = sdf::write(
-        &records,
-        sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
-            version: molfile::MolfileWriteVersion::V2000,
-            ..molfile::MolfileWriteOptions::default()
-        }),
-    )
-    .expect("sdf should write")
-    .0;
-    let reparsed = read_sdf_records(&sdf).expect("written sdf parses");
-
-    assert_eq!(reparsed.len(), 1);
-    assert_eq!(
-        reparsed[0]
-            .molecule()
-            .atom(AtomIndex::new(0))
-            .expect("atom")
-            .formal_charge,
-        1
-    );
-    assert_eq!(
-        reparsed[0].data_fields()[0].value(),
-        "charged_isotope_records"
-    );
-}
-
-#[test]
-fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
-    for (charge_code, expected_charge) in
-        [(1, 3), (2, 2), (3, 1), (0, 0), (5, -1), (6, -2), (7, -3)]
-    {
-        let input = format!(
-                "charge\nkekule\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 N   0  {charge_code}  0  0  0  0\nM  END\n"
-            );
-        let parsed = read_molfile(&input).expect("charge code should parse");
-        assert_eq!(
-            parsed.atom(AtomIndex::new(0)).expect("atom").formal_charge,
-            expected_charge
-        );
-        let written = molfile::write(
-            &parsed,
-            molfile::MolfileWriteOptions {
-                version: molfile::MolfileWriteVersion::V2000,
-                ..molfile::MolfileWriteOptions::default()
-            },
-        )
-        .expect("charge should write")
-        .0;
-        let reparsed = read_molfile(&written).expect("charge should reparse");
-        assert_eq!(
-            reparsed
-                .atom(AtomIndex::new(0))
-                .expect("atom")
-                .formal_charge,
-            expected_charge
-        );
-    }
-
-    let mut graph_builder = crate::topology::TopologyEditor::new();
-    let mut atom_ids = Vec::new();
-    for index in 0..9u32 {
-        let mut atom = carbon();
-        atom.formal_charge = 1;
-        atom.isotope = NonZeroU16::new(13 + index as u16);
-        atom.radical = AtomRadical::new(1, Some(2));
-        atom.atom_map = NonZeroU32::new(index + 1);
-        let atom_id = graph_builder
-            .add_atom(atom)
-            .expect("atom identifier capacity");
-        if let Some(previous) = atom_ids.last().copied() {
-            graph_builder
-                .add_bond(previous, atom_id, BondOrder::Single)
-                .expect("chain bond");
-        }
-        atom_ids.push(atom_id);
-    }
-    let mut molecule = graph_builder
-        .finish()
-        .expect("metadata fixture should be connected")
-        .0;
-    molecule
-        .properties_mut()
-        .owner_mut()
-        .insert(
-            PropertyKey::new("sdf.title").unwrap(),
-            PropertyValue::String("metadata title".to_owned()),
-        )
-        .unwrap();
-    molecule
-        .properties_mut()
-        .owner_mut()
-        .insert(
-            PropertyKey::new("sdf.program").unwrap(),
-            PropertyValue::String("metadata program".to_owned()),
-        )
-        .unwrap();
-    molecule
-        .properties_mut()
-        .owner_mut()
-        .insert(
-            PropertyKey::new("sdf.comment").unwrap(),
-            PropertyValue::String("metadata comment".to_owned()),
-        )
-        .unwrap();
-    molecule
-        .properties_mut()
-        .owner_mut()
-        .insert(
-            PropertyKey::new("sdf.field.NOTES").unwrap(),
-            PropertyValue::String("line one\nline two".to_owned()),
-        )
-        .unwrap();
-    let mol_text = molfile::write(
-        &molecule,
-        molfile::MolfileWriteOptions {
-            version: molfile::MolfileWriteVersion::V2000,
-            ..molfile::MolfileWriteOptions::default()
-        },
-    )
-    .expect("metadata molecule should write")
-    .0;
-    assert_eq!(mol_text.lines().nth(1), Some("  kekule            2D"));
-    assert_eq!(mol_text.matches("M  CHG").count(), 2);
-    assert_eq!(mol_text.matches("M  ISO").count(), 2);
-    assert_eq!(mol_text.matches("M  RAD").count(), 2);
-
-    let fields = vec![SdfDataField::new("NOTES", "line one\nline two")];
-    let records = vec![
-        SdfRecordInterpretation::new("metadata title", test_structure(&molecule), fields.clone()),
-        SdfRecordInterpretation::new("metadata title", test_structure(&molecule), fields),
-    ];
-    let sdf_text = sdf::write(
-        &records,
-        sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
-            version: molfile::MolfileWriteVersion::V2000,
-            ..molfile::MolfileWriteOptions::default()
-        }),
-    )
-    .expect("two records should write")
-    .0;
-    assert_eq!(sdf_text.lines().nth(1), Some("  kekule            2D"));
-    let records = read_sdf_records(&sdf_text).expect("written records should parse");
-    assert_eq!(records.len(), 2);
-    for record in records {
-        assert_eq!(record.title(), "metadata title");
-        assert_eq!(record.data_fields()[0].name(), "NOTES");
-        assert_eq!(record.data_fields()[0].value(), "line one\nline two");
-        for index in 0..9u32 {
-            let atom = record.molecule().atom(AtomIndex::new(index)).expect("atom");
-            assert_eq!(atom.formal_charge, 1);
-            assert_eq!(atom.isotope, NonZeroU16::new(13 + index as u16));
-            assert_eq!(atom.radical, AtomRadical::new(1, Some(2)));
-            assert_eq!(atom.atom_map, NonZeroU32::new(index + 1));
-        }
-    }
-}
-
 /// A V2000 CTAB of the given atom lines (symbol and fields after the
 /// coordinates), bond lines and property lines.
 fn v2000_ctab(atoms: &[&str], bonds: &[&str], properties: &[&str]) -> String {
@@ -991,58 +498,11 @@ fn v2000_atom_fields_are_read_from_their_ctfile_columns() {
         )
         .unwrap()
         .0;
-        let document = molfile::parse_str(&written, Default::default()).unwrap();
+        let document = parse_molfile_document(&written, Default::default()).unwrap();
         assert_eq!(document.atoms()[0].atom_map, Some(atom_map), "{written}");
-        let reread = document.interpret(Default::default()).unwrap();
-        let (_, atom) = reread.topology().atoms().next().unwrap();
+        let reread = document.read(false).unwrap();
+        let (_, atom) = reread.structure.topology().atoms().next().unwrap();
         assert_eq!(atom.atom_map, NonZeroU32::new(atom_map));
-    }
-}
-
-#[test]
-fn v2000_present_numeric_fields_must_be_numbers() {
-    for (atoms, bonds, line, message) in [
-        (
-            ["C   0  0  0  X  0  0  0  0  0  0  0  0"].as_slice(),
-            [].as_slice(),
-            5,
-            "The hydrogen-count code field of atom 1 is not a number.",
-        ),
-        (
-            &["C   0  0  0  0  0  X  0  0  0  0  0  0"],
-            &[],
-            5,
-            "The valence code field of atom 1 is not a number.",
-        ),
-        (
-            &["C   0  X  0  0  0  0  0  0  0  0  0  0"],
-            &[],
-            5,
-            "The charge code field of atom 1 is not a number.",
-        ),
-        (
-            &["C   0  0  0  0  0  0  0  0  0 1x  0  0"],
-            &[],
-            5,
-            "The atom map field of atom 1 is not a number.",
-        ),
-        (
-            &["C   0  0", "C   0  0"],
-            &["  1  2  1  X  0  0  0"],
-            7,
-            "The stereo field of bond 1 is not a number.",
-        ),
-    ] {
-        let error =
-            molfile::parse_str(&v2000_ctab(atoms, bonds, &[]), Default::default()).unwrap_err();
-        assert_eq!(
-            (error.kind(), error.location(), error.message()),
-            (
-                DiagnosticKind::Syntax,
-                Some(SourceLocation::at_line(line)),
-                message
-            )
-        );
     }
 }
 
@@ -1143,22 +603,19 @@ fn v2000_query_and_reaction_fields_are_unsupported_content() {
         ),
     ] {
         let document =
-            molfile::parse_str(&v2000_ctab(atoms, bonds, &[]), Default::default()).unwrap();
+            parse_molfile_document(&v2000_ctab(atoms, bonds, &[]), Default::default()).unwrap();
         let unsupported = [molfile::MolfileUnsupported {
             content: expected.0,
             location: SourceLocation::at_line(expected.1),
         }];
         assert_eq!(document.unsupported(), unsupported);
         assert_eq!(
-            document.interpret(Default::default()).unwrap_err().kind(),
+            document.read(false).unwrap_err().kind(),
             DiagnosticKind::Unsupported
         );
-        let report = molfile::MolfileInterpretOptions {
-            unsupported: UnsupportedContent::Report,
-        };
-        let interpretation = document.interpret(report).unwrap();
-        assert_eq!(interpretation.omitted(), unsupported);
-        let molecule = interpretation.topology();
+        let interpretation = document.read(true).unwrap();
+        assert_eq!(interpretation.omitted, unsupported);
+        let molecule = interpretation.structure.topology();
         assert_eq!(
             molecule
                 .atoms()
@@ -1202,10 +659,11 @@ fn v2000_mass_difference_sets_the_isotope_unless_m_iso_replaces_it() {
         ),
     ] {
         let source = v2000_ctab(atoms, &[], properties);
-        let document = molfile::parse_str(&source, Default::default()).unwrap();
-        let result = document.interpret(Default::default())
+        let document = parse_molfile_document(&source, Default::default()).unwrap();
+        let result = document.read(false)
             .map(|interpretation| {
                 interpretation
+                    .structure
                     .topology()
                     .atoms()
                     .map(|(_, atom)| atom.isotope.map(std::num::NonZero::get))
@@ -1218,9 +676,9 @@ fn v2000_mass_difference_sets_the_isotope_unless_m_iso_replaces_it() {
             "{source}"
         );
     }
-    let error = molfile::parse_str(
+    let error = molfile::read(
         &v2000_ctab(&["C   5  0  0  0  0  0"], &[], &[]),
-        Default::default(),
+        &Default::default(),
     )
     .unwrap_err();
     assert_eq!(

@@ -43,9 +43,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let usage = "usage: clean_up <ligand.sdf> [environment.cif] [--whole]";
     let ligand_path = paths.first().ok_or(usage)?;
 
-    let document = sdf::parse_str(&fs::read_to_string(ligand_path)?, Default::default())?;
-    let record = document.records().first().ok_or("no SDF records")?;
-    let ligand = record.interpret(Default::default())?.into_structure();
+    let ligand = sdf::records(fs::File::open(ligand_path)?, &Default::default())
+        .next()
+        .ok_or("no SDF records")??
+        .molfile
+        .structure;
     let (mut system, ligand_ids) = match paths.get(1) {
         Some(path) => {
             let environment = mmcif::parse_str(&fs::read_to_string(path)?, Default::default())?

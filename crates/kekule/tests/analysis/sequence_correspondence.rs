@@ -212,7 +212,9 @@ fn a_selection_without_a_polymer_chain_is_refused_by_side() {
 /// A topology of lone carbons in chain A, one residue per name, with the
 /// residue's atoms named `CA`; residue 2 has `atoms_in_second` of them.
 fn carbons(names: &[&str], atoms_in_second: usize) -> Arc<Topology> {
-    let carbon = kekule::smiles::to_topology("C").unwrap();
+    let carbon = kekule::smiles::read("C", &Default::default())
+        .unwrap()
+        .topology;
     let mut editor = TopologyEditor::new();
     let chain = editor.add_chain("A", None).unwrap();
     for (index, name) in names.iter().enumerate() {

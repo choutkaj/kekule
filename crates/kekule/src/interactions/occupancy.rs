@@ -101,7 +101,7 @@ impl Scope {
 /// use kekule::structure::{Structure, Positions};
 /// use kekule::topology::AtomSelection;
 ///
-/// let topology = kekule::smiles::to_topology("O.O")?;
+/// let topology = kekule::smiles::read("O.O", &Default::default())?.topology;
 /// let features = InteractionFeatures::new(topology.clone(), None)?;
 /// let all = AtomSelection::all(topology.clone());
 /// let criteria = InteractionCriteria::default();

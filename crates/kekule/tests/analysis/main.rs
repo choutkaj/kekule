@@ -13,6 +13,7 @@ mod dssp;
 mod errors;
 mod frames;
 mod interaction_criteria;
+mod interaction_features;
 mod interactions;
 mod label_correspondence;
 mod label_correspondence_fits;

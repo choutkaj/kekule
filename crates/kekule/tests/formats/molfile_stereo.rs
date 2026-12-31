@@ -1,8 +1,8 @@
 //! Molfile stereo marks and the chiral flag at interpretation.
 
-use kekule::diagnostics::{DiagnosticKind, Severity, SourceLocation};
+use kekule::diagnostics::{DiagnosticKind, FormatStage, Severity, SourceLocation};
 use kekule::molecule::ImplicitHydrogens;
-use kekule::molfile::{self, MolfileInterpretation, MolfileInterpretationReport};
+use kekule::molfile::{self, MolfileRead};
 use kekule::perception::Perception;
 use kekule::stereo::marks::UnrepresentableStereoReason;
 use kekule::stereo::{self, StereoCarrier, StereoDescriptor, StereoElementKind};
@@ -30,11 +30,8 @@ fn v2000(atoms: &[(&str, f64, f64)], bonds: &[(usize, usize, u8, u8)], chiral: b
     text
 }
 
-fn interpret(text: &str) -> MolfileInterpretation {
-    molfile::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap_or_else(|error| panic!("{error}\n{text}"))
+fn interpret(text: &str) -> MolfileRead {
+    molfile::read(text, &Default::default()).unwrap_or_else(|error| panic!("{error}\n{text}"))
 }
 
 /// Bromochlorofluoromethane with a wedge from carbon to fluorine.
@@ -54,8 +51,8 @@ fn wedged_center(chiral: bool) -> String {
 #[test]
 fn an_unset_chiral_flag_keeps_wedged_stereo_and_reports_it() {
     let interpretation = interpret(&wedged_center(false));
-    let report = interpretation.report();
-    let molecule = interpretation.topology();
+    let report = &interpretation;
+    let molecule = interpretation.structure.topology();
     let elements = molecule
         .stereo_elements()
         .filter(|(_, element)| element.is_specified())
@@ -73,13 +70,13 @@ fn an_unset_chiral_flag_keeps_wedged_stereo_and_reports_it() {
     assert_eq!((issue.location(), issue.atoms()), (None, &[][..]));
 
     let interpretation = interpret(&wedged_center(true));
-    assert!(interpretation.report().issues.is_empty());
-    let molecule = interpretation.topology();
+    assert!(interpretation.issues.is_empty());
+    let molecule = interpretation.structure.topology();
     assert_eq!(molecule.stereo_elements().count(), 1);
 
     // Without stereo, the flag means nothing.
     let unmarked = wedged_center(false).replace("  1  2  1  1", "  1  2  1  0");
-    assert!(interpret(&unmarked).report().issues.is_empty());
+    assert!(interpret(&unmarked).issues.is_empty());
 }
 
 #[test]
@@ -114,10 +111,10 @@ fn wedges_at_atoms_without_stereo_are_dropped() {
     for (atoms, bonds) in cases {
         let text = v2000(&atoms, &bonds, true);
         let interpretation = interpret(&text);
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         assert_eq!(molecule.stereo_elements().count(), 0, "{text}");
         assert!(bonds.iter().any(|bond| bond.3 != 0), "{text}");
-        assert_eq!(interpretation.report().issues, [], "{text}");
+        assert_eq!(interpretation.issues, [], "{text}");
     }
 }
 
@@ -127,7 +124,7 @@ fn an_unset_chiral_flag_on_3d_coordinates_is_not_reported() {
     // programs write it: the flag unset and no marks.
     let text = "conformation\n  kekule            3D\n\n  5  4  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n    0.6000    0.6000    0.6000 F   0  0  0  0  0  0\n    0.6000   -0.6000   -0.6000 Cl  0  0  0  0  0  0\n   -0.6000    0.6000   -0.6000 Br  0  0  0  0  0  0\n   -0.6000   -0.6000    0.6000 H   0  0  0  0  0  0\n  1  2  1  0  0  0  0\n  1  3  1  0  0  0  0\n  1  4  1  0  0  0  0\n  1  5  1  0  0  0  0\nM  END\n";
     let interpretation = interpret(text);
-    let molecule = interpretation.topology();
+    let molecule = interpretation.structure.topology();
     assert_eq!(
         molecule
             .stereo_elements()
@@ -135,7 +132,7 @@ fn an_unset_chiral_flag_on_3d_coordinates_is_not_reported() {
             .count(),
         1
     );
-    assert!(interpretation.report().issues.is_empty());
+    assert!(interpretation.issues.is_empty());
 }
 
 /// The atoms of a regular hexagon of carbons, 1.4 Å from `center`, the
@@ -204,8 +201,8 @@ fn axis_wedges_on_aromatic_bonds_do_not_depend_on_the_kekule_structure() {
     let axis = |marked: usize, stereo: u8| {
         let text = biphenyl(marked, stereo);
         let interpretation = interpret(&text);
-        assert!(interpretation.report().issues.is_empty(), "{text}");
-        let molecule = interpretation.topology();
+        assert!(interpretation.issues.is_empty(), "{text}");
+        let molecule = interpretation.structure.topology();
         let elements = molecule
             .stereo_elements()
             .map(|(_, element)| element.clone())
@@ -232,12 +229,12 @@ fn conflicting_axis_wedges_are_dropped_and_reported() {
     // configurations.
     let text = biphenyl(2, 1).replace("  1  6  4  0", "  1  6  4  1");
     let interpretation = interpret(&text);
-    let molecule = interpretation.topology();
+    let molecule = interpretation.structure.topology();
     assert_eq!(molecule.stereo_elements().count(), 0, "{text}");
-    let report = interpretation.report();
+    let report = &interpretation;
     // Sixteen atoms, then the axis bond is the seventeenth bond.
-    let axis = report.bond_mappings[16];
-    assert_eq!(axis.location, SourceLocation::at_line(37));
+    let axis = report.bond_lines[16];
+    assert_eq!(axis, SourceLocation::at_line(37));
     let [issue] = report.issues.as_slice() else {
         panic!("{:?}\n{text}", report.issues);
     };
@@ -246,7 +243,7 @@ fn conflicting_axis_wedges_are_dropped_and_reported() {
         "The axis bond at line 37 has 2 conflicting wedge marks. Its configuration is not read."
     );
     assert_eq!(issue.severity(), Severity::Warning);
-    assert_eq!(issue.location(), Some(axis.location));
+    assert_eq!(issue.location(), Some(axis));
     assert_eq!(issue.atoms(), [AtomIndex::new(0), AtomIndex::new(8)]);
 }
 
@@ -317,16 +314,16 @@ fn wedges_marking_stereo_kekule_cannot_represent_are_reported() {
     for (atoms, bonds, reason) in cases {
         let text = v2000(&atoms, &bonds, true);
         let interpretation = interpret(&text);
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         assert_eq!(molecule.stereo_elements().count(), 0, "{text}");
         let marked = bonds
             .iter()
             .position(|bond| bond.3 != 0)
             .expect("one marked bond");
-        let report = interpretation.report();
-        let mapping = report.bond_mappings[marked];
+        let report = &interpretation;
+        let mapping = report.bond_lines[marked];
         let line = 5 + atoms.len() + marked;
-        assert_eq!(mapping.location, SourceLocation::at_line(line), "{text}");
+        assert_eq!(mapping, SourceLocation::at_line(line), "{text}");
         let [issue] = report.issues.as_slice() else {
             panic!("{:?}\n{text}", report.issues);
         };
@@ -336,7 +333,7 @@ fn wedges_marking_stereo_kekule_cannot_represent_are_reported() {
             "{text}"
         );
         assert_eq!(issue.severity(), Severity::Warning, "{text}");
-        assert_eq!(issue.location(), Some(mapping.location), "{text}");
+        assert_eq!(issue.location(), Some(mapping), "{text}");
         // The marked atom is the first; the bond's other end is the second
         // atom of its record.
         let other = AtomIndex::new(u32::try_from(bonds[marked].1 - 1).unwrap());
@@ -345,11 +342,14 @@ fn wedges_marking_stereo_kekule_cannot_represent_are_reported() {
 }
 
 /// The published molecule and report of a one-component record.
-fn read_with_report(text: &str) -> (Topology, MolfileInterpretationReport) {
+fn read_with_report(text: &str) -> (Topology, MolfileRead) {
     let interpretation = interpret(text);
-    assert_eq!(interpretation.topology().molecule_count(), 1, "{text}");
-    let (structure, report, _) = interpretation.into_parts();
-    (structure.topology().clone(), report)
+    assert_eq!(
+        interpretation.structure.topology().molecule_count(),
+        1,
+        "{text}"
+    );
+    (interpretation.structure.topology().clone(), interpretation)
 }
 
 fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
@@ -430,18 +430,17 @@ fn bond_stereo_needs_enough_source_context() {
     };
     for stereo_code in [1, 4, 6] {
         let interpretation = interpret(&input(1, stereo_code));
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         assert_eq!(molecule.stereo_elements().count(), 0);
-        assert_eq!(
-            interpretation.report().issues,
-            [],
-            "stereo code {stereo_code}"
-        );
+        assert_eq!(interpretation.issues, [], "stereo code {stereo_code}");
     }
-    let error = molfile::parse_str(&input(2, 3), Default::default())
-        .expect("bond stereo syntax should parse")
-        .interpret(Default::default())
+    let error = molfile::read(&input(2, 3), &Default::default())
         .expect_err("under-specified stereo must not publish a molecule");
+    assert_eq!(
+        error.stage(),
+        FormatStage::Interpret,
+        "bond stereo syntax should parse"
+    );
     assert_eq!(error.kind(), DiagnosticKind::Chemistry);
     assert_eq!(error.location(), Some(SourceLocation::at_line(7)));
     let text = chain_text(&error);
@@ -454,7 +453,7 @@ fn omitted_tetrahedral_hydrogens_come_from_source_valence() {
         let input = format!(
             "stereo hydrogen\nkekule\n\n  4  3  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 {symbol:<3} 0  0  0  0  0  0\n    1.0000    0.0000    0.0000 F   0  0  0  0  0  0\n   -1.0000    0.0000    0.0000 Cl  0  0  0  0  0  0\n    0.0000    1.0000    0.0000 Br  0  0  0  0  0  0\n  1  2  1  1  0  0  0\n  1  3  1  0  0  0  0\n  1  4  1  0  0  0  0\nM  END\n"
         );
-        let molecule = interpret(&input).into_topology();
+        let molecule = interpret(&input).structure.shared_topology();
         if symbol == "N" {
             // An amine nitrogen inverts, so its wedge marks no stereo center.
             assert_eq!(molecule.stereo_elements().count(), 0);
@@ -564,7 +563,7 @@ fn redundant_wedges_preserve_consistent_and_unknown_configurations() {
     let source = wedged_tetrahedron("C", 0, false)
         .replace("   -1.0000    0.0000", "   -0.5000    0.8660")
         .replace("    0.0000    1.0000", "   -0.5000   -0.8660");
-    let original = interpret(&source).into_topology();
+    let original = interpret(&source).structure.shared_topology();
     let redundant = source.replace("  1  3  1  0", "  1  3  1  1");
     let (molecule, report) = read_with_report(&redundant);
     assert!(report.issues.is_empty());
@@ -574,7 +573,7 @@ fn redundant_wedges_preserve_consistent_and_unknown_configurations() {
     );
 
     let unknown = source.replace("  1  3  1  0", "  1  3  1  4");
-    let molecule = interpret(&unknown).into_topology();
+    let molecule = interpret(&unknown).structure.shared_topology();
     assert!(molecule
         .stereo_elements()
         .next()
@@ -634,9 +633,9 @@ fn a_wedge_at_a_protonated_amine_is_dropped() {
     ];
     let text = v2000(&atoms, &bonds, true).replace("M  END", "M  CHG  1   1   1\nM  END");
     let interpretation = interpret(&text);
-    let molecule = interpretation.topology();
+    let molecule = interpretation.structure.topology();
     assert_eq!(molecule.stereo_elements().count(), 0);
-    assert_eq!(interpretation.report().issues, []);
+    assert_eq!(interpretation.issues, []);
 }
 
 #[test]
@@ -658,8 +657,15 @@ fn a_wedge_at_a_center_with_two_equivalent_ligands_is_dropped() {
         (5, 6, 1, 0),
     ];
     let interpretation = interpret(&v2000(&atoms, &bonds, true));
-    assert_eq!(interpretation.topology().stereo_elements().count(), 0);
-    assert_eq!(interpretation.report().issues, []);
+    assert_eq!(
+        interpretation
+            .structure
+            .topology()
+            .stereo_elements()
+            .count(),
+        0
+    );
+    assert_eq!(interpretation.issues, []);
 }
 
 /// N-methyl-N-ethyl-2-phenylethylamine as RDKit writes it from 3D, with an
@@ -710,9 +716,9 @@ fn a_parity_at_an_amine_nitrogen_is_dropped() {
     // so neither the parity nor the hash marks a stereocenter.
     for protonated in [true, false] {
         let interpretation = interpret(&amine_with_parity(protonated));
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         assert_eq!(molecule.stereo_elements().count(), 0, "{protonated}");
-        assert_eq!(interpretation.report().issues, [], "{protonated}");
+        assert_eq!(interpretation.issues, [], "{protonated}");
     }
 }
 
@@ -743,8 +749,15 @@ M  V30 END CTAB
 M  END
 ";
     let interpretation = interpret(text);
-    assert_eq!(interpretation.topology().stereo_elements().count(), 0);
-    assert_eq!(interpretation.report().issues, []);
+    assert_eq!(
+        interpretation
+            .structure
+            .topology()
+            .stereo_elements()
+            .count(),
+        0
+    );
+    assert_eq!(interpretation.issues, []);
 }
 
 #[test]
@@ -759,15 +772,12 @@ fn v3000_stereo_groups_may_span_molecules() {
         &[(1, 2, 1, 1), (1, 3, 1, 0), (1, 4, 1, 0)],
         false,
     );
-    let interpreted = molfile::parse_str(&one, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let interpreted = molfile::read(&one, &Default::default()).unwrap();
     let v3000 = molfile::MolfileWriteOptions {
         version: molfile::MolfileWriteVersion::V3000,
         ..molfile::MolfileWriteOptions::default()
     };
-    let source = molfile::write(interpreted.structure(), v3000)
+    let source = molfile::write(&interpreted.structure, v3000)
         .unwrap()
         .0
         .replace("COUNTS 4 3", "COUNTS 8 6")
@@ -788,28 +798,26 @@ fn v3000_stereo_groups_may_span_molecules() {
             "M  V30 END CTAB",
             &format!("M  V30 BEGIN COLLECTION\nM  V30 {group} ATOMS=(2 1 5)\nM  V30 END COLLECTION\nM  V30 END CTAB"),
         );
-        let interpreted = molfile::parse_str(&source, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
-        let topology = interpreted.topology();
+        let interpreted = molfile::read(&source, &Default::default()).unwrap();
+        let topology = interpreted.structure.topology();
         assert_eq!(topology.molecule_count(), 2, "{group}");
         // One group holds the centers of both molecules.
         let groups = topology.stereo_groups().collect::<Vec<_>>();
         assert_eq!(groups.len(), 1, "{group}");
         assert_eq!(groups[0].1.kind, kind, "{group}");
         assert_eq!(groups[0].1.members.len(), 2, "{group}");
-        let output = molfile::write(interpreted.structure(), v3000).unwrap().0;
+        let output = molfile::write(&interpreted.structure, v3000).unwrap().0;
         assert_eq!(output.matches(group).count(), 1, "{group}");
         assert!(
             output.contains(&format!("{group} ATOMS=(2 1 5)")),
             "{group}"
         );
-        let again = molfile::parse_str(&output, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
-        assert_eq!(again.topology().molecule_count(), 2, "{group}");
-        assert_eq!(again.topology().stereo_groups().count(), 1, "{group}");
+        let again = molfile::read(&output, &Default::default()).unwrap();
+        assert_eq!(again.structure.topology().molecule_count(), 2, "{group}");
+        assert_eq!(
+            again.structure.topology().stereo_groups().count(),
+            1,
+            "{group}"
+        );
     }
 }

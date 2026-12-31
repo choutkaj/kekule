@@ -304,7 +304,9 @@ impl NaglModel {
         // Entries input preparation rejects can never be selected. Ash's ten
         // pairs of entries sharing one molecule carry identical charges.
         let graphs = lookup.iter().enumerate().filter_map(|(position, entry)| {
-            let topology = kekule::smiles::to_topology(&entry.mapped_smiles).ok()?;
+            let topology = kekule::smiles::read(&entry.mapped_smiles, &Default::default())
+                .map(|read| read.topology)
+                .ok()?;
             let molecule = topology.molecule(0).filter(|_| topology.is_connected())?;
             let prepared = prepare_molecule(molecule).ok()?;
             Some((prepared.topology, prepared.perception, position))
@@ -400,16 +402,18 @@ impl NaglModel {
         }
         if let Some(position) = self.index.select(prepared.perceived())? {
             let entry = &self.lookup[position];
-            let components = kekule::smiles::to_topology(&entry.mapped_smiles).map_err(|e| {
-                Error::caused(
-                    NaglErrorKind::Model,
-                    format!(
-                        "Cannot read the SMILES {:?} of a lookup entry.",
-                        entry.mapped_smiles
-                    ),
-                    e,
-                )
-            })?;
+            let components = kekule::smiles::read(&entry.mapped_smiles, &Default::default())
+                .map(|read| read.topology)
+                .map_err(|e| {
+                    Error::caused(
+                        NaglErrorKind::Model,
+                        format!(
+                            "Cannot read the SMILES {:?} of a lookup entry.",
+                            entry.mapped_smiles
+                        ),
+                        e,
+                    )
+                })?;
             let Some(component) = components.molecule(0).filter(|_| components.is_connected())
             else {
                 return Err(model_error(format!(

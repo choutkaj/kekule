@@ -1,8 +1,8 @@
-//! XYZ files as typed frames. Parsing types the count, element token, and
-//! coordinates, and keeps the comment and further columns verbatim for
-//! interpretation. A host that holds elements and positions builds the same
-//! document with [`XyzAtom::new`], [`XyzFrame::new`], and
-//! [`XyzDocument::new`].
+//! Multi-frame XYZ files as typed frames. Parsing types the count, element
+//! token, and coordinates, and keeps the comment and further columns
+//! verbatim for interpretation as a structure set. A host that holds
+//! elements and positions builds the same document with [`XyzAtom::new`],
+//! [`XyzFrame::new`], and [`XyzDocument::new`].
 
 use std::io::{BufRead, BufReader, Read};
 
@@ -17,11 +17,8 @@ use super::atom_line::AtomLine;
 use super::frame::{
     read_frame, AtomLineFault, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
 };
-use super::interpret::{interpret_xyz, interpret_xyz_structure_set};
-use super::{
-    XyzInterpretOptions, XyzInterpretation, XyzStructureSetInterpretOptions,
-    XyzStructureSetInterpretation,
-};
+use super::interpret::interpret_xyz_structure_set;
+use super::{XyzStructureSetInterpretOptions, XyzStructureSetInterpretation};
 
 /// Syntax and resource limits for parsing an XYZ file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,7 +166,7 @@ pub struct XyzDocument {
 
 impl XyzDocument {
     /// A document of `frames` in order, as a host that holds atoms rather
-    /// than XYZ text builds it, to interpret with [`Self::interpret`] or
+    /// than XYZ text builds it, to interpret with
     /// [`Self::interpret_structure_set`] as a parsed file.
     ///
     /// Each frame from [`XyzFrame::new`] takes its 1-based position in
@@ -188,8 +185,8 @@ impl XyzDocument {
     ///     XyzAtom::new(Element::H, Point3::new(-0.240, 0.927, 0.0)),
     /// ];
     /// let document = XyzDocument::new(vec![XyzFrame::new("water", atoms)]);
-    /// let interpretation = document.interpret(Default::default())?;
-    /// assert_eq!(interpretation.report().inferred_bonds.len(), 2);
+    /// let interpretation = document.interpret_structure_set(Default::default())?;
+    /// assert_eq!(interpretation.reports()[0].inferred_bonds.len(), 2);
     /// assert_eq!(document.frames()[0].atoms()[2].location().line(), 3);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -208,26 +205,6 @@ impl XyzDocument {
         &self.frames
     }
 
-    /// Interprets one frame as a [`Structure`](crate::structure::Structure) with
-    /// connectivity inferred from interatomic distances.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`FormatError`] of format
-    /// [`Format::Xyz`]: `InvalidValue` for an unknown element, a frame
-    /// without atoms, or a coordinate that is not finite or lies beyond
-    /// 1e15 Å, `Unsupported`
-    /// for further columns unless `options` reports them, `Inconsistent` when
-    /// the frame selection does not match the document, `Limit` when an atom
-    /// has more contacts than `options` allows, and `Chemistry` when the
-    /// structure cannot be published.
-    pub fn interpret(
-        &self,
-        options: XyzInterpretOptions,
-    ) -> Result<XyzInterpretation, FormatError> {
-        interpret_xyz(self, &options)
-    }
-
     /// Interprets several frames over the same atoms as an unordered
     /// [`StructureSet`](crate::structure::StructureSet), one geometry per
     /// selected frame with one report each: an XYZ file states no weights or
@@ -236,7 +213,13 @@ impl XyzDocument {
     ///
     /// # Errors
     ///
-    /// As [`Self::interpret`]. A selected frame whose atom count or element
+    /// A [`FormatError`] of format [`Format::Xyz`]: `InvalidValue` for an
+    /// unknown element, a frame without atoms, or a coordinate that is not
+    /// finite or lies beyond 1e15 Å, `Unsupported` for further columns
+    /// unless `options` reports them, `Inconsistent` when the frame
+    /// selection does not match the document, `Limit` when an atom has more
+    /// contacts than `options` allows, and `Chemistry` when the structure
+    /// cannot be published. A selected frame whose atom count or element
     /// sequence differs from the first selected frame fails with
     /// [`FormatErrorDetail::InconsistentAtomSet`](crate::diagnostics::FormatErrorDetail::InconsistentAtomSet),
     /// and one whose distances infer different bonds fails with

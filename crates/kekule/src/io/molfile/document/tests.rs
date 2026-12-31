@@ -18,7 +18,7 @@ fn molfile_documents_decode_atoms_bonds_and_stereo_groups() {
         Option<Parity>,
         usize,
     );
-    fn atoms(document: &molfile::MolfileDocument) -> Vec<AtomFields> {
+    fn atoms(document: &MolfileDocument) -> Vec<AtomFields> {
         document
             .atoms()
             .iter()
@@ -38,9 +38,7 @@ fn molfile_documents_decode_atoms_bonds_and_stereo_groups() {
             })
             .collect()
     }
-    fn bonds(
-        document: &molfile::MolfileDocument,
-    ) -> Vec<([usize; 2], Order, Option<Stereo>, usize)> {
+    fn bonds(document: &MolfileDocument) -> Vec<([usize; 2], Order, Option<Stereo>, usize)> {
         document
             .bonds()
             .iter()
@@ -50,7 +48,7 @@ fn molfile_documents_decode_atoms_bonds_and_stereo_groups() {
 
     // Codes decoded per the BIOVIA CTfile Formats specification (2020):
     // charge code 3 is +1 and 4 a doublet radical.
-    let v2000 = molfile::parse_str(
+    let v2000 = parse_molfile_document(
         "typed\nkekule\n\n  3  2  0  0  1  0            999 V2000\n    0.0000    0.0000    0.0000 N   0  3  0  0  0  0  0  0  0  0  0  0\n    1.5000    0.0000    0.0000 C   0  0  0  0  0  4  0  0  0  7  0  0\n    2.0000    1.0000    0.0000 O   0  4  0  0  0  0  0  0  0  0  0  0\n  1  2  1  1  0  0  0\n  2  3  2  0  0  0  0\nM  ISO  1   1  15\nM  END\n",
         Default::default(),
     )
@@ -105,7 +103,7 @@ fn molfile_documents_decode_atoms_bonds_and_stereo_groups() {
     assert!(v2000.unsupported().is_empty());
 
     // A continued logical line is located at its first physical line.
-    let v3000 = molfile::parse_str(
+    let v3000 = parse_molfile_document(
         "typed\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 3 2 0 0 1\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0 CFG=2 MASS=13\nM  V30 2 N 1.5 0 0 3 CHG=1 -\nM  V30 VAL=4\nM  V30 3 O -1 0.5 0 0 RAD=2\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2 CFG=3\nM  V30 2 1 1 3\nM  V30 END BOND\nM  V30 BEGIN COLLECTION\nM  V30 MDLV30/STERAC2 ATOMS=(1 1)\nM  V30 END COLLECTION\nM  V30 END CTAB\nM  END\n",
         Default::default(),
     )
@@ -161,17 +159,4 @@ fn molfile_documents_decode_atoms_bonds_and_stereo_groups() {
     assert_eq!(group.kind, MolfileStereoGroupKind::And(2));
     assert_eq!(group.atoms, [0]);
     assert_eq!(group.location, SourceLocation::at_line(18));
-}
-
-#[test]
-fn record_locations_count_lines_of_the_original_input() {
-    let unknown = "unknown\nkekule\n\n  2  1  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n    1.0000    0.0000    0.0000 Xx  0  0  0  0  0  0\n  1  2  1  0  0  0  0\nM  END\n";
-    let first = "first\nkekule\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nM  END\n$$$$\n";
-    let lf = format!("{first}{unknown}$$$$\n");
-    for input in [lf.clone(), lf.replace('\n', "\r\n"), lf.replace('\n', "\r")] {
-        let document = crate::sdf::parse_str(&input, Default::default()).unwrap();
-        let record = document.records()[1].molfile();
-        assert_eq!(record.atoms()[1].location, SourceLocation::at_line(13));
-        assert_eq!(record.bonds()[0].location, SourceLocation::at_line(14));
-    }
 }

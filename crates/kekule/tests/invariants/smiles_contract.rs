@@ -4,11 +4,7 @@ use kekule::perception::{Perceived, Perception};
 use kekule::{smiles, topology::Topology};
 
 fn molecule(input: &str) -> (Topology, Perception) {
-    let result = smiles::parse_str(input, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
-        .into_topology();
+    let result = smiles::read(input, &Default::default()).unwrap().topology;
     let perception = Perception::of(&result).unwrap();
     (result, perception)
 }

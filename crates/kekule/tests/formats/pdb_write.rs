@@ -171,8 +171,11 @@ fn chains_named_by_segment_round_trip_under_the_segment_policy() {
 
 /// Methane solvated in a 1.5 nm padded cube of water at 0.15 M salt.
 fn solvated() -> Structure {
-    let mut structure =
-        Structure::new(smiles::to_topology("C").unwrap(), Positions::zeros(1)).unwrap();
+    let mut structure = Structure::new(
+        smiles::read("C", &Default::default()).unwrap().topology,
+        Positions::zeros(1),
+    )
+    .unwrap();
     build::add_periodic_box(
         &mut structure,
         &BoxSizing::Padding {
@@ -298,7 +301,9 @@ fn chain_ids_longer_than_a_segment_fail_under_the_segment_policy() {
 fn bonds_without_a_template_are_conect_listings_by_order() {
     // Bracket atoms fix their implicit hydrogen counts, which PDB cannot
     // carry; here the counts are those a reader infers.
-    let topology = smiles::to_topology("CC(=O)[O-].[Na+]").unwrap();
+    let topology = smiles::read("CC(=O)[O-].[Na+]", &Default::default())
+        .unwrap()
+        .topology;
     let points = (0..5)
         .map(|index| Point3::new(f64::from(index) * 1.4, 0.0, 0.0))
         .collect::<Vec<_>>();
@@ -412,7 +417,7 @@ HETATM 1 O O {component} {chain} 1 . 0.000 0.000 0.000 1 {chain} 1
 #[test]
 fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
     // A bracket atom fixes its implicit hydrogen count.
-    let topology = smiles::to_topology("[CH4]").unwrap();
+    let topology = smiles::read("[CH4]", &Default::default()).unwrap().topology;
     let structure = Structure::new(topology, Positions::zeros(1)).unwrap();
     let error = pdb::write(&structure, Default::default())
         .map(|(text, _)| text)
@@ -440,7 +445,7 @@ fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
         [WriteOmission::ImplicitHydrogens { atoms: 1 }]
     );
 
-    let topology = smiles::to_topology("C$C").unwrap();
+    let topology = smiles::read("C$C", &Default::default()).unwrap().topology;
     let structure = Structure::new(topology, Positions::zeros(2)).unwrap();
     let error = pdb::write(&structure, Default::default())
         .map(|(text, _)| text)
@@ -463,7 +468,9 @@ fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
 fn interleaved_molecules_fail_until_put_in_hierarchy_order() {
     // Two methanols, the second's hydroxyl hydrogen between the first's
     // atoms: SMILES keeps the written atom order across its components.
-    let topology = smiles::to_topology("[H]1.[H]2.O1C.O2C").unwrap();
+    let topology = smiles::read("[H]1.[H]2.O1C.O2C", &Default::default())
+        .unwrap()
+        .topology;
     let molecules = topology
         .molecules()
         .map(|molecule| {
@@ -580,7 +587,7 @@ fn geometries(
 
 #[test]
 fn structure_sets_write_one_model_per_geometry() {
-    let topology = Arc::new(smiles::to_topology("C").unwrap());
+    let topology = Arc::new(smiles::read("C", &Default::default()).unwrap().topology);
     let positions = |x: f64| Positions::from_angstrom(vec![Point3::new(x, 0.0, 0.0)]).unwrap();
     let set = geometries(Arc::clone(&topology), [positions(0.0), positions(1.0)]);
     let written = pdb::write(&set, Default::default())
@@ -620,7 +627,7 @@ fn structure_sets_write_one_model_per_geometry() {
 
 #[test]
 fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
-    let topology = Arc::new(smiles::to_topology("C").unwrap());
+    let topology = Arc::new(smiles::read("C", &Default::default()).unwrap().topology);
     let positions = |x: f64| Positions::from_angstrom(vec![Point3::new(x, 0.0, 0.0)]).unwrap();
     let scan = StructureSet::from_geometries(
         Arc::clone(&topology),
@@ -739,7 +746,7 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
     );
 
     // An empty structure set is no entry.
-    let empty = StructureSet::new(smiles::to_topology("C").unwrap());
+    let empty = StructureSet::new(smiles::read("C", &Default::default()).unwrap().topology);
     let error = pdb::write(&empty, options).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert!(matches!(
@@ -750,7 +757,7 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
 
 #[test]
 fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
-    let topology = Arc::new(smiles::to_topology("C").unwrap());
+    let topology = Arc::new(smiles::read("C", &Default::default()).unwrap().topology);
     let cell = |lengths: Vector3, periodic: [bool; 3]| {
         PeriodicCell::orthorhombic(lengths * Length::from_angstrom(1.0).as_nm(), periodic).unwrap()
     };
@@ -800,7 +807,7 @@ fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
 
 #[test]
 fn a_placed_cell_writes_from_the_coordinate_origin_and_is_reported() {
-    let topology = Arc::new(smiles::to_topology("C").unwrap());
+    let topology = Arc::new(smiles::read("C", &Default::default()).unwrap().topology);
     let cell = PeriodicCell::orthorhombic(
         (Vector3::new(10.0, 20.0, 30.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],
@@ -1322,7 +1329,9 @@ fn writing_grows_linearly_with_a_molecule_s_atoms() {
 
 #[test]
 fn waters_built_from_smiles_take_the_names_of_the_water_template() {
-    let topology = smiles::to_topology("[H]O[H].[H]O[H]").unwrap();
+    let topology = smiles::read("[H]O[H].[H]O[H]", &Default::default())
+        .unwrap()
+        .topology;
     let points = [
         Point3::new(0.96, 0.0, 0.0),
         Point3::new(0.0, 0.0, 0.0),

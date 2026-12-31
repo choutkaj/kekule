@@ -144,7 +144,7 @@ fn assert_same_structure(decoded: &Structure, source: &Structure) {
 }
 
 fn parsed(input: &str) -> Topology {
-    smiles::to_topology(input).unwrap()
+    smiles::read(input, &Default::default()).unwrap().topology
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn topologies_round_trip_represented_chemistry_and_properties() {
 /// Methane with an int owner value `alpha`, a real owner value `mass`, and
 /// an atom column `omega`, and its native bytes.
 fn annotated_methane() -> (Topology, Vec<u8>) {
-    let mut molecule = smiles::to_topology("C").unwrap();
+    let mut molecule = smiles::read("C", &Default::default()).unwrap().topology;
     let mut properties = molecule.properties_mut();
     properties
         .owner_mut()
@@ -276,7 +276,7 @@ fn values_and_columns_of_unknown_types_are_skipped() {
 #[test]
 fn a_unit_reads_back_by_its_symbol() {
     let write = |unit| {
-        let mut molecule = smiles::to_topology("C").unwrap();
+        let mut molecule = smiles::read("C", &Default::default()).unwrap().topology;
         molecule
             .properties_mut()
             .owner_mut()
@@ -337,7 +337,7 @@ fn cip_resonance_and_fixed_hydrogens_are_derived_again() {
 fn rewired_bonds_round_trip() {
     // Adjacency is derived from the bonds, so a topology whose bonds were
     // rewired reads back with the same bonds and the same neighbors.
-    let molecule = smiles::to_topology("CCC").unwrap();
+    let molecule = smiles::read("CCC", &Default::default()).unwrap().topology;
     let atoms = molecule.atom_ids().collect::<Vec<_>>();
     let bond = molecule.bond_ids().next().unwrap();
     let mut editor = molecule.edit();
@@ -363,7 +363,7 @@ fn rewired_bonds_round_trip() {
 /// A topology of repeated molecules in an interleaved hierarchy, with
 /// author and label identifiers, and annotations at every topology scope.
 fn rich_topology() -> Topology {
-    let water = smiles::to_topology("O").unwrap();
+    let water = smiles::read("O", &Default::default()).unwrap().topology;
     let mut editor = TopologyEditor::new();
     let oxygen = AtomIndex::new(0);
     let first = editor.append(&water).unwrap().atom(oxygen).unwrap();
@@ -989,7 +989,7 @@ fn structure_sets_of_every_geometry_state_are_one_kind() {
 }
 
 fn water_topology() -> Arc<Topology> {
-    Arc::new(smiles::to_topology("O.O").unwrap())
+    Arc::new(smiles::read("O.O", &Default::default()).unwrap().topology)
 }
 
 fn positions(seed: f64) -> Positions {
@@ -1425,7 +1425,9 @@ fn every_truncation_and_byte_corruption_fails_cleanly() {
 
 #[test]
 fn limits_bound_declared_counts_before_allocation() {
-    let topology = smiles::to_topology("CCO.O.O").unwrap();
+    let topology = smiles::read("CCO.O.O", &Default::default())
+        .unwrap()
+        .topology;
     let bytes = native::write(&topology, NativeWriteOptions::default())
         .unwrap()
         .0;
@@ -1501,9 +1503,13 @@ fn stored_indices_are_the_decoded_indices() {
 /// A solvated system of about one million atoms: one protein-sized molecule
 /// and water, every atom placed in the hierarchy.
 fn million_atom_structure() -> Structure {
-    let water = smiles::to_topology("[H]O[H]").unwrap();
+    let water = smiles::read("[H]O[H]", &Default::default())
+        .unwrap()
+        .topology;
     let chain_smiles = "NCC(=O)".repeat(2000) + "O";
-    let peptide = smiles::to_topology(&chain_smiles).unwrap();
+    let peptide = smiles::read(&chain_smiles, &Default::default())
+        .unwrap()
+        .topology;
     let mut editor = TopologyEditor::new();
     editor.append(&peptide).unwrap();
     let waters = (1_000_000 - peptide.atom_count()) / 3;
@@ -1573,7 +1579,10 @@ fn million_atom_structure_round_trips_within_a_second() {
 
 #[test]
 fn hierarchy_nodes_count_against_items_not_atoms() {
-    let mut editor = smiles::to_topology("[Na+].[Na+].[Na+]").unwrap().edit();
+    let mut editor = smiles::read("[Na+].[Na+].[Na+]", &Default::default())
+        .unwrap()
+        .topology
+        .edit();
     for (atom, label) in ["A", "B", "C"].into_iter().enumerate() {
         let chain = editor.add_chain(label, None).unwrap();
         let residue = editor.add_residue(chain, "NA", None, None, None).unwrap();
@@ -1608,7 +1617,9 @@ fn hierarchy_nodes_count_against_items_not_atoms() {
 
 #[test]
 fn an_empty_sourced_structure_set_reads_back_sourced() {
-    let topology = kekule::smiles::to_topology("O").unwrap();
+    let topology = kekule::smiles::read("O", &Default::default())
+        .unwrap()
+        .topology;
     let set = StructureSet::from_geometries(topology, Vec::new()).unwrap();
     let bytes = native::write(
         NativeSource::sourced_structure_set(&set, &[]),

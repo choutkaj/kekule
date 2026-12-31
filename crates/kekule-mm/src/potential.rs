@@ -67,7 +67,7 @@ static KEYS: [ComponentKey; kernels::COMPONENTS] = [
 /// use kekule_potentials::{minimize, MinimizationStatus, MinimizeOptions};
 ///
 /// let nm = Length::from_nm;
-/// # let topology = smiles::to_topology("[Na+].[Cl-]")?;
+/// # let topology = smiles::read("[Na+].[Cl-]", &Default::default())?.topology;
 /// # let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.4, 0.0, 0.0)];
 /// # let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 /// # let system = MmSystem::builder(structure.shared_topology())

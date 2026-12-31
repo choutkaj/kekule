@@ -5,7 +5,7 @@ use std::io::Write;
 use crate::properties::{OwnerProperties, PropertyUnit, PropertyValue, MAX_PROPERTY_KEY_LEN};
 use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
 
-use super::document::{SdfDataField, SdfRecordInterpretation};
+use super::document::{SdfDataField, SdfRead};
 use crate::diagnostics::{
     unrepresentable_state, DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField,
     Omissions, UnrepresentablePolicy, WriteOmission, WriteReport,
@@ -46,8 +46,8 @@ const SDF_CARRIES: Carries = Carries {
 
 /// One SDF record: a structure view with an optional title and data fields.
 ///
-/// Convert from `&Structure` or `&SdfRecordInterpretation`, which keeps its
-/// title and data fields, or build one with [`Self::structure`] or, for a
+/// Convert from `&Structure` or `&SdfRead`, which keeps its title and data
+/// fields, or build one with [`Self::structure`] or, for a
 /// view such as a geometry of a structure set, [`Self::view`];
 /// `sdf::write(&set, options)` writes a record per geometry.
 ///
@@ -157,12 +157,12 @@ impl<'a> SdfWriteInput<'a> for &'a StructureSet {
     }
 }
 
-impl<'a> From<&'a SdfRecordInterpretation> for SdfRecordSource<'a> {
-    fn from(record: &'a SdfRecordInterpretation) -> Self {
+impl<'a> From<&'a SdfRead> for SdfRecordSource<'a> {
+    fn from(record: &'a SdfRead) -> Self {
         Self {
-            title: record.title(),
-            data_fields: record.data_fields(),
-            ..Self::structure(record.structure())
+            title: &record.molfile.title,
+            data_fields: &record.data_fields,
+            ..Self::structure(&record.molfile.structure)
         }
     }
 }

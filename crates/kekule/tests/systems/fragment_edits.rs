@@ -52,7 +52,7 @@ fn coordinate_error(kind: Kind) -> (Kind, String) {
 
 fn fixture(smiles: &str, points: &[Point3]) -> Structure {
     Structure::new(
-        smiles::to_topology(smiles).unwrap(),
+        smiles::read(smiles, &Default::default()).unwrap().topology,
         Positions::from_nm(points).unwrap(),
     )
     .unwrap()
@@ -708,5 +708,32 @@ fn transform_atoms_uses_rotation_and_translation_together() {
     close_point(point(&structure, d), Point3::new(1.0, 4.0, 5.0));
     for atom in [a, b] {
         assert_eq!(point(&structure, atom), point(&baseline, atom));
+    }
+}
+
+#[test]
+fn prepared_selection_is_a_snapshot_and_repeated_definitions_stay_independent() {
+    let baseline = chain();
+    let points = baseline.positions().values().repeat(2);
+    let mut structure = Structure::new(
+        smiles::read("CCCC.CCCC", &Default::default())
+            .unwrap()
+            .topology,
+        Positions::from_nm(points).unwrap(),
+    )
+    .unwrap();
+    let topology = structure.shared_topology();
+    let atoms = structure.topology().atom_ids().collect::<Vec<_>>();
+    let [a, b, c, d] = atoms[..4].try_into().unwrap();
+    let mut moving = AtomSelection::from_atoms(topology.clone(), [d]).unwrap();
+    let edit = DihedralEdit::with_moving_atoms(topology.clone(), [a, b, c, d], &moving).unwrap();
+    moving.clear();
+    assert_eq!(edit.moving_atoms().len(), 1);
+    let before = structure.clone();
+    edit.apply(&mut structure, Angle::from_degrees(-90.0))
+        .unwrap();
+    structure.set_distance(b, c, Length::from_nm(2.0)).unwrap();
+    for &atom in &atoms[4..] {
+        assert_eq!(point(&structure, atom), point(&before, atom));
     }
 }

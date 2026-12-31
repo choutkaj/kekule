@@ -1,8 +1,9 @@
-//! The public SMILES entry points: record parsing and streaming, the
-//! parse-and-interpret shortcut, and record writing.
+//! The public SMILES entry points: reading one record or a stream of
+//! records, and record writing.
 
 use crate::molecule::{Perceived, Perception};
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use super::canonical::write_canonical_emission;
@@ -12,10 +13,9 @@ use super::parse::parse_smiles_record;
 use super::write::{
     molecule_for_writing, write_source_order_emission, CanonicalAtomStyle, StereoWriteMode,
 };
-use super::{SmilesDocument, SmilesInterpretOptions, SmilesParseOptions, SmilesRecords};
+use super::{SmilesReadOptions, SmilesRecords};
 use crate::diagnostics::{
-    read_bounded, DiagnosticKind, Format, FormatError, FormatErrorDetail, SourceLocation,
-    WriteReport,
+    DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, WriteReport,
 };
 use crate::io::write_policy::{check_perception, SMILES_WRITE};
 use crate::molecule::StereoElementId;
@@ -102,41 +102,42 @@ impl SmilesWriteOptions {
     }
 }
 
-/// Parses one record: base SMILES, an optional CX extension with its fields
-/// typed, and an optional name. `options` bounds the input and the parsed
-/// graph.
+/// Reads one SMILES or CXSMILES record as one topology: base SMILES, an
+/// optional CX extension, and an optional name, separated by spaces or tabs.
+///
+/// Atoms keep their source order, as CXSMILES atom references count them,
+/// each connected component is one molecule, and no hierarchy or
+/// perception is added. CX radicals, tetrahedral and allene enhanced stereo
+/// groups, and the record-level relative configuration flag are read; other
+/// CX fields fail unless [`SmilesReadOptions::lenient`] omits them.
+///
+/// ```
+/// use kekule::smiles;
+///
+/// let read = smiles::read("CCO.[Na+].[Cl-] salt", &Default::default())?;
+/// assert_eq!(read.topology.atom_count(), 5);
+/// assert_eq!(read.topology.molecule_count(), 3);
+/// assert_eq!(read.name.as_deref(), Some("salt"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
-/// Returns a [`FormatError`] of kind [`DiagnosticKind::Limit`] when the
-/// input exceeds `options` or when [`SmilesParseOptions::max_atoms`] or
-/// [`SmilesParseOptions::max_bonds`] exceeds the identifier range
-/// (`u32::MAX`), and [`DiagnosticKind::Syntax`],
-/// [`DiagnosticKind::InvalidValue`] or [`DiagnosticKind::Unsupported`]
-/// when the record is malformed or uses syntax Kekule does not read.
-pub fn parse_str(input: &str, options: SmilesParseOptions) -> Result<SmilesDocument, FormatError> {
-    parse_smiles_record(input, 1, options)
-}
-
-/// Reads and parses one record from `reader`, as [`parse_str`] parses the
-/// same text. Use [`records`] for line-delimited multi-record input.
-///
-/// # Errors
-///
-/// As [`parse_str`]. The configured byte limit is enforced while reading;
-/// a read failure or non-UTF-8 input fails with [`DiagnosticKind::Io`].
-pub fn parse_reader(
-    reader: impl std::io::Read,
-    options: SmilesParseOptions,
-) -> Result<SmilesDocument, FormatError> {
-    options.check()?;
-    let input = read_bounded(reader, options.max_input_bytes, Format::Smiles)
-        .map_err(|error| error.at(SourceLocation::at_column(1, 1)))?;
-    parse_str(&input, options)
+/// A [`FormatError`] located in the record: [`DiagnosticKind::Limit`] when
+/// the input exceeds `options` or when [`SmilesReadOptions::max_atoms`] or
+/// [`SmilesReadOptions::max_bonds`] exceeds the identifier range
+/// (`u32::MAX`); [`DiagnosticKind::Syntax`],
+/// [`DiagnosticKind::InvalidValue`] or [`DiagnosticKind::Unsupported`] when
+/// the record is malformed or uses syntax Kekule does not read, including
+/// rejected CX fields; `InvalidReference` or `Inconsistent` for CX fields or
+/// stereo that contradict the base SMILES; and `Chemistry` when a component
+/// cannot be published, such as aromatic syntax that cannot be localized.
+pub fn read(text: &str, options: &SmilesReadOptions) -> Result<SmilesRead, FormatError> {
+    parse_smiles_record(text, 1, *options)?.read(options.lenient)
 }
 
 /// Streams the records of a multi-record SMILES input such as a `.smi`
-/// file, one record per line, each bounded by `options`.
+/// file, one record per line, each read as [`read`] reads it.
 ///
 /// Blank lines are skipped. Each item is one record or the failure of one
 /// line, located at its input line; reading continues after a malformed
@@ -144,31 +145,66 @@ pub fn parse_reader(
 ///
 /// Atom or bond bounds beyond the identifier range (`u32::MAX`) fail as
 /// the only item, before anything is read.
-pub fn records<R: std::io::Read>(reader: R, options: SmilesParseOptions) -> SmilesRecords<R> {
-    SmilesRecords::new(reader, options)
+pub fn records<R: std::io::Read>(reader: R, options: &SmilesReadOptions) -> SmilesRecords<R> {
+    SmilesRecords::new(reader, *options)
 }
 
-/// Parses and interprets one SMILES record as one topology: [`parse_str`]
-/// and [`SmilesDocument::interpret`] with default options. Atoms keep their
-/// source order, each connected component is one molecule, and no
-/// hierarchy or perception is added.
+/// One SMILES record read as one topology, with its source correspondence
+/// and issues.
 ///
-/// ```
-/// let topology = kekule::smiles::to_topology("CCO.[Na+].[Cl-]")?;
-/// assert_eq!(topology.atom_count(), 5);
-/// assert_eq!(topology.molecule_count(), 3);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// The errors of [`parse_str`], and of interpretation: chemistry that
-/// cannot be published fails with [`DiagnosticKind::Chemistry`].
-pub fn to_topology(input: &str) -> Result<Topology, FormatError> {
-    let document = parse_str(input, SmilesParseOptions::default())?;
-    Ok(document
-        .interpret(SmilesInterpretOptions::default())?
-        .into_topology())
+/// Dot-separated components are molecules of the one topology
+/// ([`Topology::molecules`]); atom `i` is atom `i` of the record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SmilesRead {
+    /// The topology, without perception or hierarchy.
+    pub topology: Topology,
+    /// The record's 1-based line in the input: 1 for [`read`], the input
+    /// line for [`records`].
+    pub line: usize,
+    /// The record name; `None` when the record has none.
+    pub name: Option<String>,
+    /// The CXSMILES extension as written, including its vertical bars;
+    /// `None` when the record has none.
+    pub cx_extension: Option<String>,
+    /// The byte range of each atom's token in the record, in atom order.
+    pub atom_spans: Vec<Range<usize>>,
+    /// The byte offset of each bond's source syntax in the record, in bond
+    /// order; for a directional bond, the offset of its `/` or `\`.
+    pub bond_offsets: Vec<usize>,
+    /// Canonical stereo elements decoded from directional source bond syntax.
+    pub created_stereo_elements: Vec<StereoElementId>,
+    /// The byte range in the record of every CXSMILES field omitted under
+    /// [`SmilesReadOptions::lenient`], in source order.
+    pub omitted_cx_fields: Vec<Range<usize>>,
+    /// The stereo marks the topology omits, each an issue naming its atoms
+    /// by their index in the topology, with the byte column of the mark's
+    /// atom or bond in the record.
+    ///
+    /// The topology omits a mark that asserts what nothing there can hold:
+    /// - an `@` or `@@` at an atom that is no stereocenter: a nitrogen that
+    ///   inverts, as in an open-chain amine (`C[N@](CC)CCC`), or exchanges
+    ///   its hydrogen, as a protonated amine (`C[N@H+](CC)CCC`) does; a
+    ///   phosphate phosphorus (`CO[P@](=O)(O)OC`); a bridgehead of an
+    ///   achiral cage, as of norbornane (`C1C[C@@H]2CC[C@H]1C2`); an atom
+    ///   with two equivalent ligands; or an atom that a multiple bond leaves
+    ///   with fewer than four neighbors, as the ring atom of
+    ///   `CC=[C@@]1CCC[C@H](O)C1`. Except for the last, the rules are those
+    ///   of
+    ///   [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates);
+    /// - directional marks that assert an E/Z configuration a double bond
+    ///   cannot have: the bond is aromatic, or an endpoint bears two
+    ///   equivalent substituents, as the methyls of `C/C(C)=C/C` or the ring
+    ///   branches of ethylidenecyclohexane (`C/C=C1/CCCCC1`) do. An odd
+    ///   cumulene, such as a butatriene, is named by its middle bond;
+    /// - an `@` or `@@` at the middle atom of an allene that cannot have a
+    ///   configuration: an end bears two equivalent substituents, as the
+    ///   methyls of 3-methylbuta-1,2-diene (`C[CH]=[C@]=C(C)C`) do, or the
+    ///   chain lies in a ring of fewer than eight atoms;
+    /// - a `/` or `\` without a partner mark across a double bond that can
+    ///   have E/Z: the bond is next to no double bond, the double bond's
+    ///   other end has no mark, or the double bond is in a ring of fewer than
+    ///   eight atoms, as RDKit ignores it.
+    pub issues: Vec<Issue>,
 }
 
 /// What one SMILES record describes: every molecule of a topology joined
@@ -180,13 +216,13 @@ pub fn to_topology(input: &str) -> Result<Topology, FormatError> {
 ///
 /// ```
 /// use kekule::smiles::{self, SmilesSource};
-/// let ethanol = smiles::to_topology("CCO")?;
+/// let ethanol = smiles::read("CCO", &Default::default())?.topology;
 /// let mut source = SmilesSource::topology(&ethanol);
 /// source.name = Some("ethanol");
 /// let (line, _) = smiles::write(source, Default::default())?;
 /// assert_eq!(line, "CCO ethanol");
-/// let document = smiles::parse_str(&line, Default::default())?;
-/// assert_eq!(document.name(), Some("ethanol"));
+/// let read = smiles::read(&line, &Default::default())?;
+/// assert_eq!(read.name.as_deref(), Some("ethanol"));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Copy)]
@@ -290,7 +326,7 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 /// ```
 /// use kekule::smiles::{self, SmilesWriteOptions};
 /// let canonical = |source: &str| -> Result<String, Box<dyn std::error::Error>> {
-///     let topology = smiles::to_topology(source)?;
+///     let topology = smiles::read(source, &Default::default())?.topology;
 ///     let perception = kekule::perception::Perception::of(&topology)?;
 ///     let perceived = kekule::perception::Perceived::new(&topology, &perception)?;
 ///     let (text, report) = smiles::write(perceived, SmilesWriteOptions::canonical())?;

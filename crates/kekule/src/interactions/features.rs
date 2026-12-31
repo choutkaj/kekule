@@ -168,13 +168,13 @@ impl InteractionFeatures {
     ///
     /// // Acetic acid and methylamine: a carboxylate and an amine. The
     /// // acid's oxygens accept but, deprotonated at pH 7, do not donate.
-    /// let topology = kekule::smiles::to_topology("CC(=O)O.CN")?;
+    /// let topology = kekule::smiles::read("CC(=O)O.CN", &Default::default())?.topology;
     /// let features = InteractionFeatures::new(topology, None)?;
     /// assert_eq!(features.charged_groups().len(), 2);
     /// assert_eq!(features.donors().len(), 1);
     /// assert_eq!(features.acceptors().len(), 2);
     ///
-    /// let topology = kekule::smiles::to_topology("c1ccccc1O")?;
+    /// let topology = kekule::smiles::read("c1ccccc1O", &Default::default())?.topology;
     /// let perception = Perception::of(&topology)?;
     /// let features = InteractionFeatures::new(topology, Some(&perception))?;
     /// assert_eq!(features.aromatic_rings().len(), 1);

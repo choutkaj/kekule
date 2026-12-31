@@ -23,7 +23,9 @@ fn read(bytes: &[u8]) -> Result<NativeObject, FormatError> {
 
 #[test]
 fn an_unknown_bond_order_refuses_the_file() {
-    let molecule = kekule::smiles::to_topology("CC").unwrap();
+    let molecule = kekule::smiles::read("CC", &Default::default())
+        .unwrap()
+        .topology;
     let mut bytes = native::write(&molecule, NativeWriteOptions::default())
         .unwrap()
         .0;
@@ -44,11 +46,9 @@ fn an_unknown_bond_order_refuses_the_file() {
 
 #[test]
 fn stored_stereo_is_canonicalized() {
-    let molecule = smiles::parse_str("F[C@](Cl)(Br)I", Default::default())
+    let molecule = smiles::read("F[C@](Cl)(Br)I", &Default::default())
         .unwrap()
-        .interpret(Default::default())
-        .unwrap()
-        .into_topology();
+        .topology;
     let bytes = native::write(&molecule, NativeWriteOptions::default())
         .unwrap()
         .0;

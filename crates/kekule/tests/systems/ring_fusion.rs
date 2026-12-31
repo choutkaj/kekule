@@ -87,7 +87,7 @@ fn canonical(structure: &Structure) -> String {
 }
 
 fn canonical_of(text: &str) -> String {
-    let molecule = smiles::to_topology(text).unwrap();
+    let molecule = smiles::read(text, &Default::default()).unwrap().topology;
     let perception = Perception::of(&molecule).unwrap();
     let perceived = Perceived::new(&molecule, &perception).unwrap();
     smiles::write(perceived, SmilesWriteOptions::canonical())
@@ -242,7 +242,7 @@ fn snapshot(editor: Draft) -> Snapshot {
 /// A draft of the molecule `text` with its atoms at `points`, in nm, in
 /// SMILES order.
 fn drafted(text: &str, points: &[Point3]) -> Draft {
-    let topology = smiles::to_topology(text).unwrap();
+    let topology = smiles::read(text, &Default::default()).unwrap().topology;
     assert_eq!(topology.atom_count(), points.len());
     Draft::of(&Structure::new(topology, Positions::from_nm(points.to_vec()).unwrap()).unwrap())
 }

@@ -206,7 +206,7 @@ impl GasteigerCharges {
 ///
 /// // One iteration of methane by hand: carbon's 7.98 V against hydrogen's
 /// // 7.17 V, over hydrogen's ionization term of 20.02 V, damped by half.
-/// let methane = kekule::smiles::to_topology("C")?;
+/// let methane = kekule::smiles::read("C", &Default::default())?.topology;
 /// let perception = kekule::perception::Perception::of(&methane)?;
 /// let methane = kekule::perception::Perceived::new(&methane, &perception)?;
 /// let charges = gasteiger_charges(methane, GasteigerOptions { iterations: 1 })?;

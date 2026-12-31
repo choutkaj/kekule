@@ -16,7 +16,9 @@ use kekule::units::Length;
 use std::num::NonZeroU16;
 
 fn topology(text: &str) -> Topology {
-    kekule::smiles::to_topology(text).unwrap()
+    kekule::smiles::read(text, &Default::default())
+        .unwrap()
+        .topology
 }
 fn atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).unwrap())

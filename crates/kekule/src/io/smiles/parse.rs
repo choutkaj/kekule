@@ -1,5 +1,5 @@
-//! SMILES record parsing into a typed [`SmilesDocument`] and streaming
-//! line readers.
+//! SMILES record parsing into a typed [`SmilesDocument`] and the streaming
+//! line reader.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufReader, Read};
@@ -10,7 +10,8 @@ use crate::diagnostics::{
 };
 
 use super::cx::{parse_cx_fields, SmilesCxField};
-use super::interpret::{interpret_document, SmilesInterpretOptions, SmilesInterpretation};
+use super::entry_points::SmilesRead;
+use super::interpret::interpret_document;
 
 /// One source record: base SMILES, an optional CX extension, and an optional name.
 ///
@@ -18,10 +19,9 @@ use super::interpret::{interpret_document, SmilesInterpretOptions, SmilesInterpr
 /// and the byte spans of its fields; CX fields are typed while parsing.
 /// Newlines belong to the enclosing record reader.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SmilesDocument {
+pub(crate) struct SmilesDocument {
     source: String,
     line: usize,
-    smiles_span: Range<usize>,
     cx_extension_span: Option<Range<usize>>,
     cx_fields: Vec<SmilesCxField>,
     name_span: Option<Range<usize>>,
@@ -30,40 +30,19 @@ pub struct SmilesDocument {
 
 impl SmilesDocument {
     /// The record text. Spans are byte offsets into it.
-    pub fn source(&self) -> &str {
+    pub(super) fn source(&self) -> &str {
         &self.source
-    }
-
-    /// The record's line in the input.
-    pub const fn location(&self) -> SourceLocation {
-        SourceLocation::at_line(self.line)
     }
 
     pub(super) const fn line(&self) -> usize {
         self.line
     }
 
-    /// The base SMILES text, without CX extension or name.
-    pub fn base_smiles(&self) -> &str {
-        &self.source[self.smiles_span.clone()]
-    }
-
-    /// Byte range of [`Self::base_smiles`] in [`Self::source`].
-    pub fn base_smiles_span(&self) -> Range<usize> {
-        self.smiles_span.clone()
-    }
-
     /// Original CXSMILES extension, including its enclosing vertical bars.
-    pub fn cx_extension(&self) -> Option<&str> {
+    pub(super) fn cx_extension(&self) -> Option<&str> {
         self.cx_extension_span
             .clone()
             .map(|span| &self.source[span])
-    }
-
-    /// Byte range of [`Self::cx_extension`] in [`Self::source`]; `None` when
-    /// the record has no extension.
-    pub fn cx_extension_span(&self) -> Option<Range<usize>> {
-        self.cx_extension_span.clone()
     }
 
     /// The fields of the CXSMILES extension in source order.
@@ -72,49 +51,14 @@ impl SmilesDocument {
     }
 
     /// Optional record name, excluding surrounding horizontal whitespace.
-    pub fn name(&self) -> Option<&str> {
+    pub(super) fn name(&self) -> Option<&str> {
         self.name_span.clone().map(|span| &self.source[span])
     }
 
-    /// Byte range of [`Self::name`] in [`Self::source`]; `None` when the
-    /// record has no name.
-    pub fn name_span(&self) -> Option<Range<usize>> {
-        self.name_span.clone()
-    }
-
-    /// Interprets this document as one topology, one molecule per connected
+    /// Reads this document as one topology, one molecule per connected
     /// component, atoms in source order.
-    ///
-    /// Reads CX radicals, tetrahedral and allene enhanced stereo groups, and
-    /// the record-level relative configuration flag. Other fields fail with
-    /// [`DiagnosticKind::Unsupported`] unless `options` omits and reports
-    /// them.
-    ///
-    /// # Errors
-    ///
-    /// A [`FormatError`] located in this record: [`DiagnosticKind::Unsupported`]
-    /// for rejected CX fields, `InvalidValue`, `InvalidReference` or
-    /// `Inconsistent` for CX fields or stereo that contradict the base
-    /// SMILES, and `Chemistry` when a component cannot be published, such as
-    /// aromatic syntax that cannot be localized.
-    pub fn interpret(
-        &self,
-        options: SmilesInterpretOptions,
-    ) -> Result<SmilesInterpretation, FormatError> {
-        interpret_document(self, Some(options))
-    }
-
-    /// Interprets the base SMILES alone, omitting the whole extension.
-    ///
-    /// CXSMILES can change represented chemistry, so this is a lossy
-    /// projection, not a fallback for [`Self::interpret`]. The result keeps
-    /// the extension text and reports its omitted span.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Self::interpret`] that concern the base SMILES.
-    pub fn interpret_base(&self) -> Result<SmilesInterpretation, FormatError> {
-        interpret_document(self, None)
+    pub(super) fn read(&self, lenient: bool) -> Result<SmilesRead, FormatError> {
+        interpret_document(self, lenient)
     }
 }
 
@@ -194,9 +138,11 @@ pub(super) enum SmilesChiralityClass {
     Allene,
 }
 
-/// Resource limits for parsing one SMILES record.
+/// Options of [`read`](crate::smiles::read) and
+/// [`records`](crate::smiles::records): resource limits of one record and
+/// whether reading is lenient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SmilesParseOptions {
+pub struct SmilesReadOptions {
     /// Maximum UTF-8 byte length of the complete SMILES record.
     pub max_input_bytes: usize,
     /// Maximum parsed atom count, at most the identifier range
@@ -205,9 +151,13 @@ pub struct SmilesParseOptions {
     /// Maximum parsed bond count, at most the identifier range
     /// (`u32::MAX`).
     pub max_bonds: usize,
+    /// Whether CXSMILES fields Kekule does not read are omitted rather than
+    /// failing; `false` by default. The read lists their spans in
+    /// [`SmilesRead::omitted_cx_fields`].
+    pub lenient: bool,
 }
 
-impl SmilesParseOptions {
+impl SmilesReadOptions {
     /// The [`Default`] bound of [`Self::max_input_bytes`].
     pub const DEFAULT_MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
     /// The [`Default`] bound of [`Self::max_atoms`].
@@ -224,12 +174,13 @@ impl SmilesParseOptions {
     }
 }
 
-impl Default for SmilesParseOptions {
+impl Default for SmilesReadOptions {
     fn default() -> Self {
         Self {
             max_input_bytes: Self::DEFAULT_MAX_INPUT_BYTES,
             max_atoms: Self::DEFAULT_MAX_ATOMS,
             max_bonds: Self::DEFAULT_MAX_BONDS,
+            lenient: false,
         }
     }
 }
@@ -256,10 +207,10 @@ pub(super) fn parse_error(
 }
 
 /// Parses one record located on `line` of its input.
-pub(super) fn parse_smiles_record(
+pub(crate) fn parse_smiles_record(
     input: &str,
     line: usize,
-    options: SmilesParseOptions,
+    options: SmilesReadOptions,
 ) -> Result<SmilesDocument, FormatError> {
     parse_smiles_record_text(input, line, options).map_err(|error| error.on_line(line))
 }
@@ -267,7 +218,7 @@ pub(super) fn parse_smiles_record(
 fn parse_smiles_record_text(
     source: &str,
     line: usize,
-    options: SmilesParseOptions,
+    options: SmilesReadOptions,
 ) -> Result<SmilesDocument, FormatError> {
     options.check()?;
     if source.len() > options.max_input_bytes {
@@ -294,7 +245,6 @@ fn parse_smiles_record_text(
     Ok(SmilesDocument {
         source: source.to_owned(),
         line,
-        smiles_span: record.smiles,
         cx_extension_span: record.extension,
         cx_fields,
         name_span: record.name,
@@ -374,7 +324,7 @@ type OpenRing = (usize, Option<PendingRingBond>, Option<usize>);
 fn parse_smiles_program(
     input: &str,
     chars: &[(usize, char)],
-    options: SmilesParseOptions,
+    options: SmilesReadOptions,
 ) -> Result<SmilesProgram, FormatError> {
     let token_end = |cursor: usize| {
         chars
@@ -1122,22 +1072,24 @@ fn ascii_digits_end(bytes: &[u8], mut index: usize) -> usize {
     index
 }
 
-/// Streams the records of a multi-record SMILES input, one per line.
+/// Streams the records of a multi-record SMILES input, one per line, each
+/// read as [`read`](crate::smiles::read) reads it.
 ///
-/// Blank lines are skipped. A malformed, oversized, or non-UTF-8 line yields
-/// one error and reading continues with the next line; a failure to read the
-/// input ends the stream. Every record's locations count lines of the input.
+/// Blank lines are skipped. A malformed, oversized, or non-UTF-8 line, or
+/// one that does not read, yields one error and reading continues with the
+/// next line; a failure to read the input ends the stream. Every record's
+/// locations count lines of the input.
 #[derive(Debug)]
 pub struct SmilesRecords<R> {
     reader: BufReader<R>,
-    options: SmilesParseOptions,
+    options: SmilesReadOptions,
     line: Vec<u8>,
     lines_read: usize,
     done: bool,
 }
 
 impl<R: Read> SmilesRecords<R> {
-    pub(crate) fn new(reader: R, options: SmilesParseOptions) -> Self {
+    pub(crate) fn new(reader: R, options: SmilesReadOptions) -> Self {
         Self {
             reader: BufReader::new(reader),
             options,
@@ -1149,7 +1101,7 @@ impl<R: Read> SmilesRecords<R> {
 }
 
 impl<R: Read> Iterator for SmilesRecords<R> {
-    type Item = Result<SmilesDocument, FormatError>;
+    type Item = Result<SmilesRead, FormatError>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.lines_read == 0 && !self.done {
@@ -1206,7 +1158,10 @@ impl<R: Read> Iterator for SmilesRecords<R> {
             if text.trim().is_empty() {
                 continue;
             }
-            return Some(parse_smiles_record(text, number, self.options));
+            return Some(
+                parse_smiles_record(text, number, self.options)
+                    .and_then(|document| document.read(self.options.lenient)),
+            );
         }
         None
     }

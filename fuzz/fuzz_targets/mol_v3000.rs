@@ -1,24 +1,20 @@
 #![no_main]
 
-use kekule::molfile::{parse_str, write, MolfileWriteOptions, MolfileWriteVersion};
+use kekule::molfile::{read, write, MolfileWriteOptions, MolfileWriteVersion};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
     let Ok(input) = std::str::from_utf8(data) else {
         return;
     };
-    if let Ok(document) = parse_str(input, Default::default()) {
-        let Ok(interpreted) = document.interpret(Default::default()) else {
-            return;
-        };
-        let options = MolfileWriteOptions {
-            version: MolfileWriteVersion::V3000,
-            ..MolfileWriteOptions::default()
-        };
-        if let Ok((output, _)) = write(interpreted.structure(), options) {
-            if let Ok(document) = parse_str(&output, Default::default()) {
-                let _ = document.interpret(Default::default());
-            }
-        }
+    let Ok(read_input) = read(input, &Default::default()) else {
+        return;
+    };
+    let options = MolfileWriteOptions {
+        version: MolfileWriteVersion::V3000,
+        ..MolfileWriteOptions::default()
+    };
+    if let Ok((output, _)) = write(&read_input.structure, options) {
+        let _ = read(&output, &Default::default());
     }
 });

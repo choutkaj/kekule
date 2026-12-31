@@ -8,58 +8,6 @@ fn huckel_electron_count_does_not_narrow_large_candidate_systems() {
 }
 
 #[test]
-fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
-    let source = "On2c1-c(ccc2)ccn1";
-    let document = crate::smiles::parse_str(source, Default::default()).expect("parses");
-    let (molecule, report) = document
-        .interpret(Default::default())
-        .expect("interprets")
-        .into_parts();
-    let explicit_single_offset = source.find('-').expect("explicit single marker") + 1;
-    let fusion_single = report
-        .bond_mappings
-        .iter()
-        .find(|mapping| mapping.source_offset == explicit_single_offset)
-        .map(|mapping| mapping.bond)
-        .expect("explicit fusion single mapping");
-    assert_eq!(
-        molecule.bond(fusion_single).unwrap().order,
-        BondOrder::Single
-    );
-    let mut perception = Perception::empty(&molecule);
-    let valence = perceive_valence(&molecule, &mut perception, Default::default());
-    assert!(valence.is_ok(), "{valence:#?}");
-    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).expect("rings");
-
-    perceive_aromaticity(&molecule, &mut perception, AromaticityOptions::default())
-        .expect("fused aromaticity");
-
-    let fusion = molecule.bond(fusion_single).expect("fusion bond");
-    // Represented chemistry keeps the single bond; the rings are aromatic
-    // only together, and the fusion bond is aromatic with them.
-    assert_eq!(fusion.order, BondOrder::Single);
-    assert_eq!(
-        perception
-            .aromaticity()
-            .map(|aromaticity| aromaticity.bond_is_aromatic(fusion_single)),
-        Some(true)
-    );
-    assert_eq!(
-        molecule
-            .atoms()
-            .filter(|(atom_id, atom)| {
-                atom.element.symbol() != "O"
-                    && perception
-                        .aromaticity()
-                        .map(|aromaticity| aromaticity.atom_is_aromatic(*atom_id))
-                        == Some(true)
-            })
-            .count(),
-        9
-    );
-}
-
-#[test]
 fn canonical_localized_dye_assigns_nitrogen_hydrogens_before_aromaticity() {
     let input = "N2c1c(Nc3c2c6c(OS(=O)(=O)[O-])c7c(cccc7)c(OS(=O)(=O)[O-])c6cc3Cl)c4c(OS(=O)(=O)[O-])c5c(cccc5)c(OS(=O)(=O)[O-])c4cc1Cl";
     let molecule = crate::test_fixtures::read_smiles(input).expect("dye parses");

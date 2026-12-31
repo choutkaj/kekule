@@ -23,7 +23,7 @@ use crate::errors::{assert_geometry_error, geometry_kind, ranking_failure};
 /// The structure of `smiles` with its default perception, or with an empty
 /// one when `perceive` is false.
 fn make_structure(smiles: &str, perceive: bool) -> (Structure, Perception) {
-    let molecule = smiles::to_topology(smiles).unwrap();
+    let molecule = smiles::read(smiles, &Default::default()).unwrap().topology;
     let perception = if perceive {
         Perception::of(&molecule).unwrap()
     } else {

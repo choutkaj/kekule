@@ -40,7 +40,9 @@ fn assert_default_perception(topology: &Topology, perception: &Perception) {
 /// A perceivable stereo molecule beside a carbon with five fixed hydrogens,
 /// which publication permits but the default valence model rejects.
 fn failing_topology() -> Arc<Topology> {
-    let good = smiles::to_topology("c1ccccc1[C@H](F)Cl").unwrap();
+    let good = smiles::read("c1ccccc1[C@H](F)Cl", &Default::default())
+        .unwrap()
+        .topology;
     let mut good_perception = Perception::of(&good).unwrap();
     stereo::cip::assign_cip_descriptors(&good, &mut good_perception, Default::default()).unwrap();
     assert!(good_perception
@@ -182,11 +184,19 @@ fn failure_names_the_failing_molecule_step_and_violations() {
 fn publications_create_new_layouts_and_selections_bind_to_one() {
     use kekule::substructure::{PreparedTopologyTarget, SubstructureMatchOptions};
 
-    let source = Arc::new(smiles::to_topology("c1ccccc1.[Na+]").unwrap());
+    let source = Arc::new(
+        smiles::read("c1ccccc1.[Na+]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let perception = Perception::of(&source).unwrap();
 
     // Publication always creates a new layout, even with equal contents.
-    let rebuilt = Arc::new(smiles::to_topology("c1ccccc1.[Na+]").unwrap());
+    let rebuilt = Arc::new(
+        smiles::read("c1ccccc1.[Na+]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     assert!(*rebuilt == *source && !rebuilt.shares_layout(&source));
     let mut editor = TopologyEditor::new();
     editor.append(&source).unwrap();
@@ -271,7 +281,12 @@ fn twelve_ions_two_failing() -> Topology {
         Atom::new(Element::from_symbol(symbol).unwrap())
             .with_hydrogens(ImplicitHydrogens::Fixed(hydrogens))
     };
-    let ions = smiles::to_topology("C.N.O.S.[Na+].[K+].[Cl-].[Br-].[Li+].[F-]").unwrap();
+    let ions = smiles::read(
+        "C.N.O.S.[Na+].[K+].[Cl-].[Br-].[Li+].[F-]",
+        &Default::default(),
+    )
+    .unwrap()
+    .topology;
     let mut atoms = ions
         .atoms()
         .map(|(_, atom)| atom.clone())
@@ -326,7 +341,7 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
     use kekule::substructure::PreparedTopologyTarget;
 
     let smiles = "C[C@H](N)C(=O)O";
-    let topology = smiles::to_topology(smiles).unwrap();
+    let topology = smiles::read(smiles, &Default::default()).unwrap().topology;
     let perception = Perception::of(&topology).unwrap();
     // A clone keeps the layout, so the perception still fits it.
     let clone = topology.clone();
@@ -335,7 +350,7 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
 
     // The same SMILES read again has the same atoms, bonds and content, but
     // another layout.
-    let foreign = smiles::to_topology(smiles).unwrap();
+    let foreign = smiles::read(smiles, &Default::default()).unwrap().topology;
     assert_eq!(foreign, topology);
     assert_eq!(foreign.atom_count(), topology.atom_count());
     assert_eq!(foreign.bond_count(), topology.bond_count());
@@ -437,7 +452,7 @@ fn analyses_given_a_perception_equal_those_that_perceive_their_own() {
         "C/C=C/C(=O)OC[C@@H](Cl)c1ccncc1",
         "OC(=O)[C@@H]1CCCN1C(=O)c1ccc(Br)cc1.[Na+]",
     ] {
-        let topology = Arc::new(smiles::to_topology(smiles).unwrap());
+        let topology = Arc::new(smiles::read(smiles, &Default::default()).unwrap().topology);
         let perception = Perception::of(&topology).unwrap();
 
         let given = StereoDetectionOptions {

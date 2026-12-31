@@ -258,7 +258,9 @@ fn xyz_detection_needs_a_count_a_comment_and_a_known_element() {
 
 #[test]
 fn frames_streamed_one_by_one_read_back_through_the_grammar() {
-    let topology = smiles::to_topology("[H]O[H]").unwrap();
+    let topology = smiles::read("[H]O[H]", &Default::default())
+        .unwrap()
+        .topology;
     let points = [
         Point3::new(0.1, 0.0, 0.0),
         Point3::new(0.0, 0.0, 0.0),
@@ -293,7 +295,7 @@ fn frames_streamed_one_by_one_read_back_through_the_grammar() {
 
 #[test]
 fn a_streamed_frame_fails_or_reports_what_the_options_refuse() {
-    let topology = smiles::to_topology("[He]").unwrap();
+    let topology = smiles::read("[He]", &Default::default()).unwrap().topology;
     let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0)]).unwrap();
     let mut structure = Structure::new(topology, positions).unwrap();
     structure.geometry_mut().set_cell(Some(
@@ -334,7 +336,9 @@ fn a_streamed_frame_fails_or_reports_what_the_options_refuse() {
 #[test]
 fn a_frame_writer_reports_the_topology_once_and_each_frame_on_its_own() {
     for smiles_text in ["[He]", "CC(=O)[O-]", "C[C@H](N)O"] {
-        let topology = smiles::to_topology(smiles_text).unwrap();
+        let topology = smiles::read(smiles_text, &Default::default())
+            .unwrap()
+            .topology;
         let positions =
             Positions::from_nm(vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()]).unwrap();
         let structure = Structure::new(topology, positions).unwrap();
@@ -358,13 +362,13 @@ fn a_frame_writer_reports_the_topology_once_and_each_frame_on_its_own() {
         assert!(frame.is_empty(), "{frame:?}");
         assert_eq!(String::from_utf8(written).unwrap(), text);
     }
-    let bonded = smiles::to_topology("CC").unwrap();
+    let bonded = smiles::read("CC", &Default::default()).unwrap().topology;
     let frames = XyzFrameWriter::new(bonded, XyzWriteOptions::default(), None).unwrap();
     assert!(!frames.topology_omissions().is_empty());
 
     // A frame of another topology, or a topology without atoms, is refused.
     let other = Structure::new(
-        smiles::to_topology("[He]").unwrap(),
+        smiles::read("[He]", &Default::default()).unwrap().topology,
         Positions::from_nm([Point3::new(0.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
@@ -401,7 +405,7 @@ fn a_frame_writer_reports_the_topology_once_and_each_frame_on_its_own() {
 
 #[test]
 fn state_policies_fail_or_omit_what_a_format_cannot_carry() {
-    let topology = smiles::to_topology("[He]").unwrap();
+    let topology = smiles::read("[He]", &Default::default()).unwrap().topology;
     let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0)]).unwrap();
     let mut structure = Structure::new(topology, positions).unwrap();
     let view = structure.as_structure_view();
@@ -506,7 +510,9 @@ fn a_supplied_perception_makes_inferred_hydrogen_omissions_exact() {
     use kekule::xyz::XyzSource;
 
     // Acetate labeled with carbon-13.
-    let topology = smiles::to_topology("[13CH3]C(=O)[O-]").unwrap();
+    let topology = smiles::read("[13CH3]C(=O)[O-]", &Default::default())
+        .unwrap()
+        .topology;
     let points = [Point3::new(0.0, 0.0, 0.0); 4];
     let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
     let omissions = |hydrogens| {
@@ -544,7 +550,9 @@ fn a_supplied_perception_makes_inferred_hydrogen_omissions_exact() {
     assert_eq!(frames.topology_omissions().omissions, omissions(1));
 
     // The perception of an equal topology built again does not fit.
-    let rebuilt = smiles::to_topology("[13CH3]C(=O)[O-]").unwrap();
+    let rebuilt = smiles::read("[13CH3]C(=O)[O-]", &Default::default())
+        .unwrap()
+        .topology;
     let foreign = Perception::of(&rebuilt).unwrap();
     let mismatch = |error: &kekule::diagnostics::FormatError| {
         assert_eq!(

@@ -1,51 +1,45 @@
-//! Typed SDF documents: record framing, data fields, streaming record
-//! readers, and per-record interpretation.
+//! SDF reading: record framing, data fields, and the streaming record
+//! reader.
 
 use std::io::{BufReader, Read};
-use std::sync::Arc;
 
 use crate::diagnostics::{
-    read_bounded, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
+    read_line, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
 };
-use crate::structure::Structure;
-use crate::topology::Topology;
-
-use crate::diagnostics::read_line;
 use crate::io::molfile::document::{
-    parse_molfile_lines, MolfileDocument, MolfileLines, MolfileParseOptions, MolfileUnsupported,
+    parse_molfile_lines, MolfileDocument, MolfileLines, MolfileReadOptions,
 };
-use crate::io::molfile::interpret::{MolfileInterpretOptions, MolfileInterpretationReport};
+use crate::io::MolfileRead;
 
-/// Resource and record-boundary policy for SDF parsing.
+/// Options of [`read`](crate::sdf::read) and
+/// [`records`](crate::sdf::records): record limits and whether reading is
+/// lenient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SdfParseOptions {
-    /// Accept a nonempty final record without its terminating `$$$$` line.
-    pub allow_missing_final_delimiter: bool,
-    /// Maximum UTF-8 byte length of a complete input parsed as one document.
-    /// Streaming record readers hold one record at a time and ignore it.
-    pub max_input_bytes: usize,
+pub struct SdfReadOptions {
     /// Maximum number of nonempty records.
     pub max_records: usize,
     /// Maximum normalized byte length of one record, excluding its delimiter.
     pub max_record_bytes: usize,
+    /// Whether reading is lenient; `false` by default. A lenient read
+    /// accepts a nonempty final record without its terminating `$$$$` line,
+    /// and omits Molfile content Kekule does not read, listing it in
+    /// [`MolfileRead::omitted`], rather than failing.
+    pub lenient: bool,
 }
 
-impl SdfParseOptions {
-    /// The [`Default`] bound of [`Self::max_input_bytes`].
-    pub const DEFAULT_MAX_INPUT_BYTES: usize = 256 * 1024 * 1024;
+impl SdfReadOptions {
     /// The [`Default`] bound of [`Self::max_records`].
     pub const DEFAULT_MAX_RECORDS: usize = 1_000_000;
     /// The [`Default`] bound of [`Self::max_record_bytes`].
     pub const DEFAULT_MAX_RECORD_BYTES: usize = 64 * 1024 * 1024;
 }
 
-impl Default for SdfParseOptions {
+impl Default for SdfReadOptions {
     fn default() -> Self {
         Self {
-            allow_missing_final_delimiter: false,
-            max_input_bytes: Self::DEFAULT_MAX_INPUT_BYTES,
             max_records: Self::DEFAULT_MAX_RECORDS,
             max_record_bytes: Self::DEFAULT_MAX_RECORD_BYTES,
+            lenient: false,
         }
     }
 }
@@ -98,234 +92,109 @@ impl SdfDataField {
     }
 }
 
-/// One independently interpretable parsed SDF source record.
+/// One parsed SDF record, before chemistry.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SdfRecord {
-    molfile: MolfileDocument,
-    data_fields: Vec<SdfDataField>,
+pub(crate) struct SdfRecord {
+    pub(crate) molfile: MolfileDocument,
+    pub(crate) data_fields: Vec<SdfDataField>,
     number: usize,
     location: SourceLocation,
 }
 
 impl SdfRecord {
-    /// The Molfile title line of the record.
-    pub fn title(&self) -> &str {
-        self.molfile.title()
-    }
-
-    /// The record's Molfile, located in the SDF input.
-    pub fn molfile(&self) -> &MolfileDocument {
-        &self.molfile
-    }
-
-    /// Data fields in source order; duplicate names are kept.
-    pub fn data_fields(&self) -> &[SdfDataField] {
-        &self.data_fields
-    }
-
-    /// The 1-based number of this record among nonempty records.
-    pub const fn number(&self) -> usize {
-        self.number
-    }
-
-    /// The first line of the record.
-    pub const fn location(&self) -> SourceLocation {
-        self.location
-    }
-
-    /// Interprets the record into one structure, independently of its
-    /// siblings. Unsupported content fails or is omitted and reported, as
-    /// `options` selects.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`MolfileDocument::interpret`], reported in
-    /// [`Format::Sdf`] with this record's number.
-    pub fn interpret(
-        &self,
-        options: MolfileInterpretOptions,
-    ) -> Result<SdfRecordInterpretation, FormatError> {
-        let (structure, molfile, omitted) = self
+    /// Reads the record into one structure, independently of its siblings:
+    /// unsupported content fails unless `lenient`, which omits and lists it.
+    fn read(self, lenient: bool) -> Result<SdfRead, FormatError> {
+        let molfile = self
             .molfile
-            .interpret(options)
-            .map_err(|error| error.in_format(Format::Sdf).in_record(self.number))?
-            .into_parts();
-        let report = SdfRecordInterpretationReport {
+            .read(lenient)
+            .map_err(|error| error.in_format(Format::Sdf).in_record(self.number))?;
+        Ok(SdfRead {
             record: self.number,
-            location: Some(self.location),
-            molfile: Some(molfile),
-            omitted,
-        };
-        Ok(SdfRecordInterpretation {
-            title: self.title().to_owned(),
-            structure,
-            data_fields: self.data_fields.clone(),
-            report,
+            location: self.location,
+            molfile,
+            data_fields: self.data_fields,
         })
     }
 }
 
-/// Every record of one SDF input, parsed. Interpret records individually;
-/// a record's interpretation never depends on its siblings.
+/// One SDF record read as one structure, with its data fields. The
+/// topology's molecules are the record's connected components.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SdfDocument {
-    records: Vec<SdfRecord>,
-}
-
-impl SdfDocument {
-    /// The nonempty records in source order.
-    pub fn records(&self) -> &[SdfRecord] {
-        &self.records
-    }
-
-    /// Consumes the document into its records, in source order.
-    pub fn into_records(self) -> Vec<SdfRecord> {
-        self.records
-    }
-}
-
-/// The interpretation of one SDF record: its title, structure, data fields,
-/// and report. The topology's molecules are the record's connected
-/// components.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SdfRecordInterpretation {
-    title: String,
-    structure: Structure,
-    data_fields: Vec<SdfDataField>,
-    report: SdfRecordInterpretationReport,
-}
-
-impl SdfRecordInterpretation {
-    /// A record to write, with the empty report of a record not produced by
-    /// parsing.
-    pub fn new(
-        title: impl Into<String>,
-        structure: Structure,
-        data_fields: Vec<SdfDataField>,
-    ) -> Self {
-        Self {
-            title: title.into(),
-            structure,
-            data_fields,
-            report: SdfRecordInterpretationReport::empty(),
-        }
-    }
-
-    /// The record title, written as the Molfile title line.
-    pub fn title(&self) -> &str {
-        &self.title
-    }
-
-    /// The interpreted structure.
-    pub fn structure(&self) -> &Structure {
-        &self.structure
-    }
-
-    /// The structure's topology.
-    pub fn topology(&self) -> &Topology {
-        self.structure.topology()
-    }
-
-    /// The structure, discarding the rest.
-    pub fn into_structure(self) -> Structure {
-        self.structure
-    }
-
-    /// The structure's topology, without copying it.
-    pub fn into_topology(self) -> Arc<Topology> {
-        self.structure.shared_topology()
-    }
-
-    /// Data fields in record order.
-    pub fn data_fields(&self) -> &[SdfDataField] {
-        &self.data_fields
-    }
-
-    /// Source correspondence and omitted content of the record.
-    pub fn report(&self) -> &SdfRecordInterpretationReport {
-        &self.report
-    }
-
-    /// Splits the interpretation into its title, structure, data fields, and
-    /// report.
-    pub fn into_parts(
-        self,
-    ) -> (
-        String,
-        Structure,
-        Vec<SdfDataField>,
-        SdfRecordInterpretationReport,
-    ) {
-        (self.title, self.structure, self.data_fields, self.report)
-    }
-}
-
-/// Source correspondence of one interpreted SDF record; empty (record 0, no
-/// location) for a record built with [`SdfRecordInterpretation::new`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SdfRecordInterpretationReport {
-    /// The 1-based source record number; 0 for records not produced by parsing.
+pub struct SdfRead {
+    /// The 1-based number of the record among nonempty records.
     pub record: usize,
-    /// The first line of the source record; `None` for records not produced
-    /// by parsing.
-    pub location: Option<SourceLocation>,
-    /// Molfile source correspondence; `None` for records not produced by
-    /// parsing.
-    pub molfile: Option<MolfileInterpretationReport>,
-    /// Unsupported Molfile content omitted under
-    /// [`UnsupportedContent::Report`](crate::diagnostics::UnsupportedContent::Report).
-    pub omitted: Vec<MolfileUnsupported>,
+    /// The first line of the record.
+    pub location: SourceLocation,
+    /// The record's Molfile: its structure, title, source lines, and
+    /// issues, located in the SDF input.
+    pub molfile: MolfileRead,
+    /// Data fields in source order; duplicate names are kept.
+    pub data_fields: Vec<SdfDataField>,
 }
 
-impl SdfRecordInterpretationReport {
-    const fn empty() -> Self {
-        Self {
-            record: 0,
-            location: None,
-            molfile: None,
-            omitted: Vec::new(),
+/// Reads the one record of `input`.
+pub(crate) fn read_sdf(input: &str, options: SdfReadOptions) -> Result<SdfRead, FormatError> {
+    let mut records = SdfRecords::new(input.as_bytes(), options);
+    let first = match records.next_raw() {
+        Some(record) => record?,
+        None => {
+            return Err(sdf_parse_error(
+                1,
+                DiagnosticKind::Syntax,
+                1,
+                "The input has no records.",
+            ))
         }
-    }
-}
-
-pub(crate) fn parse_sdf_document(
-    input: &str,
-    options: SdfParseOptions,
-) -> Result<SdfDocument, FormatError> {
-    if input.len() > options.max_input_bytes {
-        let limit = LimitExceeded::new(Resource::InputBytes, options.max_input_bytes, input.len());
+    };
+    if let Some(second) = records.next_raw() {
+        let line = match second {
+            Ok(record) => record.first_line,
+            Err(error) => error.location().map_or(1, |location| location.line()),
+        };
         return Err(sdf_parse_error(
-            1,
-            DiagnosticKind::Limit,
-            1,
-            format!("The input exceeds its {}.", limit.describe()),
-        )
-        .exceeding(limit));
+            2,
+            DiagnosticKind::Syntax,
+            line,
+            "The input has more than one record.",
+        ));
     }
-    let records = SdfRecords::new(input.as_bytes(), options).collect::<Result<_, _>>()?;
-    Ok(SdfDocument { records })
+    first.parse()?.read(options.lenient)
 }
 
-/// Reads and parses a complete SDF input, enforcing the byte limit while reading.
-pub(crate) fn parse_sdf_reader(
-    reader: impl Read,
-    options: SdfParseOptions,
-) -> Result<SdfDocument, FormatError> {
-    let input = read_bounded(reader, options.max_input_bytes, Format::Sdf)
-        .map_err(|error| error.at(SourceLocation::at_line(1)).in_record(1))?;
-    parse_sdf_document(&input, options)
+/// The text of one record, split at its `$$$$` line and not yet parsed.
+struct RawRecord {
+    number: usize,
+    text: String,
+    lines: Vec<std::ops::Range<usize>>,
+    first_line: usize,
+    ended_by_delimiter: bool,
 }
 
-/// Streams SDF records one at a time.
+impl RawRecord {
+    fn parse(&self) -> Result<SdfRecord, FormatError> {
+        parse_sdf_record(
+            self.number,
+            &self.text,
+            &self.lines,
+            self.first_line,
+            self.ended_by_delimiter,
+        )
+    }
+}
+
+/// Streams SDF records one at a time, each read as
+/// [`read`](crate::sdf::read) reads a record.
 ///
 /// Records are split at `$$$$` lines without reading their content, so a
-/// malformed, oversized, or non-UTF-8 record yields one error and reading
-/// resumes at the next record. Memory is bounded by one record. A failure to
-/// read the input, or exceeding the record-count limit, ends the stream.
+/// malformed, oversized, or non-UTF-8 record, or one that does not read,
+/// yields one error and reading resumes at the next record. Memory is
+/// bounded by one record. A failure to read the input, or exceeding the
+/// record-count limit, ends the stream.
 #[derive(Debug)]
 pub struct SdfRecords<R> {
     reader: BufReader<R>,
-    options: SdfParseOptions,
+    options: SdfReadOptions,
     line: Vec<u8>,
     lines_read: usize,
     records: usize,
@@ -333,7 +202,7 @@ pub struct SdfRecords<R> {
 }
 
 impl<R: Read> SdfRecords<R> {
-    pub(crate) fn new(reader: R, options: SdfParseOptions) -> Self {
+    pub(crate) fn new(reader: R, options: SdfReadOptions) -> Self {
         Self {
             reader: BufReader::new(reader),
             options,
@@ -372,9 +241,20 @@ impl<R: Read> SdfRecords<R> {
 }
 
 impl<R: Read> Iterator for SdfRecords<R> {
-    type Item = Result<SdfRecord, FormatError>;
+    type Item = Result<SdfRead, FormatError>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        let lenient = self.options.lenient;
+        self.next_raw()
+            .map(|record| record.and_then(|record| record.parse()?.read(lenient)))
+    }
+}
+
+impl<R: Read> std::iter::FusedIterator for SdfRecords<R> {}
+
+impl<R: Read> SdfRecords<R> {
+    /// The next record's text, or the failure of one record.
+    fn next_raw(&mut self) -> Option<Result<RawRecord, FormatError>> {
         if self.done {
             return None;
         }
@@ -399,9 +279,13 @@ impl<R: Read> Iterator for SdfRecords<R> {
                     let record = self.finish(first_line);
                     return Some(match (record, failure) {
                         (Err(error), _) | (Ok(_), Some(error)) => Err(error),
-                        (Ok(record), None) if self.options.allow_missing_final_delimiter => {
-                            parse_sdf_record(record, &text, &lines, first_line, false)
-                        }
+                        (Ok(number), None) if self.options.lenient => Ok(RawRecord {
+                            number,
+                            text,
+                            lines,
+                            first_line,
+                            ended_by_delimiter: false,
+                        }),
                         (Ok(record), None) => Err(sdf_parse_error(
                             record,
                             DiagnosticKind::Syntax,
@@ -430,7 +314,13 @@ impl<R: Read> Iterator for SdfRecords<R> {
                 }
                 return Some(match (self.finish(first_line), failure) {
                     (Err(error), _) | (Ok(_), Some(error)) => Err(error),
-                    (Ok(record), None) => parse_sdf_record(record, &text, &lines, first_line, true),
+                    (Ok(number), None) => Ok(RawRecord {
+                        number,
+                        text,
+                        lines,
+                        first_line,
+                        ended_by_delimiter: true,
+                    }),
                 });
             }
             if failure.is_some() {
@@ -475,8 +365,6 @@ impl<R: Read> Iterator for SdfRecords<R> {
     }
 }
 
-impl<R: Read> std::iter::FusedIterator for SdfRecords<R> {}
-
 fn parse_sdf_record(
     record: usize,
     text: &str,
@@ -489,7 +377,7 @@ fn parse_sdf_record(
         .map(|range| &text[range.clone()])
         .collect::<Vec<_>>();
     let molfile_lines = MolfileLines::new(&lines, first_line);
-    let (molfile, end) = parse_molfile_lines(molfile_lines, MolfileParseOptions::default())
+    let (molfile, end) = parse_molfile_lines(molfile_lines, MolfileReadOptions::default())
         .map_err(|error| error.in_format(Format::Sdf).in_record(record))?;
     let (data_fields, stop) = parse_data_items(molfile_lines, end + 1, ended_by_delimiter);
     if let Some((index, stop)) = stop {
