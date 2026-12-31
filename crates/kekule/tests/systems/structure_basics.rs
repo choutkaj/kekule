@@ -1,14 +1,12 @@
 //! Structure and structure-set construction, subsets, and the per-atom
 //! state that follows structures into geometries.
 
-use kekule::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
+use crate::support::{dense_array_failure, edit_failure, edit_result};
+use kekule::diagnostics::{Countable, EditErrorKind, LengthMismatch, TopologyMismatch};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::{
-    DenseArrayError, Geometry, Positions, Structure, StructureError, StructureSet,
-    StructureSetError,
-};
+use kekule::structure::{Geometry, Positions, Structure, StructureSet};
 use kekule::topology::{AtomIndex, AtomSelection, BondIndex, Topology, TopologyEditor};
 use kekule::units::{Area, Length};
 use std::sync::Arc;
@@ -79,11 +77,13 @@ fn structures_reject_excess_replacement_positions_unchanged() {
     let mut structure = Structure::new(single_atom_topology(), single_position(1.0)).unwrap();
     let before = structure.clone();
     assert_eq!(
-        structure
-            .geometry_mut()
-            .set_positions(&[Point3::origin(); 2]),
-        Err(StructureError::Positions(Box::new(
-            DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 1, 2))
+        edit_result(
+            structure
+                .geometry_mut()
+                .set_positions(&[Point3::origin(); 2])
+        ),
+        Err(dense_array_failure(EditErrorKind::LengthMismatch(
+            LengthMismatch::new(Countable::Row, 1, 2)
         )))
     );
     assert_eq!(structure, before);
@@ -128,8 +128,11 @@ fn sets_from_structures_accept_equal_layouts_and_refuse_others() {
         [structure("CO"), structure("CC")],
     ] {
         assert_eq!(
-            StructureSet::from_structures(structures).unwrap_err(),
-            StructureSetError::TopologyMismatch(TopologyMismatch::Structure)
+            edit_failure(&StructureSet::from_structures(structures).unwrap_err()),
+            (
+                EditErrorKind::TopologyMismatch(TopologyMismatch::Structure),
+                TopologyMismatch::Structure.to_string()
+            )
         );
     }
 }

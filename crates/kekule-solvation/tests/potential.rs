@@ -9,7 +9,7 @@ use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::topology::{AtomIndex, Topology};
 use kekule_potentials::{
-    ComponentKey, EvaluationError, Potential, SingularGeometry, Sum, TermKey, Workspace,
+    ComponentKey, EvaluationErrorKind, Potential, SingularGeometry, Sum, TermKey, Workspace,
 };
 use kekule_solvation::{AlpbOptions, AlpbParameters, AlpbPotential};
 
@@ -216,8 +216,10 @@ fn unsupported_structures_are_rejected() {
 
     let (_, other) = ion().prepare();
     assert!(matches!(
-        potential.energy(other.as_structure_view()),
-        Err(EvaluationError::TopologyMismatch(
+        potential
+            .energy(other.as_structure_view())
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::TopologyMismatch(
             TopologyMismatch::Structure
         ))
     ));
@@ -226,8 +228,11 @@ fn unsupported_structures_are_rejected() {
     points[3] = points[1];
     let coincident = common::structure(&potential.shared_topology(), points);
     let atom = AtomIndex::new;
-    match potential.evaluate(coincident.as_structure_view()) {
-        Err(EvaluationError::InvalidGeometry { term, atoms, kind }) => {
+    match potential
+        .evaluate(coincident.as_structure_view())
+        .map_err(|error| error.kind().clone())
+    {
+        Err(EvaluationErrorKind::InvalidGeometry { term, atoms, kind }) => {
             assert_eq!(term, TermKey::SOLVATION);
             assert_eq!(atoms, [atom(1), atom(3)]);
             assert!(matches!(kind, SingularGeometry::CoincidentAtoms));
@@ -240,7 +245,9 @@ fn unsupported_structures_are_rejected() {
     let cell = PeriodicCell::orthorhombic(edges, [true; 3]).unwrap();
     periodic.geometry_mut().set_cell(Some(cell));
     assert!(matches!(
-        potential.evaluate_components(periodic.as_structure_view()),
-        Err(EvaluationError::UnsupportedPeriodicCell)
+        potential
+            .evaluate_components(periodic.as_structure_view())
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     ));
 }

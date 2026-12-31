@@ -1,6 +1,5 @@
 //! Property keys.
-
-use super::PropertyError;
+use crate::diagnostics::EditError;
 use std::fmt;
 use std::str::FromStr;
 
@@ -20,11 +19,11 @@ impl PropertyKey {
     ///
     /// # Errors
     ///
-    /// [`PropertyError::InvalidKey`] when `value` is not a valid key.
-    pub fn new(value: impl Into<String>) -> Result<Self, PropertyError> {
+    /// [`EditErrorKind::InvalidPropertyKey`](crate::diagnostics::EditErrorKind::InvalidPropertyKey) when `value` is not a valid key.
+    pub fn new(value: impl Into<String>) -> Result<Self, EditError> {
         let value = value.into();
         if !valid_property_key(&value) {
-            return Err(PropertyError::InvalidKey(value));
+            return Err(EditError::invalid_property_key(value));
         }
         Ok(Self(value))
     }
@@ -48,7 +47,7 @@ impl fmt::Display for PropertyKey {
 }
 
 impl TryFrom<&str> for PropertyKey {
-    type Error = PropertyError;
+    type Error = EditError;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         Self::new(value)
@@ -56,7 +55,7 @@ impl TryFrom<&str> for PropertyKey {
 }
 
 impl TryFrom<String> for PropertyKey {
-    type Error = PropertyError;
+    type Error = EditError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::new(value)
@@ -64,7 +63,7 @@ impl TryFrom<String> for PropertyKey {
 }
 
 impl FromStr for PropertyKey {
-    type Err = PropertyError;
+    type Err = EditError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         Self::new(value)

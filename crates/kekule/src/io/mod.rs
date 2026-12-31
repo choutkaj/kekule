@@ -24,7 +24,7 @@ pub(crate) use crate::stereo::marks::MarkIssue;
 pub(crate) use crate::stereo::marks::{
     allene_end_substituents, has_specified_double_bond_stereo, keeps_source_stereo,
     molfile_double_bond_geometry_marks, source_tetrahedral_carriers, BondMark, BondMarkKind,
-    MarkError, MarkWarning,
+    MarkWarning,
 };
 pub use component_interpretation::{
     ComponentCoordinatePreference, ComponentInterpretOptions, ComponentInterpretation,

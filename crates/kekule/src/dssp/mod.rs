@@ -6,7 +6,8 @@
 //! [`DsspSecondaryStructure`], backbone torsions, hydrogen-bond and beta
 //! partners, helix flags), aggregate [`DsspStatistics`], and a [`DsspReport`]
 //! of skipped residues and work counts. [`DsspOptions`] and [`DsspLimits`]
-//! configure the run; failures are [`DsspError`].
+//! configure the run; failures are
+//! [`AnalysisError`](crate::diagnostics::AnalysisError).
 //!
 //! [`assign_with`] runs one assignment under a
 //! [`Run`](crate::parallel::Run), on any executor. Every executor and thread
@@ -65,8 +66,8 @@ mod assignment;
 mod kernel;
 
 pub use assignment::{
-    assign, assign_with, DsspBetaPartner, DsspBridgeDirection, DsspChainBreak, DsspError,
-    DsspHelixPosition, DsspHydrogenBond, DsspLimits, DsspOptions, DsspPlan, DsspReport,
-    DsspResidue, DsspResidueSource, DsspResult, DsspSecondaryStructure, DsspSkipReason,
-    DsspSkippedResidue, DsspStatistics,
+    assign, assign_with, DsspBetaPartner, DsspBridgeDirection, DsspChainBreak, DsspHelixPosition,
+    DsspHydrogenBond, DsspLimits, DsspOptions, DsspPlan, DsspReport, DsspResidue,
+    DsspResidueSource, DsspResult, DsspSecondaryStructure, DsspSkipReason, DsspSkippedResidue,
+    DsspStatistics,
 };

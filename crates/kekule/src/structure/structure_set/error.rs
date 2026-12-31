@@ -1,74 +1,40 @@
-//! The failures of [`super::StructureSet`] operations.
+//! The messages of failed [`super::StructureSet`] operations.
 
-use crate::diagnostics::{IndexOutOfRange, LengthMismatch, TopologyMismatch};
-use std::fmt;
-
+use crate::diagnostics::{EditError, EditErrorKind};
 use crate::properties::PropertyKey;
-use crate::structure::StructureError;
-use crate::topology::TopologyEditError;
 
-/// Failure of a [`super::StructureSet`] operation.
-#[derive(Debug, Clone, PartialEq)]
-pub enum StructureSetError {
+impl EditError {
     /// A constructor received no structures.
-    EmptySource,
-    /// A geometry index is outside the set.
-    IndexOutOfRange(IndexOutOfRange),
-    /// A structure's topology neither shares the others' layout
-    /// ([`Topology::shares_layout`](crate::topology::Topology::shares_layout))
-    /// nor equals it ([`TopologyMismatch::Structure`]).
-    TopologyMismatch(TopologyMismatch),
-    /// A set-wide replacement has the wrong number of geometries.
-    GeometryCountMismatch(LengthMismatch),
+    pub(crate) fn empty_source() -> Self {
+        Self::new(
+            EditErrorKind::EmptySource,
+            "There are no structures to collect.",
+        )
+    }
+
     /// A geometry entering the set has an own property of another type or
     /// unit than the same property of the other geometries.
-    PropertyTypeMismatch {
-        /// The property's key.
-        key: PropertyKey,
-        /// The index of the geometry the value belongs to.
-        geometry: usize,
-    },
-    /// A geometry's structural state is invalid; see the source.
-    Geometry(StructureError),
-    /// Projecting the topology onto a selection failed; see the source.
-    Subset(TopologyEditError),
-}
-
-impl fmt::Display for StructureSetError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptySource => formatter.write_str("There are no structures to collect."),
-            Self::IndexOutOfRange(error) => error.fmt(formatter),
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(formatter),
-            Self::GeometryCountMismatch(error) => error.fmt(formatter),
-            Self::PropertyTypeMismatch { key, geometry } => write!(
-                formatter,
-                "The property \"{key}\" of geometry {geometry} has another type or unit than in the other geometries."
-            ),
-            Self::Geometry(_) => formatter.write_str("A geometry is invalid."),
-            Self::Subset(_) => formatter.write_str("Cannot subset the structure set."),
-        }
+    pub(crate) fn geometry_property_type_mismatch(key: PropertyKey, geometry: usize) -> Self {
+        let message = format!(
+            "The property \"{key}\" of geometry {geometry} has another type or unit than in the other geometries."
+        );
+        Self::new(
+            EditErrorKind::SetPropertyTypeMismatch {
+                key,
+                geometry: Some(geometry),
+            },
+            message,
+        )
     }
-}
 
-impl std::error::Error for StructureSetError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Geometry(error) => Some(error),
-            Self::Subset(error) => Some(error),
-            _ => None,
-        }
+    /// A geometry's structural state is invalid for the set; `cause` says
+    /// why.
+    pub(crate) fn invalid_geometry(cause: EditError) -> Self {
+        Self::new(EditErrorKind::InvalidGeometry, "A geometry is invalid.").with_source(cause)
     }
-}
 
-impl From<StructureError> for StructureSetError {
-    fn from(error: StructureError) -> Self {
-        Self::Geometry(error)
-    }
-}
-
-impl From<TopologyEditError> for StructureSetError {
-    fn from(error: TopologyEditError) -> Self {
-        Self::Subset(error)
+    /// Projecting the set's topology onto a selection failed with `cause`.
+    pub(crate) fn subset(cause: EditError) -> Self {
+        Self::new(EditErrorKind::Subset, "Cannot subset the structure set.").with_source(cause)
     }
 }

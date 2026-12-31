@@ -1,8 +1,8 @@
 //! Biological assemblies that mmCIF and PDB entries state, and the structures
 //! built from them.
 
-use kekule::assembly::{Assembly, AssemblyError};
-use kekule::diagnostics::{Cancellation, Issue, Severity};
+use kekule::assembly::Assembly;
+use kekule::diagnostics::{AnalysisErrorKind, Cancellation, Issue, Severity};
 use kekule::formats::{StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::parallel::Run;
@@ -443,7 +443,7 @@ fn a_chain_copied_twice_under_one_name_is_refused() {
         .to_structure(interpretation.structure())
         .unwrap_err();
     assert!(
-        matches!(&error, AssemblyError::RepeatedCopy { chain, .. } if chain == "A"),
+        matches!(error.kind(), AnalysisErrorKind::RepeatedCopy),
         "{error:?}"
     );
     assert_eq!(
@@ -458,7 +458,10 @@ fn a_structure_without_the_chains_builds_nothing() {
     let error = interpretation.provenance().assemblies()[0]
         .to_structure(interpretation.structure())
         .unwrap_err();
-    assert!(matches!(error, AssemblyError::NoAtoms { .. }), "{error:?}");
+    assert!(
+        matches!(error.kind(), AnalysisErrorKind::NoAtoms),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -472,7 +475,7 @@ fn building_stops_when_cancelled() {
         )
         .unwrap_err();
     assert!(
-        matches!(error, AssemblyError::Cancelled { .. }),
+        matches!(error.kind(), AnalysisErrorKind::Cancelled),
         "{error:?}"
     );
 }

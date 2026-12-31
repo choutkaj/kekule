@@ -13,9 +13,9 @@ use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
-    minimize, minimize_with, Energy, EvaluationError, MinimizationError, MinimizationScope,
-    MinimizationStatus, MinimizeOption, MinimizeOptions, PositionRestraint, Potential,
-    RestraintProblem, SingularGeometry, TermKey, Workspace,
+    minimize, minimize_with, Energy, EvaluationError, EvaluationErrorKind, MinimizationError,
+    MinimizationErrorKind, MinimizationScope, MinimizationStatus, MinimizeOption, MinimizeOptions,
+    PositionRestraint, Potential, RestraintProblem, SingularGeometry, TermKey, Workspace,
 };
 
 /// `sum_i sum_axis k_axis * scale * (x - center_i)^2`, optionally singular
@@ -58,11 +58,11 @@ impl Potential for Bowl {
         let mut gradient = Vec::with_capacity(x.len());
         for (index, (p, c)) in x.iter().zip(&self.centers).enumerate() {
             if p.x > self.wall {
-                return Err(EvaluationError::InvalidGeometry {
-                    term: TermKey::new("test.wall").unwrap(),
-                    atoms: vec![AtomIndex::new(u32::try_from(index).unwrap())],
-                    kind: SingularGeometry::CoincidentAtoms,
-                });
+                return Err(EvaluationError::invalid_geometry(
+                    TermKey::new("test.wall").unwrap(),
+                    vec![AtomIndex::new(u32::try_from(index).unwrap())],
+                    SingularGeometry::CoincidentAtoms,
+                ));
             }
             let d = [p.x - c.x, p.y - c.y, p.z - c.z];
             let k = self.stiffness.map(|k| k * self.scale);
@@ -131,6 +131,13 @@ fn restrained(
         force_constant,
     });
     scope
+}
+
+/// The evaluation error that caused `error`.
+fn evaluation(error: &MinimizationError) -> &EvaluationError {
+    std::error::Error::source(error)
+        .and_then(|source| source.downcast_ref::<EvaluationError>())
+        .expect("an evaluation error is the source")
 }
 
 #[test]
@@ -276,10 +283,10 @@ fn singular_trials_are_backtracked_but_other_failures_abort() {
 
     bowl.wall = 0.2;
     let error = minimize(&bowl, structure.as_structure_view(), &options).unwrap_err();
+    assert_eq!(error.kind(), &MinimizationErrorKind::Evaluation);
     assert!(matches!(
-        error,
-        MinimizationError::Evaluation(error)
-            if matches!(*error, EvaluationError::InvalidGeometry { .. })
+        evaluation(&error).kind(),
+        EvaluationErrorKind::InvalidGeometry { .. }
     ));
 
     let unrelated = start();
@@ -289,11 +296,11 @@ fn singular_trials_are_backtracked_but_other_failures_abort() {
         &options,
     )
     .unwrap_err();
+    assert_eq!(error.kind(), &MinimizationErrorKind::Evaluation);
+    assert_eq!(error.to_string(), "Cannot evaluate the potential.");
     assert_eq!(
-        error,
-        MinimizationError::Evaluation(Box::new(EvaluationError::TopologyMismatch(
-            TopologyMismatch::Structure
-        )))
+        evaluation(&error).kind(),
+        &EvaluationErrorKind::TopologyMismatch(TopologyMismatch::Structure)
     );
 }
 
@@ -387,7 +394,8 @@ fn invalid_options_are_rejected_when_minimizing() {
             MinimizeOption::MaxLineSearchEvaluations,
         ),
     ] {
-        assert_eq!(error, MinimizationError::InvalidOptions(option));
+        assert_eq!(error.kind(), &MinimizationErrorKind::InvalidOption(option));
+        assert_eq!(error.to_string(), option.to_string());
     }
 }
 
@@ -632,8 +640,9 @@ fn invalid_scopes_and_restraints_are_rejected() {
             structure.as_structure_view(),
             &scoped(1e-6, foreign.clone())
         )
-        .unwrap_err(),
-        MinimizationError::TopologyMismatch(TopologyMismatch::Selection)
+        .unwrap_err()
+        .kind(),
+        &MinimizationErrorKind::TopologyMismatch(TopologyMismatch::Selection)
     );
 
     let atom = AtomIndex::new(0);
@@ -644,8 +653,8 @@ fn invalid_scopes_and_restraints_are_rejected() {
         let scope = restrained(scope(), atom, reference, force_constant);
         minimize(&bowl, structure.as_structure_view(), &scoped(1e-6, scope)).unwrap_err()
     };
-    let problem = |error: MinimizationError| match error {
-        MinimizationError::InvalidRestraint { atom, problem } => (atom, problem),
+    let problem = |error: MinimizationError| match error.kind() {
+        &MinimizationErrorKind::InvalidRestraint { atom, problem } => (atom, problem),
         other => panic!("unexpected {other:?}"),
     };
     assert_eq!(
@@ -745,6 +754,6 @@ fn evaluations_share_the_executor_and_cancellation_but_not_the_progress() {
     // Cancelled in its first evaluation, and in one of the line search.
     for evaluation in [1, 4] {
         let error = minimize(&observed(evaluation)).unwrap_err();
-        assert!(matches!(error, MinimizationError::Cancelled(_)), "{error}");
+        assert_eq!(error.kind(), &MinimizationErrorKind::Cancelled, "{error}");
     }
 }

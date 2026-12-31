@@ -3,8 +3,9 @@
 //!
 //! Tests import what they use by name; nothing here is glob-imported.
 
+use crate::diagnostics::ChemistryError;
 use crate::diagnostics::DiagnosticKind;
-use crate::io::{canonicalize_molecule_for_publication, BondMark, MarkError, NormalizationReport};
+use crate::io::{canonicalize_molecule_for_publication, BondMark, NormalizationReport};
 use crate::math::Point3;
 use crate::molecule::{
     Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perceived, Perception, StereoElement,
@@ -34,6 +35,37 @@ pub(crate) fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
         source = cause.source();
     }
     text
+}
+
+/// `error` and every error of its `source()` chain as consecutive sentences,
+/// as an application writes them: empty texts and a cause whose text repeats
+/// the previous one are skipped, and each sentence starts upper case and ends
+/// with a full stop.
+pub(crate) fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut chain = String::new();
+    let mut previous: Option<String> = None;
+    let mut next = Some(error);
+    while let Some(error) = next {
+        next = error.source();
+        let text = error.to_string();
+        let text = text.trim();
+        if text.is_empty() || previous.as_deref() == Some(text) {
+            continue;
+        }
+        if previous.is_some() {
+            chain.push(' ');
+        }
+        let mut characters = text.chars();
+        if let Some(first) = characters.next() {
+            chain.extend(first.to_uppercase());
+            chain.push_str(characters.as_str());
+        }
+        if !text.ends_with(['.', '!', '?']) {
+            chain.push('.');
+        }
+        previous = Some(text.to_owned());
+    }
+    chain
 }
 
 /// The mmCIF writer issue of a failed format operation.
@@ -143,12 +175,12 @@ pub(crate) fn read_smiles_with_report(
 }
 
 pub(crate) trait CanonicalizeFixture {
-    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, MarkError>;
+    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, ChemistryError>;
 
     fn canonicalize_fixture_with_source_stereo(
         &mut self,
         source_stereo: &[BondMark],
-    ) -> Result<NormalizationReport, MarkError>;
+    ) -> Result<NormalizationReport, ChemistryError>;
 }
 
 /// Applies a structural edit to a published test topology in place, without
@@ -161,14 +193,14 @@ pub(crate) fn edit<R>(molecule: &mut Topology, edit: impl FnOnce(&mut TopologyEd
 }
 
 impl CanonicalizeFixture for Topology {
-    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, MarkError> {
+    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, ChemistryError> {
         edit(self, |editor| editor.canonicalize_fixture())
     }
 
     fn canonicalize_fixture_with_source_stereo(
         &mut self,
         source_stereo: &[BondMark],
-    ) -> Result<NormalizationReport, MarkError> {
+    ) -> Result<NormalizationReport, ChemistryError> {
         edit(self, |editor| {
             editor.canonicalize_fixture_with_source_stereo(source_stereo)
         })
@@ -176,14 +208,14 @@ impl CanonicalizeFixture for Topology {
 }
 
 impl CanonicalizeFixture for TopologyEditor {
-    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, MarkError> {
+    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, ChemistryError> {
         canonicalize_molecule_for_publication(self, None, &[])
     }
 
     fn canonicalize_fixture_with_source_stereo(
         &mut self,
         source_stereo: &[BondMark],
-    ) -> Result<NormalizationReport, MarkError> {
+    ) -> Result<NormalizationReport, ChemistryError> {
         canonicalize_molecule_for_publication(self, None, source_stereo)
     }
 }

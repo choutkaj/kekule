@@ -533,14 +533,14 @@ fn stored_indices_outside_the_structure_fail() {
     let rejected = |source: NativeSource<'_>, message: &str| {
         let error = native::write(source, NativeWriteOptions::default()).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Inconsistent, "{error}");
-        let chain = crate::diagnostics::ErrorChain::new(&error).to_string();
+        let chain = crate::test_fixtures::error_chain(&error);
         assert!(chain.contains(message), "{chain}");
 
         let mut bytes = Vec::new();
         crate::io::native::encode::encode(&mut bytes, source).unwrap();
         let error = read(&bytes).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Inconsistent, "{error}");
-        let chain = crate::diagnostics::ErrorChain::new(&error).to_string();
+        let chain = crate::test_fixtures::error_chain(&error);
         assert!(chain.contains(message), "{chain}");
     };
     for (provenance, message) in cases {

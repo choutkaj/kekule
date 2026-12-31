@@ -1994,9 +1994,10 @@ fn read_structure(text: &str) -> kekule::structure::Structure {
 
 #[test]
 fn separately_read_structures_become_geometries_with_their_own_state() {
+    use kekule::diagnostics::EditErrorKind;
     use kekule::math::{PeriodicCell, Point3, Vector3};
     use kekule::properties::{PropertyKey, PropertyValue};
-    use kekule::structure::{StructureSet, StructureSetError};
+    use kekule::structure::StructureSet;
     use kekule::topology::AtomIndex;
 
     // Two readings of one file: equal topologies, each published on its own.
@@ -2074,8 +2075,9 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
     // A different topology is refused.
     assert_eq!(
         StructureSet::from_structures([read_structure(CRAMBIN), read_structure(ADENYLATE_KINASE)])
-            .unwrap_err(),
-        StructureSetError::TopologyMismatch(TopologyMismatch::Structure)
+            .unwrap_err()
+            .kind(),
+        &EditErrorKind::TopologyMismatch(TopologyMismatch::Structure)
     );
 }
 

@@ -174,13 +174,13 @@ impl Search<'_> {
         *states += 1;
         // Bounds pathological symmetry, not molecule size.
         if *states > self.state_limit {
-            return Err(Error::limit(
+            let limit = LimitExceeded::new(Resource::SearchStates, self.state_limit, *states);
+            return Err(Error::new(
+                ErrorKind::Limit(limit),
                 format!(
                     "Mapping a lookup entry onto the molecule exceeded its {}.",
-                    LimitExceeded::new(Resource::SearchStates, self.state_limit, *states)
-                        .describe()
+                    limit.describe()
                 ),
-                LimitExceeded::new(Resource::SearchStates, self.state_limit, *states),
             ));
         }
         if depth == self.ids.len() {

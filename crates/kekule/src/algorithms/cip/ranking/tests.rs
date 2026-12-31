@@ -1,5 +1,5 @@
 use super::*;
-use crate::failure::Resource;
+use crate::diagnostics::Resource;
 use crate::molecule::{Perceived, Perception};
 use crate::topology::TopologyEditor;
 use std::num::NonZeroU16;

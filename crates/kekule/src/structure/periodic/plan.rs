@@ -6,7 +6,9 @@ use std::collections::VecDeque;
 use crate::math::{Lattice, Point3};
 use crate::topology::{BondIndex, Topology};
 
-use super::imaging::{cell_error, PeriodicError};
+use crate::diagnostics::GeometryError;
+
+use super::imaging::cell_error;
 
 /// The bonded molecules of one topology layout, by dense atom index, and a
 /// traversal of the bonds of each.
@@ -70,7 +72,7 @@ impl MoleculePlan {
         points: &mut [Point3],
         lattice: &Lattice,
         frame: usize,
-    ) -> Result<(), PeriodicError> {
+    ) -> Result<(), GeometryError> {
         let mut atom_images = vec![[0_i64; 3]; points.len()];
         // Choose each bond image once, in its authoritative endpoint order. Tree
         // traversal may reverse a bond; reusing its image also makes ties consistent.
@@ -91,7 +93,7 @@ impl MoleculePlan {
                 let image = atom_images[parent][axis] + direction * images[axis];
                 // Beyond 2^52 cells a coordinate cannot tell images apart.
                 if image.unsigned_abs() >= 1 << 52 {
-                    return Err(PeriodicError::NumericalFailure { frame });
+                    return Err(GeometryError::frame_numerical_failure(frame));
                 }
                 atom_images[child][axis] = image;
             }
@@ -100,7 +102,7 @@ impl MoleculePlan {
             // Check closure in integer lattice space, without a length tolerance
             // that could conceal a winding cycle in a short cell direction.
             if (0..3).any(|axis| atom_images[b][axis] - atom_images[a][axis] != images[axis]) {
-                return Err(PeriodicError::InconsistentBondImages { frame, bond });
+                return Err(GeometryError::inconsistent_bond_images(frame, bond));
             }
         }
         for &(_, child, _) in &self.tree {

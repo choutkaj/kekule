@@ -15,12 +15,12 @@ use std::{
     sync::Arc,
 };
 
-use crate::diagnostics::TopologyMismatch;
+use crate::diagnostics::{GeometryError, TopologyMismatch};
 use crate::math::{Point3, RigidTransform, Vector3};
 use crate::topology::{AtomIndex, AtomSelection, Topology};
 use crate::units::{Angle, Length};
 
-use super::{measure, CoordinateError, Structure, StructureView};
+use super::{measure, Structure, StructureView};
 
 // Private shared bookkeeping; only the three concrete edit types are public.
 #[derive(Debug, Clone)]
@@ -35,38 +35,35 @@ impl<const N: usize> Prepared<N> {
         topology: &Arc<Topology>,
         atoms: [AtomIndex; N],
         moving: Option<&AtomSelection>,
-    ) -> Result<Self, CoordinateError> {
+    ) -> Result<Self, GeometryError> {
         let mut indices = [0; N];
         for (i, &atom) in atoms.iter().enumerate() {
             topology
                 .atom(atom)
-                .ok_or(CoordinateError::InvalidAtomId(atom))?;
+                .ok_or_else(|| GeometryError::missing_atom(atom))?;
             indices[i] = atom.index();
         }
         for (i, &atom) in atoms.iter().enumerate() {
             if atoms[..i].contains(&atom) {
-                return Err(CoordinateError::RepeatedAtom(atom));
+                return Err(GeometryError::repeated_atom(atom));
             }
         }
         let moving = if let Some(moving) = moving {
             moving
                 .ensure_compatible(topology)
-                .map_err(|_| CoordinateError::TopologyMismatch(TopologyMismatch::Selection))?;
+                .map_err(|_| GeometryError::topology_mismatch(TopologyMismatch::Selection))?;
             if moving.contains(atoms[0]) || !moving.contains(atoms[N - 1]) {
-                return Err(CoordinateError::InvalidMovingSelection);
+                return Err(GeometryError::invalid_moving_selection());
             }
             moving.clone()
         } else {
             for pair in atoms.windows(2) {
                 if !topology
                     .neighbors(pair[0])
-                    .ok_or(CoordinateError::InvalidAtomId(pair[0]))?
+                    .ok_or_else(|| GeometryError::missing_atom(pair[0]))?
                     .any(|a| a == pair[1])
                 {
-                    return Err(CoordinateError::MissingBond {
-                        a: pair[0],
-                        b: pair[1],
-                    });
+                    return Err(GeometryError::not_bonded(pair[0], pair[1]));
                 }
             }
             let (left, right) = if N == 2 {
@@ -79,13 +76,13 @@ impl<const N: usize> Prepared<N> {
             while let Some(atom) = pending.pop() {
                 for neighbor in topology
                     .neighbors(atom)
-                    .ok_or(CoordinateError::InvalidAtomId(atom))?
+                    .ok_or_else(|| GeometryError::missing_atom(atom))?
                 {
                     if (atom == left && neighbor == right) || (atom == right && neighbor == left) {
                         continue;
                     }
                     if neighbor == left || neighbor == atoms[0] {
-                        return Err(CoordinateError::InseparableFragment);
+                        return Err(GeometryError::inseparable_fragment());
                     }
                     if visited.insert(neighbor) {
                         pending.push(neighbor);
@@ -93,7 +90,7 @@ impl<const N: usize> Prepared<N> {
                 }
             }
             AtomSelection::from_atoms(Arc::clone(topology), visited)
-                .map_err(|_| CoordinateError::NumericalFailure)?
+                .map_err(|_| GeometryError::numerical_failure())?
         };
         Ok(Self {
             atoms,
@@ -102,10 +99,10 @@ impl<const N: usize> Prepared<N> {
         })
     }
 
-    fn ensure_compatible(&self, structure: StructureView<'_>) -> Result<(), CoordinateError> {
+    fn ensure_compatible(&self, structure: StructureView<'_>) -> Result<(), GeometryError> {
         self.moving
             .ensure_compatible(&structure.shared_topology())
-            .map_err(|_| CoordinateError::TopologyMismatch(TopologyMismatch::Structure))
+            .map_err(|_| GeometryError::topology_mismatch(TopologyMismatch::Structure))
     }
 
     fn points(&self, structure: StructureView<'_>) -> [Point3; N] {
@@ -113,7 +110,7 @@ impl<const N: usize> Prepared<N> {
         self.indices.map(|i| values[i])
     }
 
-    fn value(points: [Point3; N]) -> Result<f64, CoordinateError> {
+    fn value(points: [Point3; N]) -> Result<f64, GeometryError> {
         Ok(match N {
             2 => measure::norm(points[1] - points[0])?,
             3 => measure::angle_points(points[0], points[1], points[2])?,
@@ -123,18 +120,18 @@ impl<const N: usize> Prepared<N> {
     }
 
     /// The value in nm for a distance, in radians for an angle.
-    fn measure(&self, structure: StructureView<'_>) -> Result<f64, CoordinateError> {
+    fn measure(&self, structure: StructureView<'_>) -> Result<f64, GeometryError> {
         self.ensure_compatible(structure)?;
         Self::value(self.points(structure))
     }
 
-    fn apply(&self, structure: &mut Structure, mut target: f64) -> Result<(), CoordinateError> {
+    fn apply(&self, structure: &mut Structure, mut target: f64) -> Result<(), GeometryError> {
         self.ensure_compatible(structure.as_structure_view())?;
         if !target.is_finite()
             || (N == 2 && target <= 0.0)
             || (N == 3 && !(0.0..=PI).contains(&target))
         {
-            return Err(CoordinateError::InvalidTarget);
+            return Err(GeometryError::invalid_target());
         }
         if N == 4 {
             target = signed_angle(target);
@@ -174,7 +171,7 @@ impl<const N: usize> Prepared<N> {
         }
         // Reject finite but unachievable targets (e.g. displacement below the
         // coordinate resolution at a very large offset), rather than report success.
-        let achieved = Self::value(result).map_err(|_| CoordinateError::NumericalFailure)?;
+        let achieved = Self::value(result).map_err(|_| GeometryError::numerical_failure())?;
         let residual = if N == 4 {
             signed_angle(achieved - target).abs()
         } else {
@@ -182,7 +179,7 @@ impl<const N: usize> Prepared<N> {
         };
         let tolerance = if N == 2 { 1.0e-10 * target } else { 1.0e-10 };
         if residual > tolerance {
-            return Err(CoordinateError::NumericalFailure);
+            return Err(GeometryError::numerical_failure());
         }
         publish(structure, &staged)
     }
@@ -206,7 +203,7 @@ macro_rules! prepared_edit {
             pub fn new(
                 topology: impl Into<Arc<Topology>>,
                 atoms: [AtomIndex; $n],
-            ) -> Result<Self, CoordinateError> {
+            ) -> Result<Self, GeometryError> {
                 Prepared::new(&topology.into(), atoms, None).map(Self)
             }
 
@@ -217,7 +214,7 @@ macro_rules! prepared_edit {
                 topology: impl Into<Arc<Topology>>,
                 atoms: [AtomIndex; $n],
                 moving: &AtomSelection,
-            ) -> Result<Self, CoordinateError> {
+            ) -> Result<Self, GeometryError> {
                 Prepared::new(&topology.into(), atoms, Some(moving)).map(Self)
             }
 
@@ -232,7 +229,7 @@ macro_rules! prepared_edit {
             }
 
             /// Measures the current geometry.
-            pub fn measure(&self, structure: StructureView<'_>) -> Result<$value, CoordinateError> {
+            pub fn measure(&self, structure: StructureView<'_>) -> Result<$value, GeometryError> {
                 self.0.measure(structure).map($value::$from)
             }
 
@@ -244,7 +241,7 @@ macro_rules! prepared_edit {
                 &self,
                 structure: &mut Structure,
                 target: $value,
-            ) -> Result<(), CoordinateError> {
+            ) -> Result<(), GeometryError> {
                 self.0.apply(structure, target.$as())
             }
         }
@@ -345,10 +342,10 @@ fn stage(
     selection: &AtomSelection,
     pivots: &[usize],
     transform: impl Fn(Point3) -> Point3,
-) -> Result<Vec<(usize, Point3)>, CoordinateError> {
+) -> Result<Vec<(usize, Point3)>, GeometryError> {
     selection
         .ensure_compatible(&structure.shared_topology())
-        .map_err(|_| CoordinateError::TopologyMismatch(TopologyMismatch::Selection))?;
+        .map_err(|_| GeometryError::topology_mismatch(TopologyMismatch::Selection))?;
     let values = structure.positions().values();
     selection
         .indices()
@@ -358,7 +355,7 @@ fn stage(
         .map(|index| {
             let point = transform(values[index]);
             if !point.is_finite() {
-                return Err(CoordinateError::NumericalFailure);
+                return Err(GeometryError::numerical_failure());
             }
             Ok((index, point))
         })
@@ -369,7 +366,7 @@ fn stage(
 pub(super) fn publish(
     structure: &mut Structure,
     staged: &[(usize, Point3)],
-) -> Result<(), CoordinateError> {
+) -> Result<(), GeometryError> {
     if staged.is_empty() {
         return Ok(());
     }
@@ -378,7 +375,7 @@ pub(super) fn publish(
         .data_in_place()
         .positions
         .set_canonical_batch(staged)
-        .map_err(|_| CoordinateError::NumericalFailure)
+        .map_err(|_| GeometryError::numerical_failure())
 }
 
 impl Structure {
@@ -388,7 +385,7 @@ impl Structure {
         a: AtomIndex,
         b: AtomIndex,
         target: Length,
-    ) -> Result<(), CoordinateError> {
+    ) -> Result<(), GeometryError> {
         DistanceEdit::new(self.shared_topology(), [a, b])?.apply(self, target)
     }
 
@@ -399,7 +396,7 @@ impl Structure {
         b: AtomIndex,
         c: AtomIndex,
         target: Angle,
-    ) -> Result<(), CoordinateError> {
+    ) -> Result<(), GeometryError> {
         AngleEdit::new(self.shared_topology(), [a, b, c])?.apply(self, target)
     }
 
@@ -411,7 +408,7 @@ impl Structure {
         c: AtomIndex,
         d: AtomIndex,
         target: Angle,
-    ) -> Result<(), CoordinateError> {
+    ) -> Result<(), GeometryError> {
         DihedralEdit::new(self.shared_topology(), [a, b, c, d])?.apply(self, target)
     }
 
@@ -421,9 +418,9 @@ impl Structure {
         &mut self,
         selection: &AtomSelection,
         displacement: Vector3,
-    ) -> Result<(), CoordinateError> {
+    ) -> Result<(), GeometryError> {
         if !displacement.is_finite() {
-            return Err(CoordinateError::NonFiniteInput);
+            return Err(GeometryError::non_finite_motion());
         }
         let staged = stage(self, selection, &[], |point| point + displacement)?;
         publish(self, &staged)
@@ -438,19 +435,19 @@ impl Structure {
         origin: Point3,
         axis: Vector3,
         angle: Angle,
-    ) -> Result<(), CoordinateError> {
+    ) -> Result<(), GeometryError> {
         let angle = angle.as_radians();
         if !origin.is_finite() || !axis.is_finite() {
-            return Err(CoordinateError::NonFiniteInput);
+            return Err(GeometryError::non_finite_motion());
         }
         if !angle.is_finite() {
-            return Err(CoordinateError::InvalidTarget);
+            return Err(GeometryError::invalid_target());
         }
         // Scale first so any finite nonzero axis, including subnormal and very
         // large components, can be normalized without norm overflow.
         let scale = axis.x.abs().max(axis.y.abs()).max(axis.z.abs());
         if scale == 0.0 {
-            return Err(CoordinateError::DegenerateGeometry);
+            return Err(GeometryError::degenerate_geometry());
         }
         let axis = measure::normalized(axis / scale)?;
         let motion = Motion::rotation(origin, axis, angle);
@@ -469,7 +466,7 @@ impl Structure {
         &mut self,
         selection: &AtomSelection,
         transform: &RigidTransform,
-    ) -> Result<(), CoordinateError> {
+    ) -> Result<(), GeometryError> {
         let staged = stage(self, selection, &[], |point| {
             transform.transform_point(point)
         })?;

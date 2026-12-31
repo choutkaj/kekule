@@ -7,22 +7,29 @@ use crate::algorithms::{
 use crate::build::placement::{
     builder_max_valence, domain_input, fragment_names, free_sites, ideal_bond_length,
     perceive_domains, residue_names, unit, AtomDomains, AtomShape, AttachedAtom, AttachedFragment,
-    AttachmentSite, DomainCounts, Fragment, NameAllocator, PlacedFragment, PlacementError,
-    Rotation, SiteQuery,
+    AttachmentSite, DomainCounts, Fragment, NameAllocator, PlacedFragment, Rotation, SiteQuery,
+};
+use crate::build::placement::{
+    degenerate_neighbors, hydrogen_count_overflow, hydrogen_limit, invalid_direction,
+    invalid_valence, no_free_position, not_replaceable_hydrogen, stereo_hydrogen,
+    unknown_bond_length, unsupported_geometry,
 };
 use crate::ccd::{ComponentLibrary, TemplateSources};
-use crate::diagnostics::{Countable, LengthMismatch, LimitExceeded, Resource};
+use crate::diagnostics::{
+    AnalysisError, Countable, EditError, LengthMismatch, LimitExceeded, Resource,
+};
 use crate::fixed_u32_id::FixedId;
 use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
 use crate::molecule::{Atom, BondOrder, Element, StereoCarrier};
-use crate::structure::{DenseArrayError, GeometryProperties, Structure, StructureError};
+use crate::structure::{GeometryProperties, Structure};
 use crate::topology::editor::placement::DraftHydrogenError;
-use crate::topology::{
-    AtomIndex, BondIndex, EditMap, ResidueIndex, Topology, TopologyEditError, TopologyEditor,
-};
+use crate::topology::{AtomIndex, BondIndex, EditMap, ResidueIndex, Topology, TopologyEditor};
 use crate::units::Length;
 use std::collections::{BTreeMap, BTreeSet};
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 mod fusion;
 mod inversion;
@@ -50,25 +57,20 @@ impl<'a> Placement<'a> {
     ///
     /// # Errors
     ///
-    /// [`PlacementError::Edit`] when the positions do not number the draft's
+    /// [`AnalysisErrorKind::Edit`] when the positions do not number the draft's
     /// atom slots or one is not finite.
     pub fn new(
         topology: &'a mut TopologyEditor,
         positions: &'a mut Vec<Point3>,
-    ) -> Result<Self, PlacementError> {
+    ) -> Result<Self, AnalysisError> {
         let slots = topology.atom_rows();
         if positions.len() != slots {
-            return Err(
-                StructureError::from(DenseArrayError::CountMismatch(LengthMismatch::new(
-                    Countable::Position,
-                    slots,
-                    positions.len(),
-                )))
-                .into(),
-            );
+            return Err(AnalysisError::edit(EditError::length_mismatch(
+                LengthMismatch::new(Countable::Position, slots, positions.len()),
+            )));
         }
         if let Some(index) = positions.iter().position(|point| !point.is_finite()) {
-            return Err(StructureError::from(DenseArrayError::NonFinite { index }).into());
+            return Err(AnalysisError::edit(EditError::non_finite_row(index)));
         }
         Ok(Self {
             topology,
@@ -142,26 +144,21 @@ pub fn start(structure: &Structure) -> (TopologyEditor, Vec<Point3>) {
 ///
 /// # Errors
 ///
-/// [`PlacementError::Edit`] when the draft does not publish, when
+/// [`AnalysisErrorKind::Edit`] when the draft does not publish, when
 /// `positions` do not number its atom slots, or when the geometry does not
 /// remap, as when it has velocities or forces and atoms were added.
 pub fn finish(
     structure: &Structure,
     topology: TopologyEditor,
     positions: &[Point3],
-) -> Result<(Structure, EditMap), PlacementError> {
+) -> Result<(Structure, EditMap), AnalysisError> {
     let slots = topology.atom_rows();
     if positions.len() != slots {
-        return Err(
-            StructureError::from(DenseArrayError::CountMismatch(LengthMismatch::new(
-                Countable::Position,
-                slots,
-                positions.len(),
-            )))
-            .into(),
-        );
+        return Err(AnalysisError::edit(EditError::length_mismatch(
+            LengthMismatch::new(Countable::Position, slots, positions.len()),
+        )));
     }
-    let (published, map) = topology.publish().map_err(StructureError::from)?;
+    let (published, map) = topology.publish().map_err(AnalysisError::edit)?;
     // Draft atoms in the order of the published topology's.
     let draft = map
         .inverse_atoms()
@@ -174,12 +171,17 @@ pub fn finish(
         .filter(|atom| atom.index() >= source)
         .map(|atom| positions[atom.index()])
         .collect::<Vec<_>>();
-    let mut edited = structure.edited(published, &map, &added)?;
+    let mut edited = structure
+        .edited(published, &map, &added)
+        .map_err(AnalysisError::edit)?;
     let points = draft
         .iter()
         .map(|atom| positions[atom.index()])
         .collect::<Vec<_>>();
-    edited.geometry_mut().set_positions(&points)?;
+    edited
+        .geometry_mut()
+        .set_positions(&points)
+        .map_err(AnalysisError::edit)?;
     Ok((edited, map))
 }
 
@@ -189,15 +191,15 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// [`PlacementError::Edit`] when `atom` names no live atom, and
-    /// [`PlacementError::UnsupportedGeometry`] for more than six domains.
-    pub fn atom_domains(&self, atom: AtomIndex) -> Result<AtomDomains, PlacementError> {
+    /// [`AnalysisErrorKind::Edit`] when `atom` names no live atom, and
+    /// [`AnalysisErrorKind::UnsupportedGeometry`] for more than six domains.
+    pub fn atom_domains(&self, atom: AtomIndex) -> Result<AtomDomains, AnalysisError> {
         let (domains, lone_pairs, implicit) = self.domains(atom)?;
         let shape = match domains {
             0 => None,
             _ => Some(
                 AtomShape::from_domains(domains)
-                    .ok_or(PlacementError::UnsupportedGeometry { atom, domains })?,
+                    .ok_or_else(|| unsupported_geometry(atom, domains))?,
             ),
         };
         Ok(AtomDomains {
@@ -221,27 +223,40 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// [`PlacementError::Edit`] for an invalid handle,
-    /// [`PlacementError::UnsupportedGeometry`] for more than six domains, and
-    /// [`PlacementError::DegenerateGeometry`] when its neighbors coincide with
+    /// [`AnalysisErrorKind::Edit`] for an invalid handle,
+    /// [`AnalysisErrorKind::UnsupportedGeometry`] for more than six domains, and
+    /// [`AnalysisErrorKind::DegenerateNeighbors`] when its neighbors coincide with
     /// it.
     pub fn free_directions(
         &self,
         atom: AtomIndex,
         order: BondOrder,
-    ) -> Result<Vec<Vector3>, PlacementError> {
-        let value = self.topology.require_atom(atom)?;
-        let (implicit, _) = self.topology.materializable_hydrogens(atom)?;
+    ) -> Result<Vec<Vector3>, AnalysisError> {
+        let value = self
+            .topology
+            .require_atom(atom)
+            .map_err(AnalysisError::edit)?;
+        let (implicit, _) = self
+            .topology
+            .materializable_hydrogens(atom)
+            .map_err(AnalysisError::edit)?;
         let units = usize::from(order.valence());
         let left = implicit - units.min(implicit);
         if units > implicit {
             let mut valence = left + units;
             for bond in self
                 .topology
-                .require_incident_bonds(atom)?
+                .require_incident_bonds(atom)
+                .map_err(AnalysisError::edit)?
                 .map(|(bond, _)| bond)
             {
-                valence += usize::from(self.topology.require_bond(bond)?.order.valence());
+                valence += usize::from(
+                    self.topology
+                        .require_bond(bond)
+                        .map_err(AnalysisError::edit)?
+                        .order
+                        .valence(),
+                );
             }
             if !has_valence_room(value, valence) {
                 return Ok(Vec::new());
@@ -257,9 +272,13 @@ impl Placement<'_> {
                 multiple: units > 1,
             },
         )?;
-        let shape = AtomShape::from_domains(domains)
-            .ok_or(PlacementError::UnsupportedGeometry { atom, domains })?;
-        let neighbors = self.topology.require_neighbors(atom)?.collect::<Vec<_>>();
+        let shape =
+            AtomShape::from_domains(domains).ok_or_else(|| unsupported_geometry(atom, domains))?;
+        let neighbors = self
+            .topology
+            .require_neighbors(atom)
+            .map_err(AnalysisError::edit)?
+            .collect::<Vec<_>>();
         let points = neighbors
             .iter()
             .map(|neighbor| self.point(*neighbor))
@@ -275,7 +294,7 @@ impl Placement<'_> {
             shape,
             lone_pairs,
         })
-        .map_err(|_| PlacementError::DegenerateGeometry { atom })
+        .map_err(|_| degenerate_neighbors(atom))
     }
 
     /// Makes the implicit hydrogens of each distinct atom in `atoms` explicit,
@@ -292,19 +311,19 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// Nothing changes on error: [`PlacementError::Edit`] for an invalid
-    /// handle, [`PlacementError::InvalidValence`] for an atom over its valence,
-    /// [`PlacementError::NoFreePosition`] when its sites cannot hold its
-    /// hydrogens, [`PlacementError::StereoHydrogen`],
-    /// [`PlacementError::StereoPlacement`],
-    /// [`PlacementError::LimitExceeded`] beyond
+    /// Nothing changes on error: [`AnalysisErrorKind::Edit`] for an invalid
+    /// handle, [`AnalysisErrorKind::InvalidValence`] for an atom over its valence,
+    /// [`AnalysisErrorKind::NoFreePosition`] when its sites cannot hold its
+    /// hydrogens, [`AnalysisErrorKind::StereoHydrogen`],
+    /// [`AnalysisErrorKind::StereoPlacement`],
+    /// [`AnalysisErrorKind::Limit`] beyond
     /// [`AddHydrogensOptions::max_added_hydrogens`], and the geometry errors
     /// of [`Self::free_directions`].
     pub fn add_hydrogens(
         &mut self,
         atoms: impl IntoIterator<Item = AtomIndex>,
         options: AddHydrogensOptions,
-    ) -> Result<AddHydrogensReport, PlacementError> {
+    ) -> Result<AddHydrogensReport, AnalysisError> {
         let hydrogen = Element::from_atomic_number(1).expect("hydrogen is an element");
         let mut seen = BTreeSet::new();
         let mut plans = Vec::new();
@@ -313,10 +332,17 @@ impl Placement<'_> {
             if !seen.insert(atom) {
                 continue;
             }
-            if self.topology.exceeds_valence(atom)? {
-                return Err(PlacementError::InvalidValence { atom });
+            if self
+                .topology
+                .exceeds_valence(atom)
+                .map_err(AnalysisError::edit)?
+            {
+                return Err(invalid_valence(atom));
             }
-            let (mut count, origin) = self.topology.materializable_hydrogens(atom)?;
+            let (mut count, origin) = self
+                .topology
+                .materializable_hydrogens(atom)
+                .map_err(AnalysisError::edit)?;
             if origin == AddedHydrogenOrigin::Inferred
                 && options.scope == AddHydrogensScope::FixedOnly
             {
@@ -329,7 +355,7 @@ impl Placement<'_> {
             if count > 0 {
                 let mut directions = self.free_directions(atom, BondOrder::Single)?;
                 if directions.len() < count {
-                    return Err(PlacementError::NoFreePosition { atom });
+                    return Err(no_free_position(atom));
                 }
                 if count == 1 {
                     directions = self.realizing_directions(
@@ -346,7 +372,7 @@ impl Placement<'_> {
             plans.push((atom, origin, points));
         }
         if total > options.max_added_hydrogens {
-            return Err(PlacementError::LimitExceeded(LimitExceeded::new(
+            return Err(hydrogen_limit(LimitExceeded::new(
                 Resource::Hydrogens,
                 options.max_added_hydrogens,
                 total,
@@ -359,7 +385,8 @@ impl Placement<'_> {
         for (atom, origin, points) in plans {
             let added = self
                 .topology
-                .materialize_hydrogens(atom, points.len(), origin)?;
+                .materialize_hydrogens(atom, points.len(), origin)
+                .map_err(AnalysisError::edit)?;
             let hydrogens = added
                 .iter()
                 .map(|(hydrogen, _)| *hydrogen)
@@ -395,12 +422,12 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// Nothing changes on error: [`PlacementError::Edit`] for an invalid
-    /// handle and [`PlacementError::HydrogenCountOverflow`].
+    /// Nothing changes on error: [`AnalysisErrorKind::Edit`] for an invalid
+    /// handle and [`AnalysisErrorKind::HydrogenCountOverflow`].
     pub fn remove_hydrogens(
         &mut self,
         atoms: impl IntoIterator<Item = AtomIndex>,
-    ) -> Result<RemoveHydrogensReport, PlacementError> {
+    ) -> Result<RemoveHydrogensReport, AnalysisError> {
         let atoms = atoms.into_iter().collect::<Vec<_>>();
         let annotations = self.annotations;
         let collapsed = self
@@ -415,11 +442,9 @@ impl Placement<'_> {
                     .then_some(RetainedHydrogenReason::AtomProperties)
             })
             .map_err(|error| match error {
-                DraftHydrogenError::Topology(error) => error.into(),
-                DraftHydrogenError::Stereo(atom) => PlacementError::StereoHydrogen { atom },
-                DraftHydrogenError::Overflow(atom, count) => {
-                    PlacementError::HydrogenCountOverflow { atom, count }
-                }
+                DraftHydrogenError::Topology(error) => AnalysisError::edit(error),
+                DraftHydrogenError::Stereo(atom) => stereo_hydrogen(atom),
+                DraftHydrogenError::Overflow(atom, count) => hydrogen_count_overflow(atom, count),
             })?;
         Ok(collapsed)
     }
@@ -444,12 +469,12 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// Nothing changes on error: [`PlacementError::Edit`] for an invalid
-    /// handle, [`PlacementError::NotReplaceableHydrogen`],
-    /// [`PlacementError::InvalidDirection`],
-    /// [`PlacementError::NoFreePosition`],
-    /// [`PlacementError::StereoPlacement`],
-    /// [`PlacementError::UnknownBondLength`], and the geometry errors of
+    /// Nothing changes on error: [`AnalysisErrorKind::Edit`] for an invalid
+    /// handle, [`AnalysisErrorKind::NotReplaceableHydrogen`],
+    /// [`AnalysisErrorKind::InvalidDirection`],
+    /// [`AnalysisErrorKind::NoFreePosition`],
+    /// [`AnalysisErrorKind::StereoPlacement`],
+    /// [`AnalysisErrorKind::UnknownBondLength`], and the geometry errors of
     /// [`Self::free_directions`].
     pub fn attach_atom(
         &mut self,
@@ -457,8 +482,12 @@ impl Placement<'_> {
         atom: Atom,
         order: BondOrder,
         site: AttachmentSite,
-    ) -> Result<AttachedAtom, PlacementError> {
-        let parent_atom = self.topology.require_atom(parent)?.clone();
+    ) -> Result<AttachedAtom, AnalysisError> {
+        let parent_atom = self
+            .topology
+            .require_atom(parent)
+            .map_err(AnalysisError::edit)?
+            .clone();
         let length = bond_length(parent_atom.element, atom.element, order)?;
         let center = self.point(parent);
         let (direction, replaced) = self.attachment_direction(parent, site, order)?;
@@ -480,15 +509,11 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// Nothing changes on error: [`PlacementError::Edit`] when the position is
+    /// Nothing changes on error: [`AnalysisErrorKind::Edit`] when the position is
     /// not a finite length or capacity is exhausted.
-    pub fn place_atom(
-        &mut self,
-        atom: Atom,
-        position: Point3,
-    ) -> Result<AtomIndex, PlacementError> {
+    pub fn place_atom(&mut self, atom: Atom, position: Point3) -> Result<AtomIndex, AnalysisError> {
         let position = checked_point(position, self.topology.atom_rows())?;
-        let id = self.topology.add_atom(atom)?;
+        let id = self.topology.add_atom(atom).map_err(AnalysisError::edit)?;
         self.place_row(id, position);
         let residue = self.new_residue()?;
         // No template names the atoms of a `UNL` residue.
@@ -504,12 +529,12 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// [`PlacementError::Edit`] when `residue` names no live residue.
+    /// [`AnalysisErrorKind::Edit`] when `residue` names no live residue.
     pub fn next_atom_name(
         &self,
         residue: ResidueIndex,
         element: Element,
-    ) -> Result<String, PlacementError> {
+    ) -> Result<String, AnalysisError> {
         self.require_residue(residue)?;
         let templates = TemplateSources::of_caller(self.components);
         Ok(residue_names(self.topology, residue, templates).numbered_name(element))
@@ -522,9 +547,13 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// [`PlacementError::Edit`] when `atom` names no live atom.
-    pub fn rename_atom(&mut self, atom: AtomIndex) -> Result<Option<String>, PlacementError> {
-        let element = self.topology.require_atom(atom)?.element;
+    /// [`AnalysisErrorKind::Edit`] when `atom` names no live atom.
+    pub fn rename_atom(&mut self, atom: AtomIndex) -> Result<Option<String>, AnalysisError> {
+        let element = self
+            .topology
+            .require_atom(atom)
+            .map_err(AnalysisError::edit)?
+            .element;
         let Some(residue) = self.topology.atom_residue(atom) else {
             return Ok(None);
         };
@@ -556,8 +585,12 @@ impl Placement<'_> {
         parent: AtomIndex,
         fragment: &Fragment,
         site: AttachmentSite,
-    ) -> Result<AttachedFragment, PlacementError> {
-        let parent_atom = self.topology.require_atom(parent)?.clone();
+    ) -> Result<AttachedFragment, AnalysisError> {
+        let parent_atom = self
+            .topology
+            .require_atom(parent)
+            .map_err(AnalysisError::edit)?
+            .clone();
         let molecule = fragment.topology();
         let attachment = fragment.attachment_atom();
         let attachment_atom = molecule.atom(attachment).expect("live").clone();
@@ -568,7 +601,7 @@ impl Placement<'_> {
         let anchor = center + direction * length;
         let origin = fragment_point(fragment, attachment);
         let toward_parent = unit(fragment_point(fragment, fragment.leaving_atom()) - origin)
-            .ok_or(PlacementError::DegenerateGeometry { atom: parent })?;
+            .ok_or_else(|| degenerate_neighbors(parent))?;
         let align = Rotation::between(toward_parent, -direction);
         let kept = fragment.kept_atoms();
 
@@ -644,7 +677,8 @@ impl Placement<'_> {
         }
         let rotation = best.1;
         self.topology
-            .check_room(kept.len(), molecule.bond_count())?;
+            .check_room(kept.len(), molecule.bond_count())
+            .map_err(AnalysisError::edit)?;
         let (first, bond) = self.attach_first(parent, attachment_atom, order, &replaced)?;
         let mut atoms = Vec::with_capacity(kept.len());
         for (local, point) in &kept {
@@ -652,7 +686,7 @@ impl Placement<'_> {
                 first
             } else {
                 let atom = molecule.atom(*local).expect("live").clone();
-                self.topology.add_atom(atom)?
+                self.topology.add_atom(atom).map_err(AnalysisError::edit)?
             };
             atoms.push((*local, id));
             self.place_row(id, anchor + rotation.apply(*point - origin));
@@ -661,7 +695,9 @@ impl Placement<'_> {
         for (_, bond) in molecule.bonds() {
             if let (Some(a), Some(b)) = (handles.get(&bond.a()), handles.get(&bond.b())) {
                 // The fragment's counts already describe its own bonds.
-                self.topology.add_bond_unpruned(*a, *b, bond.order)?;
+                self.topology
+                    .add_bond_unpruned(*a, *b, bond.order)
+                    .map_err(AnalysisError::edit)?;
             }
         }
         let mut names = NameAllocator::new(self.components);
@@ -682,13 +718,13 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// Nothing changes on error: [`PlacementError::Edit`] when the position is
+    /// Nothing changes on error: [`AnalysisErrorKind::Edit`] when the position is
     /// not a finite length or capacity is exhausted.
     pub fn place_fragment(
         &mut self,
         fragment: &Fragment,
         position: Point3,
-    ) -> Result<PlacedFragment, PlacementError> {
+    ) -> Result<PlacedFragment, AnalysisError> {
         let target = checked_point(position, self.topology.atom_rows())?;
         let points = fragment.points();
         let count = points.len() as f64;
@@ -696,7 +732,10 @@ impl Placement<'_> {
             sum + (*point - Point3::origin())
         }) / count;
         let shift = target - (Point3::origin() + centroid);
-        let added = self.topology.append(fragment.topology())?;
+        let added = self
+            .topology
+            .append(fragment.topology())
+            .map_err(AnalysisError::edit)?;
         let atoms = fragment
             .topology()
             .atom_ids()
@@ -739,24 +778,29 @@ impl Placement<'_> {
         parent: AtomIndex,
         site: AttachmentSite,
         order: BondOrder,
-    ) -> Result<(Vector3, Vec<AtomIndex>), PlacementError> {
+    ) -> Result<(Vector3, Vec<AtomIndex>), AnalysisError> {
         let center = self.point(parent);
         match site {
             AttachmentSite::Hydrogen(hydrogen) => {
                 if !self.is_replaceable_hydrogen(parent, hydrogen)? {
-                    return Err(PlacementError::NotReplaceableHydrogen {
-                        atom: parent,
-                        hydrogen,
-                    });
+                    return Err(not_replaceable_hydrogen(parent, hydrogen));
                 }
                 let direction = unit(self.point(hydrogen) - center)
-                    .ok_or(PlacementError::DegenerateGeometry { atom: parent })?;
-                let (implicit, _) = self.topology.materializable_hydrogens(parent)?;
+                    .ok_or_else(|| degenerate_neighbors(parent))?;
+                let (implicit, _) = self
+                    .topology
+                    .materializable_hydrogens(parent)
+                    .map_err(AnalysisError::edit)?;
                 let further = usize::from(order.valence())
                     .saturating_sub(1)
                     .saturating_sub(implicit);
                 let mut others = Vec::new();
-                for other in self.topology.require_neighbors(parent)?.collect::<Vec<_>>() {
+                for other in self
+                    .topology
+                    .require_neighbors(parent)
+                    .map_err(AnalysisError::edit)?
+                    .collect::<Vec<_>>()
+                {
                     if other != hydrogen && self.is_replaceable_hydrogen(parent, other)? {
                         let alignment = unit(self.point(other) - center)
                             .map_or(-2.0, |toward| toward.dot(direction));
@@ -773,14 +817,24 @@ impl Placement<'_> {
                     let mut valence = units - replaced.len();
                     for bond in self
                         .topology
-                        .require_incident_bonds(parent)?
+                        .require_incident_bonds(parent)
+                        .map_err(AnalysisError::edit)?
                         .map(|(bond, _)| bond)
                     {
-                        valence += usize::from(self.topology.require_bond(bond)?.order.valence());
+                        valence += usize::from(
+                            self.topology
+                                .require_bond(bond)
+                                .map_err(AnalysisError::edit)?
+                                .order
+                                .valence(),
+                        );
                     }
-                    let value = self.topology.require_atom(parent)?;
+                    let value = self
+                        .topology
+                        .require_atom(parent)
+                        .map_err(AnalysisError::edit)?;
                     if !has_valence_room(value, valence) {
-                        return Err(PlacementError::NoFreePosition { atom: parent });
+                        return Err(no_free_position(parent));
                     }
                 }
                 Ok((direction, replaced))
@@ -788,12 +842,18 @@ impl Placement<'_> {
             AttachmentSite::Toward(toward) => {
                 let toward = unit(toward)
                     .filter(|toward| toward.is_finite())
-                    .ok_or(PlacementError::InvalidDirection)?;
+                    .ok_or_else(invalid_direction)?;
                 let mut directions = self.free_directions(parent, order)?;
                 // A single bond takes the place of an implicit hydrogen, or
                 // else of a lone pair.
                 if order == BondOrder::Single && !directions.is_empty() {
-                    let taken = if self.topology.materializable_hydrogens(parent)?.0 > 0 {
+                    let taken = if self
+                        .topology
+                        .materializable_hydrogens(parent)
+                        .map_err(AnalysisError::edit)?
+                        .0
+                        > 0
+                    {
                         StereoCarrier::ImplicitHydrogen
                     } else {
                         StereoCarrier::ImplicitLonePair
@@ -803,7 +863,7 @@ impl Placement<'_> {
                 let direction = directions
                     .into_iter()
                     .max_by(|a, b| a.dot(toward).total_cmp(&b.dot(toward)))
-                    .ok_or(PlacementError::NoFreePosition { atom: parent })?;
+                    .ok_or_else(|| no_free_position(parent))?;
                 Ok((direction, Vec::new()))
             }
         }
@@ -818,14 +878,14 @@ impl Placement<'_> {
         atom: Atom,
         order: BondOrder,
         replaced: &[AtomIndex],
-    ) -> Result<(AtomIndex, BondIndex), PlacementError> {
+    ) -> Result<(AtomIndex, BondIndex), AnalysisError> {
         let (first, removed) = match replaced {
             [first, removed @ ..] => (Some(*first), removed),
             [] => (None, replaced),
         };
-        Ok(self
-            .topology
-            .attach_in_place(parent, atom, order, first, removed)?)
+        self.topology
+            .attach_in_place(parent, atom, order, first, removed)
+            .map_err(AnalysisError::edit)
     }
 
     /// The position of `atom`'s main substituent other than those in
@@ -834,9 +894,13 @@ impl Placement<'_> {
         &self,
         atom: AtomIndex,
         except: &[AtomIndex],
-    ) -> Result<Option<Point3>, PlacementError> {
+    ) -> Result<Option<Point3>, AnalysisError> {
         let mut best: Option<(usize, AtomIndex)> = None;
-        for candidate in self.topology.require_neighbors(atom)? {
+        for candidate in self
+            .topology
+            .require_neighbors(atom)
+            .map_err(AnalysisError::edit)?
+        {
             if except.contains(&candidate) {
                 continue;
             }
@@ -845,7 +909,8 @@ impl Placement<'_> {
             } else {
                 1 + self
                     .topology
-                    .require_neighbors(candidate)?
+                    .require_neighbors(candidate)
+                    .map_err(AnalysisError::edit)?
                     .filter(|other| self.element(*other).atomic_number() != 1)
                     .count()
             };
@@ -858,8 +923,11 @@ impl Placement<'_> {
 
     /// The domain count, site-taking lone pairs, and implicit hydrogens of
     /// `atom`.
-    fn domains(&self, atom: AtomIndex) -> Result<(usize, usize, usize), PlacementError> {
-        let (implicit, _) = self.topology.materializable_hydrogens(atom)?;
+    fn domains(&self, atom: AtomIndex) -> Result<(usize, usize, usize), AnalysisError> {
+        let (implicit, _) = self
+            .topology
+            .materializable_hydrogens(atom)
+            .map_err(AnalysisError::edit)?;
         let (domains, lone_pairs) = self.domains_with(
             atom,
             DomainChange {
@@ -879,11 +947,21 @@ impl Placement<'_> {
         &self,
         atom: AtomIndex,
         change: DomainChange<'_>,
-    ) -> Result<(usize, usize), PlacementError> {
-        let value = self.topology.require_atom(atom)?;
+    ) -> Result<(usize, usize), AnalysisError> {
+        let value = self
+            .topology
+            .require_atom(atom)
+            .map_err(AnalysisError::edit)?;
         let mut bonds = Vec::new();
-        for (bond, _) in self.topology.require_incident_bonds(atom)? {
-            let bond = self.topology.require_bond(bond)?;
+        for (bond, _) in self
+            .topology
+            .require_incident_bonds(atom)
+            .map_err(AnalysisError::edit)?
+        {
+            let bond = self
+                .topology
+                .require_bond(bond)
+                .map_err(AnalysisError::edit)?;
             let other = if bond.a() == atom { bond.b() } else { bond.a() };
             if !change.without.contains(&other) {
                 bonds.push((bond.order, other));
@@ -900,9 +978,10 @@ impl Placement<'_> {
             bonds,
             |other| Some(self.element(other)),
             |other| {
-                Ok::<_, PlacementError>(
+                Ok::<_, AnalysisError>(
                     self.topology
-                        .require_incident_bonds(other)?
+                        .require_incident_bonds(other)
+                        .map_err(AnalysisError::edit)?
                         .any(|(_, bond)| bond.order.valence() > 1),
                 )
             },
@@ -914,7 +993,7 @@ impl Placement<'_> {
         &self,
         parent: AtomIndex,
         hydrogen: AtomIndex,
-    ) -> Result<bool, PlacementError> {
+    ) -> Result<bool, AnalysisError> {
         let Some(atom) = self.topology.atom(hydrogen) else {
             return Ok(false);
         };
@@ -923,7 +1002,8 @@ impl Placement<'_> {
         }
         let bonds = self
             .topology
-            .require_incident_bonds(hydrogen)?
+            .require_incident_bonds(hydrogen)
+            .map_err(AnalysisError::edit)?
             .map(|(bond, _)| bond)
             .collect::<Vec<_>>();
         Ok(match bonds.as_slice() {
@@ -941,8 +1021,10 @@ impl Placement<'_> {
         parent: AtomIndex,
         atom: AtomIndex,
         names: &mut NameAllocator<'_>,
-    ) -> Result<(), PlacementError> {
-        self.topology.require_atom(parent)?;
+    ) -> Result<(), AnalysisError> {
+        self.topology
+            .require_atom(parent)
+            .map_err(AnalysisError::edit)?;
         match self.topology.atom_residue(parent) {
             Some(residue) => self.join_residue(residue, atom, names),
             None => Ok(()),
@@ -955,19 +1037,22 @@ impl Placement<'_> {
         residue: ResidueIndex,
         atom: AtomIndex,
         names: &mut NameAllocator<'_>,
-    ) -> Result<(), PlacementError> {
+    ) -> Result<(), AnalysisError> {
         let element = self.element(atom);
         let name = names.allocate(self.topology, residue, atom, element);
         self.site_in(residue, atom, &name)
     }
 
     /// A new chain with a `UNL` residue, for a new molecule.
-    fn new_residue(&mut self) -> Result<ResidueIndex, PlacementError> {
+    fn new_residue(&mut self) -> Result<ResidueIndex, AnalysisError> {
         let label = self.free_chain_label();
-        let chain = self.topology.add_chain(label.clone(), Some(label))?;
-        Ok(self
+        let chain = self
             .topology
-            .add_residue(chain, NEW_RESIDUE, Some(1), Some("1".to_owned()), None)?)
+            .add_chain(label.clone(), Some(label))
+            .map_err(AnalysisError::edit)?;
+        self.topology
+            .add_residue(chain, NEW_RESIDUE, Some(1), Some("1".to_owned()), None)
+            .map_err(AnalysisError::edit)
     }
 
     /// Places `atom` in `residue` under `name`, as its label and author atom
@@ -977,23 +1062,29 @@ impl Placement<'_> {
         residue: ResidueIndex,
         atom: AtomIndex,
         name: &str,
-    ) -> Result<(), PlacementError> {
-        self.topology.set_atom_residue(atom, Some(residue))?;
+    ) -> Result<(), AnalysisError> {
+        self.topology
+            .set_atom_residue(atom, Some(residue))
+            .map_err(AnalysisError::edit)?;
         self.set_names(atom, name)
     }
 
     /// Sets the label and author atom names of `atom` to `name`.
-    fn set_names(&mut self, atom: AtomIndex, name: &str) -> Result<(), PlacementError> {
-        self.topology.set_label_atom_name(atom, Some(name))?;
-        self.topology.set_author_atom_name(atom, Some(name))?;
+    fn set_names(&mut self, atom: AtomIndex, name: &str) -> Result<(), AnalysisError> {
+        self.topology
+            .set_label_atom_name(atom, Some(name))
+            .map_err(AnalysisError::edit)?;
+        self.topology
+            .set_author_atom_name(atom, Some(name))
+            .map_err(AnalysisError::edit)?;
         Ok(())
     }
 
     /// Checks that `residue` names a live draft residue.
-    fn require_residue(&self, residue: ResidueIndex) -> Result<(), PlacementError> {
+    fn require_residue(&self, residue: ResidueIndex) -> Result<(), AnalysisError> {
         match self.topology.residue_name(residue) {
             Some(_) => Ok(()),
-            None => Err(TopologyEditError::InvalidResidue(residue).into()),
+            None => Err(AnalysisError::edit(EditError::missing_residue(residue))),
         }
     }
 
@@ -1149,31 +1240,26 @@ fn signed_angle(from: Vector3, to: Vector3, axis: Vector3) -> f64 {
     from.cross(to).dot(axis).atan2(from.dot(to))
 }
 
-fn draft_error(error: DraftHydrogenError, atom: AtomIndex) -> PlacementError {
+fn draft_error(error: DraftHydrogenError, atom: AtomIndex) -> AnalysisError {
     match error {
-        DraftHydrogenError::Topology(error) => error.into(),
-        DraftHydrogenError::Stereo(_) => PlacementError::StereoHydrogen { atom },
-        DraftHydrogenError::Overflow(atom, count) => {
-            PlacementError::HydrogenCountOverflow { atom, count }
-        }
+        DraftHydrogenError::Topology(error) => AnalysisError::edit(error),
+        DraftHydrogenError::Stereo(_) => stereo_hydrogen(atom),
+        DraftHydrogenError::Overflow(atom, count) => hydrogen_count_overflow(atom, count),
     }
 }
 
 /// `position`, for the atom about to take draft index `index`, when it is
 /// finite.
-fn checked_point(position: Point3, index: usize) -> Result<Point3, PlacementError> {
+fn checked_point(position: Point3, index: usize) -> Result<Point3, AnalysisError> {
     if !position.is_finite() {
-        return Err(StructureError::from(DenseArrayError::NonFinite { index }).into());
+        return Err(AnalysisError::edit(EditError::non_finite_row(index)));
     }
     Ok(position)
 }
 
 /// The ideal bond length in nm.
-fn bond_length(a: Element, b: Element, order: BondOrder) -> Result<f64, PlacementError> {
+fn bond_length(a: Element, b: Element, order: BondOrder) -> Result<f64, AnalysisError> {
     ideal_bond_length(a, b, order)
         .map(Length::as_nm)
-        .ok_or(PlacementError::UnknownBondLength {
-            first: a,
-            second: b,
-        })
+        .ok_or_else(|| unknown_bond_length(a, b))
 }

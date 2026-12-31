@@ -93,7 +93,6 @@
 //! `generate`) are not made; interpretation reports those operators.
 
 mod environment;
-mod error;
 mod lattice;
 mod mates;
 mod operation;
@@ -102,7 +101,6 @@ mod space_group;
 mod tests;
 
 pub use environment::{CrystalEnvironment, MateScope};
-pub use error::CrystalError;
 pub use lattice::{Crystal, SymmetryCopy};
 pub use mates::{
     symmetry_mates, symmetry_mates_with, SpecialPosition, SymmetryMate, SymmetryMates,

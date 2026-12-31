@@ -4,10 +4,10 @@ use std::fmt;
 
 use crate::units::{Angle, Length};
 
-use super::InteractionError;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 
 /// One adjustable criterion, named by
-/// [`InteractionError::InvalidCriterion`].
+/// [`AnalysisErrorKind::InvalidCriterion`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InteractionCriterion {
     /// [`HydrogenBondCriteria::distance`].
@@ -91,24 +91,28 @@ impl fmt::Display for InteractionCriterion {
 }
 
 /// A length criterion in nm, finite and nonnegative.
-fn length(value: Length, criterion: InteractionCriterion) -> Result<f64, InteractionError> {
+fn length(value: Length, criterion: InteractionCriterion) -> Result<f64, AnalysisError> {
     canonical(value.as_nm(), criterion, f64::INFINITY)
 }
 
 /// An angle criterion in rad, between 0 and π.
-fn angle(value: Angle, criterion: InteractionCriterion) -> Result<f64, InteractionError> {
+fn angle(value: Angle, criterion: InteractionCriterion) -> Result<f64, AnalysisError> {
     canonical(value.as_radians(), criterion, std::f64::consts::PI)
 }
 
-fn canonical(
-    value: f64,
-    criterion: InteractionCriterion,
-    max: f64,
-) -> Result<f64, InteractionError> {
+fn canonical(value: f64, criterion: InteractionCriterion, max: f64) -> Result<f64, AnalysisError> {
     if value.is_finite() && (0.0..=max).contains(&value) {
         Ok(value)
     } else {
-        Err(InteractionError::InvalidCriterion(criterion))
+        let message = if criterion.is_angle() {
+            format!("The {criterion} is not between 0 and 180°.")
+        } else {
+            format!("The {criterion} is not a finite, nonnegative length.")
+        };
+        Err(AnalysisError::new(
+            AnalysisErrorKind::InvalidCriterion(criterion),
+            message,
+        ))
     }
 }
 
@@ -176,7 +180,7 @@ impl Default for HydrogenBondCriteria {
 }
 
 impl HydrogenBondCriteria {
-    pub(super) fn canonical(&self) -> Result<HydrogenBond, InteractionError> {
+    pub(super) fn canonical(&self) -> Result<HydrogenBond, AnalysisError> {
         use InteractionCriterion as C;
         Ok(HydrogenBond {
             enabled: self.enabled,
@@ -363,7 +367,7 @@ impl Default for HydrophobicCriteria {
 ///
 /// Each criterion is a typed length or angle. Values are checked when used:
 /// lengths must be finite and nonnegative and angles between 0 and 180°, or
-/// the search fails with [`InteractionError::InvalidCriterion`];
+/// the search fails with [`AnalysisErrorKind::InvalidCriterion`];
 /// [`Self::validate`] checks them beforehand.
 ///
 /// Within one structure, two ends in one molecule fewer than
@@ -427,13 +431,13 @@ impl InteractionCriteria {
     ///
     /// # Errors
     ///
-    /// [`InteractionError::InvalidCriterion`] for the first length that is
+    /// [`AnalysisErrorKind::InvalidCriterion`] for the first length that is
     /// not finite and nonnegative, or angle not between 0 and 180°.
-    pub fn validate(&self) -> Result<(), InteractionError> {
+    pub fn validate(&self) -> Result<(), AnalysisError> {
         self.canonical().map(|_| ())
     }
 
-    pub(super) fn canonical(&self) -> Result<Canonical, InteractionError> {
+    pub(super) fn canonical(&self) -> Result<Canonical, AnalysisError> {
         use InteractionCriterion as C;
         let (pi, cation, halogen) = (self.pi_stacking, self.cation_pi, self.halogen_bond);
         Ok(Canonical {

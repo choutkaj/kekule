@@ -336,8 +336,8 @@ fn ladder_limit_bounds_provisional_topology_before_bulge_merging() {
 
     assert!(matches!(
         calculate_beta_sheets(&one_chain(), &residues, &candidates(10, &[(2, 5), (4, 7)]), 1, &serial(), None),
-        Err(DsspError::LimitExceeded(limit))
-            if limit == LimitExceeded::first_beyond(Resource::Ladders, 1)
+        Err(error)
+            if *error.kind() == AnalysisErrorKind::Limit(LimitExceeded::first_beyond(Resource::Ladders, 1))
     ));
 }
 

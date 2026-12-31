@@ -3,8 +3,7 @@
 
 use crate::algorithms::AtomPositionSource;
 use crate::io::{
-    canonicalize_molecule_for_publication, BondMark, BondMarkKind, MarkError, MarkIssue,
-    MarkWarning,
+    canonicalize_molecule_for_publication, BondMark, BondMarkKind, MarkIssue, MarkWarning,
 };
 use crate::math::Point3;
 use crate::molecule::{
@@ -446,9 +445,9 @@ fn source_stereo_rejects_an_origin_outside_the_marked_bond() {
         .expect_err("the marked origin must be an endpoint of its bond");
 
     assert!(matches!(
-        error,
-        MarkError { issues }
-            if issues == vec![MarkIssue::InvalidSourceBondMarkEndpoint {
+        error.kind(),
+        crate::diagnostics::ChemistryErrorKind::StereoMarks(issues)
+            if *issues == vec![MarkIssue::InvalidSourceBondMarkEndpoint {
                 bond,
                 from: outside,
             }]
@@ -554,8 +553,8 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
         canonicalize_molecule_for_publication(&mut unsupported, None, &unsupported_source)
             .expect_err("unsupported double-bond mark should fail");
     assert!(matches!(
-        unsupported_error,
-        MarkError { issues }
+        unsupported_error.kind(),
+        crate::diagnostics::ChemistryErrorKind::StereoMarks(issues)
             if issues.contains(&MarkIssue::UnsupportedSourceBondMark {
             bond: double_bond,
             kind: BondMarkKind::DoubleBondEither,

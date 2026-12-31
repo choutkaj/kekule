@@ -1,5 +1,6 @@
 //! Validated names of open, namespaced vocabularies.
 
+use crate::diagnostics::{EditError, EditErrorKind};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::fmt;
@@ -7,8 +8,9 @@ use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 use std::sync::Arc;
 
-/// The longest part of a rejected text, in characters, that a
-/// [`NamespacedNameError`] message quotes.
+/// The longest part of a rejected text, in characters, that the message of
+/// an [`EditErrorKind::InvalidNamespacedName`](crate::diagnostics::EditErrorKind::InvalidNamespacedName)
+/// error quotes.
 const QUOTED_CHARS: usize = 64;
 
 /// A validated name in an open vocabulary, such as `openff.nagl` or
@@ -33,7 +35,7 @@ const QUOTED_CHARS: usize = 64;
 ///
 /// const POLAR: NamespacedName = NamespacedName::from_static("alpb.polar");
 /// assert_eq!(POLAR.as_str(), "alpb.polar");
-/// # Ok::<(), kekule::properties::NamespacedNameError>(())
+/// # Ok::<(), kekule::diagnostics::EditError>(())
 /// ```
 #[derive(Clone)]
 pub struct NamespacedName(Text);
@@ -53,13 +55,11 @@ impl NamespacedName {
     ///
     /// # Errors
     ///
-    /// [`NamespacedNameError`] for text that is not a namespaced name.
-    pub fn new(name: impl Into<Cow<'static, str>>) -> Result<Self, NamespacedNameError> {
+    /// [`EditError`](crate::diagnostics::EditError) for text that is not a namespaced name.
+    pub fn new(name: impl Into<Cow<'static, str>>) -> Result<Self, EditError> {
         let name = name.into();
         if !Self::is_valid(&name) {
-            return Err(NamespacedNameError {
-                text: name.into_owned(),
-            });
+            return Err(EditError::invalid_namespaced_name(&name));
         }
         Ok(Self(match name {
             Cow::Borrowed(text) => Text::Static(text),
@@ -175,41 +175,25 @@ impl AsRef<str> for NamespacedName {
 /// Parses the text that [`NamespacedName::as_str`] returns; only a valid name
 /// allocates.
 impl FromStr for NamespacedName {
-    type Err = NamespacedNameError;
+    type Err = EditError;
 
-    fn from_str(name: &str) -> Result<Self, NamespacedNameError> {
+    fn from_str(name: &str) -> Result<Self, EditError> {
         if Self::is_valid(name) {
             Ok(Self(Text::Shared(Arc::from(name))))
         } else {
-            Err(NamespacedNameError {
-                text: name.to_owned(),
-            })
+            Err(EditError::invalid_namespaced_name(name))
         }
     }
 }
 
-/// Text that is not a [`NamespacedName`].
-///
-/// The message quotes at most the first 64 characters of the text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NamespacedNameError {
-    text: String,
-}
-
-impl NamespacedNameError {
-    /// The rejected text, whole.
-    pub fn text(&self) -> &str {
-        &self.text
+impl EditError {
+    /// `text` is not a [`NamespacedName`]. The message quotes at most its
+    /// first 64 characters.
+    pub(crate) fn invalid_namespaced_name(text: &str) -> Self {
+        let message = match text.char_indices().nth(QUOTED_CHARS) {
+            Some((end, _)) => format!("\"{}…\" is not a namespaced name.", &text[..end]),
+            None => format!("\"{text}\" is not a namespaced name."),
+        };
+        Self::new(EditErrorKind::InvalidNamespacedName, message)
     }
 }
-
-impl fmt::Display for NamespacedNameError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.text.char_indices().nth(QUOTED_CHARS) {
-            Some((end, _)) => write!(f, "\"{}…\" is not a namespaced name.", &self.text[..end]),
-            None => write!(f, "\"{}\" is not a namespaced name.", self.text),
-        }
-    }
-}
-
-impl std::error::Error for NamespacedNameError {}

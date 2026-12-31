@@ -2,10 +2,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::diagnostics::TopologyMismatch;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind, TopologyMismatch};
 use crate::topology::{AtomIndex, Topology};
-
-use super::AlignmentError;
 
 mod labels;
 mod sequence;
@@ -45,14 +43,14 @@ impl AtomCorrespondence {
     ///
     /// # Errors
     ///
-    /// [`AlignmentError::InvalidAtom`] when an atom is absent from its
-    /// side's topology, and [`AlignmentError::DuplicateAtom`] when an
+    /// [`AnalysisErrorKind::InvalidAtom`] when an atom is absent from its
+    /// side's topology, and [`AnalysisErrorKind::DuplicateAtom`] when an
     /// atom repeats on its side; both name the first offending pair.
     pub fn from_pairs(
         moving: impl Into<Arc<Topology>>,
         reference: impl Into<Arc<Topology>>,
         pairs: impl IntoIterator<Item = (AtomIndex, AtomIndex)>,
-    ) -> Result<Self, AlignmentError> {
+    ) -> Result<Self, AnalysisError> {
         let moving = &moving.into();
         let reference = &reference.into();
         let mut moving_seen = BTreeSet::new();
@@ -61,18 +59,26 @@ impl AtomCorrespondence {
         for (pair_index, (moving_atom, reference_atom)) in pairs.into_iter().enumerate() {
             let resolve = |side, topology: &Topology, atom, seen: &mut BTreeSet<_>| {
                 if topology.atom(atom).is_none() {
-                    return Err(AlignmentError::InvalidAtom {
-                        side,
-                        pair_index,
-                        atom,
-                    });
+                    return Err(AnalysisError::new(
+                        AnalysisErrorKind::InvalidAtom {
+                            side,
+                            pair_index,
+                            atom,
+                        },
+                        format!(
+                            "Atom pair {pair_index} names {atom}. The {side} topology has no such atom."
+                        ),
+                    ));
                 }
                 if !seen.insert(atom) {
-                    return Err(AlignmentError::DuplicateAtom {
-                        side,
-                        pair_index,
-                        atom,
-                    });
+                    return Err(AnalysisError::new(
+                        AnalysisErrorKind::DuplicateAtom {
+                            side,
+                            pair_index,
+                            atom,
+                        },
+                        format!("Atom pair {pair_index} repeats the {side} {atom}."),
+                    ));
                 }
                 Ok(atom)
             };
@@ -107,16 +113,19 @@ impl AtomCorrespondence {
     ///
     /// # Errors
     ///
-    /// [`AlignmentError::LayoutMismatch`] when the two topologies do
+    /// [`AnalysisErrorKind::LayoutMismatch`] when the two topologies do
     /// not have the same layout.
     pub fn from_same_layout(
         moving: impl Into<Arc<Topology>>,
         reference: impl Into<Arc<Topology>>,
-    ) -> Result<Self, AlignmentError> {
+    ) -> Result<Self, AnalysisError> {
         let moving = &moving.into();
         let reference = &reference.into();
         if !moving.shares_layout(reference) && **moving != **reference {
-            return Err(AlignmentError::LayoutMismatch);
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::LayoutMismatch,
+                "The moving and reference topologies have different layouts. Give explicit atom pairs.",
+            ));
         }
         Ok(Self {
             moving: Arc::clone(moving),
@@ -158,14 +167,14 @@ impl AtomCorrespondence {
     ///
     /// # Errors
     ///
-    /// [`AlignmentError::TopologyMismatch`] naming the first side,
+    /// [`AnalysisErrorKind::TopologyMismatch`] naming the first side,
     /// [`TopologyMismatch::Moving`] then [`TopologyMismatch::Reference`],
     /// whose topology does not share the layout.
     pub fn ensure_compatible(
         &self,
         moving: &Topology,
         reference: &Topology,
-    ) -> Result<(), AlignmentError> {
+    ) -> Result<(), AnalysisError> {
         for (side, expected, actual) in [
             (TopologyMismatch::Moving, self.moving.as_ref(), moving),
             (
@@ -175,7 +184,7 @@ impl AtomCorrespondence {
             ),
         ] {
             if !expected.shares_layout(actual) {
-                return Err(AlignmentError::TopologyMismatch(side));
+                return Err(AnalysisError::topology_mismatch(side));
             }
         }
         Ok(())
@@ -190,6 +199,24 @@ pub enum CorrespondenceSide {
     Moving,
     /// The reference side, which stays fixed.
     Reference,
+}
+
+/// The error of hierarchy labels of `side` that name more than one selected
+/// atom: the first three labels, and how many more there are.
+fn ambiguous_labels(side: CorrespondenceSide, labels: Vec<AmbiguousLabel>) -> AnalysisError {
+    let mut message = match labels.len() {
+        1 => format!("A {side} label names more than one selected atom:"),
+        count => format!("{count} {side} labels name more than one selected atom:"),
+    };
+    for (position, label) in labels.iter().take(3).enumerate() {
+        let separator = if position == 0 { " " } else { "; " };
+        message.push_str(&format!("{separator}{label}"));
+    }
+    if labels.len() > 3 {
+        message.push_str(&format!("; and {} more", labels.len() - 3));
+    }
+    message.push('.');
+    AnalysisError::new(AnalysisErrorKind::AmbiguousLabels { side, labels }, message)
 }
 
 impl fmt::Display for CorrespondenceSide {

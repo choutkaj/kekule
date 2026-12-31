@@ -237,13 +237,27 @@ impl SourceResidueId {
 /// `author residue "113" of chain "A" in model "1"`.
 impl std::fmt::Display for SourceResidueId {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.write(formatter, false)
+    }
+}
+
+impl SourceResidueId {
+    /// The residue as the subject that starts a sentence, such as `Residue
+    /// 12 of chain "B" in model "1"`.
+    pub(crate) fn capitalized(&self) -> impl std::fmt::Display + '_ {
+        SentenceStart(self)
+    }
+
+    /// Writes the noun phrase, starting with a capital when `capital`.
+    fn write(&self, formatter: &mut std::fmt::Formatter<'_>, capital: bool) -> std::fmt::Result {
         let chain = match &self.author_name {
             Some((chain, number)) => {
-                write!(formatter, "author residue {number:?}")?;
+                let author = if capital { "Author" } else { "author" };
+                write!(formatter, "{author} residue {number:?}")?;
                 chain
             }
             None => {
-                self.position_phrase(formatter)?;
+                self.position_phrase(formatter, capital)?;
                 &self.asym_id
             }
         };
@@ -256,21 +270,29 @@ impl std::fmt::Display for SourceResidueId {
             self.model_id
         )
     }
-}
 
-impl SourceResidueId {
-    /// Writes the position: `residue 12`, `author residue "12"`.
-    fn position_phrase(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    /// Writes the position: `residue 12`, `author residue "12"`, starting
+    /// with a capital when `capital`.
+    fn position_phrase(
+        &self,
+        formatter: &mut std::fmt::Formatter<'_>,
+        capital: bool,
+    ) -> std::fmt::Result {
+        let author = if capital { "Author" } else { "author" };
         match &self.position {
-            SourceResiduePosition::Label(sequence) => write!(formatter, "residue {sequence}")?,
+            SourceResiduePosition::Label(sequence) => {
+                let residue = if capital { "Residue" } else { "residue" };
+                write!(formatter, "{residue} {sequence}")?
+            }
             SourceResiduePosition::Author(sequence) => {
-                write!(formatter, "author residue {sequence:?}")?
+                write!(formatter, "{author} residue {sequence:?}")?
             }
             SourceResiduePosition::RepeatedAuthor { sequence, repeat } => write!(
                 formatter,
-                "author residue {sequence:?} (occurrence {})",
+                "{author} residue {sequence:?} (occurrence {})",
                 repeat.saturating_add(1)
             )?,
+            // Starts with the quoted component ID, which has no capital.
             SourceResiduePosition::Occurrence {
                 component_id,
                 index,
@@ -281,6 +303,15 @@ impl SourceResidueId {
             )?,
         }
         Ok(())
+    }
+}
+
+/// A [`SourceResidueId`] written at the start of a sentence.
+struct SentenceStart<'a>(&'a SourceResidueId);
+
+impl std::fmt::Display for SentenceStart<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.write(formatter, true)
     }
 }
 

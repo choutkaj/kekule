@@ -3,7 +3,7 @@
 use kekule::topology::AtomIndex;
 use kekule::units::Length;
 
-use crate::error::{finite, positive, MmParameter, MmSystemError};
+use crate::error::{finite, positive, MmParameter, MmSystemError, MmSystemErrorKind};
 use crate::kernels::{CoulombRange, VdwRange};
 
 /// How a pair's Lennard-Jones sigma combines the two atoms' values; epsilon
@@ -148,7 +148,10 @@ fn switched(start: Length, end: Length) -> Result<(f64, f64), MmSystemError> {
     if start < end {
         Ok((start, end))
     } else {
-        Err(MmSystemError::SwitchBeyondCutoff { start, end })
+        Err(MmSystemError::of(MmSystemErrorKind::SwitchBeyondCutoff {
+            start,
+            end,
+        }))
     }
 }
 
@@ -175,7 +178,7 @@ impl ScaledPair {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::InvalidParameter`] for a scale that is not finite.
+    /// [`MmSystemErrorKind::InvalidParameter`] for a scale that is not finite.
     pub fn new(
         atoms: [AtomIndex; 2],
         vdw_scale: f64,

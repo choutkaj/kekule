@@ -1,8 +1,8 @@
 //! Ring perception limits and transactional failure.
-use kekule::diagnostics::{LimitExceeded, Resource};
+use kekule::diagnostics::{ChemistryErrorKind, LimitExceeded, Resource};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::perception::rings::{self as rings_api, perceive_rings, RingPerceptionOptions};
-use kekule::perception::{Perception, PerceptionErrorKind};
+use kekule::perception::Perception;
 use kekule::topology::Topology;
 use kekule::topology::TopologyEditor;
 use kekule::topology::{AtomIndex, BondIndex};
@@ -69,8 +69,8 @@ fn fallback_work_limit_preserves_installed_perception() {
         ..RingPerceptionOptions::default()
     };
     assert!(matches!(
-        perceive_rings(&molecule, &mut perception, options).map_err(|error| error.kind()),
-        Err(PerceptionErrorKind::LimitExceeded(limit)) if limit.resource() == Resource::Work
+        perceive_rings(&molecule, &mut perception, options).map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::Limit(limit)) if limit.resource() == Resource::Work
     ));
     assert_eq!(perception, before);
 }
@@ -92,7 +92,7 @@ fn cycle_size_limit_returns_structured_error() {
     .expect_err("large cycle should hit cycle-size limit");
     assert!(matches!(
         error.kind(),
-        PerceptionErrorKind::LimitExceeded(limit)
-            if limit == LimitExceeded::new(Resource::RingSize, 5, 10)
+        ChemistryErrorKind::Limit(limit)
+            if *limit == LimitExceeded::new(Resource::RingSize, 5, 10)
     ));
 }

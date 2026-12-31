@@ -8,12 +8,14 @@ use crate::algorithms::{
     assign_orders_from_geometry, GeometryAlternative, GeometryAssignment, GeometryAtom,
     GeometryBond, GeometrySettings,
 };
-use crate::failure::{Countable, LengthMismatch, LimitExceeded, Resource};
+use crate::diagnostics::{
+    ChemistryError, ChemistryErrorKind, Countable, LengthMismatch, LimitExceeded, Resource,
+};
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
 use crate::molecule::{Atom, BondOrder, Element, Graph, ImplicitHydrogens};
 use crate::structure::Positions;
-use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditError};
+use crate::topology::{AtomIndex, BondIndex, EditMap, Topology};
 use crate::units::{Angle, Length, ANGSTROM_PER_NM};
 
 /// The [`Default`] bound of [`BondOrderOptions::max_search_states`].
@@ -310,52 +312,36 @@ impl<A: Copy, B: Copy> BondOrderAssignment<A, B> {
     }
 }
 
-/// Failure to assign bond orders from coordinates.
-#[derive(Debug, Clone, PartialEq)]
-pub enum BondOrderError {
-    /// `positions` does not hold one position per atom.
-    PositionCountMismatch(LengthMismatch),
-    /// The atom at this place in the listed atoms is not an atom of the
-    /// structure draft, or is listed twice.
-    InvalidAtom {
-        /// The place of the atom in the listed atoms.
-        index: usize,
-    },
-    /// The search held more partial assignments than
-    /// [`BondOrderOptions::max_search_states`]. Raise the limit, or assign
-    /// the molecule in parts.
-    SearchLimit(LimitExceeded),
-    /// The topology editor rejected an assigned order, or the topology with
-    /// the assignment cannot be finished; see the source.
-    Topology(TopologyEditError),
+/// The search held more partial assignments than its limit; the limit is
+/// the source.
+fn search_limit(limit: LimitExceeded) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Limit(limit),
+        "Bond order assignment exceeds its search limit. Raise the limit.",
+    )
+    .with_source(limit)
 }
 
-impl fmt::Display for BondOrderError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::PositionCountMismatch(error) => error.fmt(formatter),
-            Self::InvalidAtom { index } => write!(
-                formatter,
-                "Listed atom {} is not in the topology, or is listed twice.",
-                index + 1
-            ),
-            Self::SearchLimit(_) => formatter
-                .write_str("Bond order assignment exceeds its search limit. Raise the limit."),
-            Self::Topology(_) => {
-                formatter.write_str("Cannot apply the assigned bond orders and charges.")
-            }
-        }
-    }
+/// The atom at 0-based place `index` in the listed atoms is not in the
+/// topology, or is listed twice.
+fn invalid_listed_atom(index: usize) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::InvalidListedAtom(index),
+        format!(
+            "Listed atom {} is not in the topology, or is listed twice.",
+            index + 1
+        ),
+    )
 }
 
-impl std::error::Error for BondOrderError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::PositionCountMismatch(_) | Self::InvalidAtom { .. } => None,
-            Self::SearchLimit(error) => Some(error),
-            Self::Topology(error) => Some(error),
-        }
-    }
+/// The topology editor rejected an assigned order, or the topology with the
+/// assignment cannot be finished, with `error`.
+fn apply_failed(error: impl std::error::Error + Send + Sync + 'static) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Edit,
+        "Cannot apply the assigned bond orders and charges.",
+    )
+    .with_source(error)
 }
 
 /// One atom handed to assignment.
@@ -574,12 +560,12 @@ fn hydrogen_penalty(hydrogens: HydrogenCompleteness, element: Element) -> f64 {
 ///
 /// # Errors
 ///
-/// [`BondOrderError::SearchLimit`].
+/// [`Limit`](ChemistryErrorKind::Limit).
 pub(crate) fn assign_sites(
     atoms: &[SiteAtom],
     bonds: &[SiteBond],
     options: &BondOrderOptions,
-) -> Result<SiteAssignment, BondOrderError> {
+) -> Result<SiteAssignment, ChemistryError> {
     debug_assert!(atoms
         .iter()
         .all(|atom| atom.position.iter().all(|value| value.is_finite())));
@@ -638,7 +624,7 @@ pub(crate) fn assign_sites(
             })
             .collect::<Vec<_>>();
         assign_orders_from_geometry(&kernel_atoms, &kernel_bonds, &settings).map_err(|limit| {
-            BondOrderError::SearchLimit(LimitExceeded::new(
+            search_limit(LimitExceeded::new(
                 Resource::SearchStates,
                 options.max_search_states,
                 limit.states,
@@ -722,9 +708,9 @@ struct GraphSites {
     bond_ids: Vec<BondIndex>,
 }
 
-fn graph_sites(graph: &Graph, positions: &Positions) -> Result<GraphSites, BondOrderError> {
+fn graph_sites(graph: &Graph, positions: &Positions) -> Result<GraphSites, ChemistryError> {
     if positions.len() != graph.atom_count() {
-        return Err(BondOrderError::PositionCountMismatch(LengthMismatch::new(
+        return Err(ChemistryError::length_mismatch(LengthMismatch::new(
             Countable::Position,
             graph.atom_count(),
             positions.len(),
@@ -785,15 +771,15 @@ fn graph_sites(graph: &Graph, positions: &Positions) -> Result<GraphSites, BondO
 ///
 /// # Errors
 ///
-/// - [`BondOrderError::PositionCountMismatch`] when `positions` does not
+/// - [`LengthMismatch`](ChemistryErrorKind::LengthMismatch) when `positions` does not
 ///   hold one position per atom.
-/// - [`BondOrderError::SearchLimit`] when the search exceeds
+/// - [`Limit`](ChemistryErrorKind::Limit) when the search exceeds
 ///   [`BondOrderOptions::max_search_states`].
 pub fn infer_bond_orders(
     molecule: &Topology,
     positions: &Positions,
     options: &BondOrderOptions,
-) -> Result<BondOrderAssignment, BondOrderError> {
+) -> Result<BondOrderAssignment, ChemistryError> {
     let sites = graph_sites(molecule.graph(), positions)?;
     let assignment = assign_sites(&sites.atoms, &sites.bonds, options)?;
     Ok(assignment.report(
@@ -818,13 +804,13 @@ pub fn infer_bond_orders(
 ///
 /// # Errors
 ///
-/// The errors of [`infer_bond_orders`], and [`BondOrderError::Topology`]
+/// The errors of [`infer_bond_orders`], and [`Edit`](ChemistryErrorKind::Edit)
 /// when the edit rejects an assigned order or cannot be finished.
 pub fn assign_bond_orders(
     molecule: &Topology,
     positions: &Positions,
     options: &BondOrderOptions,
-) -> Result<(Topology, EditMap, BondOrderAssignment), BondOrderError> {
+) -> Result<(Topology, EditMap, BondOrderAssignment), ChemistryError> {
     let sites = graph_sites(molecule.graph(), positions)?;
     let assignment = assign_sites(&sites.atoms, &sites.bonds, options)?;
     let mut staged = molecule.edit();
@@ -834,7 +820,7 @@ pub fn assign_bond_orders(
         if assignment.order(index).is_some() {
             staged
                 .set_bond_order(sites.bond_ids[index], order)
-                .map_err(BondOrderError::Topology)?;
+                .map_err(apply_failed)?;
         }
         for atom in bond.atoms {
             valence[atom] += usize::from(kept_valence(order));
@@ -853,7 +839,7 @@ pub fn assign_bond_orders(
         atom.set_formal_charge(charge);
         atom.set_hydrogens(declaration);
     }
-    let (published, map) = staged.publish().map_err(BondOrderError::Topology)?;
+    let (published, map) = staged.publish().map_err(apply_failed)?;
     let report = assignment.report(
         &sites.atoms,
         &sites.bonds,
@@ -878,22 +864,22 @@ pub fn assign_bond_orders(
 ///
 /// # Errors
 ///
-/// - [`BondOrderError::PositionCountMismatch`] when `positions` does not
+/// - [`LengthMismatch`](ChemistryErrorKind::LengthMismatch) when `positions` does not
 ///   hold one position per atom.
-/// - [`BondOrderError::InvalidAtom`] for a listed atom that is not in the
+/// - [`InvalidListedAtom`](ChemistryErrorKind::InvalidListedAtom) for a listed atom that is not in the
 ///   topology or is listed twice.
-/// - [`BondOrderError::SearchLimit`], as for [`infer_bond_orders`].
-/// - [`BondOrderError::Topology`] when the edit rejects an assigned order or
+/// - [`Limit`](ChemistryErrorKind::Limit), as for [`infer_bond_orders`].
+/// - [`Edit`](ChemistryErrorKind::Edit) when the edit rejects an assigned order or
 ///   cannot be finished.
 pub fn assign_listed_bond_orders(
     topology: &Topology,
     positions: &Positions,
     atoms: &[AtomIndex],
     options: &BondOrderOptions,
-) -> Result<(Topology, EditMap, BondOrderAssignment<AtomIndex, BondIndex>), BondOrderError> {
+) -> Result<(Topology, EditMap, BondOrderAssignment<AtomIndex, BondIndex>), ChemistryError> {
     let graph = topology.graph();
     if positions.len() != graph.atom_count() {
-        return Err(BondOrderError::PositionCountMismatch(LengthMismatch::new(
+        return Err(ChemistryError::length_mismatch(LengthMismatch::new(
             Countable::Position,
             graph.atom_count(),
             positions.len(),
@@ -917,7 +903,7 @@ pub fn assign_listed_bond_orders(
         })
     };
     for (listed, &id) in atoms.iter().enumerate() {
-        let invalid = BondOrderError::InvalidAtom { index: listed };
+        let invalid = invalid_listed_atom(listed);
         let atom = site(id, true).ok_or_else(|| invalid.clone())?;
         if index.insert(id, sites.len()).is_some() {
             return Err(invalid);
@@ -955,7 +941,7 @@ pub fn assign_listed_bond_orders(
         if assignment.order(bond).is_some() {
             staged
                 .set_bond_order(bond_ids[bond], order)
-                .map_err(BondOrderError::Topology)?;
+                .map_err(apply_failed)?;
         }
         for atom in site.atoms {
             valence[atom] += usize::from(kept_valence(order));
@@ -978,7 +964,7 @@ pub fn assign_listed_bond_orders(
         atom.set_formal_charge(charge);
         atom.set_hydrogens(declaration);
     }
-    let (published, map) = staged.publish().map_err(BondOrderError::Topology)?;
+    let (published, map) = staged.publish().map_err(apply_failed)?;
     let report = assignment.report(&sites, &bonds, |atom| atom_ids[atom], |bond| bond_ids[bond]);
     Ok((published, map, report))
 }

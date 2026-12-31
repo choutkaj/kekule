@@ -1,15 +1,16 @@
 //! Stereo validation that needs drafts holding stereo the checked edits
 //! reject: crate-internal unchecked insertion and the represented-stereo
 //! validator. Tests over the public API live in `tests/molecule_model.rs`.
+use crate::diagnostics::{EditError, EditErrorKind};
 use crate::molecule::{
     AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
     StereoElement, StereoElementKind, StereoGroup, StereoGroupKind, StereoViolation,
 };
 use crate::test_fixtures::{carbon, coordinate_axis_graph, element_atom, read_smiles};
-use crate::topology::{AtomIndex, PrunedStereo, TopologyEditError, TopologyEditor};
+use crate::topology::{AtomIndex, PrunedStereo, TopologyEditor};
 
 /// The error publishing `editor` fails with.
-fn finish_error(editor: TopologyEditor) -> TopologyEditError {
+fn finish_error(editor: TopologyEditor) -> EditError {
     editor
         .finish()
         .map(|_| ())
@@ -32,20 +33,26 @@ fn checked_stereo_rejects_duplicate_tetrahedral_carriers_transactionally() {
         stereo.carriers[3] = stereo.carriers[0];
         let before = editor.clone();
         assert!(matches!(
-            editor.add_stereo_element(invalid.clone()),
-            Err(TopologyEditError::InvalidStereo(_))
+            editor
+                .add_stereo_element(invalid.clone())
+                .as_ref()
+                .map_err(EditError::kind),
+            Err(EditErrorKind::InvalidStereo(_))
         ));
         assert!(matches!(
-            editor.replace_stereo_element(id, invalid.clone()),
-            Err(TopologyEditError::InvalidStereo(_))
+            editor
+                .replace_stereo_element(id, invalid.clone())
+                .as_ref()
+                .map_err(EditError::kind),
+            Err(EditErrorKind::InvalidStereo(_))
         ));
         assert_eq!(editor, before);
 
         let mut unchecked = before.clone();
         *unchecked.graph_mut().stereo_element_mut(id).unwrap() = invalid;
         assert!(matches!(
-            finish_error(unchecked),
-            TopologyEditError::InvalidStereo(_)
+            finish_error(unchecked).kind(),
+            EditErrorKind::InvalidStereo(_)
         ));
     }
 }
@@ -72,15 +79,18 @@ fn axis_stereo_rejects_duplicate_and_same_endpoint_references() {
         }));
         let before = editor.clone();
         assert!(matches!(
-            editor.add_stereo_element(invalid.clone()),
-            Err(TopologyEditError::InvalidStereo(_))
+            editor
+                .add_stereo_element(invalid.clone())
+                .as_ref()
+                .map_err(EditError::kind),
+            Err(EditErrorKind::InvalidStereo(_))
         ));
         assert_eq!(editor, before);
         editor.graph_mut().push_stereo_element(invalid);
         assert!(crate::molecule::validate_represented_stereo(editor.graph()).is_err());
         assert!(matches!(
-            finish_error(editor),
-            TopologyEditError::InvalidStereo(_)
+            finish_error(editor).kind(),
+            EditErrorKind::InvalidStereo(_)
         ));
     }
 }
@@ -111,13 +121,19 @@ fn stereo_focus_is_unique_and_rejection_preserves_groups() {
         }
         let before = editor.clone();
         assert!(matches!(
-            editor.add_stereo_element(duplicate.clone()),
-            Err(TopologyEditError::InvalidStereo(_))
+            editor
+                .add_stereo_element(duplicate.clone())
+                .as_ref()
+                .map_err(EditError::kind),
+            Err(EditErrorKind::InvalidStereo(_))
         ));
         duplicate.group = Some(group);
         assert!(matches!(
-            editor.replace_stereo_element(ids[1], duplicate.clone()),
-            Err(TopologyEditError::InvalidStereo(_))
+            editor
+                .replace_stereo_element(ids[1], duplicate.clone())
+                .as_ref()
+                .map_err(EditError::kind),
+            Err(EditErrorKind::InvalidStereo(_))
         ));
         assert_eq!(editor, before);
         assert_eq!(editor.stereo_group(group).unwrap().members, ids);
@@ -130,14 +146,11 @@ fn stereo_focus_is_unique_and_rejection_preserves_groups() {
         };
         assert!(
             crate::molecule::validate_represented_stereo(unchecked.graph())
+                .map_err(violations)
                 .unwrap_err()
-                .violations
                 .contains(&issue)
         );
-        assert_eq!(
-            finish_error(unchecked),
-            TopologyEditError::invalid_stereo(issue)
-        );
+        assert_eq!(finish_error(unchecked), EditError::invalid_stereo(issue));
     }
     // Replacing the existing focus is the supported way to update an assertion.
     let mut replacement = first;
@@ -173,8 +186,11 @@ fn tetrahedral_stereo_requires_complete_explicit_neighbor_coverage() {
     );
     assert_eq!(pruning.stereo_elements().count(), 0);
     assert!(matches!(
-        pruning.add_stereo_element(element.clone()),
-        Err(TopologyEditError::InvalidStereo(_))
+        pruning
+            .add_stereo_element(element.clone())
+            .as_ref()
+            .map_err(EditError::kind),
+        Err(EditErrorKind::InvalidStereo(_))
     ));
     // Crate-internal insertion keeps the assertion for transforms that
     // rewrite carriers themselves; validation and publication catch it.
@@ -183,26 +199,32 @@ fn tetrahedral_stereo_requires_complete_explicit_neighbor_coverage() {
         .unwrap();
     let before = editor.clone();
     assert!(matches!(
-        editor.replace_stereo_element(id, element.clone()),
-        Err(TopologyEditError::InvalidStereo(_))
+        editor
+            .replace_stereo_element(id, element.clone())
+            .as_ref()
+            .map_err(EditError::kind),
+        Err(EditErrorKind::InvalidStereo(_))
     ));
     assert_eq!(editor, before);
     assert!(crate::molecule::validate_represented_stereo(editor.graph())
+        .map_err(violations)
         .unwrap_err()
-        .violations
         .contains(&StereoViolation::UnrepresentedTetrahedralNeighbor {
             element: id,
             center,
             neighbor: extra
         }));
     assert!(matches!(
-        finish_error(editor.clone()),
-        TopologyEditError::InvalidStereo(_)
+        finish_error(editor.clone()).kind(),
+        EditErrorKind::InvalidStereo(_)
     ));
     editor.remove_stereo_element(id).unwrap();
     assert!(matches!(
-        editor.add_stereo_element(element),
-        Err(TopologyEditError::InvalidStereo(_))
+        editor
+            .add_stereo_element(element)
+            .as_ref()
+            .map_err(EditError::kind),
+        Err(EditErrorKind::InvalidStereo(_))
     ));
 
     // The multiple bond is one spatial ligand; a sulfoxide's fourth carrier
@@ -246,22 +268,33 @@ fn stereo_bond_endpoints_reject_more_than_two_explicit_substituents() {
         let element = StereoElement::new(kind);
         let before = editor.clone();
         assert!(matches!(
-            editor.add_stereo_element(element.clone()),
-            Err(TopologyEditError::InvalidStereo(_))
+            editor
+                .add_stereo_element(element.clone())
+                .as_ref()
+                .map_err(EditError::kind),
+            Err(EditErrorKind::InvalidStereo(_))
         ));
         assert_eq!(editor, before);
         editor.graph_mut().push_stereo_element(element);
         let issues = crate::molecule::validate_represented_stereo(editor.graph())
-            .unwrap_err()
-            .violations;
+            .map_err(violations)
+            .unwrap_err();
         assert!(issues.iter().any(|issue| matches!(issue,
             StereoViolation::DoubleBondEndpointOvercoordinated { endpoint, substituent_count: 3, .. }
                 | StereoViolation::AxisEndpointOvercoordinated { endpoint, substituent_count: 3, .. }
                 if *endpoint == atoms[0]
         )));
         assert!(matches!(
-            finish_error(editor),
-            TopologyEditError::InvalidStereo(_)
+            finish_error(editor).kind(),
+            EditErrorKind::InvalidStereo(_)
         ));
+    }
+}
+
+/// The stereo violations an invalid-stereo error holds.
+fn violations(error: EditError) -> Vec<StereoViolation> {
+    match error.kind() {
+        EditErrorKind::InvalidStereo(violations) => violations.clone(),
+        kind => panic!("expected invalid stereo, got {kind:?}"),
     }
 }

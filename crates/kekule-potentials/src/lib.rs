@@ -38,7 +38,7 @@
 //! Every potential keeps this policy. Gradients are exact derivatives of the
 //! evaluated energy and are never capped, so near-singular coordinates
 //! produce large but finite gradients. Coordinates are rejected with
-//! [`EvaluationError::InvalidGeometry`], naming the term and its atoms, only
+//! [`EvaluationErrorKind::InvalidGeometry`], naming the term and its atoms, only
 //! when a requested quantity is mathematically undefined, such as the
 //! direction between two coincident atoms. Coordinates at which only the
 //! gradient is undefined fail [`Potential::evaluate`] but not
@@ -100,21 +100,23 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod error;
 mod key;
 mod minimize;
 mod potential;
 mod sum;
 mod workspace;
 
-pub use key::{ComponentKey, KeyError, TermKey, MAX_KEY_LEN};
+pub use error::{PotentialError, PotentialErrorKind};
+pub use key::{ComponentKey, TermKey, MAX_KEY_LEN};
 pub use minimize::{
-    minimize, minimize_with, Minimization, MinimizationError, MinimizationScope,
-    MinimizationStatus, MinimizationStep, MinimizeOption, MinimizeOptions, NumericalFailure,
-    PositionRestraint, RestraintProblem,
+    minimize, minimize_with, Minimization, MinimizationError, MinimizationErrorKind,
+    MinimizationScope, MinimizationStatus, MinimizationStep, MinimizeOption, MinimizeOptions,
+    NumericalFailure, PositionRestraint, RestraintProblem,
 };
 pub use potential::{
     check_structure, ComponentEvaluation, Energy, EnergyComponent, Evaluation, EvaluationError,
-    Potential, SingularGeometry,
+    EvaluationErrorKind, Potential, SingularGeometry,
 };
-pub use sum::{Sum, SumBuilder, SumError};
+pub use sum::{Sum, SumBuilder};
 pub use workspace::{PartWorkspaces, Workspace, WorkspaceParts};

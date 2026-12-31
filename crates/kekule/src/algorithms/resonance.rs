@@ -3,10 +3,11 @@
 //!
 //! The enumeration search follows RDKit 2026.03.3 (Paolo Tosco, 2015), distributed under
 //! the BSD 3-Clause license reproduced in LICENSE-RDKit in this crate.
-use crate::failure::{Cancellation, Countable, IndexOutOfRange, LimitExceeded};
+use crate::diagnostics::{
+    Cancellation, ChemistryError, ChemistryErrorKind, Countable, IndexOutOfRange, LimitExceeded,
+};
 use crate::molecule::{
-    BondOrder, ImplicitHydrogens, PerceptionError, PerceptionErrorKind, PerceptionStep,
-    ResonanceGroup, ResonancePerception,
+    BondOrder, ImplicitHydrogens, PerceptionStep, ResonanceGroup, ResonancePerception,
 };
 use crate::molecule::{Perceived, Perception};
 use crate::topology::Topology;
@@ -115,13 +116,13 @@ impl Default for ResonanceOptions {
 ///
 /// # Errors
 ///
-/// A [`PerceptionError`] of step [`Resonance`](PerceptionStep::Resonance):
-/// - [`PerceptionErrorKind::TopologyMismatch`] when `perception` was
+/// A [`ChemistryError`](crate::diagnostics::ChemistryError) of step [`Resonance`](PerceptionStep::Resonance):
+/// - [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was
 ///   computed for another topology layout.
-/// - [`PerceptionErrorKind::Missing`] when aromaticity is not installed.
-/// - [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom the
+/// - [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception) when aromaticity is not installed.
+/// - [`ChemistryErrorKind::UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for the first atom the
 ///   search reads whose implicit hydrogen count is unknown.
-/// - [`PerceptionErrorKind::LimitExceeded`] when the path search exceeds
+/// - [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit) when the path search exceeds
 ///   its work bound.
 ///
 /// ```
@@ -138,7 +139,7 @@ impl Default for ResonanceOptions {
 pub fn perceive_resonance(
     mol: &Topology,
     perception: &mut Perception,
-) -> Result<(), PerceptionError> {
+) -> Result<(), ChemistryError> {
     perception.check_fits(mol, PerceptionStep::Resonance)?;
     perceive_resonance_cancellable(mol, perception, None)
 }
@@ -148,21 +149,18 @@ pub(crate) fn perceive_resonance_cancellable(
     mol: &Topology,
     perception: &mut Perception,
     cancellation: Option<&Cancellation>,
-) -> Result<(), PerceptionError> {
+) -> Result<(), ChemistryError> {
     let view = Perceived::unchecked(mol, perception);
     let groups = delocalization::delocalized_groups(view, cancellation)?;
     perception.resonance = Some(ResonancePerception::new(groups));
     Ok(())
 }
 
-fn conjugated_groups(mol: Perceived<'_>) -> Result<Vec<ResonanceGroup>, PerceptionError> {
+fn conjugated_groups(mol: Perceived<'_>) -> Result<Vec<ResonanceGroup>, ChemistryError> {
     let state = mol
         .perception()
         .conjugation()
-        .ok_or(PerceptionError::missing(
-            PerceptionStep::ResonanceStructures,
-            PerceptionStep::Conjugation,
-        ))?;
+        .ok_or(PerceptionStep::ResonanceStructures.missing(PerceptionStep::Conjugation))?;
     let mut remaining: BTreeSet<_> = state.bonds().collect();
     let mut groups = Vec::new();
     while let Some(&root) = remaining.first() {
@@ -247,40 +245,33 @@ impl ResonanceStructures<'_> {
     ///
     /// # Errors
     ///
-    /// A [`PerceptionError`] of step
+    /// A [`ChemistryError`](crate::diagnostics::ChemistryError) of step
     /// [`ResonanceStructures`](PerceptionStep::ResonanceStructures):
-    /// [`PerceptionErrorKind::ContributorOutOfRange`] for an index beyond
-    /// [`Self::contributors`], [`PerceptionErrorKind::InvalidElectronCount`]
+    /// [`ChemistryErrorKind::IndexOutOfRange`](crate::diagnostics::ChemistryErrorKind::IndexOutOfRange) for an index beyond
+    /// [`Self::contributors`], [`ChemistryErrorKind::InvalidElectronCount`](crate::diagnostics::ChemistryErrorKind::InvalidElectronCount)
     /// when an implicit hydrogen count does not fit a fixed count, and
-    /// [`PerceptionErrorKind::ContributorPublication`] when publishing the
+    /// [`ChemistryErrorKind::Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when publishing the
     /// contributor fails.
-    pub fn to_topology(&self, index: usize) -> Result<Topology, PerceptionError> {
-        let contributor = self.contributors.get(index).ok_or(PerceptionError::new(
-            PerceptionStep::ResonanceStructures,
-            PerceptionErrorKind::ContributorOutOfRange(IndexOutOfRange::new(
+    pub fn to_topology(&self, index: usize) -> Result<Topology, ChemistryError> {
+        let contributor = self.contributors.get(index).ok_or_else(|| {
+            crate::molecule::perception::error::contributor_out_of_range(IndexOutOfRange::new(
                 Countable::ResonanceContributor,
                 index,
                 self.contributors.len(),
-            )),
-        ))?;
+            ))
+        })?;
         let mut editor = self.source.edit();
         // The contributor states every hydrogen count itself.
         editor.set_settles(false);
         for (id, _) in self.source.atoms() {
-            let h =
-                self.source
-                    .implicit_hydrogens(id)
-                    .ok_or(PerceptionError::unknown_hydrogens(
-                        PerceptionStep::ResonanceStructures,
-                        id,
-                    ))?;
+            let h = self
+                .source
+                .implicit_hydrogens(id)
+                .ok_or(PerceptionStep::ResonanceStructures.unknown_hydrogens(id))?;
             let mut atom = editor.atom_mut(id).expect("a source atom");
             atom.set_formal_charge(contributor.charges[&id]);
             atom.set_hydrogens(ImplicitHydrogens::Fixed(u8::try_from(h).map_err(|_| {
-                PerceptionError::new(
-                    PerceptionStep::ResonanceStructures,
-                    PerceptionErrorKind::InvalidElectronCount,
-                )
+                PerceptionStep::ResonanceStructures.invalid_electron_count()
             })?));
         }
         for (&id, &order) in &contributor.orders {
@@ -291,7 +282,7 @@ impl ResonanceStructures<'_> {
         editor
             .publish()
             .map(|(topology, _)| topology)
-            .map_err(PerceptionError::contributor_publication)
+            .map_err(crate::molecule::perception::error::contributor_publication)
     }
 }
 
@@ -306,17 +297,17 @@ impl ResonanceStructures<'_> {
 ///
 /// # Errors
 ///
-/// A [`PerceptionError`] of step
+/// A [`ChemistryError`](crate::diagnostics::ChemistryError) of step
 /// [`ResonanceStructures`](PerceptionStep::ResonanceStructures):
-/// - [`PerceptionErrorKind::Missing`] when conjugation is not installed.
-/// - [`PerceptionErrorKind::InvalidStructureLimit`] when the structure limit
+/// - [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception) when conjugation is not installed.
+/// - [`ChemistryErrorKind::InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when the structure limit
 ///   is one and the molecule has a conjugated group.
-/// - [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom whose
+/// - [`ChemistryErrorKind::UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for the first atom whose
 ///   implicit hydrogen count is unknown.
-/// - [`PerceptionErrorKind::LimitExceeded`] when the search exceeds
+/// - [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit) when the search exceeds
 ///   [`ResonanceOptions::max_total_work`].
-/// - [`PerceptionErrorKind::UnsupportedBond`] or
-///   [`PerceptionErrorKind::InvalidElectronCount`] when a group holds a bond or
+/// - [`ChemistryErrorKind::UnsupportedBond`](crate::diagnostics::ChemistryErrorKind::UnsupportedBond) or
+///   [`ChemistryErrorKind::InvalidElectronCount`](crate::diagnostics::ChemistryErrorKind::InvalidElectronCount) when a group holds a bond or
 ///   electron count the search cannot represent.
 ///
 /// ```
@@ -333,22 +324,16 @@ impl ResonanceStructures<'_> {
 pub fn enumerate_resonance(
     mol: Perceived<'_>,
     mut options: ResonanceOptions,
-) -> Result<ResonanceStructures<'_>, PerceptionError> {
+) -> Result<ResonanceStructures<'_>, ChemistryError> {
     options.flags = options.flags.effective();
     options.max_structures = options.max_structures.min(ResonanceOptions::MAX_STRUCTURES);
     let groups = conjugated_groups(mol)?;
     if options.max_structures == 1 && !groups.is_empty() {
-        return Err(PerceptionError::new(
-            PerceptionStep::ResonanceStructures,
-            PerceptionErrorKind::InvalidStructureLimit,
-        ));
+        return Err(crate::molecule::perception::error::invalid_structure_limit());
     }
     for id in mol.atom_ids() {
         if mol.implicit_hydrogens(id).is_none() {
-            return Err(PerceptionError::unknown_hydrogens(
-                PerceptionStep::ResonanceStructures,
-                id,
-            ));
+            return Err(PerceptionStep::ResonanceStructures.unknown_hydrogens(id));
         }
     }
     let contributors = search::enumerate(mol, &groups, options)?;

@@ -1,9 +1,18 @@
-//! Failures to describe a molecular-mechanics system.
+//! The failures to describe a molecular-mechanics system, and the failures
+//! of the force fields that lower to one.
 
+use std::error::Error;
 use std::fmt;
+use std::path::Path;
+use std::sync::Arc;
 
-use kekule::diagnostics::{IndexOutOfRange, LengthMismatch, TopologyMismatch};
+use kekule::diagnostics::{
+    ErrorData, IndexOutOfRange, LengthMismatch, LimitExceeded, TopologyMismatch,
+};
+use kekule::error_type;
 use kekule::topology::AtomIndex;
+
+use crate::uff::UnsupportedBond;
 
 /// A parameter of a molecular-mechanics system that must be finite, and for
 /// some parameters non-negative or positive.
@@ -139,9 +148,17 @@ impl MmParameter {
     }
 }
 
-/// A molecular-mechanics term or system that cannot be built.
+error_type!(
+    /// A molecular-mechanics term or system that cannot be built.
+    /// [`kind`](MmSystemError::kind) classifies what a caller can act on, and
+    /// the `Display` text is the message.
+    MmSystemError,
+    MmSystemErrorKind
+);
+
+/// What makes a molecular-mechanics term or system invalid.
 #[derive(Debug, Clone, PartialEq)]
-pub enum MmSystemError {
+pub enum MmSystemErrorKind {
     /// A parameter is not finite, or is negative or not positive where
     /// [`MmParameter`] requires it.
     InvalidParameter {
@@ -165,7 +182,7 @@ pub enum MmSystemError {
     /// A periodic cosine angle's periodicity is not 1, 2, 3 or 4.
     InvalidAnglePeriodicity(u8),
     /// A term or pair names an atom index that the topology does not have.
-    InvalidAtom(IndexOutOfRange),
+    IndexOutOfRange(IndexOutOfRange),
     /// A term names one atom more than once.
     RepeatedAtom(AtomIndex),
     /// A per-atom array, of [`Countable::VdwParameter`]s,
@@ -175,7 +192,7 @@ pub enum MmSystemError {
     /// [`Countable::VdwParameter`]: kekule::diagnostics::Countable::VdwParameter
     /// [`Countable::PartialCharge`]: kekule::diagnostics::Countable::PartialCharge
     /// [`Countable::Mass`]: kekule::diagnostics::Countable::Mass
-    ParameterCountMismatch(LengthMismatch),
+    LengthMismatch(LengthMismatch),
     /// An exclusion or scaled pair names the same atom twice.
     SelfPair(AtomIndex),
     /// An atom pair appears more than once among the exclusions and scaled
@@ -200,10 +217,11 @@ pub enum MmSystemError {
     ElectrostaticsPresent,
 }
 
-impl fmt::Display for MmSystemError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidParameter { parameter, value } => {
+impl MmSystemError {
+    /// The error of `kind`, with the message that states it.
+    pub(crate) fn of(kind: MmSystemErrorKind) -> Self {
+        let message = match &kind {
+            MmSystemErrorKind::InvalidParameter { parameter, value } => {
                 let article = if parameter.to_string().starts_with(['a', 'e', 'i', 'o', 'u']) {
                     "An"
                 } else {
@@ -217,55 +235,291 @@ impl fmt::Display for MmSystemError {
                     "negative"
                 };
                 match parameter.unit() {
-                    Some(unit) => {
-                        write!(f, "{article} {parameter} of {value} {unit} is {problem}.")
-                    }
-                    None => write!(f, "{article} {parameter} of {value} is {problem}."),
+                    Some(unit) => format!("{article} {parameter} of {value} {unit} is {problem}."),
+                    None => format!("{article} {parameter} of {value} is {problem}."),
                 }
             }
-            Self::SwitchBeyondCutoff { start, end } => write!(
-                f,
-                "The switch at {start} nm does not start before the cutoff at {end} nm."
-            ),
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
-            Self::InvalidAnglePeriodicity(n) => {
-                write!(f, "An angle periodicity of {n} is not 1, 2, 3 or 4.")
+            MmSystemErrorKind::SwitchBeyondCutoff { start, end } => {
+                format!("The switch at {start} nm does not start before the cutoff at {end} nm.")
             }
-            Self::InvalidAtom(error) => error.fmt(f),
-            Self::RepeatedAtom(atom) => write!(f, "A term names {atom} more than once."),
-            Self::ParameterCountMismatch(mismatch) => mismatch.fmt(f),
-            Self::SelfPair(atom) => write!(f, "A nonbonded pair names {atom} twice."),
-            Self::DuplicatePair([a, b]) => {
-                write!(
-                    f,
-                    "The nonbonded pair of {a} and {b} is listed more than once."
-                )
+            MmSystemErrorKind::TopologyMismatch(mismatch) => mismatch.to_string(),
+            MmSystemErrorKind::InvalidAnglePeriodicity(n) => {
+                format!("An angle periodicity of {n} is not 1, 2, 3 or 4.")
             }
-            Self::NoElectrostatics => {
-                f.write_str("Cannot replace the charges. The system has no electrostatics.")
+            MmSystemErrorKind::IndexOutOfRange(error) => error.to_string(),
+            MmSystemErrorKind::RepeatedAtom(atom) => format!("A term names {atom} more than once."),
+            MmSystemErrorKind::LengthMismatch(mismatch) => mismatch.to_string(),
+            MmSystemErrorKind::SelfPair(atom) => format!("A nonbonded pair names {atom} twice."),
+            MmSystemErrorKind::DuplicatePair([a, b]) => {
+                format!("The nonbonded pair of {a} and {b} is listed more than once.")
             }
-            Self::ElectrostaticsPresent => {
-                f.write_str("Cannot add electrostatics. The system already has charges.")
+            MmSystemErrorKind::NoElectrostatics => {
+                "Cannot replace the charges. The system has no electrostatics.".to_owned()
             }
-        }
+            MmSystemErrorKind::ElectrostaticsPresent => {
+                "Cannot add electrostatics. The system already has charges.".to_owned()
+            }
+        };
+        Self::new(kind, message)
+    }
+
+    /// An [`InvalidParameter`](MmSystemErrorKind::InvalidParameter) error.
+    fn invalid(parameter: MmParameter, value: f64) -> Self {
+        Self::of(MmSystemErrorKind::InvalidParameter { parameter, value })
     }
 }
 
-impl std::error::Error for MmSystemError {}
+/// A force-field parameterization, loading, composition, or lowering failure,
+/// of OpenFF ([`crate::openff`]) or UFF ([`crate::uff`]).
+///
+/// [`Self::kind`] classifies the failure. The display text is one or two
+/// sentences: the file or molecule that failed, such as `Cannot
+/// parameterize molecule 2.`, then the specific failure, such as `Atoms 3 and
+/// 5 have no vdW parameter.` Failures inside one molecule of a system name it
+/// through [`Self::molecule`], failures caused by particular atoms name all of
+/// them through [`Self::atoms`], and file failures name the file through
+/// [`Self::path`]. A failure caused by a lower-level error, such as a Kekule
+/// perception or I/O error, returns it from
+/// [`source`](std::error::Error::source) and does not repeat its message.
+///
+/// A failure of an OpenFF charge model is a
+/// [`ForceFieldErrorKind::Charges`] failure whose source is the model's
+/// [`ChemistryError`](kekule::diagnostics::ChemistryError).
+#[derive(Debug, Clone)]
+pub struct ForceFieldError(Box<ForceFieldData>);
+
+#[derive(Debug, Clone)]
+struct ForceFieldData {
+    error: ErrorData<ForceFieldErrorKind>,
+    path: Option<Box<Path>>,
+    molecule: Option<usize>,
+    atoms: Box<[AtomIndex]>,
+}
+
+/// The category of a force-field failure, for programmatic handling.
+///
+/// Every category is a deliberate, explicit failure: the crate never
+/// substitutes a fallback model, truncates a search, or publishes a partial
+/// result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ForceFieldErrorKind {
+    /// Reading an input file failed; see [`ForceFieldError::path`].
+    Io,
+    /// OFFXML is malformed or outside the supported SMIRNOFF subset.
+    ForceField,
+    /// Two force fields cannot be composed with [`crate::openff::ForceField::append`].
+    Composition,
+    /// The charge model's NAGL charges are not those of the model the force
+    /// field declares.
+    ModelMismatch,
+    /// The molecule is outside the supported chemical domain: it has implicit
+    /// hydrogens or radicals.
+    UnsupportedMolecule,
+    /// The force field's rules leave an atom or interaction without
+    /// parameters, or UFF has no atom type for an element.
+    Unparameterized,
+    /// A UFF bond cannot be parameterized, for this reason.
+    UnsupportedBond(UnsupportedBond),
+    /// Charges cannot be assigned: library charges are incomplete or do not
+    /// conserve the formal charge, supplied charges are for another
+    /// topology, or the charge model fails; see
+    /// [`std::error::Error::source`].
+    Charges,
+    /// A bounded combinatorial search exceeded this limit.
+    Limit(LimitExceeded),
+    /// A parameterization cannot be lowered to a molecular-mechanics system
+    /// by [`crate::openff::ParameterizedTopology::to_mm_system`]: a
+    /// nonperiodic method has no molecular-mechanics form, a torsion divisor
+    /// is zero, or a parameter is invalid.
+    Conversion,
+    /// An underlying Kekule preparation, perception, matching, or editing
+    /// operation failed; see [`std::error::Error::source`].
+    Chemistry,
+}
+
+impl ForceFieldError {
+    /// An error of `kind` whose `Display` text is `message`, until a path or
+    /// molecule adds its context.
+    pub(crate) fn new(kind: ForceFieldErrorKind, message: impl fmt::Display) -> Self {
+        Self(Box::new(ForceFieldData {
+            error: ErrorData {
+                kind,
+                message: message.to_string(),
+                source: None,
+            },
+            path: None,
+            molecule: None,
+            atoms: Box::default(),
+        }))
+    }
+
+    /// Wraps an underlying error, keeping it as the source; the message says
+    /// what failed at this level, and the source says why.
+    pub(crate) fn caused(
+        kind: ForceFieldErrorKind,
+        message: impl fmt::Display,
+        source: impl Error + Send + Sync + 'static,
+    ) -> Self {
+        Self::new(kind, message).with_source(source)
+    }
+
+    /// Keeps `source` as the cause that `source()` returns.
+    #[must_use]
+    pub(crate) fn with_source(mut self, source: impl Error + Send + Sync + 'static) -> Self {
+        self.0.error.source = Some(Arc::new(source));
+        self
+    }
+
+    /// Keeps an already shared cause, such as the `shared_source` of a
+    /// Kekule error this one displays transparently, so the `source()` chain
+    /// is the inner error's own.
+    #[must_use]
+    pub(crate) fn with_shared_source(
+        mut self,
+        source: Option<Arc<dyn Error + Send + Sync>>,
+    ) -> Self {
+        self.0.error.source = source;
+        self
+    }
+
+    /// A failed Kekule operation; the message says what failed.
+    pub(crate) fn chemistry(
+        message: impl fmt::Display,
+        source: impl Error + Send + Sync + 'static,
+    ) -> Self {
+        Self::caused(ForceFieldErrorKind::Chemistry, message, source)
+    }
+
+    /// A file that cannot be read; the path names it and the source says why.
+    pub(crate) fn io(path: &Path, source: std::io::Error) -> Self {
+        Self::new(ForceFieldErrorKind::Io, "")
+            .with_source(source)
+            .at_path(path)
+    }
+
+    /// Adds the file this failure concerns, keeping a more specific path. The
+    /// first file or molecule added leads the message.
+    pub(crate) fn at_path(mut self, path: &Path) -> Self {
+        if self.0.path.is_none() && self.0.molecule.is_none() {
+            let shown = path.display();
+            self.lead(match self.0.error.kind {
+                ForceFieldErrorKind::Io => format!("Cannot read \"{shown}\"."),
+                ForceFieldErrorKind::ForceField => {
+                    format!("Cannot load the force field \"{shown}\".")
+                }
+                _ => format!("Cannot load \"{shown}\"."),
+            });
+        }
+        self.0.path.get_or_insert_with(|| path.into());
+        self
+    }
+
+    /// Adds the molecule this failure concerns, by its position in its
+    /// topology. The first file or molecule added leads the message.
+    pub(crate) fn in_molecule(mut self, molecule: usize) -> Self {
+        if self.0.path.is_none() && self.0.molecule.is_none() {
+            self.lead(format!("Cannot parameterize molecule {molecule}."));
+        }
+        self.0.molecule.get_or_insert(molecule);
+        self
+    }
+
+    /// Names the molecule of a failure whose message already names it.
+    pub(crate) fn of_molecule(mut self, molecule: usize) -> Self {
+        self.0.molecule.get_or_insert(molecule);
+        self
+    }
+
+    /// Adds the atoms this failure concerns, sorted and without repeats.
+    pub(crate) fn with_atoms(mut self, atoms: impl IntoIterator<Item = AtomIndex>) -> Self {
+        let mut all = std::mem::take(&mut self.0.atoms).into_vec();
+        all.extend(atoms);
+        all.sort_unstable();
+        all.dedup();
+        self.0.atoms = all.into_boxed_slice();
+        self
+    }
+
+    /// Puts `lead` before the message, as its first sentence.
+    fn lead(&mut self, lead: String) {
+        let message = &mut self.0.error.message;
+        *message = if message.is_empty() {
+            lead
+        } else {
+            format!("{lead} {message}")
+        };
+    }
+
+    /// The failure category.
+    pub fn kind(&self) -> &ForceFieldErrorKind {
+        &self.0.error.kind
+    }
+
+    /// The file being read, for loading failures.
+    pub fn path(&self) -> Option<&Path> {
+        self.0.path.as_deref()
+    }
+
+    /// The molecule being parameterized, by its position in
+    /// [`Topology::molecules`](kekule::topology::Topology::molecules), for
+    /// failures inside one molecule of a system. Equal molecules are
+    /// parameterized once, so a failure names the first of them
+    /// ([`Topology::unique_molecules`](kekule::topology::Topology::unique_molecules)).
+    pub fn molecule(&self) -> Option<usize> {
+        self.0.molecule
+    }
+
+    /// Every atom the failure concerns, in ascending order: for example every
+    /// atom of the interactions a force field leaves unassigned, the atoms
+    /// with implicit hydrogens, or the atoms of an unsupported bond. Empty for
+    /// failures that concern no particular atom, such as file, force-field,
+    /// charge or composition failures.
+    ///
+    /// The indices are those of the topology holding the molecule that
+    /// failed: the parameterized topology, or that of the molecule passed to
+    /// [`crate::openff::ForceField::label_molecule`].
+    pub fn atoms(&self) -> &[AtomIndex] {
+        &self.0.atoms
+    }
+}
+
+impl fmt::Display for ForceFieldError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0.error.message)
+    }
+}
+
+impl Error for ForceFieldError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        self.0
+            .error
+            .source
+            .as_deref()
+            .map(|source| source as &(dyn Error + 'static))
+    }
+}
+
+/// Errors are equal when their kinds and messages are; causes and context
+/// are not compared.
+impl PartialEq for ForceFieldError {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.error.kind == other.0.error.kind && self.0.error.message == other.0.error.message
+    }
+}
 
 /// `value` unless it is not finite.
 pub(crate) fn finite(parameter: MmParameter, value: f64) -> Result<f64, MmSystemError> {
     if value.is_finite() {
         Ok(value)
     } else {
-        Err(MmSystemError::InvalidParameter { parameter, value })
+        Err(MmSystemError::invalid(parameter, value))
     }
 }
 
 /// `value` unless it is not finite or is negative.
 pub(crate) fn non_negative(parameter: MmParameter, value: f64) -> Result<f64, MmSystemError> {
     if finite(parameter, value)? < 0.0 {
-        return Err(MmSystemError::InvalidParameter { parameter, value });
+        return Err(MmSystemError::invalid(parameter, value));
     }
     Ok(value)
 }
@@ -275,6 +529,6 @@ pub(crate) fn positive(parameter: MmParameter, value: f64) -> Result<f64, MmSyst
     if finite(parameter, value)? > 0.0 {
         Ok(value)
     } else {
-        Err(MmSystemError::InvalidParameter { parameter, value })
+        Err(MmSystemError::invalid(parameter, value))
     }
 }

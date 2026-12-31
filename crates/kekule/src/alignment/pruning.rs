@@ -1,12 +1,12 @@
 //! A rigid fit that leaves out pairs beyond a cutoff and fits again.
 
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use crate::structure::StructureView;
 use crate::units::Length;
 
 use super::rigid::{best_coordinates_kabsch, kabsch_pairs, measure_pairs, MIN_FIT_ATOMS};
 use super::{
-    AlignmentError, AlignmentOptions, Coordinates, FitAtoms, NormalizedWeights, Pairs,
-    RigidAlignment, Weighting,
+    AlignmentOptions, Coordinates, FitAtoms, NormalizedWeights, Pairs, RigidAlignment, Weighting,
 };
 
 /// Options of [`fit_pruned`]: the fit's options and the cutoff beyond which
@@ -59,7 +59,7 @@ pub struct PrunedAlignment {
 ///
 /// # Errors
 ///
-/// [`AlignmentError::InvalidPruningCutoff`] when [`PruningOptions::cutoff`]
+/// [`AnalysisErrorKind::InvalidOption`] when [`PruningOptions::cutoff`]
 /// is not positive and finite, and any error of [`fit`](super::fit), for all
 /// pairs or for the kept ones.
 ///
@@ -104,9 +104,12 @@ pub fn fit_pruned<'a>(
     reference: StructureView<'_>,
     atoms: impl Into<FitAtoms<'a>>,
     options: PruningOptions<'_>,
-) -> Result<PrunedAlignment, AlignmentError> {
+) -> Result<PrunedAlignment, AnalysisError> {
     if !(options.cutoff.is_finite() && options.cutoff > Length::ZERO) {
-        return Err(AlignmentError::InvalidPruningCutoff);
+        return Err(AnalysisError::new(
+            AnalysisErrorKind::InvalidOption,
+            "The pruning cutoff is not a positive length.",
+        ));
     }
     let atoms = atoms.into();
     let sets = atoms.pair_sets(moving, reference)?;

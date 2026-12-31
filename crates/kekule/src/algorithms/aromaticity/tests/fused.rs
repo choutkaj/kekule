@@ -1,6 +1,6 @@
 use crate::algorithms::aromaticity::*;
-use crate::failure::Resource;
-use crate::perception::PerceptionErrorKind;
+use crate::diagnostics::ChemistryErrorKind;
+use crate::diagnostics::Resource;
 
 fn neighbors_for_edges(size: usize, edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
     let mut neighbors = vec![Vec::new(); size];
@@ -163,8 +163,8 @@ fn dense_subset_search_returns_a_work_error_instead_of_partial_success() {
         &mut |_, _| Ok(ControlFlow::Continue(())),
     );
     assert!(matches!(
-        result.map_err(|error| error.kind()),
-        Err(PerceptionErrorKind::LimitExceeded(limit))
+        result.map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::Limit(limit))
             if limit.resource() == Resource::Work && limit.limit() == 10_000
     ));
 }
@@ -192,8 +192,8 @@ fn fusion_discovery_scales_with_independent_rings_and_bounds_dense_families() {
             &dense,
             &(0..100).collect::<Vec<_>>(),
             &mut AromaticityWork::new(1_000)
-        ).map_err(|error| error.kind()),
-        Err(PerceptionErrorKind::LimitExceeded(limit))
+        ).map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::Limit(limit))
             if limit.resource() == Resource::Work && limit.limit() == 1_000
     ));
 }

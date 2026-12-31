@@ -7,27 +7,56 @@ use kekule_nagl::{NaglErrorKind, NaglModel};
 fn a_missing_bundle_names_its_file() {
     let directory = std::env::temp_dir().join("kekule-nagl-no-such-bundle");
     let error = NaglModel::load(&directory).unwrap_err();
-    assert_eq!(error.kind(), NaglErrorKind::Io);
+    assert_eq!(*error.kind(), NaglErrorKind::Io);
     let path = error.path().unwrap().to_owned();
     assert!(path.starts_with(&directory), "{}", path.display());
     assert_eq!(
         error.to_string(),
         format!("Cannot read \"{}\".", path.display())
     );
-    assert!(error
-        .get_ref()
+    assert!(std::error::Error::source(&error)
         .unwrap()
         .downcast_ref::<std::io::Error>()
         .is_some());
-    assert_eq!(error.detail(), "");
     assert_eq!(NaglErrorKind::Io.to_string(), "reading a file failed");
 }
 
 /// Tests of the bundled Ash model.
 #[cfg(feature = "ash")]
 mod ash {
-    use kekule::charges::{self, ChargeError};
-    use kekule::diagnostics::ErrorChain;
+    /// `error` and every error of its `source()` chain as consecutive sentences,
+    /// as an application writes them: empty texts and a cause whose text repeats
+    /// the previous one are skipped, and each sentence starts upper case and ends
+    /// with a full stop.
+    fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+        let mut chain = String::new();
+        let mut previous: Option<String> = None;
+        let mut next = Some(error);
+        while let Some(error) = next {
+            next = error.source();
+            let text = error.to_string();
+            let text = text.trim();
+            if text.is_empty() || previous.as_deref() == Some(text) {
+                continue;
+            }
+            if previous.is_some() {
+                chain.push(' ');
+            }
+            let mut characters = text.chars();
+            if let Some(first) = characters.next() {
+                chain.extend(first.to_uppercase());
+                chain.push_str(characters.as_str());
+            }
+            if !text.ends_with(['.', '!', '?']) {
+                chain.push('.');
+            }
+            previous = Some(text.to_owned());
+        }
+        chain
+    }
+
+    use kekule::charges;
+    use kekule::diagnostics::ChemistryErrorKind;
     use kekule::molecule::Element;
     use kekule::smiles;
     use kekule::topology::{AtomIndex, Topology, TopologyEditor};
@@ -61,7 +90,7 @@ mod ash {
         let magnesium = Element::from_symbol("Mg").unwrap();
         // H0 Mg1 O2 Mg3 H4
         let error = assign(&ash, &molecule("[H][Mg]O[Mg][H]")).unwrap_err();
-        assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
+        assert_eq!(*error.kind(), NaglErrorKind::UnsupportedMolecule);
         assert_eq!(error.atoms(), ids(&[1, 3]));
         assert_eq!(
             error.to_string(),
@@ -86,15 +115,14 @@ mod ash {
         let ash = NaglModel::ash().unwrap();
         // C0 O1 C2: both carbons have implicit hydrogens.
         let error = assign(&ash, &molecule("COC")).unwrap_err();
-        assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
+        assert_eq!(*error.kind(), NaglErrorKind::UnsupportedMolecule);
         assert_eq!(error.atoms(), ids(&[0, 2]));
         assert_eq!(
             error.to_string(),
             "Atoms 0 and 2 have implicit hydrogens. Add them as explicit atoms."
         );
         assert!(error.path().is_none());
-        assert!(error.limit_exceeded().is_none());
-        assert!(error.get_ref().is_none());
+        assert!(std::error::Error::source(&error).is_none());
     }
 
     #[test]
@@ -102,7 +130,7 @@ mod ash {
         let ash = NaglModel::ash().unwrap();
         // H0 C1 H2 H3: the carbon is a radical.
         let error = assign(&ash, &molecule("[H][C]([H])[H]")).unwrap_err();
-        assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
+        assert_eq!(*error.kind(), NaglErrorKind::UnsupportedMolecule);
         assert_eq!(error.atoms(), ids(&[1]));
         assert_eq!(error.to_string(), "Atom 1 is a radical.");
         // The unpaired electrons of a bare metal ion make no radical, so the
@@ -113,7 +141,7 @@ mod ash {
             "The NAGL model does not support element Cu of atom 0."
         );
         let error = assign(&ash, &molecule("[Cl]")).unwrap_err();
-        assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
+        assert_eq!(*error.kind(), NaglErrorKind::UnsupportedMolecule);
     }
 
     #[test]
@@ -121,9 +149,9 @@ mod ash {
         // RDKit makes O=N#N [O-][N+]=[N-], which has a net charge.
         let ash = NaglModel::ash().unwrap();
         let error = assign(&ash, &molecule("O=N#N")).unwrap_err();
-        assert_eq!(error.kind(), NaglErrorKind::Chemistry);
+        assert_eq!(*error.kind(), NaglErrorKind::Chemistry);
         assert_eq!(
-            ErrorChain::new(&error).to_string(),
+            error_chain(&error),
             "Cannot prepare the molecule. Separating the charges of pentavalent nitrogen \
              changes the total charge from 0 to -1."
         );
@@ -163,14 +191,11 @@ mod ash {
         // Water is atoms 0 to 2, and H3 Mg4 H5 the second molecule.
         let topology = combined(&[&explicit("O"), &molecule("[H][Mg][H]")]);
         let error = charges::assign(&ash, topology).unwrap_err();
-        let ChargeError::Model {
-            molecule: Some(molecule),
-            ..
-        } = &error
-        else {
-            panic!("{error}");
-        };
-        assert_eq!(*molecule, 1);
+        assert_eq!(
+            error.kind(),
+            &ChemistryErrorKind::ChargeModel { molecule: Some(1) },
+            "{error}"
+        );
         let source = std::error::Error::source(&error)
             .unwrap()
             .downcast_ref::<NaglError>()
@@ -178,7 +203,7 @@ mod ash {
         // Failures name atoms by their topology indices.
         assert_eq!(source.atoms(), ids(&[4]));
         assert_eq!(
-            ErrorChain::new(&error).to_string(),
+            error_chain(&error),
             "Cannot assign charges to molecule 1. \
              The NAGL model does not support element Mg of atom 4."
         );

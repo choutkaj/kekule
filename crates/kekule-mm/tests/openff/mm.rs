@@ -11,11 +11,11 @@ use kekule::structure::{Geometry, StructureSet};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::Time;
-use kekule_mm::openff::{ForceField, OpenffErrorKind, ParameterizedTopology};
-use kekule_mm::{MmPotential, MmSystemError};
+use kekule_mm::openff::{ForceField, ParameterizedTopology};
+use kekule_mm::{ForceFieldErrorKind, MmPotential, MmSystemErrorKind};
 use kekule_potentials::{
-    minimize, ComponentKey, EvaluationError, MinimizationScope, MinimizationStatus,
-    MinimizeOptions, Potential, SingularGeometry, TermKey, Workspace,
+    minimize, ComponentKey, EvaluationError, EvaluationErrorKind, MinimizationScope,
+    MinimizationStatus, MinimizeOptions, Potential, SingularGeometry, TermKey, Workspace,
 };
 
 // Deliberately simple, distinct numbers make every handler visible in the
@@ -288,8 +288,10 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
     // An independently published equal topology is a different layout.
     let other = self::structure(&self::topology(1));
     assert_eq!(
-        potential.energy(other.as_structure_view()),
-        Err(EvaluationError::TopologyMismatch(
+        potential
+            .energy(other.as_structure_view())
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::TopologyMismatch(
             TopologyMismatch::Structure
         ))
     );
@@ -298,13 +300,17 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
     let mut periodic = structure.clone();
     periodic.geometry_mut().set_cell(Some(cell));
     assert_eq!(
-        potential.energy(periodic.as_structure_view()),
-        Err(EvaluationError::UnsupportedPeriodicCell)
+        potential
+            .energy(periodic.as_structure_view())
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
     let set = StructureSet::from_structures([periodic]).unwrap();
     assert_eq!(
-        potential.evaluate(set.get(0).unwrap()),
-        Err(EvaluationError::UnsupportedPeriodicCell)
+        potential
+            .evaluate(set.get(0).unwrap())
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
 }
 
@@ -338,11 +344,11 @@ fn singular_coordinates_name_the_qualified_atoms() {
     // Place one molecule's oxygen onto the other molecule's methyl carbon.
     let carbon = structure.position(ids[1]).unwrap();
     structure.set_position(ids[13], carbon).unwrap();
-    let expected = EvaluationError::InvalidGeometry {
-        term: TermKey::NONBONDED_PAIR,
-        atoms: vec![ids[1], ids[13]],
-        kind: SingularGeometry::CoincidentAtoms,
-    };
+    let expected = EvaluationError::invalid_geometry(
+        TermKey::NONBONDED_PAIR,
+        vec![ids[1], ids[13]],
+        SingularGeometry::CoincidentAtoms,
+    );
     assert_eq!(
         potential.energy(structure.as_structure_view()),
         Err(expected.clone())
@@ -386,8 +392,9 @@ fn replacement_charges_change_only_electrostatics() {
     assert!(matches!(
         p.to_mm_system()
             .unwrap()
-            .with_charges(vec![0.0; 6]),
-        Err(MmSystemError::ParameterCountMismatch(mismatch))
+            .with_charges(vec![0.0; 6])
+            .map_err(|error| error.kind().clone()),
+        Err(MmSystemErrorKind::LengthMismatch(mismatch))
             if mismatch == LengthMismatch::new(Countable::PartialCharge, 7, 6)
     ));
 }
@@ -407,8 +414,9 @@ fn nonperiodic_vdw_cutoff_is_rejected_at_preparation() {
         )
         .unwrap();
     let error = p.to_mm_system().unwrap_err();
-    assert_eq!(error.kind(), OpenffErrorKind::Conversion);
-    assert_eq!(error.detail(), error.to_string());
+    assert_eq!(*error.kind(), ForceFieldErrorKind::Conversion);
+    // Lowering names no molecule or file before its message.
+    assert_eq!((error.molecule(), error.path()), (None, None));
     assert_eq!(
         error.to_string(),
         "The potential does not support the nonperiodic vdW method \"cutoff\". \
@@ -561,12 +569,16 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
         PeriodicCell::orthorhombic(Vector3::new(3.0, 3.0, 3.0), [true; 3]).unwrap(),
     ));
     assert_eq!(
-        potential.evaluate_into(periodic.as_structure_view(), &mut workspace),
-        Err(EvaluationError::UnsupportedPeriodicCell)
+        potential
+            .evaluate_into(periodic.as_structure_view(), &mut workspace)
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
     assert_eq!(
-        potential.evaluate_into(other.as_structure_view(), &mut workspace),
-        Err(EvaluationError::TopologyMismatch(
+        potential
+            .evaluate_into(other.as_structure_view(), &mut workspace)
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::TopologyMismatch(
             TopologyMismatch::Structure
         ))
     );

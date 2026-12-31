@@ -8,12 +8,14 @@ use std::str::FromStr;
 
 use kekule::properties::NamespacedName;
 
+use crate::error::{PotentialError, PotentialErrorKind};
+
 /// The longest key, in bytes, that [`ComponentKey::new`] and [`TermKey::new`]
 /// accept.
 pub const MAX_KEY_LEN: usize = NamespacedName::MAX_LEN;
 
-/// The longest part of a rejected text, in characters, that a [`KeyError`]
-/// message quotes.
+/// The longest part of a rejected text, in characters, that an
+/// [`InvalidKey`](PotentialErrorKind::InvalidKey) message quotes.
 const QUOTED_CHARS: usize = 64;
 
 /// Name of one component of an [`Energy`](crate::Energy) decomposition.
@@ -48,13 +50,13 @@ const QUOTED_CHARS: usize = 64;
 ///     ComponentKey::from_static("alpb.nonpolar"),
 /// ];
 /// assert!(KEYS[0] == custom);
-/// # Ok::<(), kekule_potentials::KeyError>(())
+/// # Ok::<(), kekule_potentials::PotentialError>(())
 /// ```
 #[derive(Clone)]
 pub struct ComponentKey(Text);
 
 /// Name of the kind of energy term whose coordinates are singular, as
-/// reported by [`EvaluationError::InvalidGeometry`](crate::EvaluationError::InvalidGeometry).
+/// reported by [`EvaluationErrorKind::InvalidGeometry`](crate::EvaluationErrorKind::InvalidGeometry).
 ///
 /// Term keys follow the rules of [`ComponentKey`]: a custom key is namespaced,
 /// such as `alpb.born_radius`, and a bare word is a key only as one of the
@@ -68,7 +70,7 @@ pub struct ComponentKey(Text);
 /// assert_eq!(custom.to_string(), "\"alpb.born_radius\" term");
 /// const BORN_RADIUS: TermKey = TermKey::from_static("alpb.born_radius");
 /// assert!(BORN_RADIUS == custom);
-/// # Ok::<(), kekule_potentials::KeyError>(())
+/// # Ok::<(), kekule_potentials::PotentialError>(())
 /// ```
 #[derive(Clone)]
 pub struct TermKey(Text);
@@ -133,8 +135,8 @@ impl ComponentKey {
     ///
     /// # Errors
     ///
-    /// [`KeyError`] for any other text.
-    pub fn new(key: impl Into<Cow<'static, str>>) -> Result<Self, KeyError> {
+    /// [`PotentialErrorKind::InvalidKey`] for any other text.
+    pub fn new(key: impl Into<Cow<'static, str>>) -> Result<Self, PotentialError> {
         validate(key.into(), &COMPONENTS, KeyKind::Component).map(Self)
     }
 
@@ -194,8 +196,8 @@ impl TermKey {
     ///
     /// # Errors
     ///
-    /// [`KeyError`] for any other text.
-    pub fn new(key: impl Into<Cow<'static, str>>) -> Result<Self, KeyError> {
+    /// [`PotentialErrorKind::InvalidKey`] for any other text.
+    pub fn new(key: impl Into<Cow<'static, str>>) -> Result<Self, PotentialError> {
         validate(key.into(), &TERMS, KeyKind::Term).map(Self)
     }
 
@@ -262,16 +264,16 @@ fn validate(
     key: Cow<'static, str>,
     known: &[(&'static str, &'static str)],
     kind: KeyKind,
-) -> Result<Text, KeyError> {
+) -> Result<Text, PotentialError> {
     if let Some(text) = known_text(&key, known) {
         return Ok(Text::Known(text));
     }
-    NamespacedName::new(key)
-        .map(Text::Custom)
-        .map_err(|error| KeyError {
-            text: error.text().to_owned(),
-            kind,
-        })
+    if !NamespacedName::is_valid(&key) {
+        return Err(invalid_key(&key, kind));
+    }
+    Ok(Text::Custom(
+        NamespacedName::new(key).expect("a valid namespaced name is accepted"),
+    ))
 }
 
 /// Like [`validate`], allocating only for a valid custom key.
@@ -279,14 +281,13 @@ fn parse(
     key: &str,
     known: &[(&'static str, &'static str)],
     kind: KeyKind,
-) -> Result<Text, KeyError> {
+) -> Result<Text, PotentialError> {
     if let Some(text) = known_text(key, known) {
         return Ok(Text::Known(text));
     }
-    key.parse().map(Text::Custom).map_err(|_| KeyError {
-        text: key.to_owned(),
-        kind,
-    })
+    key.parse()
+        .map(Text::Custom)
+        .map_err(|_| invalid_key(key, kind))
 }
 
 /// The display phrase of a well-known key.
@@ -343,17 +344,17 @@ macro_rules! key_traits {
         /// Parses the text that `as_str` returns; only a valid custom key
         /// allocates.
         impl FromStr for $key {
-            type Err = KeyError;
+            type Err = PotentialError;
 
-            fn from_str(key: &str) -> Result<Self, KeyError> {
+            fn from_str(key: &str) -> Result<Self, PotentialError> {
                 parse(key, &$known, $kind).map(Self)
             }
         }
 
         impl TryFrom<&str> for $key {
-            type Error = KeyError;
+            type Error = PotentialError;
 
-            fn try_from(key: &str) -> Result<Self, KeyError> {
+            fn try_from(key: &str) -> Result<Self, PotentialError> {
                 key.parse()
             }
         }
@@ -392,36 +393,18 @@ enum KeyKind {
     Term,
 }
 
-/// Text that is not a valid [`ComponentKey`] or [`TermKey`].
-///
-/// A key is the text of a well-known constant, such as `van_der_waals`, or a
-/// namespaced custom key: two or more `.`-separated segments of the form
-/// `[a-z][a-z0-9_]*`, at most [`MAX_KEY_LEN`] bytes long. The message quotes
-/// at most the first 64 characters of the text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeyError {
-    text: String,
-    kind: KeyKind,
+/// The error for `text`, which is not a valid key of `kind`.
+fn invalid_key(text: &str, kind: KeyKind) -> PotentialError {
+    let noun = match kind {
+        KeyKind::Component => "component",
+        KeyKind::Term => "term",
+    };
+    let message = match text.char_indices().nth(QUOTED_CHARS) {
+        Some((end, _)) => format!("\"{}…\" is not a valid {noun} key.", &text[..end]),
+        None => format!("\"{text}\" is not a valid {noun} key."),
+    };
+    PotentialError::new(
+        PotentialErrorKind::InvalidKey { text: text.into() },
+        message,
+    )
 }
-
-impl KeyError {
-    /// The rejected text, whole.
-    pub fn text(&self) -> &str {
-        &self.text
-    }
-}
-
-impl fmt::Display for KeyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let kind = match self.kind {
-            KeyKind::Component => "component",
-            KeyKind::Term => "term",
-        };
-        match self.text.char_indices().nth(QUOTED_CHARS) {
-            Some((end, _)) => write!(f, "\"{}…\" is not a valid {kind} key.", &self.text[..end]),
-            None => write!(f, "\"{}\" is not a valid {kind} key.", self.text),
-        }
-    }
-}
-
-impl std::error::Error for KeyError {}

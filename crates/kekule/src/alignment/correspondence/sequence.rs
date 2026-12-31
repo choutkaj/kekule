@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::labels::author_label;
-use super::{AlignmentError, AmbiguousLabel, AtomCorrespondence, CorrespondenceSide};
+use super::{AmbiguousLabel, AtomCorrespondence, CorrespondenceSide};
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use crate::sequence::{self, ChainSequence, SequenceAlignment, SequenceOptions};
 use crate::topology::{AtomIndex, AtomSelection, Topology};
 
@@ -83,9 +84,9 @@ impl AtomCorrespondence {
     ///
     /// # Errors
     ///
-    /// - [`AlignmentError::NoPolymerChain`] when no monomer of a side has a
+    /// - [`AnalysisErrorKind::NoPolymerChain`] when no monomer of a side has a
     ///   selected atom, the moving side first.
-    /// - [`AlignmentError::AmbiguousLabels`] when an atom name repeats among
+    /// - [`AnalysisErrorKind::AmbiguousLabels`] when an atom name repeats among
     ///   the selected atoms of one residue of a chain used, such as alternate
     ///   locations kept as separate atoms. It lists every such label of the
     ///   first offending side, moving then reference.
@@ -136,7 +137,7 @@ impl AtomCorrespondence {
         moving: &AtomSelection,
         reference: &AtomSelection,
         options: &SequenceOptions,
-    ) -> Result<SequenceCorrespondence, AlignmentError> {
+    ) -> Result<SequenceCorrespondence, AnalysisError> {
         let mut moving_chains = selected_chains(moving, options, CorrespondenceSide::Moving)?;
         let mut reference_chains =
             selected_chains(reference, options, CorrespondenceSide::Reference)?;
@@ -203,7 +204,7 @@ fn selected_chains(
     selection: &AtomSelection,
     options: &SequenceOptions,
     side: CorrespondenceSide,
-) -> Result<Vec<ChainSequence>, AlignmentError> {
+) -> Result<Vec<ChainSequence>, AnalysisError> {
     let topology = selection.topology();
     let chains: Vec<_> = sequence::chain_sequences(topology, options)
         .into_iter()
@@ -219,7 +220,10 @@ fn selected_chains(
         })
         .collect();
     if chains.is_empty() {
-        return Err(AlignmentError::NoPolymerChain { side });
+        return Err(AnalysisError::new(
+            AnalysisErrorKind::NoPolymerChain { side },
+            format!("The {side} selection has no polymer chain."),
+        ));
     }
     Ok(chains)
 }
@@ -238,7 +242,7 @@ fn residue_atoms<'a>(
     selection: &'a AtomSelection,
     chain: &ChainSequence,
     side: CorrespondenceSide,
-) -> Result<Vec<Vec<(&'a str, AtomIndex)>>, AlignmentError> {
+) -> Result<Vec<Vec<(&'a str, AtomIndex)>>, AnalysisError> {
     let topology: &'a Topology = selection.topology();
     // Repeated names by the dense index of their first atom.
     let mut ambiguous: Vec<(AtomIndex, AmbiguousLabel)> = Vec::new();
@@ -278,10 +282,10 @@ fn residue_atoms<'a>(
     }
     if !ambiguous.is_empty() {
         ambiguous.sort_by_key(|&(first, _)| first);
-        return Err(AlignmentError::AmbiguousLabels {
+        return Err(super::ambiguous_labels(
             side,
-            labels: ambiguous.into_iter().map(|(_, label)| label).collect(),
-        });
+            ambiguous.into_iter().map(|(_, label)| label).collect(),
+        ));
     }
     Ok(monomers)
 }

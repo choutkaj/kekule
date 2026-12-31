@@ -9,8 +9,8 @@ use super::altloc::{AltLocDecision, AltLocPolicy, KeptAlternative, SourceResidue
 use super::crystal::CrystalFinding;
 use crate::ccd::{ComponentDictionary, ComponentLibrary};
 use crate::diagnostics::{
-    counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, Format,
-    FormatError, FormatErrorDetail, Issue, Signed,
+    Cancellation, Cancelled, Count, DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue,
+    Signed,
 };
 use crate::molecule::BondOrder;
 use crate::structure::{Structure, StructureSet};
@@ -985,7 +985,11 @@ impl fmt::Display for Finding {
                 lines => write!(
                     formatter,
                     "{}{} have no chain identifier. They read in a blank chain.",
-                    counted(lines.len(), "atom site", "atom sites"),
+                    format_args!(
+                        "{} {}",
+                        Count(lines.len()),
+                        if lines.len() == 1 { "atom site" } else { "atom sites" },
+                    ),
                     FirstLine(lines),
                 ),
             },
@@ -996,9 +1000,9 @@ impl fmt::Display for Finding {
             } => write!(
                 formatter,
                 "{} repeats atom {} {}{}. Each record reads as an atom of its own.",
-                Capitalized(residue),
+                residue.capitalized(),
                 if atom_names.len() == 1 { "name" } else { "names" },
-                listed(&Quoted::all(atom_names)),
+                Quoted::list(atom_names),
                 FirstLine(source_lines),
             ),
             Self::ElementsInferredFromAtomNames { source_lines } => match source_lines.as_slice()
@@ -1011,7 +1015,11 @@ impl fmt::Display for Finding {
                 lines => write!(
                     formatter,
                     "{}{} have no element symbol. Their elements come from their atom names.",
-                    counted(lines.len(), "atom record", "atom records"),
+                    format_args!(
+                        "{} {}",
+                        Count(lines.len()),
+                        if lines.len() == 1 { "atom record" } else { "atom records" },
+                    ),
                     FirstLine(lines),
                 ),
             },
@@ -1025,7 +1033,11 @@ impl fmt::Display for Finding {
                     formatter,
                     "{}{} have no element symbol. Their elements come from their residues' \
                      templates.",
-                    counted(lines.len(), "atom record", "atom records"),
+                    format_args!(
+                        "{} {}",
+                        Count(lines.len()),
+                        if lines.len() == 1 { "atom record" } else { "atom records" },
+                    ),
                     FirstLine(lines),
                 ),
             },
@@ -1037,7 +1049,11 @@ impl fmt::Display for Finding {
                 lines => write!(
                     formatter,
                     "{}{} have no sign. They are read as positive.",
-                    counted(lines.len(), "charge", "charges"),
+                    format_args!(
+                        "{} {}",
+                        Count(lines.len()),
+                        if lines.len() == 1 { "charge" } else { "charges" },
+                    ),
                     FirstLine(lines),
                 ),
             },
@@ -1045,8 +1061,12 @@ impl fmt::Display for Finding {
                 formatter,
                 "{} has {} whose source does not say if covalent or dative. {} read as \
                  covalent.",
-                Capitalized(residue),
-                counted(*bonds, "metal bond", "metal bonds"),
+                residue.capitalized(),
+                format_args!(
+                    "{} {}",
+                    Count(*bonds),
+                    if *bonds == 1 { "metal bond" } else { "metal bonds" },
+                ),
                 if *bonds == 1 { "It is" } else { "They are" }
             ),
             Self::ConnectionUnresolved {
@@ -1071,11 +1091,12 @@ impl fmt::Display for Finding {
             } => write!(
                 formatter,
                 "{} is not read as a dative bond. Another record bonds the same atoms covalently.",
-                Capitalized(Connection {
+                Connection {
                     id: connection_id.as_deref(),
                     kind: connection_type,
                     line: *source_line,
-                })
+                }
+                .capitalized()
             ),
             Self::ConnectionAmbiguous {
                 connection_id,
@@ -1106,7 +1127,11 @@ impl fmt::Display for Finding {
             } => write!(
                 formatter,
                 "Coordinate model {model_id:?} with {} is not read.",
-                counted(*atom_site_rows, "atom site", "atom sites")
+                format_args!(
+                    "{} {}",
+                    Count(*atom_site_rows),
+                    if *atom_site_rows == 1 { "atom site" } else { "atom sites" },
+                )
             ),
             Self::AlternateLocationOmitted {
                 atom_name,
@@ -1141,7 +1166,7 @@ impl fmt::Display for Finding {
                 } else {
                     "atoms"
                 },
-                listed(&Quoted::all(missing_atoms))
+                Quoted::list(missing_atoms)
             ),
             Self::AlternateLocationAtomsMissing {
                 residue,
@@ -1150,13 +1175,13 @@ impl fmt::Display for Finding {
             } => write!(
                 formatter,
                 "{} is read at alternate location {alternative:?} without {} {}.",
-                Capitalized(residue),
+                residue.capitalized(),
                 if missing_atoms.len() == 1 {
                     "atom"
                 } else {
                     "atoms"
                 },
-                listed(&Quoted::all(missing_atoms))
+                Quoted::list(missing_atoms)
             ),
             Self::ResidueAlternativeOmitted {
                 residue,
@@ -1173,7 +1198,7 @@ impl fmt::Display for Finding {
                 "{} (component {component_id:?}) has only alternate location {alternative:?} and \
                  is not read. Alternate location {kept_alternative:?} of {kept} (component \
                  {kept_component:?}) is kept at its place.",
-                Capitalized(residue),
+                residue.capitalized(),
             ),
             Self::UnknownElementOmitted {
                 atom_name,
@@ -1190,11 +1215,15 @@ impl fmt::Display for Finding {
             } => write!(
                 formatter,
                 "{} has {} without occupancy{}.",
-                Capitalized(residue),
-                counted(
-                    source_lines.len(),
-                    "alternate-location atom site",
-                    "alternate-location atom sites"
+                residue.capitalized(),
+                format_args!(
+                    "{} {}",
+                    Count(source_lines.len()),
+                    if source_lines.len() == 1 {
+                        "alternate-location atom site"
+                    } else {
+                        "alternate-location atom sites"
+                    },
                 ),
                 FirstLine(source_lines),
             ),
@@ -1214,7 +1243,7 @@ impl fmt::Display for Finding {
                 formatter,
                 "{} (component {component_id:?}) fits no dictionary template. It is read with \
                  the {force_field} template of that name.",
-                Capitalized(residue)
+                residue.capitalized()
             ),
             Self::ResidueBondsInferred {
                 residue,
@@ -1226,8 +1255,12 @@ impl fmt::Display for Finding {
                     formatter,
                     "{} (component {component_id:?}) has no template or bond table. Its bonds \
                      come from atom distances: {}.",
-                    Capitalized(residue),
-                    counted(*bonds, "single bond", "single bonds")
+                    residue.capitalized(),
+                    format_args!(
+                        "{} {}",
+                        Count(*bonds),
+                        if *bonds == 1 { "single bond" } else { "single bonds" },
+                    )
                 )?;
                 write_neutral_centres(formatter, neutral_centres)
             }
@@ -1241,8 +1274,12 @@ impl fmt::Display for Finding {
                     formatter,
                     "{} (component {component_id:?}) is bonded by records that state no orders, \
                      and no template gives them. Its {} between heavy atoms {} read as single.",
-                    Capitalized(residue),
-                    counted(*bonds, "bond", "bonds"),
+                    residue.capitalized(),
+                    format_args!(
+                        "{} {}",
+                        Count(*bonds),
+                        if *bonds == 1 { "bond" } else { "bonds" },
+                    ),
                     if *bonds == 1 { "is" } else { "are" }
                 )?;
                 write_neutral_centres(formatter, neutral_centres)
@@ -1259,14 +1296,18 @@ impl fmt::Display for Finding {
                     formatter,
                     "{} (component {component_id:?}) takes its bond orders from its \
                      coordinates: {}",
-                    Capitalized(residue),
-                    counted(*multiple_bonds, "multiple bond", "multiple bonds")
+                    residue.capitalized(),
+                    format_args!(
+                        "{} {}",
+                        Count(*multiple_bonds),
+                        if *multiple_bonds == 1 { "multiple bond" } else { "multiple bonds" },
+                    )
                 )?;
                 if !charged_atoms.is_empty() {
                     write!(
                         formatter,
                         ", charged {}",
-                        listed(&Charged::all(charged_atoms))
+                        Charged::list(charged_atoms)
                     )?;
                 }
                 formatter.write_str(".")?;
@@ -1278,7 +1319,7 @@ impl fmt::Display for Finding {
                     write!(
                         formatter,
                         " {} {} no valence.",
-                        listed(&quoted),
+                        and_list(&quoted),
                         if quoted.len() == 1 { "has" } else { "have" }
                     )?;
                 }
@@ -1286,10 +1327,14 @@ impl fmt::Display for Finding {
                     write!(
                         formatter,
                         " {} nearly as plausible.",
-                        counted(
-                            *alternatives,
-                            "other reading is",
-                            "other readings are"
+                        format_args!(
+                            "{} {}",
+                            Count(*alternatives),
+                            if *alternatives == 1 {
+                                "other reading is"
+                            } else {
+                                "other readings are"
+                            },
                         )
                     )?;
                 }
@@ -1302,7 +1347,7 @@ impl fmt::Display for Finding {
                 formatter,
                 "{} (component {component_id:?}) fits no template of its name. Its bonds are \
                  read from its connection records.",
-                Capitalized(residue)
+                residue.capitalized()
             ),
             Self::StatedOrdersDisagreeWithHydrogens {
                 residue,
@@ -1311,7 +1356,7 @@ impl fmt::Display for Finding {
                 formatter,
                 "{} (component {component_id:?}) has stated bond orders that disagree with its \
                  hydrogens. Its charges are derived from the stated orders and the hydrogens.",
-                Capitalized(residue)
+                residue.capitalized()
             ),
             Self::BondNotInTemplate {
                 residue,
@@ -1371,23 +1416,23 @@ impl fmt::Display for Finding {
                 formatter,
                 "{} and {right} have no stated disulfide. Their SG atoms are within bonding \
                  distance, so they are bonded.",
-                Capitalized(left)
+                left.capitalized()
             ),
             Self::ChainBreak { residue, next } => write!(
                 formatter,
                 "{} and {next} are not bonded. Their linking atoms are too far apart.",
-                Capitalized(residue)
+                residue.capitalized()
             ),
             Self::PolymerLinkSkipped { residue, next } => write!(
                 formatter,
                 "{} and {next} have no standard polymer link. A connection record bonds one of \
                  their linking atoms to another atom.",
-                Capitalized(residue)
+                residue.capitalized()
             ),
             Self::LinkingAtomMissing { residue, next } => write!(
                 formatter,
                 "{} and {next} are not bonded. One of their linking atoms is missing.",
-                Capitalized(residue)
+                residue.capitalized()
             ),
             Self::PolymerLinkMissing {
                 residue,
@@ -1423,9 +1468,9 @@ impl fmt::Display for Finding {
                 "The stated {} of {residue} (component {component_id:?}) give another \
                  resonance form than the template. The double bonds move to it.",
                 if charged_atoms.len() == 1 {
-                    format!("charge of {}", listed(&Charged::all(charged_atoms)))
+                    format!("charge of {}", Charged::list(charged_atoms))
                 } else {
-                    format!("charges of {}", listed(&Charged::all(charged_atoms)))
+                    format!("charges of {}", Charged::list(charged_atoms))
                 }
             ),
             Self::LinksExceedTemplate {
@@ -1445,7 +1490,7 @@ impl fmt::Display for Finding {
                     } else {
                         ("Atoms", "take those charges")
                     };
-                    let charged = listed(&Charged::all(charged_atoms));
+                    let charged = Charged::list(charged_atoms);
                     write!(formatter, " {atoms} {charged} {verb}.")?;
                 }
                 for [carbon, end] in opened_bonds {
@@ -1469,8 +1514,8 @@ impl fmt::Display for Finding {
                 write!(
                     formatter,
                     "{} (component {component_id:?}) has no template charges. {atoms} {} {verb}.",
-                    Capitalized(residue),
-                    listed(&Charged::all(charged_atoms))
+                    residue.capitalized(),
+                    Charged::list(charged_atoms)
                 )
             }
             Self::MetalValenceIncomplete {
@@ -1497,8 +1542,8 @@ impl fmt::Display for Finding {
                     formatter,
                     "{} (component {component_id:?}) has no template charges. {atoms} {} {verb} \
                      no hydrogens.",
-                    Capitalized(residue),
-                    listed(&Quoted::all(atom_names))
+                    residue.capitalized(),
+                    Quoted::list(atom_names)
                 )
             }
             Self::ProtonationFromHydrogens {
@@ -1524,7 +1569,7 @@ impl fmt::Display for Finding {
                     write!(
                         formatter,
                         " {atoms} {} {verb} from the hydrogens.",
-                        listed(&Charged::all(charged_atoms))
+                        Charged::list(charged_atoms)
                     )?;
                 }
                 Ok(())
@@ -1545,8 +1590,12 @@ impl fmt::Display for Finding {
                     "{} {have} no hydrogens on heteroatoms. {take} assumed protonation: \
                      {}. Acid groups take their state at pH 7, and residues of polymer \
                      templates their usual one. Other ligands take nothing else.",
-                    counted(residues, "residue", "residues"),
-                    listed(&counts)
+                    format_args!(
+                        "{} {}",
+                        Count(residues),
+                        if residues == 1 { "residue" } else { "residues" },
+                    ),
+                    and_list(&counts)
                 )
             }
             Self::HydrogensMissing {
@@ -1563,8 +1612,8 @@ impl fmt::Display for Finding {
                     formatter,
                     "{} (component {component_id:?}) lacks hydrogens on {noun} {}. {pronoun} \
                      hydrogens by valence.",
-                    Capitalized(residue),
-                    listed(&Quoted::all(atoms))
+                    residue.capitalized(),
+                    Quoted::list(atoms)
                 )
             }
             Self::ZeroOccupancyHydrogens { residue, atoms } => {
@@ -1576,7 +1625,7 @@ impl fmt::Display for Finding {
                 write!(
                     formatter,
                     "{noun} {} of {residue} {verb} not read.",
-                    listed(&Quoted::all(atoms))
+                    Quoted::list(atoms)
                 )
             }
             Self::HydrogenReplacedByCoordination {
@@ -1592,7 +1641,7 @@ impl fmt::Display for Finding {
                 write!(
                     formatter,
                     "{noun} {} of {residue} (component {component_id:?}) {verb}.",
-                    listed(&Quoted::all(atoms))
+                    Quoted::list(atoms)
                 )
             }
             Self::StatedChargeKept {
@@ -1636,7 +1685,7 @@ impl fmt::Display for Finding {
                     formatter,
                     "The template of {residue} (component {component_id:?}) states no charge \
                      for {noun} {}. {pronoun} read as neutral.",
-                    listed(&Quoted::all(atoms))
+                    Quoted::list(atoms)
                 )
             }
             Self::TemplateMissing {
@@ -1646,7 +1695,7 @@ impl fmt::Display for Finding {
                 formatter,
                 "{} (component {component_id:?}) has no template, and the source states no \
                  charges for it. Its atoms are read as neutral.",
-                Capitalized(residue)
+                residue.capitalized()
             ),
             Self::ChargesFromDictionary {
                 residue,
@@ -1657,7 +1706,7 @@ impl fmt::Display for Finding {
                 write!(
                     formatter,
                     "{} (component {component_id:?}) has no template.",
-                    Capitalized(residue)
+                    residue.capitalized()
                 )?;
                 if !charged_atoms.is_empty() {
                     let (atoms, verb) = if charged_atoms.len() == 1 {
@@ -1668,7 +1717,7 @@ impl fmt::Display for Finding {
                     write!(
                         formatter,
                         " {atoms} {} {verb} from the Chemical Component Dictionary.",
-                        listed(&Charged::all(charged_atoms))
+                        Charged::list(charged_atoms)
                     )?;
                 }
                 if !unheld.is_empty() {
@@ -1680,7 +1729,7 @@ impl fmt::Display for Finding {
                     write!(
                         formatter,
                         " {atoms} {} {verb}, which cannot hold the dictionary's.",
-                        listed(&Charged::all(unheld))
+                        Charged::list(unheld)
                     )?;
                 }
                 Ok(())
@@ -1694,7 +1743,7 @@ impl fmt::Display for Finding {
                 "The Chemical Component Dictionary entry of component {component_id:?} does not \
                  name {} {} of {residue}. The residue takes nothing from it.",
                 if atoms.len() == 1 { "atom" } else { "atoms" },
-                listed(&Quoted::all(atoms))
+                Quoted::list(atoms)
             ),
             Self::DictionaryHydrogensUnmatched {
                 residue,
@@ -1705,7 +1754,7 @@ impl fmt::Display for Finding {
                 "The Chemical Component Dictionary entry of component {component_id:?} has no \
                  room for the hydrogens of {} {} of {residue}. The residue is read without it.",
                 if atoms.len() == 1 { "atom" } else { "atoms" },
-                listed(&Quoted::all(atoms))
+                Quoted::list(atoms)
             ),
             Self::AtomsMissing {
                 residue,
@@ -1715,9 +1764,9 @@ impl fmt::Display for Finding {
                 formatter,
                 "{} (component {component_id:?}) lacks template {} {}. Hydrogens take their \
                  place.",
-                Capitalized(residue),
+                residue.capitalized(),
                 if atoms.len() == 1 { "atom" } else { "atoms" },
-                listed(&Quoted::all(atoms))
+                Quoted::list(atoms)
             ),
             Self::TerminalAtomMissing {
                 residue,
@@ -1728,12 +1777,16 @@ impl fmt::Display for Finding {
                 formatter,
                 "{} (component {component_id:?}) lacks terminal atom {atom_name:?}. Atom \
                  {anchor:?} takes no hydrogen in its place.",
-                Capitalized(residue)
+                residue.capitalized()
             ),
             Self::ResidueFragmented { residue, fragments } => write!(
                 formatter,
                 "The atoms of {residue} lie in {}.",
-                counted(*fragments, "molecule", "molecules")
+                format_args!(
+                    "{} {}",
+                    Count(*fragments),
+                    if *fragments == 1 { "molecule" } else { "molecules" },
+                )
             ),
             Self::Crystal(issue) => issue.fmt(formatter),
             Self::AssemblyOmitted {
@@ -1762,16 +1815,31 @@ pub(super) struct Connection<'a> {
     pub(super) line: Option<usize>,
 }
 
+impl Connection<'_> {
+    /// The connection as the subject that starts a sentence, such as
+    /// `Connection "covale1" of type "covale" at line 40`.
+    fn capitalized(&self) -> String {
+        self.phrase(true)
+    }
+
+    /// The noun phrase, starting with a capital when `capital`.
+    fn phrase(&self, capital: bool) -> String {
+        let mut text = match (self.id, capital) {
+            (Some(id), false) => format!("connection {id:?} of type {:?}", self.kind),
+            (Some(id), true) => format!("Connection {id:?} of type {:?}", self.kind),
+            (None, false) => format!("a connection of type {:?}", self.kind),
+            (None, true) => format!("A connection of type {:?}", self.kind),
+        };
+        if let Some(line) = self.line {
+            text += &format!(" at line {line}");
+        }
+        text
+    }
+}
+
 impl fmt::Display for Connection<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.id {
-            Some(id) => write!(formatter, "connection {id:?} of type {:?}", self.kind)?,
-            None => write!(formatter, "a connection of type {:?}", self.kind)?,
-        }
-        if let Some(line) = self.line {
-            write!(formatter, " at line {line}")?;
-        }
-        Ok(())
+        formatter.write_str(&self.phrase(false))
     }
 }
 
@@ -1803,7 +1871,15 @@ fn write_neutral_centres(
         .map(|(name, count)| {
             format!(
                 "{name:?} took {}",
-                counted(usize::from(*count), "hydrogen", "hydrogens")
+                format_args!(
+                    "{} {}",
+                    Count(usize::from(*count)),
+                    if usize::from(*count) == 1 {
+                        "hydrogen"
+                    } else {
+                        "hydrogens"
+                    }
+                )
             )
         })
         .collect::<Vec<_>>();
@@ -1811,16 +1887,21 @@ fn write_neutral_centres(
     write!(
         formatter,
         " Its onium centres took no charge. {noun} {}.",
-        listed(&atoms)
+        and_list(&atoms)
     )
 }
 
 /// Text from the input in double quotes.
 struct Quoted<'a>(&'a str);
 
-impl<'a> Quoted<'a> {
-    fn all(texts: &'a [String]) -> Vec<Self> {
-        texts.iter().map(|text| Self(text)).collect()
+impl Quoted<'_> {
+    /// The texts quoted and joined as a list, such as `"CG", "CD" and "NE"`.
+    fn list(texts: &[String]) -> String {
+        let quoted = texts
+            .iter()
+            .map(|text| Quoted(text).to_string())
+            .collect::<Vec<_>>();
+        and_list(&quoted)
     }
 }
 
@@ -1833,12 +1914,24 @@ impl fmt::Display for Quoted<'_> {
 /// An atom name with its formal charge, such as `"N7" (+1)`.
 struct Charged<'a>(&'a str, i8);
 
-impl<'a> Charged<'a> {
-    fn all(atoms: &'a [(String, i8)]) -> Vec<Self> {
-        atoms
+impl Charged<'_> {
+    /// The atoms with their charges joined as a list, such as `"N7" (+1)
+    /// and "O6" (-1)`.
+    fn list(atoms: &[(String, i8)]) -> String {
+        let charged = atoms
             .iter()
-            .map(|(name, charge)| Self(name, *charge))
-            .collect()
+            .map(|(name, charge)| Charged(name, *charge).to_string())
+            .collect::<Vec<_>>();
+        and_list(&charged)
+    }
+}
+
+/// Items joined as a list in a sentence, such as `"CG", "CD" and "NE"`.
+fn and_list(items: &[String]) -> String {
+    match items.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
     }
 }
 

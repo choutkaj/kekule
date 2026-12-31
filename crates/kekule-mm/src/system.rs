@@ -7,7 +7,7 @@ use kekule::descriptors::atomic_mass;
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::topology::{AtomIndex, Topology};
 
-use crate::error::{finite, non_negative, positive, MmParameter, MmSystemError};
+use crate::error::{finite, non_negative, positive, MmParameter, MmSystemError, MmSystemErrorKind};
 use crate::{
     CosineAngle, CoulombCutoff, Dielectric, DistanceConstraint, HarmonicAngle, HarmonicBond,
     Inversion, PeriodicTorsion, ScaledPair, SigmaMixing, VdwCutoff,
@@ -201,13 +201,13 @@ impl MmSystem {
     ///
     /// # Errors
     ///
-    /// - [`MmSystemError::NoElectrostatics`] if the system has no charges.
-    /// - [`MmSystemError::ParameterCountMismatch`] unless there is one per
+    /// - [`MmSystemErrorKind::NoElectrostatics`] if the system has no charges.
+    /// - [`MmSystemErrorKind::LengthMismatch`] unless there is one per
     ///   atom.
-    /// - [`MmSystemError::InvalidParameter`] for a charge that is not finite.
+    /// - [`MmSystemErrorKind::InvalidParameter`] for a charge that is not finite.
     pub fn with_charges(mut self, charges: Vec<f64>) -> Result<Self, MmSystemError> {
         if self.charges.is_none() {
-            return Err(MmSystemError::NoElectrostatics);
+            return Err(MmSystemError::of(MmSystemErrorKind::NoElectrostatics));
         }
         self.charges = Some(checked_charges(self.topology.atom_count(), charges)?);
         Ok(self)
@@ -235,9 +235,9 @@ impl MmSystem {
     ///
     /// # Errors
     ///
-    /// - [`MmSystemError::InvalidParameter`] for a distance or multiple that
+    /// - [`MmSystemErrorKind::InvalidParameter`] for a distance or multiple that
     ///   is not finite and positive.
-    /// - [`MmSystemError::SwitchBeyondCutoff`] for a switch that does not
+    /// - [`MmSystemErrorKind::SwitchBeyondCutoff`] for a switch that does not
     ///   start before it ends.
     pub fn with_vdw_cutoff(mut self, cutoff: VdwCutoff) -> Result<Self, MmSystemError> {
         cutoff.range()?;
@@ -260,7 +260,7 @@ impl MmSystem {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::InvalidParameter`] for a dielectric that is not
+    /// [`MmSystemErrorKind::InvalidParameter`] for a dielectric that is not
     /// finite and positive.
     pub fn with_dielectric(mut self, dielectric: Dielectric) -> Result<Self, MmSystemError> {
         dielectric.value()?;
@@ -317,14 +317,14 @@ impl MmSystem {
     ///
     /// # Errors
     ///
-    /// - [`MmSystemError::ElectrostaticsPresent`] if the system already has
+    /// - [`MmSystemErrorKind::ElectrostaticsPresent`] if the system already has
     ///   charges; replace them with [`Self::with_charges`].
-    /// - [`MmSystemError::ParameterCountMismatch`] unless there is one per
+    /// - [`MmSystemErrorKind::LengthMismatch`] unless there is one per
     ///   atom.
-    /// - [`MmSystemError::InvalidParameter`] for a charge that is not finite.
+    /// - [`MmSystemErrorKind::InvalidParameter`] for a charge that is not finite.
     pub fn with_electrostatics(mut self, charges: Vec<f64>) -> Result<Self, MmSystemError> {
         if self.charges.is_some() {
-            return Err(MmSystemError::ElectrostaticsPresent);
+            return Err(MmSystemError::of(MmSystemErrorKind::ElectrostaticsPresent));
         }
         self.charges = Some(checked_charges(self.topology.atom_count(), charges)?);
         Ok(self)
@@ -466,44 +466,43 @@ impl MmSystemBuilder {
     ///
     /// # Errors
     ///
-    /// - [`MmSystemError::ParameterCountMismatch`] for a per-atom array
+    /// - [`MmSystemErrorKind::LengthMismatch`] for a per-atom array
     ///   without one entry per topology atom.
-    /// - [`MmSystemError::InvalidParameter`] for a charge that is not
+    /// - [`MmSystemErrorKind::InvalidParameter`] for a charge that is not
     ///   finite, a negative or nonfinite sigma or epsilon, or a cutoff
     ///   distance or multiple, dielectric or mass that is not finite and
     ///   positive.
-    /// - [`MmSystemError::SwitchBeyondCutoff`] for a switched cutoff that
+    /// - [`MmSystemErrorKind::SwitchBeyondCutoff`] for a switched cutoff that
     ///   does not start before it ends.
-    /// - [`MmSystemError::InvalidAtom`] for an atom index the topology does
-    ///   not have, and [`MmSystemError::RepeatedAtom`] for a term that names
+    /// - [`MmSystemErrorKind::IndexOutOfRange`] for an atom index the topology does
+    ///   not have, and [`MmSystemErrorKind::RepeatedAtom`] for a term that names
     ///   an atom twice.
-    /// - [`MmSystemError::SelfPair`] or [`MmSystemError::DuplicatePair`] for
+    /// - [`MmSystemErrorKind::SelfPair`] or [`MmSystemErrorKind::DuplicatePair`] for
     ///   an exclusion or scaled pair that names one atom twice or a pair
     ///   listed more than once.
     pub fn build(self) -> Result<MmSystem, MmSystemError> {
         let n = self.topology.atom_count();
-        let lennard_jones =
-            match self.lennard_jones {
-                Some((sigma, epsilon, mixing)) => {
-                    for values in [&sigma, &epsilon] {
-                        if values.len() != n {
-                            return Err(MmSystemError::ParameterCountMismatch(
-                                LengthMismatch::new(Countable::VdwParameter, n, values.len()),
-                            ));
-                        }
+        let lennard_jones = match self.lennard_jones {
+            Some((sigma, epsilon, mixing)) => {
+                for values in [&sigma, &epsilon] {
+                    if values.len() != n {
+                        return Err(MmSystemError::of(MmSystemErrorKind::LengthMismatch(
+                            LengthMismatch::new(Countable::VdwParameter, n, values.len()),
+                        )));
                     }
-                    for (&s, &e) in sigma.iter().zip(&epsilon) {
-                        non_negative(MmParameter::Sigma, s)?;
-                        non_negative(MmParameter::Epsilon, e)?;
-                    }
-                    Some(LennardJones {
-                        sigma,
-                        epsilon,
-                        mixing,
-                    })
                 }
-                None => None,
-            };
+                for (&s, &e) in sigma.iter().zip(&epsilon) {
+                    non_negative(MmParameter::Sigma, s)?;
+                    non_negative(MmParameter::Epsilon, e)?;
+                }
+                Some(LennardJones {
+                    sigma,
+                    epsilon,
+                    mixing,
+                })
+            }
+            None => None,
+        };
         self.vdw_cutoff.range()?;
         self.coulomb_cutoff.range()?;
         self.dielectric.value()?;
@@ -514,10 +513,8 @@ impl MmSystemBuilder {
         let masses = match self.masses {
             Some(masses) => {
                 if masses.len() != n {
-                    return Err(MmSystemError::ParameterCountMismatch(LengthMismatch::new(
-                        Countable::Mass,
-                        n,
-                        masses.len(),
+                    return Err(MmSystemError::of(MmSystemErrorKind::LengthMismatch(
+                        LengthMismatch::new(Countable::Mass, n, masses.len()),
                     )));
                 }
                 for &mass in &masses {
@@ -591,14 +588,17 @@ fn pair_table(
         }
         let [i, j] = sorted(atoms);
         if i == j {
-            return Err(MmSystemError::SelfPair(i));
+            return Err(MmSystemError::of(MmSystemErrorKind::SelfPair(i)));
         }
         pairs[i.index()].push((j.index(), vdw, electrostatics));
     }
     for (i, list) in pairs.iter_mut().enumerate() {
         list.sort_unstable_by_key(|&(j, _, _)| j);
         if let Some(w) = list.windows(2).find(|w| w[0].0 == w[1].0) {
-            return Err(MmSystemError::DuplicatePair([index(i), index(w[0].0)]));
+            return Err(MmSystemError::of(MmSystemErrorKind::DuplicatePair([
+                index(i),
+                index(w[0].0),
+            ])));
         }
     }
     Ok(pairs)
@@ -607,10 +607,8 @@ fn pair_table(
 /// Charges in e after checking their count and values.
 fn checked_charges(n: usize, charges: Vec<f64>) -> Result<Vec<f64>, MmSystemError> {
     if charges.len() != n {
-        return Err(MmSystemError::ParameterCountMismatch(LengthMismatch::new(
-            Countable::PartialCharge,
-            n,
-            charges.len(),
+        return Err(MmSystemError::of(MmSystemErrorKind::LengthMismatch(
+            LengthMismatch::new(Countable::PartialCharge, n, charges.len()),
         )));
     }
     for &charge in &charges {
@@ -635,10 +633,8 @@ fn check_index(atom: AtomIndex, n: usize) -> Result<(), MmSystemError> {
     if atom.index() < n {
         Ok(())
     } else {
-        Err(MmSystemError::InvalidAtom(IndexOutOfRange::new(
-            Countable::Atom,
-            atom.index(),
-            n,
+        Err(MmSystemError::of(MmSystemErrorKind::IndexOutOfRange(
+            IndexOutOfRange::new(Countable::Atom, atom.index(), n),
         )))
     }
 }
@@ -647,7 +643,7 @@ fn check_atoms<const N: usize>(atoms: [AtomIndex; N], n: usize) -> Result<(), Mm
     for (k, &atom) in atoms.iter().enumerate() {
         check_index(atom, n)?;
         if atoms[..k].contains(&atom) {
-            return Err(MmSystemError::RepeatedAtom(atom));
+            return Err(MmSystemError::of(MmSystemErrorKind::RepeatedAtom(atom)));
         }
     }
     Ok(())

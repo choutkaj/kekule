@@ -1,13 +1,13 @@
 //! Explicit assembly of interpreted SDF records into one structure set.
-use crate::diagnostics::{DiagnosticKind, Format, FormatError, TopologyMismatch};
+use crate::diagnostics::{DiagnosticKind, EditError, Format, FormatError, TopologyMismatch};
 use std::collections::BTreeMap;
 
 use crate::properties::{PropertyColumn, PropertyKey, PropertyUnit};
-use crate::structure::{Geometry, StructureSet, StructureSetError};
+use crate::structure::{Geometry, StructureSet};
 
 use super::document::SdfRecordInterpretation;
 
-fn set_error(error: StructureSetError) -> FormatError {
+fn set_error(error: EditError) -> FormatError {
     FormatError::interpret(
         Format::Sdf,
         DiagnosticKind::Inconsistent,
@@ -24,16 +24,16 @@ pub(crate) fn sdf_structure_set<'a>(
     let records = records.into_iter().collect::<Vec<_>>();
     let topology = records
         .first()
-        .ok_or_else(|| set_error(StructureSetError::EmptySource))?
+        .ok_or_else(|| set_error(EditError::empty_source()))?
         .structure()
         .shared_topology();
     let mut geometries = Vec::with_capacity(records.len());
     for (index, record) in records.iter().enumerate() {
         if *record.structure().topology() != *topology {
-            return Err(set_error(StructureSetError::TopologyMismatch(
-                TopologyMismatch::Structure,
-            ))
-            .in_record(index + 1));
+            return Err(
+                set_error(EditError::topology_mismatch(TopologyMismatch::Structure))
+                    .in_record(index + 1),
+            );
         }
         geometries.push(Geometry::new(record.structure().positions().clone()));
     }

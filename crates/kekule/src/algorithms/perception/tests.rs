@@ -1,5 +1,6 @@
 use crate::algorithms::AromaticityOptions;
-use crate::io::{BondMark, BondMarkKind, MarkError, MarkIssue, MarkWarning};
+use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
+use crate::io::{BondMark, BondMarkKind, MarkIssue, MarkWarning};
 use crate::math::Point3;
 use crate::molecule::{
     Atom, BondOrder, Element, ImplicitHydrogens, Perception, RingMembership, StereoElementKind,
@@ -8,12 +9,12 @@ use crate::perception::{
     aromaticity as aromaticity_api, valence as valence_api,
     valence::{ValenceOptions, ValenceViolation},
 };
+use crate::stereo as stereo_api;
 use crate::test_fixtures::{
     carbon, chain_text, charged_atom, element_atom, oxygen, read_smiles, read_smiles_with_report,
     CanonicalizeFixture,
 };
 use crate::topology::{AtomIndex, BondIndex};
-use crate::{perception as perception_api, stereo as stereo_api};
 
 #[test]
 fn interpretation_and_default_perception_are_separate() {
@@ -166,8 +167,8 @@ fn failed_source_stereo_normalization_is_transactional() {
         .expect_err("unsupported stereo mark should fail normalization");
 
     assert!(matches!(
-        error,
-        MarkError { issues }
+        error.kind(),
+        crate::diagnostics::ChemistryErrorKind::StereoMarks(issues)
             if issues.contains(&MarkIssue::UnsupportedSourceBondMark {
             bond,
             kind: BondMarkKind::DoubleBondEither,
@@ -234,12 +235,12 @@ fn failed_default_valence_perception_is_transactional() {
 
     let error = Perception::of(&molecule).expect_err("pentavalent carbon should fail valence");
 
-    assert_eq!(
-        error.kind(),
-        perception_api::PerceptionErrorKind::InvalidValence
-    );
     assert!(matches!(
-        error.violations(),
+        error.kind(),
+        ChemistryErrorKind::InvalidValence(_)
+    ));
+    assert!(matches!(
+        violations(&error),
         [ValenceViolation::ValenceExceeded { atom, .. }] if *atom == carbon
     ));
     assert_eq!(molecule, before);
@@ -337,7 +338,7 @@ fn valence_reports_excess_common_valence() {
     let error = valence_api::perceive_valence(&mol, &mut perception, Default::default())
         .expect_err("pentavalent carbon should fail strict perception");
 
-    assert_eq!(error.violations().len(), 1);
+    assert_eq!(violations(&error).len(), 1);
 
     valence_api::perceive_valence(
         &mol,
@@ -387,7 +388,7 @@ fn failed_strict_valence_perception_preserves_complete_previous_perception_state
         .expect_err("pentavalent carbon should fail strict perception");
 
     assert!(matches!(
-        error.violations(),
+        violations(&error),
         [ValenceViolation::ValenceExceeded { atom, .. }] if *atom == carbon
     ));
     assert_eq!(perception, previous);
@@ -455,7 +456,7 @@ fn valence_counts_high_degree_atoms_without_narrowing_or_panicking() {
         .expect_err("high-degree carbon should fail strict perception");
 
     assert_eq!(
-        error.violations(),
+        violations(&error),
         [ValenceViolation::ValenceExceeded {
             atom: carbon,
             explicit_valence: 300,
@@ -524,7 +525,7 @@ fn valence_keeps_rdkit_hypervalent_anion_limits() {
         .expect_err("excess hypervalent anion valence should fail");
         assert!(
             matches!(
-                rejected_error.violations(),
+                violations(&rejected_error),
                 [ValenceViolation::ValenceOccupancyExceeded { atom, .. }] if *atom == rejected_center
             ),
             "{symbol}{charge:+} valence {rejected}"
@@ -757,4 +758,12 @@ fn complete_ring_set_rejects_fallbacks() {
         )),
     });
     assert!(complete_ring_set(&fallback).is_none());
+}
+
+/// The valence violations an error reports, or none.
+fn violations(error: &ChemistryError) -> &[ValenceViolation] {
+    match error.kind() {
+        ChemistryErrorKind::InvalidValence(violations) => violations,
+        _ => &[],
+    }
 }

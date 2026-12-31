@@ -8,8 +8,8 @@ use crate::provenance::{
 use std::io::Read;
 
 use super::{Decoder, Result};
-use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOperation};
-use crate::diagnostics::{counted, DiagnosticKind, Resource};
+use crate::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
+use crate::diagnostics::{Count, DiagnosticKind, GeometryError, Resource};
 use crate::math::{Matrix3, PeriodicCell, Vector3};
 use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::topology::{AtomIndex, ChainIndex, ResidueIndex, Topology};
@@ -162,7 +162,7 @@ impl<R: Read> Decoder<'_, R> {
         }
         PeriodicCell::new([vectors[0], vectors[1], vectors[2]], [true; 3])
             .and_then(|cell| cell.with_origin(origin))
-            .map_err(|error| CrystalError::Cell(Some(error)))
+            .map_err(|error| GeometryError::invalid_cell(Some(error)))
             .and_then(|cell| Crystal::new(cell, SpaceGroup::from_operations(operations)?))
             .map_err(|error| {
                 self.invalid("The stored crystal is not valid.")
@@ -262,8 +262,20 @@ impl<R: Read> Decoder<'_, R> {
                 DiagnosticKind::Inconsistent,
                 format!(
                     "The provenance has {}, more than the structure's {}.",
-                    counted(count, "atom record", "atom records"),
-                    counted(atoms, "atom", "atoms"),
+                    format_args!(
+                        "{} {}",
+                        Count(count),
+                        if count == 1 {
+                            "atom record"
+                        } else {
+                            "atom records"
+                        }
+                    ),
+                    format_args!(
+                        "{} {}",
+                        Count(atoms),
+                        if atoms == 1 { "atom" } else { "atoms" }
+                    ),
                 ),
             ));
         }

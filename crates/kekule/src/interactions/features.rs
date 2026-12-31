@@ -1,6 +1,6 @@
 //! Interaction features perceived once per topology.
 
-use crate::diagnostics::TopologyMismatch;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::Perceived;
 use crate::molecule::Perception;
@@ -13,8 +13,6 @@ use crate::math::{self, Point3, Vector3};
 use crate::molecule::{BondOrder, Element};
 use crate::structure::AsStructureView;
 use crate::topology::{AtomIndex, Topology};
-
-use super::InteractionError;
 
 /// The sign of a charged group's charge. Closed: a charge is positive or
 /// negative.
@@ -465,23 +463,27 @@ impl<'a> AromaticRing<'a> {
     ///
     /// # Errors
     ///
-    /// [`InteractionError::TopologyMismatch`] when `structure` does not
+    /// [`AnalysisErrorKind::TopologyMismatch`] when `structure` does not
     /// share the features' topology layout, and
-    /// [`InteractionError::DegenerateRing`] when the ring's atoms are
+    /// [`AnalysisErrorKind::DegenerateRing`] when the ring's atoms are
     /// collinear or coincident, so it has no plane.
     pub fn center_and_normal(
         &self,
         structure: &(impl AsStructureView + ?Sized),
-    ) -> Result<(Point3, Vector3), InteractionError> {
+    ) -> Result<(Point3, Vector3), AnalysisError> {
         let structure = structure.as_structure_view();
         if !structure.topology().shares_layout(self.topology) {
-            return Err(InteractionError::TopologyMismatch(
+            return Err(AnalysisError::topology_mismatch(
                 TopologyMismatch::Structure,
             ));
         }
         let positions = structure.positions().values();
-        let (center, normal) =
-            ring_geometry(self.atoms, positions).ok_or(InteractionError::DegenerateRing)?;
+        let (center, normal) = ring_geometry(self.atoms, positions).ok_or_else(|| {
+            AnalysisError::new(
+                AnalysisErrorKind::DegenerateRing,
+                "An aromatic ring has no plane.",
+            )
+        })?;
         Ok((center, normal))
     }
 }

@@ -1,12 +1,10 @@
-use crate::diagnostics::{Countable, LengthMismatch};
+use crate::diagnostics::{Countable, EditError, LengthMismatch};
 use std::sync::Arc;
 
-use crate::structure::DenseArrayError;
 use crate::topology::AtomIndex;
 use crate::units::Area;
 
 use super::geometry_validation::atom_row;
-use super::StructureError;
 
 /// One optional per-atom scalar column in dense atom order, such as the
 /// occupancies or B-factors of a structure or geometry.
@@ -44,7 +42,7 @@ impl AtomScalars {
         atom: AtomIndex,
         len: usize,
         value: Option<f64>,
-    ) -> Result<(), StructureError> {
+    ) -> Result<(), EditError> {
         let row = atom_row(len, atom)?;
         self.set_row(row, len, value)
     }
@@ -54,24 +52,20 @@ impl AtomScalars {
         &mut self,
         len: usize,
         values: Option<Vec<Option<f64>>>,
-    ) -> Result<(), StructureError> {
+    ) -> Result<(), EditError> {
         if let Some(values) = &values {
             if values.len() != len {
-                return Err(StructureError::Positions(Box::new(
-                    DenseArrayError::CountMismatch(LengthMismatch::new(
-                        Countable::Row,
-                        len,
-                        values.len(),
-                    )),
+                return Err(EditError::length_mismatch(LengthMismatch::new(
+                    Countable::Row,
+                    len,
+                    values.len(),
                 )));
             }
             if let Some(index) = values
                 .iter()
                 .position(|value| value.is_some_and(|value| !value.is_finite()))
             {
-                return Err(StructureError::Positions(Box::new(
-                    DenseArrayError::NonFinite { index },
-                )));
+                return Err(EditError::non_finite_row(index));
             }
         }
         self.0 = values
@@ -94,16 +88,9 @@ impl AtomScalars {
         }))
     }
 
-    fn set_row(
-        &mut self,
-        row: usize,
-        len: usize,
-        value: Option<f64>,
-    ) -> Result<(), StructureError> {
+    fn set_row(&mut self, row: usize, len: usize, value: Option<f64>) -> Result<(), EditError> {
         if value.is_some_and(|value| !value.is_finite()) {
-            return Err(StructureError::Positions(Box::new(
-                DenseArrayError::NonFinite { index: row },
-            )));
+            return Err(EditError::non_finite_row(row));
         }
         match (&mut self.0, value) {
             (Some(values), value) => {

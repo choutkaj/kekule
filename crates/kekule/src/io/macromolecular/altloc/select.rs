@@ -1,7 +1,7 @@
 //! Alternate-location selection and inventory over typed atom rows.
 use super::super::types::{poll, poll_every};
 use crate::cif::structure_error;
-use crate::diagnostics::{Cancellation, Capitalized, DiagnosticKind, FormatError};
+use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use crate::math::DisjointSets;
 use crate::provenance::EntityKind;
 use std::collections::{BTreeMap, BTreeSet};
@@ -71,7 +71,7 @@ fn residues<'a>(
                         Some(row.line),
                         format!(
                             "{} has two records of atom {:?} for one alternate location.",
-                            Capitalized(&id),
+                            id.capitalized(),
                             row.atom_name
                         ),
                     ));
@@ -124,7 +124,7 @@ fn selection_error(
     structure_error(
         kind,
         Some(residue.rows[0].line),
-        format!("{} {message}", Capitalized(&residue.id)),
+        format!("{} {message}", residue.id.capitalized()),
     )
 }
 

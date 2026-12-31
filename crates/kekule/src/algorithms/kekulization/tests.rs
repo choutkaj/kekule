@@ -34,10 +34,16 @@ fn aromatic_localization_limit_is_structured_and_transactional() {
     .expect_err("zero matching budget should fail structurally");
 
     assert!(matches!(
-        error,
-        AromaticLocalizationError::LimitExceeded { limit, .. }
-            if limit == LimitExceeded::new(Resource::SearchStates, 0, 1)
+        error.kind(),
+        crate::diagnostics::ChemistryErrorKind::Limit(limit)
+            if *limit == LimitExceeded::new(Resource::SearchStates, 0, 1)
     ));
+    assert!(
+        error
+            .to_string()
+            .starts_with("Localizing the aromatic bonds at "),
+        "{error}"
+    );
     assert_eq!(molecule, before);
 }
 

@@ -12,7 +12,7 @@
 //!
 //! ```
 //! use kekule::math::Point3;
-//! use kekule::xyz::frame::{self, AtomLine, FrameError, FrameLine, FrameLines, FrameSink, LineRole};
+//! use kekule::xyz::frame::{self, AtomLine, FrameLine, FrameLines, FrameSink, LineRole, XyzFault};
 //!
 //! struct Lines<'a>(std::str::Lines<'a>);
 //!
@@ -28,8 +28,8 @@
 //!
 //! impl FrameSink for Positions {
 //!     type Error = String;
-//!     fn reject(&mut self, error: FrameError) -> String {
-//!         format!("{error:?}")
+//!     fn reject(&mut self, fault: XyzFault, line: Option<FrameLine>) -> String {
+//!         fault.in_frame(line).to_string()
 //!     }
 //!     fn count(&mut self, count: usize) -> Result<(), String> {
 //!         // The count is file input: limit it before reserving for it.
@@ -58,6 +58,6 @@
 
 pub use crate::io::xyz::atom_line::{looks_like_xyz, AtomLine};
 pub use crate::io::xyz::frame::{
-    read_frame, read_tail, AtomLineFault, FrameError, FrameLine, FrameLines, FrameSink, LineRole,
-    XyzFault, XyzFaultAt,
+    read_frame, read_tail, AtomLineFault, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
+    XyzFaultAt,
 };

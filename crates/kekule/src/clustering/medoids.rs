@@ -2,16 +2,21 @@
 
 use crate::structure::StructureSet;
 
+use super::driver::invalid_cluster_count;
 use super::driver::Clustered;
 use super::hierarchical::ObjectiveDistances;
-use super::{Clustering, ClusteringError, DistanceMatrix};
+use super::{Clustering, DistanceMatrix};
+use crate::diagnostics::AnalysisError;
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 impl Clustered {
     fn cluster_k_medoids(
         &self,
         distances: &DistanceMatrix,
         clusters: usize,
-    ) -> Result<Clustering, ClusteringError> {
+    ) -> Result<Clustering, AnalysisError> {
         self.check_matrix(distances.member_count())?;
         let members = self.len();
         let valid = if members == 0 {
@@ -20,10 +25,7 @@ impl Clustered {
             (1..=members).contains(&clusters)
         };
         if !valid {
-            return Err(ClusteringError::InvalidClusterCount {
-                requested: clusters,
-                members,
-            });
+            return Err(invalid_cluster_count(clusters, members));
         }
         let weights = self.scaled_weights();
         let objective = ObjectiveDistances::new(distances);
@@ -60,17 +62,17 @@ impl StructureSet {
     ///
     /// # Errors
     ///
-    /// [`ClusteringError::LogWeights`] when `log_weights` do not fit the
-    /// set, [`ClusteringError::MatrixMismatch`] when the matrix
+    /// [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
+    /// set, [`AnalysisErrorKind::MatrixMismatch`] when the matrix
     /// covers a different member count, and
-    /// [`ClusteringError::InvalidClusterCount`] when `clusters` is out of
+    /// [`AnalysisErrorKind::InvalidClusterCount`] when `clusters` is out of
     /// range.
     pub fn cluster_k_medoids(
         &self,
         distances: &DistanceMatrix,
         log_weights: Option<&[Option<f64>]>,
         clusters: usize,
-    ) -> Result<Clustering, ClusteringError> {
+    ) -> Result<Clustering, AnalysisError> {
         Clustered::new(self.len(), log_weights)?.cluster_k_medoids(distances, clusters)
     }
 }

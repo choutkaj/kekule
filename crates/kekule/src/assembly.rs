@@ -18,7 +18,6 @@ mod report;
 pub use correspondence::{AssemblyCopy, AssemblyCorrespondence};
 pub(crate) use definition::{is_rotation, ROTATION_TOLERANCE};
 pub use definition::{Assembly, AssemblyGenerator, AssemblyOperation};
-pub use error::AssemblyError;
 pub use report::{
     AssemblyBond, AssemblyCut, AssemblyReport, AssemblyStereoLoss, AssemblyStructure,
 };

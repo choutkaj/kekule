@@ -42,20 +42,19 @@
 //! rules within the supported SMIRNOFF subset, and [`ForceField::append`]
 //! composes compatible rule sets. [`ParameterizedTopology::to_partial_charges`]
 //! checks the assigned charges against Kekule's charge contract. Every
-//! failure is an [`OpenffError`] with a stable [`OpenffErrorKind`]. See the
+//! failure is a [`ForceFieldError`](crate::ForceFieldError) with a stable
+//! [`ForceFieldErrorKind`](crate::ForceFieldErrorKind). See the
 //! crate's `OPENFF.md` for the supported subset, assignment semantics, and
 //! validation record.
 
 mod assignment;
 mod charges;
-mod error;
 mod mm;
 mod offxml;
 mod parameters;
 
 pub use assignment::ChargeMethod;
 pub use charges::{DeclaredChargeModel, LibraryCharges};
-pub use error::{OpenffError, OpenffErrorKind};
 pub use offxml::ForceField;
 pub use parameters::{
     AngleParameter, BondParameter, ConstraintParameter, ElectrostaticsMethod, MoleculeLabels,
@@ -65,7 +64,8 @@ pub use parameters::{
 };
 
 pub(crate) use charges::{ChargeAssignment, NAGL};
-pub(crate) use error::Result;
+/// The result of an OpenFF operation.
+pub(crate) type Result<T> = std::result::Result<T, crate::ForceFieldError>;
 
 // Compile and run the contract's examples so they cannot drift from the API.
 #[cfg(doctest)]

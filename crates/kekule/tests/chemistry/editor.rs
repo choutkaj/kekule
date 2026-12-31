@@ -1,14 +1,13 @@
+use kekule::diagnostics::EditErrorKind;
 use kekule::molecule::{Atom, Bond, BondOrder, Element, ImplicitHydrogens};
 use kekule::perception::Perception;
-use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::stereo::{
     AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
     StereoElement, StereoElementKind, StereoGroup, StereoGroupId, StereoGroupKind,
     TetrahedralStereo,
 };
-use kekule::topology::{
-    AtomIndex, BondIndex, RepeatedSeparation, Topology, TopologyEditError, TopologyEditor,
-};
+use kekule::topology::{AtomIndex, BondIndex, RepeatedSeparation, Topology, TopologyEditor};
 
 fn atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).unwrap())
@@ -154,14 +153,18 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
     // Draft rows are allocated atom IDs: a deleted atom keeps its row, which
     // must stay missing.
     assert_eq!(
-        editor.properties_mut().atoms_mut().insert(
-            key("length"),
-            PropertyColumn::Real {
-                unit: PropertyUnit::Angstrom,
-                values: vec![Some(0.0), Some(1.0), Some(2.0)],
-            },
-        ),
-        Err(PropertyError::RemovedRow {
+        editor
+            .properties_mut()
+            .atoms_mut()
+            .insert(
+                key("length"),
+                PropertyColumn::Real {
+                    unit: PropertyUnit::Angstrom,
+                    values: vec![Some(0.0), Some(1.0), Some(2.0)],
+                },
+            )
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::RemovedRow {
             index: ids[0].index()
         })
     );
@@ -178,8 +181,12 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
         .unwrap();
     // Reading a deleted atom's row fails as writing a value to it does.
     assert_eq!(
-        editor.properties().atoms().value(&key("length"), ids[0]),
-        Err(PropertyError::RemovedRow {
+        editor
+            .properties()
+            .atoms()
+            .value(&key("length"), ids[0])
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::RemovedRow {
             index: ids[0].index()
         })
     );
@@ -192,12 +199,16 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
         Some(PropertyValue::real(1.0, PropertyUnit::Angstrom).unwrap())
     );
     assert_eq!(
-        editor.properties_mut().atoms_mut().set_value(
-            key("length"),
-            ids[0],
-            Some(PropertyValue::real(1.0, PropertyUnit::Angstrom).unwrap())
-        ),
-        Err(PropertyError::RemovedRow {
+        editor
+            .properties_mut()
+            .atoms_mut()
+            .set_value(
+                key("length"),
+                ids[0],
+                Some(PropertyValue::real(1.0, PropertyUnit::Angstrom).unwrap())
+            )
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::RemovedRow {
             index: ids[0].index()
         })
     );
@@ -658,8 +669,8 @@ fn failed_finish_returns_exact_draft_for_repair() {
     assert_eq!(snapshot(&editor), before);
     let error = editor.finish().unwrap_err();
     assert_eq!(
-        error.error(),
-        &TopologyEditError::UnnormalizedOxohalogen { atom: chlorine }
+        error.error().kind(),
+        &EditErrorKind::UnnormalizedOxohalogen { atom: chlorine }
     );
     assert_eq!(snapshot(error.draft()), before);
     let mut editor = error.into_draft();
@@ -956,14 +967,14 @@ fn explicit_normalization_publishes_canonical_hypervalent_representation() {
 
     let before = builder.clone();
     assert_eq!(
-        builder.validate(),
-        Err(TopologyEditError::UnnormalizedOxohalogen { atom: chlorine })
+        builder.validate().map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::UnnormalizedOxohalogen { atom: chlorine })
     );
     assert_eq!(builder, before, "validation never rewrites chemistry");
     let error = builder.finish().unwrap_err();
     assert_eq!(
-        error.error(),
-        &TopologyEditError::UnnormalizedOxohalogen { atom: chlorine }
+        error.error().kind(),
+        &EditErrorKind::UnnormalizedOxohalogen { atom: chlorine }
     );
     let mut builder = error.into_draft();
     assert_eq!(builder, before);
@@ -994,8 +1005,8 @@ fn editor_rejects_unnormalized_oxohalogen_edits_until_normalized() {
     let oxo = editor.add_atom(atom("O")).unwrap();
     editor.add_bond(chlorine, oxo, BondOrder::Double).unwrap();
     assert!(matches!(
-        editor.validate(),
-        Err(TopologyEditError::UnnormalizedOxohalogen { .. })
+        editor.validate().map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::UnnormalizedOxohalogen { .. })
     ));
     editor.normalize_oxohalogens();
     let (topology, _) = editor.finish().unwrap();
@@ -1145,14 +1156,22 @@ fn atom_and_bond_properties_follow_stable_ids_across_tombstones() {
         .set_value(tag.clone(), removed_bond, Some(PropertyValue::Int(9)))
         .is_err());
     assert_eq!(
-        molecule.properties().atoms().row_has_data(removed),
-        Err(PropertyError::RemovedRow {
+        molecule
+            .properties()
+            .atoms()
+            .row_has_data(removed)
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::RemovedRow {
             index: removed.index()
         })
     );
     assert_eq!(
-        molecule.properties().bonds().row_has_data(removed_bond),
-        Err(PropertyError::RemovedRow {
+        molecule
+            .properties()
+            .bonds()
+            .row_has_data(removed_bond)
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::RemovedRow {
             index: removed_bond.index()
         })
     );

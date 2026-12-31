@@ -1,6 +1,5 @@
 use super::super::*;
-use crate::failure::CapacityExceeded;
-use crate::failure::Countable;
+use crate::diagnostics::{CapacityExceeded, Countable, EditError};
 
 fn first_unsupported_slot() -> usize {
     usize::try_from(u64::from(u32::MAX) + 1).expect("64-bit usize")
@@ -15,9 +14,7 @@ fn capacity_rejection_does_not_mutate_editor_state() {
             Atom::new(Element::from_atomic_number(6).expect("carbon")),
             first_unsupported_slot(),
         ),
-        Err(TopologyEditError::CapacityExceeded(CapacityExceeded::new(
-            Countable::Atom
-        )))
+        Err(EditError::capacity(CapacityExceeded::new(Countable::Atom)))
     );
     assert_eq!(editor, before);
 }

@@ -7,12 +7,15 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use kekule::alignment::RmsfAccumulator;
+use kekule::diagnostics::GeometryErrorKind;
 use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
 use kekule::math::Point3;
 use kekule::parallel::{Executor, ScopedThreads};
-use kekule::structure::{Geometry, MergeMismatch, ObservationError, Positions, StructureSet};
+use kekule::structure::{Geometry, MergeMismatch, Positions, StructureSet};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::Length;
+
+use crate::errors::geometry_kind;
 
 const ATOMS: usize = 8;
 const OBSERVATIONS: usize = 240;
@@ -372,21 +375,21 @@ fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing(
         ),
     ] {
         assert_eq!(
-            rmsf.merge(&other),
-            Err(ObservationError::MergeMismatch(mismatch))
+            geometry_kind(rmsf.merge(&other)),
+            GeometryErrorKind::MergeMismatch(mismatch)
         );
         assert_eq!(rmsf_state(&rmsf), before);
     }
     // An empty accumulator of another selection still does not merge.
     assert_eq!(
-        rmsf.merge(&RmsfAccumulator::new(&first).unwrap()),
-        Err(ObservationError::MergeMismatch(MergeMismatch::Selection))
+        geometry_kind(rmsf.merge(&RmsfAccumulator::new(&first).unwrap())),
+        GeometryErrorKind::MergeMismatch(MergeMismatch::Selection)
     );
     let heavy = rmsf_of(&top, &all, &[(rows[0].0, f64::MAX)]);
     let mut heavy_rmsf = heavy.clone();
     assert_eq!(
-        heavy_rmsf.merge(&heavy),
-        Err(ObservationError::MergeWeightOverflow)
+        geometry_kind(heavy_rmsf.merge(&heavy)),
+        GeometryErrorKind::MergeWeightOverflow
     );
     assert_eq!(rmsf_state(&heavy_rmsf), rmsf_state(&heavy));
     // Each partial holds one far position; their deviation squared overflows.
@@ -402,8 +405,8 @@ fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing(
         &[([-1e300, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 1.0)],
     );
     assert_eq!(
-        far.merge(&opposite),
-        Err(ObservationError::MergeNumericalFailure { atom: ids[0] })
+        geometry_kind(far.merge(&opposite)),
+        GeometryErrorKind::MergeStatisticOverflow { atom: ids[0] }
     );
     assert_eq!(rmsf_state(&far), far_before);
     // A failed merge leaves the accumulator usable.
@@ -450,8 +453,8 @@ fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing(
         ),
     ] {
         assert_eq!(
-            contacts.merge(&other),
-            Err(ObservationError::MergeMismatch(mismatch))
+            geometry_kind(contacts.merge(&other)),
+            GeometryErrorKind::MergeMismatch(mismatch)
         );
         assert_eq!(contact_state(&contacts), before);
     }
@@ -463,8 +466,8 @@ fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing(
     let heavy = contacts_of(&top, &pairs, 0.15, &[(rows[0].0, f64::MAX)]);
     let mut heavy_contacts = heavy.clone();
     assert_eq!(
-        heavy_contacts.merge(&heavy),
-        Err(ObservationError::MergeWeightOverflow)
+        geometry_kind(heavy_contacts.merge(&heavy)),
+        GeometryErrorKind::MergeWeightOverflow
     );
     assert_eq!(contact_state(&heavy_contacts), contact_state(&heavy));
     contacts
@@ -491,8 +494,8 @@ fn merging_empty_accumulators_changes_nothing() {
     empty.merge(&RmsfAccumulator::new(&all).unwrap()).unwrap();
     assert_eq!(empty.observation_count(), 0);
     assert_eq!(
-        empty.clone().finish().unwrap_err(),
-        ObservationError::NoObservations
+        geometry_kind(empty.clone().finish()),
+        GeometryErrorKind::NoObservations
     );
     empty.merge(&observed).unwrap();
     assert_eq!(rmsf_state(&empty), rmsf_state(&observed));
@@ -718,16 +721,16 @@ fn incompatible_or_overflowing_group_merges_fail_with_typed_errors_and_change_no
         ),
     ] {
         assert_eq!(
-            contacts.merge(&other),
-            Err(ObservationError::MergeMismatch(mismatch))
+            geometry_kind(contacts.merge(&other)),
+            GeometryErrorKind::MergeMismatch(mismatch)
         );
         assert_eq!(state(&contacts), before);
     }
     let heavy = accumulator(&top, &GROUPS, &GROUP_PAIRS, 0.15, &[(rows[0].0, f64::MAX)]);
     let mut heavy_contacts = heavy.clone();
     assert_eq!(
-        heavy_contacts.merge(&heavy),
-        Err(ObservationError::MergeWeightOverflow)
+        geometry_kind(heavy_contacts.merge(&heavy)),
+        GeometryErrorKind::MergeWeightOverflow
     );
     assert_eq!(state(&heavy_contacts), state(&heavy));
     let mut empty = accumulator(&top, &GROUPS, &GROUP_PAIRS, 0.15, &[]);

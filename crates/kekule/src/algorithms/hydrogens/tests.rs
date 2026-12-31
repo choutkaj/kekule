@@ -1,6 +1,6 @@
-use crate::hydrogens::{
-    AddHydrogensOptions, AddedHydrogenOrigin, HydrogenTransformError, RetainedHydrogenReason,
-};
+use crate::diagnostics::ChemistryErrorKind;
+use crate::hydrogens::{AddHydrogensOptions, AddedHydrogenOrigin, RetainedHydrogenReason};
+use crate::molecule::PerceptionStep;
 use crate::molecule::{
     BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens, Perceived, Perception,
     StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind,
@@ -211,9 +211,16 @@ fn add_hydrogens_is_transactional_for_missing_perception_and_resource_limits() {
     let mut unperceived = read_smiles("C").expect("methane");
     let unperceived_perception = Perception::empty(&unperceived);
     let original = unperceived.clone();
+    let error = unperceived
+        .add_hydrogens(&unperceived_perception, Default::default())
+        .expect_err("inferred counts need valence");
     assert_eq!(
-        unperceived.add_hydrogens(&unperceived_perception, Default::default()),
-        Err(HydrogenTransformError::MissingValencePerception)
+        error.kind(),
+        &ChemistryErrorKind::MissingPerception(PerceptionStep::Valence)
+    );
+    assert_eq!(
+        error.to_string(),
+        "Hydrogen counts are not perceived. Perceive valence first."
     );
     assert_eq!(unperceived, original);
 
@@ -223,11 +230,15 @@ fn add_hydrogens_is_transactional_for_missing_perception_and_resource_limits() {
         max_added_hydrogens: 3,
         ..AddHydrogensOptions::default()
     };
+    let error = perceived
+        .add_hydrogens(&perceived_perception, options)
+        .expect_err("four hydrogens exceed a limit of three");
+    let limit =
+        crate::diagnostics::LimitExceeded::new(crate::diagnostics::Resource::Hydrogens, 3, 4);
+    assert_eq!(error.kind(), &ChemistryErrorKind::Limit(limit));
     assert_eq!(
-        perceived.add_hydrogens(&perceived_perception, options),
-        Err(HydrogenTransformError::LimitExceeded(
-            crate::failure::LimitExceeded::new(crate::failure::Resource::Hydrogens, 3, 4)
-        ))
+        error.to_string(),
+        format!("Adding hydrogens exceeded its {}.", limit.describe())
     );
     assert_eq!(perceived, original);
 }
@@ -577,12 +588,22 @@ fn remove_hydrogens_is_transactional_when_encoded_count_overflows() {
     .expect("permissive valence perception");
     let original = molecule.clone();
 
+    let error = molecule
+        .remove_hydrogens(&perception)
+        .expect_err("256 hydrogens do not fit a count");
     assert_eq!(
-        molecule.remove_hydrogens(&perception),
-        Err(HydrogenTransformError::HydrogenCountOverflow {
+        error.kind(),
+        &ChemistryErrorKind::HydrogenCountOverflow {
             atom: parent,
             count: 256,
-        })
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "Atom {} needs 256 hydrogens. That count is too large to store.",
+            parent.index()
+        )
     );
     assert_eq!(molecule, original);
 }

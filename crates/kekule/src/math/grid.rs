@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::hash::{BuildHasherDefault, Hasher};
 
-use super::{Lattice, PeriodicCellError, Point3};
+use super::{Lattice, Point3};
+use crate::diagnostics::GeometryError;
 
 /// A grid cell, by its integer coordinates along each axis.
 pub(crate) type Cell = (i64, i64, i64);
@@ -350,12 +351,12 @@ impl<T: Copy> PointGrid<T> {
     /// coordinate by at most one bin. Candidates in a skewed cell still need
     /// exact nearest-image measurement.
     ///
-    /// Fails with [`PeriodicCellError::NumericalFailure`] for a cutoff that is not
-    /// positive or bins that are not finite.
-    pub(crate) fn periodic(lattice: &Lattice, cutoff: f64) -> Result<Self, PeriodicCellError> {
+    /// Fails with a [`GeometryError`] of kind `NumericalFailure` for a cutoff
+    /// that is not positive or bins that are not finite.
+    pub(crate) fn periodic(lattice: &Lattice, cutoff: f64) -> Result<Self, GeometryError> {
         let spans = lattice.reciprocal_norms().map(|norm| norm * cutoff);
         if cutoff <= 0.0 || spans.iter().any(|span| !span.is_finite() || *span <= 0.0) {
-            return Err(PeriodicCellError::NumericalFailure);
+            return Err(GeometryError::cell_numerical_failure());
         }
         let bins = spans.map(|span| {
             (1.0 / (span * (1.0 + 128.0 * f64::EPSILON)))
@@ -374,9 +375,9 @@ impl<T: Copy> PointGrid<T> {
 
     /// Adds `point` to a periodic grid, after the points already there.
     ///
-    /// Fails with [`PeriodicCellError::NumericalFailure`] when its fractional
-    /// coordinates are not finite or too large to wrap exactly.
-    pub(crate) fn insert(&mut self, point: Point3, payload: T) -> Result<(), PeriodicCellError> {
+    /// Fails with a [`GeometryError`] of kind `NumericalFailure` when its
+    /// fractional coordinates are not finite or too large to wrap exactly.
+    pub(crate) fn insert(&mut self, point: Point3, payload: T) -> Result<(), GeometryError> {
         let cell = self.locate(&point)?;
         let Index::Lists(lists) = &mut self.index else {
             unreachable!("only a periodic grid grows a point at a time");
@@ -413,7 +414,7 @@ impl<T: Copy> PointGrid<T> {
         self.locate(point).ok()
     }
 
-    fn locate(&self, point: &Point3) -> Result<Cell, PeriodicCellError> {
+    fn locate(&self, point: &Point3) -> Result<Cell, GeometryError> {
         match &self.space {
             Space::Open { low, scale, .. } => Ok(open_cell(*low, *scale, point)),
             Space::Periodic { lattice, bins } => {
@@ -422,7 +423,7 @@ impl<T: Copy> PointGrid<T> {
                     .iter()
                     .any(|value| value.abs() >= 2.0_f64.powi(48))
                 {
-                    return Err(PeriodicCellError::NumericalFailure);
+                    return Err(GeometryError::cell_numerical_failure());
                 }
                 let axis = |axis: usize| {
                     ((fractional[axis].rem_euclid(1.0) * bins[axis] as f64).floor() as i64)
@@ -596,9 +597,9 @@ impl<T: Copy> PointGrid<T> {
     /// Whether `test` holds for a point around `candidate`, passing the
     /// points to it in grid order until it does or fails.
     ///
-    /// Fails as `test` does, or with [`PeriodicCellError::NumericalFailure`]
-    /// when a periodic grid cannot wrap `candidate`.
-    pub(crate) fn try_any_near<E: From<PeriodicCellError>>(
+    /// Fails as `test` does, or with a [`GeometryError`] of kind
+    /// `NumericalFailure` when a periodic grid cannot wrap `candidate`.
+    pub(crate) fn try_any_near<E: From<GeometryError>>(
         &self,
         candidate: &Point3,
         test: impl FnMut(&Point3, T) -> Result<bool, E>,

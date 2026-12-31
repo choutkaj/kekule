@@ -2,13 +2,16 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::diagnostics::{Cancellation, Cancelled, LimitExceeded, Resource};
+use crate::diagnostics::{
+    AnalysisError, AnalysisErrorKind, Cancellation, Cancelled, LimitExceeded, Resource,
+};
 use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::structure::StructureView;
 use crate::topology::polymer::{self, BackboneRole, PolymerKind};
 use crate::topology::{AtomIndex, ChainIndex, ResidueClass, ResidueIndex, ResidueView, Topology};
 use crate::units::{Angle, MolarEnergy, ANGSTROM_PER_NM};
 
+use super::assignment::{dssp_cancelled, dssp_limit};
 use super::*;
 use crate::parallel::{map_ranges, map_weighted_ranges, Executor, Progress, Run};
 
@@ -21,8 +24,8 @@ const MIN_CHUNK: usize = 256;
 
 /// Polls `cancellation` on every [`Cancellation::POLL_STRIDE`]th `step` of a
 /// kernel loop.
-fn poll(cancellation: Option<&Cancellation>, step: usize) -> Result<(), DsspError> {
-    Cancellation::poll_every(cancellation, step).map_err(DsspError::Cancelled)
+fn poll(cancellation: Option<&Cancellation>, step: usize) -> Result<(), AnalysisError> {
+    Cancellation::poll_every(cancellation, step).map_err(dssp_cancelled)
 }
 
 const MAX_PEPTIDE_BOND_ANGSTROMS: f64 = 2.5;
@@ -210,19 +213,22 @@ pub(super) fn assign(
     structure: StructureView<'_>,
     options: DsspOptions,
     run: Run<'_>,
-) -> Result<DsspResult, DsspError> {
+) -> Result<DsspResult, AnalysisError> {
     let executor = run.executor();
     let cancellation = run.cancellation();
     // Reports `done` stages and polls the cancellation.
     let stage = |done: usize| {
         run.report(Progress::of(done, STAGES));
-        run.check().map_err(DsspError::Cancelled)
+        run.check().map_err(dssp_cancelled)
     };
     stage(0)?;
     let (mut residues, mut report, chain_segments) =
         extract_backbones(prepared, structure, options.limits, executor)?;
     if residues.is_empty() {
-        return Err(DsspError::NoAnalyzableProteinResidues);
+        return Err(AnalysisError::new(
+            AnalysisErrorKind::NoAnalyzableProteinResidues,
+            "No residue has a complete N, CA, C and O backbone.",
+        ));
     }
     stage(1)?;
 
@@ -604,7 +610,7 @@ fn extract_backbones(
     structure: StructureView<'_>,
     limits: DsspLimits,
     executor: &dyn Executor,
-) -> Result<(Vec<BackboneResidue>, DsspReport, usize), DsspError> {
+) -> Result<(Vec<BackboneResidue>, DsspReport, usize), AnalysisError> {
     let topology = structure.topology();
     let mut report = DsspReport {
         molecules_without_residues: prepared.molecules_without_residues.clone(),
@@ -647,7 +653,12 @@ fn extract_backbones(
     // Hydrogen placement follows extraction in DSSP, so any extraction
     // failure takes precedence.
     if let Some(residue) = degenerate {
-        return Err(DsspError::DegenerateBackboneGeometry { residue });
+        return Err(AnalysisError::new(
+            AnalysisErrorKind::DegenerateBackboneGeometry { residue },
+            format!(
+                "The preceding carbonyl bond of {residue} is degenerate. Its amide hydrogen cannot be placed."
+            ),
+        ));
     }
     Ok((residues, report, chain_segments))
 }
@@ -664,7 +675,7 @@ fn extract_chain<'p>(
     chain_segments: &mut usize,
     degenerate: &mut Option<ResidueIndex>,
     limits: DsspLimits,
-) -> Result<(), DsspError> {
+) -> Result<(), AnalysisError> {
     let mut previous = None;
     let mut forced_break = false;
 
@@ -676,9 +687,12 @@ fn extract_chain<'p>(
         };
         let prepared = backbone.prepared;
         let key = prepared.key;
-        let atoms = backbone
-            .atoms
-            .map_err(|atom| DsspError::AmbiguousBackboneAtom { residue: key, atom })?;
+        let atoms = backbone.atoms.map_err(|atom| {
+            AnalysisError::new(
+                AnalysisErrorKind::AmbiguousBackboneAtom { residue: key, atom },
+                format!("Residue {} has more than one {atom} atom.", key.index()),
+            )
+        })?;
         let missing = DSSP_BACKBONE
             .into_iter()
             .enumerate()
@@ -698,13 +712,16 @@ fn extract_chain<'p>(
             continue;
         }
         if residues.len() >= limits.max_residues {
-            return Err(DsspError::LimitExceeded(LimitExceeded::first_beyond(
+            return Err(dssp_limit(LimitExceeded::first_beyond(
                 Resource::Residues,
                 limits.max_residues,
             )));
         }
         if !backbone.representable {
-            return Err(DsspError::CoordinateOutOfRange { residue: key });
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::CoordinateOutOfRange { residue: key },
+                format!("A backbone coordinate of {key} is outside the DSSP range."),
+            ));
         }
 
         let [n, ca, c, o] = atoms.map(|atom| atom.expect("checked complete backbone"));
@@ -886,7 +903,7 @@ fn analyze_backbone(
     max_candidate_pairs: usize,
     executor: &dyn Executor,
     cancellation: Option<&Cancellation>,
-) -> Result<CandidatePairs, DsspError> {
+) -> Result<CandidatePairs, AnalysisError> {
     let grid = ca_grid(residues);
     let found = AtomicUsize::new(0);
     let shared = &*residues;
@@ -904,16 +921,15 @@ fn analyze_backbone(
     // incomplete whatever the other ranges found.
     if let Some(Err(cancelled)) = ranges
         .iter()
-        .find(|range| matches!(range, Err(DsspError::Cancelled(_))))
+        .find(|range| matches!(range, Err(error) if *error.kind() == AnalysisErrorKind::Cancelled))
     {
         return Err(cancelled.clone());
     }
     // DSSP finds every candidate before it evaluates any energy, so the
     // candidate limit takes precedence over an earlier range's energy error.
-    if let Some(Err(limit)) = ranges
-        .iter()
-        .find(|range| matches!(range, Err(DsspError::LimitExceeded(_))))
-    {
+    if let Some(Err(limit)) = ranges.iter().find(
+        |range| matches!(range, Err(error) if matches!(error.kind(), AnalysisErrorKind::Limit(_))),
+    ) {
         return Err(limit.clone());
     }
     let candidates = CandidatePairs {
@@ -956,7 +972,7 @@ fn analyze_range(
     found: &AtomicUsize,
     max_candidate_pairs: usize,
     cancellation: Option<&Cancellation>,
-) -> Result<RangeAnalysis, DsspError> {
+) -> Result<RangeAnalysis, AnalysisError> {
     let mut analysis = candidate_pairs(
         residues,
         grid,
@@ -1122,7 +1138,7 @@ fn candidate_pairs(
     found: &AtomicUsize,
     max_candidate_pairs: usize,
     cancellation: Option<&Cancellation>,
-) -> Result<RangeAnalysis, DsspError> {
+) -> Result<RangeAnalysis, AnalysisError> {
     let maximum_squared = MAX_CA_PAIR_DISTANCE_ANGSTROMS.powi(2);
     let mut analysis = RangeAnalysis {
         start: range.start,
@@ -1142,7 +1158,7 @@ fn candidate_pairs(
         });
         if found.fetch_add(partners.len(), Ordering::Relaxed) + partners.len() > max_candidate_pairs
         {
-            return Err(DsspError::LimitExceeded(LimitExceeded::first_beyond(
+            return Err(dssp_limit(LimitExceeded::first_beyond(
                 Resource::CandidatePairs,
                 max_candidate_pairs,
             )));
@@ -1160,7 +1176,7 @@ fn hydrogen_bond_energy(
     residues: &[BackboneResidue],
     donor: usize,
     acceptor: usize,
-) -> Result<Option<f64>, DsspError> {
+) -> Result<Option<f64>, AnalysisError> {
     if residues[donor].is_proline {
         return Ok(None);
     }
@@ -1174,9 +1190,11 @@ fn hydrogen_bond_energy(
         dssp_distance(residues[donor].n, residues[acceptor].o),
     ];
     if distances.iter().any(|distance| !distance.is_finite()) {
-        return Err(DsspError::NonFiniteGeometry {
-            residue: residues[donor].key,
-        });
+        let residue = residues[donor].key;
+        return Err(AnalysisError::new(
+            AnalysisErrorKind::NonFiniteGeometry { residue },
+            format!("A hydrogen-bond energy of donor {residue} is not finite."),
+        ));
     }
     let mut energy = if distances
         .iter()
@@ -1252,7 +1270,7 @@ fn calculate_beta_sheets(
     max_ladders: usize,
     executor: &dyn Executor,
     cancellation: Option<&Cancellation>,
-) -> Result<BetaSheets, DsspError> {
+) -> Result<BetaSheets, AnalysisError> {
     let found = map_ranges(executor, residues.len(), MIN_CHUNK, |range| {
         let mut found = Vec::new();
         for (local, first) in range.enumerate() {
@@ -1264,7 +1282,9 @@ fn calculate_beta_sheets(
         Ok(found)
     });
     // Cancellation is the only error of a range.
-    let found = found.into_iter().collect::<Result<Vec<_>, DsspError>>()?;
+    let found = found
+        .into_iter()
+        .collect::<Result<Vec<_>, AnalysisError>>()?;
     let mut bridges = Vec::<Bridge>::new();
     // A bridge extends the ladder whose last pair is its predecessor, one
     // residue back on its first strand. Bridges come in candidate order, so
@@ -1318,7 +1338,7 @@ fn calculate_beta_sheets(
             Some(ladder) => ladder,
             None => {
                 if bridges.len() >= max_ladders {
-                    return Err(DsspError::LimitExceeded(LimitExceeded::first_beyond(
+                    return Err(dssp_limit(LimitExceeded::first_beyond(
                         Resource::Ladders,
                         max_ladders,
                     )));
@@ -1353,7 +1373,7 @@ fn calculate_beta_sheets(
     });
     merge_bulges(residues, &mut bridges, cancellation)?;
     if bridges.len() > max_ladders {
-        return Err(DsspError::LimitExceeded(LimitExceeded::new(
+        return Err(dssp_limit(LimitExceeded::new(
             Resource::Ladders,
             max_ladders,
             bridges.len(),
@@ -1377,7 +1397,7 @@ fn merge_bulges(
     residues: &[BackboneResidue],
     bridges: &mut Vec<Bridge>,
     cancellation: Option<&Cancellation>,
-) -> Result<(), DsspError> {
+) -> Result<(), AnalysisError> {
     // A ladder continues another only if its first strand starts at most
     // five residues after the other's first strand ends, so later ladders
     // are found by where their first strand starts, which merging never

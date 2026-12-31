@@ -1,6 +1,7 @@
 //! Pairing atoms by their hierarchy labels.
 
 use kekule::alignment::*;
+use kekule::diagnostics::AnalysisErrorKind;
 use kekule::structure::Structure;
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::{mmcif, pdb, smiles};
@@ -171,7 +172,7 @@ fn labels_naming_several_atoms_are_refused_by_name() {
     let error =
         AtomCorrespondence::from_labels(&all(&moving), &all(&reference), LabelScheme::Author)
             .unwrap_err();
-    let AlignmentError::AmbiguousLabels { side, labels } = &error else {
+    let AnalysisErrorKind::AmbiguousLabels { side, labels } = error.kind() else {
         panic!("{error:?}");
     };
     assert_eq!(*side, CorrespondenceSide::Moving);
@@ -194,8 +195,8 @@ fn labels_naming_several_atoms_are_refused_by_name() {
         AtomCorrespondence::from_labels(&all(&reference), &all(&moving), LabelScheme::Author)
             .unwrap_err();
     assert!(matches!(
-        error,
-        AlignmentError::AmbiguousLabels {
+        error.kind(),
+        AnalysisErrorKind::AmbiguousLabels {
             side: CorrespondenceSide::Reference,
             ..
         }

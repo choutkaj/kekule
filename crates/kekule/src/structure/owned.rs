@@ -1,3 +1,4 @@
+use crate::diagnostics::EditError;
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3};
@@ -6,7 +7,7 @@ use crate::topology::{AtomIndex, AtomSelection, EditMap, Topology};
 
 use super::geometry_validation::check_atom_count;
 use super::view::StructureView;
-use super::{DenseArrayError, Geometry, GeometryMut, Positions, StructureError};
+use super::{Geometry, GeometryMut, Positions};
 
 /// One concrete structure of one topology.
 ///
@@ -76,7 +77,7 @@ impl Structure {
     pub fn new(
         topology: impl Into<Arc<Topology>>,
         positions: Positions,
-    ) -> Result<Self, StructureError> {
+    ) -> Result<Self, EditError> {
         Self::from_parts(topology, Geometry::new(positions))
     }
 
@@ -84,12 +85,12 @@ impl Structure {
     ///
     /// # Errors
     ///
-    /// [`StructureError::Positions`] when the geometry does not have a
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when the geometry does not have a
     /// position per atom of `topology`.
     pub fn from_parts(
         topology: impl Into<Arc<Topology>>,
         geometry: Geometry,
-    ) -> Result<Self, StructureError> {
+    ) -> Result<Self, EditError> {
         let topology = topology.into();
         check_atom_count(geometry.atom_count(), &topology)?;
         Ok(Self::from_matching(topology, geometry))
@@ -146,7 +147,7 @@ impl Structure {
         topology: impl Into<Arc<Topology>>,
         map: &EditMap,
         added: &[Point3],
-    ) -> Result<Self, StructureError> {
+    ) -> Result<Self, EditError> {
         let topology = topology.into();
         let geometry = self.geometry.remap(map, &topology, added)?;
         Ok(Self::from_matching(topology, geometry))
@@ -185,8 +186,8 @@ impl Structure {
     ///
     /// # Errors
     ///
-    /// [`StructureError::Topology`] when [`Topology::subset`] fails.
-    pub fn subset(&self, selection: &AtomSelection) -> Result<Self, StructureError> {
+    /// The error of [`Topology::subset`] when it fails.
+    pub fn subset(&self, selection: &AtomSelection) -> Result<Self, EditError> {
         let (topology, map) = self.topology.subset(selection)?;
         let mut geometry = self.geometry.remap(&map, &topology, &[])?;
         geometry.data_in_place().properties.owner_mut().clear();
@@ -204,13 +205,9 @@ impl Structure {
     ///
     /// # Errors
     ///
-    /// Returns [`StructureError::InvalidAtomId`] when `atom` is not in the topology
-    /// and [`StructureError::Positions`] when the position is not finite.
-    pub fn set_position(
-        &mut self,
-        atom: AtomIndex,
-        position: Point3,
-    ) -> Result<(), StructureError> {
+    /// Returns [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when `atom` is not in the topology
+    /// and [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) when the position is not finite.
+    pub fn set_position(&mut self, atom: AtomIndex, position: Point3) -> Result<(), EditError> {
         let index = atom_index(&self.topology, atom)?;
         self.geometry.set_position_at(index, position)
     }
@@ -220,35 +217,31 @@ impl Structure {
     pub fn set_atom_positions(
         &mut self,
         values: impl IntoIterator<Item = (AtomIndex, Point3)>,
-    ) -> Result<(), StructureError> {
+    ) -> Result<(), EditError> {
         let staged = values
             .into_iter()
             .map(|(atom, position)| {
                 let index = atom_index(&self.topology, atom)?.index();
                 let point = position;
                 if !point.is_finite() {
-                    return Err(DenseArrayError::NonFinite { index }.into());
+                    return Err(EditError::non_finite_row(index));
                 }
                 Ok((index, point))
             })
-            .collect::<Result<Vec<_>, StructureError>>()?;
+            .collect::<Result<Vec<_>, EditError>>()?;
         if staged.is_empty() {
             return Ok(());
         }
-        Ok(self
-            .geometry
+        self.geometry
             .data_in_place()
             .positions
-            .set_canonical_batch(&staged)?)
+            .set_canonical_batch(&staged)
     }
 }
 
-pub(super) fn atom_index(
-    topology: &Topology,
-    atom: AtomIndex,
-) -> Result<AtomIndex, StructureError> {
+pub(super) fn atom_index(topology: &Topology, atom: AtomIndex) -> Result<AtomIndex, EditError> {
     topology
         .atom(atom)
         .map(|_| atom)
-        .ok_or(StructureError::InvalidAtomId(atom))
+        .ok_or_else(|| EditError::atom_not_in_structure(atom))
 }

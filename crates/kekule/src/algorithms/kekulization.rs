@@ -8,10 +8,9 @@
 //! set by the caller, so that each caller keeps its own deterministic choice
 //! of form.
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fmt;
 use std::ops::ControlFlow;
 
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::{ChemistryError, ChemistryErrorKind, LimitExceeded, Resource};
 use crate::molecule::{Atom, BondOrder, Graph, ImplicitHydrogens};
 use crate::topology::{AtomIndex, BondIndex, Topology};
 
@@ -174,36 +173,24 @@ pub(crate) fn breadth_first_sequence(
 /// source-aromatic bonds.
 const MAX_AROMATIC_LOCALIZATION_MATCHING_STATES: usize = 100_000;
 
-/// Aromatic bonds that cannot be localized.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AromaticLocalizationError {
-    /// The component of `atom` has no Kekulé form under the fixed rules.
-    NoKekuleForm(AtomIndex),
-    /// Localizing the component of `atom` examined too many matching states.
-    LimitExceeded {
-        /// The first atom of the component being localized.
-        atom: AtomIndex,
-        /// The exceeded bound of examined matching states.
-        limit: LimitExceeded,
-    },
+/// The aromatic bonds at `atom` have no Kekulé form.
+fn no_kekule_form(atom: AtomIndex) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::NoKekuleForm(atom),
+        format!("The aromatic bonds at {atom} cannot be localized."),
+    )
 }
 
-impl fmt::Display for AromaticLocalizationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NoKekuleForm(atom) => {
-                write!(f, "The aromatic bonds at {atom} cannot be localized.")
-            }
-            Self::LimitExceeded { atom, limit } => write!(
-                f,
-                "Localizing the aromatic bonds at {atom} exceeded its {}.",
-                limit.describe()
-            ),
-        }
-    }
+/// Localizing the aromatic bonds at `atom` exceeded `limit`.
+fn localization_limit(atom: AtomIndex, limit: LimitExceeded) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Limit(limit),
+        format!(
+            "Localizing the aromatic bonds at {atom} exceeded its {}.",
+            limit.describe()
+        ),
+    )
 }
-
-impl std::error::Error for AromaticLocalizationError {}
 
 /// The Kekulé orders of `aromatic_bonds`, which a source states as
 /// aromatic: the single or double order of each, in bond order, for an
@@ -244,14 +231,14 @@ impl std::error::Error for AromaticLocalizationError {}
 ///
 /// # Errors
 ///
-/// [`AromaticLocalizationError::NoKekuleForm`] for a component of aromatic
-/// bonds without a Kekulé form under these rules, and
-/// [`AromaticLocalizationError::LimitExceeded`] for one whose search
-/// examines too many states.
+/// A [`ChemistryError`] of kind [`NoKekuleForm`](ChemistryErrorKind::NoKekuleForm)
+/// for a component of aromatic bonds without a Kekulé form under these
+/// rules, and of kind [`Limit`](ChemistryErrorKind::Limit) for one whose
+/// search examines too many states.
 pub fn localize_aromatic_bonds(
     molecule: &Topology,
     aromatic_bonds: &BTreeSet<BondIndex>,
-) -> Result<Vec<(BondIndex, BondOrder)>, AromaticLocalizationError> {
+) -> Result<Vec<(BondIndex, BondOrder)>, ChemistryError> {
     let graph = molecule.graph();
     let mut orders = Vec::with_capacity(aromatic_bonds.len());
     for component in source_aromatic_bond_components(graph, aromatic_bonds) {
@@ -262,7 +249,7 @@ pub fn localize_aromatic_bonds(
             MAX_AROMATIC_LOCALIZATION_MATCHING_STATES,
         )?
         else {
-            return Err(AromaticLocalizationError::NoKekuleForm(component[0]));
+            return Err(no_kekule_form(component[0]));
         };
         orders.extend(component_orders);
     }
@@ -283,7 +270,7 @@ fn try_localize_aromatic_component_with_limit(
     component: &[AtomIndex],
     aromatic_bonds: &BTreeSet<BondIndex>,
     max_matching_states: usize,
-) -> Result<Option<Vec<(BondIndex, BondOrder)>>, AromaticLocalizationError> {
+) -> Result<Option<Vec<(BondIndex, BondOrder)>>, ChemistryError> {
     let component_atoms = component.iter().copied().collect::<BTreeSet<_>>();
     let slots = molecule.atom_count();
     let mut demand = vec![false; slots];
@@ -362,14 +349,10 @@ fn try_localize_aromatic_component_with_limit(
         }
         examined_states = examined_states.saturating_add(1);
         if examined_states > max_matching_states {
-            return Err(AromaticLocalizationError::LimitExceeded {
-                atom: component[0],
-                limit: LimitExceeded::new(
-                    Resource::SearchStates,
-                    max_matching_states,
-                    examined_states,
-                ),
-            });
+            return Err(localization_limit(
+                component[0],
+                LimitExceeded::new(Resource::SearchStates, max_matching_states, examined_states),
+            ));
         }
         Ok(())
     })?;

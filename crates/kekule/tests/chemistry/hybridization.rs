@@ -10,11 +10,12 @@
 use kekule::topology::Topology;
 use std::error::Error;
 
+use kekule::diagnostics::ChemistryErrorKind;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityOptions};
 use kekule::perception::conjugation::perceive_conjugation;
 use kekule::perception::hybridization::{atom_hybridizations, Hybridization};
-use kekule::perception::{Perceived, Perception, PerceptionErrorKind, PerceptionStep};
+use kekule::perception::{Perceived, Perception, PerceptionStep};
 use kekule::smiles;
 use kekule::topology::AtomIndex;
 
@@ -250,7 +251,7 @@ fn a_dative_bond_without_exactly_one_metal_fails() {
             Perceived::new(&molecule, &perception).unwrap(),
         )
         .unwrap_err();
-        let PerceptionErrorKind::UndirectedDativeBond { bond, atoms } = error.kind() else {
+        let ChemistryErrorKind::UndirectedDativeBond { bond, atoms } = *error.kind() else {
             panic!("{error:?}");
         };
         let (a, b) = molecule.bond(bond).unwrap().endpoints();
@@ -291,10 +292,9 @@ fn hybridization_needs_conjugation_and_hydrogen_counts() {
     let molecule = smiles::to_topology("CC").unwrap();
     let empty = Perception::empty(&molecule);
     let error = atom_hybridizations(Perceived::new(&molecule, &empty).unwrap()).unwrap_err();
-    assert_eq!(error.step(), PerceptionStep::Hybridization);
     assert_eq!(
         error.kind(),
-        PerceptionErrorKind::Missing(PerceptionStep::Conjugation)
+        &ChemistryErrorKind::MissingPerception(PerceptionStep::Conjugation)
     );
     assert_eq!(
         error.to_string(),

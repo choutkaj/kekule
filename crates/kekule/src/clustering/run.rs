@@ -4,7 +4,7 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::parallel::{Executor, Progress, Run};
 
-use super::ClusteringError;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 
 /// Atom pairs fitted between two checkpoints: under a millisecond of work.
 const CHECKPOINT_WORK: usize = 1 << 14;
@@ -28,7 +28,7 @@ impl<'r> Tracker<'r> {
         run: Run<'r>,
         total: usize,
         pair_count: usize,
-    ) -> Result<Self, ClusteringError> {
+    ) -> Result<Self, AnalysisError> {
         let tracker = Self {
             run,
             total,
@@ -55,13 +55,16 @@ impl<'r> Tracker<'r> {
     }
 
     /// Fails once cancellation has been requested.
-    pub(super) fn poll(&self) -> Result<(), ClusteringError> {
-        self.run.check().map_err(ClusteringError::Cancelled)
+    pub(super) fn poll(&self) -> Result<(), AnalysisError> {
+        self.run.check().map_err(|cancelled| {
+            AnalysisError::new(AnalysisErrorKind::Cancelled, "Clustering stopped.")
+                .with_source(cancelled)
+        })
     }
 
     /// Counts `completed` more units done, reports the new count, and polls
     /// cancellation.
-    pub(super) fn checkpoint(&self, completed: usize) -> Result<(), ClusteringError> {
+    pub(super) fn checkpoint(&self, completed: usize) -> Result<(), AnalysisError> {
         self.finish(completed);
         self.poll()
     }

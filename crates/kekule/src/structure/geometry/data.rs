@@ -1,14 +1,12 @@
 //! [`GeometryData`]: the state a [`super::Geometry`] shares, and the row
 //! operations of drafts that stage it.
 
-use crate::diagnostics::{Countable, LengthMismatch};
+use crate::diagnostics::{Countable, EditError, LengthMismatch};
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3, RigidTransform};
 use crate::structure::scalars::AtomScalars;
-use crate::structure::{
-    DenseArrayError, Forces, GeometryProperties, Positions, StructureError, Velocities,
-};
+use crate::structure::{Forces, GeometryProperties, Positions, Velocities};
 use crate::topology::{EditMap, Topology};
 use crate::units::Time;
 
@@ -64,7 +62,7 @@ impl GeometryData {
     }
 
     /// Positions and the cell move; velocities and forces rotate.
-    pub(crate) fn transformed(&self, transform: RigidTransform) -> Result<Self, StructureError> {
+    pub(crate) fn transformed(&self, transform: RigidTransform) -> Result<Self, EditError> {
         let rotate = |vector| transform.transform_vector(vector);
         Ok(Self {
             cell: transform_cell(self.cell, transform)?,
@@ -110,14 +108,12 @@ impl GeometryData {
     }
 
     /// Checks that a per-atom array has one row per atom.
-    pub(crate) fn check_len(&self, actual: usize) -> Result<(), StructureError> {
+    pub(crate) fn check_len(&self, actual: usize) -> Result<(), EditError> {
         if actual != self.positions.len() {
-            return Err(StructureError::Positions(Box::new(
-                DenseArrayError::CountMismatch(LengthMismatch::new(
-                    Countable::Row,
-                    self.positions.len(),
-                    actual,
-                )),
+            return Err(EditError::length_mismatch(LengthMismatch::new(
+                Countable::Row,
+                self.positions.len(),
+                actual,
             )));
         }
         Ok(())
@@ -132,37 +128,34 @@ impl GeometryData {
         map: &EditMap,
         topology: &Topology,
         added: &[Point3],
-    ) -> Result<Self, StructureError> {
+    ) -> Result<Self, EditError> {
         let source = map.source_atom_count();
         if self.positions.len() != source {
-            return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
+            return Err(EditError::length_mismatch(LengthMismatch::new(
                 Countable::Position,
                 source,
                 self.positions.len(),
-            ))
-            .into());
+            )));
         }
         if added.len() != map.added_atom_count() {
-            return Err(StructureError::AddedPositionCountMismatch(
-                LengthMismatch::new(Countable::Position, map.added_atom_count(), added.len()),
-            ));
+            return Err(EditError::length_mismatch(LengthMismatch::new(
+                Countable::Position,
+                map.added_atom_count(),
+                added.len(),
+            )));
         }
         if map.atom_count() != topology.atom_count() {
-            return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
+            return Err(EditError::length_mismatch(LengthMismatch::new(
                 Countable::Atom,
                 topology.atom_count(),
                 map.atom_count(),
-            ))
-            .into());
+            )));
         }
         if !added.is_empty() && (self.velocities.is_some() || self.forces.is_some()) {
-            return Err(StructureError::AddedAtomDynamics { added: added.len() });
+            return Err(EditError::added_atom_dynamics(added.len()));
         }
         if let Some(index) = added.iter().position(|point| !point.is_finite()) {
-            return Err(DenseArrayError::NonFinite {
-                index: source + index,
-            }
-            .into());
+            return Err(EditError::non_finite_row(source + index));
         }
         let mut rows = vec![None; map.atom_count()];
         for (old, new) in map.atoms().iter().enumerate().take(source) {
@@ -203,12 +196,12 @@ impl Geometry {
     ///
     /// # Errors
     ///
-    /// [`StructureError::Positions`] when a part's positions do not match
-    /// its geometry, and [`StructureError::Property`] when two parts hold a
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when a part's positions do not match
+    /// its geometry, and a property error when two parts hold a
     /// property column of the same key with different types.
     pub(crate) fn concatenated<'a>(
         parts: impl IntoIterator<Item = (&'a Geometry, Vec<Point3>)>,
-    ) -> Result<Self, StructureError> {
+    ) -> Result<Self, EditError> {
         let mut data = GeometryData::default();
         let mut occupancies = Vec::new();
         let mut b_factors = Vec::new();
@@ -263,13 +256,13 @@ impl Geometry {
 fn transform_positions(
     positions: &Positions,
     transform: RigidTransform,
-) -> Result<Positions, StructureError> {
+) -> Result<Positions, EditError> {
     let points = positions
         .values()
         .iter()
         .map(|point| transform.transform_point(*point))
         .collect::<Vec<_>>();
-    Ok(Positions::from_nm(points)?)
+    Positions::from_nm(points)
 }
 
 /// Moves a cell with its atoms: its vectors turned, its origin turned and
@@ -277,7 +270,7 @@ fn transform_positions(
 pub(crate) fn transform_cell(
     cell: Option<PeriodicCell>,
     transform: RigidTransform,
-) -> Result<Option<PeriodicCell>, StructureError> {
-    cell.map(|cell| Ok(cell.transformed(transform)?))
+) -> Result<Option<PeriodicCell>, EditError> {
+    cell.map(|cell| cell.transformed(transform).map_err(EditError::cell))
         .transpose()
 }

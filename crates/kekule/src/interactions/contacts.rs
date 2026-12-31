@@ -5,11 +5,13 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::diagnostics::TopologyMismatch;
+#[cfg(doc)]
+use crate::diagnostics::GeometryErrorKind;
+use crate::diagnostics::{EditError, GeometryError, TopologyMismatch};
 use crate::math::{Point3, PointGrid};
 use crate::structure::observation::{merged_total, next_total, observations, observe_each};
-use crate::structure::{AsStructureView, MergeMismatch, ObservationError, StructureSet};
-use crate::topology::{AtomIndex, AtomSelection, SelectionError, Topology};
+use crate::structure::{AsStructureView, MergeMismatch, StructureSet};
+use crate::topology::{AtomIndex, AtomSelection, Topology};
 use crate::units::Length;
 
 /// The relative margin around the squared cutoff within which a contact is
@@ -46,37 +48,37 @@ impl ContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::InvalidCutoff`] when `cutoff` is not finite and
-    /// nonnegative, [`ObservationError::EmptySelection`] for no pairs,
-    /// [`ObservationError::Selection`] for an atom not in `topology`,
-    /// [`ObservationError::SelfPair`] for a pair naming one atom twice, and
-    /// [`ObservationError::DuplicatePair`] for a repeated unordered pair.
+    /// Returns [`GeometryErrorKind::InvalidCutoff`] when `cutoff` is not finite and
+    /// nonnegative, [`GeometryErrorKind::EmptySelection`] for no pairs,
+    /// [`GeometryErrorKind::InvalidSelection`] for an atom not in `topology`,
+    /// [`GeometryErrorKind::SelfPair`] for a pair naming one atom twice, and
+    /// [`GeometryErrorKind::DuplicatePair`] for a repeated unordered pair.
     pub fn new(
         topology: &Arc<Topology>,
         pairs: impl IntoIterator<Item = (AtomIndex, AtomIndex)>,
         cutoff: Length,
-    ) -> Result<Self, ObservationError> {
+    ) -> Result<Self, GeometryError> {
         if !cutoff.is_finite() || cutoff < Length::ZERO {
-            return Err(ObservationError::InvalidCutoff);
+            return Err(GeometryError::invalid_contact_cutoff());
         }
         let pairs = pairs.into_iter().collect::<Vec<_>>();
         if pairs.is_empty() {
-            return Err(ObservationError::EmptySelection);
+            return Err(GeometryError::empty_selection());
         }
         let mut seen = BTreeSet::new();
         for (pair, &(a, b)) in pairs.iter().enumerate() {
             for atom in [a, b] {
                 if atom.index() >= topology.atom_count() {
-                    return Err(ObservationError::Selection(SelectionError::InvalidAtom(
-                        atom,
-                    )));
+                    return Err(GeometryError::invalid_selection(
+                        EditError::atom_not_in_topology(atom),
+                    ));
                 }
             }
             if a == b {
-                return Err(ObservationError::SelfPair { pair });
+                return Err(GeometryError::self_pair(pair));
             }
             if !seen.insert((a.min(b), a.max(b))) {
-                return Err(ObservationError::DuplicatePair { pair });
+                return Err(GeometryError::duplicate_pair(pair));
             }
         }
         let count = pairs.len();
@@ -96,21 +98,21 @@ impl ContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::InvalidWeight`] when `weight` is not finite
-    /// and positive, [`ObservationError::WeightOverflow`] when the total weight
-    /// would leave the finite range, [`ObservationError::TopologyMismatch`]
+    /// Returns [`GeometryErrorKind::InvalidWeight`] when `weight` is not finite
+    /// and positive, [`GeometryErrorKind::WeightOverflow`] when the total weight
+    /// would leave the finite range, [`GeometryErrorKind::TopologyMismatch`]
     /// when the structure does not share the accumulator's layout, and
-    /// [`ObservationError::NumericalFailure`] when a distance is not finite.
+    /// [`GeometryErrorKind::StatisticOverflow`] when a distance is not finite.
     pub fn observe(
         &mut self,
         index: usize,
         structure: &(impl AsStructureView + ?Sized),
         weight: f64,
-    ) -> Result<(), ObservationError> {
+    ) -> Result<(), GeometryError> {
         let structure = structure.as_structure_view();
         let total = next_total(index, self.total_weight, weight)?;
         if !self.topology.shares_layout(structure.topology()) {
-            return Err(ObservationError::TopologyMismatch(
+            return Err(GeometryError::topology_mismatch(
                 TopologyMismatch::Observation(index),
             ));
         }
@@ -138,7 +140,7 @@ impl ContactOccupancyAccumulator {
             } else {
                 let distance = delta.x.hypot(delta.y).hypot(delta.z);
                 if !distance.is_finite() {
-                    return Err(ObservationError::NumericalFailure { index, atom: a });
+                    return Err(GeometryError::statistic_overflow(index, a));
                 }
                 distance <= cutoff
             };
@@ -177,21 +179,21 @@ impl ContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::MergeMismatch`] when `other` measures atoms
+    /// Returns [`GeometryErrorKind::MergeMismatch`] when `other` measures atoms
     /// of another topology layout ([`MergeMismatch::Topology`]), other pairs
     /// or the same pairs in another order ([`MergeMismatch::Pairs`]), or at
     /// another cutoff ([`MergeMismatch::Cutoff`]), and
-    /// [`ObservationError::MergeWeightOverflow`] when the total weight would
+    /// [`GeometryErrorKind::MergeWeightOverflow`] when the total weight would
     /// leave the finite range.
-    pub fn merge(&mut self, other: &Self) -> Result<(), ObservationError> {
+    pub fn merge(&mut self, other: &Self) -> Result<(), GeometryError> {
         if !self.topology.shares_layout(&other.topology) {
-            return Err(ObservationError::MergeMismatch(MergeMismatch::Topology));
+            return Err(GeometryError::merge_mismatch(MergeMismatch::Topology));
         }
         if self.pairs != other.pairs {
-            return Err(ObservationError::MergeMismatch(MergeMismatch::Pairs));
+            return Err(GeometryError::merge_mismatch(MergeMismatch::Pairs));
         }
         if self.cutoff.as_nm() != other.cutoff.as_nm() {
-            return Err(ObservationError::MergeMismatch(MergeMismatch::Cutoff));
+            return Err(GeometryError::merge_mismatch(MergeMismatch::Cutoff));
         }
         let total = merged_total(self.total_weight, other.total_weight)?;
         // Each sum stays at most its total, as for observations, so a finite
@@ -208,10 +210,10 @@ impl ContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::NoObservations`] when nothing was observed.
-    pub fn finish(self) -> Result<ContactOccupancyResult, ObservationError> {
+    /// Returns [`GeometryErrorKind::NoObservations`] when nothing was observed.
+    pub fn finish(self) -> Result<ContactOccupancyResult, GeometryError> {
         if self.observations == 0 {
-            return Err(ObservationError::NoObservations);
+            return Err(GeometryError::no_observations());
         }
         Ok(ContactOccupancyResult {
             topology: self.topology,
@@ -433,54 +435,54 @@ impl GroupContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::InvalidCutoff`] when `cutoff` is not finite and
-    /// nonnegative, [`ObservationError::Selection`] for a group whose topology
-    /// does not share `topology`'s layout, [`ObservationError::EmptyGroup`] for
-    /// a group with no atom, [`ObservationError::EmptySelection`] for no pairs,
-    /// [`ObservationError::UnknownGroup`] for a pair naming a group past the
-    /// last, [`ObservationError::SelfPair`] for a pair naming one group twice,
-    /// [`ObservationError::DuplicatePair`] for a repeated unordered pair, and
-    /// [`ObservationError::OverlappingGroups`] for a pair of groups sharing an
+    /// Returns [`GeometryErrorKind::InvalidCutoff`] when `cutoff` is not finite and
+    /// nonnegative, [`GeometryErrorKind::InvalidSelection`] for a group whose topology
+    /// does not share `topology`'s layout, [`GeometryErrorKind::EmptyGroup`] for
+    /// a group with no atom, [`GeometryErrorKind::EmptySelection`] for no pairs,
+    /// [`GeometryErrorKind::UnknownGroup`] for a pair naming a group past the
+    /// last, [`GeometryErrorKind::SelfPair`] for a pair naming one group twice,
+    /// [`GeometryErrorKind::DuplicatePair`] for a repeated unordered pair, and
+    /// [`GeometryErrorKind::OverlappingGroups`] for a pair of groups sharing an
     /// atom.
     pub fn new(
         topology: &Arc<Topology>,
         groups: impl IntoIterator<Item = AtomSelection>,
         pairs: impl IntoIterator<Item = (usize, usize)>,
         cutoff: Length,
-    ) -> Result<Self, ObservationError> {
+    ) -> Result<Self, GeometryError> {
         if !cutoff.is_finite() || cutoff < Length::ZERO {
-            return Err(ObservationError::InvalidCutoff);
+            return Err(GeometryError::invalid_contact_cutoff());
         }
         let groups = groups.into_iter().collect::<Vec<_>>();
         for (group, selection) in groups.iter().enumerate() {
             selection
                 .ensure_compatible(topology)
-                .map_err(ObservationError::Selection)?;
+                .map_err(GeometryError::invalid_selection)?;
             if selection.is_empty() {
-                return Err(ObservationError::EmptyGroup { group });
+                return Err(GeometryError::empty_group(group));
             }
         }
         let pairs = pairs.into_iter().collect::<Vec<_>>();
         if pairs.is_empty() {
-            return Err(ObservationError::EmptySelection);
+            return Err(GeometryError::empty_selection());
         }
         let mut seen = BTreeSet::new();
         let mut paired = vec![false; groups.len()];
         for (pair, &(a, b)) in pairs.iter().enumerate() {
             if a >= groups.len() || b >= groups.len() {
-                return Err(ObservationError::UnknownGroup { pair });
+                return Err(GeometryError::unknown_group(pair));
             }
             if a == b {
-                return Err(ObservationError::SelfPair { pair });
+                return Err(GeometryError::self_pair(pair));
             }
             if !seen.insert((a.min(b), a.max(b))) {
-                return Err(ObservationError::DuplicatePair { pair });
+                return Err(GeometryError::duplicate_pair(pair));
             }
             if !groups[a]
                 .is_disjoint(&groups[b])
-                .map_err(ObservationError::Selection)?
+                .map_err(GeometryError::invalid_selection)?
             {
-                return Err(ObservationError::OverlappingGroups { pair });
+                return Err(GeometryError::overlapping_groups(pair));
             }
             paired[a] = true;
             paired[b] = true;
@@ -523,11 +525,11 @@ impl GroupContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::InvalidWeight`] when `weight` is not finite
-    /// and positive, [`ObservationError::WeightOverflow`] when the total weight
-    /// would leave the finite range, [`ObservationError::TopologyMismatch`]
+    /// Returns [`GeometryErrorKind::InvalidWeight`] when `weight` is not finite
+    /// and positive, [`GeometryErrorKind::WeightOverflow`] when the total weight
+    /// would leave the finite range, [`GeometryErrorKind::TopologyMismatch`]
     /// when the structure does not share the accumulator's layout, and
-    /// [`ObservationError::NumericalFailure`], naming the first atom of the
+    /// [`GeometryErrorKind::StatisticOverflow`], naming the first atom of the
     /// pair's first group, when the diagonal of a pair's joint bounding box
     /// is not finite (for one-atom groups, their distance).
     pub fn observe(
@@ -535,11 +537,11 @@ impl GroupContactOccupancyAccumulator {
         index: usize,
         structure: &(impl AsStructureView + ?Sized),
         weight: f64,
-    ) -> Result<(), ObservationError> {
+    ) -> Result<(), GeometryError> {
         let structure = structure.as_structure_view();
         let total = next_total(index, self.total_weight, weight)?;
         if !self.topology.shares_layout(structure.topology()) {
-            return Err(ObservationError::TopologyMismatch(
+            return Err(GeometryError::topology_mismatch(
                 TopologyMismatch::Observation(index),
             ));
         }
@@ -565,10 +567,10 @@ impl GroupContactOccupancyAccumulator {
             // Every distance between the groups is at most the diagonal of
             // their joint bounding box, as rounded.
             if !diagonal(scratch.bounds[a], scratch.bounds[b]).is_finite() {
-                return Err(ObservationError::NumericalFailure {
+                return Err(GeometryError::statistic_overflow(
                     index,
-                    atom: self.groups[a].indices()[0],
-                });
+                    self.groups[a].indices()[0],
+                ));
             }
             *hit = if apart(scratch.bounds[a], scratch.bounds[b], cutoff) {
                 false
@@ -635,26 +637,26 @@ impl GroupContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::MergeMismatch`] when `other` measures atoms
+    /// Returns [`GeometryErrorKind::MergeMismatch`] when `other` measures atoms
     /// of another topology layout ([`MergeMismatch::Topology`]), other groups
     /// or the same groups in another order ([`MergeMismatch::Groups`]), other
     /// pairs or the same pairs in another order or orientation
     /// ([`MergeMismatch::Pairs`]), or at another cutoff
     /// ([`MergeMismatch::Cutoff`]), and
-    /// [`ObservationError::MergeWeightOverflow`] when the total weight would
+    /// [`GeometryErrorKind::MergeWeightOverflow`] when the total weight would
     /// leave the finite range.
-    pub fn merge(&mut self, other: &Self) -> Result<(), ObservationError> {
+    pub fn merge(&mut self, other: &Self) -> Result<(), GeometryError> {
         if !self.topology.shares_layout(&other.topology) {
-            return Err(ObservationError::MergeMismatch(MergeMismatch::Topology));
+            return Err(GeometryError::merge_mismatch(MergeMismatch::Topology));
         }
         if self.groups != other.groups {
-            return Err(ObservationError::MergeMismatch(MergeMismatch::Groups));
+            return Err(GeometryError::merge_mismatch(MergeMismatch::Groups));
         }
         if self.pairs != other.pairs {
-            return Err(ObservationError::MergeMismatch(MergeMismatch::Pairs));
+            return Err(GeometryError::merge_mismatch(MergeMismatch::Pairs));
         }
         if self.cutoff.as_nm() != other.cutoff.as_nm() {
-            return Err(ObservationError::MergeMismatch(MergeMismatch::Cutoff));
+            return Err(GeometryError::merge_mismatch(MergeMismatch::Cutoff));
         }
         let total = merged_total(self.total_weight, other.total_weight)?;
         for (sum, theirs) in self.contact_weights.iter_mut().zip(&other.contact_weights) {
@@ -669,10 +671,10 @@ impl GroupContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::NoObservations`] when nothing was observed.
-    pub fn finish(self) -> Result<GroupContactOccupancyResult, ObservationError> {
+    /// Returns [`GeometryErrorKind::NoObservations`] when nothing was observed.
+    pub fn finish(self) -> Result<GroupContactOccupancyResult, GeometryError> {
         if self.observations == 0 {
-            return Err(ObservationError::NoObservations);
+            return Err(GeometryError::no_observations());
         }
         Ok(GroupContactOccupancyResult {
             topology: self.topology,
@@ -774,8 +776,9 @@ impl StructureSet {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::LogWeights`] when `log_weights` do not fit
-    /// the set, [`ObservationError::NoObservations`] when no geometry is
+    /// Returns [`GeometryErrorKind::LogWeightCount`] or
+    /// [`GeometryErrorKind::NonFiniteLogWeight`] when `log_weights` do not fit
+    /// the set, [`GeometryErrorKind::NoObservations`] when no geometry is
     /// observed, and the errors of [`ContactOccupancyAccumulator::new`] and
     /// [`ContactOccupancyAccumulator::observe`].
     pub fn contact_occupancy(
@@ -783,7 +786,7 @@ impl StructureSet {
         pairs: impl IntoIterator<Item = (AtomIndex, AtomIndex)>,
         cutoff: Length,
         log_weights: Option<&[Option<f64>]>,
-    ) -> Result<ContactOccupancyResult, ObservationError> {
+    ) -> Result<ContactOccupancyResult, GeometryError> {
         let observations = observations(self.len(), log_weights)?;
         let mut accumulator =
             ContactOccupancyAccumulator::new(&self.shared_topology(), pairs, cutoff)?;
@@ -799,8 +802,9 @@ impl StructureSet {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::LogWeights`] when `log_weights` do not fit
-    /// the set, [`ObservationError::NoObservations`] when no geometry is
+    /// Returns [`GeometryErrorKind::LogWeightCount`] or
+    /// [`GeometryErrorKind::NonFiniteLogWeight`] when `log_weights` do not fit
+    /// the set, [`GeometryErrorKind::NoObservations`] when no geometry is
     /// observed, and the errors of [`GroupContactOccupancyAccumulator::new`] and
     /// [`GroupContactOccupancyAccumulator::observe`].
     pub fn group_contact_occupancy(
@@ -809,7 +813,7 @@ impl StructureSet {
         pairs: impl IntoIterator<Item = (usize, usize)>,
         cutoff: Length,
         log_weights: Option<&[Option<f64>]>,
-    ) -> Result<GroupContactOccupancyResult, ObservationError> {
+    ) -> Result<GroupContactOccupancyResult, GeometryError> {
         let observations = observations(self.len(), log_weights)?;
         let mut accumulator =
             GroupContactOccupancyAccumulator::new(&self.shared_topology(), groups, pairs, cutoff)?;

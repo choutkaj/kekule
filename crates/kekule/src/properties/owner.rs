@@ -1,6 +1,7 @@
 //! Properties of an owner as a whole.
 
-use super::{PropertyError, PropertyKey, PropertyValue};
+use super::{PropertyKey, PropertyValue};
+use crate::diagnostics::EditError;
 use std::collections::BTreeMap;
 
 /// Owner-level scalar annotations, keyed deterministically.
@@ -47,13 +48,13 @@ impl OwnerProperties {
     ///
     /// # Errors
     ///
-    /// [`PropertyError::NonFiniteValue`] with `index: None` for a NaN or
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) with `index: None` for a NaN or
     /// infinite real value; nothing is stored.
     pub fn insert(
         &mut self,
         key: PropertyKey,
         value: PropertyValue,
-    ) -> Result<Option<PropertyValue>, PropertyError> {
+    ) -> Result<Option<PropertyValue>, EditError> {
         value.validate()?;
         Ok(self.values.insert(key, value))
     }

@@ -1,20 +1,18 @@
 //! Leader clustering of structure sets, the members a clustering groups, and
 //! errors.
 
-use std::fmt;
-
 use super::run::Tracker;
 use super::Clustering;
 use crate::alignment::{
-    best_kabsch, check_fit_count, AlignmentError, AlignmentOptions, Coordinates, FitAtoms,
+    best_kabsch, check_fit_count, item_error, AlignmentOptions, Coordinates, FitAtoms,
     NormalizedWeights, Pairs,
 };
-use crate::diagnostics::{Cancelled, IndexOutOfRange};
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind, Count};
 use crate::fixed_u32_id::FixedId;
 use crate::math::Point3;
 use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
 use crate::structure::observation::check_log_weights;
-use crate::structure::{LogWeightError, StructureSet, StructureView};
+use crate::structure::{StructureSet, StructureView};
 use crate::topology::AtomIndex;
 use crate::units::Length;
 
@@ -34,7 +32,7 @@ impl Clustered {
     pub(super) fn new(
         len: usize,
         log_weights: Option<&[Option<f64>]>,
-    ) -> Result<Self, ClusteringError> {
+    ) -> Result<Self, AnalysisError> {
         let Some(log_weights) = log_weights else {
             return Ok(Self {
                 len,
@@ -42,7 +40,7 @@ impl Clustered {
                 log_weights: vec![0.0; len],
             });
         };
-        check_log_weights(len, log_weights)?;
+        check_log_weights(len, log_weights).map_err(AnalysisError::geometry)?;
         let (members, log_weights) = log_weights
             .iter()
             .enumerate()
@@ -86,12 +84,24 @@ impl Clustered {
     }
 
     /// Checks that a matrix over `member_count` members covers the members.
-    pub(super) fn check_matrix(&self, member_count: usize) -> Result<(), ClusteringError> {
+    pub(super) fn check_matrix(&self, member_count: usize) -> Result<(), AnalysisError> {
         if member_count != self.len() {
-            return Err(ClusteringError::MatrixMismatch {
-                expected: self.len(),
-                actual: member_count,
-            });
+            let noun = if member_count == 1 {
+                "member"
+            } else {
+                "members"
+            };
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::MatrixMismatch {
+                    expected: self.len(),
+                    actual: member_count,
+                },
+                format!(
+                    "The distance matrix covers {} {noun}, but there are {} to cluster.",
+                    Count(member_count),
+                    self.len()
+                ),
+            ));
         }
         Ok(())
     }
@@ -122,11 +132,14 @@ impl Clustered {
         atoms: FitAtoms<'_>,
         options: AlignmentOptions<'_>,
         run: Run<'_>,
-    ) -> Result<Clustering, ClusteringError> {
+    ) -> Result<Clustering, AnalysisError> {
         let atoms = undirected(atoms)?;
         let radius = radius.as_nm();
         if !(radius.is_finite() && radius >= 0.0) {
-            return Err(ClusteringError::InvalidRadius);
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::InvalidOption,
+                "The clustering radius is negative or not finite.",
+            ));
         }
         // Descending weight; ties keep member order.
         let mut order = (0..self.len()).collect::<Vec<_>>();
@@ -136,8 +149,9 @@ impl Clustered {
             return Ok(self.clustering(&[], &[]));
         };
         let fitted = FittedAtoms::new(set, first, &[atoms])?;
-        check_fit_count(atoms.pair_count())?;
-        let weights = NormalizedWeights::new(options.weighting, atoms.pair_count())?;
+        check_fit_count(atoms.pair_count()).map_err(fit_failure)?;
+        let weights =
+            NormalizedWeights::new(options.weighting, atoms.pair_count()).map_err(fit_failure)?;
         let policy = options.periodic_policy;
         let tracker = Tracker::start(run, self.len(), atoms.pair_count())?;
         let loaded = fitted.load(set, &self.members, &tracker)?;
@@ -159,17 +173,14 @@ impl Clustered {
                     weights,
                     policy,
                 )
-                .map_err(|source| AlignmentError::Item {
-                    index: self.members[member],
-                    source: Box::new(source),
-                })?
+                .map_err(|source| fit_failure(item_error(self.members[member], source)))?
                 .rmsd
                 .as_nm();
                 if rmsd <= radius && nearest.is_none_or(|(_, best)| rmsd < best) {
                     nearest = Some((first_cluster + offset, rmsd));
                 }
             }
-            Ok::<_, ClusteringError>(nearest)
+            Ok::<_, AnalysisError>(nearest)
         };
 
         let parallelism = tracker.executor().parallelism().get();
@@ -274,12 +285,12 @@ impl FittedAtoms {
         set: &StructureSet,
         geometry: usize,
         pairings: &[FitAtoms<'_>],
-    ) -> Result<Self, ClusteringError> {
+    ) -> Result<Self, AnalysisError> {
         let first = member(set, geometry);
         let pairings = pairings
             .iter()
-            .map(|atoms| Ok(atoms.pair_sets(first, first)?))
-            .collect::<Result<Vec<_>, ClusteringError>>()?;
+            .map(|atoms| atoms.pair_sets(first, first).map_err(fit_failure))
+            .collect::<Result<Vec<_>, AnalysisError>>()?;
         let mut fitted = pairings
             .iter()
             .flatten()
@@ -318,7 +329,7 @@ impl FittedAtoms {
         set: &StructureSet,
         members: &[usize],
         tracker: &Tracker<'_>,
-    ) -> Result<Vec<Loaded>, ClusteringError> {
+    ) -> Result<Vec<Loaded>, AnalysisError> {
         let loaded = map_ranges(
             tracker.executor(),
             members.len(),
@@ -336,7 +347,7 @@ impl FittedAtoms {
                             .collect::<Vec<Point3>>();
                         Ok((points, view.cell().is_some()))
                     })
-                    .collect::<Result<Vec<_>, ClusteringError>>()
+                    .collect::<Result<Vec<_>, AnalysisError>>()
             },
         );
         let mut all = Vec::with_capacity(members.len());
@@ -385,23 +396,23 @@ impl StructureSet {
     ///
     /// # Errors
     ///
-    /// - [`ClusteringError::LogWeights`] when `log_weights` do not fit the
+    /// - [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
     ///   set.
-    /// - [`ClusteringError::InvalidRadius`] when `radius` is negative or not
+    /// - [`AnalysisErrorKind::InvalidOption`] when `radius` is negative or not
     ///   finite.
-    /// - [`ClusteringError::DirectedCorrespondence`] when `atoms` is an
+    /// - [`AnalysisErrorKind::DirectedCorrespondence`] when `atoms` is an
     ///   [`AtomCorrespondence`](crate::alignment::AtomCorrespondence).
-    /// - [`ClusteringError::Alignment`] when `atoms` does not belong to this
+    /// - [`AnalysisErrorKind::Alignment`] when `atoms` does not belong to this
     ///   set's layout, has fewer than three pairs, or the explicit weights of
     ///   `options` are invalid. A failed fit is wrapped in
-    ///   [`AlignmentError::Item`] naming the geometry being placed.
+    ///   [`AnalysisErrorKind::Item`] naming the geometry being placed.
     pub fn cluster_by_radius<'a>(
         &self,
         radius: Length,
         atoms: impl Into<FitAtoms<'a>>,
         log_weights: Option<&[Option<f64>]>,
         options: AlignmentOptions<'_>,
-    ) -> Result<Clustering, ClusteringError> {
+    ) -> Result<Clustering, AnalysisError> {
         self.cluster_by_radius_with(radius, atoms, log_weights, options, Run::default())
     }
 
@@ -415,7 +426,7 @@ impl StructureSet {
     ///
     /// # Errors
     ///
-    /// As [`Self::cluster_by_radius`], and [`ClusteringError::Cancelled`]
+    /// As [`Self::cluster_by_radius`], and [`AnalysisErrorKind::Cancelled`]
     /// once `run`'s cancellation is requested.
     pub fn cluster_by_radius_with<'a>(
         &self,
@@ -424,7 +435,7 @@ impl StructureSet {
         log_weights: Option<&[Option<f64>]>,
         options: AlignmentOptions<'_>,
         run: Run<'_>,
-    ) -> Result<Clustering, ClusteringError> {
+    ) -> Result<Clustering, AnalysisError> {
         Clustered::new(self.len(), log_weights)?.cluster_by_radius(
             self,
             radius,
@@ -439,181 +450,32 @@ impl StructureSet {
 /// member moves. A correspondence pairing different atoms of one layout gives
 /// a different RMSD in each direction; selections pair atoms with themselves
 /// and symmetry permutations form a group, so both are symmetric.
-pub(super) fn undirected(atoms: FitAtoms<'_>) -> Result<FitAtoms<'_>, ClusteringError> {
+pub(super) fn undirected(atoms: FitAtoms<'_>) -> Result<FitAtoms<'_>, AnalysisError> {
     match atoms {
-        FitAtoms::Correspondence(_) => Err(ClusteringError::DirectedCorrespondence),
+        FitAtoms::Correspondence(_) => Err(AnalysisError::new(
+            AnalysisErrorKind::DirectedCorrespondence,
+            "Distances between members need an atom selection, not an atom correspondence.",
+        )),
         atoms => Ok(atoms),
     }
 }
 
-/// Failure of a clustering operation.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClusteringError {
-    /// A clustering radius is not finite and nonnegative.
-    InvalidRadius,
-    /// A distance matrix or dendrogram covers a different member count than
-    /// there are members to cluster.
-    MatrixMismatch {
-        /// The number of members to cluster.
-        expected: usize,
-        /// The matrix's member count.
-        actual: usize,
-    },
-    /// Condensed distances have the wrong length for their member count.
-    CondensedLength {
-        /// The stated member count.
-        members: usize,
-        /// The condensed length for that member count.
-        expected: usize,
-        /// The number of distances supplied.
-        actual: usize,
-    },
-    /// A distance is not finite and nonnegative; `index` is condensed.
-    InvalidDistance {
-        /// The condensed index of the invalid distance.
-        index: usize,
-    },
-    /// The pairwise distances of this many members are not addressable.
-    MatrixTooLarge {
-        /// The requested member count.
-        members: usize,
-    },
-    /// The RMSD of one pair of members failed.
-    PairRmsd {
-        /// The geometry index of the first member of the pair, the moving one.
-        first: usize,
-        /// The geometry index of the second member of the pair.
-        second: usize,
-        /// The fit or measurement failure.
-        source: Box<AlignmentError>,
-    },
-    /// A dendrogram cut height is not finite and nonnegative.
-    InvalidHeight,
-    /// A requested cluster count is zero or exceeds the member count.
-    InvalidClusterCount {
-        /// The requested cluster count.
-        requested: usize,
-        /// The number of members.
-        members: usize,
-    },
-    /// Distances between members were requested over an
-    /// [`AtomCorrespondence`](crate::alignment::AtomCorrespondence), whose
-    /// fits depend on which member moves.
-    DirectedCorrespondence,
-    /// A geometry or cluster index is outside the clustering.
-    IndexOutOfRange(IndexOutOfRange),
-    /// A geometry of a [`Clustering`] is in a cluster without a
-    /// representative.
-    ClusterOutOfRange {
-        /// The geometry's index.
-        geometry: usize,
-        /// Its cluster.
-        cluster: usize,
-        /// The number of clusters, one per representative.
-        clusters: usize,
-    },
-    /// A representative of a [`Clustering`] is not in its cluster.
-    RepresentativeNotMember {
-        /// The cluster.
-        cluster: usize,
-        /// The representative geometry.
-        geometry: usize,
-    },
-    /// The log weights do not fit the set.
-    LogWeights(LogWeightError),
-    /// Fitting members or validating the fit atoms failed.
-    Alignment(Box<AlignmentError>),
-    /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
-    /// it; no partial result is returned.
-    Cancelled(Cancelled),
+/// The error of members that could not be fitted, with the alignment
+/// failure as its source.
+pub(super) fn fit_failure(source: AnalysisError) -> AnalysisError {
+    AnalysisError::new(AnalysisErrorKind::Alignment, "Cannot fit the members.").with_source(source)
 }
 
-impl fmt::Display for ClusteringError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidRadius => {
-                formatter.write_str("The clustering radius is negative or not finite.")
-            }
-            Self::MatrixMismatch { expected, actual } => write!(
-                formatter,
-                "The distance matrix covers {}, but there are {expected} to cluster.",
-                crate::diagnostics::counted(*actual, "member", "members")
-            ),
-            Self::CondensedLength {
-                members,
-                expected,
-                actual,
-            } => write!(
-                formatter,
-                "{members} members need {expected} condensed distances. {actual} were given."
-            ),
-            Self::InvalidDistance { index } => write!(
-                formatter,
-                "Condensed distance {index} is negative or not finite."
-            ),
-            Self::MatrixTooLarge { members } => write!(
-                formatter,
-                "The pairwise distances of {members} members are too many to store."
-            ),
-            Self::PairRmsd { first, second, .. } => {
-                write!(
-                    formatter,
-                    "Cannot measure the RMSD of geometries {first} and {second}."
-                )
-            }
-            Self::InvalidHeight => {
-                formatter.write_str("The dendrogram cut height is negative or not finite.")
-            }
-            Self::InvalidClusterCount { requested, members } => write!(
-                formatter,
-                "Cannot cut {members} members into {requested} clusters."
-            ),
-            Self::DirectedCorrespondence => formatter.write_str(
-                "Distances between members need an atom selection, not an atom correspondence.",
-            ),
-            Self::IndexOutOfRange(error) => fmt::Display::fmt(error, formatter),
-            Self::ClusterOutOfRange {
-                geometry, cluster, ..
-            } => write!(
-                formatter,
-                "Geometry {geometry} is in cluster {cluster}, which has no representative."
-            ),
-            Self::RepresentativeNotMember { cluster, geometry } => write!(
-                formatter,
-                "Geometry {geometry} represents cluster {cluster} but is not in it."
-            ),
-            Self::LogWeights(error) => fmt::Display::fmt(error, formatter),
-            Self::Alignment(_) => formatter.write_str("Cannot fit the members."),
-            Self::Cancelled(_) => formatter.write_str("Clustering stopped."),
-        }
-    }
-}
-
-impl std::error::Error for ClusteringError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Alignment(error) | Self::PairRmsd { source: error, .. } => Some(error.as_ref()),
-            Self::Cancelled(cancelled) => Some(cancelled),
-            Self::LogWeights(error) => Some(error),
-            _ => None,
-        }
-    }
+/// The error of a request for `requested` clusters of `members` members.
+pub(super) fn invalid_cluster_count(requested: usize, members: usize) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::InvalidClusterCount { requested, members },
+        format!("Cannot cut {members} members into {requested} clusters."),
+    )
 }
 
 /// Geometry `geometry` of `set`, which the members name.
 fn member(set: &StructureSet, geometry: usize) -> StructureView<'_> {
     set.get(geometry)
         .expect("clustering members are geometries of the set")
-}
-
-impl From<AlignmentError> for ClusteringError {
-    fn from(error: AlignmentError) -> Self {
-        Self::Alignment(Box::new(error))
-    }
-}
-
-impl From<LogWeightError> for ClusteringError {
-    fn from(error: LogWeightError) -> Self {
-        Self::LogWeights(error)
-    }
 }

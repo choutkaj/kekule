@@ -4,7 +4,6 @@
 use std::fmt;
 
 use super::*;
-use crate::failure::Capitalized;
 
 /// One atom's invalid valence state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +98,7 @@ impl ValenceViolation {
 
 impl fmt::Display for ValenceViolation {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.write_about(formatter, Capitalized(self.atom()))
+        self.write_about(formatter, format_args!("Atom {}", self.atom().index()))
     }
 }
 

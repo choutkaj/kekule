@@ -1,5 +1,5 @@
 use super::*;
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::{LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::Perceived;
 use crate::molecule::{
@@ -131,7 +131,7 @@ pub(super) fn visit(
     options: SubstructureMatchOptions,
     complete: bool,
     visitor: &mut dyn FnMut(&[usize]) -> bool,
-) -> Result<MatchCompletion, SubstructureMatchError> {
+) -> Result<MatchCompletion, ChemistryError> {
     let mut work = SubstructureMatchWork::started(query.atom_count(), data.atoms.len());
     visit_with_work(data, query, options, complete, visitor, &mut work)
 }
@@ -143,7 +143,7 @@ pub(super) fn visit_with_work(
     complete: bool,
     visitor: &mut dyn FnMut(&[usize]) -> bool,
     work: &mut SubstructureMatchWork,
-) -> Result<MatchCompletion, SubstructureMatchError> {
+) -> Result<MatchCompletion, ChemistryError> {
     let mut context = Context {
         data,
         options,
@@ -166,13 +166,10 @@ struct Context<'a, 't> {
 }
 
 impl Context<'_, '_> {
-    fn limit(&self, resource: Resource, observed: usize, limit: usize) -> SubstructureMatchError {
-        SubstructureMatchError::LimitExceeded {
-            limit: LimitExceeded::new(resource, limit, observed),
-            work: self.work,
-        }
+    fn limit(&self, resource: Resource, observed: usize, limit: usize) -> ChemistryError {
+        search_limit(LimitExceeded::new(resource, limit, observed), self.work)
     }
-    fn charge(&mut self) -> Result<(), SubstructureMatchError> {
+    fn charge(&mut self) -> Result<(), ChemistryError> {
         self.work.search_states = self.work.search_states.saturating_add(1);
         if self.work.search_states > self.options.max_search_states {
             return Err(self.limit(
@@ -183,7 +180,7 @@ impl Context<'_, '_> {
         }
         Ok(())
     }
-    fn validate(&self, query: &QueryGraph) -> Result<(), SubstructureMatchError> {
+    fn validate(&self, query: &QueryGraph) -> Result<(), ChemistryError> {
         if query.atom_count() > self.options.max_query_atoms {
             return Err(self.limit(
                 Resource::Atoms,
@@ -233,17 +230,14 @@ impl Context<'_, '_> {
                         _ => None,
                     };
                     if let Some((false, kind)) = required {
-                        return Err(SubstructureMatchError::MissingPerception(kind));
+                        return Err(missing_perception(kind));
                     }
                 }
             }
         }
         Ok(())
     }
-    fn candidates(
-        &mut self,
-        query: &QueryGraph,
-    ) -> Result<Arc<Vec<Vec<usize>>>, SubstructureMatchError> {
+    fn candidates(&mut self, query: &QueryGraph) -> Result<Arc<Vec<Vec<usize>>>, ChemistryError> {
         let key = query as *const QueryGraph as usize;
         if let Some(c) = self.candidates.get(&key) {
             return Ok(c.clone());
@@ -285,11 +279,7 @@ impl Context<'_, '_> {
         self.candidates.insert(key, candidates.clone());
         Ok(candidates)
     }
-    fn predicate(
-        &mut self,
-        p: &AtomPredicate,
-        index: usize,
-    ) -> Result<bool, SubstructureMatchError> {
+    fn predicate(&mut self, p: &AtomPredicate, index: usize) -> Result<bool, ChemistryError> {
         if let AtomPredicate::Recursive(q) = p {
             let key = (&**q as *const QueryGraph as usize, index);
             if let Some(found) = self.recursive.get(&key) {
@@ -347,7 +337,7 @@ impl Context<'_, '_> {
         anchor: Option<usize>,
         complete: bool,
         visitor: &mut dyn FnMut(&[usize]) -> bool,
-    ) -> Result<MatchCompletion, SubstructureMatchError> {
+    ) -> Result<MatchCompletion, ChemistryError> {
         if query.atom_count() > self.data.atoms.len() {
             return Ok(MatchCompletion::Complete);
         }
@@ -379,7 +369,7 @@ impl Context<'_, '_> {
             Ok(MatchCompletion::Complete)
         }
     }
-    fn search(&mut self, state: &mut Search<'_>) -> Result<bool, SubstructureMatchError> {
+    fn search(&mut self, state: &mut Search<'_>) -> Result<bool, ChemistryError> {
         if state.mapping.iter().all(Option::is_some) {
             return self.record(state);
         }
@@ -470,7 +460,7 @@ impl Context<'_, '_> {
         query: &QueryGraph,
         mapping: &[usize],
         locals: &[AtomIndex],
-    ) -> Result<bool, SubstructureMatchError> {
+    ) -> Result<bool, ChemistryError> {
         let mut variables = Vec::new();
         for id in query.bond_ids() {
             let bond = query.bond(id).expect("query bond");
@@ -597,7 +587,7 @@ impl Context<'_, '_> {
         }
     }
 
-    fn record(&mut self, state: &mut Search<'_>) -> Result<bool, SubstructureMatchError> {
+    fn record(&mut self, state: &mut Search<'_>) -> Result<bool, ChemistryError> {
         let mapping = state
             .mapping
             .iter()
@@ -733,10 +723,7 @@ struct Search<'a> {
     visitor: &'a mut dyn FnMut(&[usize]) -> bool,
 }
 
-fn require_atom_perception(
-    m: Perceived<'_>,
-    p: &AtomPredicate,
-) -> Result<(), SubstructureMatchError> {
+fn require_atom_perception(m: Perceived<'_>, p: &AtomPredicate) -> Result<(), ChemistryError> {
     let requirement = match p {
         AtomPredicate::TotalHydrogens(_)
         | AtomPredicate::ImplicitHydrogens(_)
@@ -763,9 +750,7 @@ fn require_atom_perception(
                     .and_then(RingPerception::basis)
                     .is_some_and(RingBasisState::is_sssr_like)
             {
-                return Err(SubstructureMatchError::IncompatiblePerception(
-                    QueryPerception::RingBasis,
-                ));
+                return Err(incompatible_perception(QueryPerception::RingBasis));
             }
             Some((
                 m.perception()
@@ -778,7 +763,7 @@ fn require_atom_perception(
         _ => None,
     };
     if let Some((false, kind)) = requirement {
-        return Err(SubstructureMatchError::MissingPerception(kind));
+        return Err(missing_perception(kind));
     }
     Ok(())
 }

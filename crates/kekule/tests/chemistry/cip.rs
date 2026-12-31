@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule::perception::Perception;
 use kekule::smiles;
 use kekule::stereo::cip::{
@@ -20,6 +21,14 @@ use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
 
 use crate::support::{cip_labels, StereoFocus};
+
+/// The CIP failures an error carries; empty for an error of another kind.
+fn cip_failures(error: &ChemistryError) -> &[CipAssignmentFailure] {
+    match error.kind() {
+        ChemistryErrorKind::CipAssignment(failures) => failures,
+        _ => &[],
+    }
+}
 
 /// Tetrahedral labels as `<one-based SMILES atom><descriptor>`.
 fn labels(source: &str) -> Vec<String> {
@@ -214,7 +223,7 @@ fn an_unranked_element_leaves_the_others_their_descriptors() {
     assert!(perception.cip().is_none());
 
     let report = assign_rankable_cip_descriptors(&molecule, &mut perception, shallow).unwrap();
-    assert_eq!(report.unranked, strict.cip_failures());
+    assert_eq!(report.unranked, cip_failures(&strict));
     let [CipAssignmentFailure::LimitExceeded { element, .. }] = report.unranked.as_slice() else {
         panic!("one limit: {report:?}");
     };
@@ -314,8 +323,8 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
     let mut perception = Perception::empty(&molecule);
     let error = assign_rankable_cip_descriptors(&molecule, &mut perception, Default::default())
         .unwrap_err();
-    assert!(!error.cip_failures().is_empty());
-    for failure in error.cip_failures() {
+    assert!(!cip_failures(&error).is_empty());
+    for failure in cip_failures(&error) {
         assert!(matches!(
             failure,
             CipAssignmentFailure::UnknownHydrogenCount(_)

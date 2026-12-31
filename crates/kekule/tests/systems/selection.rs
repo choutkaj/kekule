@@ -1,4 +1,5 @@
-use kekule::diagnostics::TopologyMismatch;
+use crate::support::{edit_result, selection_failure};
+use kekule::diagnostics::{EditErrorKind, TopologyMismatch};
 use std::sync::Arc;
 
 use kekule::{
@@ -7,8 +8,8 @@ use kekule::{
     smarts, smiles,
     substructure::{PreparedTopologyTarget, SubstructureMatchOptions},
     topology::{
-        AtomIndex, AtomSelection, BondIndex, BondSelection, BondSelectionMode, SelectionError,
-        Topology, TopologyEditor,
+        AtomIndex, AtomSelection, BondIndex, BondSelection, BondSelectionMode, Topology,
+        TopologyEditor,
     },
 };
 
@@ -121,44 +122,57 @@ fn construction_and_click_mutations_validate_sort_and_deduplicate() {
     let before = selected.clone();
     let bonds_before = selected_bonds.clone();
     assert_eq!(
-        selected.insert(invalid_atom),
-        Err(SelectionError::InvalidAtom(invalid_atom))
+        edit_result(selected.insert(invalid_atom)),
+        Err(selection_failure(EditErrorKind::MissingAtom(invalid_atom)))
     );
     assert_eq!(
-        selected.remove(invalid_atom),
-        Err(SelectionError::InvalidAtom(invalid_atom))
+        edit_result(selected.remove(invalid_atom)),
+        Err(selection_failure(EditErrorKind::MissingAtom(invalid_atom)))
     );
     assert_eq!(
-        selected.toggle(invalid_atom),
-        Err(SelectionError::InvalidAtom(invalid_atom))
+        edit_result(selected.toggle(invalid_atom)),
+        Err(selection_failure(EditErrorKind::MissingAtom(invalid_atom)))
     );
     assert_eq!(
-        selected_bonds.insert(invalid_bond),
-        Err(SelectionError::InvalidBond(invalid_bond))
+        edit_result(selected_bonds.insert(invalid_bond)),
+        Err(selection_failure(EditErrorKind::MissingBond(invalid_bond)))
     );
     assert_eq!(
-        selected_bonds.remove(invalid_bond),
-        Err(SelectionError::InvalidBond(invalid_bond))
+        edit_result(selected_bonds.remove(invalid_bond)),
+        Err(selection_failure(EditErrorKind::MissingBond(invalid_bond)))
     );
     assert_eq!(
-        selected_bonds.toggle(invalid_bond),
-        Err(SelectionError::InvalidBond(invalid_bond))
+        edit_result(selected_bonds.toggle(invalid_bond)),
+        Err(selection_failure(EditErrorKind::MissingBond(invalid_bond)))
     );
     assert_eq!(selected, before);
     assert_eq!(selected_bonds, bonds_before);
     assert!(!selected.contains(invalid_atom));
     assert!(!selected_bonds.contains(invalid_bond));
     assert_eq!(
-        BondSelection::from_bonds(Arc::clone(&top), [b[0], invalid_bond]),
-        Err(SelectionError::InvalidBond(invalid_bond))
+        edit_result(BondSelection::from_bonds(
+            Arc::clone(&top),
+            [b[0], invalid_bond]
+        )),
+        Err(selection_failure(EditErrorKind::MissingBond(invalid_bond)))
     );
     assert_eq!(
-        BondSelection::from_bonds(Arc::clone(&top), [BondIndex::new(4)]),
-        Err(SelectionError::InvalidBond(BondIndex::new(4)))
+        edit_result(BondSelection::from_bonds(
+            Arc::clone(&top),
+            [BondIndex::new(4)]
+        )),
+        Err(selection_failure(EditErrorKind::MissingBond(
+            BondIndex::new(4)
+        )))
     );
     assert_eq!(
-        AtomSelection::from_atoms(Arc::clone(&top), [AtomIndex::new(7)]),
-        Err(SelectionError::InvalidAtom(AtomIndex::new(7)))
+        edit_result(AtomSelection::from_atoms(
+            Arc::clone(&top),
+            [AtomIndex::new(7)]
+        )),
+        Err(selection_failure(EditErrorKind::MissingAtom(
+            AtomIndex::new(7)
+        )))
     );
     selected.clear();
     selected_bonds.clear();
@@ -188,23 +202,23 @@ fn distinct_layouts_are_rejected_even_when_empty_and_content_equal() {
             selected.symmetric_difference(&foreign),
         ] {
             assert_eq!(
-                result,
-                Err(SelectionError::TopologyMismatch(
+                edit_result(result),
+                Err(selection_failure(EditErrorKind::TopologyMismatch(
                     TopologyMismatch::Selection
-                ))
+                )))
             );
         }
         assert_eq!(
-            selected.is_subset(&foreign),
-            Err(SelectionError::TopologyMismatch(
+            edit_result(selected.is_subset(&foreign)),
+            Err(selection_failure(EditErrorKind::TopologyMismatch(
                 TopologyMismatch::Selection
-            ))
+            )))
         );
         assert_eq!(
-            selected.is_disjoint(&foreign),
-            Err(SelectionError::TopologyMismatch(
+            edit_result(selected.is_disjoint(&foreign)),
+            Err(selection_failure(EditErrorKind::TopologyMismatch(
                 TopologyMismatch::Selection
-            ))
+            )))
         );
     }
     for selected in [
@@ -220,29 +234,29 @@ fn distinct_layouts_are_rejected_even_when_empty_and_content_equal() {
             selected.symmetric_difference(&foreign),
         ] {
             assert_eq!(
-                result,
-                Err(SelectionError::TopologyMismatch(
+                edit_result(result),
+                Err(selection_failure(EditErrorKind::TopologyMismatch(
                     TopologyMismatch::Selection
-                ))
+                )))
             );
         }
         assert_eq!(
-            selected.is_subset(&foreign),
-            Err(SelectionError::TopologyMismatch(
+            edit_result(selected.is_subset(&foreign)),
+            Err(selection_failure(EditErrorKind::TopologyMismatch(
                 TopologyMismatch::Selection
-            ))
+            )))
         );
         assert_eq!(
-            selected.is_disjoint(&foreign),
-            Err(SelectionError::TopologyMismatch(
+            edit_result(selected.is_disjoint(&foreign)),
+            Err(selection_failure(EditErrorKind::TopologyMismatch(
                 TopologyMismatch::Selection
-            ))
+            )))
         );
         assert_eq!(
-            selected.ensure_compatible(&other),
-            Err(SelectionError::TopologyMismatch(
+            edit_result(selected.ensure_compatible(&other)),
+            Err(selection_failure(EditErrorKind::TopologyMismatch(
                 TopologyMismatch::Selection
-            ))
+            )))
         );
     }
 }
@@ -307,8 +321,10 @@ fn bond_endpoint_rules_keep_molecules_distinct_and_cover_boundary_edges() {
         BondSelection::all(Arc::clone(&top))
     );
     assert_eq!(
-        BondSelection::for_molecules(Arc::clone(&top), [usize::MAX]),
-        Err(SelectionError::InvalidMolecule(usize::MAX))
+        edit_result(BondSelection::for_molecules(Arc::clone(&top), [usize::MAX])),
+        Err(selection_failure(EditErrorKind::MissingMolecule(
+            usize::MAX
+        )))
     );
 }
 
@@ -401,10 +417,13 @@ fn topology_query_match_conversion_checks_provenance_before_selecting() {
     );
     let foreign = topology();
     assert_eq!(
-        AtomSelection::from_topology_query_matches(Arc::clone(&foreign), &matches),
-        Err(SelectionError::TopologyMismatch(
+        edit_result(AtomSelection::from_topology_query_matches(
+            Arc::clone(&foreign),
+            &matches
+        )),
+        Err(selection_failure(EditErrorKind::TopologyMismatch(
             TopologyMismatch::Selection
-        ))
+        )))
     );
 }
 
@@ -508,41 +527,68 @@ fn indices_masks_and_ranges_round_trip() {
 fn index_and_mask_constructors_refuse_invalid_input() {
     let top = carbons(130);
     assert_eq!(
-        AtomSelection::from_sorted_indices(Arc::clone(&top), indices(&[1, 5, 5, 9])),
-        Err(SelectionError::UnsortedAtom(AtomIndex::new(5)))
+        edit_result(AtomSelection::from_sorted_indices(
+            Arc::clone(&top),
+            indices(&[1, 5, 5, 9])
+        )),
+        Err(selection_failure(EditErrorKind::UnsortedAtom(
+            AtomIndex::new(5)
+        )))
     );
     assert_eq!(
-        AtomSelection::from_sorted_indices(Arc::clone(&top), indices(&[1, 9, 4, 200])),
-        Err(SelectionError::UnsortedAtom(AtomIndex::new(4)))
+        edit_result(AtomSelection::from_sorted_indices(
+            Arc::clone(&top),
+            indices(&[1, 9, 4, 200])
+        )),
+        Err(selection_failure(EditErrorKind::UnsortedAtom(
+            AtomIndex::new(4)
+        )))
     );
     assert_eq!(
-        AtomSelection::from_sorted_indices(Arc::clone(&top), indices(&[1, 129, 130, 500])),
-        Err(SelectionError::InvalidAtom(AtomIndex::new(130)))
+        edit_result(AtomSelection::from_sorted_indices(
+            Arc::clone(&top),
+            indices(&[1, 129, 130, 500])
+        )),
+        Err(selection_failure(EditErrorKind::MissingAtom(
+            AtomIndex::new(130)
+        )))
     );
     assert_eq!(
-        AtomSelection::from_atoms(Arc::clone(&top), indices(&[500, 1])),
-        Err(SelectionError::InvalidAtom(AtomIndex::new(500)))
+        edit_result(AtomSelection::from_atoms(
+            Arc::clone(&top),
+            indices(&[500, 1])
+        )),
+        Err(selection_failure(EditErrorKind::MissingAtom(
+            AtomIndex::new(500)
+        )))
     );
     assert_eq!(
-        AtomSelection::from_mask(Arc::clone(&top), &[0, 0]),
-        Err(SelectionError::AtomMaskLength {
+        edit_result(AtomSelection::from_mask(Arc::clone(&top), &[0, 0])),
+        Err(selection_failure(EditErrorKind::AtomMaskLength {
             expected: 3,
             actual: 2
-        })
+        }))
     );
     assert_eq!(
-        AtomSelection::from_mask(Arc::clone(&top), &[0, 0, 0, 0]),
-        Err(SelectionError::AtomMaskLength {
+        edit_result(AtomSelection::from_mask(Arc::clone(&top), &[0, 0, 0, 0])),
+        Err(selection_failure(EditErrorKind::AtomMaskLength {
             expected: 3,
             actual: 4
-        })
+        }))
     );
     assert_eq!(
-        AtomSelection::from_mask(Arc::clone(&top), &[0, 0, 0b1010]),
-        Err(SelectionError::InvalidAtom(AtomIndex::new(131)))
+        edit_result(AtomSelection::from_mask(Arc::clone(&top), &[0, 0, 0b1010])),
+        Err(selection_failure(EditErrorKind::MissingAtom(
+            AtomIndex::new(131)
+        )))
     );
     assert_eq!(
-        AtomSelection::from_mask(Arc::clone(&top), &[0, 0, u64::MAX]),
-        Err(SelectionError::InvalidAtom(AtomIndex::new(130)))
+        edit_result(AtomSelection::from_mask(
+            Arc::clone(&top),
+            &[0, 0, u64::MAX]
+        )),
+        Err(selection_failure(EditErrorKind::MissingAtom(
+            AtomIndex::new(130)
+        )))
     );
 }

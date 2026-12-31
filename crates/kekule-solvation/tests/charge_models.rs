@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use common::{assert_close, charges, combined, golden, golden_eeq_graph, structure};
 use kekule::charges::{assign, ChargeModelName, ChargeOrigin, EeqGraph, Gasteiger, PartialCharges};
-use kekule::perception::PreparationError;
+use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule::topology::{AtomIndex, Topology};
 use kekule_nagl::{ModelIdentity, NaglModel, NaglOrigin, NaglSource};
 use kekule_potentials::Potential;
@@ -209,8 +209,8 @@ fn molecules_the_model_cannot_take_are_named() {
         &SolvationErrorKind::Preparation { molecule: 0 }
     );
     assert_eq!(
-        error.preparation_error(),
-        Some(&PreparationError::ImplicitHydrogens(
+        error.preparation_error().map(ChemistryError::kind),
+        Some(&ChemistryErrorKind::ImplicitHydrogens(
             [AtomIndex::new(0), AtomIndex::new(1)].into()
         ))
     );

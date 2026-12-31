@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{GeometryError, GeometryErrorKind, TopologyMismatch};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
-use kekule::structure::periodic::{self, PeriodicError};
+use kekule::structure::periodic;
 use kekule::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::Time;
@@ -45,14 +45,14 @@ fn assert_only_positions_moved(set: &StructureSet, copy: &StructureSet) {
 
 /// Copying forms of the in-place periodic operations, each checking that
 /// the operation moved positions alone.
-fn whole(set: &StructureSet) -> Result<StructureSet, PeriodicError> {
+fn whole(set: &StructureSet) -> Result<StructureSet, GeometryError> {
     let mut copy = set.clone();
     periodic::make_molecules_whole(&mut copy)?;
     assert_only_positions_moved(set, &copy);
     Ok(copy)
 }
 
-fn imaged(set: &StructureSet, anchors: &AtomSelection) -> Result<StructureSet, PeriodicError> {
+fn imaged(set: &StructureSet, anchors: &AtomSelection) -> Result<StructureSet, GeometryError> {
     let mut copy = set.clone();
     periodic::image_molecules(&mut copy, anchors)?;
     assert_only_positions_moved(set, &copy);
@@ -191,13 +191,13 @@ fn reconstruction_checks_ring_closures_and_rolls_back_late_failures() {
     let mut set = time_ordered(topology, [good, bad]);
     let before = format!("{set:?}");
     assert!(matches!(
-        periodic::make_molecules_whole(&mut set),
-        Err(PeriodicError::InconsistentBondImages { frame: 1, .. })
+        periodic::make_molecules_whole(&mut set).map_err(|error| error.kind().clone()),
+        Err(GeometryErrorKind::InconsistentBondImages { frame: 1, .. })
     ));
     assert_eq!(format!("{set:?}"), before);
     assert!(matches!(
-        whole(&set),
-        Err(PeriodicError::InconsistentBondImages { frame: 1, .. })
+        whole(&set).map_err(|error| error.kind().clone()),
+        Err(GeometryErrorKind::InconsistentBondImages { frame: 1, .. })
     ));
 }
 
@@ -217,8 +217,8 @@ fn ring_closure_validation_is_independent_of_cell_aspect_ratio() {
         )],
     );
     assert!(matches!(
-        whole(&set),
-        Err(PeriodicError::InconsistentBondImages { frame: 0, .. })
+        whole(&set).map_err(|error| error.kind().clone()),
+        Err(GeometryErrorKind::InconsistentBondImages { frame: 0, .. })
     ));
 }
 
@@ -305,14 +305,15 @@ fn imaging_rejects_empty_or_foreign_anchors_and_preserves_nonperiodic_coordinate
         [frame(&[[0.9, 2.0, 3.0], [0.1, 2.1, 3.2]], Some(cell))],
     );
     let empty = AtomSelection::from_atoms(Arc::clone(&topology), []).unwrap();
-    assert!(matches!(
-        imaged(&set, &empty),
-        Err(PeriodicError::EmptyAnchors)
-    ));
+    let error = imaged(&set, &empty).unwrap_err();
+    assert_eq!(error.kind(), &GeometryErrorKind::EmptySelection);
+    assert_eq!(error.to_string(), "No anchor atom is selected.");
     let foreign = AtomSelection::all(Arc::clone(&linear_carbon_topology(2)));
     assert!(matches!(
-        imaged(&set, &foreign),
-        Err(PeriodicError::TopologyMismatch(TopologyMismatch::Selection))
+        imaged(&set, &foreign).map_err(|error| error.kind().clone()),
+        Err(GeometryErrorKind::TopologyMismatch(
+            TopologyMismatch::Selection
+        ))
     ));
     let imaged = imaged(&set, &AtomSelection::all(Arc::clone(&topology))).unwrap();
     close(xyz(&imaged, 0)[0], [0.4, 2.0, 3.0]);
@@ -331,12 +332,13 @@ fn imaging_failures_are_transactional_and_include_frame_context() {
     );
     let before = format!("{missing:?}");
     assert!(matches!(
-        periodic::make_molecules_whole(&mut missing),
-        Err(PeriodicError::MissingCell { frame: 1 })
+        periodic::make_molecules_whole(&mut missing).map_err(|error| error.kind().clone()),
+        Err(GeometryErrorKind::MissingCell { frame: 1 })
     ));
     assert!(matches!(
-        periodic::image_molecules(&mut missing, &AtomSelection::all(Arc::clone(&topology))),
-        Err(PeriodicError::MissingCell { frame: 1 })
+        periodic::image_molecules(&mut missing, &AtomSelection::all(Arc::clone(&topology)))
+            .map_err(|error| error.kind().clone()),
+        Err(GeometryErrorKind::MissingCell { frame: 1 })
     ));
     assert_eq!(format!("{missing:?}"), before);
 }

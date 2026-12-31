@@ -5,7 +5,6 @@
 //! OUTPUT.jsonl THREADS. Each input line is an identifier, a tab and a SMILES.
 //! This is a scientific development check, not a routine CI or release gate.
 
-use kekule::diagnostics::ErrorChain;
 use kekule::perception::{Perceived, Perception};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::standardization::{standardize, StandardizationOptions, StandardizationStep as Step};
@@ -45,9 +44,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let Some(&(id, smiles)) = records.get(index) else {
                     return;
                 };
-                let result = observe(smiles).unwrap_or_else(
-                    |error| json!({ "error": ErrorChain::new(error.as_ref()).to_string() }),
-                );
+                let result = observe(smiles)
+                    .unwrap_or_else(|error| json!({ "error": error_chain(error.as_ref()) }));
                 let line = json!({ "id": id, "smiles": smiles, "result": result });
                 results.lock().expect("no thread panicked")[index] = line.to_string();
             });
@@ -187,4 +185,35 @@ fn standard_forms(source: &str) -> Observed {
         result[key] = parts.join(".").into();
     }
     Ok(result)
+}
+
+/// `error` and every error of its `source()` chain as consecutive sentences,
+/// as an application writes them: empty texts and a cause whose text repeats
+/// the previous one are skipped, and each sentence starts upper case and ends
+/// with a full stop.
+fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut chain = String::new();
+    let mut previous: Option<String> = None;
+    let mut next = Some(error);
+    while let Some(error) = next {
+        next = error.source();
+        let text = error.to_string();
+        let text = text.trim();
+        if text.is_empty() || previous.as_deref() == Some(text) {
+            continue;
+        }
+        if previous.is_some() {
+            chain.push(' ');
+        }
+        let mut characters = text.chars();
+        if let Some(first) = characters.next() {
+            chain.extend(first.to_uppercase());
+            chain.push_str(characters.as_str());
+        }
+        if !text.ends_with(['.', '!', '?']) {
+            chain.push('.');
+        }
+        previous = Some(text.to_owned());
+    }
+    chain
 }

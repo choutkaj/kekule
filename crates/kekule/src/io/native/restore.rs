@@ -5,121 +5,84 @@
 //! The decoder checks codes, value ranges, and counts as it reads. The
 //! editor checks the chemistry and the hierarchy, and this module checks
 //! that publication kept each stored atom, bond, residue, chain, and stereo
-//! element at its stored index; [`Violation`] names what fails.
+//! element at its stored index, and names what fails.
 
-use std::fmt;
-
-use crate::diagnostics::{Capitalized, DiagnosticKind};
+use crate::diagnostics::{DiagnosticKind, EditError, EditErrorKind, Format, FormatError};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::{Atom, Bond, StereoElement, StereoElementKind, StereoGroup};
 use crate::topology::{
-    AtomIndex, BondIndex, ChainIndex, EditMap, ResidueIndex, ResidueLabels, Topology,
-    TopologyEditError, TopologyEditor, TopologyProperties,
+    AtomIndex, ChainIndex, EditMap, ResidueIndex, ResidueLabels, Topology, TopologyEditor,
+    TopologyProperties,
 };
 
-/// Why stored parts do not restore a topology.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Violation {
-    /// The editor rejected a stored atom, bond, stereo assertion, or
-    /// hierarchy entry.
-    Edit(TopologyEditError),
-    /// A stored residue holds no atoms, so publication removes it.
-    EmptyResidue(ResidueIndex),
-    /// A stored chain holds no residues, so publication removes it.
-    EmptyChain(ChainIndex),
-    /// The stored residues are not numbered in chain order, so publication
-    /// renumbers this one.
-    ResidueOrder(ResidueIndex),
-    /// Publication moved a stored atom, bond, or chain.
-    Moved(Moved),
-    /// Publication kept fewer stereo elements than are stored.
-    StereoLost { stored: usize, kept: usize },
+/// The editor rejected a stored atom, bond, stereo assertion, or hierarchy
+/// entry; `error` is the cause.
+fn rejected(error: EditError) -> FormatError {
+    FormatError::interpret(
+        Format::Native,
+        edit_kind(&error),
+        "The stored topology is not valid.",
+    )
+    .with_source(error)
 }
 
-/// An atom, bond, or chain whose index publication changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Moved {
-    Atom(AtomIndex),
-    Bond(BondIndex),
-    Chain(ChainIndex),
+/// Publication does not keep the stored parts as `fact` says.
+fn not_kept(fact: String) -> FormatError {
+    FormatError::interpret(
+        Format::Native,
+        DiagnosticKind::Inconsistent,
+        format!("The stored topology is not valid. {fact}"),
+    )
 }
 
-impl Violation {
-    /// The diagnostic kind a read that fails this check reports.
-    pub(crate) fn kind(&self) -> DiagnosticKind {
-        match self {
-            Self::Edit(error) => edit_kind(error),
-            Self::EmptyResidue(_)
-            | Self::EmptyChain(_)
-            | Self::ResidueOrder(_)
-            | Self::Moved(_)
-            | Self::StereoLost { .. } => DiagnosticKind::Inconsistent,
-        }
-    }
+/// A stored residue holds no atoms, so publication removes it.
+pub(crate) fn empty_residue(residue: ResidueIndex) -> FormatError {
+    not_kept(format!("Residue {} holds no atoms.", residue.index()))
+}
+
+/// A stored chain holds no residues, so publication removes it.
+pub(crate) fn empty_chain(chain: ChainIndex) -> FormatError {
+    not_kept(format!("Chain {} holds no residues.", chain.index()))
+}
+
+/// The stored residues are not numbered in chain order, so publication
+/// renumbers this one.
+pub(crate) fn residue_order(residue: ResidueIndex) -> FormatError {
+    not_kept(format!(
+        "Residue {} is out of chain order. Residues are numbered chain by chain.",
+        residue.index()
+    ))
+}
+
+/// Publication moved stored item `index`, an `Atom`, `Bond`, or `Chain`.
+pub(crate) fn moved(item: &str, index: usize) -> FormatError {
+    not_kept(format!("{item} {index} does not keep its index."))
+}
+
+/// Publication kept `kept` of the `stored` stereo elements.
+pub(crate) fn stereo_lost(stored: usize, kept: usize) -> FormatError {
+    not_kept(format!(
+        "The topology keeps {kept} of its {stored} stored stereo elements."
+    ))
 }
 
 /// The diagnostic kind of an editor rejection of stored parts.
-fn edit_kind(error: &TopologyEditError) -> DiagnosticKind {
-    match error {
-        TopologyEditError::InvalidAtom(_)
-        | TopologyEditError::InvalidBond(_)
-        | TopologyEditError::InvalidChain(_)
-        | TopologyEditError::InvalidResidue(_)
-        | TopologyEditError::InvalidStereoElement(_)
-        | TopologyEditError::InvalidStereoGroup(_) => DiagnosticKind::InvalidReference,
-        TopologyEditError::InvalidStereo(_)
-        | TopologyEditError::SelfBond(_)
-        | TopologyEditError::DuplicateBond { .. }
-        | TopologyEditError::HydrogenCountOverflow { .. }
-        | TopologyEditError::HydrogenDeficit { .. }
-        | TopologyEditError::UnnormalizedOxohalogen { .. } => DiagnosticKind::Chemistry,
-        TopologyEditError::CapacityExceeded(_) => DiagnosticKind::Limit,
-        TopologyEditError::TopologyMismatch(_)
-        | TopologyEditError::Property(_)
-        | TopologyEditError::AppendProperty { .. } => DiagnosticKind::Inconsistent,
-    }
-}
-
-impl fmt::Display for Violation {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Edit(error) => error.fmt(f),
-            Self::EmptyResidue(residue) => write!(f, "{} holds no atoms.", Capitalized(residue)),
-            Self::EmptyChain(chain) => write!(f, "{} holds no residues.", Capitalized(chain)),
-            Self::ResidueOrder(residue) => write!(
-                f,
-                "{} is out of chain order. Residues are numbered chain by chain.",
-                Capitalized(residue)
-            ),
-            Self::Moved(Moved::Atom(atom)) => {
-                write!(f, "{} does not keep its index.", Capitalized(atom))
-            }
-            Self::Moved(Moved::Bond(bond)) => {
-                write!(f, "{} does not keep its index.", Capitalized(bond))
-            }
-            Self::Moved(Moved::Chain(chain)) => {
-                write!(f, "{} does not keep its index.", Capitalized(chain))
-            }
-            Self::StereoLost { stored, kept } => write!(
-                f,
-                "The topology keeps {kept} of its {stored} stored stereo elements."
-            ),
-        }
-    }
-}
-
-impl std::error::Error for Violation {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Edit(error) => error.source(),
-            _ => None,
-        }
-    }
-}
-
-impl From<TopologyEditError> for Violation {
-    fn from(error: TopologyEditError) -> Self {
-        Self::Edit(error)
+fn edit_kind(error: &EditError) -> DiagnosticKind {
+    match error.kind() {
+        EditErrorKind::MissingAtom(_)
+        | EditErrorKind::MissingBond(_)
+        | EditErrorKind::MissingChain(_)
+        | EditErrorKind::MissingResidue(_)
+        | EditErrorKind::MissingStereoElement(_)
+        | EditErrorKind::MissingStereoGroup(_) => DiagnosticKind::InvalidReference,
+        EditErrorKind::InvalidStereo(_)
+        | EditErrorKind::SelfBond(_)
+        | EditErrorKind::DuplicateBond { .. }
+        | EditErrorKind::HydrogenCountOverflow { .. }
+        | EditErrorKind::HydrogenDeficit { .. }
+        | EditErrorKind::UnnormalizedOxohalogen { .. } => DiagnosticKind::Chemistry,
+        EditErrorKind::Capacity(_) => DiagnosticKind::Limit,
+        _ => DiagnosticKind::Inconsistent,
     }
 }
 
@@ -158,7 +121,22 @@ pub(crate) struct TopologyParts<'a> {
 
 /// Rebuilds a topology from stored parts, at the stored indices, with a new
 /// layout and no perception.
-pub(crate) fn topology(parts: TopologyParts<'_>) -> Result<Topology, Violation> {
+///
+/// The error is a native interpretation error without a location: the
+/// decoder places it.
+pub(crate) fn topology(parts: TopologyParts<'_>) -> Result<Topology, FormatError> {
+    let stored_stereo = parts.stereo.len();
+    let (topology, map) = publish(parts).map_err(rejected)?;
+    kept_indices(&map)?;
+    let kept = topology.stereo_elements().len();
+    if kept != stored_stereo {
+        return Err(stereo_lost(stored_stereo, kept));
+    }
+    Ok(topology)
+}
+
+/// Adds the stored parts to a fresh editor and publishes it.
+fn publish(parts: TopologyParts<'_>) -> Result<(Topology, EditMap), EditError> {
     let TopologyParts {
         atoms,
         bonds,
@@ -171,7 +149,6 @@ pub(crate) fn topology(parts: TopologyParts<'_>) -> Result<Topology, Violation> 
         author_names,
         properties,
     } = parts;
-    let stored_stereo = stereo.len();
     let mut editor = TopologyEditor::new();
     editor.check_room(atoms.len(), bonds.len())?;
     for atom in atoms {
@@ -208,21 +185,12 @@ pub(crate) fn topology(parts: TopologyParts<'_>) -> Result<Topology, Violation> 
         }
     }
     *editor.properties_storage_mut() = properties;
-    let (topology, map) = crate::io::finish_draft(editor)?;
-    kept_indices(&map)?;
-    let kept = topology.stereo_elements().len();
-    if kept != stored_stereo {
-        return Err(Violation::StereoLost {
-            stored: stored_stereo,
-            kept,
-        });
-    }
-    Ok(topology)
+    crate::io::finish_draft(editor)
 }
 
 /// Checks that publication kept every stored atom, bond, residue, and chain
 /// at its stored index.
-fn kept_indices(map: &EditMap) -> Result<(), Violation> {
+fn kept_indices(map: &EditMap) -> Result<(), FormatError> {
     fn first_moved<T: FixedId>(entries: &[Option<T>]) -> Option<(usize, Option<T>)> {
         entries
             .iter()
@@ -231,24 +199,24 @@ fn kept_indices(map: &EditMap) -> Result<(), Violation> {
             .map(|(old, new)| (old, *new))
     }
     if let Some((atom, _)) = first_moved(map.atoms()) {
-        return Err(Violation::Moved(Moved::Atom(AtomIndex::from_index(atom))));
+        return Err(moved("Atom", atom));
     }
     if let Some((bond, _)) = first_moved(map.bonds()) {
-        return Err(Violation::Moved(Moved::Bond(BondIndex::from_index(bond))));
+        return Err(moved("Bond", bond));
     }
     // A residue without atoms is removed first, and its chain may be left
     // without residues.
     if let Some(residue) = map.residues().iter().position(Option::is_none) {
-        return Err(Violation::EmptyResidue(ResidueIndex::from_index(residue)));
+        return Err(empty_residue(ResidueIndex::from_index(residue)));
     }
     if let Some((chain, new)) = first_moved(map.chains()) {
         return Err(match new {
-            None => Violation::EmptyChain(ChainIndex::from_index(chain)),
-            Some(_) => Violation::Moved(Moved::Chain(ChainIndex::from_index(chain))),
+            None => empty_chain(ChainIndex::from_index(chain)),
+            Some(_) => moved("Chain", chain),
         });
     }
     if let Some((residue, _)) = first_moved(map.residues()) {
-        return Err(Violation::ResidueOrder(ResidueIndex::from_index(residue)));
+        return Err(residue_order(ResidueIndex::from_index(residue)));
     }
     Ok(())
 }

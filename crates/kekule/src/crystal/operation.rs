@@ -3,7 +3,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use super::CrystalError;
+use crate::diagnostics::GeometryError;
 
 /// Translations are whole multiples of this fraction of a cell edge, which
 /// holds every translation of the 230 space groups: halves, thirds,
@@ -37,7 +37,7 @@ const MAX_COEFFICIENT: i32 = 100;
 /// let twice = screw.compose(screw);
 /// assert_eq!(twice.to_string(), "x,y+1,z");
 /// assert_eq!(screw.compose(screw.inverse()), SymmetryOperation::identity());
-/// # Ok::<(), kekule::crystal::CrystalError>(())
+/// # Ok::<(), kekule::diagnostics::GeometryError>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SymmetryOperation {
@@ -258,21 +258,22 @@ fn gcd(mut a: u32, mut b: u32) -> u32 {
 }
 
 impl FromStr for SymmetryOperation {
-    type Err = CrystalError;
+    type Err = GeometryError;
 
     /// Reads the notation of the International Tables; see
     /// [`SymmetryOperation`].
     ///
     /// # Errors
     ///
-    /// [`CrystalError::InvalidOperation`] when the text is not three such
+    /// A [`GeometryError`] of kind
+    /// [`InvalidOperation`](crate::diagnostics::GeometryErrorKind::InvalidOperation)
+    /// when the text is not three such
     /// expressions, a coefficient of `x`, `y` or `z` is not a whole number,
     /// a constant is not a multiple of 1/24, or the matrix does not have
     /// determinant ±1.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let invalid = || CrystalError::InvalidOperation {
-            text: text.chars().take(64).collect(),
-        };
+        let invalid =
+            || GeometryError::invalid_operation(&text.chars().take(64).collect::<String>());
         let mut rotation = [[0_i8; 3]; 3];
         let mut translation = [0_i32; 3];
         let mut rows = text.split(',');

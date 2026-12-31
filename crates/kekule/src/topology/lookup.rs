@@ -1,6 +1,7 @@
 //! Exact, scope-aware hierarchy lookup without identifier fallback.
 
-use super::{AtomIndex, ChainView, HierarchyError, HierarchyIdKind, ResidueView, Topology};
+use super::{AtomIndex, ChainView, HierarchyIdKind, ResidueView, Topology};
+use crate::diagnostics::EditError;
 
 /// ` insertion code "B"` for a residue address with an insertion code.
 fn insertion_phrase(insertion: Option<&str>) -> String {
@@ -13,20 +14,17 @@ fn unique<T>(
     mut items: impl Iterator<Item = T>,
     kind: HierarchyIdKind,
     query: impl FnOnce() -> String,
-) -> Result<T, HierarchyError> {
+) -> Result<T, EditError> {
     let Some(first) = items.next() else {
-        return Err(HierarchyError::NotFound {
-            kind,
-            query: query(),
-        });
+        return Err(EditError::hierarchy_not_found(kind, &query()));
     };
     let remaining = items.count();
     if remaining > 0 {
-        return Err(HierarchyError::Ambiguous {
+        return Err(EditError::hierarchy_ambiguous(
             kind,
-            query: query(),
-            matches: remaining + 1,
-        });
+            &query(),
+            remaining + 1,
+        ));
     }
     Ok(first)
 }
@@ -40,7 +38,7 @@ impl Topology {
         chain: &str,
         sequence: &str,
         insertion: Option<&str>,
-    ) -> Result<ResidueView<'_>, HierarchyError> {
+    ) -> Result<ResidueView<'_>, EditError> {
         unique(
             self.residues().filter(|residue| {
                 residue.chain().author_id() == Some(chain)
@@ -58,7 +56,7 @@ impl Topology {
     }
 
     /// Finds exactly one chain by its label identifier.
-    pub fn chain_by_label(&self, label: &str) -> Result<ChainView<'_>, HierarchyError> {
+    pub fn chain_by_label(&self, label: &str) -> Result<ChainView<'_>, EditError> {
         unique(
             self.chains().filter(|chain| chain.label_id() == label),
             HierarchyIdKind::Chain,
@@ -67,7 +65,7 @@ impl Topology {
     }
 
     /// Finds exactly one chain by its author identifier, without label fallback.
-    pub fn chain_by_author(&self, author: &str) -> Result<ChainView<'_>, HierarchyError> {
+    pub fn chain_by_author(&self, author: &str) -> Result<ChainView<'_>, EditError> {
         unique(
             self.chains()
                 .filter(|chain| chain.author_id() == Some(author)),
@@ -79,7 +77,7 @@ impl Topology {
 
 impl<'a> ChainView<'a> {
     /// Finds exactly one residue with this label sequence number in this chain.
-    pub fn residue_by_label(self, sequence: i32) -> Result<ResidueView<'a>, HierarchyError> {
+    pub fn residue_by_label(self, sequence: i32) -> Result<ResidueView<'a>, EditError> {
         unique(
             self.residues()
                 .filter(|residue| residue.label_seq_id() == Some(sequence)),
@@ -94,7 +92,7 @@ impl<'a> ChainView<'a> {
         self,
         sequence: &str,
         insertion: Option<&str>,
-    ) -> Result<ResidueView<'a>, HierarchyError> {
+    ) -> Result<ResidueView<'a>, EditError> {
         unique(
             self.residues().filter(|residue| {
                 residue.author_seq_id() == Some(sequence) && residue.insertion_code() == insertion
@@ -113,7 +111,7 @@ impl<'a> ChainView<'a> {
 
 impl ResidueView<'_> {
     /// Finds exactly one atom by its label name in this residue.
-    pub fn atom_by_label_name(self, name: &str) -> Result<AtomIndex, HierarchyError> {
+    pub fn atom_by_label_name(self, name: &str) -> Result<AtomIndex, EditError> {
         let topology = self.topology();
         unique(
             self.atoms()
@@ -127,7 +125,7 @@ impl ResidueView<'_> {
 
     /// Finds exactly one atom by its author name in this residue, without
     /// label fallback.
-    pub fn atom_by_author_name(self, name: &str) -> Result<AtomIndex, HierarchyError> {
+    pub fn atom_by_author_name(self, name: &str) -> Result<AtomIndex, EditError> {
         let topology = self.topology();
         unique(
             self.atoms()

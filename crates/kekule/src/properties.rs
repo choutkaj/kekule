@@ -57,9 +57,8 @@ mod value;
 
 pub use column::PropertyColumn;
 pub use domain::PropertyDomain;
-pub use error::PropertyError;
 pub use key::{PropertyKey, MAX_PROPERTY_KEY_LEN};
-pub use name::{NamespacedName, NamespacedNameError};
+pub use name::NamespacedName;
 pub use owner::OwnerProperties;
 pub(crate) use rows::property_rows;
 pub use rows::PropertyRow;

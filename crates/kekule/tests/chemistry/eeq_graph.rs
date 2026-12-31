@@ -5,13 +5,13 @@
 
 use std::error::Error;
 
-use kekule::charges::{self, ChargeError, ChargeModelError, EeqGraph, PartialCharges};
+use kekule::charges::{self, EeqGraph, PartialCharges};
+use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::perception::PreparationError;
 use kekule::smiles;
 use kekule::topology::TopologyEditor;
 
-fn assign(text: &str) -> Result<PartialCharges, ChargeError> {
+fn assign(text: &str) -> Result<PartialCharges, ChemistryError> {
     charges::assign(&EeqGraph, smiles::to_topology(text).unwrap())
 }
 
@@ -26,7 +26,7 @@ fn assert_close(actual: &[f64], expected: &[f64]) {
     }
 }
 
-fn source(error: &ChargeError) -> &ChargeModelError {
+fn source(error: &ChemistryError) -> &ChemistryError {
     error.source().unwrap().downcast_ref().unwrap()
 }
 
@@ -60,11 +60,8 @@ fn every_element_to_lawrencium_is_charged_and_no_other() {
     let error = assign("F[Rf]").unwrap_err();
     assert!(
         matches!(
-            &error,
-            ChargeError::Model {
-                molecule: Some(0),
-                ..
-            }
+            error.kind(),
+            ChemistryErrorKind::ChargeModel { molecule: Some(0) }
         ),
         "{error:?}"
     );
@@ -133,9 +130,8 @@ fn equal_molecules_share_their_charges_and_sum_to_their_formal_charges() {
 fn hydrogens_must_be_atoms() {
     let error = assign("CO").unwrap_err();
     assert!(matches!(
-        source(&error),
-        ChargeModelError::Preparation(error)
-            if matches!(&**error, PreparationError::ImplicitHydrogens(atoms) if atoms.len() == 2)
+        source(&error).kind(),
+        ChemistryErrorKind::ImplicitHydrogens(atoms) if atoms.len() == 2
     ));
     assert_eq!(
         source(&error).to_string(),
@@ -166,7 +162,7 @@ fn a_cluster_without_equilibrium_charges_fails() {
     }
     let (topology, _) = editor.finish().unwrap();
     let error = charges::assign(&EeqGraph, topology).unwrap_err();
-    assert_eq!(source(&error), &ChargeModelError::NoMinimum);
+    assert_eq!(source(&error).kind(), &ChemistryErrorKind::NoMinimum);
     assert_eq!(
         source(&error).to_string(),
         "The molecule has no equilibrium charges."

@@ -10,9 +10,9 @@
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-use super::error::StandardizationError;
 use super::mixture::{Edit, Mixture, Site, StandardizationChange};
 use super::options::StandardizationOptions;
+use crate::diagnostics::ChemistryError;
 use crate::molecule::valence_model::is_rdkit_early_element;
 use crate::molecule::Element;
 use crate::query::QueryGraph;
@@ -130,7 +130,7 @@ fn queries() -> &'static Queries {
 
 impl Mixture {
     /// The atoms the last atom of a query matches, in input order.
-    fn sites(&self, query: &QueryGraph) -> Result<Vec<Site>, StandardizationError> {
+    fn sites(&self, query: &QueryGraph) -> Result<Vec<Site>, ChemistryError> {
         let mut sites = BTreeSet::new();
         for (index, part) in self.parts.iter().enumerate() {
             for atoms in part.matches(query, false)? {
@@ -144,7 +144,7 @@ impl Mixture {
     fn first_site<'a>(
         &self,
         queries: impl Iterator<Item = (usize, &'a QueryGraph)>,
-    ) -> Result<Option<(usize, Site)>, StandardizationError> {
+    ) -> Result<Option<(usize, Site)>, ChemistryError> {
         for (position, query) in queries {
             let mut sites = self.sites(query)?;
             self.sort_canonically(&mut sites);
@@ -155,12 +155,12 @@ impl Mixture {
         Ok(None)
     }
 
-    fn strongest_protonated(&self) -> Result<Option<(usize, Site)>, StandardizationError> {
+    fn strongest_protonated(&self) -> Result<Option<(usize, Site)>, ChemistryError> {
         let acids = queries().acids.iter().map(|(acid, _)| acid);
         self.first_site(acids.enumerate())
     }
 
-    fn weakest_ionized(&self) -> Result<Option<(usize, Site)>, StandardizationError> {
+    fn weakest_ionized(&self) -> Result<Option<(usize, Site)>, ChemistryError> {
         let bases = queries().acids.iter().map(|(_, base)| base);
         self.first_site(bases.enumerate().rev())
     }
@@ -182,7 +182,7 @@ impl Mixture {
         (part, atom): Site,
         gained: i8,
         change: Option<StandardizationChange>,
-    ) -> Result<(), StandardizationError> {
+    ) -> Result<(), ChemistryError> {
         let edit = Edit {
             charges: vec![(atom, self.charge((part, atom)) + gained)],
             hydrogens: vec![(atom, gained)],
@@ -193,7 +193,7 @@ impl Mixture {
 }
 
 /// Charges bare atoms, then puts the protons on the weakest acids.
-pub(super) fn reionize(mixture: &mut Mixture) -> Result<(), StandardizationError> {
+pub(super) fn reionize(mixture: &mut Mixture) -> Result<(), ChemistryError> {
     let start = mixture.total_charge();
     for (query, charge) in &queries().corrections {
         for (part, atom) in mixture.sites(query)? {
@@ -307,7 +307,7 @@ impl Charged {
 pub(super) fn neutralize(
     mixture: &mut Mixture,
     options: &StandardizationOptions,
-) -> Result<(), StandardizationError> {
+) -> Result<(), ChemistryError> {
     if !mixture.parts.iter().any(|part| part.has_charges()) {
         return Ok(());
     }

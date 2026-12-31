@@ -2,17 +2,16 @@
 //! hierarchy, properties, stereo, and geometry rows.
 
 use crate::support::hierarchy_record;
+use kekule::diagnostics::{Countable, EditErrorKind, LengthMismatch};
 use kekule::math::Point3;
 use kekule::molecule::{Atom, Bond, BondOrder, Element};
-use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::stereo::{
     StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
     TetrahedralOrientation,
 };
-use kekule::structure::{Positions, Structure, StructureError};
-use kekule::topology::{
-    AtomIndex, BondIndex, EditMap, MoleculeClass, Topology, TopologyEditError, TopologyEditor,
-};
+use kekule::structure::{Positions, Structure};
+use kekule::topology::{AtomIndex, BondIndex, EditMap, MoleculeClass, Topology, TopologyEditor};
 use kekule::units::Length;
 use std::num::NonZeroU16;
 
@@ -407,10 +406,18 @@ fn failures_leave_the_draft_unchanged_and_a_failed_publication_is_recoverable() 
     let mut probe = editor.clone();
     probe.add_atom(atom("O")).unwrap();
     let (grown, map) = probe.finish().unwrap();
+    let error = source
+        .edited(grown, &map, &[Point3::new(f64::NAN, 0.0, 0.0)])
+        .unwrap_err();
     assert!(matches!(
-        source.edited(grown, &map, &[Point3::new(f64::NAN, 0.0, 0.0)]),
-        Err(StructureError::Positions(_))
+        error.kind(),
+        EditErrorKind::NonFinite { index: Some(_) }
     ));
+    let message = error.to_string();
+    assert!(
+        message.starts_with("The value in row ") && message.ends_with(" is not finite."),
+        "{message}"
+    );
     let mut moved = source.clone();
     assert!(moved
         .set_atom_positions([(atoms[0], angstrom(0.0)), (invalid, angstrom(0.0))])
@@ -439,8 +446,8 @@ fn failures_leave_the_draft_unchanged_and_a_failed_publication_is_recoverable() 
     let before = format!("{editor:?}");
     let failure = editor.finish().unwrap_err();
     assert!(matches!(
-        failure.error(),
-        TopologyEditError::UnnormalizedOxohalogen { .. }
+        failure.error().kind(),
+        EditErrorKind::UnnormalizedOxohalogen { .. }
     ));
     assert_eq!(failure.to_string(), failure.error().to_string());
     assert_eq!(format!("{:?}", failure.draft()), before);
@@ -498,8 +505,8 @@ fn append_property_conflicts_roll_back_and_stereo_survives_unrelated_append() {
     editor.append(&left).unwrap();
     let before = format!("{editor:?}");
     assert!(matches!(
-        editor.append(&right),
-        Err(TopologyEditError::AppendProperty { .. })
+        editor.append(&right).unwrap_err().kind(),
+        EditErrorKind::AppendProperty { .. }
     ));
     assert_eq!(format!("{editor:?}"), before);
     let stereo = topology("F[C@](Cl)(Br)I");
@@ -518,11 +525,15 @@ fn draft_columns_round_trip() {
     editor.delete_atom(deleted).unwrap();
     // Draft rows are atom slots; the deleted atom keeps an allocated, missing row.
     assert_eq!(
-        editor.properties_mut().atoms_mut().insert(
-            key("tag"),
-            PropertyColumn::Int(vec![Some(0), Some(1), Some(2)])
-        ),
-        Err(PropertyError::RemovedRow {
+        editor
+            .properties_mut()
+            .atoms_mut()
+            .insert(
+                key("tag"),
+                PropertyColumn::Int(vec![Some(0), Some(1), Some(2)])
+            )
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::RemovedRow {
             index: deleted.index()
         })
     );
@@ -617,8 +628,10 @@ fn bond_replacement_rolls_back_failures_and_keeps_the_index() {
     let previous = editor.bond(bond).unwrap().clone();
     let snapshot = format!("{editor:?}");
     assert_eq!(
-        editor.replace_bond(bond, Bond::new(atoms[2], atoms[2], BondOrder::Double)),
-        Err(TopologyEditError::SelfBond(atoms[2]))
+        editor
+            .replace_bond(bond, Bond::new(atoms[2], atoms[2], BondOrder::Double))
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::SelfBond(atoms[2]))
     );
     assert_eq!(format!("{editor:?}"), snapshot);
 
@@ -1026,7 +1039,10 @@ fn sparse_batches_are_atomic_and_deleted_rows_do_not_poison_new_values() {
             ],
         )
         .unwrap_err();
-    assert_eq!(error, PropertyError::TypeMismatch { key: key("tag") });
+    assert_eq!(
+        error.kind(),
+        &EditErrorKind::PropertyTypeMismatch { key: key("tag") }
+    );
     assert!(source.properties().atoms().get(&key("tag")).is_none());
     let mut editor = source.topology().edit();
     editor
@@ -1327,8 +1343,11 @@ fn stereo_element_replacement_is_atomic_and_keeps_positions() {
     let mut editor = original.topology().edit();
     let snapshot = format!("{editor:?}");
     assert!(matches!(
-        editor.replace_stereo_element(grouped.0, StereoElement::new(grouped.1.kind.clone())),
-        Err(TopologyEditError::InvalidStereo(_))
+        editor
+            .replace_stereo_element(grouped.0, StereoElement::new(grouped.1.kind.clone()))
+            .unwrap_err()
+            .kind(),
+        EditErrorKind::InvalidStereo(_)
     ));
     assert_eq!(format!("{editor:?}"), snapshot);
     let (unchanged, _) = editor.clone().finish().unwrap();
@@ -1358,24 +1377,27 @@ fn editor_property_guards_reject_deleted_rows_with_the_typed_error() {
     assert_eq!(
         properties
             .atoms_mut()
-            .set_value(key("tag"), oxygen, value.clone()),
-        Err(PropertyError::RemovedRow {
+            .set_value(key("tag"), oxygen, value.clone())
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::RemovedRow {
             index: oxygen.index()
         })
     );
     assert_eq!(
         properties
             .bonds_mut()
-            .set_values(key("tag"), [(bond, value.clone())]),
-        Err(PropertyError::RemovedRow {
+            .set_values(key("tag"), [(bond, value.clone())])
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::RemovedRow {
             index: bond.index()
         })
     );
     assert_eq!(
         properties
             .chains_mut()
-            .set_value(key("tag"), chain, value.clone()),
-        Err(PropertyError::RemovedRow {
+            .set_value(key("tag"), chain, value.clone())
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::RemovedRow {
             index: chain.index()
         })
     );
@@ -1384,21 +1406,33 @@ fn editor_property_guards_reject_deleted_rows_with_the_typed_error() {
         .atoms_mut()
         .set_value(key("tag"), oxygen, None)
         .unwrap();
-    let removed = |index: usize| PropertyError::RemovedRow { index };
+    let removed = |index: usize| EditErrorKind::RemovedRow { index };
     assert_eq!(
-        properties.atoms().value(&key("tag"), oxygen),
+        properties
+            .atoms()
+            .value(&key("tag"), oxygen)
+            .map_err(|error| error.kind().clone()),
         Err(removed(oxygen.index()))
     );
     assert_eq!(
-        properties.atoms().row_has_data(oxygen),
+        properties
+            .atoms()
+            .row_has_data(oxygen)
+            .map_err(|error| error.kind().clone()),
         Err(removed(oxygen.index()))
     );
     assert_eq!(
-        properties.bonds().value_ref(&key("tag"), bond),
+        properties
+            .bonds()
+            .value_ref(&key("tag"), bond)
+            .map_err(|error| error.kind().clone()),
         Err(removed(bond.index()))
     );
     assert_eq!(
-        properties.chains().value(&key("tag"), chain),
+        properties
+            .chains()
+            .value(&key("tag"), chain)
+            .map_err(|error| error.kind().clone()),
         Err(removed(chain.index()))
     );
     editor
@@ -1564,8 +1598,9 @@ fn appended_copies_join_their_unique_molecule() {
     let error = structure
         .edited(topology.clone(), &map, Positions::zeros(atoms + 1).values())
         .unwrap_err();
-    assert!(
-        matches!(error, StructureError::AddedPositionCountMismatch(_)),
+    assert_eq!(
+        error.kind(),
+        &EditErrorKind::LengthMismatch(LengthMismatch::new(Countable::Position, atoms, atoms + 1)),
         "{error}"
     );
     let extended = structure

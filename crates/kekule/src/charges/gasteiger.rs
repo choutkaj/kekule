@@ -4,10 +4,9 @@
 // Copyright Greg Landrum, Rational Discovery LLC and other RDKit contributors.
 // BSD 3-Clause; see LICENSE-RDKit in the crate root.
 
-use super::{
-    ChargeDetail, ChargeError, ChargeModel, ChargeModelError, ChargeModelName, ChargeOrigin,
-    MoleculeCharges,
-};
+use super::error::{implicit_hydrogens, unparameterized};
+use super::{ChargeDetail, ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges};
+use crate::diagnostics::ChemistryError;
 use crate::molecule::ConjugationPerception;
 use crate::molecule::Perceived;
 use crate::molecule::Perception;
@@ -184,7 +183,7 @@ impl GasteigerCharges {
 ///
 /// - RDKit gives an atom without a row the zero parameters of its row
 ///   `X *`, which make the charges of every bonded atom infinite or NaN.
-///   Here such atoms fail with [`ChargeModelError::Unparameterized`], which
+///   Here such atoms fail with [`Unparameterized`](crate::diagnostics::ChemistryErrorKind::Unparameterized), which
 ///   names them all, unless they have no bonds and no implicit hydrogens,
 ///   like a sodium cation, which keeps its initial charge as in RDKit. A
 ///   hydrogen whose hybridization is not that of one bond, such as a
@@ -197,7 +196,8 @@ impl GasteigerCharges {
 /// - When rule 4 collects an atom twice, as for two opposite atoms of a
 ///   four-membered conjugated ring, the charges need not sum to the formal
 ///   charge. This function returns RDKit's charges unchanged; the
-///   [`Gasteiger`] model then fails with [`ChargeError::Sum`].
+///   [`Gasteiger`] model then fails with
+///   [`ChargeSum`](crate::diagnostics::ChemistryErrorKind::ChargeSum).
 /// - Neighbours are summed in Kekule's bond order rather than RDKit's, which
 ///   can change a charge in its last bits.
 ///
@@ -218,15 +218,17 @@ impl GasteigerCharges {
 ///
 /// # Errors
 ///
-/// - [`ChargeModelError::Perception`] when conjugation or an implicit
+/// A [`ChemistryError`]:
+/// - the failure of [`atom_hybridizations`] when conjugation or an implicit
 ///   hydrogen count is not perceived, or for a dative bond without exactly
 ///   one metal endpoint.
-/// - [`ChargeModelError::Unparameterized`] for atoms without a row, as above.
+/// - [`Unparameterized`](crate::diagnostics::ChemistryErrorKind::Unparameterized)
+///   for atoms without a row, as above.
 pub fn gasteiger_charges(
     molecule: Perceived<'_>,
     options: GasteigerOptions,
-) -> Result<GasteigerCharges, ChargeModelError> {
-    let hybridizations = atom_hybridizations(molecule).map_err(ChargeModelError::from)?;
+) -> Result<GasteigerCharges, ChemistryError> {
+    let hybridizations = atom_hybridizations(molecule)?;
     let conjugation = molecule
         .perception()
         .conjugation()
@@ -234,7 +236,7 @@ pub fn gasteiger_charges(
     let atom_count = molecule.atom_count();
     let mut hydrogens = Vec::with_capacity(atom_count);
     let mut rows = Vec::with_capacity(atom_count);
-    let mut unparameterized = Vec::new();
+    let mut unparameterized_atoms = Vec::new();
     for (atom, data) in molecule.atoms() {
         let count = molecule
             .implicit_hydrogens(atom)
@@ -245,7 +247,7 @@ pub fn gasteiger_charges(
         let number = data.element().atomic_number();
         let row = mode(&molecule, atom, number, hybridization).and_then(|m| parameters(number, m));
         if row.is_none() && (count > 0 || bonded(&molecule, atom)) {
-            unparameterized.push(atom);
+            unparameterized_atoms.push(atom);
         }
         hydrogens.push(count);
         rows.push(row.map(|row| {
@@ -257,11 +259,11 @@ pub fn gasteiger_charges(
             (row, ionization)
         }));
     }
-    if !unparameterized.is_empty() {
-        return Err(ChargeModelError::Unparameterized {
-            model: Gasteiger::NAME,
-            atoms: unparameterized.into_boxed_slice(),
-        });
+    if !unparameterized_atoms.is_empty() {
+        return Err(unparameterized(
+            Gasteiger::NAME,
+            unparameterized_atoms.into_boxed_slice(),
+        ));
     }
 
     let mut charges = initial_charges(&molecule, conjugation);
@@ -408,12 +410,14 @@ fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> 
 /// [`GasteigerOptions`] as detail.
 ///
 /// The charges are RDKit's, with the departures [`gasteiger_charges`] lists;
-/// one of them fails here with [`ChargeError::Sum`].
+/// one of them fails here with
+/// [`ChargeSum`](crate::diagnostics::ChemistryErrorKind::ChargeSum).
 ///
 /// # Errors
 ///
-/// [`assign`](super::assign) fails with [`ChargeError::Model`] naming the
-/// molecule, with a [`ChargeModelError`] source naming atoms by topology
+/// [`assign`](super::assign) fails with a [`ChemistryError`] of kind
+/// [`ChargeModel`](crate::diagnostics::ChemistryErrorKind::ChargeModel) naming
+/// the molecule, with a [`ChemistryError`] source naming atoms by topology
 /// index: perception failed, atoms have implicit hydrogens, or an error of
 /// [`gasteiger_charges`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -430,11 +434,11 @@ impl Gasteiger {
         Self { options }
     }
 
-    fn molecule_charges(&self, molecule: Molecule<'_>) -> Result<Vec<f64>, ChargeModelError> {
+    fn molecule_charges(&self, molecule: Molecule<'_>) -> Result<Vec<f64>, ChemistryError> {
         let atoms = molecule.atoms();
         let (copy, _) = molecule.to_topology();
-        let perception = Perception::of(&copy)
-            .map_err(|error| ChargeModelError::from(error.mapped(atoms, molecule.bonds())))?;
+        let perception =
+            Perception::of(&copy).map_err(|error| error.mapped(atoms, molecule.bonds()))?;
         let copy = Perceived::unchecked(&copy, &perception);
         let implicit: Vec<_> = copy
             .atom_ids()
@@ -442,9 +446,7 @@ impl Gasteiger {
             .map(|atom| atoms[atom.index()])
             .collect();
         if !implicit.is_empty() {
-            return Err(ChargeModelError::ImplicitHydrogens {
-                atoms: implicit.into_boxed_slice(),
-            });
+            return Err(implicit_hydrogens(implicit.into_boxed_slice()));
         }
         gasteiger_charges(copy, self.options)
             .map(|charges| charges.atom_charges)
@@ -457,10 +459,10 @@ impl ChargeModel for Gasteiger {
         Self::NAME
     }
 
-    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError> {
         let charges = self
             .molecule_charges(molecule)
-            .map_err(ChargeError::model)?;
+            .map_err(ChemistryError::charge_model)?;
         Ok(MoleculeCharges::new(
             charges,
             ChargeOrigin::new(Self::NAME).with_detail(self.options),

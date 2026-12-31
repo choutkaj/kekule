@@ -10,18 +10,19 @@ mod print;
 mod syntax;
 
 use std::fmt;
-use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::diagnostics::{Cancelled, DiagnosticKind, Format, FormatError};
+use crate::diagnostics::{AnalysisError, DiagnosticKind, Format, FormatError};
 use crate::math::Point3;
 use crate::parallel::Run;
-use crate::properties::PropertyKey;
 use crate::structure::{AsStructureView, Positions, StructureView};
-use crate::substructure::{SubstructureMatchError, SubstructureMatchOptions};
+use crate::substructure::SubstructureMatchOptions;
 use crate::topology::{AtomSelection, Topology};
 
 pub use ast::HostTermKind;
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 /// Default [`SelectParseOptions::max_input_bytes`]: 64 KiB.
 const DEFAULT_SELECT_MAX_INPUT_BYTES: usize = 64 * 1024;
@@ -87,14 +88,14 @@ impl SelectionExpr {
     ///
     /// # Errors
     ///
-    /// [`SelectEvaluateError::RequiresStructure`] for terms that read
+    /// [`AnalysisErrorKind::RequiresStructure`] for terms that read
     /// coordinates or site values (`within`, `bfactor`, `occupancy`), and the
-    /// other [`SelectEvaluateError`] cases.
+    /// other [`AnalysisError`] cases.
     pub fn evaluate(
         &self,
         topology: impl Into<Arc<Topology>>,
         options: SelectEvaluateOptions<'_>,
-    ) -> Result<AtomSelection, SelectEvaluateError> {
+    ) -> Result<AtomSelection, AnalysisError> {
         self.evaluate_with(topology, options, Run::default())
     }
 
@@ -103,14 +104,14 @@ impl SelectionExpr {
     ///
     /// # Errors
     ///
-    /// As [`Self::evaluate`], and [`SelectEvaluateError::Cancelled`] once
+    /// As [`Self::evaluate`], and [`AnalysisErrorKind::Cancelled`] once
     /// `run`'s cancellation is requested.
     pub fn evaluate_with(
         &self,
         topology: impl Into<Arc<Topology>>,
         options: SelectEvaluateOptions<'_>,
         run: Run<'_>,
-    ) -> Result<AtomSelection, SelectEvaluateError> {
+    ) -> Result<AtomSelection, AnalysisError> {
         let topology = topology.into();
         eval::Evaluator::new(self, &topology, None, &options, run).run()
     }
@@ -121,13 +122,13 @@ impl SelectionExpr {
     ///
     /// # Errors
     ///
-    /// The [`SelectEvaluateError`] cases other than
-    /// [`RequiresStructure`](SelectEvaluateError::RequiresStructure).
+    /// The [`AnalysisError`] cases other than
+    /// [`RequiresStructure`](AnalysisErrorKind::RequiresStructure).
     pub fn evaluate_structure(
         &self,
         structure: &impl AsStructureView,
         options: SelectEvaluateOptions<'_>,
-    ) -> Result<AtomSelection, SelectEvaluateError> {
+    ) -> Result<AtomSelection, AnalysisError> {
         self.evaluate_structure_with(structure, options, Run::default())
     }
 
@@ -139,14 +140,14 @@ impl SelectionExpr {
     /// # Errors
     ///
     /// As [`Self::evaluate_structure`], and
-    /// [`SelectEvaluateError::Cancelled`] once `run`'s cancellation is
+    /// [`AnalysisErrorKind::Cancelled`] once `run`'s cancellation is
     /// requested.
     pub fn evaluate_structure_with(
         &self,
         structure: &impl AsStructureView,
         options: SelectEvaluateOptions<'_>,
         run: Run<'_>,
-    ) -> Result<AtomSelection, SelectEvaluateError> {
+    ) -> Result<AtomSelection, AnalysisError> {
         let view = structure.as_structure_view();
         let topology = view.shared_topology();
         eval::Evaluator::new(self, &topology, Some(view), &options, run).run()
@@ -542,7 +543,7 @@ pub trait SelectionResolver {
     /// # Errors
     ///
     /// A [`HostTermError`] when the host cannot supply the points; evaluation
-    /// then fails with [`SelectEvaluateError::Host`] naming the reference.
+    /// then fails with [`AnalysisErrorKind::Host`] naming the reference.
     fn reference_points(
         &self,
         reference: &SelectionExpr,
@@ -550,192 +551,5 @@ pub trait SelectionResolver {
     ) -> Result<ReferencePoints, HostTermError> {
         let _ = (reference, request);
         Ok(ReferencePoints::default())
-    }
-}
-
-/// A failure to evaluate a selection expression.
-///
-/// Every case names the failing term in canonical form and its byte span in
-/// the parsed text.
-#[derive(Debug, Clone)]
-pub enum SelectEvaluateError {
-    /// The term reads coordinates or site values, and evaluation has only a
-    /// topology.
-    RequiresStructure {
-        /// The term.
-        term: String,
-        /// Its span.
-        span: Range<usize>,
-    },
-    /// The term reads perception that the options do not supply.
-    MissingPerception {
-        /// The term.
-        term: String,
-        /// Its span.
-        span: Range<usize>,
-    },
-    /// Neither the structure nor the topology holds the atom property.
-    UnknownProperty {
-        /// The key.
-        key: PropertyKey,
-        /// The term's span.
-        span: Range<usize>,
-    },
-    /// Both the evaluated structure and its topology hold the atom property.
-    AmbiguousProperty {
-        /// The key.
-        key: PropertyKey,
-        /// The term's span.
-        span: Range<usize>,
-    },
-    /// A value does not apply to the property column's type or unit.
-    PropertyType {
-        /// The key.
-        key: PropertyKey,
-        /// The term.
-        term: String,
-        /// Its span.
-        span: Range<usize>,
-    },
-    /// The SMARTS pattern did not parse.
-    InvalidSmarts {
-        /// The term.
-        term: String,
-        /// Its span.
-        span: Range<usize>,
-        /// The parse failure.
-        source: FormatError,
-    },
-    /// SMARTS matching failed, for example on missing perception or an
-    /// exceeded bound.
-    Smarts {
-        /// The term.
-        term: String,
-        /// Its span.
-        span: Range<usize>,
-        /// The matching failure.
-        source: SubstructureMatchError,
-    },
-    /// The expression has a host term and the options have no resolver.
-    NoResolver {
-        /// The term.
-        term: String,
-        /// Its span.
-        span: Range<usize>,
-    },
-    /// The resolver failed to resolve a host term or to supply the points of
-    /// a `within` reference.
-    Host {
-        /// The term.
-        term: String,
-        /// Its span.
-        span: Range<usize>,
-        /// The resolver's failure.
-        source: HostTermError,
-    },
-    /// The resolver returned atoms of a topology that does not share the
-    /// evaluated layout.
-    HostTopologyMismatch {
-        /// The term.
-        term: String,
-        /// Its span.
-        span: Range<usize>,
-    },
-    /// The resolver returned points where atoms are required.
-    HostPoints {
-        /// The term.
-        term: String,
-        /// Its span.
-        span: Range<usize>,
-    },
-    /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
-    /// [`SelectionExpr::evaluate_with`] or
-    /// [`SelectionExpr::evaluate_structure_with`] before or while it
-    /// evaluated this term.
-    Cancelled {
-        /// The term.
-        term: String,
-        /// Its span.
-        span: Range<usize>,
-        /// The cancellation.
-        source: Cancelled,
-    },
-}
-
-impl SelectEvaluateError {
-    /// The byte span of the failing term in the parsed text.
-    pub fn span(&self) -> Range<usize> {
-        match self {
-            Self::RequiresStructure { span, .. }
-            | Self::MissingPerception { span, .. }
-            | Self::UnknownProperty { span, .. }
-            | Self::AmbiguousProperty { span, .. }
-            | Self::PropertyType { span, .. }
-            | Self::InvalidSmarts { span, .. }
-            | Self::Smarts { span, .. }
-            | Self::NoResolver { span, .. }
-            | Self::Host { span, .. }
-            | Self::HostTopologyMismatch { span, .. }
-            | Self::HostPoints { span, .. }
-            | Self::Cancelled { span, .. } => span.clone(),
-        }
-    }
-}
-
-impl fmt::Display for SelectEvaluateError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::RequiresStructure { term, .. } => write!(
-                formatter,
-                "The term {term:?} needs coordinates. Evaluate it on a structure."
-            ),
-            Self::MissingPerception { term, .. } => write!(
-                formatter,
-                "The term {term:?} needs perception. Supply the topology's perception in the options."
-            ),
-            Self::UnknownProperty { key, .. } => {
-                write!(formatter, "No atom property {key:?} is defined.")
-            }
-            Self::AmbiguousProperty { key, .. } => write!(
-                formatter,
-                "Both the structure and the topology define the atom property {key:?}."
-            ),
-            Self::PropertyType { key, term, .. } => write!(
-                formatter,
-                "The value in the term {term:?} does not fit the property {key:?}."
-            ),
-            Self::InvalidSmarts { term, .. } => {
-                write!(formatter, "The term {term:?} is not valid SMARTS.")
-            }
-            Self::Smarts { term, .. } => write!(formatter, "Cannot match the term {term:?}."),
-            Self::NoResolver { term, .. } => write!(
-                formatter,
-                "The term {term:?} needs a host resolver. None is set."
-            ),
-            Self::Host { term, .. } => write!(formatter, "Cannot resolve the term {term:?}."),
-            Self::HostTopologyMismatch { term, .. } => write!(
-                formatter,
-                "The term {term:?} resolved to atoms of another topology layout."
-            ),
-            Self::HostPoints { term, .. } => write!(
-                formatter,
-                "The term {term:?} resolved to points. Use points only as a \"within\" reference."
-            ),
-            Self::Cancelled { term, .. } => {
-                write!(formatter, "Evaluation stopped at the term {term:?}.")
-            }
-        }
-    }
-}
-
-impl std::error::Error for SelectEvaluateError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::InvalidSmarts { source, .. } => Some(source),
-            Self::Smarts { source, .. } => Some(source),
-            Self::Host { source, .. } => Some(source),
-            Self::Cancelled { source, .. } => Some(source),
-            _ => None,
-        }
     }
 }

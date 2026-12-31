@@ -11,10 +11,10 @@ use super::ast::{
 };
 use super::grid::Grid;
 use super::{
-    HostRequest, HostRole, HostTerm, HostValue, ReferencePoints, SelectEvaluateError,
-    SelectEvaluateOptions, SelectionExpr,
+    HostRequest, HostRole, HostTerm, HostValue, ReferencePoints, SelectEvaluateOptions,
+    SelectionExpr,
 };
-use crate::diagnostics::{Cancellation, Cancelled};
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind, Cancellation, Cancelled};
 use crate::fixed_u32_id::FixedId;
 use crate::math::Point3;
 use crate::molecule::Element;
@@ -28,7 +28,17 @@ use crate::topology::{
 };
 use crate::units::{Area, Length};
 
-type Result<T> = std::result::Result<T, SelectEvaluateError>;
+type Result<T> = std::result::Result<T, AnalysisError>;
+
+/// The error of a resolver that failed on the host term or `within`
+/// reference `term` at `span`.
+fn host_error(term: &str, span: Range<usize>, source: super::HostTermError) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::Host { span },
+        format!("Cannot resolve the term {term:?}."),
+    )
+    .with_source(source)
+}
 
 /// The fewest atoms worth a work item of their own.
 const ATOMS_PER_WORK_ITEM: usize = 1 << 15;
@@ -264,13 +274,21 @@ impl<'a> Evaluator<'a> {
     fn requires_structure(&self, node: &Node) -> Result<StructureView<'a>> {
         self.structure.ok_or_else(|| {
             let (term, span) = self.term(node);
-            SelectEvaluateError::RequiresStructure { term, span }
+            AnalysisError::new(
+                AnalysisErrorKind::RequiresStructure { span },
+                format!("The term {term:?} needs coordinates. Evaluate it on a structure."),
+            )
         })
     }
 
-    fn missing_perception(&self, node: &Node) -> SelectEvaluateError {
+    fn missing_perception(&self, node: &Node) -> AnalysisError {
         let (term, span) = self.term(node);
-        SelectEvaluateError::MissingPerception { term, span }
+        AnalysisError::new(
+            AnalysisErrorKind::MissingPerception { span },
+            format!(
+                "The term {term:?} needs perception. Supply the topology's perception in the options."
+            ),
+        )
     }
 
     fn element(&self, index: usize) -> Option<Element> {
@@ -306,9 +324,13 @@ impl<'a> Evaluator<'a> {
     }
 
     /// The error of a cancellation that stopped `node`.
-    fn cancelled(&self, node: &Node, source: Cancelled) -> SelectEvaluateError {
-        let (term, span) = self.term(node);
-        SelectEvaluateError::Cancelled { term, span, source }
+    fn cancelled(&self, node: &Node, source: Cancelled) -> AnalysisError {
+        let (term, _) = self.term(node);
+        AnalysisError::new(
+            AnalysisErrorKind::Cancelled,
+            format!("Evaluation stopped at the term {term:?}."),
+        )
+        .with_source(source)
     }
 
     fn node(&mut self, node: &Node) -> Result<Bits> {
@@ -405,7 +427,12 @@ impl<'a> Evaluator<'a> {
                 HostValue::Atoms(selection) => Bits::of_selection(&selection),
                 HostValue::Points(_) => {
                     let (term, span) = self.term(node);
-                    return Err(SelectEvaluateError::HostPoints { term, span });
+                    return Err(AnalysisError::new(
+                        AnalysisErrorKind::HostPoints { span },
+                        format!(
+                            "The term {term:?} resolved to points. Use points only as a \"within\" reference."
+                        ),
+                    ));
                 }
             },
         })
@@ -428,18 +455,20 @@ impl<'a> Evaluator<'a> {
     ) -> Result<HostValue> {
         let (term, span) = self.term(node);
         let Some(resolver) = self.options.resolver else {
-            return Err(SelectEvaluateError::NoResolver { term, span });
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::NoResolver { span },
+                format!("The term {term:?} needs a host resolver. None is set."),
+            ));
         };
         let value = resolver
             .resolve(&HostTerm { kind, text }, self.request(role))
-            .map_err(|source| SelectEvaluateError::Host {
-                term: term.clone(),
-                span: span.clone(),
-                source,
-            })?;
+            .map_err(|source| host_error(&term, span.clone(), source))?;
         if let HostValue::Atoms(selection) = &value {
             if selection.ensure_compatible(self.topology).is_err() {
-                return Err(SelectEvaluateError::HostTopologyMismatch { term, span });
+                return Err(AnalysisError::new(
+                    AnalysisErrorKind::HostTopologyMismatch { span },
+                    format!("The term {term:?} resolved to atoms of another topology layout."),
+                ));
             }
         }
         Ok(value)
@@ -455,7 +484,7 @@ impl<'a> Evaluator<'a> {
             .reference_points(reference, self.request(HostRole::Reference))
             .map_err(|source| {
                 let (term, span) = self.term(&reference.root);
-                SelectEvaluateError::Host { term, span, source }
+                host_error(&term, span, source)
             })
     }
 
@@ -743,11 +772,19 @@ impl<'a> Evaluator<'a> {
     fn smarts(&self, node: &Node, pattern: &str) -> Result<Bits> {
         let error = |source| {
             let (term, span) = self.term(node);
-            SelectEvaluateError::Smarts { term, span, source }
+            AnalysisError::new(
+                AnalysisErrorKind::SmartsMatch { span },
+                format!("Cannot match the term {term:?}."),
+            )
+            .with_source(source)
         };
         let query = crate::smarts::parse_str(pattern, Default::default()).map_err(|source| {
             let (term, span) = self.term(node);
-            SelectEvaluateError::InvalidSmarts { term, span, source }
+            AnalysisError::new(
+                AnalysisErrorKind::InvalidSmarts { span },
+                format!("The term {term:?} is not valid SMARTS."),
+            )
+            .with_source(source)
         })?;
         let empty;
         let perception = match self.perception {
@@ -937,16 +974,18 @@ impl<'a> Evaluator<'a> {
         let (term, span) = self.term(node);
         let column = match (structure_column, topology_column) {
             (None, None) => {
-                return Err(SelectEvaluateError::UnknownProperty {
-                    key: key.clone(),
-                    span,
-                })
+                return Err(AnalysisError::new(
+                    AnalysisErrorKind::UnknownProperty { span },
+                    format!("No atom property {key:?} is defined."),
+                ))
             }
             (Some(_), Some(_)) => {
-                return Err(SelectEvaluateError::AmbiguousProperty {
-                    key: key.clone(),
-                    span,
-                })
+                return Err(AnalysisError::new(
+                    AnalysisErrorKind::AmbiguousProperty { span },
+                    format!(
+                        "Both the structure and the topology define the atom property {key:?}."
+                    ),
+                ))
             }
             (Some(column), None) | (None, Some(column)) => column,
         };
@@ -968,11 +1007,10 @@ impl<'a> Evaluator<'a> {
             }
         }
         if mismatch.get() {
-            return Err(SelectEvaluateError::PropertyType {
-                key: key.clone(),
-                term,
-                span,
-            });
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::PropertyType { span },
+                format!("The value in the term {term:?} does not fit the property {key:?}."),
+            ));
         }
         Ok(bits)
     }

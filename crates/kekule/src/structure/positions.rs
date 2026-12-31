@@ -1,5 +1,4 @@
-use crate::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
-use std::fmt;
+use crate::diagnostics::{Countable, EditError, EditErrorKind, IndexOutOfRange, LengthMismatch};
 use std::sync::Arc;
 
 use crate::math::Point3;
@@ -28,17 +27,17 @@ impl Positions {
     pub(super) fn set_canonical_batch(
         &mut self,
         values: &[(usize, Point3)],
-    ) -> Result<(), DenseArrayError> {
+    ) -> Result<(), EditError> {
         for &(index, point) in values {
             if index >= self.values.len() {
-                return Err(DenseArrayError::IndexOutOfRange(IndexOutOfRange::new(
+                return Err(EditError::index_out_of_range(IndexOutOfRange::new(
                     Countable::Row,
                     index,
                     self.values.len(),
                 )));
             }
             if !point.is_finite() {
-                return Err(DenseArrayError::NonFinite { index });
+                return Err(EditError::non_finite_row(index));
             }
         }
         if values.is_empty() {
@@ -59,10 +58,10 @@ impl Positions {
 
     /// Takes coordinates in nm, checking that every one is finite. A `Vec`
     /// keeps its allocation.
-    pub fn from_nm(positions: impl Into<Vec<Point3>>) -> Result<Self, DenseArrayError> {
+    pub fn from_nm(positions: impl Into<Vec<Point3>>) -> Result<Self, EditError> {
         let values = positions.into();
         if let Some(index) = values.iter().position(|point| !point.is_finite()) {
-            return Err(DenseArrayError::NonFinite { index });
+            return Err(EditError::non_finite_row(index));
         }
         Ok(Self {
             values: Arc::new(values),
@@ -70,27 +69,24 @@ impl Positions {
     }
 
     /// Takes coordinates in ångström, converting them to nm.
-    pub fn from_angstrom(positions: impl Into<Vec<Point3>>) -> Result<Self, DenseArrayError> {
+    pub fn from_angstrom(positions: impl Into<Vec<Point3>>) -> Result<Self, EditError> {
         Self::from_scaled(positions.into(), Length::from_angstrom(1.0).as_nm())
     }
 
     /// Takes coordinates in bohr, converting them to nm.
-    pub fn from_bohr(positions: impl Into<Vec<Point3>>) -> Result<Self, DenseArrayError> {
+    pub fn from_bohr(positions: impl Into<Vec<Point3>>) -> Result<Self, EditError> {
         Self::from_scaled(positions.into(), Length::from_bohr(1.0).as_nm())
     }
 
     /// Takes coordinates in a unit that `factor` converts to nm.
-    pub(crate) fn from_scaled(
-        mut values: Vec<Point3>,
-        factor: f64,
-    ) -> Result<Self, DenseArrayError> {
+    pub(crate) fn from_scaled(mut values: Vec<Point3>, factor: f64) -> Result<Self, EditError> {
         if factor == 1.0 {
             return Self::from_nm(values);
         }
         for (index, point) in values.iter_mut().enumerate() {
             *point = Point3::new(point.x * factor, point.y * factor, point.z * factor);
             if !point.is_finite() {
-                return Err(DenseArrayError::NonFinite { index });
+                return Err(EditError::non_finite_row(index));
             }
         }
         Ok(Self {
@@ -127,13 +123,13 @@ impl Positions {
 
     /// Copies a deterministic dense projection in the requested index order.
     /// Selecting every row in order shares this array instead.
-    pub fn select_indices(&self, indices: &[usize]) -> Result<Self, DenseArrayError> {
+    pub fn select_indices(&self, indices: &[usize]) -> Result<Self, EditError> {
         if is_identity(indices, self.len()) {
             return Ok(self.clone());
         }
         let len = self.values.len();
         if let Some(&index) = indices.iter().find(|&&index| index >= len) {
-            return Err(DenseArrayError::IndexOutOfRange(IndexOutOfRange::new(
+            return Err(EditError::index_out_of_range(IndexOutOfRange::new(
                 Countable::Row,
                 index,
                 len,
@@ -151,13 +147,13 @@ impl Positions {
     }
 
     /// Replaces one position, in nm, after checking that it is finite.
-    pub fn set(&mut self, index: usize, point: Point3) -> Result<(), DenseArrayError> {
+    pub fn set(&mut self, index: usize, point: Point3) -> Result<(), EditError> {
         if !point.is_finite() {
-            return Err(DenseArrayError::NonFinite { index });
+            return Err(EditError::non_finite_row(index));
         }
         let len = self.values.len();
         if index >= len {
-            return Err(DenseArrayError::IndexOutOfRange(IndexOutOfRange::new(
+            return Err(EditError::index_out_of_range(IndexOutOfRange::new(
                 Countable::Row,
                 index,
                 len,
@@ -169,26 +165,22 @@ impl Positions {
 
     /// Replaces all positions, in nm, transactionally while reusing the
     /// current allocation when the capacity permits.
-    pub fn set_all(&mut self, positions: &[Point3]) -> Result<(), DenseArrayError> {
+    pub fn set_all(&mut self, positions: &[Point3]) -> Result<(), EditError> {
         self.validate_all(positions)?;
         self.copy_from_validated(positions, 1.0);
         Ok(())
     }
 
     /// Validates a complete replacement, in nm, without changing this array.
-    pub fn validate_all(&self, positions: &[Point3]) -> Result<(), DenseArrayError> {
+    pub fn validate_all(&self, positions: &[Point3]) -> Result<(), EditError> {
         self.validate_scaled(positions, 1.0)
     }
 
     /// Validates a complete replacement in a unit that `factor` converts
     /// to nm.
-    pub(crate) fn validate_scaled(
-        &self,
-        source: &[Point3],
-        factor: f64,
-    ) -> Result<(), DenseArrayError> {
+    pub(crate) fn validate_scaled(&self, source: &[Point3], factor: f64) -> Result<(), EditError> {
         if source.len() != self.len() {
-            return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
+            return Err(EditError::length_mismatch(LengthMismatch::new(
                 Countable::Row,
                 self.len(),
                 source.len(),
@@ -197,7 +189,7 @@ impl Positions {
         for (index, point) in source.iter().copied().enumerate() {
             let converted = Point3::new(point.x * factor, point.y * factor, point.z * factor);
             if !converted.is_finite() {
-                return Err(DenseArrayError::NonFinite { index });
+                return Err(EditError::non_finite_row(index));
             }
         }
         Ok(())
@@ -211,32 +203,13 @@ impl Positions {
     }
 }
 
-/// Invalid dense per-atom state: positions, velocities, forces and per-atom
-/// scalars. Every `index` is a dense row, the atom's position in the
-/// topology's dense atom order.
-#[derive(Debug, Clone, PartialEq)]
-pub enum DenseArrayError {
-    /// The dense row index is outside an array of `len` rows.
-    IndexOutOfRange(IndexOutOfRange),
-    /// The array has the wrong number of rows.
-    CountMismatch(LengthMismatch),
-    /// The value at dense row `index` is not finite.
-    NonFinite {
-        /// The row.
-        index: usize,
-    },
-}
-
-impl fmt::Display for DenseArrayError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::IndexOutOfRange(error) => error.fmt(formatter),
-            Self::CountMismatch(error) => error.fmt(formatter),
-            Self::NonFinite { index } => {
-                write!(formatter, "The value in row {index} is not finite.")
-            }
-        }
+impl EditError {
+    /// The value at dense row `index` of positions, velocities, forces or
+    /// per-atom scalars is not finite.
+    pub(crate) fn non_finite_row(index: usize) -> Self {
+        Self::new(
+            EditErrorKind::NonFinite { index: Some(index) },
+            format!("The value in row {index} is not finite."),
+        )
     }
 }
-
-impl std::error::Error for DenseArrayError {}

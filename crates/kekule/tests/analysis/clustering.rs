@@ -5,18 +5,20 @@ use std::f64::consts::E;
 use std::sync::Arc;
 
 use kekule::alignment::{
-    self, fitted_rmsd, AlignmentError, AlignmentGeometry, AtomCorrespondence, FitAtoms,
-    SymmetricSelection,
+    self, fitted_rmsd, AlignmentGeometry, AtomCorrespondence, FitAtoms, SymmetricSelection,
 };
-use kekule::clustering::{
-    AllPairs, Clustering, ClusteringError, Cut, Dendrogram, DistanceMatrix, Linkage,
-};
-use kekule::diagnostics::{Countable, IndexOutOfRange};
+use kekule::clustering::{AllPairs, Clustering, Cut, Dendrogram, DistanceMatrix, Linkage};
+use kekule::diagnostics::{AnalysisErrorKind, Countable, GeometryErrorKind, IndexOutOfRange};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::{Geometry, LogWeightError, Positions, StructureSet};
+use kekule::structure::{Geometry, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology};
 use kekule::units::Length;
+
+use crate::errors::{
+    analysis_kind, assert_analysis_error, fit_failure, geometry_input_kind, item_cause,
+    pair_rmsd_failure,
+};
 
 /// One optional natural-log weight per geometry.
 type Weights = Vec<Option<f64>>;
@@ -182,16 +184,16 @@ fn radius_clustering_groups_members_around_the_heaviest_leaders() {
     );
     // Weights of another set are refused.
     assert_eq!(
-        set.cluster_by_radius(
+        geometry_input_kind(set.cluster_by_radius(
             radius(0.5),
             &atoms,
             Some(&[Some(0.0); 3]),
             Default::default()
-        ),
-        Err(ClusteringError::LogWeights(LogWeightError::CountMismatch {
+        )),
+        GeometryErrorKind::LogWeightCount {
             geometries: 4,
             log_weights: 3,
-        }))
+        }
     );
 
     let empty = StructureSet::new(Arc::clone(&topology));
@@ -209,22 +211,21 @@ fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
     let atoms = AtomSelection::all(Arc::clone(&topology));
     let weights = Some(weights.as_slice());
     for value in [-1.0, f64::NAN, f64::INFINITY] {
-        assert_eq!(
+        assert_analysis_error(
             set.cluster_by_radius(Length::from_nm(value), &atoms, weights, Default::default()),
-            Err(ClusteringError::InvalidRadius)
+            AnalysisErrorKind::InvalidOption,
+            "The clustering radius is negative or not finite.",
         );
     }
     let radius = Length::from_nm(0.1);
     let two_atoms =
         AtomSelection::from_atoms(Arc::clone(&topology), topology.atom_ids().take(2)).unwrap();
     assert_eq!(
-        set.cluster_by_radius(radius, &two_atoms, weights, Default::default()),
-        Err(ClusteringError::Alignment(Box::new(
-            AlignmentError::InsufficientSelectedAtoms {
-                selected: 2,
-                minimum: 3,
-            }
-        )))
+        fit_failure(set.cluster_by_radius(radius, &two_atoms, weights, Default::default())).kind(),
+        &AnalysisErrorKind::InsufficientSelectedAtoms {
+            selected: 2,
+            minimum: 3,
+        }
     );
 
     // The collinear member is placed second and cannot be fitted.
@@ -236,13 +237,19 @@ fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
         [(shape(false, false), 2.0), (collinear, 1.0)],
     );
     assert_eq!(
-        degenerate.cluster_by_radius(radius, &atoms, Some(&weights), Default::default()),
-        Err(ClusteringError::Alignment(Box::new(AlignmentError::Item {
-            index: 1,
-            source: Box::new(AlignmentError::DegenerateGeometry {
-                geometry: AlignmentGeometry::Moving,
-            }),
-        })))
+        item_cause(
+            &fit_failure(degenerate.cluster_by_radius(
+                radius,
+                &atoms,
+                Some(&weights),
+                Default::default()
+            )),
+            1
+        )
+        .kind(),
+        &AnalysisErrorKind::DegenerateGeometry {
+            geometry: AlignmentGeometry::Moving,
+        }
     );
 }
 
@@ -323,17 +330,15 @@ fn cluster_populations_sum_their_members_weights() {
 
     // Log weights of another set are refused.
     assert_eq!(
-        clusters.log_populations(&[Some(0.0); 3]),
-        Err(ClusteringError::LogWeights(LogWeightError::CountMismatch {
+        geometry_input_kind(clusters.log_populations(&[Some(0.0); 3])),
+        GeometryErrorKind::LogWeightCount {
             geometries: 4,
             log_weights: 3,
-        }))
+        }
     );
     assert_eq!(
-        clusters.log_populations(&[Some(0.0), Some(f64::NAN), None, None]),
-        Err(ClusteringError::LogWeights(LogWeightError::NonFinite {
-            geometry: 1
-        }))
+        geometry_input_kind(clusters.log_populations(&[Some(0.0), Some(f64::NAN), None, None])),
+        GeometryErrorKind::NonFiniteLogWeight { geometry: 1 }
     );
     // Weights of e^1000, beyond `f64::MAX`, sum without overflow: the first
     // cluster weighs 2 e^1000 against e^999.
@@ -361,12 +366,8 @@ fn clusters_give_populations_and_geometries_by_cluster() {
     );
     assert_eq!(clusters.geometries_of(&[1, 0]).unwrap(), [1, 3, 0]);
     assert_eq!(
-        clusters.geometries_of(&[3]),
-        Err(ClusteringError::IndexOutOfRange(IndexOutOfRange::new(
-            Countable::Cluster,
-            3,
-            3
-        )))
+        analysis_kind(clusters.geometries_of(&[3])),
+        AnalysisErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Cluster, 3, 3))
     );
     // A cluster without weighted members has no population.
     let some = restricted(&weights, &[1, 2, 3]);
@@ -395,7 +396,7 @@ fn clusterings_contain_their_representatives() {
         (
             vec![Some(0), Some(2)],
             vec![0, 1],
-            ClusteringError::ClusterOutOfRange {
+            AnalysisErrorKind::ClusterOutOfRange {
                 geometry: 1,
                 cluster: 2,
                 clusters: 2,
@@ -405,14 +406,14 @@ fn clusterings_contain_their_representatives() {
         (
             vec![Some(0), Some(1)],
             vec![0, 3],
-            ClusteringError::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 3, 2)),
+            AnalysisErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 3, 2)),
             "Geometry 3 does not exist. There are 2 geometries.",
         ),
         // A cluster whose representative belongs elsewhere would be empty.
         (
             vec![Some(0), Some(0)],
             vec![0, 1],
-            ClusteringError::RepresentativeNotMember {
+            AnalysisErrorKind::RepresentativeNotMember {
                 cluster: 1,
                 geometry: 1,
             },
@@ -421,7 +422,7 @@ fn clusterings_contain_their_representatives() {
         (
             vec![Some(0), None],
             vec![1],
-            ClusteringError::RepresentativeNotMember {
+            AnalysisErrorKind::RepresentativeNotMember {
                 cluster: 0,
                 geometry: 1,
             },
@@ -429,7 +430,7 @@ fn clusterings_contain_their_representatives() {
         ),
     ] {
         let actual = Clustering::new(cluster_of, representatives).unwrap_err();
-        assert_eq!(actual, error);
+        assert_eq!(actual.kind(), &error);
         assert_eq!(actual.to_string(), message);
     }
 }
@@ -483,24 +484,24 @@ fn distance_matrices_store_each_unordered_pair_once() {
     assert_eq!(matrix.get(3, 0), None);
 
     assert_eq!(
-        DistanceMatrix::from_condensed(3, vec![1.0, 2.0]),
-        Err(ClusteringError::CondensedLength {
+        analysis_kind(DistanceMatrix::from_condensed(3, vec![1.0, 2.0])),
+        AnalysisErrorKind::CondensedLength {
             members: 3,
             expected: 3,
             actual: 2,
-        })
+        }
     );
     for invalid in [-1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
-            DistanceMatrix::from_condensed(3, vec![1.0, invalid, 3.0]),
-            Err(ClusteringError::InvalidDistance { index: 1 })
+            analysis_kind(DistanceMatrix::from_condensed(3, vec![1.0, invalid, 3.0])),
+            AnalysisErrorKind::InvalidDistance { index: 1 }
         );
     }
     assert_eq!(
-        DistanceMatrix::from_condensed(usize::MAX, Vec::new()),
-        Err(ClusteringError::MatrixTooLarge {
+        analysis_kind(DistanceMatrix::from_condensed(usize::MAX, Vec::new())),
+        AnalysisErrorKind::MatrixTooLarge {
             members: usize::MAX
-        })
+        }
     );
     for members in [0, 1] {
         let trivial = DistanceMatrix::from_condensed(members, Vec::new()).unwrap();
@@ -577,11 +578,11 @@ fn dendrogram_cuts_apply_merges_by_height_or_cluster_count() {
     assert_eq!(count(5).unwrap(), [0, 1, 2, 3, 4]);
     for requested in [0, 6] {
         assert_eq!(
-            count(requested),
-            Err(ClusteringError::InvalidClusterCount {
+            analysis_kind(count(requested)),
+            AnalysisErrorKind::InvalidClusterCount {
                 requested,
                 members: 5,
-            })
+            }
         );
     }
     // Height cuts are inclusive.
@@ -590,7 +591,11 @@ fn dendrogram_cuts_apply_merges_by_height_or_cluster_count() {
     assert_eq!(height(0.5).unwrap(), [0, 1, 2, 3, 4]);
     assert_eq!(height(100.0).unwrap(), [0, 0, 0, 0, 0]);
     for invalid in [-1.0, f64::NAN, f64::INFINITY] {
-        assert_eq!(height(invalid), Err(ClusteringError::InvalidHeight));
+        assert_analysis_error(
+            height(invalid),
+            AnalysisErrorKind::InvalidOption,
+            "The dendrogram cut height is negative or not finite.",
+        );
     }
 
     let empty = DistanceMatrix::from_condensed(0, Vec::new())
@@ -598,11 +603,11 @@ fn dendrogram_cuts_apply_merges_by_height_or_cluster_count() {
         .dendrogram(Linkage::Single);
     assert_eq!(empty.cut(Cut::Count(0)).unwrap(), Vec::<usize>::new());
     assert_eq!(
-        empty.cut(Cut::Count(1)),
-        Err(ClusteringError::InvalidClusterCount {
+        analysis_kind(empty.cut(Cut::Count(1))),
+        AnalysisErrorKind::InvalidClusterCount {
             requested: 1,
             members: 0,
-        })
+        }
     );
 }
 
@@ -655,14 +660,15 @@ fn pairwise_rmsd_fits_every_unordered_pair_of_samples_once() {
         [(shape(false, false), 1.0), (collinear, 1.0)],
     );
     assert_eq!(
-        fitted_rmsd(AllPairs::new(&degenerate), &atoms, Default::default()),
-        Err(ClusteringError::PairRmsd {
-            first: 0,
-            second: 1,
-            source: Box::new(AlignmentError::DegenerateGeometry {
-                geometry: AlignmentGeometry::Reference,
-            }),
-        })
+        pair_rmsd_failure(
+            fitted_rmsd(AllPairs::new(&degenerate), &atoms, Default::default()),
+            0,
+            1
+        )
+        .kind(),
+        &AnalysisErrorKind::DegenerateGeometry {
+            geometry: AlignmentGeometry::Reference,
+        }
     );
 }
 
@@ -712,16 +718,16 @@ fn hierarchical_clusters_are_represented_by_weighted_medoids() {
     );
 
     assert_eq!(
-        set.cluster_hierarchical(
+        analysis_kind(set.cluster_hierarchical(
             &line_distances(&[0.0, 1.0]),
             Some(&heavy),
             Linkage::Average,
             Cut::Count(1)
-        ),
-        Err(ClusteringError::MatrixMismatch {
+        )),
+        AnalysisErrorKind::MatrixMismatch {
             expected: 5,
             actual: 2,
-        })
+        }
     );
     // A matrix over the weighted geometries clusters them: geometry 2 is in none.
     let some = restricted(&heavy, &[0, 1, 3, 4]);
@@ -806,21 +812,30 @@ fn member_distances_do_not_depend_on_member_order() {
     )
     .unwrap();
     assert_eq!(
-        fitted_rmsd(AllPairs::new(&set), &exchanged, Default::default()),
-        Err(ClusteringError::DirectedCorrespondence)
+        analysis_kind(fitted_rmsd(
+            AllPairs::new(&set),
+            &exchanged,
+            Default::default()
+        )),
+        AnalysisErrorKind::DirectedCorrespondence
     );
     assert_eq!(
-        set.cluster_by_radius(Length::from_nm(0.1), &exchanged, None, Default::default()),
-        Err(ClusteringError::DirectedCorrespondence)
+        analysis_kind(set.cluster_by_radius(
+            Length::from_nm(0.1),
+            &exchanged,
+            None,
+            Default::default()
+        )),
+        AnalysisErrorKind::DirectedCorrespondence
     );
     // The pairing is rejected before members are examined.
     assert_eq!(
-        fitted_rmsd(
+        analysis_kind(fitted_rmsd(
             AllPairs::new(&StructureSet::new(Arc::clone(&topology))),
             &exchanged,
             Default::default()
-        ),
-        Err(ClusteringError::DirectedCorrespondence)
+        )),
+        AnalysisErrorKind::DirectedCorrespondence
     );
 }
 
@@ -897,19 +912,19 @@ fn k_medoids_rejects_invalid_cluster_counts_and_matrices() {
     let distances = five_points();
     for requested in [0, 6] {
         assert_eq!(
-            set.cluster_k_medoids(&distances, Some(&weights), requested),
-            Err(ClusteringError::InvalidClusterCount {
+            analysis_kind(set.cluster_k_medoids(&distances, Some(&weights), requested)),
+            AnalysisErrorKind::InvalidClusterCount {
                 requested,
                 members: 5,
-            })
+            }
         );
     }
     assert_eq!(
-        set.cluster_k_medoids(&line_distances(&[0.0, 1.0]), Some(&weights), 1),
-        Err(ClusteringError::MatrixMismatch {
+        analysis_kind(set.cluster_k_medoids(&line_distances(&[0.0, 1.0]), Some(&weights), 1)),
+        AnalysisErrorKind::MatrixMismatch {
             expected: 5,
             actual: 2,
-        })
+        }
     );
     let empty = StructureSet::new(kekule::smiles::to_topology("CCCC").unwrap());
     let none = DistanceMatrix::from_condensed(0, Vec::new()).unwrap();

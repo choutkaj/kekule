@@ -1,8 +1,7 @@
-use crate::diagnostics::{Countable, LengthMismatch};
+use crate::diagnostics::{Countable, EditError, LengthMismatch};
 use std::sync::Arc;
 
 use crate::math::Vector3;
-use crate::structure::DenseArrayError;
 
 /// Dense vectors in one fixed unit, shared by clones until one is
 /// written.
@@ -12,9 +11,9 @@ struct DenseVectors {
 }
 
 impl DenseVectors {
-    fn new(values: Vec<Vector3>) -> Result<Self, DenseArrayError> {
+    fn new(values: Vec<Vector3>) -> Result<Self, EditError> {
         if let Some(index) = values.iter().position(|vector| !vector.is_finite()) {
-            return Err(DenseArrayError::NonFinite { index });
+            return Err(EditError::non_finite_row(index));
         }
         Ok(Self {
             values: Arc::new(values),
@@ -30,22 +29,22 @@ impl DenseVectors {
         }
     }
 
-    fn set_all(&mut self, source: &[Vector3]) -> Result<(), DenseArrayError> {
+    fn set_all(&mut self, source: &[Vector3]) -> Result<(), EditError> {
         if source.len() != self.values.len() {
-            return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
+            return Err(EditError::length_mismatch(LengthMismatch::new(
                 Countable::Row,
                 self.values.len(),
                 source.len(),
             )));
         }
         if let Some(index) = source.iter().position(|vector| !vector.is_finite()) {
-            return Err(DenseArrayError::NonFinite { index });
+            return Err(EditError::non_finite_row(index));
         }
         Arc::make_mut(&mut self.values).copy_from_slice(source);
         Ok(())
     }
 
-    fn rotated(&self, rotate: impl Fn(Vector3) -> Vector3) -> Result<Self, DenseArrayError> {
+    fn rotated(&self, rotate: impl Fn(Vector3) -> Vector3) -> Result<Self, EditError> {
         let mut rotated = Self {
             values: Arc::new(self.values.as_ref().clone()),
         };
@@ -53,14 +52,11 @@ impl DenseVectors {
         Ok(rotated)
     }
 
-    fn rotate_in_place(
-        &mut self,
-        rotate: impl Fn(Vector3) -> Vector3,
-    ) -> Result<(), DenseArrayError> {
+    fn rotate_in_place(&mut self, rotate: impl Fn(Vector3) -> Vector3) -> Result<(), EditError> {
         for (index, vector) in Arc::make_mut(&mut self.values).iter_mut().enumerate() {
             *vector = rotate(*vector);
             if !vector.is_finite() {
-                return Err(DenseArrayError::NonFinite { index });
+                return Err(EditError::non_finite_row(index));
             }
         }
         Ok(())
@@ -83,9 +79,9 @@ macro_rules! vector_array {
             ///
             /// # Errors
             ///
-            /// Returns [`DenseArrayError::NonFinite`] for the first non-finite
+            /// Returns [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for the first non-finite
             /// vector.
-            pub fn new(values: impl Into<Vec<Vector3>>) -> Result<Self, DenseArrayError> {
+            pub fn new(values: impl Into<Vec<Vector3>>) -> Result<Self, EditError> {
                 Ok(Self(DenseVectors::new(values.into())?))
             }
 
@@ -123,10 +119,10 @@ macro_rules! vector_array {
             ///
             /// # Errors
             ///
-            /// Returns [`DenseArrayError::CountMismatch`] when the length
-            /// differs and [`DenseArrayError::NonFinite`] for the first
+            /// Returns [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when the length
+            /// differs and [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for the first
             /// non-finite vector.
-            pub fn set_all(&mut self, values: &[Vector3]) -> Result<(), DenseArrayError> {
+            pub fn set_all(&mut self, values: &[Vector3]) -> Result<(), EditError> {
                 self.0.set_all(values)
             }
 
@@ -137,7 +133,7 @@ macro_rules! vector_array {
             pub(crate) fn rotated(
                 &self,
                 rotate: impl Fn(Vector3) -> Vector3,
-            ) -> Result<Self, DenseArrayError> {
+            ) -> Result<Self, EditError> {
                 Ok(Self(self.0.rotated(rotate)?))
             }
         }

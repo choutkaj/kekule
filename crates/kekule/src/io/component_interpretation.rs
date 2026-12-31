@@ -7,10 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::algorithms::assign_cip_descriptors;
-use crate::diagnostics::{DiagnosticKind, FormatError, Issue, Severity};
+use crate::diagnostics::{ChemistryErrorKind, DiagnosticKind, FormatError, Issue, Severity};
 use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
-use crate::molecule::PerceptionErrorKind;
 use crate::molecule::{Atom, BondOrder, ImplicitHydrogens, StereoDescriptor, StereoElementKind};
 use crate::stereo::coordinates::materialize_coordinate_stereo;
 use crate::structure::{Positions, Structure};
@@ -474,19 +473,20 @@ fn build_molecule(
         Positions::from_angstrom(points).map_err(|error| failed().with_source(error))?;
     let (molecule, _) = finish_draft(editor).map_err(|error| failed().with_source(error))?;
     let molecule = match Perception::of(&molecule) {
-        Err(error) if error.kind() == PerceptionErrorKind::InvalidValence => {
-            let atom = error
-                .violations()
-                .first()
-                .expect("a valence error has a violation")
-                .atom();
-            issues.push(ComponentFinding::CoordinateStereoValenceUnsupported {
-                atom_name: component.atoms[atom.index()].name.clone(),
-                violations: error.violations().to_vec(),
-            });
-            molecule
-        }
-        Err(error) => return Err(failed().with_source(error)),
+        Err(error) => match error.kind() {
+            ChemistryErrorKind::InvalidValence(violations) => {
+                let atom = violations
+                    .first()
+                    .expect("a valence error has a violation")
+                    .atom();
+                issues.push(ComponentFinding::CoordinateStereoValenceUnsupported {
+                    atom_name: component.atoms[atom.index()].name.clone(),
+                    violations: violations.to_vec(),
+                });
+                molecule
+            }
+            _ => return Err(failed().with_source(error)),
+        },
         Ok(_) => {
             materialize_coordinate_stereo(&molecule, &positions, Default::default())
                 .map_err(|error| failed().with_source(error))?

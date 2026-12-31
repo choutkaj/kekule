@@ -1,16 +1,15 @@
+use crate::support::{dense_array_failure, edit_failure};
 use kekule::diagnostics::Countable;
-use kekule::diagnostics::IndexOutOfRange;
+use kekule::diagnostics::{EditError, EditErrorKind, IndexOutOfRange, LengthMismatch};
 use std::error::Error;
 
 use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{
-    PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef,
+    PropertyColumn, PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef,
 };
 use kekule::smiles;
-use kekule::structure::{
-    DenseArrayError, Geometry, Positions, Structure, StructureError, StructureSetError,
-};
+use kekule::structure::{Geometry, Positions, Structure, StructureSet};
 use kekule::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule::units::Length;
 
@@ -55,11 +54,14 @@ fn bulk_positions_copy_the_exact_slice_that_was_validated() {
     assert_eq!(structure.positions().values(), &finite);
 
     let before = structure.positions().clone();
-    assert!(matches!(
-        structure.geometry_mut().set_positions(&invalid),
-        Err(StructureError::Positions(error))
-            if matches!(*error, DenseArrayError::NonFinite { index: 0 })
-    ));
+    let error = structure
+        .geometry_mut()
+        .set_positions(&invalid)
+        .unwrap_err();
+    assert_eq!(
+        edit_failure(&error),
+        dense_array_failure(EditErrorKind::NonFinite { index: Some(0) })
+    );
     assert_eq!(structure.positions(), &before);
 }
 
@@ -82,14 +84,17 @@ fn position_vectors_transfer_their_allocation_and_convert_units() {
 
 #[test]
 fn owned_positions_reject_nonfinite_values() {
-    assert!(matches!(
-        Positions::from_angstrom(vec![Point3::new(f64::INFINITY, 0.0, 0.0)]),
-        Err(DenseArrayError::NonFinite { index: 0 })
-    ));
-    assert!(matches!(
-        Positions::from_nm(vec![Point3::origin(), Point3::new(0.0, f64::NAN, 0.0)]),
-        Err(DenseArrayError::NonFinite { index: 1 })
-    ));
+    let error = Positions::from_angstrom(vec![Point3::new(f64::INFINITY, 0.0, 0.0)]).unwrap_err();
+    assert_eq!(
+        edit_failure(&error),
+        dense_array_failure(EditErrorKind::NonFinite { index: Some(0) })
+    );
+    let error =
+        Positions::from_nm(vec![Point3::origin(), Point3::new(0.0, f64::NAN, 0.0)]).unwrap_err();
+    assert_eq!(
+        edit_failure(&error),
+        dense_array_failure(EditErrorKind::NonFinite { index: Some(1) })
+    );
 }
 
 #[test]
@@ -122,12 +127,17 @@ fn borrowed_property_reads_retain_string_storage_and_missing_cells() {
         None
     );
     assert!(matches!(
-        table.value_ref(&key, row(2)),
-        Err(PropertyError::InvalidIndex(payload)) if payload == IndexOutOfRange::new(Countable::Row, 2, 2)
+        table.value_ref(&key, row(2)).unwrap_err().kind(),
+        EditErrorKind::IndexOutOfRange(payload)
+            if *payload == IndexOutOfRange::new(Countable::Row, 2, 2)
     ));
     assert!(matches!(
-        table.value_ref(&PropertyKey::new("missing").unwrap(), row(2)),
-        Err(PropertyError::InvalidIndex(payload)) if payload == IndexOutOfRange::new(Countable::Row, 2, 2)
+        table
+            .value_ref(&PropertyKey::new("missing").unwrap(), row(2))
+            .unwrap_err()
+            .kind(),
+        EditErrorKind::IndexOutOfRange(payload)
+            if *payload == IndexOutOfRange::new(Countable::Row, 2, 2)
     ));
 }
 
@@ -167,16 +177,22 @@ fn scalar_and_column_views_preserve_each_property_kind() {
 
 #[test]
 fn structural_error_chains_wrap_the_array_error() {
-    let position_error = Positions::from_nm([Point3::new(f64::NAN, 0.0, 0.0)]).unwrap_err();
-    let error = StructureSetError::from(StructureError::from(position_error.clone()));
+    let structure = Structure::new(smiles::to_topology("C").unwrap(), Positions::zeros(1)).unwrap();
+    let mut set = StructureSet::from_structures([structure]).unwrap();
+    let error = set.replace_positions([Positions::zeros(2)]).unwrap_err();
     let geometry = error.source().unwrap();
-    assert!(geometry.is::<StructureError>());
-    // Geometry state wraps its array error transparently: it displays the
-    // array error and continues with the array error's own source.
-    assert_eq!(geometry.to_string(), position_error.to_string());
+    assert!(geometry.is::<EditError>());
+    // A geometry's array failure is the geometry's failure: the set's cause
+    // displays the array error and has no source of its own.
+    assert_eq!(
+        edit_failure(geometry.downcast_ref().unwrap()),
+        dense_array_failure(EditErrorKind::LengthMismatch(LengthMismatch::new(
+            Countable::Row,
+            1,
+            2
+        )))
+    );
     assert!(geometry.source().is_none());
-    let error = StructureError::from(position_error.clone());
-    assert_eq!(error.to_string(), position_error.to_string());
 }
 
 #[test]

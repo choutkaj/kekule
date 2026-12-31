@@ -6,12 +6,14 @@ use kekule::diagnostics::IndexOutOfRange;
 use kekule::diagnostics::LengthMismatch;
 use std::sync::Arc;
 
+use crate::errors::{analysis_kind, item_failure};
+
 use kekule::alignment::{
-    self, aligned_rmsd, rmsd, superpose, AlignedRmsdOptions, AlignmentError, AlignmentGeometry,
-    AlignmentOptions, AlignmentReference, AtomCorrespondence, Geometries, Pair, PeriodicPolicy,
-    SymmetricSelection, Weighting,
+    self, aligned_rmsd, rmsd, superpose, AlignedRmsdOptions, AlignmentGeometry, AlignmentOptions,
+    AlignmentReference, AtomCorrespondence, Geometries, Pair, PeriodicPolicy, SymmetricSelection,
+    Weighting,
 };
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{AnalysisErrorKind, TopologyMismatch};
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
@@ -302,34 +304,27 @@ fn superposition_failure_leaves_the_complete_collection_unchanged() {
     let all = AtomSelection::all(Arc::clone(&topology));
 
     assert_eq!(
-        superpose(&mut trajectory, 3, &all, Default::default()),
-        Err(AlignmentError::ReferenceOutOfRange(IndexOutOfRange::new(
-            Countable::Structure,
-            3,
-            3
-        )))
+        analysis_kind(superpose(&mut trajectory, 3, &all, Default::default())),
+        AnalysisErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Structure, 3, 3))
     );
     // The last item fails after earlier items fitted; nothing is published.
     assert_eq!(
-        superpose(&mut trajectory, 0, &all, Default::default()),
-        Err(AlignmentError::Item {
-            index: 2,
-            source: Box::new(AlignmentError::DegenerateGeometry {
-                geometry: AlignmentGeometry::Moving,
-            }),
-        })
+        item_failure(superpose(&mut trajectory, 0, &all, Default::default()), 2).kind(),
+        &AnalysisErrorKind::DegenerateGeometry {
+            geometry: AlignmentGeometry::Moving,
+        }
     );
     assert_eq!(
-        superpose(
+        analysis_kind(superpose(
             &mut trajectory,
             0,
             &selection(&topology, &[0, 1]),
             Default::default()
-        ),
-        Err(AlignmentError::InsufficientSelectedAtoms {
+        )),
+        AnalysisErrorKind::InsufficientSelectedAtoms {
             selected: 2,
             minimum: 3,
-        })
+        }
     );
     assert_eq!(payloads(&trajectory), before);
 }
@@ -349,31 +344,29 @@ fn rmsd_reports_reference_selection_weight_and_periodic_failures() {
     let all = AtomSelection::all(Arc::clone(&topology));
 
     assert_eq!(
-        rmsd(Geometries::new(&trajectory, 1), &all, Default::default()),
-        Err(AlignmentError::ReferenceOutOfRange(IndexOutOfRange::new(
-            Countable::Structure,
-            1,
-            1
-        )))
+        analysis_kind(rmsd(
+            Geometries::new(&trajectory, 1),
+            &all,
+            Default::default()
+        )),
+        AnalysisErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Structure, 1, 1))
     );
     // Collection-wide failures are reported once, not per item.
     assert_eq!(
-        rmsd(
+        analysis_kind(rmsd(
             Geometries::new(&trajectory, 0),
             &selection(&topology, &[]),
             Default::default()
-        ),
-        Err(AlignmentError::EmptySelection)
+        )),
+        AnalysisErrorKind::EmptySelection
     );
     assert_eq!(
-        rmsd(
+        analysis_kind(rmsd(
             Geometries::new(&trajectory, 0),
             &AtomSelection::all(Arc::clone(&chain(4))),
             Default::default()
-        ),
-        Err(AlignmentError::TopologyMismatch(
-            TopologyMismatch::Selection
-        ))
+        )),
+        AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Selection)
     );
     let with_weights = |weights: &[f64]| {
         rmsd(
@@ -386,37 +379,34 @@ fn rmsd_reports_reference_selection_weight_and_periodic_failures() {
         )
     };
     assert_eq!(
-        with_weights(&[1.0]),
-        Err(AlignmentError::WeightCountMismatch(LengthMismatch::new(
-            Countable::Weight,
-            4,
-            1
-        )))
+        analysis_kind(with_weights(&[1.0])),
+        AnalysisErrorKind::LengthMismatch(LengthMismatch::new(Countable::Weight, 4, 1))
     );
     assert_eq!(
-        with_weights(&[1.0, 1.0, f64::NAN, 1.0]),
-        Err(AlignmentError::NonFiniteWeight { selection_index: 2 })
+        analysis_kind(with_weights(&[1.0, 1.0, f64::NAN, 1.0])),
+        AnalysisErrorKind::NonFiniteWeight { selection_index: 2 }
     );
     assert_eq!(
-        with_weights(&[1.0, 1.0, 0.0, 1.0]),
-        Err(AlignmentError::NonPositiveWeight { selection_index: 2 })
+        analysis_kind(with_weights(&[1.0, 1.0, 0.0, 1.0])),
+        AnalysisErrorKind::NonPositiveWeight { selection_index: 2 }
     );
     assert_eq!(
-        rmsd(
-            Geometries::new(&trajectory, 0),
-            &all,
-            AlignmentOptions {
-                periodic_policy: PeriodicPolicy::RejectPeriodic,
-                ..AlignmentOptions::default()
-            }
-        ),
-        Err(AlignmentError::Item {
-            index: 0,
-            source: Box::new(AlignmentError::PeriodicCoordinates {
-                moving: true,
-                reference: true,
-            }),
-        })
+        item_failure(
+            rmsd(
+                Geometries::new(&trajectory, 0),
+                &all,
+                AlignmentOptions {
+                    periodic_policy: PeriodicPolicy::RejectPeriodic,
+                    ..AlignmentOptions::default()
+                }
+            ),
+            0
+        )
+        .kind(),
+        &AnalysisErrorKind::PeriodicCoordinates {
+            moving: true,
+            reference: true,
+        }
     );
     assert_eq!(
         rmsd(Geometries::new(&trajectory, 0), &all, Default::default()).unwrap(),
@@ -435,18 +425,19 @@ fn aligned_rmsd_reports_the_failing_item_without_mutating_input() {
     let before = payloads(&trajectory);
     let all = AtomSelection::all(Arc::clone(&topology));
     assert_eq!(
-        aligned_rmsd(
-            Geometries::new(&trajectory, 0),
-            &all,
-            &all,
-            Default::default()
-        ),
-        Err(AlignmentError::Item {
-            index: 1,
-            source: Box::new(AlignmentError::DegenerateGeometry {
-                geometry: AlignmentGeometry::Moving,
-            }),
-        })
+        item_failure(
+            aligned_rmsd(
+                Geometries::new(&trajectory, 0),
+                &all,
+                &all,
+                Default::default()
+            ),
+            1
+        )
+        .kind(),
+        &AnalysisErrorKind::DegenerateGeometry {
+            geometry: AlignmentGeometry::Moving,
+        }
     );
     assert_eq!(payloads(&trajectory), before);
 }
@@ -865,35 +856,36 @@ fn correspondence_failures_preserve_whole_collections() {
     trajectory.push(collapsed).unwrap();
     let before = payloads(&trajectory);
     assert!(matches!(
-        superpose(&mut trajectory, &reference, &fit, Default::default()),
-        Err(AlignmentError::Item { index: 2, source })
-            if matches!(*source, AlignmentError::DegenerateGeometry { .. })
+        item_failure(
+            superpose(&mut trajectory, &reference, &fit, Default::default()),
+            2
+        )
+        .kind(),
+        AnalysisErrorKind::DegenerateGeometry { .. }
     ));
     assert_eq!(payloads(&trajectory), before);
     assert!(matches!(
-        aligned_rmsd(
+        analysis_kind(aligned_rmsd(
             Geometries::new(&trajectory, &reference),
             &fit,
             &measurement,
             Default::default()
-        ),
-        Err(AlignmentError::Item { index: 2, .. })
+        )),
+        AnalysisErrorKind::Item { index: 2, .. }
     ));
     let wrong = chain_structure(reference.positions().values());
     assert_eq!(
-        rmsd(
+        analysis_kind(rmsd(
             Geometries::new(&trajectory, &wrong),
             &measurement,
             Default::default()
-        ),
-        Err(AlignmentError::TopologyMismatch(
-            TopologyMismatch::Reference
-        ))
+        )),
+        AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Reference)
     );
     let mut empty = StructureSet::new(wrong.shared_topology());
     assert_eq!(
-        superpose(&mut empty, &reference, &fit, Default::default()),
-        Err(AlignmentError::TopologyMismatch(TopologyMismatch::Moving))
+        analysis_kind(superpose(&mut empty, &reference, &fit, Default::default())),
+        AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Moving)
     );
 }
 
@@ -907,42 +899,58 @@ fn correspondence_measurement_validates_weights_empty_pairs_and_periodic_policy(
     )
     .unwrap();
     assert_eq!(
-        rmsd(
+        analysis_kind(rmsd(
             Geometries::new(&trajectory, &reference),
             &empty,
             Default::default()
-        ),
-        Err(AlignmentError::EmptySelection)
+        )),
+        AnalysisErrorKind::EmptySelection
     );
     assert!(matches!(
-        rmsd(
+        analysis_kind(rmsd(
             Geometries::new(&trajectory, &reference),
             &measurement,
             AlignmentOptions {
                 weighting: Weighting::Explicit(&[]),
                 ..AlignmentOptions::default()
             }
-        ),
-        Err(AlignmentError::WeightCountMismatch { .. })
+        )),
+        AnalysisErrorKind::LengthMismatch(_)
     ));
     let reject = AlignmentOptions {
         periodic_policy: PeriodicPolicy::RejectPeriodic,
         ..AlignmentOptions::default()
     };
+    assert_eq!(
+        item_failure(
+            rmsd(
+                Geometries::new(&trajectory, &reference),
+                &measurement,
+                reject
+            ),
+            0
+        )
+        .kind(),
+        &AnalysisErrorKind::PeriodicCoordinates {
+            moving: true,
+            reference: false
+        }
+    );
     assert!(matches!(
-        rmsd(Geometries::new(&trajectory, &reference), &measurement, reject),
-        Err(AlignmentError::Item { index: 0, source })
-            if matches!(*source, AlignmentError::PeriodicCoordinates { moving: true, reference: false })
-    ));
-    assert!(matches!(
-        aligned_rmsd(
-            Geometries::new(&trajectory, &reference),
-            &fit,
-            &measurement,
-            AlignedRmsdOptions { fit: reject, ..AlignedRmsdOptions::default() },
-        ),
-        Err(AlignmentError::Item { index: 0, source })
-            if matches!(*source, AlignmentError::PeriodicCoordinates { .. })
+        item_failure(
+            aligned_rmsd(
+                Geometries::new(&trajectory, &reference),
+                &fit,
+                &measurement,
+                AlignedRmsdOptions {
+                    fit: reject,
+                    ..AlignedRmsdOptions::default()
+                },
+            ),
+            0
+        )
+        .kind(),
+        AnalysisErrorKind::PeriodicCoordinates { .. }
     ));
 }
 
@@ -1008,14 +1016,12 @@ fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
     ))
     .unwrap();
     assert_eq!(
-        rmsd(
+        analysis_kind(rmsd(
             Pair::new(&swapped, &reference),
             &foreign,
             Default::default()
-        ),
-        Err(AlignmentError::TopologyMismatch(
-            TopologyMismatch::Selection
-        ))
+        )),
+        AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Selection)
     );
 }
 
@@ -1081,13 +1087,11 @@ fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
     let foreign = SymmetricSelection::new(&AtomSelection::all(Arc::clone(&foreign))).unwrap();
     let structure = acetate_structure(&topology, &reference);
     assert_eq!(
-        rmsd(
+        analysis_kind(rmsd(
             Geometries::new(&StructureSet::new(Arc::clone(&topology)), &structure),
             &foreign,
             Default::default()
-        ),
-        Err(AlignmentError::TopologyMismatch(
-            TopologyMismatch::Selection
-        ))
+        )),
+        AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Selection)
     );
 }

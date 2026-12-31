@@ -21,7 +21,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use kekule::bond_orders::{assign_bond_orders, BondOrderError, BondOrderIssue, BondOrderOptions};
+use kekule::bond_orders::{assign_bond_orders, BondOrderIssue, BondOrderOptions};
+use kekule::diagnostics::ChemistryErrorKind;
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifBlock};
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
@@ -440,7 +441,7 @@ fn assign(
     let seconds = (started.elapsed().as_secs_f64() * 1.0e6).round() / 1.0e6;
     let (assigned, assignment) = match assigned {
         Ok((assigned, _, assignment)) => (assigned, assignment),
-        Err(BondOrderError::SearchLimit(_)) => {
+        Err(error) if matches!(error.kind(), ChemistryErrorKind::Limit(_)) => {
             return Ok(json!({"limit": true, "seconds": seconds}));
         }
         Err(error) => {

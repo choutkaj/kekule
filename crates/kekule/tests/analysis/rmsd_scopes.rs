@@ -4,9 +4,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use kekule::alignment::{
     aligned_rmsd, aligned_rmsd_with, fit, fitted_rmsd, fitted_rmsd_with, rmsd, rmsd_with,
-    AlignedRmsdOptions, AlignmentError, AtomCorrespondence, Geometries, Pair,
+    AlignedRmsdOptions, AtomCorrespondence, Geometries, Pair,
 };
-use kekule::clustering::{AllPairs, ClusteringError};
+use kekule::clustering::AllPairs;
+use kekule::diagnostics::{AnalysisErrorKind, Countable, IndexOutOfRange};
 use kekule::math::Point3;
 use kekule::parallel::{Progress, Run};
 use kekule::structure::{Geometry, Positions, StructureSet, StructureView};
@@ -186,7 +187,7 @@ fn scopes_refuse_what_they_cannot_measure() {
         aligned_rmsd(AllPairs::new(&set), &atoms, &reversed, Default::default()).unwrap_err(),
     ] {
         assert!(
-            matches!(error, ClusteringError::DirectedCorrespondence),
+            matches!(error.kind(), AnalysisErrorKind::DirectedCorrespondence),
             "{error}"
         );
     }
@@ -196,17 +197,25 @@ fn scopes_refuse_what_they_cannot_measure() {
     assert!(rmsd(Geometries::new(&set, 0), &two, options).is_ok());
     let error = fitted_rmsd(Geometries::new(&set, 0), &two, options).unwrap_err();
     assert!(
-        matches!(error, AlignmentError::InsufficientSelectedAtoms { .. }),
+        matches!(
+            error.kind(),
+            AnalysisErrorKind::InsufficientSelectedAtoms { .. }
+        ),
         "{error}"
     );
     let error = fitted_rmsd(AllPairs::new(&set), &two, options).unwrap_err();
-    assert!(matches!(error, ClusteringError::Alignment(_)), "{error}");
+    assert!(
+        matches!(error.kind(), AnalysisErrorKind::Alignment),
+        "{error}"
+    );
     assert!(rmsd(AllPairs::new(&set), &two, options).is_ok());
 
     // A reference past the set, and an empty list of pairs.
     let error = rmsd(Geometries::new(&set, 5), &atoms, options).unwrap_err();
-    assert!(
-        matches!(error, AlignmentError::ReferenceOutOfRange(_)),
+    // The reference, not a listed geometry, is out of range.
+    assert_eq!(
+        error.kind(),
+        &AnalysisErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Structure, 5, 5)),
         "{error}"
     );
     let empty = fitted_rmsd(AllPairs::new(&set).indices([]), &atoms, options).unwrap();

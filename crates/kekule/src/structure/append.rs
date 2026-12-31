@@ -1,12 +1,13 @@
 //! [`Structure::appended`]: a structure with copies of others added.
 
+use crate::diagnostics::EditError;
 use std::sync::Arc;
 
 use crate::math::PeriodicCell;
 use crate::topology::EditMap;
 
 use super::geometry::GeometryData;
-use super::{Forces, Geometry, Structure, StructureError, StructureView, Velocities};
+use super::{Forces, Geometry, Structure, StructureView, Velocities};
 
 impl Structure {
     /// This structure with a copy of each of `sources` appended in order,
@@ -47,17 +48,18 @@ impl Structure {
     ///
     /// # Errors
     ///
-    /// [`StructureError::IncompatibleAppendCell`] when a source cell differs
+    /// [`EditErrorKind::IncompatibleAppendCell`](crate::diagnostics::EditErrorKind::IncompatibleAppendCell) when a source cell differs
     /// from the cell of the parts before it,
-    /// [`StructureError::MixedAppendDynamics`] when some parts with atoms have
-    /// velocities or forces and others lack them, [`StructureError::Topology`]
-    /// as [`TopologyEditor::append`](crate::topology::TopologyEditor::append)
-    /// fails, and [`StructureError::Property`] when two parts hold a geometry
+    /// [`EditErrorKind::MixedAppendDynamics`](crate::diagnostics::EditErrorKind::MixedAppendDynamics) when some parts with atoms have
+    /// velocities or forces and others lack them, the error of
+    /// [`TopologyEditor::append`](crate::topology::TopologyEditor::append)
+    /// when it fails, and a property error such as
+    /// [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch) when two parts hold a geometry
     /// property column of the same key with different types.
     pub fn appended(
         &self,
         sources: &[StructureView<'_>],
-    ) -> Result<(Self, Vec<EditMap>), StructureError> {
+    ) -> Result<(Self, Vec<EditMap>), EditError> {
         let mut cell = self.cell().copied();
         let mut atoms = self.atom_count();
         for (index, source) in sources.iter().enumerate() {
@@ -65,7 +67,7 @@ impl Structure {
                 (None, cell) if atoms == 0 => cell,
                 (cell, None) => cell,
                 (Some(left), Some(right)) if compatible_cells(left, right) => Some(left),
-                _ => return Err(StructureError::IncompatibleAppendCell { source: index }),
+                _ => return Err(EditError::incompatible_append_cell(index)),
             };
             atoms += source.atom_count();
         }
@@ -117,7 +119,7 @@ impl Structure {
 fn dynamics<'a>(
     parts: &[&'a Geometry],
     values: impl Fn(&'a GeometryData) -> Option<&'a [crate::math::Vector3]>,
-) -> Result<Option<Vec<crate::math::Vector3>>, StructureError> {
+) -> Result<Option<Vec<crate::math::Vector3>>, EditError> {
     let present = parts
         .iter()
         .filter(|part| values(part.data()).is_some())
@@ -126,7 +128,7 @@ fn dynamics<'a>(
         return Ok(None);
     }
     if present < parts.len() {
-        return Err(StructureError::MixedAppendDynamics);
+        return Err(EditError::mixed_append_dynamics());
     }
     Ok(Some(
         parts

@@ -268,7 +268,7 @@ fn bundle_validation_fails_before_charging() {
             .assign_charges(methane.molecule(0).unwrap())
             .unwrap_err()
             .kind(),
-        ErrorKind::Model
+        &ErrorKind::Model
     );
     // Match the checksum so truncated float32 storage reaches the decoder.
     let truncated = [0u8; 3];
@@ -280,14 +280,14 @@ fn bundle_validation_fails_before_charging() {
     .unwrap();
     std::fs::write(scratch.0.join("weights.bin"), truncated).unwrap();
     let error = NaglModel::load(&scratch.0).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Model);
+    assert_eq!(*error.kind(), ErrorKind::Model);
     assert!(error
         .to_string()
         .contains("not a whole number of float32 values"));
     assert_eq!(error.path(), Some(scratch.0.as_path()));
     std::fs::remove_file(scratch.0.join("weights.bin")).unwrap();
     let missing = NaglModel::load(&scratch.0).unwrap_err();
-    assert_eq!(missing.kind(), ErrorKind::Io);
+    assert_eq!(*missing.kind(), ErrorKind::Io);
     assert_eq!(
         missing.path(),
         Some(scratch.0.join("weights.bin").as_path())
@@ -308,7 +308,7 @@ fn bundle_validation_fails_before_charging() {
         .set_len(64 * 1024 * 1024 + 1)
         .unwrap();
     let error = NaglModel::load(&scratch.0).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Model);
+    assert_eq!(*error.kind(), ErrorKind::Model);
     assert!(error
         .to_string()
         .contains("not a regular file of at most 64 MiB"));

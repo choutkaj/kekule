@@ -1,6 +1,4 @@
-use std::fmt;
-
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::{ChemistryError, ChemistryErrorKind, LimitExceeded, Resource};
 
 use super::QueryGraph;
 use crate::molecule::{BondOrder, Element};
@@ -64,9 +62,9 @@ impl<P> QueryExpression<P> {
     ///
     /// # Errors
     ///
-    /// [`QueryExpressionError::LimitExceeded`] when the result exceeds
+    /// A [`ChemistryError`] of kind [`Limit`](ChemistryErrorKind::Limit) when the result exceeds
     /// 4,096 nodes or a nesting depth of 64.
-    pub fn negate(self) -> Result<Self, QueryExpressionError> {
+    pub fn negate(self) -> Result<Self, ChemistryError> {
         let root = match self.root {
             ExpressionNode::Constant(value) => ExpressionNode::Constant(!value),
             ExpressionNode::Not(inner) => *inner,
@@ -82,9 +80,9 @@ impl<P> QueryExpression<P> {
     ///
     /// # Errors
     ///
-    /// [`QueryExpressionError::LimitExceeded`] when the result exceeds
+    /// A [`ChemistryError`] of kind [`Limit`](ChemistryErrorKind::Limit) when the result exceeds
     /// 4,096 nodes or a nesting depth of 64.
-    pub fn all(expressions: impl IntoIterator<Item = Self>) -> Result<Self, QueryExpressionError> {
+    pub fn all(expressions: impl IntoIterator<Item = Self>) -> Result<Self, ChemistryError> {
         let mut terms = Vec::new();
         for expression in expressions {
             match expression.root {
@@ -108,9 +106,9 @@ impl<P> QueryExpression<P> {
     ///
     /// # Errors
     ///
-    /// [`QueryExpressionError::LimitExceeded`] when the result exceeds
+    /// A [`ChemistryError`] of kind [`Limit`](ChemistryErrorKind::Limit) when the result exceeds
     /// 4,096 nodes or a nesting depth of 64.
-    pub fn any(expressions: impl IntoIterator<Item = Self>) -> Result<Self, QueryExpressionError> {
+    pub fn any(expressions: impl IntoIterator<Item = Self>) -> Result<Self, ChemistryError> {
         let mut terms = Vec::new();
         for expression in expressions {
             match expression.root {
@@ -259,14 +257,16 @@ impl<P> QueryExpression<P> {
         any_predicate(&self.root, &mut predicate)
     }
 
-    fn from_root(root: ExpressionNode<P>) -> Result<Self, QueryExpressionError> {
+    fn from_root(root: ExpressionNode<P>) -> Result<Self, ChemistryError> {
         let (node_count, depth) = measure(&root);
         LimitExceeded::check(
             Resource::ExpressionNodes,
             MAX_QUERY_EXPRESSION_NODES,
             node_count,
-        )?;
-        LimitExceeded::check(Resource::ExpressionDepth, MAX_QUERY_EXPRESSION_DEPTH, depth)?;
+        )
+        .map_err(expression_limit)?;
+        LimitExceeded::check(Resource::ExpressionDepth, MAX_QUERY_EXPRESSION_DEPTH, depth)
+            .map_err(expression_limit)?;
         Ok(Self {
             root,
             node_count,
@@ -387,27 +387,10 @@ pub type AtomExpression = QueryExpression<AtomPredicate>;
 /// A boolean expression over [`BondPredicate`]s.
 pub type BondExpression = QueryExpression<BondPredicate>;
 
-/// Why a query expression cannot be constructed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum QueryExpressionError {
-    /// The expression exceeds 4,096 nodes or a nesting depth of 64.
-    LimitExceeded(LimitExceeded),
+/// The query expression exceeded `limit`.
+pub(crate) fn expression_limit(limit: LimitExceeded) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Limit(limit),
+        format!("The query expression exceeded its {}.", limit.describe()),
+    )
 }
-
-impl From<LimitExceeded> for QueryExpressionError {
-    fn from(limit: LimitExceeded) -> Self {
-        Self::LimitExceeded(limit)
-    }
-}
-
-impl fmt::Display for QueryExpressionError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::LimitExceeded(limit) => {
-                write!(f, "The query expression exceeded its {}.", limit.describe())
-            }
-        }
-    }
-}
-
-impl std::error::Error for QueryExpressionError {}

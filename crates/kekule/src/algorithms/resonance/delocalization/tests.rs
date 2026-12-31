@@ -1,5 +1,5 @@
 use super::*;
-use crate::molecule::PerceptionErrorKind;
+use crate::diagnostics::ChemistryErrorKind;
 
 #[test]
 fn long_paths_mark_each_bond_once_and_poll_cancellation() {
@@ -12,7 +12,7 @@ fn long_paths_mark_each_bond_once_and_poll_cancellation() {
     assert_eq!(groups[0].bonds.len(), mol.bond_count());
     let cancelled = Cancellation::new(|| true);
     assert!(matches!(
-        delocalized_groups(perceived, Some(&cancelled)).map_err(|error| error.kind()),
-        Err(PerceptionErrorKind::Cancelled(_))
+        delocalized_groups(perceived, Some(&cancelled)).map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::Cancelled)
     ));
 }

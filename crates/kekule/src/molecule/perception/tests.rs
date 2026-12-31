@@ -1,5 +1,5 @@
 use crate::algorithms::AromaticityOptions;
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::{LimitExceeded, Resource};
 use crate::math::Point3;
 use crate::molecule::{
     Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perception, StereoGroup,
@@ -16,7 +16,7 @@ use crate::test_fixtures::{
 };
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
-use crate::{perception as perception_api, smiles as smiles_api, stereo as stereo_api};
+use crate::{smiles as smiles_api, stereo as stereo_api};
 
 // Defensive algorithm validation must also handle invalid internal staging;
 // public insertion rejects these malformed assertions before allocating a slot.
@@ -451,11 +451,16 @@ fn default_perception_rolls_back_when_ring_perception_fails_after_valence() {
 
     let error = Perception::of(&molecule).expect_err("default ring cycle-size limit must fail");
 
-    assert_eq!(error.step(), perception_api::PerceptionStep::Rings);
+    assert!(
+        error
+            .to_string()
+            .starts_with("Ring perception exceeded its "),
+        "{error}"
+    );
     assert!(matches!(
         error.kind(),
-        perception_api::PerceptionErrorKind::LimitExceeded(limit)
-            if limit == LimitExceeded::new(Resource::RingSize, 4_096, ATOM_COUNT)
+        crate::diagnostics::ChemistryErrorKind::Limit(limit)
+            if *limit == LimitExceeded::new(Resource::RingSize, 4_096, ATOM_COUNT)
     ));
     assert_eq!(molecule, original);
 }
@@ -567,7 +572,10 @@ fn perceive_rolls_back_failure_without_rewriting_canonical_representation() {
     let error =
         Perception::of(&molecule).expect_err("default perception should reject pentavalent carbon");
 
-    assert_eq!(error.step(), perception_api::PerceptionStep::Valence);
+    assert!(
+        error.to_string().starts_with("Cannot perceive valence"),
+        "{error}"
+    );
     assert_eq!(molecule, before);
 }
 

@@ -7,9 +7,9 @@ mod parameters;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use super::{
-    ChargeError, ChargeModel, ChargeModelError, ChargeModelName, ChargeOrigin, MoleculeCharges,
-};
+use super::error::{no_minimum, unparameterized};
+use super::{ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges};
+use crate::diagnostics::ChemistryError;
 use crate::perception::{prepare, PreparationPolicy};
 use crate::topology::{AtomIndex, Molecule, Topology};
 use parameters::{parameters, Parameters};
@@ -65,7 +65,7 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 ///
 /// Path lengths are not distances in space, so the energy of a crowded graph,
 /// such as a large metal oxide cluster, can lack a minimum; such a molecule
-/// fails with [`ChargeModelError::NoMinimum`]. Smaller clusters can get far
+/// fails with [`NoMinimum`](crate::diagnostics::ChemistryErrorKind::NoMinimum). Smaller clusters can get far
 /// too large charges without an error, such as 7.6 e on each zirconium of a
 /// Zr6O8 cluster with formate ligands. Check the charges of metal oxide
 /// clusters before using them.
@@ -91,9 +91,10 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 ///
 /// # Errors
 ///
-/// [`assign`](super::assign) fails with [`ChargeError::Model`] naming the
-/// molecule, with a [`ChargeModelError`] source that names atoms by topology
-/// index.
+/// [`assign`](super::assign) fails with a [`ChemistryError`] of kind
+/// [`ChargeModel`](crate::diagnostics::ChemistryErrorKind::ChargeModel) naming
+/// the molecule, with a [`ChemistryError`] source that names atoms by
+/// topology index.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EeqGraph;
 
@@ -106,14 +107,14 @@ impl ChargeModel for EeqGraph {
         Self::NAME
     }
 
-    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
-        let charges = molecule_charges(molecule).map_err(ChargeError::model)?;
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError> {
+        let charges = molecule_charges(molecule).map_err(ChemistryError::charge_model)?;
         Ok(MoleculeCharges::new(charges, ChargeOrigin::new(Self::NAME)))
     }
 }
 
 /// The charges of `molecule`'s atoms, in its atom order.
-fn molecule_charges(molecule: Molecule<'_>) -> Result<Vec<f64>, ChargeModelError> {
+fn molecule_charges(molecule: Molecule<'_>) -> Result<Vec<f64>, ChemistryError> {
     // The model reads only the graph, so valences the strict policy rejects,
     // such as those of ClF3, pass.
     let policy = PreparationPolicy {
@@ -147,7 +148,7 @@ fn molecule_charges(molecule: Molecule<'_>) -> Result<Vec<f64>, ChargeModelError
             *distance = length as f64 * BOHR_PER_PICOMETER;
         }
     })
-    .ok_or(ChargeModelError::NoMinimum)
+    .ok_or_else(no_minimum)
 }
 
 /// The parameters of every atom of `prepared`, the prepared copy of
@@ -155,7 +156,7 @@ fn molecule_charges(molecule: Molecule<'_>) -> Result<Vec<f64>, ChargeModelError
 fn element_parameters(
     molecule: Molecule<'_>,
     prepared: &Topology,
-) -> Result<Vec<Parameters>, ChargeModelError> {
+) -> Result<Vec<Parameters>, ChemistryError> {
     let mut missing = Vec::new();
     let mut rows = Vec::with_capacity(prepared.atom_count());
     for (atom, data) in prepared.atoms() {
@@ -167,10 +168,7 @@ fn element_parameters(
     if missing.is_empty() {
         Ok(rows)
     } else {
-        Err(ChargeModelError::Unparameterized {
-            model: EeqGraph::NAME,
-            atoms: missing.into_boxed_slice(),
-        })
+        Err(unparameterized(EeqGraph::NAME, missing.into_boxed_slice()))
     }
 }
 

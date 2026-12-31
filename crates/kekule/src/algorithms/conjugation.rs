@@ -2,6 +2,7 @@
 // Copyright (C) 2001-2024 Greg Landrum and other RDKit contributors.
 // BSD 3-Clause; see LICENSE-RDKit in the crate root.
 use super::aromaticity::count_rdkit_like_atom_pi_electrons;
+use crate::diagnostics::ChemistryError;
 use crate::molecule::valence_model::{
     explicit_valence, rdkit_default_valence, rdkit_outer_electrons,
 };
@@ -18,34 +19,28 @@ use std::collections::BTreeSet;
 ///
 /// # Errors
 ///
-/// A [`PerceptionError`] of step [`Conjugation`](PerceptionStep::Conjugation):
-/// [`PerceptionErrorKind::TopologyMismatch`] when `perception` was computed
-/// for another topology layout, [`PerceptionErrorKind::Missing`] when
+/// A [`ChemistryError`](crate::diagnostics::ChemistryError) of step [`Conjugation`](PerceptionStep::Conjugation):
+/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed
+/// for another topology layout, [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception) when
 /// aromaticity is not installed, and
-/// [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom whose
+/// [`ChemistryErrorKind::UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for the first atom whose
 /// implicit hydrogen count is unknown.
 pub fn perceive_conjugation(
     topology: &Topology,
     perception: &mut Perception,
-) -> Result<(), PerceptionError> {
+) -> Result<(), ChemistryError> {
     perception.check_fits(topology, PerceptionStep::Conjugation)?;
     let mol = Perceived::unchecked(topology, perception);
     let aromaticity = mol
         .perception()
         .aromaticity()
-        .ok_or(PerceptionError::missing(
-            PerceptionStep::Conjugation,
-            PerceptionStep::Aromaticity,
-        ))?;
+        .ok_or(PerceptionStep::Conjugation.missing(PerceptionStep::Aromaticity))?;
     let mut bonds: BTreeSet<_> = aromaticity.bonds().collect();
     let mut profiles = vec![(false, 0); mol.graph.atom_count()];
     for (id, atom) in mol.atoms() {
         let h = mol
             .implicit_hydrogens(id)
-            .ok_or(PerceptionError::unknown_hydrogens(
-                PerceptionStep::Conjugation,
-                id,
-            ))?;
+            .ok_or(PerceptionStep::Conjugation.unknown_hydrogens(id))?;
         let degree = mol.incident_bonds(id).expect("live atom").count() + h;
         let total_valence = explicit_valence(mol.graph(), id) + h;
         let outer = rdkit_outer_electrons(atom);

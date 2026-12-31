@@ -95,20 +95,19 @@ mod rmsf;
 mod scope;
 mod symmetry;
 
+pub(crate) use collection::{item_error, Kernel, Measured};
 pub use collection::{AlignedRmsdOptions, AlignmentReference, SuperpositionReport};
-pub(crate) use collection::{Kernel, Measured};
 pub use correspondence::{
     AmbiguousLabel, AtomCorrespondence, AtomLabel, CorrespondenceSide, LabelCorrespondence,
     LabelScheme, SequenceCorrespondence,
 };
 pub use pruning::{fit_pruned, PrunedAlignment, PruningOptions};
 pub(crate) use rigid::{
-    best_kabsch, best_measure, check_fit_count, check_measurement_count, Coordinates,
-    NormalizedWeights, Pairs,
+    alignment_cancelled, best_kabsch, best_measure, check_fit_count, check_measurement_count,
+    Coordinates, NormalizedWeights, Pairs,
 };
 pub use rigid::{
-    fit, AlignmentError, AlignmentGeometry, AlignmentOptions, FitAtoms, PeriodicPolicy,
-    RigidAlignment, Weighting,
+    fit, AlignmentGeometry, AlignmentOptions, FitAtoms, PeriodicPolicy, RigidAlignment, Weighting,
 };
 pub use rmsf::{RmsfAccumulator, RmsfResult};
 pub(crate) use scope::sealed;

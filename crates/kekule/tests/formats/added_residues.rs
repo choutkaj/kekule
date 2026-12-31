@@ -9,13 +9,12 @@
 //! An added residue is a backbone at a place the test picks: the sequence
 //! mapping reads no coordinates.
 use kekule::build::placement;
+use kekule::diagnostics::EditErrorKind;
 use kekule::formats::StructureInterpretation;
 use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use kekule::provenance::{
-    PolymerEntity, SourcedStructure, SourcedStructureError, StructureProvenance,
-};
+use kekule::provenance::{PolymerEntity, SourcedStructure, StructureProvenance};
 use kekule::structure::Structure;
 use kekule::topology::{AtomIndex, ResidueIndex, Topology, TopologyEditor};
 use kekule::units::Length;
@@ -653,7 +652,7 @@ fn a_provenance_that_names_what_a_structure_lacks_does_not_join_it() {
         editor.delete_atoms(water.atoms().iter().copied()).unwrap();
     });
     let error = SourcedStructure::from_parts(fewer, provenance.clone()).unwrap_err();
-    assert_eq!(error, SourcedStructureError::UnknownAtom(water.atoms()[0]));
+    assert_eq!(error.kind(), &EditErrorKind::MissingAtom(water.atoms()[0]));
     assert_eq!(
         error.to_string(),
         format!(
@@ -681,7 +680,7 @@ fn a_provenance_that_names_what_a_structure_lacks_does_not_join_it() {
     });
     assert_eq!(shorter.atom_count(), source.structure().atom_count());
     let error = SourcedStructure::from_parts(shorter, provenance.clone()).unwrap_err();
-    assert_eq!(error, SourcedStructureError::UnknownResidue(last));
+    assert_eq!(error.kind(), &EditErrorKind::MissingResidue(last));
     assert_eq!(
         error.to_string(),
         format!("The provenance names {last}. The structure has no such residue.")
@@ -695,7 +694,7 @@ fn a_provenance_that_names_what_a_structure_lacks_does_not_join_it() {
     });
     assert_eq!(bare.atom_count(), source.structure().atom_count());
     let error = SourcedStructure::from_parts(bare, provenance.clone()).unwrap_err();
-    assert_eq!(error, SourcedStructureError::UnknownChain(chain.index()));
+    assert_eq!(error.kind(), &EditErrorKind::MissingChain(chain.index()));
     assert_eq!(
         error.to_string(),
         format!(

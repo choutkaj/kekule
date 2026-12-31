@@ -3,7 +3,8 @@
 
 use kekule::smiles;
 use kekule::topology::{AtomIndex, Topology};
-use kekule_mm::openff::{ChargeMethod, ForceField, OpenffErrorKind};
+use kekule_mm::openff::{ChargeMethod, ForceField};
+use kekule_mm::ForceFieldErrorKind;
 
 // Only water's bond and angle have parameters, so other molecules are left
 // unassigned.
@@ -25,22 +26,22 @@ fn ids(indices: &[u32]) -> Vec<AtomIndex> {
 
 #[test]
 fn charge_model_failures_keep_the_models_error_as_their_source() {
-    use kekule::charges::ChargeError;
+    use kekule::diagnostics::ChemistryError;
 
     let ash = kekule_nagl::NaglModel::ash().unwrap();
     let ff = ForceField::from_offxml(WATER).unwrap();
     // H0 Mg1 O2 Mg3 H4
     let magnesium = molecule("[H][Mg]O[Mg][H]");
     let error = ff.parameterize_partially(magnesium, &ash).unwrap_err();
-    assert_eq!(error.kind(), OpenffErrorKind::Charges);
+    assert_eq!(*error.kind(), ForceFieldErrorKind::Charges);
     assert!(error.atoms().is_empty());
     assert_eq!(
         error.to_string(),
         "Cannot parameterize molecule 0. The charge model \"openff.nagl\" cannot \
          charge the molecule."
     );
-    let charges = error.get_ref().unwrap();
-    assert!(charges.downcast_ref::<ChargeError>().is_some());
+    let charges = std::error::Error::source(&error).unwrap();
+    assert!(charges.downcast_ref::<ChemistryError>().is_some());
     let nagl = std::error::Error::source(charges)
         .unwrap()
         .downcast_ref::<kekule_nagl::NaglError>()
@@ -73,11 +74,13 @@ fn unassigned_interactions_name_all_their_atoms() {
     let error = ff
         .parameterize(methanol.clone(), ChargeMethod::LibraryOnly)
         .unwrap_err();
-    assert_eq!(error.kind(), OpenffErrorKind::Unparameterized);
+    assert_eq!(*error.kind(), ForceFieldErrorKind::Unparameterized);
     assert_eq!(error.atoms(), ids(&[0, 1, 2, 3, 4]));
+    assert_eq!(error.molecule(), Some(0));
     assert_eq!(
-        error.detail(),
-        "4 bonds have no bond parameter. The first involves atoms 0 and 1."
+        error.to_string(),
+        "Cannot parameterize molecule 0. 4 bonds have no bond parameter. The first involves \
+         atoms 0 and 1."
     );
     // Labels list the same interactions beside those with a rule.
     let labels = ff.label_molecule(methanol.molecule(0).unwrap()).unwrap();
@@ -95,6 +98,39 @@ fn unassigned_interactions_name_all_their_atoms() {
     assert!(unassigned.vdw.is_empty() && !unassigned.is_empty());
 }
 
+/// The texts of `error`'s `source()` chain, outermost first.
+fn causes(error: &(dyn std::error::Error + 'static)) -> Vec<String> {
+    std::iter::successors(error.source(), |cause| cause.source())
+        .map(ToString::to_string)
+        .collect()
+}
+
+#[test]
+fn an_unsupported_molecule_keeps_the_preparation_failures_causes() {
+    use kekule::perception::{prepare, PreparationPolicy};
+    use kekule::topology::RepeatedSeparation;
+
+    let ff = ForceField::rosemary().unwrap();
+    for text in ["COC", "[H]C([H])([H])[C]([H])[H]"] {
+        let topology = molecule(text);
+        let error = ff
+            .label_molecule(topology.molecule(0).unwrap())
+            .unwrap_err();
+        assert_eq!(*error.kind(), ForceFieldErrorKind::UnsupportedMolecule);
+        // The failure displays the preparation failure transparently, so its
+        // `source()` chain is that failure's own: no cause, as before.
+        let policy = PreparationPolicy {
+            pnictogen_separation: Some(RepeatedSeparation::LikeRdkit),
+            radicals_rejected: true,
+            ..PreparationPolicy::default()
+        };
+        let preparation = prepare(topology.molecule(0).unwrap(), policy).unwrap_err();
+        assert_eq!(error.to_string(), preparation.to_string());
+        assert_eq!(causes(&error), causes(&preparation), "{text}");
+        assert!(causes(&error).is_empty(), "{text}");
+    }
+}
+
 #[test]
 fn implicit_hydrogens_and_radicals_name_their_atoms() {
     let ff = ForceField::rosemary().unwrap();
@@ -102,17 +138,20 @@ fn implicit_hydrogens_and_radicals_name_their_atoms() {
     let error = ff
         .label_molecule(molecule("COC").molecule(0).unwrap())
         .unwrap_err();
-    assert_eq!(error.kind(), OpenffErrorKind::UnsupportedMolecule);
+    assert_eq!(*error.kind(), ForceFieldErrorKind::UnsupportedMolecule);
     assert_eq!(error.atoms(), ids(&[0, 2]));
+    assert_eq!(error.molecule(), None);
     assert_eq!(
-        error.detail(),
+        error.to_string(),
         "Atoms 0 and 2 have implicit hydrogens. Add them as explicit atoms."
     );
+    // The preparation failure displays transparently and has no cause.
+    assert!(std::error::Error::source(&error).is_none());
     // H0 C1 H2 H3 C4 H5 H6: C4 is a radical.
     let error = ff
         .label_molecule(molecule("[H]C([H])([H])[C]([H])[H]").molecule(0).unwrap())
         .unwrap_err();
-    assert_eq!(error.kind(), OpenffErrorKind::UnsupportedMolecule);
+    assert_eq!(*error.kind(), ForceFieldErrorKind::UnsupportedMolecule);
     assert_eq!(error.atoms(), ids(&[4]), "{error}");
 }
 
@@ -129,6 +168,6 @@ fn failures_without_particular_atoms_name_none() {
         .unwrap()
         .parameterize(water, ChargeMethod::LibraryOnly)
         .unwrap_err();
-    assert_eq!(error.kind(), OpenffErrorKind::Charges);
+    assert_eq!(*error.kind(), ForceFieldErrorKind::Charges);
     assert!(error.atoms().is_empty());
 }

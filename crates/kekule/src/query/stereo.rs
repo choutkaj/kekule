@@ -1,7 +1,9 @@
 use super::graph::QueryStereoViolation;
 use crate::molecule::{DoubleBondOrientation, TetrahedralOrientation};
 
-use super::{QueryAtomId, QueryBond, QueryBondId, QueryGraphError};
+use super::graph::{invalid_query_stereo, missing_query_atom, missing_query_bond};
+use super::{QueryAtomId, QueryBond, QueryBondId};
+use crate::diagnostics::ChemistryError;
 
 /// A correlated configuration predicate over tetrahedral query centers.
 /// Members refer to checked local stereo constraints or Boolean carrier frames.
@@ -62,12 +64,12 @@ impl QueryStereoConstraint {
         atoms: usize,
         bonds: &[QueryBond],
         adjacency: &[Vec<QueryBondId>],
-    ) -> Result<(), QueryGraphError> {
+    ) -> Result<(), ChemistryError> {
         let atom = |id: QueryAtomId| {
             if id.index() < atoms {
                 Ok(())
             } else {
-                Err(QueryGraphError::InvalidAtomId(id))
+                Err(missing_query_atom(id))
             }
         };
         let adjacent = |a: QueryAtomId, b: QueryAtomId| {
@@ -81,14 +83,14 @@ impl QueryStereoConstraint {
             } => {
                 atom(*center)?;
                 if carriers.len() > 4 || carriers.len() != adjacency[center.index()].len() {
-                    return Err(QueryGraphError::InvalidStereo(
+                    return Err(invalid_query_stereo(
                         QueryStereoViolation::IncompleteTetrahedralCarriers,
                     ));
                 }
                 for (index, carrier) in carriers.iter().enumerate() {
                     atom(*carrier)?;
                     if !adjacent(*center, *carrier) || carriers[..index].contains(carrier) {
-                        return Err(QueryGraphError::InvalidStereo(
+                        return Err(invalid_query_stereo(
                             QueryStereoViolation::DuplicateTetrahedralCarrier,
                         ));
                     }
@@ -102,7 +104,7 @@ impl QueryStereoConstraint {
             } => {
                 let bond = bonds
                     .get(bond.index())
-                    .ok_or(QueryGraphError::InvalidBondId(*bond))?;
+                    .ok_or_else(|| missing_query_bond(*bond))?;
                 atom(*left_carrier)?;
                 atom(*right_carrier)?;
                 if [bond.a(), bond.b()].contains(left_carrier)
@@ -111,7 +113,7 @@ impl QueryStereoConstraint {
                     || !adjacent(bond.a(), *left_carrier)
                     || !adjacent(bond.b(), *right_carrier)
                 {
-                    return Err(QueryGraphError::InvalidStereo(
+                    return Err(invalid_query_stereo(
                         QueryStereoViolation::InvalidDoubleBondCarriers,
                     ));
                 }

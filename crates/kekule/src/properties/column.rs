@@ -1,7 +1,7 @@
 //! Typed property columns.
 
-use super::{PropertyError, PropertyUnit, PropertyValue, PropertyValueRef};
-use crate::failure::{Countable, IndexOutOfRange};
+use super::{PropertyUnit, PropertyValue, PropertyValueRef};
+use crate::diagnostics::{Countable, EditError, IndexOutOfRange};
 
 /// One homogeneous optional-valued property column.
 ///
@@ -55,7 +55,7 @@ impl PropertyColumn {
     /// # Errors
     ///
     /// As [`Self::value_ref`].
-    pub fn value(&self, index: usize) -> Result<Option<PropertyValue>, PropertyError> {
+    pub fn value(&self, index: usize) -> Result<Option<PropertyValue>, EditError> {
         self.value_ref(index)
             .map(|value| value.map(PropertyValueRef::to_value))
     }
@@ -64,10 +64,10 @@ impl PropertyColumn {
     ///
     /// # Errors
     ///
-    /// [`PropertyError::InvalidIndex`] when `index` is outside the column.
-    pub fn value_ref(&self, index: usize) -> Result<Option<PropertyValueRef<'_>>, PropertyError> {
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when `index` is outside the column.
+    pub fn value_ref(&self, index: usize) -> Result<Option<PropertyValueRef<'_>>, EditError> {
         if index >= self.len() {
-            return Err(PropertyError::InvalidIndex(IndexOutOfRange::new(
+            return Err(EditError::index_out_of_range(IndexOutOfRange::new(
                 Countable::Row,
                 index,
                 self.len(),
@@ -83,19 +83,19 @@ impl PropertyColumn {
         })
     }
 
-    pub(super) fn validate(&self) -> Result<(), PropertyError> {
+    pub(super) fn validate(&self) -> Result<(), EditError> {
         if let Self::Real { values, .. } = self {
             if let Some(index) = values
                 .iter()
                 .position(|value| value.is_some_and(|value| !value.is_finite()))
             {
-                return Err(PropertyError::NonFiniteValue { index: Some(index) });
+                return Err(EditError::non_finite_property(Some(index)));
             }
         }
         Ok(())
     }
 
-    pub(super) fn converted_to(self, unit: PropertyUnit) -> Result<Self, PropertyError> {
+    pub(super) fn converted_to(self, unit: PropertyUnit) -> Result<Self, EditError> {
         let Self::Real {
             unit: source_unit,
             values,
@@ -103,20 +103,16 @@ impl PropertyColumn {
         else {
             return Ok(self);
         };
-        let factor =
-            source_unit
-                .conversion_factor_to(unit)
-                .ok_or(PropertyError::IncompatibleUnits {
-                    column: unit,
-                    value: source_unit,
-                })?;
+        let factor = source_unit
+            .conversion_factor_to(unit)
+            .ok_or_else(|| EditError::incompatible_units(unit, source_unit))?;
         let values = values
             .into_iter()
             .enumerate()
             .map(|(index, value)| {
                 let converted = value.map(|value| value * factor);
                 if converted.is_some_and(|value| !value.is_finite()) {
-                    return Err(PropertyError::NonFiniteValue { index: Some(index) });
+                    return Err(EditError::non_finite_property(Some(index)));
                 }
                 Ok(converted)
             })

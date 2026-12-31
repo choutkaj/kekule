@@ -24,6 +24,6 @@
 
 pub use crate::algorithms::{
     AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen, AddedHydrogenOrigin,
-    HydrogenCountAdjustment, HydrogenTransformError, RemoveHydrogensReport, RemovedHydrogen,
-    RetainedHydrogen, RetainedHydrogenReason,
+    HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen, RetainedHydrogen,
+    RetainedHydrogenReason,
 };

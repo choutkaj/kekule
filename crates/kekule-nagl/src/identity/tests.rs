@@ -41,6 +41,6 @@ fn mapping_relaxes_charges_and_orders_then_stereo() {
         mapping(other.perceived(), entry.perceived())
             .unwrap_err()
             .kind(),
-        ErrorKind::Identity
+        &ErrorKind::Identity
     );
 }

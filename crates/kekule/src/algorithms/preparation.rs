@@ -1,12 +1,11 @@
 //! The private copy of one molecule that atom typing and charging read.
 
+use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
 use crate::molecule::Perception;
-use crate::molecule::PerceptionError;
-use std::fmt;
 
 use crate::algorithms::{perceive_valence, ValenceOptions};
 use crate::molecule::ValenceValidation;
-use crate::topology::{AtomIndex, Molecule, RepeatedSeparation, Topology, TopologyEditError};
+use crate::topology::{AtomIndex, Molecule, RepeatedSeparation, Topology};
 
 /// How [`prepare`] readies a molecule for atom typing or charging.
 ///
@@ -78,19 +77,21 @@ impl Default for PreparationPolicy {
 ///
 /// # Errors
 ///
-/// - [`PreparationError::Separation`] if the separated copy cannot be
-///   published, and [`PreparationError::ChargeChanged`] if separating
+/// A [`ChemistryError`] of kind:
+/// - [`ChemistryErrorKind::Edit`] if the separated copy cannot be
+///   published, and [`ChemistryErrorKind::ChargeChanged`] if separating
 ///   changed the total charge, as [`RepeatedSeparation::LikeRdkit`] does to
 ///   `O=N#N`.
-/// - [`PreparationError::Perception`] if the copy cannot be perceived.
-/// - [`PreparationError::ImplicitHydrogens`] naming every atom with implicit
-///   hydrogens.
-/// - [`PreparationError::Radicals`] naming every radical, when the policy
+/// - The perception failure itself if the copy cannot be perceived.
+/// - [`ChemistryErrorKind::ImplicitHydrogens`] naming every atom with
+///   implicit hydrogens; add them as atoms, for example with
+///   [`Topology::add_hydrogens`].
+/// - [`ChemistryErrorKind::Radicals`] naming every radical, when the policy
 ///   rejects them.
 pub fn prepare(
     molecule: Molecule<'_>,
     policy: PreparationPolicy,
-) -> Result<(Topology, Perception), PreparationError> {
+) -> Result<(Topology, Perception), ChemistryError> {
     let atoms = molecule.atoms();
     let (copy, _) = molecule.to_topology();
     let copy = separated(copy, policy.pnictogen_separation)?;
@@ -104,15 +105,18 @@ pub fn prepare(
     } else {
         Perception::of(&copy)
     };
-    let perception = perceived
-        .map_err(|error| PreparationError::Perception(error.mapped(atoms, molecule.bonds())))?;
+    let perception = perceived.map_err(|error| error.mapped(atoms, molecule.bonds()))?;
     let implicit: Vec<AtomIndex> = copy
         .atom_ids()
         .filter(|&atom| perception.implicit_hydrogens(&copy, atom) != Some(0))
         .map(|atom| atoms[atom.index()])
         .collect();
     if !implicit.is_empty() {
-        return Err(PreparationError::ImplicitHydrogens(implicit.into()));
+        let message = implicit_hydrogens_message(&implicit);
+        return Err(ChemistryError::new(
+            ChemistryErrorKind::ImplicitHydrogens(implicit.into()),
+            message,
+        ));
     }
     if policy.radicals_rejected {
         let radicals: Vec<AtomIndex> = copy
@@ -126,7 +130,11 @@ pub fn prepare(
             .map(|(id, _)| atoms[id.index()])
             .collect();
         if !radicals.is_empty() {
-            return Err(PreparationError::Radicals(radicals.into()));
+            let message = radicals_message(&radicals);
+            return Err(ChemistryError::new(
+                ChemistryErrorKind::Radicals(radicals.into()),
+                message,
+            ));
         }
     }
     Ok((copy, perception))
@@ -137,7 +145,7 @@ pub fn prepare(
 fn separated(
     copy: Topology,
     separation: Option<RepeatedSeparation>,
-) -> Result<Topology, PreparationError> {
+) -> Result<Topology, ChemistryError> {
     let Some(separation) = separation else {
         return Ok(copy);
     };
@@ -148,107 +156,52 @@ fn separated(
     if editor.normalize_pnictogens(separation).is_empty() {
         return Ok(copy);
     }
-    let (separated, _) = editor
-        .publish()
-        .map_err(|error| PreparationError::Separation(Box::new(error)))?;
-    if separated.formal_charge() != before {
-        return Err(PreparationError::ChargeChanged {
-            before,
-            after: separated.formal_charge(),
-        });
+    let (separated, _) = editor.publish().map_err(|error| {
+        ChemistryError::new(
+            ChemistryErrorKind::Edit,
+            "Cannot separate the charges of pentavalent nitrogen and phosphorus.",
+        )
+        .with_source(error)
+    })?;
+    let after = separated.formal_charge();
+    if after != before {
+        return Err(ChemistryError::new(
+            ChemistryErrorKind::ChargeChanged { before, after },
+            format!(
+                "Separating the charges of pentavalent nitrogen changes the total charge from \
+                 {before} to {after}."
+            ),
+        ));
     }
     Ok(separated)
 }
 
-/// Why [`prepare`] cannot ready a molecule.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PreparationError {
-    /// The copy whose pentavalent nitrogen and phosphorus were
-    /// charge-separated cannot be published; see the source.
-    Separation(Box<TopologyEditError>),
-    /// Charge separation changed the molecule's total charge, as
-    /// [`RepeatedSeparation::LikeRdkit`] does to the second nitrogen of
-    /// `O=N#N`. [`RepeatedSeparation::Skip`] keeps it.
-    ChargeChanged {
-        /// The input's total charge.
-        before: i64,
-        /// The separated copy's total charge.
-        after: i64,
-    },
-    /// The copy cannot be perceived. The error displays its cause and
-    /// returns the cause's source.
-    Perception(PerceptionError),
-    /// The atoms have implicit hydrogens, in index order. Add them as atoms,
-    /// for example with
-    /// [`Topology::add_hydrogens`](crate::topology::Topology::add_hydrogens).
-    ImplicitHydrogens(Box<[AtomIndex]>),
-    /// The atoms are radicals, in index order, and the policy rejects them.
-    Radicals(Box<[AtomIndex]>),
+/// The message of atoms that have implicit hydrogens, such as `Atoms 3 and
+/// 5 have implicit hydrogens. Add them as explicit atoms.`
+pub(crate) fn implicit_hydrogens_message(atoms: &[AtomIndex]) -> String {
+    let verb = if atoms.len() == 1 { "has" } else { "have" };
+    format!(
+        "{} {verb} implicit hydrogens. Add them as explicit atoms.",
+        atom_list(atoms)
+    )
 }
 
-impl PreparationError {
-    /// Every atom the failure concerns, in index order; empty when it concerns
-    /// no particular atom.
-    pub fn atoms(&self) -> &[AtomIndex] {
-        match self {
-            Self::ImplicitHydrogens(atoms) | Self::Radicals(atoms) => atoms,
-            _ => &[],
-        }
-    }
-}
-
-impl fmt::Display for PreparationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Separation(_) => {
-                f.write_str("Cannot separate the charges of pentavalent nitrogen and phosphorus.")
-            }
-            Self::ChargeChanged { before, after } => write!(
-                f,
-                "Separating the charges of pentavalent nitrogen changes the total charge from \
-                 {before} to {after}."
-            ),
-            Self::Perception(error) => error.fmt(f),
-            Self::ImplicitHydrogens(atoms) => {
-                let verb = if atoms.len() == 1 { "has" } else { "have" };
-                write!(
-                    f,
-                    "{} {verb} implicit hydrogens. Add them as explicit atoms.",
-                    AtomList(atoms)
-                )
-            }
-            Self::Radicals(atoms) => {
-                let verb = if atoms.len() == 1 {
-                    "is a radical"
-                } else {
-                    "are radicals"
-                };
-                write!(f, "{} {verb}.", AtomList(atoms))
-            }
-        }
-    }
-}
-
-impl std::error::Error for PreparationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Separation(error) => Some(&**error),
-            Self::Perception(error) => error.source(),
-            Self::ChargeChanged { .. } | Self::ImplicitHydrogens(_) | Self::Radicals(_) => None,
-        }
-    }
+/// The message of atoms that are radicals.
+pub(crate) fn radicals_message(atoms: &[AtomIndex]) -> String {
+    let verb = if atoms.len() == 1 {
+        "is a radical"
+    } else {
+        "are radicals"
+    };
+    format!("{} {verb}.", atom_list(atoms))
 }
 
 /// `Atom 3`, or `Atoms 3, 5 and 7`, starting a sentence.
-struct AtomList<'a>(&'a [AtomIndex]);
-
-impl fmt::Display for AtomList<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let ids: Vec<String> = self.0.iter().map(|atom| atom.index().to_string()).collect();
-        match ids.as_slice() {
-            [] => f.write_str("No atoms"),
-            [one] => write!(f, "Atom {one}"),
-            [rest @ .., last] => write!(f, "Atoms {} and {last}", rest.join(", ")),
-        }
+pub(crate) fn atom_list(atoms: &[AtomIndex]) -> String {
+    let ids: Vec<String> = atoms.iter().map(|atom| atom.index().to_string()).collect();
+    match ids.as_slice() {
+        [] => "No atoms".to_owned(),
+        [one] => format!("Atom {one}"),
+        [rest @ .., last] => format!("Atoms {} and {last}", rest.join(", ")),
     }
 }

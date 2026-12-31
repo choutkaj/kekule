@@ -1,5 +1,5 @@
-use crate::algorithms::StereoError;
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::ChemistryError;
+use crate::diagnostics::{LimitExceeded, Resource};
 use crate::molecule::{validate_represented_stereo, UnknownHydrogenCount};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -34,11 +34,13 @@ pub(super) fn assign_cip_descriptors(
     mol: &Topology,
     perception: &mut Perception,
     options: CipAssignmentOptions,
-) -> Result<CipAssignmentReport, StereoError> {
-    let view = Perceived::new(mol, perception).map_err(StereoError::TopologyMismatch)?;
+) -> Result<CipAssignmentReport, ChemistryError> {
+    let view = Perceived::new(mol, perception).map_err(ChemistryError::topology_mismatch)?;
     let report = rank_elements(view, options)?;
     if !report.unranked.is_empty() {
-        return Err(StereoError::CipAssignment(report.unranked));
+        return Err(crate::algorithms::stereo_error::cip_assignment(
+            report.unranked,
+        ));
     }
     install(perception, &report);
     Ok(report)
@@ -48,8 +50,8 @@ pub(super) fn assign_rankable_cip_descriptors(
     mol: &Topology,
     perception: &mut Perception,
     options: CipAssignmentOptions,
-) -> Result<CipAssignmentReport, StereoError> {
-    let view = Perceived::new(mol, perception).map_err(StereoError::TopologyMismatch)?;
+) -> Result<CipAssignmentReport, ChemistryError> {
+    let view = Perceived::new(mol, perception).map_err(ChemistryError::topology_mismatch)?;
     let mut report = rank_elements(view, options)?;
     withdraw_dependent_results(view, options, &mut report);
     install(perception, &report);
@@ -107,12 +109,15 @@ fn withdraw_dependent_results(
 fn rank_elements(
     mol: Perceived<'_>,
     options: CipAssignmentOptions,
-) -> Result<CipAssignmentReport, StereoError> {
+) -> Result<CipAssignmentReport, ChemistryError> {
     if let Err(error) = validate_represented_stereo(mol.graph()) {
-        return Err(StereoError::CipAssignment(
-            error
-                .violations
-                .into_iter()
+        let crate::diagnostics::EditErrorKind::InvalidStereo(violations) = error.kind() else {
+            unreachable!("stereo validation fails only with violations")
+        };
+        return Err(crate::algorithms::stereo_error::cip_assignment(
+            violations
+                .iter()
+                .cloned()
                 .map(|violation| CipAssignmentFailure::InvalidStereo { violation })
                 .collect(),
         ));
@@ -125,7 +130,9 @@ fn rank_elements(
         .map(|atom| CipAssignmentFailure::UnknownHydrogenCount(UnknownHydrogenCount::new(atom)))
         .collect::<Vec<_>>();
     if !unknown_hydrogens.is_empty() {
-        return Err(StereoError::CipAssignment(unknown_hydrogens));
+        return Err(crate::algorithms::stereo_error::cip_assignment(
+            unknown_hydrogens,
+        ));
     }
 
     let mut report = CipAssignmentReport {

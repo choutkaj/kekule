@@ -1,13 +1,12 @@
 //! Geometry edits: position, occupancy and B-factor replacements are
 //! checked, typed and transactional.
 
-use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
+use crate::support::{dense_array_failure, edit_cause, edit_failure, edit_result};
+use kekule::diagnostics::{Countable, EditErrorKind, IndexOutOfRange, LengthMismatch};
 use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::{
-    DenseArrayError, Positions, Structure, StructureError, StructureSet, StructureSetError,
-};
+use kekule::structure::{Positions, Structure, StructureSet};
 use kekule::topology::TopologyEditor;
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Area;
@@ -48,20 +47,30 @@ fn ethane_skeleton() -> (Topology, Positions) {
 fn geometry_position_replacement_checks_the_count_transactionally() {
     let structure = carbon_monoxide();
     let mut set = StructureSet::from_structures([structure.clone(), structure.clone()]).unwrap();
+    let mismatch = LengthMismatch::new(Countable::Geometry, 2, 1);
     assert_eq!(
-        set.replace_positions([Positions::zeros(2)]),
-        Err(StructureSetError::GeometryCountMismatch(
-            LengthMismatch::new(Countable::Geometry, 2, 1)
+        edit_result(set.replace_positions([Positions::zeros(2)])),
+        Err((
+            EditErrorKind::LengthMismatch(mismatch),
+            mismatch.to_string()
         ))
     );
+    let error = set
+        .replace_positions([Positions::zeros(2), Positions::zeros(3)])
+        .unwrap_err();
     assert_eq!(
-        set.replace_positions([Positions::zeros(2), Positions::zeros(3)]),
-        Err(StructureSetError::Geometry(StructureError::Positions(
-            Box::new(DenseArrayError::CountMismatch(LengthMismatch::new(
-                Countable::Row,
-                2,
-                3
-            )))
+        edit_failure(&error),
+        (
+            EditErrorKind::InvalidGeometry,
+            "A geometry is invalid.".to_owned()
+        )
+    );
+    assert_eq!(
+        edit_failure(edit_cause(&error)),
+        dense_array_failure(EditErrorKind::LengthMismatch(LengthMismatch::new(
+            Countable::Row,
+            2,
+            3
         )))
     );
     assert!(set
@@ -109,25 +118,28 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
     assert_eq!(
         structure
             .geometry_mut()
-            .set_occupancy(ATOM0, Some(f64::NAN)),
-        Err(StructureError::Positions(Box::new(
-            DenseArrayError::NonFinite { index: 0 }
+            .set_occupancy(ATOM0, Some(f64::NAN))
+            .map_err(|error| edit_failure(&error)),
+        Err(dense_array_failure(EditErrorKind::NonFinite {
+            index: Some(0)
+        }))
+    );
+    assert_eq!(
+        structure
+            .geometry_mut()
+            .set_occupancy(AtomIndex::new(2), Some(1.0))
+            .map_err(|error| edit_failure(&error)),
+        Err(dense_array_failure(EditErrorKind::IndexOutOfRange(
+            IndexOutOfRange::new(Countable::Row, 2, 2)
         )))
     );
     assert_eq!(
         structure
             .geometry_mut()
-            .set_occupancy(AtomIndex::new(2), Some(1.0)),
-        Err(StructureError::Positions(Box::new(
-            DenseArrayError::IndexOutOfRange(IndexOutOfRange::new(Countable::Row, 2, 2))
-        )))
-    );
-    assert_eq!(
-        structure
-            .geometry_mut()
-            .set_occupancies(Some(vec![Some(1.0)])),
-        Err(StructureError::Positions(Box::new(
-            DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 1))
+            .set_occupancies(Some(vec![Some(1.0)]))
+            .map_err(|error| edit_failure(&error)),
+        Err(dense_array_failure(EditErrorKind::LengthMismatch(
+            LengthMismatch::new(Countable::Row, 2, 1)
         )))
     );
     assert_eq!(structure, before);
@@ -144,21 +156,29 @@ fn position_updates_are_complete_finite_and_transactional() {
     let (small, positions) = ethane_skeleton();
     let mut structure = Structure::new(small, positions).unwrap();
     let original = structure.positions().values().to_vec();
-    assert!(matches!(
-        structure
-            .geometry_mut()
-            .set_positions(&Positions::from_angstrom([Point3::default()]).unwrap().into_values()),
-        Err(StructureError::Positions(error)) if matches!(*error, DenseArrayError::CountMismatch { .. })
-    ));
+    let error = structure
+        .geometry_mut()
+        .set_positions(
+            &Positions::from_angstrom([Point3::default()])
+                .unwrap()
+                .into_values(),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(error.kind(), EditErrorKind::LengthMismatch(_))
+            && crate::support::is_dense_array_failure(&error),
+        "{error:?}"
+    );
     assert_eq!(structure.positions().values(), original.as_slice());
     let mut invalid = original.clone();
     invalid[0] = Point3::new(f64::INFINITY, 0.0, 0.0);
-    assert!(matches!(
-        structure
-            .geometry_mut()
-            .set_positions(&invalid),
-        Err(StructureError::Positions(error))
-            if matches!(*error, DenseArrayError::NonFinite { index: 0 })
-    ));
+    let error = structure
+        .geometry_mut()
+        .set_positions(&invalid)
+        .unwrap_err();
+    assert_eq!(
+        edit_failure(&error),
+        dense_array_failure(EditErrorKind::NonFinite { index: Some(0) })
+    );
     assert_eq!(structure.positions().values(), original.as_slice());
 }

@@ -59,4 +59,4 @@
 
 mod unwrap;
 
-pub use unwrap::{unwrap_trajectory, TrajectoryUnwrapper, UnwrapError};
+pub use unwrap::{unwrap_trajectory, TrajectoryUnwrapper, UnwrapError, UnwrapErrorKind};

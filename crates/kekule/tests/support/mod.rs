@@ -763,3 +763,142 @@ pub(crate) fn issue_containing<'a>(
 pub(crate) fn has_issue(issues: &[kekule::diagnostics::Issue], needle: &str) -> bool {
     issues.iter().any(|issue| issue.message().contains(needle))
 }
+
+/// `error` and every error of its `source()` chain as consecutive sentences,
+/// as an application writes them: empty texts and a cause whose text repeats
+/// the previous one are skipped, and each sentence starts upper case and ends
+/// with a full stop.
+pub(crate) fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut chain = String::new();
+    let mut previous: Option<String> = None;
+    let mut next = Some(error);
+    while let Some(error) = next {
+        next = error.source();
+        let text = error.to_string();
+        let text = text.trim();
+        if text.is_empty() || previous.as_deref() == Some(text) {
+            continue;
+        }
+        if previous.is_some() {
+            chain.push(' ');
+        }
+        let mut characters = text.chars();
+        if let Some(first) = characters.next() {
+            chain.extend(first.to_uppercase());
+            chain.push_str(characters.as_str());
+        }
+        if !text.ends_with(['.', '!', '?']) {
+            chain.push('.');
+        }
+        previous = Some(text.to_owned());
+    }
+    chain
+}
+
+/// The kind and message of an edit failure: the two parts its equality
+/// compares.
+pub(crate) fn edit_failure(
+    error: &kekule::diagnostics::EditError,
+) -> (kekule::diagnostics::EditErrorKind, String) {
+    (error.kind().clone(), error.to_string())
+}
+
+/// `result` with its failure as [`edit_failure`] gives it.
+pub(crate) fn edit_result<T>(
+    result: Result<T, kekule::diagnostics::EditError>,
+) -> Result<T, (kekule::diagnostics::EditErrorKind, String)> {
+    result.map_err(|error| edit_failure(&error))
+}
+
+/// An edit failure of invalid dense per-atom state (positions, velocities,
+/// forces, per-atom scalars), with the message such a failure writes.
+///
+/// # Panics
+///
+/// For a kind that is not a dense-array failure.
+pub(crate) fn dense_array_failure(
+    kind: kekule::diagnostics::EditErrorKind,
+) -> (kekule::diagnostics::EditErrorKind, String) {
+    use kekule::diagnostics::EditErrorKind;
+    let message = match &kind {
+        EditErrorKind::IndexOutOfRange(error) => error.to_string(),
+        EditErrorKind::LengthMismatch(error) => error.to_string(),
+        EditErrorKind::NonFinite { index: Some(index) } => {
+            format!("The value in row {index} is not finite.")
+        }
+        other => panic!("{other:?} is not a dense-array failure"),
+    };
+    (kind, message)
+}
+
+/// Whether `error` is a failure of invalid dense per-atom state, with the
+/// message such a failure writes.
+pub(crate) fn is_dense_array_failure(error: &kekule::diagnostics::EditError) -> bool {
+    use kekule::diagnostics::EditErrorKind;
+    matches!(
+        error.kind(),
+        EditErrorKind::IndexOutOfRange(_)
+            | EditErrorKind::LengthMismatch(_)
+            | EditErrorKind::NonFinite { index: Some(_) }
+    ) && edit_failure(error) == dense_array_failure(error.kind().clone())
+}
+
+/// The typed cause of `error`, an edit failure.
+///
+/// # Panics
+///
+/// When `error` has no source or its source is not an edit failure.
+pub(crate) fn edit_cause(error: &dyn std::error::Error) -> &kekule::diagnostics::EditError {
+    error
+        .source()
+        .and_then(|source| source.downcast_ref())
+        .expect("an edit failure as the source")
+}
+
+/// `text` with its first letter in upper case.
+pub(crate) fn capitalized(text: impl std::fmt::Display) -> String {
+    let text = text.to_string();
+    let mut characters = text.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().chain(characters).collect(),
+        None => text,
+    }
+}
+
+/// A rejected selection, by its kind, with the message a selection writes.
+///
+/// # Panics
+///
+/// For a kind that is not a selection failure.
+pub(crate) fn selection_failure(
+    kind: kekule::diagnostics::EditErrorKind,
+) -> (kekule::diagnostics::EditErrorKind, String) {
+    use kekule::diagnostics::EditErrorKind;
+    let message = match &kind {
+        EditErrorKind::TopologyMismatch(mismatch) => mismatch.to_string(),
+        EditErrorKind::MissingMolecule(index) => {
+            format!("Molecule {index} is not in the topology.")
+        }
+        EditErrorKind::MissingAtom(atom) => {
+            format!("{} is not in the topology.", capitalized(atom))
+        }
+        EditErrorKind::MissingBond(bond) => {
+            format!("{} is not in the topology.", capitalized(bond))
+        }
+        EditErrorKind::MissingChain(chain) => {
+            format!("{} is not in the topology.", capitalized(chain))
+        }
+        EditErrorKind::MissingResidue(residue) => {
+            format!("{} is not in the topology.", capitalized(residue))
+        }
+        EditErrorKind::UnsortedAtom(atom) => format!(
+            "{} is out of order or repeated in the selection.",
+            capitalized(atom)
+        ),
+        EditErrorKind::AtomMaskLength { expected, actual } => {
+            format!("The atom mask has {actual} words, but the topology needs {expected}.")
+        }
+        other => panic!("{other:?} is not a selection failure"),
+    };
+    (kind, message)
+}

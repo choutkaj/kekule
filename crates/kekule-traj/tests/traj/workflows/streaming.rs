@@ -1,14 +1,12 @@
-//! Implementing the streaming traits outside kekule, readers filling a
-//! reused geometry without stale state, and error chains of streamed
-//! frames.
+//! Implementing the streaming traits outside kekule, and readers filling a
+//! reused geometry without stale state.
 
-use std::error::Error;
 use std::io::Cursor;
 use std::sync::Arc;
 
 use kekule::math::{Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::{Geometry, Positions, StructureError, StructureView, Velocities};
+use kekule::structure::{Geometry, Positions, StructureView, Velocities};
 use kekule::topology::Topology;
 use kekule::units::Time;
 use kekule_traj::io::xyz::{XyzReadOptions, XyzReader};
@@ -226,23 +224,4 @@ fn a_geometry_of_another_atom_count_is_replaced() {
     assert!(two_frames(&topology).read_next(&mut frame).unwrap());
     assert_eq!(frame.atom_count(), 2);
     assert!(StructureView::new(&topology, &frame).is_ok());
-}
-
-#[test]
-fn errors_retain_nested_causes() {
-    let position_error = Positions::from_nm([Point3::new(f64::NAN, 0.0, 0.0)]).unwrap_err();
-    let frame_error = StructureError::from(position_error);
-    let trajectory_error = TrajectoryIoError::from(frame_error.clone());
-    assert_eq!(
-        trajectory_error.kind(),
-        TrajectoryIoErrorKind::InvalidGeometry
-    );
-    assert_eq!(
-        trajectory_error
-            .source()
-            .unwrap()
-            .downcast_ref::<StructureError>()
-            .map(ToString::to_string),
-        Some(frame_error.to_string())
-    );
 }

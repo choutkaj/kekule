@@ -41,7 +41,6 @@ mod normalize;
 mod options;
 mod oxohalogens;
 
-pub use error::StandardizationError;
 pub use mixture::{standardize, Standardization, StandardizationChange};
 pub use normalize::NormalizationRule;
 pub use options::{StandardizationOptions, StandardizationStep};

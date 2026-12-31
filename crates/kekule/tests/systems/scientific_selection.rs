@@ -1,4 +1,5 @@
-use kekule::diagnostics::TopologyMismatch;
+use crate::support::{edit_result, selection_failure};
+use kekule::diagnostics::{EditErrorKind, TopologyMismatch};
 use std::sync::Arc;
 
 use kekule::units::Length;
@@ -7,7 +8,7 @@ use kekule::{
     molecule::Element,
     smiles,
     structure::measure,
-    topology::{AtomIndex, AtomSelection, HierarchyError, ResidueClass, SelectionError, Topology},
+    topology::{AtomIndex, AtomSelection, ResidueClass, Topology},
 };
 
 /// Three ethanes. Chain L holds two residues that each cross molecules;
@@ -75,22 +76,22 @@ fn set_operations_preserve_atom_order_and_exact_layout() {
     assert_eq!(a.len(), 3);
     let other = AtomSelection::all(Arc::clone(&topology()));
     assert_eq!(
-        a.union(&other),
-        Err(SelectionError::TopologyMismatch(
+        edit_result(a.union(&other)),
+        Err(selection_failure(EditErrorKind::TopologyMismatch(
             TopologyMismatch::Selection
-        ))
+        )))
     );
     assert_eq!(
-        empty.intersection(&other),
-        Err(SelectionError::TopologyMismatch(
+        edit_result(empty.intersection(&other)),
+        Err(selection_failure(EditErrorKind::TopologyMismatch(
             TopologyMismatch::Selection
-        ))
+        )))
     );
     assert_eq!(
-        a.difference(&other),
-        Err(SelectionError::TopologyMismatch(
+        edit_result(a.difference(&other)),
+        Err(selection_failure(EditErrorKind::TopologyMismatch(
             TopologyMismatch::Selection
-        ))
+        )))
     );
 }
 
@@ -133,12 +134,14 @@ fn lookup_respects_identifier_namespace_scope_insertion_and_ambiguity() {
     let top = topology();
     let chain = top.chain_by_label("L").unwrap();
     assert!(matches!(
-        top.chain_by_author("A"),
-        Err(HierarchyError::Ambiguous { matches: 2, .. })
+        top.chain_by_author("A")
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::Ambiguous { matches: 2, .. })
     ));
     assert!(matches!(
-        top.chain_by_author("L"),
-        Err(HierarchyError::NotFound { .. })
+        top.chain_by_author("L")
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::NotFound(_))
     ));
     let first = chain.residue_by_author("7", None).unwrap();
     let second = chain.residue_by_author("7", Some("B")).unwrap();
@@ -149,19 +152,25 @@ fn lookup_respects_identifier_namespace_scope_insertion_and_ambiguity() {
         first.index()
     );
     assert!(matches!(
-        chain.residue_by_author("7", Some("C")),
-        Err(HierarchyError::NotFound { .. })
+        chain
+            .residue_by_author("7", Some("C"))
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::NotFound(_))
     ));
     let ids = ids(&top);
     assert_eq!(first.atom_by_label_name("CA").unwrap(), ids[0]);
     assert_eq!(first.atom_by_author_name("alpha").unwrap(), ids[0]);
     assert!(matches!(
-        first.atom_by_author_name("CA"),
-        Err(HierarchyError::NotFound { .. })
+        first
+            .atom_by_author_name("CA")
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::NotFound(_))
     ));
     assert!(matches!(
-        second.atom_by_label_name("CA"),
-        Err(HierarchyError::Ambiguous { matches: 2, .. })
+        second
+            .atom_by_label_name("CA")
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::Ambiguous { matches: 2, .. })
     ));
     let ca = AtomSelection::for_label_atom_names(Arc::clone(&top), ["CA", "missing"]);
     assert_eq!(ca.indices(), [ids[0], ids[1], ids[3]]);
@@ -201,16 +210,21 @@ fn duplicate_residue_addresses_and_label_chains_are_not_silently_resolved() {
     let (top, map) = editor.finish().unwrap();
     let chain = map.chain(chain).unwrap();
     assert!(matches!(
-        top.chain_by_label("L"),
-        Err(HierarchyError::Ambiguous { .. })
+        top.chain_by_label("L")
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::Ambiguous { .. })
     ));
     assert!(matches!(
-        top.chain(chain).unwrap().residue_by_label(1),
-        Err(HierarchyError::Ambiguous { .. })
+        top.chain(chain)
+            .unwrap()
+            .residue_by_label(1)
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::Ambiguous { .. })
     ));
     assert!(matches!(
-        top.residue_by_author("A", "7", None),
-        Err(HierarchyError::Ambiguous { .. })
+        top.residue_by_author("A", "7", None)
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::Ambiguous { .. })
     ));
 }
 

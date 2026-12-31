@@ -3,10 +3,10 @@ use std::fmt;
 
 use super::{AtomIndex, BondIndex, StereoDescriptor, StereoElementId};
 use crate::topology::LayoutId;
-mod error;
+pub(crate) mod error;
 mod install;
 mod merge;
-pub use error::{PerceptionError, PerceptionErrorKind, PerceptionStep};
+pub use error::PerceptionStep;
 pub use install::Perceived;
 pub(crate) use merge::PerceptionPart;
 

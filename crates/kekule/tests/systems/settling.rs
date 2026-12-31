@@ -4,8 +4,9 @@
 use kekule::build::fragment;
 use kekule::build::placement::{
     self, builder_charges, builder_hydrogen_count, builder_valences, ideal_bond_length, AtomShape,
-    AttachmentSite, BuilderValenceError, Placement, PlacementError, SettledAtomsReport,
+    AttachmentSite, Placement, SettledAtomsReport,
 };
+use kekule::diagnostics::AnalysisErrorKind;
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule::structure::{Positions, Structure};
@@ -284,16 +285,21 @@ fn builder_valences_list_charges_and_hydrogen_counts() {
         );
     }
     assert_eq!(
-        builder_hydrogen_count(Element::O, 2, 0),
-        Err(BuilderValenceError::UnsupportedCharge {
+        builder_hydrogen_count(Element::O, 2, 0).map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::UnsupportedBuilderCharge {
+            atom: None,
             element: Element::O,
             formal_charge: 2,
             charges: &[-1, 0, 1],
         })
     );
     assert!(matches!(
-        builder_hydrogen_count(Element::N, 0, 4),
-        Err(BuilderValenceError::ExcessValence { valence: 4, .. })
+        builder_hydrogen_count(Element::N, 0, 4).map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::ExcessBuilderValence {
+            atom: None,
+            valence: 4,
+            ..
+        })
     ));
 }
 
@@ -442,10 +448,10 @@ fn oxygen_takes_only_builder_charges() {
     editor.topology.replace_atom(oxygen, value).unwrap();
     let error = editor.placement().settle_atoms([oxygen]).unwrap_err();
     assert!(matches!(
-        &error,
-        PlacementError::BuilderValence {
-            atom,
-            error: BuilderValenceError::UnsupportedCharge { .. },
+        error.kind(),
+        AnalysisErrorKind::UnsupportedBuilderCharge {
+            atom: Some(atom),
+            ..
         } if *atom == oxygen
     ));
     assert!(error
@@ -485,9 +491,13 @@ fn sulfide_charged_and_back_is_a_sulfide() {
     let value = atom_of(&editor, sulfur).with_formal_charge(-1);
     editor.topology.replace_atom(sulfur, value).unwrap();
     assert!(matches!(
-        editor.placement().settle_atoms([sulfur]),
-        Err(PlacementError::BuilderValence {
-            error: BuilderValenceError::ExcessValence { valence: 2, .. },
+        editor
+            .placement()
+            .settle_atoms([sulfur])
+            .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::ExcessBuilderValence {
+            atom: Some(_),
+            valence: 2,
             ..
         })
     ));
@@ -542,8 +552,9 @@ fn sulfoxide_and_sulfone_grow_from_a_sulfide() {
             Atom::new(Element::O),
             BondOrder::Double,
             AttachmentSite::Toward(Vector3::new(1.0, 0.0, 0.0)),
-        ),
-        Err(PlacementError::NoFreePosition { atom }) if atom == sulfur
+        )
+        .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::NoFreePosition { atom }) if atom == sulfur
     ));
     editor.finish();
 }
@@ -572,9 +583,13 @@ fn a_charge_separated_sulfone_has_a_sulfur_dication() {
     let value = atom_of(&editor, sulfur).with_formal_charge(1);
     editor.topology.replace_atom(sulfur, value).unwrap();
     assert!(matches!(
-        editor.placement().settle_atoms([sulfur]),
-        Err(PlacementError::BuilderValence {
-            error: BuilderValenceError::ExcessValence { valence: 4, .. },
+        editor
+            .placement()
+            .settle_atoms([sulfur])
+            .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::ExcessBuilderValence {
+            atom: Some(_),
+            valence: 4,
             ..
         })
     ));
@@ -639,7 +654,10 @@ fn a_multiple_bond_past_the_valence_has_no_position() {
             AttachmentSite::Hydrogen(hydrogen),
         )
         .unwrap_err();
-    assert!(matches!(error, PlacementError::NoFreePosition { atom } if atom == oxygen));
+    assert!(matches!(
+        error.kind(),
+        AnalysisErrorKind::NoFreePosition { atom } if *atom == oxygen
+    ));
     assert_eq!(editor.positions.clone(), before);
 }
 
@@ -1009,10 +1027,11 @@ fn settling_rejects_states_outside_the_builder_and_changes_nothing() {
         .settle_atoms([other, carbon])
         .unwrap_err();
     assert!(matches!(
-        &error,
-        PlacementError::BuilderValence {
-            atom,
-            error: BuilderValenceError::ExcessValence { valence: 5, .. },
+        error.kind(),
+        AnalysisErrorKind::ExcessBuilderValence {
+            atom: Some(atom),
+            valence: 5,
+            ..
         } if *atom == carbon
     ));
     assert!(error
@@ -1290,12 +1309,14 @@ fn random_edit(editor: &mut Draft, random: &mut Random) -> bool {
     };
     match settled {
         Ok(_) => true,
-        Err(
-            PlacementError::BuilderValence { .. }
-            | PlacementError::InvalidValence { .. }
-            | PlacementError::UnsupportedGeometry { .. },
-        ) => false,
-        Err(error) => panic!("settling failed: {error}"),
+        Err(error) => match error.kind() {
+            AnalysisErrorKind::UnknownBuilderElement { atom: Some(_), .. }
+            | AnalysisErrorKind::UnsupportedBuilderCharge { atom: Some(_), .. }
+            | AnalysisErrorKind::ExcessBuilderValence { atom: Some(_), .. }
+            | AnalysisErrorKind::InvalidValence { .. }
+            | AnalysisErrorKind::UnsupportedGeometry { .. } => false,
+            _ => panic!("settling failed: {error}"),
+        },
     }
 }
 

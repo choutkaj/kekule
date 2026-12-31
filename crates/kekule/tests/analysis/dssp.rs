@@ -1,12 +1,13 @@
-use kekule::diagnostics::{LimitExceeded, Resource, TopologyMismatch};
-use kekule::dssp::{
-    self, DsspChainBreak, DsspError, DsspLimits, DsspOptions, DsspSecondaryStructure,
+use kekule::diagnostics::{
+    AnalysisError, AnalysisErrorKind, LimitExceeded, Resource, TopologyMismatch,
 };
+use kekule::dssp::{self, DsspChainBreak, DsspLimits, DsspOptions, DsspSecondaryStructure};
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif;
 use kekule::parallel::Run;
 use kekule::topology::{AtomIndex, ResidueIndex};
 
+use crate::errors::{analysis_kind, assert_analysis_error};
 use crate::support::{Interleaved, Reversed};
 
 const CRAMBIN_MMCIF: &str = include_str!("../fixtures/mmcif/1CRN.cif");
@@ -90,15 +91,16 @@ fn dssp_is_a_coordinate_snapshot_and_does_not_mutate_the_structure() {
 #[test]
 fn dssp_rejects_invalid_options_and_residue_limits() {
     let structure = crambin_structure();
-    assert_eq!(
+    assert_analysis_error(
         dssp::assign(
             &structure,
             DsspOptions {
                 min_polyproline_stretch: 4,
                 ..DsspOptions::default()
-            }
+            },
         ),
-        Err(DsspError::InvalidPolyprolineStretch { value: 4 })
+        AnalysisErrorKind::InvalidOption,
+        "The polyproline-II stretch is 4. Use 2 or 3.",
     );
 
     let options = DsspOptions {
@@ -108,12 +110,11 @@ fn dssp_rejects_invalid_options_and_residue_limits() {
         },
         ..DsspOptions::default()
     };
-    assert_eq!(
+    let limit = LimitExceeded::first_beyond(Resource::Residues, 2);
+    assert_analysis_error(
         dssp::assign(&structure, options),
-        Err(DsspError::LimitExceeded(LimitExceeded::first_beyond(
-            Resource::Residues,
-            2
-        )))
+        AnalysisErrorKind::Limit(limit),
+        &format!("DSSP exceeded its {}.", limit.describe()),
     );
 
     let options = DsspOptions {
@@ -123,12 +124,11 @@ fn dssp_rejects_invalid_options_and_residue_limits() {
         },
         ..DsspOptions::default()
     };
-    assert_eq!(
+    let limit = LimitExceeded::first_beyond(Resource::CandidatePairs, 0);
+    assert_analysis_error(
         dssp::assign(&structure, options),
-        Err(DsspError::LimitExceeded(LimitExceeded::first_beyond(
-            Resource::CandidatePairs,
-            0
-        )))
+        AnalysisErrorKind::Limit(limit),
+        &format!("DSSP exceeded its {}.", limit.describe()),
     );
 
     let options = DsspOptions {
@@ -138,12 +138,11 @@ fn dssp_rejects_invalid_options_and_residue_limits() {
         },
         ..DsspOptions::default()
     };
-    assert_eq!(
+    let limit = LimitExceeded::first_beyond(Resource::Ladders, 0);
+    assert_analysis_error(
         dssp::assign(&structure, options),
-        Err(DsspError::LimitExceeded(LimitExceeded::first_beyond(
-            Resource::Ladders,
-            0
-        )))
+        AnalysisErrorKind::Limit(limit),
+        &format!("DSSP exceeded its {}.", limit.describe()),
     );
 }
 
@@ -158,8 +157,8 @@ fn dssp_rejects_coordinates_outside_its_spatial_index_range_without_panicking() 
         .expect("coordinate remains finite in the structure");
 
     assert!(matches!(
-        dssp::assign(&structure, DsspOptions::default()),
-        Err(DsspError::CoordinateOutOfRange { .. })
+        analysis_kind(dssp::assign(&structure, DsspOptions::default())),
+        AnalysisErrorKind::CoordinateOutOfRange { .. }
     ));
 }
 
@@ -175,8 +174,8 @@ fn dssp_codes_cover_the_complete_dssp4_alphabet() {
         DsspSecondaryStructure::Loop
     );
     assert_eq!(
-        DsspSecondaryStructure::try_from('X').unwrap_err(),
-        DsspError::InvalidCode { code: 'X' }
+        analysis_kind(DsspSecondaryStructure::try_from('X')),
+        AnalysisErrorKind::InvalidCode { code: 'X' }
     );
 }
 
@@ -380,7 +379,7 @@ fn assign_on_threads(
     structure: &kekule::structure::Structure,
     options: DsspOptions,
     threads: usize,
-) -> Result<kekule::dssp::DsspResult, DsspError> {
+) -> Result<kekule::dssp::DsspResult, AnalysisError> {
     let executor = kekule::parallel::ScopedThreads::new(
         std::num::NonZeroUsize::new(threads).expect("nonzero thread count"),
     );
@@ -487,9 +486,9 @@ fn dssp_threads_report_the_serial_error() {
     broken.set_position(far, position).unwrap();
     for (structure, expected) in [(&carbonyl, "degenerate"), (&broken, "out of range")] {
         let serial = dssp::assign(structure, DsspOptions::default());
-        match (&serial, expected) {
-            (Err(DsspError::DegenerateBackboneGeometry { .. }), "degenerate")
-            | (Err(DsspError::CoordinateOutOfRange { .. }), "out of range") => {}
+        match (serial.as_ref().map_err(AnalysisError::kind), expected) {
+            (Err(AnalysisErrorKind::DegenerateBackboneGeometry { .. }), "degenerate")
+            | (Err(AnalysisErrorKind::CoordinateOutOfRange { .. }), "out of range") => {}
             _ => panic!("{expected}: {serial:?}"),
         }
         for threads in [2, 7] {
@@ -635,13 +634,13 @@ fn dssp_runs_report_their_stages_and_stop_when_cancelled() {
     let cancellation = Cancellation::new(|| true);
     let cancelled = Run::new().with_cancellation(&cancellation);
     let error = dssp::assign_with(&structure, DsspOptions::default(), cancelled).unwrap_err();
-    assert!(matches!(error, DsspError::Cancelled(_)), "{error:?}");
+    assert_eq!(error.kind(), &AnalysisErrorKind::Cancelled, "{error:?}");
     assert_eq!(error.to_string(), "DSSP assignment stopped.");
     assert!(std::error::Error::source(&error).is_some_and(|source| source.is::<Cancelled>()));
     let plan = DsspPlan::new(structure.shared_topology(), DsspOptions::default());
     assert!(matches!(
-        plan.assign_with(&structure, cancelled),
-        Err(DsspError::Cancelled(_))
+        analysis_kind(plan.assign_with(&structure, cancelled)),
+        AnalysisErrorKind::Cancelled
     ));
     assert!(DsspPlan::new_with(
         structure.shared_topology(),
@@ -706,8 +705,8 @@ fn dssp_stops_inside_the_bond_and_sheet_stages_once_cancelled() {
                 .with_cancellation(&cancellation)
                 .with_progress(&progress);
             assert!(matches!(
-                dssp::assign_with(&structure, DsspOptions::default(), run),
-                Err(DsspError::Cancelled(_))
+                analysis_kind(dssp::assign_with(&structure, DsspOptions::default(), run)),
+                AnalysisErrorKind::Cancelled
             ));
             assert_eq!(done.load(Ordering::Relaxed), stage);
         }
@@ -725,15 +724,12 @@ fn dssp_plan_rejects_structures_of_another_layout() {
     assert_eq!(copy.topology(), structure.topology());
     assert!(!copy.topology().shares_layout(structure.topology()));
     for other in [copy, crambin_structure()] {
-        assert_eq!(
+        assert_analysis_error(
             plan.assign(&other),
-            Err(DsspError::TopologyMismatch(TopologyMismatch::Structure))
+            AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Structure),
+            "The structure has a different topology layout.",
         );
     }
-    assert_eq!(
-        DsspError::TopologyMismatch(TopologyMismatch::Structure).to_string(),
-        "The structure has a different topology layout."
-    );
 }
 
 #[test]

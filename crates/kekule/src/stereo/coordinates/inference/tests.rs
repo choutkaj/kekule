@@ -10,10 +10,7 @@ use crate::test_fixtures::{
     tetrahedral_marked_graph,
 };
 use crate::topology::AtomIndex;
-use crate::{
-    stereo as stereo_api,
-    stereo::{coordinates::CoordinateStereoOptions, StereoError},
-};
+use crate::{stereo as stereo_api, stereo::coordinates::CoordinateStereoOptions};
 
 #[test]
 fn coordinate_stereo_inference_is_read_only_and_materializes_tetrahedral_stereo() {
@@ -238,7 +235,10 @@ fn coordinate_stereo_materialization_is_transactional_on_invalid_representation(
     )
     .expect_err("invalid represented stereo must reject materialization");
 
-    assert!(matches!(error, StereoError::InvalidStereo(_)));
+    assert_eq!(
+        error.kind(),
+        &crate::diagnostics::ChemistryErrorKind::InvalidStereo
+    );
     assert_eq!(mol, before);
 }
 

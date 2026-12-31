@@ -1,4 +1,6 @@
-use super::{center, SystemBuildError};
+use super::center;
+use super::packing::not_fully_periodic;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use crate::structure::Structure;
 use crate::{
     math::{Lattice, PeriodicCell, Vector3},
@@ -46,24 +48,29 @@ pub enum BoxSizing {
 ///
 /// # Errors
 ///
-/// Nothing changes on error: [`SystemBuildError::InvalidPadding`] for a
-/// padding that is not finite and positive, [`SystemBuildError::Cell`] when
+/// Nothing changes on error: [`AnalysisErrorKind::InvalidOption`] for a
+/// padding that is not finite and positive, [`AnalysisErrorKind::Geometry`] when
 /// the box vectors form no valid cell or the cell geometry fails
-/// numerically, and [`SystemBuildError::NotFullyPeriodic`] for a
+/// numerically, and [`AnalysisErrorKind::NotFullyPeriodic`] for a
 /// [`BoxSizing::Cell`] that is not periodic along all three axes.
 pub fn add_periodic_box(
     structure: &mut Structure,
     options: &BoxSizing,
-) -> Result<(), SystemBuildError> {
+) -> Result<(), AnalysisError> {
     let points = structure.positions().values();
-    let center = center(points)?;
+    let center = center(points).map_err(AnalysisError::geometry)?;
     let cell = match options {
-        BoxSizing::Dimensions(lengths) => PeriodicCell::orthorhombic(*lengths, [true; 3])?,
+        BoxSizing::Dimensions(lengths) => {
+            PeriodicCell::orthorhombic(*lengths, [true; 3]).map_err(AnalysisError::geometry)?
+        }
         BoxSizing::Cell(cell) => *cell,
         BoxSizing::Padding { padding, shape } => {
             let padding = padding.as_nm();
             if !padding.is_finite() || padding <= 0.0 {
-                return Err(SystemBuildError::InvalidPadding);
+                return Err(AnalysisError::new(
+                    AnalysisErrorKind::InvalidOption,
+                    "The padding is not finite and positive.",
+                ));
             }
             let radius = points
                 .iter()
@@ -88,15 +95,17 @@ pub fn add_periodic_box(
                 ],
             }
             .map(|v| v * width);
-            PeriodicCell::new(vectors, [true; 3])?
+            PeriodicCell::new(vectors, [true; 3]).map_err(AnalysisError::geometry)?
         }
     };
     if cell.periodic_axes() != [true; 3] {
-        return Err(SystemBuildError::NotFullyPeriodic);
+        return Err(not_fully_periodic());
     }
     let [a, b, c] = cell.vectors();
-    let cell = cell.with_origin(center - (a + b + c) * 0.5)?;
-    Lattice::new(cell)?;
+    let cell = cell
+        .with_origin(center - (a + b + c) * 0.5)
+        .map_err(AnalysisError::geometry)?;
+    Lattice::new(cell).map_err(AnalysisError::geometry)?;
     structure.geometry_mut().set_cell(Some(cell));
     Ok(())
 }

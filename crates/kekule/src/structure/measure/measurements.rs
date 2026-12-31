@@ -1,12 +1,12 @@
 //! Distance, angle, dihedral, and contact measurements over structure views,
 //! with the vector kernels that geometry edits share.
 
-use crate::diagnostics::TopologyMismatch;
+use crate::diagnostics::{GeometryError, TopologyMismatch};
 use crate::math::{self, Point3, Vector3};
 use crate::topology::{AtomIndex, AtomSelection};
 use crate::units::{Angle, Length};
 
-use crate::structure::{CoordinateError, StructureView};
+use crate::structure::StructureView;
 
 /// Optional topology validation for Cartesian measurements.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -24,10 +24,10 @@ pub enum ConnectivityCheck {
     ConsecutiveBonds,
 }
 
-fn point(view: StructureView<'_>, atom: AtomIndex) -> Result<Point3, CoordinateError> {
+fn point(view: StructureView<'_>, atom: AtomIndex) -> Result<Point3, GeometryError> {
     view.topology()
         .atom(atom)
-        .ok_or(CoordinateError::InvalidAtomId(atom))?;
+        .ok_or_else(|| GeometryError::missing_atom(atom))?;
     Ok(view.positions().values()[atom.index()])
 }
 
@@ -35,49 +35,49 @@ fn check_connectivity(
     view: StructureView<'_>,
     atoms: &[AtomIndex],
     connectivity: ConnectivityCheck,
-) -> Result<(), CoordinateError> {
+) -> Result<(), GeometryError> {
     if connectivity == ConnectivityCheck::Unrestricted {
         return Ok(());
     }
     let topology = view.topology();
     for &atom in atoms {
         if topology.atom(atom).is_none() {
-            return Err(CoordinateError::InvalidAtomId(atom));
+            return Err(GeometryError::missing_atom(atom));
         }
     }
     for pair in atoms.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let bonded = topology
             .neighbors(a)
-            .ok_or(CoordinateError::InvalidAtomId(a))?
+            .ok_or_else(|| GeometryError::missing_atom(a))?
             .any(|neighbor| neighbor == b);
         if !bonded {
-            return Err(CoordinateError::MissingBond { a, b });
+            return Err(GeometryError::not_bonded(a, b));
         }
     }
     Ok(())
 }
 
-pub(in crate::structure) fn norm(vector: Vector3) -> Result<f64, CoordinateError> {
+pub(in crate::structure) fn norm(vector: Vector3) -> Result<f64, GeometryError> {
     let value = vector.norm();
     if !value.is_finite() {
-        return Err(CoordinateError::NumericalFailure);
+        return Err(GeometryError::numerical_failure());
     }
     Ok(value)
 }
 
-pub(in crate::structure) fn normalized(vector: Vector3) -> Result<Vector3, CoordinateError> {
+pub(in crate::structure) fn normalized(vector: Vector3) -> Result<Vector3, GeometryError> {
     vector.normalized().ok_or_else(|| no_direction(&[vector]))
 }
 
 /// The error for a measurement that a vector without a direction leaves
 /// undefined: a numerical failure where a length overflowed, otherwise
 /// degenerate geometry.
-fn no_direction(vectors: &[Vector3]) -> CoordinateError {
+fn no_direction(vectors: &[Vector3]) -> GeometryError {
     if vectors.iter().all(|vector| vector.norm().is_finite()) {
-        CoordinateError::DegenerateGeometry
+        GeometryError::degenerate_geometry()
     } else {
-        CoordinateError::NumericalFailure
+        GeometryError::numerical_failure()
     }
 }
 
@@ -90,7 +90,7 @@ pub fn distance(
     a: AtomIndex,
     b: AtomIndex,
     connectivity: ConnectivityCheck,
-) -> Result<Length, CoordinateError> {
+) -> Result<Length, GeometryError> {
     check_connectivity(view, &[a, b], connectivity)?;
     Ok(Length::from_nm(norm(point(view, b)? - point(view, a)?)?))
 }
@@ -106,7 +106,7 @@ pub fn angle(
     b: AtomIndex,
     c: AtomIndex,
     connectivity: ConnectivityCheck,
-) -> Result<Angle, CoordinateError> {
+) -> Result<Angle, GeometryError> {
     check_connectivity(view, &[a, b, c], connectivity)?;
     Ok(Angle::from_radians(angle_points(
         point(view, a)?,
@@ -119,7 +119,7 @@ pub(in crate::structure) fn angle_points(
     a: Point3,
     b: Point3,
     c: Point3,
-) -> Result<f64, CoordinateError> {
+) -> Result<f64, GeometryError> {
     math::angle(a, b, c)
         .map(Angle::as_radians)
         .ok_or_else(|| no_direction(&[a - b, c - b]))
@@ -138,7 +138,7 @@ pub fn dihedral(
     c: AtomIndex,
     d: AtomIndex,
     connectivity: ConnectivityCheck,
-) -> Result<Angle, CoordinateError> {
+) -> Result<Angle, GeometryError> {
     check_connectivity(view, &[a, b, c, d], connectivity)?;
     let [a, b, c, d] = [
         point(view, a)?,
@@ -154,7 +154,7 @@ pub(in crate::structure) fn dihedral_points(
     b: Point3,
     c: Point3,
     d: Point3,
-) -> Result<f64, CoordinateError> {
+) -> Result<f64, GeometryError> {
     math::dihedral(a, b, c, d)
         .map(Angle::as_radians)
         .ok_or_else(|| no_direction(&[b - a, c - b, d - c]))
@@ -174,16 +174,16 @@ pub fn within(
     candidates: &AtomSelection,
     reference: &AtomSelection,
     cutoff: Length,
-) -> Result<AtomSelection, CoordinateError> {
+) -> Result<AtomSelection, GeometryError> {
     let topology = view.shared_topology();
     for selection in [candidates, reference] {
         selection
             .ensure_compatible(&topology)
-            .map_err(|_| CoordinateError::TopologyMismatch(TopologyMismatch::Selection))?;
+            .map_err(|_| GeometryError::topology_mismatch(TopologyMismatch::Selection))?;
     }
     let cutoff = cutoff.as_nm();
     if !cutoff.is_finite() || cutoff < 0.0 {
-        return Err(CoordinateError::InvalidCutoff);
+        return Err(GeometryError::invalid_distance_cutoff());
     }
     let points = reference
         .indices()

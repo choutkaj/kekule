@@ -1,7 +1,6 @@
 //! Single property values, owned and borrowed.
-
-use super::PropertyError;
 use super::PropertyUnit;
+use crate::diagnostics::EditError;
 
 /// One generic scalar annotation.
 ///
@@ -43,18 +42,18 @@ impl PropertyValue {
     ///
     /// # Errors
     ///
-    /// [`PropertyError::NonFiniteValue`] with `index: None` when `value` is NaN
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) with `index: None` when `value` is NaN
     /// or infinite.
-    pub fn real(value: f64, unit: PropertyUnit) -> Result<Self, PropertyError> {
+    pub fn real(value: f64, unit: PropertyUnit) -> Result<Self, EditError> {
         let value = Self::Real { value, unit };
         value.validate()?;
         Ok(value)
     }
 
-    pub(super) fn validate(&self) -> Result<(), PropertyError> {
+    pub(super) fn validate(&self) -> Result<(), EditError> {
         if let Self::Real { value, .. } = self {
             if !value.is_finite() {
-                return Err(PropertyError::NonFiniteValue { index: None });
+                return Err(EditError::non_finite_property(None));
             }
         }
         Ok(())

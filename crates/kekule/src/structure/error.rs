@@ -1,126 +1,66 @@
-//! [`StructureError`]: the one error of building, editing and validating
-//! structures and geometries.
+//! The messages of structures and geometries that cannot be built, edited or
+//! validated. [`Structure`](super::Structure) and
+//! [`Geometry`](super::Geometry) fail with an
+//! [`EditError`](crate::diagnostics::EditError).
 
-use std::fmt;
+use crate::diagnostics::{EditError, EditErrorKind, GeometryError};
+use crate::topology::AtomIndex;
 
-use crate::diagnostics::{CapacityExceeded, LengthMismatch};
-use crate::math::PeriodicCellError;
-use crate::properties::PropertyError;
-use crate::topology::{AtomIndex, TopologyEditError};
-
-use super::DenseArrayError;
-
-/// A structure or geometry cannot be built, edited or validated.
-///
-/// [`Structure`](super::Structure) and [`Geometry`](super::Geometry) fail
-/// with it.
-#[derive(Debug, Clone, PartialEq)]
-pub enum StructureError {
+impl EditError {
     /// The atom is not part of the structure's topology.
-    InvalidAtomId(AtomIndex),
-    /// Dense per-atom state, such as positions, is invalid. The error
-    /// displays its cause and returns the cause's source.
-    Positions(Box<DenseArrayError>),
-    /// The positions for added atoms do not match the added atom count.
-    AddedPositionCountMismatch(LengthMismatch),
+    pub(crate) fn atom_not_in_structure(atom: AtomIndex) -> Self {
+        Self::new(
+            EditErrorKind::MissingAtom(atom),
+            format!("Atom {} is not in the structure's topology.", atom.index()),
+        )
+    }
+
     /// Atoms were added to a geometry whose velocities or forces have no
     /// values for them.
-    AddedAtomDynamics {
-        /// The number of added atoms.
-        added: usize,
-    },
-    /// An appended structure's periodic cell differs from the cell of the
-    /// parts before it.
-    IncompatibleAppendCell {
-        /// The position of the source among the appended ones.
-        source: usize,
-    },
-    /// Some appended parts with atoms have velocities or forces and others
-    /// lack them.
-    MixedAppendDynamics,
-    /// A geometry's time is not finite.
-    NonFiniteTime,
-    /// The structure or geometry cannot hold more atoms or residues.
-    CapacityExceeded(CapacityExceeded),
-    /// A property edit failed. The error displays its cause and returns the
-    /// cause's source.
-    Property(Box<PropertyError>),
-    /// The periodic cell is invalid. The error displays its cause and returns
-    /// the cause's source.
-    Cell(Box<PeriodicCellError>),
-    /// Editing the topology failed. The error displays its cause and returns
-    /// the cause's source.
-    Topology(TopologyEditError),
-}
-
-impl fmt::Display for StructureError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidAtomId(atom) => write!(
-                formatter,
-                "{} is not in the structure's topology.",
-                crate::diagnostics::Capitalized(atom)
-            ),
-            Self::Positions(error) => error.fmt(formatter),
-            Self::NonFiniteTime => formatter.write_str("The time is not finite."),
-            Self::AddedPositionCountMismatch(error) => error.fmt(formatter),
-            Self::AddedAtomDynamics { added } => write!(
-                formatter,
+    pub(crate) fn added_atom_dynamics(added: usize) -> Self {
+        Self::new(
+            EditErrorKind::AddedAtomDynamics { added },
+            format!(
                 "The geometry has velocities or forces, which the {added} added atoms lack. Remove them before adding atoms."
             ),
-            Self::IncompatibleAppendCell { source } => write!(
-                formatter,
+        )
+    }
+
+    /// An appended structure's periodic cell differs from the cell of the
+    /// parts before it; `source` is its position among the appended ones.
+    pub(crate) fn incompatible_append_cell(source: usize) -> Self {
+        Self::new(
+            EditErrorKind::IncompatibleAppendCell { source },
+            format!(
                 "Appended structure {source} has another periodic cell than the structure it joins. Give both the same cell before appending."
             ),
-            Self::MixedAppendDynamics => formatter.write_str(
-                "Some appended structures have velocities or forces and others lack them. Remove them from every structure or give them to every one before appending.",
-            ),
-            Self::CapacityExceeded(error) => error.fmt(formatter),
-            Self::Property(error) => error.fmt(formatter),
-            Self::Cell(error) => error.fmt(formatter),
-            Self::Topology(error) => error.fmt(formatter),
-        }
+        )
+    }
+
+    /// Some appended parts with atoms have velocities or forces and others
+    /// lack them.
+    pub(crate) fn mixed_append_dynamics() -> Self {
+        Self::new(
+            EditErrorKind::MixedAppendDynamics,
+            "Some appended structures have velocities or forces and others lack them. Remove them from every structure or give them to every one before appending.",
+        )
+    }
+
+    /// A geometry's time is not finite.
+    pub(crate) fn non_finite_time() -> Self {
+        Self::new(
+            EditErrorKind::NonFinite { index: None },
+            "The time is not finite.",
+        )
+    }
+
+    /// The periodic cell is invalid. The error writes the cell error's text,
+    /// keeps its kind, and returns its cause.
+    pub(crate) fn cell(error: GeometryError) -> Self {
+        Self::new(EditErrorKind::Cell(error.kind().clone()), error.to_string())
+            .with_shared_source(error.shared_source())
     }
 }
 
-impl std::error::Error for StructureError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Positions(error) => error.source(),
-            Self::Property(error) => error.source(),
-            Self::Cell(error) => error.source(),
-            Self::Topology(error) => error.source(),
-            Self::InvalidAtomId(_)
-            | Self::AddedPositionCountMismatch(_)
-            | Self::AddedAtomDynamics { .. }
-            | Self::IncompatibleAppendCell { .. }
-            | Self::MixedAppendDynamics
-            | Self::NonFiniteTime
-            | Self::CapacityExceeded(_) => None,
-        }
-    }
-}
-
-impl From<DenseArrayError> for StructureError {
-    fn from(error: DenseArrayError) -> Self {
-        Self::Positions(Box::new(error))
-    }
-}
-
-impl From<PropertyError> for StructureError {
-    fn from(error: PropertyError) -> Self {
-        Self::Property(Box::new(error))
-    }
-}
-
-impl From<PeriodicCellError> for StructureError {
-    fn from(error: PeriodicCellError) -> Self {
-        Self::Cell(Box::new(error))
-    }
-}
-
-impl From<TopologyEditError> for StructureError {
-    fn from(error: TopologyEditError) -> Self {
-        Self::Topology(error)
-    }
-}
+#[cfg(test)]
+mod tests;

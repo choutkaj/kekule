@@ -1,10 +1,12 @@
 use std::{fmt, io};
 
-use kekule::diagnostics::GeometryField;
-use kekule::structure::StructureError;
+use kekule::diagnostics::{EditError, EditErrorKind, GeometryField};
 
 use super::reason::Reason;
 use super::TrajectoryFormat;
+
+#[cfg(test)]
+mod tests;
 
 /// File or stream operation active when trajectory I/O failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -86,7 +88,7 @@ pub enum TrajectoryIoErrorKind {
     /// No frame has the requested index; [`TrajectoryIoError::frame`] is it.
     FrameIndexOutOfRange,
     /// A decoded or supplied frame is invalid for its topology; the
-    /// [`StructureError`] is the source.
+    /// [`EditError`] is the source.
     InvalidGeometry,
     /// The caller's [`kekule::diagnostics::Cancellation`] stopped the
     /// operation; [`kekule::diagnostics::Cancelled`] is the source.
@@ -149,7 +151,7 @@ impl fmt::Display for TrajectoryIoErrorKind {
 /// [`kind`](Self::kind) classifies it; the accessors give the operation,
 /// format, source label, frame, byte offset and counts when known, and
 /// [`source`](std::error::Error::source) the underlying [`std::io::Error`],
-/// [`StructureError`] or [`StructureSetError`](kekule::structure::StructureSetError).
+/// [`EditError`] of the geometry or set.
 /// `Display` gives the context
 /// and never repeats the source.
 ///
@@ -529,25 +531,25 @@ impl std::error::Error for TrajectoryIoError {
     }
 }
 
-impl From<StructureError> for TrajectoryIoError {
-    fn from(error: StructureError) -> Self {
+impl TrajectoryIoError {
+    /// A frame invalid for its topology, keeping the geometry's `error` as
+    /// the source.
+    pub(crate) fn invalid_geometry(error: EditError) -> Self {
         Self::new(TrajectoryIoErrorKind::InvalidGeometry).with_source(error)
     }
-}
 
-/// An invalid frame: a geometry error keeps the geometry error as the source,
-/// and a frame time that is not finite keeps the set error.
-impl From<kekule::structure::StructureSetError> for TrajectoryIoError {
-    fn from(error: kekule::structure::StructureSetError) -> Self {
-        match error {
-            kekule::structure::StructureSetError::Geometry(error) => error.into(),
-            error => Self::new(TrajectoryIoErrorKind::InvalidGeometry).with_source(error),
+    /// A frame a structure set refuses: an invalid geometry keeps the
+    /// geometry's own error as the source, and any other failure, such as
+    /// a frame time that is not finite, keeps the set's error.
+    pub(crate) fn invalid_set_geometry(error: EditError) -> Self {
+        if matches!(error.kind(), EditErrorKind::InvalidGeometry) {
+            let inner = std::error::Error::source(&error)
+                .and_then(|source| source.downcast_ref::<EditError>())
+                .cloned();
+            if let Some(inner) = inner {
+                return Self::invalid_geometry(inner);
+            }
         }
-    }
-}
-
-impl From<kekule::structure::DenseArrayError> for TrajectoryIoError {
-    fn from(error: kekule::structure::DenseArrayError) -> Self {
-        StructureError::from(error).into()
+        Self::invalid_geometry(error)
     }
 }

@@ -2,17 +2,15 @@
 //! topologies and geometry rows into one, and [`TopologyEditor::append`]
 //! with [`Structure::edited`] composes an append with other edits.
 
+use kekule::diagnostics::EditErrorKind;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, Element};
 use kekule::properties::{
     PropertyColumn, PropertyDomain, PropertyKey, PropertyTable, PropertyUnit, PropertyValue,
 };
-use kekule::structure::{
-    Forces, Positions, Structure, StructureError, StructureSet, StructureView, Velocities,
-};
+use kekule::structure::{Forces, Positions, Structure, StructureSet, StructureView, Velocities};
 use kekule::topology::{
-    AtomIndex, BondIndex, ChainIndex, EditMap, ResidueIndex, Topology, TopologyEditError,
-    TopologyEditor,
+    AtomIndex, BondIndex, ChainIndex, EditMap, ResidueIndex, Topology, TopologyEditor,
 };
 use kekule::units::{Area, Length, Time};
 use std::collections::BTreeMap;
@@ -670,8 +668,10 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
     let mut editor = destination.topology().edit();
     let before = format!("{editor:?}");
     assert!(matches!(
-        editor.append(source.topology()),
-        Err(TopologyEditError::AppendProperty {
+        editor
+            .append(source.topology())
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::AppendProperty {
             domain: PropertyDomain::Atoms,
             ..
         })
@@ -693,8 +693,10 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
     let mut editor = destination.topology().edit();
     let before = format!("{editor:?}");
     assert!(matches!(
-        editor.append(source.topology()),
-        Err(TopologyEditError::AppendProperty {
+        editor
+            .append(source.topology())
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::AppendProperty {
             domain: PropertyDomain::Atoms,
             ..
         })
@@ -1049,8 +1051,10 @@ fn geometry_rows_follow_their_atoms_with_units_converted() {
         )
         .unwrap();
     assert!(matches!(
-        destination.appended(&[source.as_structure_view()]),
-        Err(StructureError::Property(_))
+        destination
+            .appended(&[source.as_structure_view()])
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::PropertyTypeMismatch { .. })
     ));
 }
 
@@ -1069,7 +1073,10 @@ fn periodic_cells_must_agree_unless_a_part_has_none() {
     let error = destination
         .appended(&[source.as_structure_view()])
         .unwrap_err();
-    assert_eq!(error, StructureError::IncompatibleAppendCell { source: 0 });
+    assert_eq!(
+        error.kind(),
+        &EditErrorKind::IncompatibleAppendCell { source: 0 }
+    );
     assert_eq!(
         error.to_string(),
         "Appended structure 0 has another periodic cell than the structure it joins. Give both the same cell before appending."
@@ -1095,8 +1102,10 @@ fn periodic_cells_must_agree_unless_a_part_has_none() {
     ] {
         let wrong = structure("CO").with_cell(wrong);
         assert_eq!(
-            destination.appended(&[source.as_structure_view(), wrong.as_structure_view()]),
-            Err(StructureError::IncompatibleAppendCell { source: 1 })
+            destination
+                .appended(&[source.as_structure_view(), wrong.as_structure_view()])
+                .map_err(|error| error.kind().clone()),
+            Err(EditErrorKind::IncompatibleAppendCell { source: 1 })
         );
     }
     // A source without a cell takes the destination's.
@@ -1133,7 +1142,7 @@ fn velocities_and_forces_append_only_when_every_part_has_them() {
     let error = destination
         .appended(&[structure("O").as_structure_view()])
         .unwrap_err();
-    assert_eq!(error, StructureError::MixedAppendDynamics);
+    assert_eq!(error.kind(), &EditErrorKind::MixedAppendDynamics);
     assert_eq!(
         error.to_string(),
         "Some appended structures have velocities or forces and others lack them. Remove them from every structure or give them to every one before appending."

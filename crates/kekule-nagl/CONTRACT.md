@@ -33,8 +33,8 @@ gives each molecule an origin whose detail is its unique molecule's
 per-molecule sums. Every origin named `openff.nagl` carries a `NaglOrigin`, and
 the model's file name without `.pt` as its model ID, also in OpenFF
 parameterizations. A molecule the model cannot
-charge fails as `ChargeError::Model` naming the molecule, with the
-`NaglError` as its source.
+charge fails as a `ChemistryError` of kind `ChargeModel` naming the molecule,
+with the `NaglError` as its source.
 
 ## Errors
 
@@ -50,9 +50,8 @@ matches, and the atoms whose element, connectivity, or delocalized bonds the
 features cannot encode. `NaglModel::elements()` and
 `NaglModel::supports_element()` give the element domain, so a host can refuse
 a molecule before charging it. A wrapped lower-level error (I/O, JSON, or a
-Kekule perception error) is the source and is available through
-`NaglError::get_ref()` for downcasting; `kekule::diagnostics::ErrorChain`
-writes the whole chain.
+Kekule perception error) is the source, for downcasting; an application
+writes the `source()` chain after the message.
 
 | Kind | Meaning |
 | --- | --- |
@@ -61,10 +60,10 @@ writes the whole chain.
 | `UnsupportedMolecule` | Implicit hydrogens, radicals, delocalized bonds, or elements, connectivities, or patterns outside the model domain |
 | `Charges` | Charge equilibration is singular or yields nonfinite values |
 | `Identity` | A lookup hit cannot be mapped onto its entry |
-| `ResourceLimit` | A bounded combinatorial search exceeded its limit |
+| `Limit` | A bounded combinatorial search exceeded the limit it holds |
 | `Chemistry` | An underlying Kekule perception, matching, or editing operation failed |
 
-OpenFF parameterization keeps the `ChargeError`, and through it the
+OpenFF parameterization keeps the `ChemistryError`, and through it the
 `NaglError`, as the source of its own failure.
 
 ## Lookup and normalization semantics

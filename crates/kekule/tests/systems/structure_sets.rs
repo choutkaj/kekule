@@ -4,16 +4,14 @@
 
 use std::sync::Arc;
 
+use crate::support::{dense_array_failure, edit_cause, edit_failure, edit_result};
 use kekule::diagnostics::{
-    CapacityExceeded, Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch,
+    Countable, EditErrorKind, IndexOutOfRange, LengthMismatch, TopologyMismatch,
 };
 use kekule::math::{Lattice, Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue};
-use kekule::structure::{
-    DenseArrayError, Forces, Geometry, Positions, Structure, StructureError, StructureSet,
-    StructureSetError, Velocities,
-};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::TopologyEditor;
 use kekule::topology::{AtomIndex, BondIndex, Topology};
 use kekule::units::{Area, Length, Time};
@@ -95,9 +93,9 @@ fn any_geometry_may_carry_site_fields_and_dynamics() {
     geometry.set_occupancies(Some(vec![Some(0.5)])).unwrap();
     geometry.set_velocities(Some(velocities(1.0))).unwrap();
     assert_eq!(
-        geometry.set_forces(Some(Forces::zeros(2))),
-        Err(StructureError::Positions(Box::new(
-            DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 1, 2))
+        edit_result(geometry.set_forces(Some(Forces::zeros(2)))),
+        Err(dense_array_failure(EditErrorKind::LengthMismatch(
+            LengthMismatch::new(Countable::Row, 1, 2)
         )))
     );
     let view = set.get(0).unwrap();
@@ -196,13 +194,16 @@ fn replacing_a_geometry_replaces_its_time_and_step_too() {
 
     let before = set.clone();
     // Two atoms do not bind to a one-atom topology.
-    assert!(matches!(
-        set.replace(0, Geometry::new(Positions::zeros(2))),
-        Err(StructureSetError::Geometry(_))
-    ));
     assert_eq!(
-        set.replace(2, Geometry::new(single_position(0.0))),
-        Err(StructureSetError::IndexOutOfRange(IndexOutOfRange::new(
+        set.replace(0, Geometry::new(Positions::zeros(2)))
+            .unwrap_err()
+            .kind(),
+        &EditErrorKind::InvalidGeometry
+    );
+    assert_eq!(
+        set.replace(2, Geometry::new(single_position(0.0)))
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::IndexOutOfRange(IndexOutOfRange::new(
             Countable::Geometry,
             2,
             2
@@ -226,8 +227,8 @@ fn empty_selections() {
     frames.remove(0).unwrap();
     assert!(frames.is_empty());
     assert_eq!(
-        frames.remove(0),
-        Err(StructureSetError::IndexOutOfRange(IndexOutOfRange::new(
+        frames.remove(0).map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::IndexOutOfRange(IndexOutOfRange::new(
             Countable::Geometry,
             0,
             0
@@ -237,52 +238,75 @@ fn empty_selections() {
 
 #[test]
 fn every_error_reads_as_a_sentence() {
-    use StructureSetError as E;
+    let mut one = set_at(&[0.0]);
+    let mut three = set_at(&[0.0, 1.0, 2.0]);
+    let (structure, _, _) = carbon_monoxide();
+    let other = Structure::new(Arc::new(single_atom_topology()), single_position(0.0)).unwrap();
+    let mut energies = StructureSet::from_geometries(
+        Arc::new(single_atom_topology()),
+        [
+            with_energy(0.0, kilojoules(0.0)),
+            with_energy(1.0, kilojoules(1.0)),
+        ],
+    )
+    .unwrap();
+    let foreign = kekule::topology::AtomSelection::all(Arc::new(single_atom_topology()));
+    let empty = StructureSet::from_structures(Vec::<Structure>::new()).unwrap_err();
+    let invalid = one
+        .replace(0, Geometry::new(Positions::zeros(2)))
+        .unwrap_err();
     let errors = [
-        (E::EmptySource, "There are no structures to collect."),
         (
-            E::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 3, 1)),
+            empty.clone(),
+            EditErrorKind::EmptySource,
+            "There are no structures to collect.",
+        ),
+        (
+            one.remove(3).unwrap_err(),
+            EditErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 3, 1)),
             "Geometry 3 does not exist. There is 1 geometry.",
         ),
         (
-            E::TopologyMismatch(TopologyMismatch::Structure),
+            StructureSet::from_structures([structure, other]).unwrap_err(),
+            EditErrorKind::TopologyMismatch(TopologyMismatch::Structure),
             "The structure has a different topology layout.",
         ),
         (
-            E::GeometryCountMismatch(LengthMismatch::new(Countable::Geometry, 3, 1)),
+            three
+                .replace_positions([single_position(0.0)])
+                .unwrap_err(),
+            EditErrorKind::LengthMismatch(LengthMismatch::new(Countable::Geometry, 3, 1)),
             "There is 1 geometry instead of 3.",
         ),
         (
-            E::PropertyTypeMismatch {
+            energies
+                .push(with_energy(2.0, PropertyValue::Int(3)))
+                .unwrap_err(),
+            EditErrorKind::SetPropertyTypeMismatch {
                 key: key("energy"),
-                geometry: 2,
+                geometry: Some(2),
             },
             "The property \"energy\" of geometry 2 has another type or unit than in the other geometries.",
         ),
         (
-            E::Geometry(StructureError::CapacityExceeded(CapacityExceeded::new(
-                Countable::Atom,
-            ))),
+            invalid.clone(),
+            EditErrorKind::InvalidGeometry,
             "A geometry is invalid.",
         ),
         (
-            E::Subset(kekule::topology::TopologyEditError::InvalidAtom(AtomIndex::new(0))),
+            one.subset(&foreign).unwrap_err(),
+            EditErrorKind::Subset,
             "Cannot subset the structure set.",
         ),
     ];
-    for (error, text) in errors {
+    for (error, kind, text) in errors {
+        assert_eq!(error.kind(), &kind, "{error:?}");
         assert_eq!(error.to_string(), text, "{error:?}");
     }
     // Wrapped causes are the error's source.
     use std::error::Error;
-    assert!(
-        E::Geometry(StructureError::CapacityExceeded(CapacityExceeded::new(
-            Countable::Atom
-        )))
-        .source()
-        .is_some()
-    );
-    assert!(E::EmptySource.source().is_none());
+    assert!(invalid.source().is_some());
+    assert!(empty.source().is_none());
 }
 
 #[test]
@@ -297,11 +321,24 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
     let original = set.get(0).unwrap().payload().clone();
 
     let replacement = Geometry::new(Positions::zeros(1));
-    let expected = StructureSetError::Geometry(StructureError::Positions(Box::new(
-        DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 1)),
+    let expected = dense_array_failure(EditErrorKind::LengthMismatch(LengthMismatch::new(
+        Countable::Row,
+        2,
+        1,
     )));
-    assert_eq!(set.replace(0, replacement.clone()), Err(expected.clone()));
-    assert_eq!(set.push(replacement), Err(expected));
+    for error in [
+        set.replace(0, replacement.clone()).unwrap_err(),
+        set.push(replacement).unwrap_err(),
+    ] {
+        assert_eq!(
+            edit_failure(&error),
+            (
+                EditErrorKind::InvalidGeometry,
+                "A geometry is invalid.".to_owned()
+            )
+        );
+        assert_eq!(edit_failure(edit_cause(&error)), expected);
+    }
     assert_eq!(set.len(), 1);
     let member = set.get(0).unwrap();
     assert_eq!(member.payload(), &original);
@@ -309,8 +346,9 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
 
     for index in [1, usize::MAX] {
         assert_eq!(
-            set.replace(index, original.clone()),
-            Err(StructureSetError::IndexOutOfRange(IndexOutOfRange::new(
+            set.replace(index, original.clone())
+                .map_err(|error| error.kind().clone()),
+            Err(EditErrorKind::IndexOutOfRange(IndexOutOfRange::new(
                 Countable::Geometry,
                 index,
                 1
@@ -320,8 +358,10 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
     }
     let mut empty = StructureSet::new(topology);
     assert_eq!(
-        empty.replace(0, original.clone()),
-        Err(StructureSetError::IndexOutOfRange(IndexOutOfRange::new(
+        empty
+            .replace(0, original.clone())
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::IndexOutOfRange(IndexOutOfRange::new(
             Countable::Geometry,
             0,
             0
@@ -418,8 +458,8 @@ fn sets_select_chosen_geometries_of_another_set_without_consuming_it() {
     assert_eq!(subset.get(0).unwrap().positions().len(), 1);
 
     assert_eq!(
-        trajectory.select([5]).unwrap_err(),
-        StructureSetError::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 5, 5))
+        trajectory.select([5]).unwrap_err().kind(),
+        &EditErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 5, 5))
     );
 }
 
@@ -574,8 +614,11 @@ fn each_geometry_carries_its_own_time_and_step() {
     // A time must be finite; a refused time changes nothing.
     for time in [f64::NAN, f64::INFINITY] {
         assert_eq!(
-            set.get_mut(0).unwrap().set_time(Some(ps(time))),
-            Err(StructureError::NonFiniteTime)
+            edit_result(set.get_mut(0).unwrap().set_time(Some(ps(time)))),
+            Err((
+                EditErrorKind::NonFinite { index: None },
+                "The time is not finite.".to_owned()
+            ))
         );
     }
     assert_eq!(set.get(0).unwrap().time(), Some(ps(0.0)));
@@ -664,35 +707,39 @@ fn each_own_property_key_has_one_type_and_unit_across_the_set() {
                     .unwrap()
                     .properties_mut()
                     .owner_mut()
-                    .insert(energy.clone(), value.clone()),
-                Err(PropertyError::SetTypeMismatch {
-                    key: energy.clone()
+                    .insert(energy.clone(), value.clone())
+                    .map_err(|error| error.kind().clone()),
+                Err(EditErrorKind::SetPropertyTypeMismatch {
+                    key: energy.clone(),
+                    geometry: None,
                 })
             );
         }
     }
     let other = with_energy(1.0, PropertyValue::Int(3)).properties().clone();
     assert!(matches!(
-        set.get_mut(1).unwrap().set_properties(other),
-        Err(StructureError::Property(error))
-            if *error == PropertyError::SetTypeMismatch { key: energy.clone() }
+        set.get_mut(1).unwrap().set_properties(other).map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::SetPropertyTypeMismatch { key, geometry: None })
+            if key == energy
     ));
     assert_eq!(format!("{set:?}"), before);
 
     // A geometry entering with another type is refused.
     let mismatched = with_energy(3.0, PropertyValue::Int(3));
     assert_eq!(
-        set.push(mismatched.clone()),
-        Err(StructureSetError::PropertyTypeMismatch {
+        set.push(mismatched.clone())
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::SetPropertyTypeMismatch {
             key: energy.clone(),
-            geometry: 3,
+            geometry: Some(3),
         })
     );
     assert_eq!(
-        set.replace(1, mismatched.clone()),
-        Err(StructureSetError::PropertyTypeMismatch {
+        set.replace(1, mismatched.clone())
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::SetPropertyTypeMismatch {
             key: energy.clone(),
-            geometry: 1,
+            geometry: Some(1),
         })
     );
     assert_eq!(
@@ -700,10 +747,11 @@ fn each_own_property_key_has_one_type_and_unit_across_the_set() {
             Arc::clone(&topology),
             [with_energy(0.0, kilojoules(0.0)), mismatched.clone()],
         )
-        .unwrap_err(),
-        StructureSetError::PropertyTypeMismatch {
+        .unwrap_err()
+        .kind(),
+        &EditErrorKind::SetPropertyTypeMismatch {
             key: energy.clone(),
-            geometry: 1,
+            geometry: Some(1),
         }
     );
     assert_eq!(format!("{set:?}"), before);
@@ -748,8 +796,12 @@ fn each_own_property_key_has_one_type_and_unit_across_the_set() {
             .unwrap()
             .properties_mut()
             .owner_mut()
-            .insert(energy.clone(), kilojoules(1.0)),
-        Err(PropertyError::SetTypeMismatch { key: energy })
+            .insert(energy.clone(), kilojoules(1.0))
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::SetPropertyTypeMismatch {
+            key: energy,
+            geometry: None
+        })
     );
 }
 
@@ -811,29 +863,39 @@ fn structure_views_borrow_their_geometry_whole() {
     assert_eq!(structure.as_structure_view().step(), Some(4));
     // A view binds only a geometry of the topology's atoms.
     assert!(matches!(
-        kekule::structure::StructureView::new(&topology, &Geometry::new(Positions::zeros(2))),
-        Err(StructureError::Positions(_))
+        kekule::structure::StructureView::new(&topology, &Geometry::new(Positions::zeros(2)))
+            .map_err(|error| crate::support::is_dense_array_failure(&error)),
+        Err(true)
     ));
 }
 
 #[test]
 fn constructors_refuse_mismatched_geometries_and_layouts() {
-    assert!(matches!(
-        StructureSet::from_geometries(
-            single_atom_topology(),
-            [
-                Geometry::new(single_position(0.0)),
-                Geometry::new(Positions::zeros(2))
-            ],
-        ),
-        Err(StructureSetError::Geometry(StructureError::Positions(error)))
-            if *error == DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 1, 2))
-    ));
+    let error = StructureSet::from_geometries(
+        single_atom_topology(),
+        [
+            Geometry::new(single_position(0.0)),
+            Geometry::new(Positions::zeros(2)),
+        ],
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), &EditErrorKind::InvalidGeometry);
+    assert_eq!(
+        edit_failure(edit_cause(&error)),
+        dense_array_failure(EditErrorKind::LengthMismatch(LengthMismatch::new(
+            Countable::Row,
+            1,
+            2
+        )))
+    );
     let (structure, _, _) = carbon_monoxide();
     let other = Structure::new(Arc::new(single_atom_topology()), single_position(0.0)).unwrap();
     assert_eq!(
-        StructureSet::from_structures([structure, other]).unwrap_err(),
-        StructureSetError::TopologyMismatch(TopologyMismatch::Structure)
+        edit_failure(&StructureSet::from_structures([structure, other]).unwrap_err()),
+        (
+            EditErrorKind::TopologyMismatch(TopologyMismatch::Structure),
+            TopologyMismatch::Structure.to_string()
+        )
     );
 }
 
@@ -883,9 +945,11 @@ fn structures_reject_rows_of_other_dimensions() {
     .unwrap();
     let one_row = Positions::from_nm([Point3::new(1.0, 0.0, 0.0)]).unwrap();
     assert_eq!(
-        Structure::new(structure.shared_topology(), one_row).unwrap_err(),
-        StructureError::Positions(Box::new(DenseArrayError::CountMismatch(
-            LengthMismatch::new(Countable::Row, 2, 1)
+        edit_failure(&Structure::new(structure.shared_topology(), one_row).unwrap_err()),
+        dense_array_failure(EditErrorKind::LengthMismatch(LengthMismatch::new(
+            Countable::Row,
+            2,
+            1
         )))
     );
 }

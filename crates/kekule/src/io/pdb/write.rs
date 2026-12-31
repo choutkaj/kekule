@@ -28,7 +28,7 @@ use crate::ccd::{
     structure_element_symbol, Component, ComponentDictionary, ComponentLibrary, DictionaryCharges,
     ResidueTemplate, TemplateSources,
 };
-use crate::diagnostics::{AtomField, CellReason, Format, FormatError};
+use crate::diagnostics::{AtomField, CellReason, Format, FormatError, GeometryErrorKind};
 use crate::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
 use crate::io::macromolecular::pdb::{
     place_sequence, read_residues, ChainMember, PdbResidue, PdbSite,
@@ -49,7 +49,7 @@ use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
     Carries, StatePolicies,
 };
-use crate::math::{PeriodicCell, PeriodicCellError, Point3};
+use crate::math::{PeriodicCell, Point3};
 use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use crate::topology::{
@@ -438,7 +438,9 @@ fn entry_cell<'a>(
                 Err(CellReason::ParametersOutOfRange)
             }
             Ok(parameters) => return Ok(parameters),
-            Err(PeriodicCellError::PartiallyPeriodic) => Err(CellReason::PartiallyPeriodic),
+            Err(error) if matches!(error.kind(), GeometryErrorKind::PartiallyPeriodic) => {
+                Err(CellReason::PartiallyPeriodic)
+            }
             Err(_) => Err(CellReason::NonstandardOrientation),
         }
     };

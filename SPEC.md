@@ -14,8 +14,8 @@ owner, the vocabulary, or a rule below.
 > refactor that moves perception out of the topology, keeps one graph type,
 > makes options and reports plain data, and splits `kekule` into crates by
 > dependency direction. Code that still has the old shape (installed
-> perception, the tombstoned draft graph, `parallel::Run`, the many error
-> types, the single `kekule` crate) is being migrated to it; new code
+> perception, the tombstoned draft graph, `parallel::Run`, the single
+> `kekule` crate) is being migrated to it; new code
 > follows this document. Remove this note when the migration is done.
 
 ## Principles

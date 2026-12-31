@@ -1,11 +1,12 @@
 use kekule::{
+    diagnostics::ChemistryErrorKind,
     molecule::*,
     perception::{
         self,
         aromaticity::{AromaticityModel, AromaticityOptions},
         conjugation::*,
         resonance::*,
-        Perceived, Perception, PerceptionErrorKind, PerceptionStep,
+        Perceived, Perception, PerceptionStep,
     },
     smiles,
     topology::{AtomIndex, BondIndex, Topology, TopologyEditor},
@@ -92,11 +93,9 @@ fn resonance_perception_is_default_and_follows_aromaticity() {
                 ..ResonanceOptions::default()
             }
         )
-        .map_err(|error| (error.step(), error.kind())),
-        Err((
-            PerceptionStep::ResonanceStructures,
-            PerceptionErrorKind::LimitExceeded(_)
-        ))
+        .map_err(|error| (error.to_string(), error.kind().clone())),
+        Err((message, ChemistryErrorKind::Limit(_)))
+            if message.starts_with("Resonance enumeration exceeded")
     ));
     assert_eq!(p, before);
     perception::aromaticity::perceive_aromaticity(
@@ -125,26 +124,28 @@ fn missing_prerequisites_do_not_install_empty_state() {
     let mut p = Perception::empty(&m);
     let before = p.clone();
     assert_eq!(
-        perceive_conjugation(&m, &mut p).map_err(|error| (error.step(), error.kind())),
+        perceive_conjugation(&m, &mut p).map_err(|error| (error.to_string(), error.kind().clone())),
         Err((
-            PerceptionStep::Conjugation,
-            PerceptionErrorKind::Missing(PerceptionStep::Aromaticity)
+            "Cannot perceive conjugation without aromaticity. Perceive aromaticity first."
+                .to_owned(),
+            ChemistryErrorKind::MissingPerception(PerceptionStep::Aromaticity)
         ))
     );
     assert_eq!(
-        perceive_resonance(&m, &mut p).map_err(|error| (error.step(), error.kind())),
+        perceive_resonance(&m, &mut p).map_err(|error| (error.to_string(), error.kind().clone())),
         Err((
-            PerceptionStep::Resonance,
-            PerceptionErrorKind::Missing(PerceptionStep::Aromaticity)
+            "Cannot perceive resonance without aromaticity. Perceive aromaticity first.".to_owned(),
+            ChemistryErrorKind::MissingPerception(PerceptionStep::Aromaticity)
         ))
     );
     assert!(matches!(
         enumerate_resonance(view(&m, &p), Default::default())
-            .map_err(|error| (error.step(), error.kind())),
+            .map_err(|error| (error.to_string(), error.kind().clone())),
         Err((
-            PerceptionStep::ResonanceStructures,
-            PerceptionErrorKind::Missing(PerceptionStep::Conjugation)
-        ))
+            message,
+            ChemistryErrorKind::MissingPerception(PerceptionStep::Conjugation)
+        )) if message
+            == "Cannot enumerate resonance structures without conjugation. Perceive conjugation first."
     ));
     assert_eq!(p, before);
 }
@@ -472,11 +473,10 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
                 ..ResonanceOptions::default()
             }
         )
-        .map_err(|error| (error.step(), error.kind())),
-        Err((
-            PerceptionStep::ResonanceStructures,
-            PerceptionErrorKind::InvalidStructureLimit
-        ))
+        .map_err(|error| (error.to_string(), error.kind().clone())),
+        Err((message, ChemistryErrorKind::InvalidOption))
+            if message
+                == "Cannot enumerate resonance structures because the resonance structure limit is 1. Use 0 or at least 2."
     ));
     let m = smiles::to_topology("CC").unwrap();
     let mut p = Perception::empty(&m);
@@ -485,11 +485,9 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     assert!(p.valence().is_none());
     let before = p.clone();
     assert!(matches!(
-        perceive_conjugation(&m, &mut p).map_err(|error| (error.step(), error.kind())),
-        Err((
-            PerceptionStep::Conjugation,
-            PerceptionErrorKind::UnknownHydrogenCount(_)
-        ))
+        perceive_conjugation(&m, &mut p).map_err(|error| (error.to_string(), error.kind().clone())),
+        Err((message, ChemistryErrorKind::UnknownHydrogenCount(_)))
+            if message.starts_with("Cannot perceive conjugation because the hydrogen count of")
     ));
     assert_eq!(p, before);
     // Neutral molecules need no hydrogen counts; a charge's path does.
@@ -502,11 +500,9 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     assert!(p.valence().is_none());
     let before = p.clone();
     assert!(matches!(
-        perceive_resonance(&m, &mut p).map_err(|error| (error.step(), error.kind())),
-        Err((
-            PerceptionStep::Resonance,
-            PerceptionErrorKind::UnknownHydrogenCount(_)
-        ))
+        perceive_resonance(&m, &mut p).map_err(|error| (error.to_string(), error.kind().clone())),
+        Err((message, ChemistryErrorKind::UnknownHydrogenCount(_)))
+            if message.starts_with("Cannot perceive resonance because the hydrogen count of")
     ));
     assert_eq!(p, before);
 }

@@ -1,6 +1,8 @@
 //! Builder valence states: the valences an atom takes per element and
 //! formal charge, from which its hydrogen count follows.
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use crate::molecule::Element;
+use crate::topology::AtomIndex;
 use std::fmt;
 
 /// The formal charges of each builder element, ascending, by atomic number.
@@ -104,39 +106,29 @@ pub fn builder_valences(element: Element, formal_charge: i8) -> Option<&'static 
 /// assert_eq!(builder_hydrogen_count(Element::S, 0, 3)?, 1);
 /// assert_eq!(builder_hydrogen_count(Element::N, 1, 0)?, 4);
 /// assert!(builder_hydrogen_count(Element::C, 0, 5).is_err());
-/// # Ok::<(), kekule::build::placement::BuilderValenceError>(())
+/// # Ok::<(), kekule::diagnostics::AnalysisError>(())
 /// ```
 ///
 /// # Errors
 ///
-/// [`BuilderValenceError::UnknownElement`] outside the builder's table,
-/// [`BuilderValenceError::UnsupportedCharge`] for a charge it does not
-/// give the element, and [`BuilderValenceError::ExcessValence`] when
+/// [`AnalysisErrorKind::UnknownBuilderElement`] outside the builder's table,
+/// [`AnalysisErrorKind::UnsupportedBuilderCharge`] for a charge it does not
+/// give the element, and [`AnalysisErrorKind::ExcessBuilderValence`] when
 /// `valence` passes every valence of the state.
 pub fn builder_hydrogen_count(
     element: Element,
     formal_charge: i8,
     valence: usize,
-) -> Result<usize, BuilderValenceError> {
-    let charges =
-        builder_charges(element).ok_or(BuilderValenceError::UnknownElement { element })?;
-    let valences =
-        builder_valences(element, formal_charge).ok_or(BuilderValenceError::UnsupportedCharge {
-            element,
-            formal_charge,
-            charges,
-        })?;
+) -> Result<usize, AnalysisError> {
+    let charges = builder_charges(element).ok_or_else(|| unknown_element(None, element))?;
+    let valences = builder_valences(element, formal_charge)
+        .ok_or_else(|| unsupported_charge(None, element, formal_charge, charges))?;
     valences
         .iter()
         .map(|allowed| usize::from(*allowed))
         .find(|allowed| *allowed >= valence)
         .map(|allowed| allowed - valence)
-        .ok_or(BuilderValenceError::ExcessValence {
-            element,
-            formal_charge,
-            valence,
-            valences,
-        })
+        .ok_or_else(|| excess_valence(None, element, formal_charge, valence, valences))
 }
 
 /// The largest builder valence of `element` with `formal_charge`, or `None`
@@ -147,92 +139,105 @@ pub(crate) fn builder_max_valence(element: Element, formal_charge: i8) -> Option
         .map(|valence| usize::from(*valence))
 }
 
-/// An atom's element, charge, or valence is outside the builder's states
-/// ([`builder_hydrogen_count`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BuilderValenceError {
-    /// The element is not in the builder's table ([`builder_charges`]).
-    UnknownElement {
-        /// The element.
-        element: Element,
-    },
-    /// The builder does not give the element this charge.
-    UnsupportedCharge {
-        /// The element.
-        element: Element,
-        /// The charge asked for.
-        formal_charge: i8,
-        /// The charges the builder gives the element, ascending.
-        charges: &'static [i8],
-    },
-    /// The valence passes every valence of the state.
-    ExcessValence {
-        /// The element.
-        element: Element,
-        /// The charge.
-        formal_charge: i8,
-        /// The bond orders to the atom's other neighbors plus its radical
-        /// electrons.
-        valence: usize,
-        /// The valences of the state, ascending.
-        valences: &'static [u8],
-    },
+/// The sentence subject for `atom`: `Atom 3`, or `The atom` for none.
+fn subject(atom: Option<AtomIndex>) -> String {
+    match atom {
+        Some(atom) => format!("Atom {}", atom.index()),
+        None => "The atom".to_owned(),
+    }
 }
 
-impl BuilderValenceError {
-    /// Writes the error as sentences about `subject`, a capitalized noun
-    /// phrase for the atom, such as `Edit atom 3`.
-    pub(crate) fn write_about(
-        &self,
-        formatter: &mut fmt::Formatter<'_>,
-        subject: impl fmt::Display,
-    ) -> fmt::Result {
-        match self {
-            Self::UnknownElement { element } => write!(
-                formatter,
-                "{subject} is {}. {} has no builder valences.",
-                element.symbol(),
-                element.symbol()
-            ),
-            Self::UnsupportedCharge {
-                element,
-                formal_charge,
-                charges,
-            } => write!(
-                formatter,
-                "{subject} is {} with charge {}. {} takes charge {}.",
-                element.symbol(),
-                Signed(*formal_charge),
-                element.symbol(),
-                alternatives(&charges.iter().map(|c| Signed(*c)).collect::<Vec<_>>())
-            ),
-            Self::ExcessValence {
-                element,
-                formal_charge,
-                valence,
-                valences,
-            } => {
-                write!(
-                    formatter,
-                    "{subject} has valence {valence}. {}",
-                    element.symbol()
-                )?;
-                if *formal_charge != 0 {
-                    write!(formatter, " with charge {}", Signed(*formal_charge))?;
-                }
-                write!(formatter, " takes valence {}.", alternatives(valences))
-            }
+/// The error of an element outside the builder's table.
+fn unknown_element(atom: Option<AtomIndex>, element: Element) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::UnknownBuilderElement { atom, element },
+        format!(
+            "{} is {}. {} has no builder valences.",
+            subject(atom),
+            element.symbol(),
+            element.symbol()
+        ),
+    )
+}
+
+/// The error of a charge the builder does not give the element.
+fn unsupported_charge(
+    atom: Option<AtomIndex>,
+    element: Element,
+    formal_charge: i8,
+    charges: &'static [i8],
+) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::UnsupportedBuilderCharge {
+            atom,
+            element,
+            formal_charge,
+            charges,
+        },
+        format!(
+            "{} is {} with charge {}. {} takes charge {}.",
+            subject(atom),
+            element.symbol(),
+            Signed(formal_charge),
+            element.symbol(),
+            alternatives(&charges.iter().map(|c| Signed(*c)).collect::<Vec<_>>())
+        ),
+    )
+}
+
+/// The error of a valence past every valence of the state.
+fn excess_valence(
+    atom: Option<AtomIndex>,
+    element: Element,
+    formal_charge: i8,
+    valence: usize,
+    valences: &'static [u8],
+) -> AnalysisError {
+    let charge = if formal_charge == 0 {
+        String::new()
+    } else {
+        format!(" with charge {}", Signed(formal_charge))
+    };
+    AnalysisError::new(
+        AnalysisErrorKind::ExcessBuilderValence {
+            atom,
+            element,
+            formal_charge,
+            valence,
+            valences,
+        },
+        format!(
+            "{} has valence {valence}. {}{charge} takes valence {}.",
+            subject(atom),
+            element.symbol(),
+            alternatives(valences)
+        ),
+    )
+}
+
+/// `error` of [`builder_hydrogen_count`] as a failure of draft atom `atom`,
+/// named in its sentence.
+pub(crate) fn about_atom(error: AnalysisError, atom: AtomIndex) -> AnalysisError {
+    match *error.kind() {
+        AnalysisErrorKind::UnknownBuilderElement { element, .. } => {
+            unknown_element(Some(atom), element)
         }
+        AnalysisErrorKind::UnsupportedBuilderCharge {
+            element,
+            formal_charge,
+            charges,
+            ..
+        } => unsupported_charge(Some(atom), element, formal_charge, charges),
+        AnalysisErrorKind::ExcessBuilderValence {
+            element,
+            formal_charge,
+            valence,
+            valences,
+            ..
+        } => excess_valence(Some(atom), element, formal_charge, valence, valences),
+        _ => error,
     }
 }
-
-impl fmt::Display for BuilderValenceError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.write_about(formatter, "The atom")
-    }
-}
-
-impl std::error::Error for BuilderValenceError {}
 
 /// A charge with its sign, `0` without one.
 struct Signed(i8);

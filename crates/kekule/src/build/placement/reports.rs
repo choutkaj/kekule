@@ -1,12 +1,9 @@
 //! What placement edits report: attachment sites, placed and removed atoms
-//! and hydrogens, and the placement error type.
+//! and hydrogens, and the placement errors.
 
-use super::BuilderValenceError;
-use crate::diagnostics::LimitExceeded;
-use crate::molecule::Element;
-use crate::structure::StructureError;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind, LimitExceeded};
+use crate::molecule::{BondOrder, Element};
 use crate::topology::{AtomIndex, BondIndex};
-use std::fmt;
 
 #[cfg(doc)]
 use super::Placement;
@@ -142,254 +139,212 @@ pub struct SettledBondsReport {
     pub bonds: Vec<SettledBond>,
 }
 
-/// A placement was rejected; the draft is unchanged.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PlacementError {
-    /// Editing the draft failed, for example on a deleted handle.
-    Edit(StructureError),
-    /// The atom's element, charge, or valence is outside the builder's
-    /// states, so [`Placement::settle_atoms`] cannot give it hydrogens;
-    /// see [`builder_hydrogen_count`](super::builder_hydrogen_count).
-    BuilderValence {
-        /// The atom.
-        atom: AtomIndex,
-        /// What is outside the builder's states.
-        error: BuilderValenceError,
-    },
-    /// The atom's represented valence exceeds what its element allows, so its
-    /// hydrogens cannot be completed.
-    InvalidValence {
-        /// The atom.
-        atom: AtomIndex,
-    },
-    /// The atom has no free site for a new substituent.
-    NoFreePosition {
-        /// The atom.
-        atom: AtomIndex,
-    },
-    /// The atom would arrange more than six domains.
-    UnsupportedGeometry {
-        /// The atom.
-        atom: AtomIndex,
-        /// Its domain count.
-        domains: usize,
-    },
-    /// The atom's neighbors coincide with it or lie so that no orientation
-    /// follows from them.
-    DegenerateGeometry {
-        /// The atom.
-        atom: AtomIndex,
-    },
-    /// An element of the bond has no covalent radius.
-    UnknownBondLength {
-        /// One element of the bond.
-        first: Element,
-        /// The other element.
-        second: Element,
-    },
-    /// The atom named as the hydrogen to replace is not an explicit hydrogen
-    /// singly bonded to the parent.
-    NotReplaceableHydrogen {
-        /// The parent.
-        atom: AtomIndex,
-        /// The atom named.
-        hydrogen: AtomIndex,
-    },
-    /// The direction is zero or not finite.
-    InvalidDirection,
-    /// The atom's represented stereo names an implicit hydrogen that the
-    /// requested count cannot materialize as exactly one atom, or an axis
-    /// names one.
-    StereoHydrogen {
-        /// The atom.
-        atom: AtomIndex,
-    },
-    /// No position for a new atom at the atom, or for its neighbors and
-    /// hydrogens as it settles, realizes the atom's stored tetrahedral
-    /// configuration where the placement decides it.
-    StereoPlacement {
-        /// The atom.
-        atom: AtomIndex,
-    },
-    /// Collapsing would give the atom more implicit hydrogens than a count
-    /// can hold.
-    HydrogenCountOverflow {
-        /// The atom.
-        atom: AtomIndex,
-        /// The count.
-        count: usize,
-    },
-    /// More hydrogens would be added than the options allow.
-    LimitExceeded(LimitExceeded),
-    /// No library fragment has this name.
-    UnknownFragment {
-        /// The name asked for.
-        name: String,
-    },
-    /// The fragment atom asked to attach through carries no hydrogen.
-    FragmentAtomWithoutHydrogen {
-        /// The fragment.
-        fragment: &'static str,
-        /// The atom of its molecule.
-        atom: crate::topology::AtomIndex,
-    },
-    /// The fragment asked to fuse is a group; only rings fuse onto a bond.
-    NotRingFragment {
-        /// The fragment.
-        fragment: &'static str,
-    },
-    /// An atom of the target bond is a hydrogen.
-    FusionAtHydrogen {
-        /// The bond.
-        bond: BondIndex,
-    },
-    /// The target bond is neither single nor double.
-    FusionBondOrder {
-        /// The bond.
-        bond: BondIndex,
-        /// Its order.
-        order: crate::molecule::BondOrder,
-    },
-    /// The target bond already belongs to two rings of up to eight atoms,
-    /// as the shared bond of naphthalene does.
-    SharedFusionBond {
-        /// The bond.
-        bond: BondIndex,
-    },
-    /// An atom of the target bond carries no hydrogen, explicit or
-    /// implicit, for the fused ring's bond to replace.
-    FusionAtomWithoutHydrogen {
-        /// The bond.
-        bond: BondIndex,
-        /// The atom.
-        atom: AtomIndex,
-    },
-    /// The target bond is a double bond whose represented stereo puts the
-    /// fused ring's two bonds trans, which a small ring cannot be.
-    TransFusionBond {
-        /// The bond.
-        bond: BondIndex,
-    },
-    /// Fewer than two branches of the atom leave it outside a ring, so
-    /// [`Placement::invert_stereocenter`] has no two branches to swap.
-    NoMovableBranches {
-        /// The atom.
-        atom: AtomIndex,
-    },
-    /// The bond [`Placement::flip_double_bond`] was given is not a
-    /// double bond.
-    NotDoubleBond {
-        /// The bond.
-        bond: BondIndex,
-        /// Its order.
-        order: crate::molecule::BondOrder,
-    },
-    /// The bond lies in a ring, so neither of its sides moves alone.
-    RingBond {
-        /// The bond.
-        bond: BondIndex,
-    },
+/// `Atom 3`, for `atom` at the start of a sentence.
+fn atom_subject(atom: AtomIndex) -> String {
+    format!("Atom {}", atom.index())
 }
 
-impl fmt::Display for PlacementError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use crate::diagnostics::Capitalized;
-        match self {
-            Self::Edit(error) => error.fmt(f),
-            Self::BuilderValence { atom, error } => error.write_about(f, Capitalized(atom)),
-            Self::InvalidValence { atom } => {
-                write!(f, "{} exceeds its valence.", Capitalized(atom))
-            }
-            Self::NoFreePosition { atom } => {
-                write!(f, "{} has no free position.", Capitalized(atom))
-            }
-            Self::UnsupportedGeometry { atom, domains } => write!(
-                f,
-                "{} would arrange {domains} electron domains. At most 6 are supported.",
-                Capitalized(atom)
-            ),
-            Self::DegenerateGeometry { atom } => {
-                write!(f, "The neighbors of {atom} give it no orientation.")
-            }
-            Self::UnknownBondLength { first, second } => write!(
-                f,
-                "No bond length is known between {} and {}.",
-                first.symbol(),
-                second.symbol()
-            ),
-            Self::NotReplaceableHydrogen { atom, hydrogen } => write!(
-                f,
-                "{} is not an explicit hydrogen singly bonded to {atom}.",
-                Capitalized(hydrogen)
-            ),
-            Self::InvalidDirection => f.write_str("The direction is zero or not finite."),
-            Self::StereoHydrogen { atom } => write!(
-                f,
-                "Cannot place the hydrogens of {atom}. Its stereo names an implicit hydrogen."
-            ),
-            Self::StereoPlacement { atom } => write!(
-                f,
-                "Cannot place the atoms of {atom} as its stereo requires."
-            ),
-            Self::HydrogenCountOverflow { atom, count } => write!(
-                f,
-                "{} would have {count} implicit hydrogens, more than a count can hold.",
-                Capitalized(atom)
-            ),
-            Self::LimitExceeded(limit) => {
-                write!(f, "Hydrogen placement exceeded its {}.", limit.describe())
-            }
-            Self::UnknownFragment { name } => write!(f, "No fragment is named {name:?}."),
-            Self::FragmentAtomWithoutHydrogen { fragment, atom } => write!(
-                f,
-                "{} of fragment {fragment:?} carries no hydrogen.",
-                Capitalized(atom)
-            ),
-            Self::NotRingFragment { fragment } => {
-                write!(f, "Fragment {fragment:?} is a group, not a ring.")
-            }
-            Self::FusionAtHydrogen { bond } => {
-                write!(f, "Cannot fuse a ring onto {bond}. It ends at a hydrogen.")
-            }
-            Self::FusionBondOrder { bond, order } => {
-                write!(
-                    f,
-                    "Cannot fuse a ring onto {bond}. It is {} bond.",
-                    order_phrase(*order)
-                )
-            }
-            Self::SharedFusionBond { bond } => write!(
-                f,
-                "Cannot fuse a ring onto {bond}. It is already shared by two rings."
-            ),
-            Self::TransFusionBond { bond } => write!(
-                f,
-                "Cannot fuse a ring onto {bond}. Its stereo puts the ring bonds trans."
-            ),
-            Self::FusionAtomWithoutHydrogen { bond, atom } => write!(
-                f,
-                "Cannot fuse a ring onto {bond}. {} carries no hydrogen.",
-                Capitalized(atom)
-            ),
-            Self::NoMovableBranches { atom } => write!(
-                f,
-                "Cannot invert {atom}. No two of its branches can move without breaking a ring."
-            ),
-            Self::NotDoubleBond { bond, order } => write!(
-                f,
-                "Cannot flip {bond}. It is {} bond.",
-                order_phrase(*order)
-            ),
-            Self::RingBond { bond } => {
-                write!(f, "Cannot flip {bond}. It is in a ring.")
-            }
-        }
-    }
+/// The error of an atom whose represented valence exceeds its element's.
+pub(crate) fn invalid_valence(atom: AtomIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::InvalidValence { atom },
+        format!("{} exceeds its valence.", atom_subject(atom)),
+    )
+}
+
+/// The error of an atom without a free site for a substituent.
+pub(crate) fn no_free_position(atom: AtomIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::NoFreePosition { atom },
+        format!("{} has no free position.", atom_subject(atom)),
+    )
+}
+
+/// The error of an atom that would arrange more than six domains.
+pub(crate) fn unsupported_geometry(atom: AtomIndex, domains: usize) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::UnsupportedGeometry { atom, domains },
+        format!(
+            "{} would arrange {domains} electron domains. At most 6 are supported.",
+            atom_subject(atom)
+        ),
+    )
+}
+
+/// The error of an atom whose neighbors give it no orientation.
+pub(crate) fn degenerate_neighbors(atom: AtomIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::DegenerateNeighbors { atom },
+        format!("The neighbors of {atom} give it no orientation."),
+    )
+}
+
+/// The error of a bond between elements without a covalent radius.
+pub(crate) fn unknown_bond_length(first: Element, second: Element) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::UnknownBondLength { first, second },
+        format!(
+            "No bond length is known between {} and {}.",
+            first.symbol(),
+            second.symbol()
+        ),
+    )
+}
+
+/// The error of a `hydrogen` that is not an explicit hydrogen singly bonded
+/// to `atom`.
+pub(crate) fn not_replaceable_hydrogen(atom: AtomIndex, hydrogen: AtomIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::NotReplaceableHydrogen { atom, hydrogen },
+        format!(
+            "{} is not an explicit hydrogen singly bonded to {atom}.",
+            atom_subject(hydrogen)
+        ),
+    )
+}
+
+/// The error of a direction that is zero or not finite.
+pub(crate) fn invalid_direction() -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::InvalidDirection,
+        "The direction is zero or not finite.",
+    )
+}
+
+/// The error of an atom whose stereo names an implicit hydrogen.
+pub(crate) fn stereo_hydrogen(atom: AtomIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::StereoHydrogen { atom },
+        format!("Cannot place the hydrogens of {atom}. Its stereo names an implicit hydrogen."),
+    )
+}
+
+/// The error of an atom whose stored configuration no placement realizes.
+pub(crate) fn stereo_placement(atom: AtomIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::StereoPlacement { atom },
+        format!("Cannot place the atoms of {atom} as its stereo requires."),
+    )
+}
+
+/// The error of an atom that would have `count` implicit hydrogens.
+pub(crate) fn hydrogen_count_overflow(atom: AtomIndex, count: usize) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::HydrogenCountOverflow { atom, count },
+        format!(
+            "{} would have {count} implicit hydrogens, more than a count can hold.",
+            atom_subject(atom)
+        ),
+    )
+}
+
+/// The error of more added hydrogens than `limit` allows.
+pub(crate) fn hydrogen_limit(limit: LimitExceeded) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::Limit(limit),
+        format!("Hydrogen placement exceeded its {}.", limit.describe()),
+    )
+}
+
+/// The error of a fragment `name` that no library fragment has.
+pub(crate) fn unknown_fragment(name: &str) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::UnknownFragment,
+        format!("No fragment is named {name:?}."),
+    )
+}
+
+/// The error of a fragment atom to attach through that carries no hydrogen.
+pub(crate) fn fragment_atom_without_hydrogen(fragment: &str, atom: AtomIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::FragmentAtomWithoutHydrogen { atom },
+        format!(
+            "{} of fragment {fragment:?} carries no hydrogen.",
+            atom_subject(atom)
+        ),
+    )
+}
+
+/// The error of a group fragment asked to fuse as a ring.
+pub(crate) fn not_ring_fragment(fragment: &str) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::NotRingFragment,
+        format!("Fragment {fragment:?} is a group, not a ring."),
+    )
+}
+
+/// The error of a fusion bond that ends at a hydrogen.
+pub(crate) fn fusion_at_hydrogen(bond: BondIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::FusionAtHydrogen { bond },
+        format!("Cannot fuse a ring onto {bond}. It ends at a hydrogen."),
+    )
+}
+
+/// The error of a fusion bond that is neither single nor double.
+pub(crate) fn fusion_bond_order(bond: BondIndex, order: BondOrder) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::FusionBondOrder { bond, order },
+        format!(
+            "Cannot fuse a ring onto {bond}. It is {} bond.",
+            order_phrase(order)
+        ),
+    )
+}
+
+/// The error of a fusion bond already shared by two rings.
+pub(crate) fn shared_fusion_bond(bond: BondIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::SharedFusionBond { bond },
+        format!("Cannot fuse a ring onto {bond}. It is already shared by two rings."),
+    )
+}
+
+/// The error of a fusion bond whose stereo puts the ring bonds trans.
+pub(crate) fn trans_fusion_bond(bond: BondIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::TransFusionBond { bond },
+        format!("Cannot fuse a ring onto {bond}. Its stereo puts the ring bonds trans."),
+    )
+}
+
+/// The error of a fusion bond atom that carries no hydrogen.
+pub(crate) fn fusion_atom_without_hydrogen(bond: BondIndex, atom: AtomIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::FusionAtomWithoutHydrogen { bond, atom },
+        format!(
+            "Cannot fuse a ring onto {bond}. {} carries no hydrogen.",
+            atom_subject(atom)
+        ),
+    )
+}
+
+/// The error of a stereocenter with no two branches that can move.
+pub(crate) fn no_movable_branches(atom: AtomIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::NoMovableBranches { atom },
+        format!("Cannot invert {atom}. No two of its branches can move without breaking a ring."),
+    )
+}
+
+/// The error of a bond to flip that is not double.
+pub(crate) fn not_double_bond(bond: BondIndex, order: BondOrder) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::NotDoubleBond { bond, order },
+        format!("Cannot flip {bond}. It is {} bond.", order_phrase(order)),
+    )
+}
+
+/// The error of a bond to flip that lies in a ring.
+pub(crate) fn ring_bond(bond: BondIndex) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::RingBond { bond },
+        format!("Cannot flip {bond}. It is in a ring."),
+    )
 }
 
 /// `a single`, `a dative`, and so on, for a bond of `order`.
-fn order_phrase(order: crate::molecule::BondOrder) -> &'static str {
-    use crate::molecule::BondOrder;
+fn order_phrase(order: BondOrder) -> &'static str {
     match order {
         BondOrder::Zero => "a zero-order",
         BondOrder::Single => "a single",
@@ -397,26 +352,5 @@ fn order_phrase(order: crate::molecule::BondOrder) -> &'static str {
         BondOrder::Triple => "a triple",
         BondOrder::Quadruple => "a quadruple",
         BondOrder::Dative => "a dative",
-    }
-}
-
-impl std::error::Error for PlacementError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Edit(error) => error.source(),
-            _ => None,
-        }
-    }
-}
-
-impl From<StructureError> for PlacementError {
-    fn from(error: StructureError) -> Self {
-        Self::Edit(error)
-    }
-}
-
-impl From<crate::topology::TopologyEditError> for PlacementError {
-    fn from(error: crate::topology::TopologyEditError) -> Self {
-        Self::Edit(error.into())
     }
 }

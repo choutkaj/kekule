@@ -19,8 +19,7 @@ fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
         .unwrap_err();
     let limit = LimitExceeded::new(Resource::SearchStates, 1, 2);
     let error = matching("parameter \"b1\"", cause);
-    assert_eq!(error.kind(), OpenffErrorKind::ResourceLimit);
-    assert_eq!(error.limit_exceeded(), Some(limit));
+    assert_eq!(*error.kind(), ForceFieldErrorKind::Limit(limit));
     assert_eq!(
         error.to_string(),
         "Cannot match the SMIRKS pattern of parameter \"b1\"."
@@ -28,20 +27,21 @@ fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
     assert!(matches!(
         std::error::Error::source(&error)
             .unwrap()
-            .downcast_ref::<TaggedMatchError>(),
-        Some(TaggedMatchError::Match(
-            SubstructureMatchError::LimitExceeded { .. }
-        ))
+            .downcast_ref::<ChemistryError>()
+            .map(ChemistryError::kind),
+        Some(ChemistryErrorKind::SubstructureLimit { .. })
     ));
 
-    let error = matching("parameter \"b1\"", TaggedMatchError::ZeroTag);
-    assert_eq!(error.kind(), OpenffErrorKind::ForceField);
-    assert_eq!(error.limit_exceeded(), None);
+    let zero = kekule::smarts::parse_str("[C:0]", Default::default()).unwrap();
+    let cause = TaggedQuery::new(&zero).unwrap_err();
+    let error = matching("parameter \"b1\"", cause);
+    assert_eq!(*error.kind(), ForceFieldErrorKind::ForceField);
     assert!(matches!(
         std::error::Error::source(&error)
             .unwrap()
-            .downcast_ref::<TaggedMatchError>(),
-        Some(TaggedMatchError::ZeroTag)
+            .downcast_ref::<ChemistryError>()
+            .map(ChemistryError::kind),
+        Some(ChemistryErrorKind::ZeroTag)
     ));
 }
 
@@ -56,7 +56,8 @@ impl ChargeModel for Unreachable {
     fn charge(
         &self,
         _: Molecule<'_>,
-    ) -> std::result::Result<kekule::charges::MoleculeCharges, kekule::charges::ChargeError> {
+    ) -> std::result::Result<kekule::charges::MoleculeCharges, kekule::diagnostics::ChemistryError>
+    {
         panic!("library charges must not invoke the model")
     }
 }
@@ -95,5 +96,5 @@ fn complete_library_charges_precede_the_model_partial_coverage_falls_back() {
     let error = modified
         .molecule_charges(ChargeMethod::LibraryOnly, methanol, &assigned)
         .unwrap_err();
-    assert_eq!(error.kind(), OpenffErrorKind::Charges);
+    assert_eq!(*error.kind(), ForceFieldErrorKind::Charges);
 }

@@ -4,9 +4,10 @@
 
 use std::sync::Arc;
 
+use kekule::diagnostics::{GeometryError, GeometryErrorKind};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::smiles;
-use kekule::structure::periodic::{self, MoleculeImager, PeriodicError};
+use kekule::structure::periodic::{self, MoleculeImager};
 use kekule::structure::{Geometry, Positions, Structure, StructureSet};
 use kekule::topology::{AtomIndex, AtomSelection};
 
@@ -29,7 +30,7 @@ fn points(structure: &Structure) -> &[Point3] {
 
 /// Makes the molecules of `structure` whole as one geometry, keeping its
 /// topology.
-fn made_whole(structure: &Structure) -> Result<Structure, PeriodicError> {
+fn made_whole(structure: &Structure) -> Result<Structure, GeometryError> {
     let (topology, mut geometry) = structure.clone().into_parts();
     MoleculeImager::new(Arc::clone(&topology)).make_whole(0, &mut geometry)?;
     Ok(Structure::from_parts(topology, geometry).unwrap())
@@ -119,7 +120,7 @@ fn a_structure_is_imaged_as_a_frame_of_a_set_is() {
     without_cell.geometry_mut().set_cell(None);
     let before = without_cell.clone();
     let error = periodic::image_structure(&mut without_cell, &anchors).unwrap_err();
-    assert_eq!(error, PeriodicError::MissingCell { frame: 0 });
+    assert_eq!(error.kind(), &GeometryErrorKind::MissingCell { frame: 0 });
     assert_eq!(points(&without_cell), points(&before));
 }
 
@@ -146,7 +147,7 @@ fn skewed_and_partly_periodic_cells_take_the_shortest_bond_image() {
 fn a_failure_names_its_cause_and_changes_nothing() {
     let without_cell = structure("CC", &[[0.9, 0.0, 0.0], [0.1, 0.0, 0.0]], None);
     let error = made_whole(&without_cell).unwrap_err();
-    assert_eq!(error, PeriodicError::MissingCell { frame: 0 });
+    assert_eq!(error.kind(), &GeometryErrorKind::MissingCell { frame: 0 });
     assert_eq!(error.to_string(), "Frame 0 has no periodic cell.");
 
     // A ring that winds once around the cell has no finite whole.
@@ -166,8 +167,8 @@ fn a_failure_names_its_cause_and_changes_nothing() {
         .make_whole(0, &mut geometry)
         .unwrap_err();
     assert!(
-        matches!(error, PeriodicError::InconsistentBondImages { frame: 0, bond }
-        if winding.topology().bond(bond).is_some())
+        matches!(error.kind(), GeometryErrorKind::InconsistentBondImages { frame: 0, bond }
+        if winding.topology().bond(*bond).is_some())
     );
     assert_eq!(geometry.positions().values(), points(&winding));
 
@@ -181,7 +182,10 @@ fn a_failure_names_its_cause_and_changes_nothing() {
     let flat = structure("CC", &[[0.0; 3], [0.3, 0.4e-9, 0.0]], Some(cell));
     let error = made_whole(&flat).unwrap_err();
     assert!(
-        matches!(error, PeriodicError::LimitExceeded { frame: 0, .. }),
+        matches!(error.kind(), GeometryErrorKind::Limit(_))
+            && error
+                .to_string()
+                .starts_with("The nearest-image search in frame 0 exceeded its "),
         "{error}"
     );
 }

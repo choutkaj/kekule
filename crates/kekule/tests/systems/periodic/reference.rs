@@ -1,11 +1,11 @@
 //! Imaging molecules onto a reference, on a set and one geometry at a time.
 
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{GeometryError, GeometryErrorKind, TopologyMismatch};
 use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::periodic::{self, MoleculeImager, PeriodicError};
+use kekule::structure::periodic::{self, MoleculeImager};
 use kekule::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
 use kekule::units::Time;
 
@@ -54,7 +54,7 @@ fn close(actual: &[Point3], expected: &[[f64; 3]]) {
 
 /// Images a copy of `set[frame]` onto `set[reference]`, checking that the
 /// copy keeps the frame's cell and atom count.
-fn imaged(set: &StructureSet, frame: usize, reference: usize) -> Result<Geometry, PeriodicError> {
+fn imaged(set: &StructureSet, frame: usize, reference: usize) -> Result<Geometry, GeometryError> {
     let imager = MoleculeImager::new(set.shared_topology());
     let mut buffer = set.geometries()[frame].clone();
     imager.image_onto(frame, &mut buffer, &set.get(reference).unwrap())?;
@@ -189,15 +189,17 @@ fn imaging_onto_a_reference_requires_the_frame_cell_and_is_transactional() {
     let mut buffer = set.geometries()[1].clone();
     let snapshot = format!("{buffer:?}");
     assert_eq!(
-        imager.image_onto(1, &mut buffer, &set.get(0).unwrap()),
-        Err(PeriodicError::MissingCell { frame: 1 })
+        imager
+            .image_onto(1, &mut buffer, &set.get(0).unwrap())
+            .map_err(|error| error.kind().clone()),
+        Err(GeometryErrorKind::MissingCell { frame: 1 })
     );
     assert_eq!(format!("{buffer:?}"), snapshot);
     let mut loaded = set.clone();
     let reference = set.get(0).unwrap().to_structure();
     assert_eq!(
-        periodic::image_onto(&mut loaded, &reference),
-        Err(PeriodicError::MissingCell { frame: 1 })
+        periodic::image_onto(&mut loaded, &reference).map_err(|error| error.kind().clone()),
+        Err(GeometryErrorKind::MissingCell { frame: 1 })
     );
     assert_eq!(format!("{loaded:?}"), format!("{set:?}"));
 
@@ -215,13 +217,21 @@ fn imaging_onto_a_reference_requires_the_frame_cell_and_is_transactional() {
     let mut buffer = set.geometries()[0].clone();
     let snapshot = format!("{buffer:?}");
     assert_eq!(
-        imager.image_onto(0, &mut buffer, &foreign.get(0).unwrap()),
-        Err(PeriodicError::TopologyMismatch(TopologyMismatch::Reference))
+        imager
+            .image_onto(0, &mut buffer, &foreign.get(0).unwrap())
+            .map_err(|error| error.kind().clone()),
+        Err(GeometryErrorKind::TopologyMismatch(
+            TopologyMismatch::Reference
+        ))
     );
     let mut unbound = Geometry::new(Positions::zeros(3));
     assert_eq!(
-        imager.image_onto(4, &mut unbound, &set.get(0).unwrap()),
-        Err(PeriodicError::TopologyMismatch(TopologyMismatch::Frame(4)))
+        imager
+            .image_onto(4, &mut unbound, &set.get(0).unwrap())
+            .map_err(|error| error.kind().clone()),
+        Err(GeometryErrorKind::TopologyMismatch(
+            TopologyMismatch::Frame(4)
+        ))
     );
     assert_eq!(unbound, Geometry::new(Positions::zeros(3)));
     assert_eq!(format!("{buffer:?}"), snapshot);

@@ -2,13 +2,16 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use kekule::perception::{Perceived, Perception};
-use kekule::{diagnostics::Severity, smiles, stereo};
+use kekule::{
+    diagnostics::{EditErrorKind, Severity},
+    smiles, stereo,
+};
 use kekule::{
     stereo::{
         cleanup::StereoCandidate, DoubleBondOrientation, StereoCarrier, StereoDescriptor,
         StereoElement, StereoElementKind,
     },
-    topology::{Topology, TopologyEditError, TopologyEditor},
+    topology::{Topology, TopologyEditor},
 };
 
 use crate::support::issue_messages;
@@ -272,8 +275,10 @@ fn contradictory_double_bond_assertions_are_rejected_before_export() {
     let mut editor = original.into_editor();
     let before = editor.clone();
     assert!(matches!(
-        editor.add_stereo_element(opposite),
-        Err(TopologyEditError::InvalidStereo(_))
+        editor
+            .add_stereo_element(opposite)
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::InvalidStereo(_))
     ));
     assert_eq!(editor, before);
 
@@ -559,9 +564,7 @@ fn marks_on_both_sides_of_a_carbonyl_belong_to_its_neighbors() {
     for source in [r"C/C(\F)=C/F", r"CN1c2ccccc2C(C)(C)/C1=C\C=C\C(/C)=C/C=O"] {
         let error = smiles::to_topology(source).expect_err(source);
         assert!(
-            kekule::diagnostics::ErrorChain::new(&error)
-                .to_string()
-                .contains("conflicting directional marks"),
+            crate::support::error_chain(&error).contains("conflicting directional marks"),
             "{source}: {error}"
         );
     }

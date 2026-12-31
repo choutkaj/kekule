@@ -5,8 +5,8 @@ use crate::provenance::StructureProvenance;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail};
-use crate::structure::{Geometry, StructureSet, StructureSetError};
+use crate::diagnostics::{DiagnosticKind, EditError, Format, FormatError, FormatErrorDetail};
+use crate::structure::{Geometry, StructureSet};
 
 use super::types::{
     structure_set_error, StructureInterpretation, StructureSetInterpretOptions,
@@ -154,7 +154,7 @@ fn inconsistent_dense_atom_order(model_id: String) -> FormatError {
     )
 }
 
-fn assembly_error(error: StructureSetError) -> FormatError {
+fn assembly_error(error: EditError) -> FormatError {
     FormatError::interpret(
         Format::Mmcif,
         DiagnosticKind::Chemistry,

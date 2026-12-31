@@ -10,6 +10,7 @@ mod clustering_runs;
 mod correspondence_checks;
 mod correspondence_fits;
 mod dssp;
+mod errors;
 mod frames;
 mod interaction_criteria;
 mod interactions;

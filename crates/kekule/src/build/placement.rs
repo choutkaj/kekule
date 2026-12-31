@@ -158,18 +158,24 @@ pub(crate) use fusion::{
     FusionOrders,
 };
 pub(crate) use names::{fragment_names, residue_names, NameAllocator, ResidueNames};
+pub(crate) use reports::{
+    degenerate_neighbors, fragment_atom_without_hydrogen, fusion_at_hydrogen,
+    fusion_atom_without_hydrogen, fusion_bond_order, hydrogen_count_overflow, hydrogen_limit,
+    invalid_direction, invalid_valence, no_free_position, no_movable_branches, not_double_bond,
+    not_replaceable_hydrogen, not_ring_fragment, ring_bond, shared_fusion_bond, stereo_hydrogen,
+    stereo_placement, trans_fusion_bond, unknown_bond_length, unknown_fragment,
+    unsupported_geometry,
+};
 pub use reports::{
-    AttachedAtom, AttachedFragment, AttachmentSite, FusedFragment, PlacedFragment, PlacementError,
-    SettledAtom, SettledAtomsReport, SettledBond, SettledBondsReport,
+    AttachedAtom, AttachedFragment, AttachmentSite, FusedFragment, PlacedFragment, SettledAtom,
+    SettledAtomsReport, SettledBond, SettledBondsReport,
 };
 pub(crate) use sites::{
     clearance, clearest_sites, fit_shape, free_sites, perpendicular, smallest_angle, unit,
     Rotation, SiteQuery,
 };
 pub(crate) use valences::builder_max_valence;
-pub use valences::{
-    builder_charges, builder_hydrogen_count, builder_valences, BuilderValenceError,
-};
+pub use valences::{builder_charges, builder_hydrogen_count, builder_valences};
 
 #[cfg(doc)]
 use crate::topology::TopologyEditor;

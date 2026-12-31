@@ -362,7 +362,7 @@ fn periodic_grids_agree_with_brute_force() {
                     .try_any_near(&query, |point, index| {
                         assert_eq!(*point, points[index]);
                         visited.push(index);
-                        Ok::<_, PeriodicCellError>(false)
+                        Ok::<_, GeometryError>(false)
                     })
                     .unwrap();
                 assert!(!found);
@@ -393,7 +393,7 @@ fn periodic_grids_agree_with_brute_force() {
                         if hit {
                             stopped = Some(index);
                         }
-                        Ok::<_, PeriodicCellError>(hit)
+                        Ok::<_, GeometryError>(hit)
                     })
                     .unwrap();
                 assert_eq!(any, first.is_some());
@@ -408,19 +408,19 @@ fn periodic_grids_reject_points_they_cannot_wrap() {
     let lattice = lattices().remove(0);
     assert_eq!(
         PointGrid::<()>::periodic(&lattice, 0.0).unwrap_err(),
-        PeriodicCellError::NumericalFailure
+        GeometryError::cell_numerical_failure()
     );
     let mut grid = PointGrid::periodic(&lattice, 0.5).unwrap();
     let far = Point3::new(1.0e20, 0.0, 0.0);
     assert_eq!(
         grid.insert(far, ()).unwrap_err(),
-        PeriodicCellError::NumericalFailure
+        GeometryError::cell_numerical_failure()
     );
     assert!(grid.is_empty());
     grid.insert(Point3::origin(), ()).unwrap();
     assert_eq!(
-        grid.try_any_near(&far, |_, ()| Ok::<_, PeriodicCellError>(true)),
-        Err(PeriodicCellError::NumericalFailure)
+        grid.try_any_near(&far, |_, ()| Ok::<_, GeometryError>(true)),
+        Err(GeometryError::cell_numerical_failure())
     );
     assert!(!grid.any_near(&far, |_, ()| true));
     assert!(grid.any_near(&Point3::new(0.1, 0.0, 0.0), |_, ()| true));

@@ -2,10 +2,10 @@
 //! coordinates.
 
 use kekule::bond_orders::{
-    assign_bond_orders, assign_listed_bond_orders, infer_bond_orders, BondOrderError,
-    BondOrderIssue, BondOrderOptions, HydrogenCompleteness,
+    assign_bond_orders, assign_listed_bond_orders, infer_bond_orders, BondOrderIssue,
+    BondOrderOptions, HydrogenCompleteness,
 };
-use kekule::diagnostics::Severity;
+use kekule::diagnostics::{ChemistryErrorKind, Severity};
 use kekule::formats::StructureInterpretOptions;
 use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
@@ -715,7 +715,10 @@ fn molecule_assignment_fails_without_changing_the_draft() {
 
     let short = support::positions(vec![Point3::new(0.0, 0.0, 0.0)]);
     let error = assign_bond_orders(&molecule, &short, &options).unwrap_err();
-    assert!(matches!(error, BondOrderError::PositionCountMismatch(_)));
+    assert!(matches!(
+        error.kind(),
+        ChemistryErrorKind::LengthMismatch(_)
+    ));
 
     let error = assign_bond_orders(
         &molecule,
@@ -726,7 +729,10 @@ fn molecule_assignment_fails_without_changing_the_draft() {
         },
     )
     .unwrap_err();
-    assert!(matches!(error, BondOrderError::SearchLimit(_)), "{error:?}");
+    assert!(
+        matches!(error.kind(), ChemistryErrorKind::Limit(_)),
+        "{error:?}"
+    );
     assert_eq!(
         error.to_string(),
         "Bond order assignment exceeds its search limit. Raise the limit."
@@ -802,7 +808,7 @@ fn a_structure_draft_is_assigned_for_the_listed_atoms_alone() {
         &options,
     )
     .unwrap_err();
-    assert_eq!(error, BondOrderError::InvalidAtom { index: 2 });
+    assert_eq!(error.kind(), &ChemistryErrorKind::InvalidListedAtom(2));
     assert_eq!(
         error.to_string(),
         "Listed atom 3 is not in the topology, or is listed twice."

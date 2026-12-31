@@ -10,7 +10,7 @@ use super::{
     NATIVE_MAGIC,
 };
 use crate::crc32::Crc32;
-use crate::diagnostics::{counted, DiagnosticKind, Format, FormatError};
+use crate::diagnostics::{Count, DiagnosticKind, Format, FormatError};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
     AtomRadical, AxisOrientation, BondOrder, DoubleBondOrientation, ImplicitHydrogens,
@@ -55,8 +55,24 @@ pub(crate) fn write_native_to<'a>(
                 DiagnosticKind::Inconsistent,
                 format!(
                     "The structure set has {} and {}. Give one record per geometry.",
-                    counted(geometries, "geometry", "geometries"),
-                    counted(provenance.len(), "provenance record", "provenance records"),
+                    format_args!(
+                        "{} {}",
+                        Count(geometries),
+                        if geometries == 1 {
+                            "geometry"
+                        } else {
+                            "geometries"
+                        }
+                    ),
+                    format_args!(
+                        "{} {}",
+                        Count(provenance.len()),
+                        if provenance.len() == 1 {
+                            "provenance record"
+                        } else {
+                            "provenance records"
+                        }
+                    ),
                 ),
             ));
         }

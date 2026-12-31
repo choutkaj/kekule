@@ -126,7 +126,7 @@ atom of those copies up in a grid of cells of the distance over the model's
 atoms. Mates come in the order of copies, by operation and then cells along
 a, b and c, and within a copy in the order of the structure's atoms, on any
 number of threads. A search that would visit more than a million copies is
-refused (`CrystalError::CopyLimit`), as a distance of many cells is.
+refused (a `GeometryError` of kind `Limit`), as a distance of many cells is.
 
 An atom on a special position is its own image under the operations of its
 site: an image within 0.5 Å of its own source atom is that atom and never a
@@ -160,7 +160,7 @@ its atom takes an implicit hydrogen, as in any subset; `Molecules` cuts
 nothing and can copy a whole chain for one contact. The result has no cell.
 
 A copy by an improper operation, one with a mirror or an inversion, is
-refused (`CrystalError::ImproperCopy`): the represented stereo of its
+refused (`GeometryErrorKind::ImproperCopy`): the represented stereo of its
 molecules would be the mirror image's. The space groups of proteins and
 nucleic acids have none; `SpaceGroup::is_sohncke` tells. The mates of such a
 copy are still found, with their positions.

@@ -1,76 +1,60 @@
-use crate::molecule::PerceptionError;
-use std::fmt;
+//! The failures of tautomer enumeration, as [`ChemistryError`]s.
 
-use crate::algorithms::HydrogenTransformError;
-use crate::diagnostics::FormatError;
-use crate::failure::{Cancelled, LimitExceeded};
+use std::error::Error;
+
+use crate::diagnostics::{Cancelled, ChemistryError, ChemistryErrorKind, LimitExceeded};
 use crate::topology::AtomIndex;
-use crate::topology::TopologyEditError;
 
-/// Tautomers could not be enumerated.
-#[derive(Debug, Clone)]
-pub enum TautomerError {
-    /// [`TautomerOptions::fixed_atoms`](super::TautomerOptions::fixed_atoms)
-    /// or [`TautomerOptions::mobile_atoms`](super::TautomerOptions::mobile_atoms)
-    /// names an atom the molecule does not have.
-    InvalidAtom(AtomIndex),
-    /// The molecule's hydrogen atoms could not be read as hydrogen counts;
-    /// see the source.
-    Hydrogens(Box<HydrogenTransformError>),
-    /// Perceiving the molecule or a tautomer failed; see the source.
-    Perception(Box<PerceptionError>),
-    /// A tautomer has no canonical SMILES, by which tautomers are compared;
-    /// see the source.
-    Identity(Box<FormatError>),
-    /// A tautomer could not be published; see the source.
-    Publication(TopologyEditError),
-    /// Ranking the atoms of a tautomer exceeded a built-in limit.
-    LimitExceeded(LimitExceeded),
-    /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
-    /// the enumeration.
-    Cancelled(Cancelled),
+/// The options fix or free `atom`, which the molecule does not have.
+pub(super) fn invalid_atom(atom: AtomIndex) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::MissingAtom(atom),
+        format!("Cannot restrict tautomers to or from {atom}. The molecule does not have it."),
+    )
 }
 
-impl From<Cancelled> for TautomerError {
-    fn from(cancelled: Cancelled) -> Self {
-        Self::Cancelled(cancelled)
-    }
+/// The molecule's hydrogen atoms could not be read as hydrogen counts.
+pub(super) fn hydrogens(error: impl Error + Send + Sync + 'static) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Hydrogens,
+        "Cannot count the hydrogens of the molecule.",
+    )
+    .with_source(error)
 }
 
-impl fmt::Display for TautomerError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidAtom(atom) => write!(
-                formatter,
-                "Cannot restrict tautomers to or from {atom}. The molecule does not have it."
-            ),
-            Self::Hydrogens(_) => {
-                formatter.write_str("Cannot count the hydrogens of the molecule.")
-            }
-            Self::Perception(_) => formatter.write_str("Cannot perceive a tautomer."),
-            Self::Identity(_) => formatter.write_str("Cannot compare tautomers."),
-            Self::Publication(_) => formatter.write_str("Cannot build a tautomer."),
-            Self::LimitExceeded(limit) => {
-                write!(
-                    formatter,
-                    "Tautomer enumeration exceeded its {}.",
-                    limit.describe()
-                )
-            }
-            Self::Cancelled(_) => formatter.write_str("Tautomer enumeration stopped."),
-        }
-    }
+/// Perceiving the molecule or a tautomer failed.
+pub(super) fn perception(error: impl Error + Send + Sync + 'static) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Perception,
+        "Cannot perceive a tautomer.",
+    )
+    .with_source(error)
 }
 
-impl std::error::Error for TautomerError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::InvalidAtom(_) | Self::LimitExceeded(_) => None,
-            Self::Hydrogens(error) => Some(error.as_ref()),
-            Self::Perception(error) => Some(error.as_ref()),
-            Self::Identity(error) => Some(error.as_ref()),
-            Self::Publication(error) => Some(error),
-            Self::Cancelled(cancelled) => Some(cancelled),
-        }
-    }
+/// A tautomer has no canonical SMILES, by which tautomers are compared.
+pub(super) fn identity(error: impl Error + Send + Sync + 'static) -> ChemistryError {
+    ChemistryError::new(ChemistryErrorKind::Identity, "Cannot compare tautomers.")
+        .with_source(error)
+}
+
+/// A tautomer could not be published.
+pub(super) fn publication(error: impl Error + Send + Sync + 'static) -> ChemistryError {
+    ChemistryError::new(ChemistryErrorKind::Edit, "Cannot build a tautomer.").with_source(error)
+}
+
+/// Ranking the atoms of a tautomer exceeded a built-in limit.
+pub(super) fn limit(limit: LimitExceeded) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Limit(limit),
+        format!("Tautomer enumeration exceeded its {}.", limit.describe()),
+    )
+}
+
+/// The run's cancellation stopped the enumeration.
+pub(super) fn cancelled(cancelled: Cancelled) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Cancelled,
+        "Tautomer enumeration stopped.",
+    )
+    .with_source(cancelled)
 }

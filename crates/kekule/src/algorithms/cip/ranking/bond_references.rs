@@ -42,12 +42,11 @@ pub(crate) fn bond_reference_atoms(
         return Ok((left[0] != right[0]).then_some([left[0], b, c, right[0]]));
     }
     if let Err(error) = crate::molecule::validate_represented_stereo(mol.graph()) {
+        let crate::diagnostics::EditErrorKind::InvalidStereo(violations) = error.kind() else {
+            unreachable!("stereo validation fails only with violations")
+        };
         return Err(RankingError::InvalidStereo {
-            violation: error
-                .violations
-                .into_iter()
-                .next()
-                .expect("validation violation"),
+            violation: violations.first().cloned().expect("validation violation"),
         });
     }
     // A single available reference needs no ranking. Otherwise ligand expansion

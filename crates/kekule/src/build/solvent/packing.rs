@@ -1,6 +1,6 @@
 use super::neighbors::Neighbors;
 use super::*;
-use crate::diagnostics::{CapacityExceeded, Countable};
+use crate::diagnostics::Countable;
 use crate::{
     math::{Lattice, PeriodicCell, Vector3},
     molecule::{Atom, BondOrder, Element, VanDerWaalsRadiusSource},
@@ -37,28 +37,45 @@ struct Water {
 pub(super) fn solvate(
     structure: &mut Structure,
     options: &SolventOptions,
-) -> Result<SolventReport, SystemBuildError> {
-    let cell = *structure.cell().ok_or(SystemBuildError::MissingCell)?;
+) -> Result<SolventReport, AnalysisError> {
+    let cell = *structure.cell().ok_or_else(|| {
+        AnalysisError::new(
+            AnalysisErrorKind::MissingCell,
+            "The structure has no periodic cell.",
+        )
+    })?;
     if cell.periodic_axes() != [true; 3] {
-        return Err(SystemBuildError::NotFullyPeriodic);
+        return Err(not_fully_periodic());
     }
-    let geometry = Lattice::new(cell)?;
-    let shortest = geometry.shortest_translation()?.norm();
+    let geometry = Lattice::new(cell).map_err(AnalysisError::geometry)?;
+    let shortest = geometry
+        .shortest_translation()
+        .map_err(AnalysisError::geometry)?
+        .norm();
     if shortest < WATER_RADIUS {
-        return Err(SystemBuildError::NoSolventSpace);
+        return Err(AnalysisError::new(
+            AnalysisErrorKind::NoSolventSpace,
+            "No water fits in the cell without clashing with the solute.",
+        ));
     }
     let ionic_strength = options.ionic_strength;
     if !ionic_strength.is_finite() || ionic_strength < 0.0 {
-        return Err(SystemBuildError::InvalidIonicStrength);
+        return Err(AnalysisError::new(
+            AnalysisErrorKind::InvalidOption,
+            "The ionic strength is negative or not finite.",
+        ));
     }
     let ion_separation = options.ion_separation.as_nm();
     if !ion_separation.is_finite() || ion_separation <= 0.0 {
-        return Err(SystemBuildError::InvalidIonSeparation);
+        return Err(AnalysisError::new(
+            AnalysisErrorKind::InvalidOption,
+            "The ion separation is not finite and positive.",
+        ));
     }
     let radii = match &options.solute_radii {
         Some(radii) => {
             if !radii.topology.shares_layout(structure.topology()) {
-                return Err(SystemBuildError::TopologyMismatch(
+                return Err(AnalysisError::topology_mismatch(
                     TopologyMismatch::SoluteRadii,
                 ));
             }
@@ -71,7 +88,14 @@ pub(super) fn solvate(
                 atom.element
                     .van_der_waals_radius_angstrom(VanDerWaalsRadiusSource::Reference)
                     .map(|r| r * 0.1)
-                    .ok_or(SystemBuildError::MissingElementRadius(index))
+                    .ok_or_else(|| {
+                        AnalysisError::new(
+                            AnalysisErrorKind::MissingElementRadius { atom: index },
+                            format!(
+                                "No van der Waals radius is known for the element of {index}. Supply explicit radii."
+                            ),
+                        )
+                    })
             })
             .collect::<Result<Vec<_>, _>>()?,
     };
@@ -91,9 +115,12 @@ pub(super) fn solvate(
         .collect();
     let cutoffs: Vec<_> = radii.iter().map(|r| r + WATER_RADIUS).collect();
     let max_cutoff = cutoffs.iter().copied().fold(WATER_RADIUS, f64::max);
-    let mut solute_search = Neighbors::new(&geometry, max_cutoff)?;
+    let mut solute_search =
+        Neighbors::new(&geometry, max_cutoff).map_err(AnalysisError::geometry)?;
     for &point in &solute {
-        solute_search.insert(point)?;
+        solute_search
+            .insert(point)
+            .map_err(AnalysisError::geometry)?;
     }
     let waters = pack(
         cell,
@@ -103,56 +130,41 @@ pub(super) fn solvate(
         options.max_candidates,
     )?;
     if waters.is_empty() {
-        return Err(SystemBuildError::NoSolventSpace);
+        return Err(AnalysisError::new(
+            AnalysisErrorKind::NoSolventSpace,
+            "No water fits in the cell without clashing with the solute.",
+        ));
     }
     let counterions = if options.neutralize {
-        usize::try_from(charge.unsigned_abs()).map_err(|_| {
-            SystemBuildError::CapacityExceeded(CapacityExceeded::new(Countable::Ion))
-        })?
+        usize::try_from(charge.unsigned_abs()).map_err(|_| capacity(Countable::Ion))?
     } else {
         0
     };
     if counterions > waters.len() {
-        return Err(SystemBuildError::InsufficientIonSites {
-            requested: counterions,
-            placed: waters.len(),
-        });
+        return Err(insufficient_ion_sites(counterions, waters.len()));
     }
     let pairs = ((waters.len() - counterions) as f64 * ionic_strength / 55.4 + 0.5).floor();
     if !pairs.is_finite() || pairs >= usize::MAX as f64 {
-        return Err(SystemBuildError::CapacityExceeded(CapacityExceeded::new(
-            Countable::Ion,
-        )));
+        return Err(capacity(Countable::Ion));
     }
     let pairs = pairs as usize;
     let positive = pairs
         .checked_add(if charge < 0 { counterions } else { 0 })
-        .ok_or(SystemBuildError::CapacityExceeded(CapacityExceeded::new(
-            Countable::Ion,
-        )))?;
+        .ok_or_else(|| capacity(Countable::Ion))?;
     let negative = pairs
         .checked_add(if charge > 0 { counterions } else { 0 })
-        .ok_or(SystemBuildError::CapacityExceeded(CapacityExceeded::new(
-            Countable::Ion,
-        )))?;
+        .ok_or_else(|| capacity(Countable::Ion))?;
     let ion_count = positive
         .checked_add(negative)
-        .ok_or(SystemBuildError::CapacityExceeded(CapacityExceeded::new(
-            Countable::Ion,
-        )))?;
+        .ok_or_else(|| capacity(Countable::Ion))?;
     if ion_count > waters.len() {
-        return Err(SystemBuildError::InsufficientIonSites {
-            requested: ion_count,
-            placed: waters.len(),
-        });
+        return Err(insufficient_ion_sites(ion_count, waters.len()));
     }
     if ion_count > 0 && shortest <= ion_separation {
-        return Err(SystemBuildError::InsufficientIonSites {
-            requested: ion_count,
-            placed: 0,
-        });
+        return Err(insufficient_ion_sites(ion_count, 0));
     }
-    let mut ion_sites = Neighbors::new(&geometry, ion_separation)?;
+    let mut ion_sites =
+        Neighbors::new(&geometry, ion_separation).map_err(AnalysisError::geometry)?;
     // Existing monatomic ions participate in separation checks, but are never replaced.
     let topology = structure.topology();
     for molecule in topology.molecules() {
@@ -163,7 +175,9 @@ pub(super) fn solvate(
             .atom(atom)
             .is_some_and(|value| value.formal_charge != 0);
         if charged || molecule.class() == MoleculeClass::Ion {
-            ion_sites.insert(solute[atom.index()])?;
+            ion_sites
+                .insert(solute[atom.index()])
+                .map_err(AnalysisError::geometry)?;
         }
     }
     let mut order: Vec<_> = (0..waters.len()).collect();
@@ -171,22 +185,22 @@ pub(super) fn solvate(
     let mut selected = Vec::new();
     selected
         .try_reserve(ion_count)
-        .map_err(|_| SystemBuildError::CapacityExceeded(CapacityExceeded::new(Countable::Ion)))?;
+        .map_err(|_| capacity(Countable::Ion))?;
     for index in order {
         if selected.len() == ion_count {
             break;
         }
         let point = waters[index].oxygen;
-        if !ion_sites.any(point, |_, d| d <= ion_separation)? {
-            ion_sites.insert(point)?;
+        if !ion_sites
+            .any(point, |_, d| d <= ion_separation)
+            .map_err(AnalysisError::geometry)?
+        {
+            ion_sites.insert(point).map_err(AnalysisError::geometry)?;
             selected.push(index);
         }
     }
     if selected.len() != ion_count {
-        return Err(SystemBuildError::InsufficientIonSites {
-            requested: ion_count,
-            placed: selected.len(),
-        });
+        return Err(insufficient_ion_sites(ion_count, selected.len()));
     }
     let mut is_ion = vec![false; waters.len()];
     for &index in &selected {
@@ -255,7 +269,7 @@ pub(super) fn solvate(
             append(&mut editor, &ion, chain, component, &[name], index)?;
         }
     }
-    let (topology, map) = editor.publish().map_err(StructureError::from)?;
+    let (topology, map) = editor.publish().map_err(build_failure)?;
     // Added atoms clear velocities and forces, which cover the solute only,
     // and owner values, as the report lists.
     let mut source = structure.clone();
@@ -263,7 +277,9 @@ pub(super) fn solvate(
     geometry.take_velocities();
     geometry.take_forces();
     geometry.properties_mut().owner_mut().clear();
-    *structure = source.edited(topology, &map, &added)?;
+    *structure = source
+        .edited(topology, &map, &added)
+        .map_err(build_failure)?;
     Ok(report)
 }
 
@@ -273,7 +289,7 @@ fn pack(
     solute: &Neighbors<'_>,
     cutoffs: &[f64],
     limit: usize,
-) -> Result<Vec<Water>, SystemBuildError> {
+) -> Result<Vec<Water>, AnalysisError> {
     // AABB of the centered fundamental parallelepiped. Cropping is fractional,
     // so explicit rotated and skewed cells require no restricted vector convention.
     let vectors = cell.vectors();
@@ -286,11 +302,15 @@ fn pack(
     let mut ranges = [(0_i64, 0_i64); 3];
     // Unrepresentable tilings examine more candidates than any limit allows.
     let exceeded = |observed: usize| {
-        SystemBuildError::LimitExceeded(LimitExceeded::new(
+        let limit = LimitExceeded::new(
             Resource::Positions,
             limit,
             observed.max(limit.saturating_add(1)),
-        ))
+        );
+        AnalysisError::new(
+            AnalysisErrorKind::Limit(limit),
+            format!("Solvent tiling exceeded its {}.", limit.describe()),
+        )
     };
     let mut count = 895_usize;
     for i in 0..3 {
@@ -310,7 +330,8 @@ fn pack(
         return Err(exceeded(count));
     }
     let mut waters = Vec::new();
-    let mut water_search = Neighbors::new(geometry, WATER_RADIUS)?;
+    let mut water_search =
+        Neighbors::new(geometry, WATER_RADIUS).map_err(AnalysisError::geometry)?;
     for x in ranges[0].0..=ranges[0].1 {
         for y in ranges[1].0..=ranges[1].1 {
             for z in ranges[2].0..=ranges[2].1 {
@@ -321,19 +342,27 @@ fn pack(
                 );
                 for index in 0..895 {
                     let oxygen = template(index)[0] + shift + displacement([x, y, z], index);
-                    let fractional = geometry.fractional(oxygen - Point3::origin())?;
+                    let fractional = geometry
+                        .fractional(oxygen - Point3::origin())
+                        .map_err(AnalysisError::geometry)?;
                     if fractional.iter().any(|v| *v < -0.5 || *v >= 0.5) {
                         continue;
                     }
-                    if solute.any(oxygen, |i, d| d < cutoffs[i])?
-                        || water_search.any(oxygen, |_, d| d < WATER_RADIUS)?
+                    if solute
+                        .any(oxygen, |i, d| d < cutoffs[i])
+                        .map_err(AnalysisError::geometry)?
+                        || water_search
+                            .any(oxygen, |_, d| d < WATER_RADIUS)
+                            .map_err(AnalysisError::geometry)?
                     {
                         continue;
                     }
-                    waters.try_reserve(1).map_err(|_| {
-                        SystemBuildError::CapacityExceeded(CapacityExceeded::new(Countable::Water))
-                    })?;
-                    water_search.insert(oxygen)?;
+                    waters
+                        .try_reserve(1)
+                        .map_err(|_| capacity(Countable::Water))?;
+                    water_search
+                        .insert(oxygen)
+                        .map_err(AnalysisError::geometry)?;
                     waters.push(Water {
                         oxygen,
                         template: index,
@@ -367,7 +396,7 @@ fn definition(symbol: &str, charge: i8, water: bool) -> Topology {
 }
 
 /// A new chain labeled `prefix` and the first number no chain's label has.
-fn new_chain(editor: &mut TopologyEditor, prefix: &str) -> Result<ChainIndex, SystemBuildError> {
+fn new_chain(editor: &mut TopologyEditor, prefix: &str) -> Result<ChainIndex, AnalysisError> {
     let mut suffix = 1_u64;
     loop {
         let label = format!("{prefix}{suffix}");
@@ -375,9 +404,7 @@ fn new_chain(editor: &mut TopologyEditor, prefix: &str) -> Result<ChainIndex, Sy
             .chain_indices()
             .any(|chain| editor.chain_label_id(chain) == Some(label.as_str()))
         {
-            return Ok(editor
-                .add_chain(label, None)
-                .map_err(StructureError::from)?);
+            return editor.add_chain(label, None).map_err(build_failure);
         }
         suffix += 1;
     }
@@ -392,7 +419,7 @@ fn append(
     residue_name: &str,
     names: &[&str],
     index: usize,
-) -> Result<(), SystemBuildError> {
+) -> Result<(), AnalysisError> {
     let residue = editor
         .add_residue(
             chain,
@@ -401,16 +428,16 @@ fn append(
             Some((index + 1).to_string()),
             None,
         )
-        .map_err(StructureError::from)?;
-    let map = editor.append(species).map_err(StructureError::from)?;
+        .map_err(build_failure)?;
+    let map = editor.append(species).map_err(build_failure)?;
     for (atom, &name) in species.atom_ids().zip(names) {
         let atom = map.atom(atom).expect("appended atoms survive");
         editor
             .set_atom_residue(atom, Some(residue))
-            .map_err(StructureError::from)?;
+            .map_err(build_failure)?;
         editor
             .set_label_atom_name(atom, Some(name))
-            .map_err(StructureError::from)?;
+            .map_err(build_failure)?;
     }
     Ok(())
 }
@@ -462,11 +489,21 @@ fn shuffle<T>(values: &mut [T], mut state: u64) {
 
 // Reject offsets that cannot retain the local placement to 1e-8 nm. Checking
 // every atom also protects internal water geometry from cancellation on translation.
-fn translated(origin: Point3, local: Point3) -> Result<Point3, SystemBuildError> {
+fn translated(origin: Point3, local: Point3) -> Result<Point3, AnalysisError> {
     let delta = local - Point3::origin();
     let placed = origin + delta;
     if !placed.is_finite() || ((placed - origin) - delta).norm() > 1e-8 {
-        return Err(PeriodicCellError::NumericalFailure.into());
+        return Err(AnalysisError::geometry(
+            GeometryError::cell_numerical_failure(),
+        ));
     }
     Ok(placed)
+}
+
+/// The error of a cell that is not periodic along all three axes.
+pub(super) fn not_fully_periodic() -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::NotFullyPeriodic,
+        "The cell is not periodic along all three axes.",
+    )
 }

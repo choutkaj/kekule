@@ -4,7 +4,7 @@ mod cumulated_chain;
 mod violation;
 
 pub use cumulated_chain::{CumulatedChain, CumulatedChainCenter};
-pub use violation::{StereoValidationError, StereoViolation};
+pub use violation::StereoViolation;
 
 /// A canonical local stereochemical assertion.
 ///

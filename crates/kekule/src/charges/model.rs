@@ -6,8 +6,8 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use super::ChargeError;
-use crate::properties::{NamespacedName, NamespacedNameError};
+use crate::diagnostics::{ChemistryError, EditError};
+use crate::properties::NamespacedName;
 use crate::topology::Molecule;
 
 /// A model that assigns partial charges to the atoms of one molecule.
@@ -31,9 +31,11 @@ use crate::topology::Molecule;
 /// - Kekule checks the count, finiteness, and the molecule's charge sum
 ///   against its formal charge, and fails rather than correcting anything.
 ///   A model whose raw sum differs corrects it before returning.
-/// - The model reports its own failures as [`ChargeError::Model`], keeping
-///   its error as the source, and does not panic. [`ChargeError::model`]
-///   builds one; [`assign`](super::assign) adds the molecule.
+/// - The model reports its own failures as a [`ChemistryError`] of kind
+///   [`ChargeModel`](crate::diagnostics::ChemistryErrorKind::ChargeModel),
+///   keeping its error as the source, and does not panic.
+///   [`ChemistryError::charge_model`] builds one; [`assign`](super::assign)
+///   adds the molecule.
 ///
 /// # Known limit
 ///
@@ -49,12 +51,11 @@ pub trait ChargeModel {
     ///
     /// # Errors
     ///
-    /// [`ChargeError::Model`] for any failure of the model.
-    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError>;
+    /// A [`ChemistryError`] of kind
+    /// [`ChargeModel`](crate::diagnostics::ChemistryErrorKind::ChargeModel)
+    /// for any failure of the model.
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError>;
 }
-
-/// The error type a [`ChargeError::Model`] keeps as its source.
-pub(crate) type ErrorSource = dyn std::error::Error + Send + Sync;
 
 /// The charges a [`ChargeModel`] computed for one molecule, before Kekule
 /// checks them.
@@ -107,7 +108,7 @@ impl MoleculeCharges {
 ///
 /// const GASTEIGER: ChargeModelName = ChargeModelName::from_static("kekule.gasteiger");
 /// assert_eq!(GASTEIGER.as_str(), "kekule.gasteiger");
-/// # Ok::<(), kekule::properties::NamespacedNameError>(())
+/// # Ok::<(), kekule::diagnostics::EditError>(())
 /// ```
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ChargeModelName(NamespacedName);
@@ -117,8 +118,8 @@ impl ChargeModelName {
     ///
     /// # Errors
     ///
-    /// [`NamespacedNameError`] for text that is not a namespaced name.
-    pub fn new(name: impl Into<Cow<'static, str>>) -> Result<Self, NamespacedNameError> {
+    /// An [`EditError`] for text that is not a namespaced name.
+    pub fn new(name: impl Into<Cow<'static, str>>) -> Result<Self, EditError> {
         NamespacedName::new(name).map(Self)
     }
 
@@ -168,9 +169,9 @@ impl AsRef<str> for ChargeModelName {
 
 /// Parses the text that [`ChargeModelName::as_str`] returns.
 impl FromStr for ChargeModelName {
-    type Err = NamespacedNameError;
+    type Err = EditError;
 
-    fn from_str(name: &str) -> Result<Self, NamespacedNameError> {
+    fn from_str(name: &str) -> Result<Self, EditError> {
         name.parse().map(Self)
     }
 }

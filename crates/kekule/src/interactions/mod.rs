@@ -99,7 +99,6 @@ pub use occupancy::{
     HydrogenBondKey, HydrogenBondOccupancy, HydrogenBondOccupancyAccumulator, InteractionAtom,
 };
 pub use records::{
-    Interaction, InteractionAngle, InteractionEnd, InteractionError, InteractionKind,
-    InteractionRole, Interactions,
+    Interaction, InteractionAngle, InteractionEnd, InteractionKind, InteractionRole, Interactions,
 };
 pub use search::{find_interactions_between, find_interactions_within, InteractionSide};

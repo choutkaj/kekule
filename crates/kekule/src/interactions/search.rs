@@ -1,6 +1,6 @@
 //! The geometric search of one structure, or two.
 
-use crate::diagnostics::TopologyMismatch;
+use crate::diagnostics::{AnalysisError, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -15,9 +15,12 @@ use crate::units::{Angle, Length};
 use super::criteria::Canonical;
 use super::features::{ring_geometry, InteractionFeatures};
 use super::{
-    Interaction, InteractionAngle, InteractionCriteria, InteractionEnd, InteractionError,
-    InteractionKind, InteractionRole, Interactions,
+    Interaction, InteractionAngle, InteractionCriteria, InteractionEnd, InteractionKind,
+    InteractionRole, Interactions,
 };
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 /// Candidate pairs at most this many are measured pair by pair; more search
 /// a grid of one list.
@@ -39,21 +42,21 @@ impl<'a> InteractionSide<'a> {
     ///
     /// # Errors
     ///
-    /// [`InteractionError::TopologyMismatch`] when `structure` or `atoms`
+    /// [`AnalysisErrorKind::TopologyMismatch`] when `structure` or `atoms`
     /// does not share the features' topology layout.
     pub fn new(
         features: &'a InteractionFeatures,
         structure: &'a (impl AsStructureView + ?Sized),
         atoms: &'a AtomSelection,
-    ) -> Result<Self, InteractionError> {
+    ) -> Result<Self, AnalysisError> {
         let structure = structure.as_structure_view();
         if !structure.topology().shares_layout(features.topology()) {
-            return Err(InteractionError::TopologyMismatch(
+            return Err(AnalysisError::topology_mismatch(
                 TopologyMismatch::Structure,
             ));
         }
         if !atoms.topology().shares_layout(features.topology()) {
-            return Err(InteractionError::TopologyMismatch(
+            return Err(AnalysisError::topology_mismatch(
                 TopologyMismatch::Selection,
             ));
         }
@@ -109,16 +112,16 @@ impl<'a> InteractionSide<'a> {
 ///
 /// # Errors
 ///
-/// [`InteractionError::TopologyMismatch`] when `structure`, `first`, or
+/// [`AnalysisErrorKind::TopologyMismatch`] when `structure`, `first`, or
 /// `second` does not share the features' topology layout, and
-/// [`InteractionError::InvalidCriterion`] for an invalid criterion.
+/// [`AnalysisErrorKind::InvalidCriterion`] for an invalid criterion.
 pub fn find_interactions_within(
     features: &InteractionFeatures,
     structure: &(impl AsStructureView + ?Sized),
     first: &AtomSelection,
     second: &AtomSelection,
     criteria: &InteractionCriteria,
-) -> Result<Interactions, InteractionError> {
+) -> Result<Interactions, AnalysisError> {
     let canonical = criteria.canonical()?;
     let first = InteractionSide::new(features, structure, first)?;
     let second = InteractionSide::new(features, structure, second)?;
@@ -138,12 +141,12 @@ pub fn find_interactions_within(
 ///
 /// # Errors
 ///
-/// [`InteractionError::InvalidCriterion`] for an invalid criterion.
+/// [`AnalysisErrorKind::InvalidCriterion`] for an invalid criterion.
 pub fn find_interactions_between(
     first: &InteractionSide<'_>,
     second: &InteractionSide<'_>,
     criteria: &InteractionCriteria,
-) -> Result<Interactions, InteractionError> {
+) -> Result<Interactions, AnalysisError> {
     let canonical = criteria.canonical()?;
     Ok(Search::new(first, second, false, canonical).run(criteria))
 }

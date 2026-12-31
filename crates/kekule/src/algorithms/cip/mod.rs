@@ -1,6 +1,7 @@
-use crate::algorithms::StereoError;
-use crate::failure::LimitExceeded;
-use crate::molecule::{StereoValidationError, StereoViolation, UnknownHydrogenCount};
+use crate::diagnostics::ChemistryError;
+use crate::diagnostics::EditError;
+use crate::diagnostics::LimitExceeded;
+use crate::molecule::{StereoViolation, UnknownHydrogenCount};
 use std::fmt;
 
 use crate::molecule::*;
@@ -12,7 +13,7 @@ type CipResult<T> = Result<T, CipAssignmentFailure>;
 type RankingResult<T> = Result<T, RankingError>;
 
 /// Failure to compare rooted ligands without assigning a stereo descriptor,
-/// which the public API reports as a [`StereoError`]. A resource limit or
+/// which the public API reports as a [`ChemistryError`](crate::diagnostics::ChemistryError). A resource limit or
 /// unresolved comparison is never an equal-priority result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RankingError {
@@ -25,20 +26,21 @@ pub(crate) enum RankingError {
     UnknownHydrogenCount(UnknownHydrogenCount),
 }
 
-impl From<RankingError> for StereoError {
-    fn from(error: RankingError) -> Self {
-        match error {
-            RankingError::LimitExceeded(limit) => Self::LimitExceeded(limit),
-            RankingError::UnresolvedPriority => Self::UnresolvedPriority,
-            RankingError::InvalidStereo { violation } => {
-                Self::InvalidStereo(StereoValidationError::new(vec![violation]))
+impl RankingError {
+    /// The stereo failure this ranking failure is reported as, applied
+    /// explicitly where a ranking failure becomes a chemistry error.
+    pub(crate) fn into_stereo(self) -> ChemistryError {
+        use crate::algorithms::stereo_error;
+        match self {
+            Self::LimitExceeded(limit) => stereo_error::limit_exceeded(limit),
+            Self::UnresolvedPriority => stereo_error::unresolved_priority(),
+            Self::InvalidStereo { violation } => {
+                stereo_error::invalid_stereo(EditError::invalid_stereo(violation))
             }
-            RankingError::UnknownHydrogenCount(error) => Self::UnknownHydrogenCount(error),
+            Self::UnknownHydrogenCount(error) => ChemistryError::unknown_hydrogen_count(error),
         }
     }
-}
 
-impl RankingError {
     fn for_element(self, element: StereoElementId) -> CipAssignmentFailure {
         match self {
             Self::LimitExceeded(limit) => CipAssignmentFailure::LimitExceeded { element, limit },
@@ -206,8 +208,8 @@ impl fmt::Display for CipAssignmentFailure {
 ///
 /// # Errors
 ///
-/// [`StereoError::TopologyMismatch`] when `perception` was computed for
-/// another topology layout, and [`StereoError::CipAssignment`] listing every
+/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for
+/// another topology layout, and [`ChemistryErrorKind::CipAssignment`](crate::diagnostics::ChemistryErrorKind::CipAssignment) listing every
 /// failure; nothing is installed. Its failures are [`CipAssignmentFailure::InvalidStereo`] for every stereo
 /// validation failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for
 /// every atom with an unknown implicit hydrogen count, else
@@ -218,7 +220,7 @@ pub fn assign_cip_descriptors(
     mol: &Topology,
     perception: &mut Perception,
     options: CipAssignmentOptions,
-) -> Result<CipAssignmentReport, StereoError> {
+) -> Result<CipAssignmentReport, ChemistryError> {
     ranking::assign_cip_descriptors(mol, perception, options)
 }
 
@@ -260,8 +262,8 @@ pub fn assign_cip_descriptors(
 ///
 /// # Errors
 ///
-/// [`StereoError::TopologyMismatch`] when `perception` was computed for
-/// another topology layout, and [`StereoError::CipAssignment`] for a
+/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for
+/// another topology layout, and [`ChemistryErrorKind::CipAssignment`](crate::diagnostics::ChemistryErrorKind::CipAssignment) for a
 /// molecule no element of which can be ranked soundly; nothing is installed. Its failures are
 /// [`CipAssignmentFailure::InvalidStereo`] for every stereo validation
 /// failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom
@@ -270,7 +272,7 @@ pub fn assign_rankable_cip_descriptors(
     mol: &Topology,
     perception: &mut Perception,
     options: CipAssignmentOptions,
-) -> Result<CipAssignmentReport, StereoError> {
+) -> Result<CipAssignmentReport, ChemistryError> {
     ranking::assign_rankable_cip_descriptors(mol, perception, options)
 }
 

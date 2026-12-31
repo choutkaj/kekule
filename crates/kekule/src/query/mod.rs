@@ -10,7 +10,7 @@
 //! ([`AtomExpression`], [`BondExpression`]) over primitive [`AtomPredicate`]s
 //! and [`BondPredicate`]s, including recursive subqueries. Build a graph
 //! programmatically with [`QueryGraphBuilder`], which rejects invalid edits with
-//! [`QueryGraphError`]; expression and graph sizes are bounded by the `MAX_*`
+//! a [`ChemistryError`](crate::diagnostics::ChemistryError); expression and graph sizes are bounded by the `MAX_*`
 //! constants. Local stereo requirements are [`QueryStereoConstraint`]s, and
 //! enhanced stereo relationships are [`QueryStereoGroup`]s.
 //!
@@ -57,11 +57,10 @@ mod stereo;
 
 pub use expression::{
     AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryExpression,
-    QueryExpressionError,
 };
 pub(crate) use graph::MAX_QUERY_RECURSION_DEPTH;
 pub use graph::{
-    QueryAtom, QueryAtomId, QueryBond, QueryBondId, QueryGraph, QueryGraphBuilder, QueryGraphError,
+    QueryAtom, QueryAtomId, QueryBond, QueryBondId, QueryGraph, QueryGraphBuilder,
     QueryStereoViolation,
 };
 pub use stereo::{QueryStereoConstraint, QueryStereoGroup};

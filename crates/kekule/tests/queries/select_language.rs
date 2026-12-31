@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use kekule::diagnostics::{DiagnosticKind, Format};
+use kekule::diagnostics::{AnalysisError, AnalysisErrorKind, DiagnosticKind, Format};
 use kekule::math::Point3;
 use kekule::molecule::Element;
 use kekule::parallel::Run;
@@ -15,8 +15,7 @@ use kekule::perception::Perception;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use kekule::select::{
     self, HostRequest, HostRole, HostTerm, HostTermError, HostTermKind, HostValue, ReferencePoints,
-    SelectEvaluateError, SelectEvaluateOptions, SelectParseOptions, SelectionExpr,
-    SelectionResolver,
+    SelectEvaluateOptions, SelectParseOptions, SelectionExpr, SelectionResolver,
 };
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{
@@ -1196,25 +1195,29 @@ fn topology_evaluation_reports_terms_that_need_more() {
         .evaluate(topology.clone(), SelectEvaluateOptions::default())
         .unwrap_err();
     assert!(matches!(
-        error,
-        SelectEvaluateError::RequiresStructure { .. }
+        error.kind(),
+        AnalysisErrorKind::RequiresStructure { .. }
     ));
-    assert_eq!(error.span(), 12..31);
+    assert_eq!(error.span(), Some(12..31));
     assert!(matches!(
-        parse("bfactor > 10").evaluate(topology.clone(), SelectEvaluateOptions::default()),
-        Err(SelectEvaluateError::RequiresStructure { .. })
+        parse("bfactor > 10")
+            .evaluate(topology.clone(), SelectEvaluateOptions::default())
+            .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::RequiresStructure { .. })
     ));
     let unperceived = smiles::to_topology("c1ccccc1O").unwrap();
     let error = parse("aromatic")
         .evaluate(unperceived.clone(), SelectEvaluateOptions::default())
         .unwrap_err();
     assert!(matches!(
-        error,
-        SelectEvaluateError::MissingPerception { .. }
+        error.kind(),
+        AnalysisErrorKind::MissingPerception { .. }
     ));
     assert!(matches!(
-        parse("smarts \"cO\"").evaluate(unperceived, SelectEvaluateOptions::default()),
-        Err(SelectEvaluateError::Smarts { .. })
+        parse("smarts \"cO\"")
+            .evaluate(unperceived, SelectEvaluateOptions::default())
+            .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::SmartsMatch { .. })
     ));
     // Topology-only terms need no structure.
     let names = parse("name SG")
@@ -1314,20 +1317,24 @@ fn boolean_terms_skip_nothing_that_could_fail() {
     ] {
         assert!(
             matches!(
-                on_topology(text),
-                Err(SelectEvaluateError::RequiresStructure { .. })
+                on_topology(text).map_err(|error| error.kind().clone()),
+                Err(AnalysisErrorKind::RequiresStructure { .. })
             ),
             "{text}"
         );
     }
     let unperceived = smiles::to_topology("c1ccccc1O").unwrap();
     assert!(matches!(
-        parse("none and aromatic").evaluate(unperceived.clone(), SelectEvaluateOptions::default()),
-        Err(SelectEvaluateError::MissingPerception { .. })
+        parse("none and aromatic")
+            .evaluate(unperceived.clone(), SelectEvaluateOptions::default())
+            .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::MissingPerception { .. })
     ));
     assert!(matches!(
-        parse("all or property charge > 0").evaluate(unperceived, SelectEvaluateOptions::default()),
-        Err(SelectEvaluateError::UnknownProperty { .. })
+        parse("all or property charge > 0")
+            .evaluate(unperceived, SelectEvaluateOptions::default())
+            .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::UnknownProperty { .. })
     ));
     // Results stay those of every operand.
     let count = |text: &str| on_topology(text).unwrap().len();
@@ -1479,16 +1486,16 @@ fn properties_compare_in_their_units_and_scopes() {
             .unwrap_err()
     };
     assert!(matches!(
-        error("property missing 1"),
-        SelectEvaluateError::UnknownProperty { .. }
+        error("property missing 1").kind(),
+        AnalysisErrorKind::UnknownProperty { .. }
     ));
     assert!(matches!(
-        error("property q > 1 nm"),
-        SelectEvaluateError::PropertyType { .. }
+        error("property q > 1 nm").kind(),
+        AnalysisErrorKind::PropertyType { .. }
     ));
     assert!(matches!(
-        error("property tag 1 nm"),
-        SelectEvaluateError::PropertyType { .. }
+        error("property tag 1 nm").kind(),
+        AnalysisErrorKind::PropertyType { .. }
     ));
 }
 
@@ -1565,20 +1572,20 @@ fn host_terms_resolve_atoms_and_points_across_objects() {
             .unwrap_err()
     };
     assert!(matches!(
-        error("$first", SelectEvaluateOptions::default()),
-        SelectEvaluateError::NoResolver { .. }
+        error("$first", SelectEvaluateOptions::default()).kind(),
+        AnalysisErrorKind::NoResolver { .. }
     ));
     assert!(matches!(
-        error("#9", options),
-        SelectEvaluateError::HostPoints { .. }
+        error("#9", options).kind(),
+        AnalysisErrorKind::HostPoints { .. }
     ));
     assert!(matches!(
-        error("#foreign", options),
-        SelectEvaluateError::HostTopologyMismatch { .. }
+        error("#foreign", options).kind(),
+        AnalysisErrorKind::HostTopologyMismatch { .. }
     ));
     let unknown = error("$nothing", options);
-    assert!(matches!(unknown, SelectEvaluateError::Host { .. }));
-    assert_eq!(unknown.span(), 0..8);
+    assert!(matches!(unknown.kind(), AnalysisErrorKind::Host { .. }));
+    assert_eq!(unknown.span(), Some(0..8));
 }
 
 /// Structures kept apart in one frame, as a viewer holds a receptor and its
@@ -1609,7 +1616,7 @@ impl Scene<'_> {
         }
     }
 
-    fn select(&self, text: &str) -> Result<Vec<usize>, SelectEvaluateError> {
+    fn select(&self, text: &str) -> Result<Vec<usize>, AnalysisError> {
         let options = self.options();
         let selection = parse(text).evaluate_structure(&self.structures[self.current], options)?;
         Ok(selection
@@ -2031,28 +2038,38 @@ fn reference_point_failures_name_the_reference_and_its_span() {
     // resolver evaluates it, on the unperceived one.
     let text = "element O or within 5 of (element N and aromatic)";
     let error = scene.select(text).unwrap_err();
-    let SelectEvaluateError::Host { term, span, source } = &error else {
+    let AnalysisErrorKind::Host { span } = error.kind() else {
         panic!("{error:?}");
     };
-    assert_eq!(term, "element N and aromatic");
+    assert_eq!(
+        error.to_string(),
+        format!("Cannot resolve the term {:?}.", "element N and aromatic")
+    );
     assert_eq!(&text[span.clone()], "(element N and aromatic)");
+    let source = std::error::Error::source(&error)
+        .and_then(|source| source.downcast_ref::<HostTermError>())
+        .expect("the resolver's failure is the source");
     assert_eq!(source.message(), "evaluating on structure 1 failed");
     // The host's evaluation error locates its term in the same text.
     let cause = std::error::Error::source(source)
-        .and_then(|cause| cause.downcast_ref::<SelectEvaluateError>())
+        .and_then(|cause| cause.downcast_ref::<AnalysisError>())
         .expect("the resolver attaches its evaluation error");
     assert!(matches!(
-        cause,
-        SelectEvaluateError::MissingPerception { .. }
+        cause.kind(),
+        AnalysisErrorKind::MissingPerception { .. }
     ));
-    assert_eq!(&text[cause.span()], "aromatic");
+    assert_eq!(&text[cause.span().unwrap()], "aromatic");
 
     // A nested reference fails first, in the evaluated structure's own pass,
     // and names itself.
     let text = "within 5 of (element C and within 3 of aromatic)";
     let error = scene.select(text).unwrap_err();
-    assert!(matches!(&error, SelectEvaluateError::Host { term, .. } if term == "aromatic"));
-    assert_eq!(&text[error.span()], "aromatic");
+    assert!(matches!(error.kind(), AnalysisErrorKind::Host { .. }));
+    assert_eq!(
+        error.to_string(),
+        format!("Cannot resolve the term {:?}.", "aromatic")
+    );
+    assert_eq!(&text[error.span().unwrap()], "aromatic");
 }
 
 #[test]
@@ -2313,7 +2330,7 @@ fn evaluation_stops_at_the_first_term_once_cancelled() {
             .unwrap_err(),
     ] {
         assert!(
-            matches!(&error, SelectEvaluateError::Cancelled { .. }),
+            matches!(error.kind(), AnalysisErrorKind::Cancelled),
             "{error:?}"
         );
         // The whole expression is the first term evaluated.
@@ -2352,9 +2369,9 @@ fn within_and_smarts_stop_inside_the_term_once_cancelled() {
         let polls = Arc::new(AtomicUsize::new(0));
         Cancellation::new(move || polls.fetch_add(1, Ordering::Relaxed) >= 2)
     };
-    let assert_cancelled_at = |error: SelectEvaluateError, expression: &SelectionExpr| {
+    let assert_cancelled_at = |error: AnalysisError, expression: &SelectionExpr| {
         assert!(
-            matches!(&error, SelectEvaluateError::Cancelled { .. }),
+            matches!(error.kind(), AnalysisErrorKind::Cancelled),
             "{error:?}"
         );
         assert_eq!(

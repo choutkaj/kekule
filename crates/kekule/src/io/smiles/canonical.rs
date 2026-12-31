@@ -4,8 +4,10 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::algorithms::{HydrogenTransformError, RemoveHydrogensReport};
-use crate::diagnostics::{Capitalized, FormatError, LimitExceeded, Resource};
+use crate::algorithms::RemoveHydrogensReport;
+use crate::diagnostics::{
+    ChemistryError, ChemistryErrorKind, FormatError, LimitExceeded, Resource,
+};
 use crate::io::write_policy::SMILES_WRITE;
 use crate::molecule::valence_model::{allowed_valences, rdkit_default_valence};
 use crate::molecule::*;
@@ -193,23 +195,24 @@ fn double_bond_reference_hydrogens(mol: &Topology) -> BTreeSet<AtomIndex> {
 }
 
 /// Classifies a hydrogen-normalization failure by its cause.
-fn hydrogen_normalization_error(error: HydrogenTransformError) -> FormatError {
+fn hydrogen_normalization_error(error: ChemistryError) -> FormatError {
     let message = "Cannot normalize the hydrogens of the molecule.";
-    let classified = match &error {
-        HydrogenTransformError::MissingValencePerception
-        | HydrogenTransformError::TopologyMismatch(_) => SMILES_WRITE.missing_perception(message),
-        HydrogenTransformError::LimitExceeded(limit) => FormatError::write(
+    let classified = match error.kind() {
+        ChemistryErrorKind::MissingPerception(_) | ChemistryErrorKind::TopologyMismatch(_) => {
+            SMILES_WRITE.missing_perception(message)
+        }
+        ChemistryErrorKind::Limit(limit) => FormatError::write(
             crate::diagnostics::Format::Smiles,
             crate::diagnostics::DiagnosticKind::Limit,
             message,
         )
         .exceeding(*limit),
-        HydrogenTransformError::HydrogenCountOverflow { .. }
-        | HydrogenTransformError::UnsupportedImplicitAxisHydrogen { .. } => {
+        ChemistryErrorKind::HydrogenCountOverflow { .. }
+        | ChemistryErrorKind::UnsupportedImplicitAxisHydrogen { .. } => {
             SMILES_WRITE.unsupported(message)
         }
-        HydrogenTransformError::InconsistentStereoHydrogen { .. }
-        | HydrogenTransformError::Topology(_) => SMILES_WRITE.invalid_structure(message),
+        // An inconsistent stereo hydrogen, or a failed edit.
+        _ => SMILES_WRITE.invalid_structure(message),
     };
     classified.with_source(error)
 }
@@ -374,8 +377,8 @@ fn canonical_smiles_atom_representation(
     if !smiles_atom_is_organic_subset(&payload) {
         if atom.hydrogens.is_inferred() && perceived_hydrogens.is_none() {
             return Err(SMILES_WRITE.missing_perception(format!(
-                "{} has no hydrogen perception. Perceive the molecule first.",
-                Capitalized(atom_id)
+                "Atom {} has no hydrogen perception. Perceive the molecule first.",
+                atom_id.index()
             )));
         }
         payload.hydrogens = ImplicitHydrogens::Fixed(

@@ -1,11 +1,10 @@
 //! Molecular formulas, masses, and rotatable bonds.
 use kekule::descriptors::{
-    self, atomic_mass, average_mass, molecular_formula, monoisotopic_mass,
-    MolecularDescriptorError, RotatableBondOptions,
+    self, atomic_mass, average_mass, molecular_formula, monoisotopic_mass, RotatableBondOptions,
 };
-use kekule::diagnostics::UnknownHydrogenCount;
+use kekule::diagnostics::{ChemistryErrorKind, UnknownHydrogenCount};
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use kekule::perception::{Perceived, Perception, PerceptionErrorKind};
+use kekule::perception::{Perceived, Perception};
 use kekule::smiles;
 use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
@@ -34,17 +33,20 @@ fn inferred_hydrogens_are_counted_or_the_formula_fails() {
     // masses fail rather than describe methane as "C".
     let molecule = read_smiles("C").expect("methane parses");
     let empty = Perception::empty(&molecule);
-    let unknown = Err(MolecularDescriptorError::UnknownHydrogenCount(
+    let unknown = Err(ChemistryErrorKind::UnknownHydrogenCount(
         UnknownHydrogenCount::new(AtomIndex::new(0)),
     ));
-    assert_eq!(molecular_formula(unperceived(&molecule, &empty)), unknown);
+    assert_eq!(
+        molecular_formula(unperceived(&molecule, &empty)).map_err(|error| error.kind().clone()),
+        unknown
+    );
     assert!(matches!(
-        average_mass(unperceived(&molecule, &empty)),
-        Err(MolecularDescriptorError::UnknownHydrogenCount(_))
+        average_mass(unperceived(&molecule, &empty)).map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::UnknownHydrogenCount(_))
     ));
     assert!(matches!(
-        monoisotopic_mass(unperceived(&molecule, &empty)),
-        Err(MolecularDescriptorError::UnknownHydrogenCount(_))
+        monoisotopic_mass(unperceived(&molecule, &empty)).map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::UnknownHydrogenCount(_))
     ));
 
     let perception = Perception::of(&molecule).expect("methane perceives");
@@ -69,8 +71,8 @@ fn fixed_counts_need_no_perception_and_inferred_ones_do() {
 
     let empty = Perception::empty(&molecule);
     assert_eq!(
-        molecular_formula(unperceived(&molecule, &empty)),
-        Err(MolecularDescriptorError::UnknownHydrogenCount(
+        molecular_formula(unperceived(&molecule, &empty)).map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::UnknownHydrogenCount(
             UnknownHydrogenCount::new(inferred)
         ))
     );
@@ -151,7 +153,10 @@ fn average_and_monoisotopic_mass_use_pinned_tables() {
 fn strict_detection_reports_valence_failures() {
     let molecule = read_smiles("C(C)(C)(C)(C)C").unwrap();
     let error = descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap_err();
-    assert_eq!(error.kind(), PerceptionErrorKind::InvalidValence);
+    assert!(matches!(
+        error.kind(),
+        ChemistryErrorKind::InvalidValence(_)
+    ));
     // When resonance exclusions are disabled no chemical perception is needed.
     assert!(descriptors::rotatable_bonds(&molecule, RotatableBondOptions::GENERAL).is_ok());
 }

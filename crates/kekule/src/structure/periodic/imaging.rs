@@ -1,99 +1,17 @@
-//! Whole-molecule imaging over periodic cells, and the periodic error type.
+//! Whole-molecule imaging over periodic cells.
 
 use std::fmt;
 use std::sync::Arc;
 
-use crate::diagnostics::TopologyMismatch;
-use crate::math::{Lattice, PeriodicCell, PeriodicCellError, Point3, Vector3};
-use crate::topology::{AtomSelection, BondIndex, Topology};
+use crate::diagnostics::{EditError, GeometryError, GeometryErrorKind, TopologyMismatch};
+use crate::math::{Lattice, PeriodicCell, Point3, Vector3};
+use crate::topology::{AtomSelection, Topology};
 
 use crate::structure::{
-    AsStructureView, DenseArrayError, Geometry, Positions, Structure, StructureSet,
-    StructureSetError, StructureView,
+    AsStructureView, Geometry, Positions, Structure, StructureSet, StructureView,
 };
 
 use super::plan::MoleculePlan;
-
-/// Failure to reconstruct or publish periodic coordinates.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PeriodicError {
-    /// A frame has no periodic cell.
-    MissingCell {
-        /// The frame index.
-        frame: usize,
-    },
-    /// The anchor selection ([`TopologyMismatch::Selection`]), the
-    /// reference structure ([`TopologyMismatch::Reference`]), or a frame
-    /// ([`TopologyMismatch::Frame`]) belongs to another topology layout.
-    TopologyMismatch(TopologyMismatch),
-    /// Imaging was requested with no anchor atom.
-    EmptyAnchors,
-    /// Selected shortest bond images do not form a consistent finite molecule (e.g. a winding ring).
-    InconsistentBondImages {
-        /// The frame index.
-        frame: usize,
-        /// The bond whose images are inconsistent.
-        bond: BondIndex,
-    },
-    /// An ill-conditioned cell requires more lattice images than the bounded
-    /// nearest-image search examines.
-    LimitExceeded {
-        /// The frame whose cell is ill-conditioned.
-        frame: usize,
-        /// The exceeded bound of lattice images.
-        limit: crate::diagnostics::LimitExceeded,
-    },
-    /// A periodic coordinate calculation exceeds numerical precision or
-    /// range.
-    NumericalFailure {
-        /// The frame index.
-        frame: usize,
-    },
-    /// A frame's positions are invalid; see the source.
-    Position {
-        /// The frame index.
-        frame: usize,
-        /// The position failure.
-        source: Box<DenseArrayError>,
-    },
-    /// Valid positions could not be published into the destination.
-    Publication(StructureSetError),
-}
-
-impl fmt::Display for PeriodicError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::MissingCell { frame } => write!(f, "Frame {frame} has no periodic cell."),
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
-            Self::EmptyAnchors => f.write_str("No anchor atom is selected."),
-            Self::InconsistentBondImages { frame, bond } => write!(
-                f,
-                "The periodic images around {bond} in frame {frame} are inconsistent."
-            ),
-            Self::LimitExceeded { frame, limit } => write!(
-                f,
-                "The nearest-image search in frame {frame} exceeded its {}.",
-                limit.describe()
-            ),
-            Self::NumericalFailure { frame } => write!(
-                f,
-                "A periodic coordinate in frame {frame} exceeds the precision or range of double-precision numbers."
-            ),
-            Self::Position { frame, .. } => write!(f, "Frame {frame} has invalid positions."),
-            Self::Publication(_) => f.write_str("Cannot publish the periodic coordinates."),
-        }
-    }
-}
-
-impl std::error::Error for PeriodicError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Position { source, .. } => Some(source.as_ref()),
-            Self::Publication(source) => Some(source),
-            _ => None,
-        }
-    }
-}
 
 /// Makes each bonded molecule whole independently in every frame.
 ///
@@ -106,13 +24,16 @@ impl std::error::Error for PeriodicError {
 ///
 /// # Errors
 ///
-/// Returns [`PeriodicError::MissingCell`] for a frame without a cell,
-/// [`PeriodicError::InconsistentBondImages`] when bond images disagree,
-/// [`PeriodicError::LimitExceeded`] or [`PeriodicError::NumericalFailure`] for
-/// an ill-conditioned cell or out-of-range coordinates, and
-/// [`PeriodicError::Position`] or [`PeriodicError::Publication`] when the
-/// result cannot be stored. On error the set is unchanged.
-pub fn make_molecules_whole(trajectory: &mut StructureSet) -> Result<(), PeriodicError> {
+/// Returns a [`GeometryError`] of kind [`MissingCell`](Kind::MissingCell)
+/// for a frame without a cell,
+/// [`InconsistentBondImages`](Kind::InconsistentBondImages) when bond images
+/// disagree, [`Limit`](Kind::Limit) or
+/// [`NumericalFailure`](Kind::NumericalFailure) for an ill-conditioned cell
+/// or out-of-range coordinates, and
+/// [`InvalidPositions`](Kind::InvalidPositions) or
+/// [`Publication`](Kind::Publication) when the result cannot be stored. On
+/// error the set is unchanged.
+pub fn make_molecules_whole(trajectory: &mut StructureSet) -> Result<(), GeometryError> {
     let positions = whole_positions(trajectory, None)?;
     publish(trajectory, positions)
 }
@@ -132,14 +53,15 @@ pub fn make_molecules_whole(trajectory: &mut StructureSet) -> Result<(), Periodi
 ///
 /// # Errors
 ///
-/// Returns [`PeriodicError::TopologyMismatch`] when `anchors`
-/// belongs to another layout, [`PeriodicError::EmptyAnchors`] when it selects
+/// Returns a [`GeometryError`] of kind
+/// [`TopologyMismatch`](Kind::TopologyMismatch) when `anchors` belongs to
+/// another layout, [`EmptySelection`](Kind::EmptySelection) when it selects
 /// no atom, and the errors of [`make_molecules_whole`]. On error the set is
 /// unchanged.
 pub fn image_molecules(
     trajectory: &mut StructureSet,
     anchors: &AtomSelection,
-) -> Result<(), PeriodicError> {
+) -> Result<(), GeometryError> {
     let positions = whole_positions(trajectory, Some(anchors))?;
     publish(trajectory, positions)
 }
@@ -172,17 +94,19 @@ pub fn image_molecules(
 ///
 /// # Errors
 ///
-/// Returns [`PeriodicError::TopologyMismatch`] when `reference` does
-/// not share the set's layout, [`PeriodicError::MissingCell`] for a
-/// frame without a cell, [`PeriodicError::LimitExceeded`] or
-/// [`PeriodicError::NumericalFailure`] for an ill-conditioned cell or
-/// out-of-range coordinates, and [`PeriodicError::Position`] or
-/// [`PeriodicError::Publication`] when the result cannot be stored. On error
-/// the set is unchanged.
+/// Returns a [`GeometryError`] of kind
+/// [`TopologyMismatch`](Kind::TopologyMismatch) when `reference` does not
+/// share the set's layout, [`MissingCell`](Kind::MissingCell) for a frame
+/// without a cell, [`Limit`](Kind::Limit) or
+/// [`NumericalFailure`](Kind::NumericalFailure) for an ill-conditioned cell
+/// or out-of-range coordinates, and
+/// [`InvalidPositions`](Kind::InvalidPositions) or
+/// [`Publication`](Kind::Publication) when the result cannot be stored. On
+/// error the set is unchanged.
 pub fn image_onto(
     trajectory: &mut StructureSet,
     reference: &(impl AsStructureView + ?Sized),
-) -> Result<(), PeriodicError> {
+) -> Result<(), GeometryError> {
     let imager = MoleculeImager::new(trajectory.shared_topology());
     let reference = reference.as_structure_view();
     let positions = trajectory
@@ -219,7 +143,7 @@ pub fn image_onto(
 ///
 /// The errors of [`make_molecules_whole`], naming the structure frame 0. On
 /// error the structure is unchanged.
-pub fn make_structure_whole(structure: &mut Structure) -> Result<(), PeriodicError> {
+pub fn make_structure_whole(structure: &mut Structure) -> Result<(), GeometryError> {
     let imager = MoleculeImager::new(structure.shared_topology());
     let positions = imager.frame_positions(0, structure.as_structure_view(), None)?;
     publish_structure(structure, &positions)
@@ -235,7 +159,7 @@ pub fn make_structure_whole(structure: &mut Structure) -> Result<(), PeriodicErr
 pub fn image_structure(
     structure: &mut Structure,
     anchors: &AtomSelection,
-) -> Result<(), PeriodicError> {
+) -> Result<(), GeometryError> {
     let imager = MoleculeImager::new(structure.shared_topology());
     let anchors = imager.anchor_groups(anchors)?;
     let positions = imager.frame_positions(0, structure.as_structure_view(), Some(&anchors))?;
@@ -252,7 +176,7 @@ pub fn image_structure(
 pub fn image_structure_onto(
     structure: &mut Structure,
     reference: &(impl AsStructureView + ?Sized),
-) -> Result<(), PeriodicError> {
+) -> Result<(), GeometryError> {
     let imager = MoleculeImager::new(structure.shared_topology());
     let positions = imager.reference_positions(
         0,
@@ -265,17 +189,17 @@ pub fn image_structure_onto(
 fn publish_structure(
     structure: &mut Structure,
     positions: &Positions,
-) -> Result<(), PeriodicError> {
+) -> Result<(), GeometryError> {
     structure
         .geometry_mut()
         .set_positions(positions.values())
-        .map_err(|error| PeriodicError::Publication(StructureSetError::Geometry(error)))
+        .map_err(|error| GeometryError::publication(EditError::invalid_geometry(error)))
 }
 
 fn whole_positions(
     trajectory: &StructureSet,
     anchors: Option<&AtomSelection>,
-) -> Result<Vec<Positions>, PeriodicError> {
+) -> Result<Vec<Positions>, GeometryError> {
     let imager = MoleculeImager::new(trajectory.shared_topology());
     let anchors = anchors
         .map(|selection| imager.anchor_groups(selection))
@@ -289,17 +213,15 @@ fn whole_positions(
         .collect()
 }
 
-fn publish(trajectory: &mut StructureSet, positions: Vec<Positions>) -> Result<(), PeriodicError> {
+fn publish(trajectory: &mut StructureSet, positions: Vec<Positions>) -> Result<(), GeometryError> {
     trajectory
         .replace_positions(positions)
-        .map_err(PeriodicError::Publication)
+        .map_err(GeometryError::publication)
 }
 
-fn positions(points: Vec<Point3>, frame: usize) -> Result<Positions, PeriodicError> {
-    Positions::from_nm(points).map_err(|source| PeriodicError::Position {
-        frame,
-        source: Box::new(source),
-    })
+fn positions(points: Vec<Point3>, frame: usize) -> Result<Positions, GeometryError> {
+    Positions::from_nm(points)
+        .map_err(|source| GeometryError::invalid_frame_positions(frame, source))
 }
 
 /// Imaging whole molecules. The frame of an operation only names the one its
@@ -311,7 +233,7 @@ impl MoleculePlan {
         reference: &[Point3],
         lattice: &Lattice,
         frame: usize,
-    ) -> Result<(), PeriodicError> {
+    ) -> Result<(), GeometryError> {
         for group in &self.groups {
             let delta = center(points, group, frame)? - center(reference, group, frame)?;
             let (_, images) = lattice
@@ -331,7 +253,7 @@ impl MoleculePlan {
         lattice: &Lattice,
         frame: usize,
         anchors: &[bool],
-    ) -> Result<(), PeriodicError> {
+    ) -> Result<(), GeometryError> {
         let first = anchors
             .iter()
             .position(|selected| *selected)
@@ -388,30 +310,30 @@ impl MoleculePlan {
     }
 }
 
-fn center(points: &[Point3], atoms: &[usize], frame: usize) -> Result<Point3, PeriodicError> {
+fn center(points: &[Point3], atoms: &[usize], frame: usize) -> Result<Point3, GeometryError> {
     let scale = 1.0 / atoms.len() as f64;
     let mut mean = Vector3::zero();
     for &atom in atoms {
         mean += (points[atom] - Point3::origin()) * scale;
     }
     if !mean.is_finite() {
-        return Err(PeriodicError::NumericalFailure { frame });
+        return Err(GeometryError::frame_numerical_failure(frame));
     }
     Ok(Point3::origin() + mean)
 }
 
 /// The lattice of frame `frame`'s cell.
-fn frame_lattice(cell: Option<PeriodicCell>, frame: usize) -> Result<Lattice, PeriodicError> {
-    let cell = cell.ok_or(PeriodicError::MissingCell { frame })?;
+fn frame_lattice(cell: Option<PeriodicCell>, frame: usize) -> Result<Lattice, GeometryError> {
+    let cell = cell.ok_or_else(|| GeometryError::missing_cell(frame))?;
     Lattice::new(cell).map_err(|error| cell_error(error, frame))
 }
 
 /// A lattice failure of frame `frame`. Canonical lengths cannot fail on
 /// units, so every other failure is numerical.
-pub(super) fn cell_error(error: PeriodicCellError, frame: usize) -> PeriodicError {
-    match error {
-        PeriodicCellError::LimitExceeded(limit) => PeriodicError::LimitExceeded { frame, limit },
-        _ => PeriodicError::NumericalFailure { frame },
+pub(super) fn cell_error(error: GeometryError, frame: usize) -> GeometryError {
+    match error.kind() {
+        GeometryErrorKind::Limit(limit) => GeometryError::frame_image_search_limit(frame, *limit),
+        _ => GeometryError::frame_numerical_failure(frame),
     }
 }
 
@@ -452,14 +374,15 @@ impl MoleculeImager {
     ///
     /// # Errors
     ///
-    /// Returns [`PeriodicError::TopologyMismatch`] when the frame is not
+    /// Returns a [`GeometryError`] of kind
+    /// [`TopologyMismatch`](Kind::TopologyMismatch) when the frame is not
     /// bound to the imager's layout, and otherwise the per-frame errors of
     /// [`make_molecules_whole`]. On error the frame is unchanged.
     pub fn make_whole(
         &self,
         frame_index: usize,
         frame: &mut Geometry,
-    ) -> Result<(), PeriodicError> {
+    ) -> Result<(), GeometryError> {
         let view = bound_frame(&self.topology, frame, frame_index)?;
         let positions = self.frame_positions(frame_index, view, None)?;
         publish_frame(frame, &positions)
@@ -469,15 +392,17 @@ impl MoleculeImager {
     ///
     /// # Errors
     ///
-    /// Returns [`PeriodicError::TopologyMismatch`] or
-    /// [`PeriodicError::EmptyAnchors`] for mismatched inputs, and otherwise the per-frame errors of
-    /// [`image_molecules`]. On error the frame is unchanged.
+    /// Returns a [`GeometryError`] of kind
+    /// [`TopologyMismatch`](Kind::TopologyMismatch) or
+    /// [`EmptySelection`](Kind::EmptySelection) for mismatched inputs, and
+    /// otherwise the per-frame errors of [`image_molecules`]. On error the
+    /// frame is unchanged.
     pub fn image(
         &self,
         frame_index: usize,
         frame: &mut Geometry,
         anchors: &AtomSelection,
-    ) -> Result<(), PeriodicError> {
+    ) -> Result<(), GeometryError> {
         let anchors = self.anchor_groups(anchors)?;
         let view = bound_frame(&self.topology, frame, frame_index)?;
         let positions = self.frame_positions(frame_index, view, Some(&anchors))?;
@@ -522,7 +447,8 @@ impl MoleculeImager {
     ///
     /// # Errors
     ///
-    /// Returns [`PeriodicError::TopologyMismatch`] when the frame is not
+    /// Returns a [`GeometryError`] of kind
+    /// [`TopologyMismatch`](Kind::TopologyMismatch) when the frame is not
     /// bound to the imager's layout, and otherwise the errors of
     /// [`image_onto`]. On error the frame is unchanged.
     pub fn image_onto(
@@ -530,7 +456,7 @@ impl MoleculeImager {
         frame_index: usize,
         frame: &mut Geometry,
         reference: &(impl AsStructureView + ?Sized),
-    ) -> Result<(), PeriodicError> {
+    ) -> Result<(), GeometryError> {
         let view = bound_frame(&self.topology, frame, frame_index)?;
         let positions =
             self.reference_positions(frame_index, view, reference.as_structure_view())?;
@@ -542,12 +468,14 @@ impl MoleculeImager {
         frame_index: usize,
         source: StructureView<'_>,
         reference: StructureView<'_>,
-    ) -> Result<Positions, PeriodicError> {
+    ) -> Result<Positions, GeometryError> {
         if !self.topology().shares_layout(reference.topology()) {
-            return Err(PeriodicError::TopologyMismatch(TopologyMismatch::Reference));
+            return Err(GeometryError::topology_mismatch(
+                TopologyMismatch::Reference,
+            ));
         }
         if !self.topology().shares_layout(source.topology()) {
-            return Err(PeriodicError::TopologyMismatch(TopologyMismatch::Frame(
+            return Err(GeometryError::topology_mismatch(TopologyMismatch::Frame(
                 frame_index,
             )));
         }
@@ -560,12 +488,14 @@ impl MoleculeImager {
         positions(points, frame_index)
     }
 
-    fn anchor_groups(&self, anchors: &AtomSelection) -> Result<Vec<bool>, PeriodicError> {
+    fn anchor_groups(&self, anchors: &AtomSelection) -> Result<Vec<bool>, GeometryError> {
         if !self.topology().shares_layout(anchors.topology()) {
-            return Err(PeriodicError::TopologyMismatch(TopologyMismatch::Selection));
+            return Err(GeometryError::topology_mismatch(
+                TopologyMismatch::Selection,
+            ));
         }
         if anchors.indices().is_empty() {
-            return Err(PeriodicError::EmptyAnchors);
+            return Err(GeometryError::empty_anchors());
         }
         let mut selected = vec![false; self.plan.groups.len()];
         for index in anchors.indices() {
@@ -579,9 +509,9 @@ impl MoleculeImager {
         frame_index: usize,
         source: StructureView<'_>,
         anchors: Option<&[bool]>,
-    ) -> Result<Positions, PeriodicError> {
+    ) -> Result<Positions, GeometryError> {
         if !self.topology().shares_layout(source.topology()) {
-            return Err(PeriodicError::TopologyMismatch(TopologyMismatch::Frame(
+            return Err(GeometryError::topology_mismatch(TopologyMismatch::Frame(
                 frame_index,
             )));
         }
@@ -602,16 +532,19 @@ fn bound_frame<'a>(
     topology: &'a Arc<Topology>,
     frame: &'a Geometry,
     frame_index: usize,
-) -> Result<StructureView<'a>, PeriodicError> {
+) -> Result<StructureView<'a>, GeometryError> {
     StructureView::new(topology, frame)
-        .map_err(|_| PeriodicError::TopologyMismatch(TopologyMismatch::Frame(frame_index)))
+        .map_err(|_| GeometryError::topology_mismatch(TopologyMismatch::Frame(frame_index)))
 }
 
-fn publish_frame(frame: &mut Geometry, positions: &Positions) -> Result<(), PeriodicError> {
+fn publish_frame(frame: &mut Geometry, positions: &Positions) -> Result<(), GeometryError> {
     frame
         .set_positions(positions.values())
-        .map_err(|error| PeriodicError::Publication(StructureSetError::Geometry(error)))
+        .map_err(|error| GeometryError::publication(EditError::invalid_geometry(error)))
 }
+
+#[cfg(doc)]
+use crate::diagnostics::GeometryErrorKind as Kind;
 
 #[cfg(test)]
 mod tests;

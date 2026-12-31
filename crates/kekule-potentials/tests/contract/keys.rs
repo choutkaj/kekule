@@ -4,11 +4,20 @@ use kekule::math::Vector3;
 use kekule::topology::AtomIndex;
 use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
-    ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError, KeyError,
-    SingularGeometry, TermKey, MAX_KEY_LEN,
+    ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
+    EvaluationErrorKind, Potential, PotentialError, PotentialErrorKind, SingularGeometry, Sum,
+    TermKey, MAX_KEY_LEN,
 };
 
-use crate::support::{key, start};
+use crate::support::{key, start, Quadratic, Split};
+
+/// The rejected text of an invalid-key error.
+fn rejected(error: &PotentialError) -> &str {
+    match error.kind() {
+        PotentialErrorKind::InvalidKey { text } => text,
+        kind => panic!("not an invalid key: {kind:?}"),
+    }
+}
 
 const COMPONENTS: [(ComponentKey, &str, &str); 7] = [
     (ComponentKey::BONDS, "bonds", "bonds"),
@@ -106,9 +115,9 @@ fn namespaced_keys_are_accepted() {
 fn bare_typo_uppercase_empty_and_long_keys_are_rejected() {
     for text in invalid() {
         let error = ComponentKey::new(text.clone()).unwrap_err();
-        assert_eq!(error.text(), text);
+        assert_eq!(rejected(&error), text);
         let term = TermKey::new(text.clone()).unwrap_err();
-        assert_eq!(term.text(), text);
+        assert_eq!(rejected(&term), text);
         assert_eq!(text.parse::<ComponentKey>(), Err(error.clone()));
         assert_eq!(ComponentKey::try_from(text.as_str()), Err(error));
         assert_eq!(TermKey::try_from(text.as_str()), Err(term));
@@ -120,7 +129,7 @@ fn bare_typo_uppercase_empty_and_long_keys_are_rejected() {
 
 #[test]
 fn key_errors_name_the_kind_and_shorten_long_text() {
-    let error: KeyError = ComponentKey::new("Bond").unwrap_err();
+    let error: PotentialError = ComponentKey::new("Bond").unwrap_err();
     assert_eq!(error.to_string(), "\"Bond\" is not a valid component key.");
     assert_eq!(
         "bond".parse::<TermKey>().unwrap_err().to_string(),
@@ -128,7 +137,7 @@ fn key_errors_name_the_kind_and_shorten_long_text() {
     );
     let long = format!("a.{}", "b".repeat(MAX_KEY_LEN));
     let error = ComponentKey::new(long.clone()).unwrap_err();
-    assert_eq!(error.text(), long);
+    assert_eq!(rejected(&error), long);
     assert_eq!(
         error.to_string(),
         format!("\"a.{}…\" is not a valid component key.", "b".repeat(62))
@@ -231,20 +240,28 @@ fn custom_keys_round_trip_and_display_quoted() {
 #[test]
 fn messages_name_custom_keys() {
     let atom = AtomIndex::new(1);
-    let error = EvaluationError::InvalidGeometry {
-        term: TermKey::new("test.wall").unwrap(),
-        atoms: vec![atom],
-        kind: SingularGeometry::CoincidentAtoms,
-    };
+    let error = EvaluationError::invalid_geometry(
+        TermKey::new("test.wall").unwrap(),
+        vec![atom],
+        SingularGeometry::CoincidentAtoms,
+    );
+    assert_eq!(
+        error.kind(),
+        &EvaluationErrorKind::InvalidGeometry {
+            term: TermKey::new("test.wall").unwrap(),
+            atoms: vec![atom],
+            kind: SingularGeometry::CoincidentAtoms,
+        }
+    );
     assert_eq!(
         error.to_string(),
         format!("The \"test.wall\" term of {atom} has coincident atoms.")
     );
-    let built_in = EvaluationError::InvalidGeometry {
-        term: TermKey::HARMONIC_BOND,
-        atoms: vec![atom, atom],
-        kind: SingularGeometry::CoincidentAtoms,
-    };
+    let built_in = EvaluationError::invalid_geometry(
+        TermKey::HARMONIC_BOND,
+        vec![atom, atom],
+        SingularGeometry::CoincidentAtoms,
+    );
     assert_eq!(
         built_in.to_string(),
         format!("The harmonic bond of {atom} and {atom} has coincident atoms.")
@@ -254,21 +271,70 @@ fn messages_name_custom_keys() {
         EnergyComponent::new(key("test.a"), MolarEnergy::from_kj_per_mol(2.0)),
     ])
     .unwrap_err();
-    assert_eq!(repeated, EvaluationError::DuplicateComponent(key("test.a")));
+    assert_eq!(
+        repeated.kind(),
+        &EvaluationErrorKind::DuplicateComponent(key("test.a"))
+    );
     assert_eq!(
         repeated.to_string(),
         "The energy decomposition repeats the \"test.a\" component."
     );
+    let van_der_waals = Energy::from_components([
+        EnergyComponent::new(
+            ComponentKey::VAN_DER_WAALS,
+            MolarEnergy::from_kj_per_mol(1.0),
+        ),
+        EnergyComponent::new(
+            ComponentKey::VAN_DER_WAALS,
+            MolarEnergy::from_kj_per_mol(2.0),
+        ),
+    ])
+    .unwrap_err();
     assert_eq!(
-        EvaluationError::DuplicateComponent(ComponentKey::VAN_DER_WAALS).to_string(),
+        van_der_waals.to_string(),
         "The energy decomposition repeats the van der Waals component."
     );
+    let structure = start();
+    let mut liar = Split::new(&structure);
+    liar.reported = Some(vec![key("test.a"), key("test.c")]);
+    let undeclared = Sum::builder(structure.shared_topology())
+        .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
+        .with_part(ComponentKey::SOLVATION, liar)
+        .build()
+        .unwrap()
+        .energy(structure.as_structure_view())
+        .unwrap_err();
     assert_eq!(
-        EvaluationError::UndeclaredComponents {
+        undeclared.kind(),
+        &EvaluationErrorKind::UndeclaredComponents {
             part: ComponentKey::SOLVATION
         }
-        .to_string(),
+    );
+    assert_eq!(
+        undeclared.to_string(),
         "The solvation part returned energy components other than the ones it declares."
+    );
+}
+
+#[test]
+fn backend_failures_keep_their_cause_as_the_source() {
+    let cause = std::io::Error::other("model server unavailable");
+    let error = EvaluationError::backend(cause);
+    assert_eq!(error.kind(), &EvaluationErrorKind::Backend);
+    assert_eq!(error.to_string(), "The potential backend failed.");
+    let source = std::error::Error::source(&error).unwrap();
+    assert_eq!(source.to_string(), "model server unavailable");
+    assert!(source.downcast_ref::<std::io::Error>().is_some());
+    assert_eq!(
+        error,
+        EvaluationError::backend(std::io::Error::other("model server unavailable"))
+    );
+    // Errors compare by kind and message; backend causes differ in their
+    // sources.
+    let timeout = EvaluationError::backend(std::io::Error::other("timeout"));
+    assert_ne!(
+        std::error::Error::source(&timeout).unwrap().to_string(),
+        source.to_string()
     );
 }
 
@@ -313,19 +379,22 @@ fn component_evaluations_are_validated() {
     }
 
     let new = |e, g| ComponentEvaluation::new(view, ComponentKey::SOLVATION, e, g);
+    let kind = |result: Result<ComponentEvaluation, EvaluationError>| {
+        result.map_err(|error| error.kind().clone())
+    };
     assert_eq!(
-        new(energy(f64::NAN), gradient(ones.clone())),
-        Err(EvaluationError::NonFiniteEnergy)
+        kind(new(energy(f64::NAN), gradient(ones.clone()))),
+        Err(EvaluationErrorKind::NonFiniteEnergy)
     );
     assert!(matches!(
-        new(energy(1.0), gradient(ones[..2].to_vec())),
-        Err(EvaluationError::GradientCountMismatch(_))
+        kind(new(energy(1.0), gradient(ones[..2].to_vec()))),
+        Err(EvaluationErrorKind::LengthMismatch(_))
     ));
     let mut infinite = ones;
     infinite[2].y = f64::INFINITY;
     assert_eq!(
-        new(energy(1.0), gradient(infinite)),
-        Err(EvaluationError::NonFiniteGradient {
+        kind(new(energy(1.0), gradient(infinite))),
+        Err(EvaluationErrorKind::NonFiniteGradient {
             atom: AtomIndex::new(2)
         })
     );

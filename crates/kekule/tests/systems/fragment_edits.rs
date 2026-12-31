@@ -3,15 +3,52 @@
 
 use std::sync::Arc;
 
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{GeometryError, GeometryErrorKind, TopologyMismatch};
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::smiles;
-use kekule::structure::{
-    measure, AngleEdit, CoordinateError, DihedralEdit, DistanceEdit, Positions, Structure,
-};
+use kekule::structure::{measure, AngleEdit, DihedralEdit, DistanceEdit, Positions, Structure};
 use kekule::topology::{AtomIndex, AtomSelection};
 use kekule::units::{Angle, Length};
+
+use GeometryErrorKind as Kind;
+
+/// The kind and message of a coordinate failure.
+fn described(error: &GeometryError) -> (Kind, String) {
+    (error.kind().clone(), error.to_string())
+}
+
+/// `result` with its error replaced by the error's kind and message.
+fn described_result<T>(result: Result<T, GeometryError>) -> Result<T, (Kind, String)> {
+    result.map_err(|error| described(&error))
+}
+
+/// The kind of a failed measurement or coordinate edit, with its message.
+fn coordinate_error(kind: Kind) -> (Kind, String) {
+    let message = match &kind {
+        Kind::MissingAtom(atom) => format!("Atom {} is not in the topology.", atom.index()),
+        Kind::RepeatedAtom(atom) => format!(
+            "Atom {} appears twice among the reference atoms.",
+            atom.index()
+        ),
+        Kind::TopologyMismatch(mismatch) => mismatch.to_string(),
+        Kind::NotBonded { a, b } => format!("Atom {} and {b} are not bonded.", a.index()),
+        Kind::InseparableFragment => "The moving fragment reaches a fixed reference atom.".into(),
+        Kind::InvalidMovingSelection => {
+            "The moving selection lacks the last reference atom or contains the first.".into()
+        }
+        Kind::InvalidTarget => "The target is not finite, or its distance is not positive, \
+                                or its angle is outside 0 to 180 degrees."
+            .into(),
+        Kind::NonFinite => "The origin, axis or displacement is not finite.".into(),
+        Kind::DegenerateGeometry => {
+            "The atoms define no direction, plane, angle or dihedral.".into()
+        }
+        Kind::NumericalFailure => "The coordinates exceed the numerical range or precision.".into(),
+        other => panic!("{other:?} is not a coordinate failure"),
+    };
+    (kind, message)
+}
 
 fn fixture(smiles: &str, points: &[Point3]) -> Structure {
     Structure::new(
@@ -141,16 +178,16 @@ fn rings_reject_automatic_edits_but_explicit_edits_can_deform_them() {
     let [a, b, c, d] = ids(&ring);
     let topology = ring.shared_topology();
     assert_eq!(
-        DistanceEdit::new(topology.clone(), [a, b]).unwrap_err(),
-        CoordinateError::InseparableFragment
+        described(&DistanceEdit::new(topology.clone(), [a, b]).unwrap_err()),
+        coordinate_error(Kind::InseparableFragment)
     );
     assert_eq!(
-        AngleEdit::new(topology.clone(), [a, b, c]).unwrap_err(),
-        CoordinateError::InseparableFragment
+        described(&AngleEdit::new(topology.clone(), [a, b, c]).unwrap_err()),
+        coordinate_error(Kind::InseparableFragment)
     );
     assert_eq!(
-        DihedralEdit::new(topology.clone(), [a, b, c, d]).unwrap_err(),
-        CoordinateError::InseparableFragment
+        described(&DihedralEdit::new(topology.clone(), [a, b, c, d]).unwrap_err()),
+        coordinate_error(Kind::InseparableFragment)
     );
     let baseline = ring.clone();
     let selected = AtomSelection::from_atoms(topology.clone(), [b, c, d]).unwrap();
@@ -218,16 +255,16 @@ fn prepared_edits_reject_independently_equal_topologies_atomically() {
     let mut other = chain();
     let baseline = other.clone();
     assert_eq!(
-        edit.measure(other.as_structure_view()),
-        Err(CoordinateError::TopologyMismatch(
+        described_result(edit.measure(other.as_structure_view())),
+        Err(coordinate_error(Kind::TopologyMismatch(
             TopologyMismatch::Structure
-        ))
+        )))
     );
     assert_eq!(
-        edit.apply(&mut other, Angle::from_degrees(30.0)),
-        Err(CoordinateError::TopologyMismatch(
+        described_result(edit.apply(&mut other, Angle::from_degrees(30.0))),
+        Err(coordinate_error(Kind::TopologyMismatch(
             TopologyMismatch::Structure
-        ))
+        )))
     );
     assert_eq!(other, baseline);
     let mut clone = structure.clone();
@@ -241,21 +278,21 @@ fn invalid_targets_and_units_leave_structure_unchanged() {
     let baseline = structure.clone();
     for target in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
-            structure.set_distance(a, b, Length::from_nm(target)),
-            Err(CoordinateError::InvalidTarget)
+            described_result(structure.set_distance(a, b, Length::from_nm(target))),
+            Err(coordinate_error(Kind::InvalidTarget))
         );
         assert_eq!(structure, baseline);
     }
     for target in [-1.0, 181.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
-            structure.set_angle(a, b, c, Angle::from_degrees(target)),
-            Err(CoordinateError::InvalidTarget)
+            described_result(structure.set_angle(a, b, c, Angle::from_degrees(target))),
+            Err(coordinate_error(Kind::InvalidTarget))
         );
         assert_eq!(structure, baseline);
     }
     assert_eq!(
-        structure.set_dihedral(a, b, c, d, Angle::from_degrees(f64::NAN)),
-        Err(CoordinateError::InvalidTarget)
+        described_result(structure.set_dihedral(a, b, c, d, Angle::from_degrees(f64::NAN))),
+        Err(coordinate_error(Kind::InvalidTarget))
     );
     assert_eq!(structure, baseline);
 }
@@ -273,12 +310,12 @@ fn degenerate_geometry_is_rejected_without_inventing_axes() {
         .unwrap();
     assert_eq!(structure, straight);
     assert_eq!(
-        structure.set_angle(a, b, c, Angle::from_degrees(90.0)),
-        Err(CoordinateError::DegenerateGeometry)
+        described_result(structure.set_angle(a, b, c, Angle::from_degrees(90.0))),
+        Err(coordinate_error(Kind::DegenerateGeometry))
     );
     assert_eq!(
-        structure.set_dihedral(a, b, c, d, Angle::from_radians(0.0)),
-        Err(CoordinateError::DegenerateGeometry)
+        described_result(structure.set_dihedral(a, b, c, d, Angle::from_radians(0.0))),
+        Err(coordinate_error(Kind::DegenerateGeometry))
     );
     assert_eq!(structure, straight);
     structure
@@ -286,12 +323,12 @@ fn degenerate_geometry_is_rejected_without_inventing_axes() {
         .unwrap();
     let coincident = structure.clone();
     assert_eq!(
-        structure.set_distance(a, b, Length::from_nm(1.0)),
-        Err(CoordinateError::DegenerateGeometry)
+        described_result(structure.set_distance(a, b, Length::from_nm(1.0))),
+        Err(coordinate_error(Kind::DegenerateGeometry))
     );
     assert_eq!(
-        structure.set_angle(a, b, c, Angle::from_degrees(90.0)),
-        Err(CoordinateError::DegenerateGeometry)
+        described_result(structure.set_angle(a, b, c, Angle::from_degrees(90.0))),
+        Err(coordinate_error(Kind::DegenerateGeometry))
     );
     assert_eq!(structure, coincident);
 }
@@ -313,8 +350,8 @@ fn finite_but_unachievable_distance_returns_numerical_failure() {
         .unwrap();
     let baseline = structure.clone();
     assert_eq!(
-        structure.set_distance(a, b, Length::from_nm(1.0)),
-        Err(CoordinateError::NumericalFailure)
+        described_result(structure.set_distance(a, b, Length::from_nm(1.0))),
+        Err(coordinate_error(Kind::NumericalFailure))
     );
     assert_eq!(structure, baseline);
 }
@@ -337,53 +374,53 @@ fn empty_selections_still_validate_binding_and_motion_arguments() {
         .unwrap();
     assert_eq!(structure, baseline);
     assert_eq!(
-        structure.rotate(&empty, zero, Vector3::zero(), Angle::from_degrees(0.0)),
-        Err(CoordinateError::DegenerateGeometry)
+        described_result(structure.rotate(&empty, zero, Vector3::zero(), Angle::from_degrees(0.0))),
+        Err(coordinate_error(Kind::DegenerateGeometry))
     );
     assert_eq!(
-        structure.rotate(&empty, zero, axis, Angle::from_degrees(f64::NAN)),
-        Err(CoordinateError::InvalidTarget)
+        described_result(structure.rotate(&empty, zero, axis, Angle::from_degrees(f64::NAN))),
+        Err(coordinate_error(Kind::InvalidTarget))
     );
     assert_eq!(
-        structure.translate(&empty, Vector3::new(f64::INFINITY, 0.0, 0.0)),
-        Err(CoordinateError::NonFiniteInput)
+        described_result(structure.translate(&empty, Vector3::new(f64::INFINITY, 0.0, 0.0))),
+        Err(coordinate_error(Kind::NonFinite))
     );
     assert_eq!(
-        structure.rotate(
+        described_result(structure.rotate(
             &empty,
             Point3::new(f64::NAN, 0.0, 0.0),
             axis,
             Angle::from_degrees(0.0)
-        ),
-        Err(CoordinateError::NonFiniteInput)
+        )),
+        Err(coordinate_error(Kind::NonFinite))
     );
     assert_eq!(
-        structure.rotate(
+        described_result(structure.rotate(
             &empty,
             zero,
             Vector3::new(f64::NAN, 0.0, 0.0),
             Angle::from_degrees(0.0)
-        ),
-        Err(CoordinateError::NonFiniteInput)
+        )),
+        Err(coordinate_error(Kind::NonFinite))
     );
     let foreign = AtomSelection::empty(chain().shared_topology());
     assert_eq!(
-        structure.translate(&foreign, Vector3::zero()),
-        Err(CoordinateError::TopologyMismatch(
+        described_result(structure.translate(&foreign, Vector3::zero())),
+        Err(coordinate_error(Kind::TopologyMismatch(
             TopologyMismatch::Selection
-        ))
+        )))
     );
     assert_eq!(
-        structure.rotate(&foreign, zero, axis, Angle::from_degrees(0.0)),
-        Err(CoordinateError::TopologyMismatch(
+        described_result(structure.rotate(&foreign, zero, axis, Angle::from_degrees(0.0))),
+        Err(coordinate_error(Kind::TopologyMismatch(
             TopologyMismatch::Selection
-        ))
+        )))
     );
     assert_eq!(
-        structure.transform_atoms(&foreign, &RigidTransform::identity()),
-        Err(CoordinateError::TopologyMismatch(
+        described_result(structure.transform_atoms(&foreign, &RigidTransform::identity())),
+        Err(coordinate_error(Kind::TopologyMismatch(
             TopologyMismatch::Selection
-        ))
+        )))
     );
     assert_eq!(structure, baseline);
 }
@@ -525,35 +562,40 @@ fn preparation_validates_references_connectivity_and_selections() {
     let [a, b, c, d] = ids(&structure);
     let topology = structure.shared_topology();
     assert_eq!(
-        DistanceEdit::new(topology.clone(), [a, a]).unwrap_err(),
-        CoordinateError::RepeatedAtom(a)
+        described(&DistanceEdit::new(topology.clone(), [a, a]).unwrap_err()),
+        coordinate_error(Kind::RepeatedAtom(a))
     );
     assert_eq!(
-        AngleEdit::new(topology.clone(), [a, c, d]).unwrap_err(),
-        CoordinateError::MissingBond { a, b: c }
+        described(&AngleEdit::new(topology.clone(), [a, c, d]).unwrap_err()),
+        coordinate_error(Kind::NotBonded { a, b: c })
     );
     assert_eq!(
-        DihedralEdit::new(topology.clone(), [a, b, d, c]).unwrap_err(),
-        CoordinateError::MissingBond { a: b, b: d }
+        described(&DihedralEdit::new(topology.clone(), [a, b, d, c]).unwrap_err()),
+        coordinate_error(Kind::NotBonded { a: b, b: d })
     );
     let larger = fixture("CCCCC", &[Point3::origin(); 5]);
     let invalid = larger.topology().atom_ids().nth(4).unwrap();
     assert_eq!(
-        DistanceEdit::new(topology.clone(), [a, invalid]).unwrap_err(),
-        CoordinateError::InvalidAtomId(invalid)
+        described(&DistanceEdit::new(topology.clone(), [a, invalid]).unwrap_err()),
+        coordinate_error(Kind::MissingAtom(invalid))
     );
     for selected in [vec![], vec![a, d], vec![b, c]] {
         let moving = AtomSelection::from_atoms(topology.clone(), selected).unwrap();
         assert_eq!(
-            DihedralEdit::with_moving_atoms(topology.clone(), [a, b, c, d], &moving).unwrap_err(),
-            CoordinateError::InvalidMovingSelection
+            described(
+                &DihedralEdit::with_moving_atoms(topology.clone(), [a, b, c, d], &moving)
+                    .unwrap_err()
+            ),
+            coordinate_error(Kind::InvalidMovingSelection)
         );
     }
     let different = chain();
     let foreign = AtomSelection::all(different.shared_topology());
     assert_eq!(
-        DistanceEdit::with_moving_atoms(topology.clone(), [a, b], &foreign).unwrap_err(),
-        CoordinateError::TopologyMismatch(TopologyMismatch::Selection)
+        described(
+            &DistanceEdit::with_moving_atoms(topology.clone(), [a, b], &foreign).unwrap_err()
+        ),
+        coordinate_error(Kind::TopologyMismatch(TopologyMismatch::Selection))
     );
     // Consecutive bonds need not be single or chemically rotatable.
     let unsaturated = fixture("C=CC#N", structure.positions().values());
@@ -569,21 +611,21 @@ fn numerical_failures_in_late_atoms_do_not_publish_earlier_atoms() {
         .unwrap();
     let baseline = structure.clone();
     assert_eq!(
-        structure.set_distance(b, c, Length::from_nm(f64::MAX)),
-        Err(CoordinateError::NumericalFailure)
+        described_result(structure.set_distance(b, c, Length::from_nm(f64::MAX))),
+        Err(coordinate_error(Kind::NumericalFailure))
     );
     assert_eq!(structure, baseline);
     let all = AtomSelection::all(structure.shared_topology());
     assert_eq!(
-        structure.translate(&all, Vector3::new(f64::MAX, 0.0, 0.0)),
-        Err(CoordinateError::NumericalFailure)
+        described_result(structure.translate(&all, Vector3::new(f64::MAX, 0.0, 0.0))),
+        Err(coordinate_error(Kind::NumericalFailure))
     );
     assert_eq!(structure, baseline);
     let transform =
         RigidTransform::new(Matrix3::identity(), Vector3::new(f64::MAX, 0.0, 0.0)).unwrap();
     assert_eq!(
-        structure.transform_atoms(&all, &transform),
-        Err(CoordinateError::NumericalFailure)
+        described_result(structure.transform_atoms(&all, &transform)),
+        Err(coordinate_error(Kind::NumericalFailure))
     );
     assert_eq!(structure, baseline);
     structure
@@ -591,13 +633,13 @@ fn numerical_failures_in_late_atoms_do_not_publish_earlier_atoms() {
         .unwrap();
     let baseline = structure.clone();
     assert_eq!(
-        structure.rotate(
+        described_result(structure.rotate(
             &all,
             Point3::new(f64::MAX, 0.0, 0.0),
             Vector3::new(0.0, 0.0, 1.0),
             Angle::from_degrees(90.0)
-        ),
-        Err(CoordinateError::NumericalFailure)
+        )),
+        Err(coordinate_error(Kind::NumericalFailure))
     );
     assert_eq!(structure, baseline);
 }

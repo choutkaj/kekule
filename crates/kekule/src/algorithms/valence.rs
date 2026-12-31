@@ -1,3 +1,4 @@
+use crate::diagnostics::ChemistryError;
 use crate::molecule::valence_model::*;
 use crate::molecule::*;
 use crate::topology::Topology;
@@ -34,18 +35,18 @@ impl ValenceOptions {
 ///
 /// # Errors
 ///
-/// A [`PerceptionError`] of kind
-/// [`TopologyMismatch`](crate::perception::PerceptionErrorKind::TopologyMismatch)
+/// A [`ChemistryError`](crate::diagnostics::ChemistryError) of kind
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
 /// when `perception` was computed for another topology layout. Otherwise
-/// only strict validation fails: a [`PerceptionError`] of kind
-/// [`InvalidValence`](crate::perception::PerceptionErrorKind::InvalidValence),
-/// whose [`violations`](PerceptionError::violations) hold one [`ValenceViolation`]
-/// per atom whose valence or hydrogen state is invalid.
+/// only strict validation fails: a [`ChemistryError`](crate::diagnostics::ChemistryError) of kind
+/// [`InvalidValence`](crate::diagnostics::ChemistryErrorKind::InvalidValence),
+/// which holds one [`ValenceViolation`] per atom whose valence or hydrogen
+/// state is invalid.
 pub fn perceive_valence(
     mol: &Topology,
     perception: &mut Perception,
     options: ValenceOptions,
-) -> Result<(), PerceptionError> {
+) -> Result<(), ChemistryError> {
     perception.check_fits(mol, PerceptionStep::Valence)?;
     let assignments = match options.model {
         ValenceModel::RdkitLike => rdkit_valence_assignments(mol, options)?,
@@ -57,7 +58,7 @@ pub fn perceive_valence(
 pub(crate) fn rdkit_valence_assignments(
     mol: &Topology,
     options: ValenceOptions,
-) -> Result<BTreeMap<AtomIndex, u8>, PerceptionError> {
+) -> Result<BTreeMap<AtomIndex, u8>, ChemistryError> {
     let mut assignments = BTreeMap::new();
     let mut issues = Vec::new();
     for (atom_id, atom) in mol.atoms() {
@@ -78,7 +79,7 @@ pub(crate) fn rdkit_valence_assignments(
         assignments.insert(atom_id, implicit);
     }
     if !issues.is_empty() {
-        return Err(PerceptionError::invalid_valence(issues));
+        return Err(crate::molecule::perception::error::invalid_valence(issues));
     }
     Ok(assignments)
 }

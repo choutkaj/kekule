@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use common::{assert_close, charges, floats, golden, norm, structure, Golden};
 use kekule::charges::{assign, EeqGraph, FormalCharges, Gasteiger};
+use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::Structure;
 use kekule::topology::AtomIndex;
 use kekule_nagl::NaglModel;
-use kekule_potentials::{EvaluationError, Potential, SingularGeometry, TermKey, Workspace};
+use kekule_potentials::{EvaluationErrorKind, Potential, SingularGeometry, TermKey, Workspace};
 use kekule_solvation::{GbsaPotential, SolvationError, SolvationErrorKind};
 use serde_json::Value;
 
@@ -166,8 +167,8 @@ fn molecules_the_model_cannot_take_are_named() {
         &SolvationErrorKind::Preparation { molecule: 1 }
     );
     assert_eq!(
-        error.preparation_error(),
-        Some(&kekule::perception::PreparationError::ImplicitHydrogens(
+        error.preparation_error().map(ChemistryError::kind),
+        Some(&ChemistryErrorKind::ImplicitHydrogens(
             [AtomIndex::new(1), AtomIndex::new(2)].into()
         ))
     );
@@ -259,8 +260,11 @@ fn unsupported_structures_are_rejected() {
     let mut points = golden.points.clone();
     points[3] = points[1];
     let coincident = structure(&potential.shared_topology(), points);
-    match potential.evaluate(coincident.as_structure_view()) {
-        Err(EvaluationError::InvalidGeometry { term, atoms, kind }) => {
+    match potential
+        .evaluate(coincident.as_structure_view())
+        .map_err(|error| error.kind().clone())
+    {
+        Err(EvaluationErrorKind::InvalidGeometry { term, atoms, kind }) => {
             assert_eq!(term, TermKey::SOLVATION);
             assert_eq!(atoms, [at(1), at(3)]);
             assert!(matches!(kind, SingularGeometry::CoincidentAtoms));
@@ -269,14 +273,18 @@ fn unsupported_structures_are_rejected() {
     }
     let (_, other) = prepare(largest());
     assert!(matches!(
-        potential.energy(other.as_structure_view()),
-        Err(EvaluationError::TopologyMismatch(_))
+        potential
+            .energy(other.as_structure_view())
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::TopologyMismatch(_))
     ));
     let edges = Vector3::new(5.0, 5.0, 5.0);
     let cell = PeriodicCell::orthorhombic(edges, [true; 3]).unwrap();
     periodic.geometry_mut().set_cell(Some(cell));
     assert!(matches!(
-        potential.energy(periodic.as_structure_view()),
-        Err(EvaluationError::UnsupportedPeriodicCell)
+        potential
+            .energy(periodic.as_structure_view())
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     ));
 }

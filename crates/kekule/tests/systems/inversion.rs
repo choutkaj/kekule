@@ -1,6 +1,6 @@
 //! Inverting a stereocenter or a double bond by moving its smaller side.
 
-use kekule::build::placement::PlacementError;
+use kekule::diagnostics::AnalysisErrorKind;
 use kekule::molecule::BondOrder;
 use kekule::perception::Perception;
 use kekule::stereo::cip::assign_cip_descriptors;
@@ -153,31 +153,36 @@ fn inversions_refuse_rings_and_other_bonds() {
         .topology()
         .bond_between(atom(&editor, 1), atom(&editor, 2))
         .unwrap();
+    let ring_bond_error = editor.placement().flip_double_bond(ring_bond).unwrap_err();
     assert!(matches!(
-        editor.placement().flip_double_bond(ring_bond),
-        Err(PlacementError::RingBond { bond }) if bond == ring_bond
+        ring_bond_error.kind(),
+        AnalysisErrorKind::RingBond { bond } if *bond == ring_bond
     ));
     let single = editor
         .topology()
         .bond_between(atom(&editor, 0), atom(&editor, 1))
         .unwrap();
     assert!(matches!(
-        editor.placement().flip_double_bond(single),
-        Err(PlacementError::NotDoubleBond {
+        editor
+            .placement()
+            .flip_double_bond(single)
+            .unwrap_err()
+            .kind(),
+        AnalysisErrorKind::NotDoubleBond {
             order: BondOrder::Single,
             ..
-        })
+        }
     ));
     // A ring atom with one implicit hydrogen has no two branches outside
     // the ring.
     let ring_atom = atom(&editor, 0);
     assert!(matches!(
-        editor.placement().invert_stereocenter(ring_atom),
-        Err(PlacementError::NoMovableBranches { atom }) if atom == ring_atom
+        editor.placement().invert_stereocenter(ring_atom).unwrap_err().kind(),
+        AnalysisErrorKind::NoMovableBranches { atom } if *atom == ring_atom
     ));
     assert_eq!(editor.positions, unchanged);
     assert_eq!(
-        PlacementError::RingBond { bond: ring_bond }.to_string(),
+        ring_bond_error.to_string(),
         format!("Cannot flip {ring_bond}. It is in a ring.")
     );
 }

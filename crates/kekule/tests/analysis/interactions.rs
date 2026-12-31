@@ -6,12 +6,13 @@
 
 use std::sync::Arc;
 
+use kekule::diagnostics::{AnalysisErrorKind, GeometryErrorKind};
 use kekule::interactions::{
-    find_interactions_between, find_interactions_within, Interaction, InteractionCriteria,
-    InteractionEnd, InteractionError, InteractionFeatures, InteractionKind, InteractionRole,
-    InteractionSide,
+    find_interactions_between, find_interactions_within, HydrogenBondOccupancyAccumulator,
+    Interaction, InteractionCriteria, InteractionEnd, InteractionFeatures, InteractionKind,
+    InteractionRole, InteractionSide,
 };
-use kekule::structure::{ObservationError, Structure};
+use kekule::structure::Structure;
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 
 fn load(entry: &str) -> Structure {
@@ -459,9 +460,31 @@ fn split_structures_give_the_same_interactions() {
 
 #[test]
 fn occupancy_errors_display_as_their_observation_error() {
-    let error = InteractionError::Observation(ObservationError::InvalidWeight { index: 2 });
+    let structure = load("1IRO");
+    let topology = structure.shared_topology();
+    let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
+    let all = AtomSelection::all(topology);
+    let found = find_interactions_within(
+        &features,
+        &structure,
+        &all,
+        &all,
+        &InteractionCriteria::default(),
+    )
+    .unwrap();
+    let error = HydrogenBondOccupancyAccumulator::new()
+        .observe(2, &found, 0.0)
+        .unwrap_err();
+    let AnalysisErrorKind::Geometry(observation) = error.kind() else {
+        panic!("{error:?}");
+    };
+    assert_eq!(
+        observation.kind(),
+        &GeometryErrorKind::InvalidWeight { index: 2 }
+    );
+    assert_eq!(error.to_string(), observation.to_string());
     assert_eq!(
         error.to_string(),
-        ObservationError::InvalidWeight { index: 2 }.to_string()
+        "The weight of observation 2 is not positive or not finite."
     );
 }

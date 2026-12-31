@@ -16,7 +16,7 @@ use crate::molecule::{Atom, Element, StereoElement};
 use crate::topology::{AtomIndex, Topology, TopologyEditor};
 use crate::units::LengthUnit;
 
-use super::super::staged_coordinates::{StagedCoordinateError, StagedCoordinates};
+use super::super::staged_coordinates::{missing_position, StagedCoordinates};
 use super::atom_site::AtomRow;
 use super::connections::{DeclaredConnection, InstanceUnion};
 use super::connectivity::{record_evidence, BondEvidenceMap, ListedBond, OrderSource};
@@ -354,7 +354,7 @@ pub(super) fn assemble_topology(
         let point = finished
             .coordinates
             .position(local)
-            .ok_or_else(|| graph_error(StagedCoordinateError::MissingPosition { atom: local }))?;
+            .ok_or_else(|| graph_error(missing_position(local)))?;
         positions.push(point);
         occupancies.push(finished.atoms[slot].occupancy);
         b_factors.push(finished.atoms[slot].b_factor);

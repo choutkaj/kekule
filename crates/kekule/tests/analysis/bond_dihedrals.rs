@@ -1,4 +1,4 @@
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{ChemistryErrorKind, GeometryErrorKind, TopologyMismatch};
 use kekule::diagnostics::{LimitExceeded, Resource};
 use std::sync::Arc;
 
@@ -9,14 +9,16 @@ use kekule::{
     smiles,
     stereo::{
         cip::{assign_cip_descriptors, CipAssignmentOptions},
-        StereoDescriptor, StereoElementKind, StereoError,
+        StereoDescriptor, StereoElementKind,
     },
     structure::{
-        measure::{self, BondDihedral, BondDihedralError, ConnectivityCheck},
-        CoordinateError, Geometry, Positions, Structure, StructureSet,
+        measure::{self, BondDihedral, ConnectivityCheck},
+        Geometry, Positions, Structure, StructureSet,
     },
     topology::{AtomIndex, BondIndex, TopologyEditor},
 };
+
+use crate::errors::{assert_geometry_error, geometry_kind, ranking_failure};
 
 /// The structure of `smiles` with its default perception, or with an empty
 /// one when `perceive` is false.
@@ -210,11 +212,10 @@ fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
     structure
         .set_position(ids[1], Point3::new(-f64::MAX, 0.0, 0.0))
         .unwrap();
-    assert_eq!(
+    assert_geometry_error(
         selected.measure(structure.as_structure_view()),
-        Err(BondDihedralError::Measurement(
-            CoordinateError::NumericalFailure
-        ))
+        GeometryErrorKind::NumericalFailure,
+        "The coordinates exceed the numerical range or precision.",
     );
     for &id in &ids {
         structure.set_position(id, Point3::origin()).unwrap();
@@ -225,23 +226,19 @@ fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
     );
     let (foreign, _) = make_structure("CCCC", true);
     assert_eq!(
-        selected.measure(foreign.as_structure_view()),
-        Err(BondDihedralError::TopologyMismatch(
-            TopologyMismatch::Structure
-        ))
+        geometry_kind(selected.measure(foreign.as_structure_view())),
+        GeometryErrorKind::TopologyMismatch(TopologyMismatch::Structure)
     );
     let absent = definition(&structure, &perception, 0, 1);
     assert_eq!(absent.atoms(), None);
     assert_eq!(
-        absent.measure(foreign.as_structure_view()),
-        Err(BondDihedralError::TopologyMismatch(
-            TopologyMismatch::Structure
-        ))
+        geometry_kind(absent.measure(foreign.as_structure_view())),
+        GeometryErrorKind::TopologyMismatch(TopologyMismatch::Structure)
     );
     {
         let invalid = BondIndex::new(99);
         assert!(
-            matches!(BondDihedral::new(structure.shared_topology(), &perception, invalid, Default::default()), Err(BondDihedralError::InvalidBondId(id)) if id == invalid)
+            matches!(geometry_kind(BondDihedral::new(structure.shared_topology(), &perception, invalid, Default::default())), GeometryErrorKind::MissingBond(id) if id == invalid)
         );
     }
 }
@@ -314,20 +311,25 @@ fn only_possible_maxima_consume_further_ranking_budget() {
                 max_depth: 1,
                 max_nodes: 7,
             },
-            StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphDepth, 1)),
+            LimitExceeded::first_beyond(Resource::DigraphDepth, 1),
         ),
         (
             CipAssignmentOptions {
                 max_depth: 2,
                 max_nodes: 4,
             },
-            StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphNodes, 4)),
+            LimitExceeded::first_beyond(Resource::DigraphNodes, 4),
         ),
     ] {
-        assert!(matches!(
+        let error = ranking_failure(
             BondDihedral::new(structure.shared_topology(), &perception, axis, options),
-            Err(BondDihedralError::Ranking { error, .. }) if error == expected
-        ));
+            axis,
+        );
+        assert_eq!(error.kind(), &ChemistryErrorKind::Limit(expected));
+        assert_eq!(
+            error.to_string(),
+            format!("CIP ranking exceeded its {}.", expected.describe())
+        );
     }
 }
 
@@ -341,32 +343,39 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
                 max_depth: 0,
                 max_nodes: 100_000,
             },
-            StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphDepth, 0)),
+            LimitExceeded::first_beyond(Resource::DigraphDepth, 0),
         ),
         (
             CipAssignmentOptions {
                 max_depth: 64,
                 max_nodes: 1,
             },
-            StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphNodes, 1)),
+            LimitExceeded::first_beyond(Resource::DigraphNodes, 1),
         ),
     ] {
-        assert!(
-            matches!(BondDihedral::new(structure.shared_topology(), &perception, axis, options), Err(BondDihedralError::Ranking { bond, error }) if bond == axis && error == expected)
+        let error = ranking_failure(
+            BondDihedral::new(structure.shared_topology(), &perception, axis, options),
+            axis,
+        );
+        assert_eq!(error.kind(), &ChemistryErrorKind::Limit(expected));
+        assert_eq!(
+            error.to_string(),
+            format!("CIP ranking exceeded its {}.", expected.describe())
         );
     }
     let (unperceived, unperceived_perception) = make_structure("CC(CO)CC", false);
     assert!(matches!(
-        BondDihedral::new(
-            unperceived.shared_topology(),
-            &unperceived_perception,
-            bond(&unperceived, 1, 4),
-            Default::default()
-        ),
-        Err(BondDihedralError::Ranking {
-            error: StereoError::UnknownHydrogenCount(_),
-            ..
-        })
+        ranking_failure(
+            BondDihedral::new(
+                unperceived.shared_topology(),
+                &unperceived_perception,
+                bond(&unperceived, 1, 4),
+                Default::default()
+            ),
+            bond(&unperceived, 1, 4)
+        )
+        .kind(),
+        ChemistryErrorKind::UnknownHydrogenCount(_)
     ));
     // A proved element ordering needs no complete digraph or deep exploration.
     let (structure, perception) = make_structure("FC(Cl)C(Br)I", true);
@@ -398,20 +407,28 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
     );
     let (tied, tied_perception) = make_structure("CC(C)C(C)C", true);
     assert!(matches!(
-        BondDihedral::new(
-            tied.shared_topology(),
-            &tied_perception,
-            bond(&tied, 1, 3),
-            CipAssignmentOptions { max_depth: 0, max_nodes: 100_000 }
-        ),
-        Err(BondDihedralError::Ranking {
-            error: StereoError::LimitExceeded(limit),
-            ..
-        }) if limit.resource() == Resource::DigraphDepth
+        ranking_failure(
+            BondDihedral::new(
+                tied.shared_topology(),
+                &tied_perception,
+                bond(&tied, 1, 3),
+                CipAssignmentOptions {
+                    max_depth: 0,
+                    max_nodes: 100_000
+                }
+            ),
+            bond(&tied, 1, 3)
+        )
+        .kind(),
+        ChemistryErrorKind::Limit(limit) if limit.resource() == Resource::DigraphDepth
     ));
     assert!(
-        measure::bond_dihedrals(unperceived.as_structure_view(), &unperceived_perception)
-            .any(|(_, result)| matches!(result, Err(BondDihedralError::Ranking { .. })))
+        measure::bond_dihedrals(unperceived.as_structure_view(), &unperceived_perception).any(
+            |(_, result)| matches!(
+                result.map_err(|error| error.kind().clone()),
+                Err(GeometryErrorKind::Ranking { .. })
+            )
+        )
     );
 }
 

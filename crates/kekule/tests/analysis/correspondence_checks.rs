@@ -1,11 +1,13 @@
 //! Building explicit and same-layout atom correspondences.
 
 use kekule::alignment::*;
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{AnalysisErrorKind, TopologyMismatch};
 use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, TopologyEditor};
+
+use crate::errors::analysis_kind;
 
 fn structure(points: &[Point3]) -> Structure {
     let mut editor = TopologyEditor::new();
@@ -47,13 +49,12 @@ fn correspondence_rejects_invalid_and_duplicate_atoms_on_each_side() {
         (CorrespondenceSide::Reference, [(a, invalid)]),
     ] {
         assert_eq!(
-            AtomCorrespondence::from_pairs(
+            analysis_kind(AtomCorrespondence::from_pairs(
                 moving.shared_topology(),
                 reference.shared_topology(),
                 input
-            )
-            .unwrap_err(),
-            AlignmentError::InvalidAtom {
+            )),
+            AnalysisErrorKind::InvalidAtom {
                 side,
                 pair_index: 0,
                 atom: invalid
@@ -65,7 +66,7 @@ fn correspondence_rejects_invalid_and_duplicate_atoms_on_each_side() {
         (CorrespondenceSide::Reference, (AtomIndex::new(1), b)),
     ] {
         assert!(
-            matches!(AtomCorrespondence::from_pairs(moving.shared_topology(), reference.shared_topology(), [(a,b), repeated]), Err(AlignmentError::DuplicateAtom { side: actual, pair_index: 1, .. }) if actual == side)
+            matches!(analysis_kind(AtomCorrespondence::from_pairs(moving.shared_topology(), reference.shared_topology(), [(a,b), repeated])), AnalysisErrorKind::DuplicateAtom { side: actual, pair_index: 1, .. } if actual == side)
         );
     }
 }
@@ -95,23 +96,21 @@ fn correspondence_accepts_its_layouts_but_rejects_independent_layouts() {
         .topology()
         .shares_layout(correspondence.moving_topology()));
     assert!(matches!(
-        kekule::alignment::fit(
+        analysis_kind(kekule::alignment::fit(
             rebuilt.as_structure_view(),
             reference.as_structure_view(),
             &correspondence,
             Default::default()
-        ),
-        Err(AlignmentError::TopologyMismatch(TopologyMismatch::Moving))
+        )),
+        AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Moving)
     ));
     assert!(matches!(
-        kekule::alignment::fit(
+        analysis_kind(kekule::alignment::fit(
             moving.as_structure_view(),
             rebuilt.as_structure_view(),
             &correspondence,
             Default::default()
-        ),
-        Err(AlignmentError::TopologyMismatch(
-            TopologyMismatch::Reference
-        ))
+        )),
+        AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Reference)
     ));
 }

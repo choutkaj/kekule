@@ -5,11 +5,9 @@
 
 use std::error::Error;
 
-use kekule::charges::{
-    self, gasteiger_charges, ChargeError, ChargeModel, ChargeModelError, Gasteiger,
-    GasteigerOptions,
-};
-use kekule::perception::{Perceived, Perception, PerceptionErrorKind, PerceptionStep};
+use kekule::charges::{self, gasteiger_charges, ChargeModel, Gasteiger, GasteigerOptions};
+use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
+use kekule::perception::{Perceived, Perception, PerceptionStep};
 use kekule::smiles;
 use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
@@ -153,8 +151,8 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
     let error =
         gasteiger_charges(view(&perceived("[Na]Cl")), GasteigerOptions::default()).unwrap_err();
     assert_eq!(
-        error,
-        ChargeModelError::Unparameterized {
+        error.kind(),
+        &ChemistryErrorKind::Unparameterized {
             model: Gasteiger::default().name(),
             atoms: vec![AtomIndex::new(0)].into()
         }
@@ -170,11 +168,15 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
     )
     .unwrap_err();
     assert_eq!(
-        error,
-        ChargeModelError::Unparameterized {
+        error.kind(),
+        &ChemistryErrorKind::Unparameterized {
             model: Gasteiger::default().name(),
             atoms: vec![AtomIndex::new(1)].into()
         }
+    );
+    assert_eq!(
+        error.to_string(),
+        "Atom 1 has no parameters in the charge model \"kekule.gasteiger\"."
     );
     // A lone ion keeps its formal charge, as in RDKit.
     let salt = charges::assign(
@@ -194,15 +196,15 @@ fn unperceived_molecules_fail_on_hybridization() {
         GasteigerOptions::default(),
     )
     .unwrap_err();
-    let ChargeModelError::Perception(cause) = &error else {
-        panic!("{error:?}");
-    };
-    assert_eq!(cause.step(), PerceptionStep::Hybridization);
+    // The perception failure is the error itself.
     assert_eq!(
-        cause.kind(),
-        PerceptionErrorKind::Missing(PerceptionStep::Conjugation)
+        error.kind(),
+        &ChemistryErrorKind::MissingPerception(PerceptionStep::Conjugation)
     );
-    assert_eq!(error.to_string(), cause.to_string());
+    assert_eq!(
+        error.to_string(),
+        "Cannot assign hybridization without conjugation. Perceive conjugation first."
+    );
 }
 
 #[test]
@@ -215,7 +217,7 @@ fn an_atom_collected_twice_breaks_conservation_and_the_model_refuses_it() {
     close(q[1], 1.0 / 3.0);
     close(q[3], 1.0 / 3.0);
     let error = charges::assign(&Gasteiger::default(), diazete.0).unwrap_err();
-    let ChargeError::Sum { formal, sum, .. } = &error else {
+    let ChemistryErrorKind::ChargeSum { formal, sum, .. } = error.kind() else {
         panic!("{error}");
     };
     assert_eq!(*formal, 1);
@@ -231,10 +233,9 @@ fn the_model_names_the_molecule_with_implicit_hydrogens() {
     // have implicit hydrogens; the error names them by topology index.
     let topology = smiles::to_topology("[H]O[H].CCO").unwrap();
     let error = charges::assign(&Gasteiger::default(), topology).unwrap_err();
-    let ChargeError::Model {
+    let ChemistryErrorKind::ChargeModel {
         molecule: Some(molecule),
-        ..
-    } = &error
+    } = error.kind()
     else {
         panic!("{error}");
     };
@@ -242,16 +243,16 @@ fn the_model_names_the_molecule_with_implicit_hydrogens() {
     let source = error
         .source()
         .unwrap()
-        .downcast_ref::<ChargeModelError>()
+        .downcast_ref::<ChemistryError>()
         .unwrap();
     assert_eq!(
-        source,
-        &ChargeModelError::ImplicitHydrogens {
-            atoms: vec![AtomIndex::new(3), AtomIndex::new(4), AtomIndex::new(5)].into()
-        }
+        source.kind(),
+        &ChemistryErrorKind::ImplicitHydrogens(
+            vec![AtomIndex::new(3), AtomIndex::new(4), AtomIndex::new(5)].into()
+        )
     );
     assert_eq!(
-        kekule::diagnostics::ErrorChain::new(&error).to_string(),
+        crate::support::error_chain(&error),
         "Cannot assign charges to molecule 1. Atoms 3, 4 and 5 have implicit hydrogens. \
          Add them as explicit atoms."
     );

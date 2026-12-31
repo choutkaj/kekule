@@ -1,6 +1,7 @@
 //! RMSD and superposition over a scope: a pair of views, listed geometries
 //! of a set, or every pair of a set's geometries.
 
+use crate::diagnostics::AnalysisError;
 use crate::parallel::{Progress, Run};
 use crate::structure::{AsStructureView, StructureSet, StructureView};
 use crate::units::Length;
@@ -8,8 +9,11 @@ use crate::units::Length;
 use super::collection::{geometry_values, Measured};
 use super::{
     best_kabsch, best_measure, check_fit_count, check_measurement_count, AlignedRmsdOptions,
-    AlignmentError, AlignmentOptions, AlignmentReference, FitAtoms, NormalizedWeights,
+    AlignmentOptions, AlignmentReference, FitAtoms, NormalizedWeights,
 };
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 /// Keeps the scope and target traits closed to this crate.
 pub(crate) mod sealed {
@@ -112,7 +116,7 @@ impl sealed::Sealed for Pair<'_> {}
 
 impl<'a> RmsdScope<'a> for Pair<'_> {
     type Output = Length;
-    type Error = AlignmentError;
+    type Error = AnalysisError;
 
     fn direct(
         self,
@@ -120,8 +124,8 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         options: AlignmentOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Length, AlignmentError> {
-        run.check().map_err(AlignmentError::Cancelled)?;
+    ) -> Result<Length, AnalysisError> {
+        run.check().map_err(super::rigid::alignment_cancelled)?;
         let sets = atoms.pair_sets(self.moving, self.reference)?;
         let weights = NormalizedWeights::new(options.weighting, atoms.pair_count())?;
         let value = best_measure(
@@ -142,8 +146,8 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         options: AlignmentOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Length, AlignmentError> {
-        run.check().map_err(AlignmentError::Cancelled)?;
+    ) -> Result<Length, AnalysisError> {
+        run.check().map_err(super::rigid::alignment_cancelled)?;
         let value = super::fit(self.moving, self.reference, atoms, options)?.rmsd;
         run.report(Progress::of(1, 1));
         Ok(value)
@@ -156,8 +160,8 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         options: AlignedRmsdOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Length, AlignmentError> {
-        run.check().map_err(AlignmentError::Cancelled)?;
+    ) -> Result<Length, AnalysisError> {
+        run.check().map_err(super::rigid::alignment_cancelled)?;
         let (moving, reference) = (self.moving, self.reference);
         let fit_sets = fit.pair_sets(moving, reference)?;
         let measurement_sets = measurement.pair_sets(moving, reference)?;
@@ -234,7 +238,7 @@ impl<'a> Geometries<'a> {
         self
     }
 
-    fn measure(self, measured: Measured<'_, '_>, run: Run<'_>) -> Result<Vec<f64>, AlignmentError> {
+    fn measure(self, measured: Measured<'_, '_>, run: Run<'_>) -> Result<Vec<f64>, AnalysisError> {
         let indices = self.indices.unwrap_or_else(|| Box::new(0..self.set.len()));
         geometry_values(self.set, indices, self.reference, measured, run)
     }
@@ -254,7 +258,7 @@ impl sealed::Sealed for Geometries<'_> {}
 
 impl<'a> RmsdScope<'a> for Geometries<'a> {
     type Output = Vec<f64>;
-    type Error = AlignmentError;
+    type Error = AnalysisError;
 
     fn direct(
         self,
@@ -262,7 +266,7 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
         options: AlignmentOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Vec<f64>, AlignmentError> {
+    ) -> Result<Vec<f64>, AnalysisError> {
         self.measure(Measured::Direct(atoms, options), run)
     }
 
@@ -272,7 +276,7 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
         options: AlignmentOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Vec<f64>, AlignmentError> {
+    ) -> Result<Vec<f64>, AnalysisError> {
         self.measure(Measured::Fitted(atoms, options), run)
     }
 
@@ -283,7 +287,7 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
         options: AlignedRmsdOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Vec<f64>, AlignmentError> {
+    ) -> Result<Vec<f64>, AnalysisError> {
         self.measure(Measured::Aligned(fit, measurement, options), run)
     }
 }
@@ -295,21 +299,21 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
 ///
 /// # Errors
 ///
-/// - [`AlignmentError::TopologyMismatch`] when a selection's views, the
+/// - [`AnalysisErrorKind::TopologyMismatch`] when a selection's views, the
 ///   selection itself or a correspondence do not share one topology layout.
-/// - [`AlignmentError::WeightCountMismatch`],
-///   [`AlignmentError::NonFiniteWeight`], or
-///   [`AlignmentError::NonPositiveWeight`] for invalid explicit weights.
-/// - [`AlignmentError::PeriodicCoordinates`] when a view has a cell under
+/// - [`AnalysisErrorKind::LengthMismatch`],
+///   [`AnalysisErrorKind::NonFiniteWeight`], or
+///   [`AnalysisErrorKind::NonPositiveWeight`] for invalid explicit weights.
+/// - [`AnalysisErrorKind::PeriodicCoordinates`] when a view has a cell under
 ///   [`PeriodicPolicy::RejectPeriodic`](super::PeriodicPolicy::RejectPeriodic).
-/// - [`AlignmentError::EmptySelection`] when there are no pairs.
-/// - [`AlignmentError::NumericalFailure`] when a value is not finite.
-/// - Over [`Geometries`]: [`AlignmentError::ReferenceOutOfRange`] for a
-///   reference index past the last geometry, [`AlignmentError::GeometryOutOfRange`]
-///   for a listed geometry past the last, and [`AlignmentError::Item`] wrapping the
+/// - [`AnalysisErrorKind::EmptySelection`] when there are no pairs.
+/// - [`AnalysisErrorKind::NumericalFailure`] when a value is not finite.
+/// - Over [`Geometries`]: [`AnalysisErrorKind::IndexOutOfRange`] for a
+///   reference index past the last geometry, [`AnalysisErrorKind::IndexOutOfRange`]
+///   for a listed geometry past the last, and [`AnalysisErrorKind::Item`] wrapping the
 ///   failure of the first failing geometry, named by its index.
 /// - Over [`AllPairs`](crate::clustering::AllPairs): the
-///   [`ClusteringError`](crate::clustering::ClusteringError) equivalents.
+///   [`AnalysisError`] equivalents.
 pub fn rmsd<'a, S: RmsdScope<'a>>(
     scope: S,
     atoms: impl Into<FitAtoms<'a>>,
@@ -341,9 +345,9 @@ pub fn rmsd_with<'a, S: RmsdScope<'a>>(
 /// # Errors
 ///
 /// As [`rmsd`], with the fit errors of [`fit`](super::fit):
-/// [`AlignmentError::InsufficientSelectedAtoms`] for fewer than three pairs,
-/// [`AlignmentError::DegenerateGeometry`] when the paired coordinates do not
-/// span two dimensions, and [`AlignmentError::InvalidRigidTransform`] when a
+/// [`AnalysisErrorKind::InsufficientSelectedAtoms`] for fewer than three pairs,
+/// [`AnalysisErrorKind::DegenerateGeometry`] when the paired coordinates do not
+/// span two dimensions, and [`AnalysisErrorKind::InvalidRigidTransform`] when a
 /// solution is not finite.
 pub fn fitted_rmsd<'a, S: RmsdScope<'a>>(
     scope: S,
@@ -435,7 +439,7 @@ pub trait Superpose<'a>: sealed::Sealed {
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
         token: Token,
-    ) -> Result<Self::Report, AlignmentError>;
+    ) -> Result<Self::Report, AnalysisError>;
 }
 
 /// Fits `target` onto `reference` and applies each transform in place.
@@ -471,15 +475,15 @@ pub trait Superpose<'a>: sealed::Sealed {
 /// # Errors
 ///
 /// The errors of [`fit`](super::fit) for the pairing and weights, wrapped in
-/// [`AlignmentError::Item`] with the geometry index for a set;
-/// [`AlignmentError::Transform`] when a fitted transform cannot be applied.
-/// For a set, [`AlignmentError::ReferenceOutOfRange`] for a reference index
+/// [`AnalysisErrorKind::Item`] with the geometry index for a set;
+/// [`AnalysisErrorKind::Transform`] when a fitted transform cannot be applied.
+/// For a set, [`AnalysisErrorKind::IndexOutOfRange`] for a reference index
 /// beyond it.
 pub fn superpose<'a, T: Superpose<'a> + ?Sized>(
     target: &mut T,
     reference: impl Into<T::Reference>,
     atoms: impl Into<FitAtoms<'a>>,
     options: AlignmentOptions<'_>,
-) -> Result<T::Report, AlignmentError> {
+) -> Result<T::Report, AnalysisError> {
     target.superpose(reference.into(), atoms.into(), options, Token(()))
 }

@@ -3,12 +3,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+#[cfg(doc)]
+use crate::diagnostics::GeometryErrorKind;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind, GeometryError};
 use crate::structure::observation::{merged_total, next_total};
-use crate::structure::ObservationError;
 use crate::topology::{AtomIndex, Topology};
 
 use super::criteria::HydrogenBond;
-use super::{InteractionError, InteractionKind, InteractionRole, Interactions};
+use super::{InteractionKind, InteractionRole, Interactions};
 
 /// An atom of one side of a search: `first` is false for an atom of the
 /// second side of [`super::find_interactions_between`]. Atoms of
@@ -137,11 +139,11 @@ impl HydrogenBondOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// [`InteractionError::Observation`] with
-    /// [`ObservationError::InvalidWeight`] when `weight` is not finite and
-    /// positive, or [`ObservationError::WeightOverflow`] when the total weight
+    /// [`AnalysisErrorKind::Geometry`] with
+    /// [`GeometryErrorKind::InvalidWeight`] when `weight` is not finite and
+    /// positive, or [`GeometryErrorKind::WeightOverflow`] when the total weight
     /// would leave the finite range, and
-    /// [`InteractionError::ObservationMismatch`] when `interactions` come
+    /// [`AnalysisErrorKind::ObservationMismatch`] when `interactions` come
     /// from another kind of search, other topology layouts, or other
     /// hydrogen-bond criteria than earlier observations.
     pub fn observe(
@@ -149,16 +151,16 @@ impl HydrogenBondOccupancyAccumulator {
         index: usize,
         interactions: &Interactions,
         weight: f64,
-    ) -> Result<(), InteractionError> {
-        let total = next_total(index, self.total_weight, weight)?;
-        let scope =
-            Scope::of(interactions).ok_or(InteractionError::ObservationMismatch { index })?;
+    ) -> Result<(), AnalysisError> {
+        let total =
+            next_total(index, self.total_weight, weight).map_err(AnalysisError::geometry)?;
+        let scope = Scope::of(interactions).ok_or_else(|| observation_mismatch(index))?;
         if self
             .scope
             .as_ref()
             .is_some_and(|known| !known.matches(&scope))
         {
-            return Err(InteractionError::ObservationMismatch { index });
+            return Err(observation_mismatch(index));
         }
         let mut keys = interactions
             .of_kind(InteractionKind::HydrogenBond)
@@ -213,17 +215,21 @@ impl HydrogenBondOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// [`InteractionError::MergeMismatch`] when the accumulators observed
-    /// different searches, and [`InteractionError::Observation`] with
-    /// [`ObservationError::MergeWeightOverflow`] when the total weight would
+    /// [`AnalysisErrorKind::MergeMismatch`] when the accumulators observed
+    /// different searches, and [`AnalysisErrorKind::Geometry`] with
+    /// [`GeometryErrorKind::MergeWeightOverflow`] when the total weight would
     /// leave the finite range.
-    pub fn merge(&mut self, other: &Self) -> Result<(), InteractionError> {
+    pub fn merge(&mut self, other: &Self) -> Result<(), AnalysisError> {
         if let (Some(mine), Some(theirs)) = (&self.scope, &other.scope) {
             if !mine.matches(theirs) {
-                return Err(InteractionError::MergeMismatch);
+                return Err(AnalysisError::new(
+                    AnalysisErrorKind::MergeMismatch,
+                    "The accumulators observed different searches.",
+                ));
             }
         }
-        let total = merged_total(self.total_weight, other.total_weight)?;
+        let total =
+            merged_total(self.total_weight, other.total_weight).map_err(AnalysisError::geometry)?;
         for (key, weight) in &other.weights {
             *self.weights.entry(*key).or_insert(0.0) += weight;
         }
@@ -239,10 +245,12 @@ impl HydrogenBondOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// [`InteractionError::Observation`] with
-    /// [`ObservationError::NoObservations`] when nothing was observed.
-    pub fn finish(self) -> Result<HydrogenBondOccupancy, InteractionError> {
-        let scope = self.scope.ok_or(ObservationError::NoObservations)?;
+    /// [`AnalysisErrorKind::Geometry`] with
+    /// [`GeometryErrorKind::NoObservations`] when nothing was observed.
+    pub fn finish(self) -> Result<HydrogenBondOccupancy, AnalysisError> {
+        let scope = self
+            .scope
+            .ok_or_else(|| AnalysisError::geometry(GeometryError::no_observations()))?;
         let (keys, weights) = self.weights.into_iter().unzip();
         Ok(HydrogenBondOccupancy {
             first: scope.first,
@@ -305,4 +313,13 @@ impl HydrogenBondOccupancy {
             .copied()
             .zip(self.weights.iter().map(|weight| weight / self.total_weight))
     }
+}
+
+/// The error of observation `index`, which comes from another search than
+/// the earlier ones.
+fn observation_mismatch(index: usize) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::ObservationMismatch { index },
+        format!("Observation {index} comes from a different search from the earlier ones."),
+    )
 }

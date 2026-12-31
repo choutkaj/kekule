@@ -1,13 +1,15 @@
-use crate::failure::{Capitalized, LimitExceeded, Resource, TopologyMismatch};
+use crate::diagnostics::{
+    ChemistryError, ChemistryErrorKind, LimitExceeded, Resource, TopologyMismatch,
+};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 
+use crate::diagnostics::EditError;
 use crate::molecule::{
     AlleneStereo, Atom, BondOrder, DoubleBondStereo, Element, Graph, ImplicitHydrogens, Perception,
-    StereoCarrier, StereoElementId, StereoElementKind,
+    PerceptionStep, StereoCarrier, StereoElementId, StereoElementKind,
 };
 use crate::topology::TopologyProperties;
-use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditError, TopologyEditor};
+use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
 
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 
@@ -188,84 +190,57 @@ pub struct RemoveHydrogensReport {
     pub edit_map: EditMap,
 }
 
-/// Failure from planning or committing a transactional hydrogen transform.
-#[derive(Debug, Clone, PartialEq)]
-pub enum HydrogenTransformError {
-    /// Inferred hydrogen counts are needed but the perception has no
-    /// valence.
-    MissingValencePerception,
-    /// The perception was computed for a topology of another layout.
-    TopologyMismatch(TopologyMismatch),
-    /// The transform would add more hydrogens than
-    /// [`AddHydrogensOptions::max_added_hydrogens`] allows.
-    LimitExceeded(LimitExceeded),
-    /// An atom would carry more hydrogens than its count can encode.
-    HydrogenCountOverflow {
-        /// The atom.
-        atom: AtomIndex,
-        /// The required count.
-        count: usize,
-    },
-    /// A stereo element names an implicit hydrogen inconsistent with its
-    /// atom's hydrogen count.
-    InconsistentStereoHydrogen {
-        /// The stereo element.
-        element: StereoElementId,
-        /// The atom.
-        atom: AtomIndex,
-    },
-    /// An axis cannot materialize an implicit-hydrogen carrier.
-    UnsupportedImplicitAxisHydrogen {
-        /// The stereo element.
-        element: StereoElementId,
-    },
-    /// Editing or publishing the transformed topology failed; see the
-    /// source.
-    Topology(TopologyEditError),
+/// Inferred hydrogen counts are needed but the perception has no valence.
+fn missing_valence() -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::MissingPerception(PerceptionStep::Valence),
+        "Hydrogen counts are not perceived. Perceive valence first.",
+    )
 }
 
-impl fmt::Display for HydrogenTransformError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::MissingValencePerception => {
-                f.write_str("Hydrogen counts are not perceived. Perceive valence first.")
-            }
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
-            Self::LimitExceeded(limit) => {
-                write!(f, "Adding hydrogens exceeded its {}.", limit.describe())
-            }
-            Self::HydrogenCountOverflow { atom, count } => write!(
-                f,
-                "{} needs {count} hydrogens. That count is too large to store.",
-                Capitalized(atom)
-            ),
-            Self::InconsistentStereoHydrogen { element, atom } => write!(
-                f,
-                "{} names an implicit hydrogen on {atom}. The hydrogen count of {atom} does not match.",
-                Capitalized(element)
-            ),
-            Self::UnsupportedImplicitAxisHydrogen { element } => write!(
-                f,
-                "Cannot make the implicit hydrogen carrier of the axis {element} explicit."
-            ),
-            Self::Topology(_) => f.write_str("Cannot edit the topology."),
-        }
-    }
+/// The transform would add more hydrogens than its limit allows.
+fn too_many_hydrogens(limit: LimitExceeded) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Limit(limit),
+        format!("Adding hydrogens exceeded its {}.", limit.describe()),
+    )
 }
 
-impl std::error::Error for HydrogenTransformError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Topology(error) => Some(error),
-            _ => None,
-        }
-    }
+/// `atom` would carry `count` hydrogens, more than its count can encode.
+fn hydrogen_count_overflow(atom: AtomIndex, count: usize) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::HydrogenCountOverflow { atom, count },
+        format!(
+            "Atom {} needs {count} hydrogens. That count is too large to store.",
+            atom.index()
+        ),
+    )
 }
 
-impl From<TopologyEditError> for HydrogenTransformError {
-    fn from(error: TopologyEditError) -> Self {
-        Self::Topology(error)
-    }
+/// The stereo `element` names an implicit hydrogen on `atom` that its count
+/// does not hold.
+fn inconsistent_stereo_hydrogen(element: StereoElementId, atom: AtomIndex) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::InconsistentStereoHydrogen { element, atom },
+        format!(
+            "Stereo element {} names an implicit hydrogen on {atom}. The hydrogen count of \
+             {atom} does not match.",
+            element.index()
+        ),
+    )
+}
+
+/// The axis `element` cannot materialize its implicit-hydrogen carrier.
+fn unsupported_axis_hydrogen(element: StereoElementId) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::UnsupportedImplicitAxisHydrogen { element },
+        format!("Cannot make the implicit hydrogen carrier of the axis {element} explicit."),
+    )
+}
+
+/// Editing or publishing the transformed topology failed with `error`.
+fn edit_failed(error: impl std::error::Error + Send + Sync + 'static) -> ChemistryError {
+    ChemistryError::new(ChemistryErrorKind::Edit, "Cannot edit the topology.").with_source(error)
 }
 
 impl Topology {
@@ -277,14 +252,21 @@ impl Topology {
     ///
     /// # Errors
     ///
-    /// [`HydrogenTransformError::TopologyMismatch`] when `perception` was
-    /// computed for another topology layout, and the other
-    /// [`HydrogenTransformError`] cases.
+    /// A [`ChemistryError`]: of kind
+    /// [`TopologyMismatch`](ChemistryErrorKind::TopologyMismatch) when
+    /// `perception` was computed for another topology layout,
+    /// [`MissingPerception`](ChemistryErrorKind::MissingPerception) when an
+    /// inferred count needs valence that is not perceived,
+    /// [`HydrogenCountOverflow`](ChemistryErrorKind::HydrogenCountOverflow),
+    /// [`InconsistentStereoHydrogen`](ChemistryErrorKind::InconsistentStereoHydrogen),
+    /// [`UnsupportedImplicitAxisHydrogen`](ChemistryErrorKind::UnsupportedImplicitAxisHydrogen),
+    /// [`Edit`](ChemistryErrorKind::Edit), and for adding,
+    /// [`Limit`](ChemistryErrorKind::Limit).
     pub fn add_hydrogens(
         &mut self,
         perception: &Perception,
         options: AddHydrogensOptions,
-    ) -> Result<AddHydrogensReport, HydrogenTransformError> {
+    ) -> Result<AddHydrogensReport, ChemistryError> {
         add_hydrogens_to_molecule(self, perception, options)
     }
 
@@ -297,13 +279,20 @@ impl Topology {
     ///
     /// # Errors
     ///
-    /// [`HydrogenTransformError::TopologyMismatch`] when `perception` was
-    /// computed for another topology layout, and the other
-    /// [`HydrogenTransformError`] cases.
+    /// A [`ChemistryError`]: of kind
+    /// [`TopologyMismatch`](ChemistryErrorKind::TopologyMismatch) when
+    /// `perception` was computed for another topology layout,
+    /// [`MissingPerception`](ChemistryErrorKind::MissingPerception) when an
+    /// inferred count needs valence that is not perceived,
+    /// [`HydrogenCountOverflow`](ChemistryErrorKind::HydrogenCountOverflow),
+    /// [`InconsistentStereoHydrogen`](ChemistryErrorKind::InconsistentStereoHydrogen),
+    /// [`UnsupportedImplicitAxisHydrogen`](ChemistryErrorKind::UnsupportedImplicitAxisHydrogen),
+    /// [`Edit`](ChemistryErrorKind::Edit), and for adding,
+    /// [`Limit`](ChemistryErrorKind::Limit).
     pub fn remove_hydrogens(
         &mut self,
         perception: &Perception,
-    ) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
+    ) -> Result<RemoveHydrogensReport, ChemistryError> {
         remove_hydrogens_keeping(self, perception, &BTreeSet::new())
     }
 }
@@ -312,9 +301,9 @@ fn add_hydrogens_to_molecule(
     molecule: &mut Topology,
     perception: &Perception,
     options: AddHydrogensOptions,
-) -> Result<AddHydrogensReport, HydrogenTransformError> {
+) -> Result<AddHydrogensReport, ChemistryError> {
     if !perception.fits(molecule) {
-        return Err(HydrogenTransformError::TopologyMismatch(
+        return Err(ChemistryError::topology_mismatch(
             TopologyMismatch::Perception,
         ));
     }
@@ -329,16 +318,16 @@ fn add_hydrogens_to_molecule(
                 ImplicitHydrogens::Inferred => (
                     perception
                         .implicit_hydrogens(molecule, parent)
-                        .ok_or(HydrogenTransformError::MissingValencePerception)?,
+                        .ok_or_else(missing_valence)?,
                     AddedHydrogenOrigin::Inferred,
                 ),
             };
             Ok((parent, count, origin))
         })
-        .collect::<Result<Vec<_>, HydrogenTransformError>>()?;
+        .collect::<Result<Vec<_>, ChemistryError>>()?;
     let requested_hydrogens = plan.iter().map(|(_, count, _)| count).sum::<usize>();
     if requested_hydrogens > options.max_added_hydrogens {
-        return Err(HydrogenTransformError::LimitExceeded(LimitExceeded::new(
+        return Err(too_many_hydrogens(LimitExceeded::new(
             Resource::Hydrogens,
             options.max_added_hydrogens,
             requested_hydrogens,
@@ -355,13 +344,17 @@ fn add_hydrogens_to_molecule(
 
     for (parent, count, origin) in plan {
         for _ in 0..count {
-            let hydrogen_id = editor.add_atom(Atom::new(hydrogen))?;
+            let hydrogen_id = editor.add_atom(Atom::new(hydrogen)).map_err(edit_failed)?;
             // The parent's stereo still lists an implicit hydrogen until
             // materialize_stereo_hydrogen_carriers names this atom instead,
             // so insert without pruning.
-            editor.add_bond_unpruned(parent, hydrogen_id, BondOrder::Single)?;
+            editor
+                .add_bond_unpruned(parent, hydrogen_id, BondOrder::Single)
+                .map_err(edit_failed)?;
             if let Some(residue) = molecule.residue_of(parent) {
-                editor.set_atom_residue(hydrogen_id, Some(residue.index()))?;
+                editor
+                    .set_atom_residue(hydrogen_id, Some(residue.index()))
+                    .map_err(edit_failed)?;
             }
             added_by_parent.entry(parent).or_default().push(hydrogen_id);
             report.added.push(AddedHydrogen {
@@ -371,12 +364,14 @@ fn add_hydrogens_to_molecule(
             });
         }
         if origin == AddedHydrogenOrigin::Fixed && count > 0 {
-            editor.declare_transformed_hydrogens(parent, ImplicitHydrogens::Fixed(0))?;
+            editor
+                .declare_transformed_hydrogens(parent, ImplicitHydrogens::Fixed(0))
+                .map_err(edit_failed)?;
         }
     }
 
-    materialize_stereo_hydrogen_carriers(&mut editor, &added_by_parent)?;
-    let (published, _) = editor.publish()?;
+    materialize_stereo_hydrogen_carriers(&mut editor, &added_by_parent).map_err(edit_failed)?;
+    let (published, _) = editor.publish().map_err(edit_failed)?;
     *molecule = published;
     Ok(report)
 }
@@ -387,9 +382,9 @@ pub(crate) fn remove_hydrogens_keeping(
     molecule: &mut Topology,
     perception: &Perception,
     keep: &BTreeSet<AtomIndex>,
-) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
+) -> Result<RemoveHydrogensReport, ChemistryError> {
     if !perception.fits(molecule) {
-        return Err(HydrogenTransformError::TopologyMismatch(
+        return Err(ChemistryError::topology_mismatch(
             TopologyMismatch::Perception,
         ));
     }
@@ -416,7 +411,9 @@ pub(crate) fn remove_hydrogens_keeping(
             });
             continue;
         }
-        match removable_hydrogen(molecule.graph(), molecule.properties(), hydrogen, atom)? {
+        match removable_hydrogen(molecule.graph(), molecule.properties(), hydrogen, atom)
+            .map_err(edit_failed)?
+        {
             Ok((parent, bond)) => candidates.push((hydrogen, parent, bond)),
             Err(reason) => report.retained.push(RetainedHydrogen { hydrogen, reason }),
         }
@@ -461,7 +458,7 @@ pub(crate) fn remove_hydrogens_keeping(
     for (parent, hydrogens) in &by_parent {
         let implicit = perception
             .implicit_hydrogens(molecule, *parent)
-            .ok_or(HydrogenTransformError::MissingValencePerception)?;
+            .ok_or_else(missing_valence)?;
         expected_totals.insert(*parent, implicit + hydrogens.len());
     }
 
@@ -489,7 +486,7 @@ pub(crate) fn remove_hydrogens_keeping(
                     .map(Vec::as_slice)
                     .unwrap_or(&[]),
             )?;
-            editor.delete_atom(*hydrogen)?;
+            editor.delete_atom(*hydrogen).map_err(edit_failed)?;
             report.removed.push(RemovedHydrogen {
                 hydrogen: *hydrogen,
                 parent: *parent,
@@ -502,7 +499,7 @@ pub(crate) fn remove_hydrogens_keeping(
     report.removed.sort_by_key(|entry| entry.hydrogen);
     report.retained.sort_by_key(|entry| entry.hydrogen);
     report.adjustments.sort_by_key(|entry| entry.parent);
-    let (published, edit_map) = editor.publish()?;
+    let (published, edit_map) = editor.publish().map_err(edit_failed)?;
     *molecule = published;
     report.edit_map = edit_map;
     Ok(report)
@@ -512,7 +509,7 @@ fn validate_materialized_stereo_hydrogens(
     molecule: &Topology,
     plan: &[(AtomIndex, usize, AddedHydrogenOrigin)],
     fixed_only: bool,
-) -> Result<(), HydrogenTransformError> {
+) -> Result<(), ChemistryError> {
     let totals = plan
         .iter()
         .map(|(atom, count, _)| (*atom, *count))
@@ -564,9 +561,7 @@ fn validate_materialized_stereo_hydrogens(
                     .iter()
                     .any(|carrier| matches!(carrier, StereoCarrier::ImplicitHydrogen))
                 {
-                    return Err(HydrogenTransformError::UnsupportedImplicitAxisHydrogen {
-                        element: element_id,
-                    });
+                    return Err(unsupported_axis_hydrogen(element_id));
                 }
             }
         }
@@ -580,12 +575,12 @@ fn validate_implicit_stereo_count(
     implicit_carriers: usize,
     added_hydrogens: usize,
     fixed_only: bool,
-) -> Result<(), HydrogenTransformError> {
+) -> Result<(), ChemistryError> {
     if implicit_carriers > 1
         || (implicit_carriers == 1
             && ((!fixed_only && added_hydrogens != 1) || (fixed_only && added_hydrogens > 1)))
     {
-        return Err(HydrogenTransformError::InconsistentStereoHydrogen { element, atom });
+        return Err(inconsistent_stereo_hydrogen(element, atom));
     }
     Ok(())
 }
@@ -593,7 +588,7 @@ fn validate_implicit_stereo_count(
 pub(crate) fn materialize_stereo_hydrogen_carriers(
     editor: &mut TopologyEditor,
     added_by_parent: &BTreeMap<AtomIndex, Vec<AtomIndex>>,
-) -> Result<(), TopologyEditError> {
+) -> Result<(), EditError> {
     let replacements = editor
         .stereo_elements()
         .filter_map(|(id, element)| {
@@ -655,7 +650,7 @@ pub(crate) fn removable_hydrogen(
     properties: &TopologyProperties,
     hydrogen: AtomIndex,
     atom: &Atom,
-) -> Result<Result<(AtomIndex, BondIndex), RetainedHydrogenReason>, TopologyEditError> {
+) -> Result<Result<(AtomIndex, BondIndex), RetainedHydrogenReason>, EditError> {
     if atom.isotope.is_some() {
         return Ok(Err(RetainedHydrogenReason::Isotopic));
     }
@@ -839,9 +834,12 @@ pub(crate) fn collapse_stereo_hydrogen_carrier(
     editor: &mut TopologyEditor,
     hydrogen: AtomIndex,
     elements: &[StereoElementId],
-) -> Result<(), HydrogenTransformError> {
+) -> Result<(), ChemistryError> {
     for &id in elements {
-        let mut replacement = editor.require_stereo_element(id)?.clone();
+        let mut replacement = editor
+            .require_stereo_element(id)
+            .map_err(edit_failed)?
+            .clone();
         let collapse = |carrier: &mut StereoCarrier| {
             if *carrier == StereoCarrier::Atom(hydrogen) {
                 *carrier = StereoCarrier::ImplicitHydrogen;
@@ -925,10 +923,10 @@ pub(crate) fn assign_collapsed_hydrogen_counts(
     editor: &mut TopologyEditor,
     expected_totals: &BTreeMap<AtomIndex, usize>,
     fixed_count_parents: &BTreeSet<AtomIndex>,
-) -> Result<Vec<HydrogenCountAdjustment>, HydrogenTransformError> {
+) -> Result<Vec<HydrogenCountAdjustment>, ChemistryError> {
     let mut adjustments = Vec::with_capacity(expected_totals.len());
     for (parent, expected) in expected_totals {
-        let atom = editor.require_atom(*parent)?;
+        let atom = editor.require_atom(*parent).map_err(edit_failed)?;
         let keeps_inference = atom.hydrogens.is_inferred()
             && !fixed_count_parents.contains(parent)
             && usize::from(rdkit_inferred_hydrogen_count(
@@ -939,18 +937,16 @@ pub(crate) fn assign_collapsed_hydrogen_counts(
         let hydrogens = if keeps_inference {
             ImplicitHydrogens::Inferred
         } else {
-            let count = u8::try_from(*expected).map_err(|_| {
-                HydrogenTransformError::HydrogenCountOverflow {
-                    atom: *parent,
-                    count: *expected,
-                }
-            })?;
+            let count =
+                u8::try_from(*expected).map_err(|_| hydrogen_count_overflow(*parent, *expected))?;
             ImplicitHydrogens::Fixed(count)
         };
         let explicit_hydrogens = editor
             .explicit_hydrogens(*parent)
-            .ok_or(TopologyEditError::InvalidAtom(*parent))?;
-        editor.declare_transformed_hydrogens(*parent, hydrogens)?;
+            .ok_or_else(|| edit_failed(EditError::missing_atom(*parent)))?;
+        editor
+            .declare_transformed_hydrogens(*parent, hydrogens)
+            .map_err(edit_failed)?;
         adjustments.push(HydrogenCountAdjustment {
             parent: *parent,
             explicit_hydrogens,

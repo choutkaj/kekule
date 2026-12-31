@@ -4,14 +4,16 @@
 use std::sync::Arc;
 
 use kekule::alignment::{
-    fit_pruned, AlignmentError, AtomCorrespondence, CorrespondenceSide, LabelScheme,
-    PruningOptions, SequenceCorrespondence,
+    fit_pruned, AtomCorrespondence, CorrespondenceSide, LabelScheme, PruningOptions,
+    SequenceCorrespondence,
 };
+use kekule::diagnostics::{AnalysisError, AnalysisErrorKind};
 use kekule::pdb;
 use kekule::sequence::{SequenceOptions, SequenceScoring};
 use kekule::structure::Structure;
 use kekule::topology::{AtomIndex, AtomSelection, Topology, TopologyEditor};
 
+use crate::errors::analysis_kind;
 use crate::support::fixture;
 
 fn read_text(text: &str) -> Structure {
@@ -57,7 +59,7 @@ fn alpha_carbons(structure: &Structure) -> AtomSelection {
 fn from_sequence(
     moving: &AtomSelection,
     reference: &AtomSelection,
-) -> Result<SequenceCorrespondence, AlignmentError> {
+) -> Result<SequenceCorrespondence, AnalysisError> {
     AtomCorrespondence::from_sequence(moving, reference, &SequenceOptions::default())
 }
 
@@ -181,8 +183,8 @@ fn a_selection_without_a_polymer_chain_is_refused_by_side() {
     );
     let error = from_sequence(&all(&water), &all(&protein)).unwrap_err();
     assert_eq!(
-        error,
-        AlignmentError::NoPolymerChain {
+        error.kind(),
+        &AnalysisErrorKind::NoPolymerChain {
             side: CorrespondenceSide::Moving
         }
     );
@@ -192,18 +194,18 @@ fn a_selection_without_a_polymer_chain_is_refused_by_side() {
     );
     let error = from_sequence(&all(&protein), &all(&water)).unwrap_err();
     assert_eq!(
-        error,
-        AlignmentError::NoPolymerChain {
+        error.kind(),
+        &AnalysisErrorKind::NoPolymerChain {
             side: CorrespondenceSide::Reference
         }
     );
     // An empty selection has no chain either.
     let empty = AtomSelection::empty(protein.shared_topology());
     assert!(matches!(
-        from_sequence(&empty, &all(&protein)),
-        Err(AlignmentError::NoPolymerChain {
+        analysis_kind(from_sequence(&empty, &all(&protein))),
+        AnalysisErrorKind::NoPolymerChain {
             side: CorrespondenceSide::Moving
-        })
+        }
     ));
 }
 
@@ -241,7 +243,7 @@ fn a_repeated_atom_name_in_a_residue_is_refused_by_name() {
         &AtomSelection::all(Arc::clone(&reference)),
     )
     .unwrap_err();
-    let AlignmentError::AmbiguousLabels { side, labels } = &error else {
+    let AnalysisErrorKind::AmbiguousLabels { side, labels } = error.kind() else {
         panic!("{error:?}");
     };
     assert_eq!(*side, CorrespondenceSide::Moving);
@@ -262,8 +264,8 @@ fn a_repeated_atom_name_in_a_residue_is_refused_by_name() {
     )
     .unwrap_err();
     assert!(matches!(
-        error,
-        AlignmentError::AmbiguousLabels {
+        error.kind(),
+        AnalysisErrorKind::AmbiguousLabels {
             side: CorrespondenceSide::Reference,
             ..
         }

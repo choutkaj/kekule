@@ -9,13 +9,14 @@
 
 use std::sync::Arc;
 
+use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule::math::Point3;
 use kekule::molecule::BondOrder;
-use kekule::perception::PreparationError;
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, Topology};
-use kekule_mm::uff::{UffError, UffParameters, UnsupportedBond};
+use kekule_mm::uff::{UffParameters, UnsupportedBond};
+use kekule_mm::{ForceFieldError, ForceFieldErrorKind};
 
 /// The first molecule of a SMILES string, with hydrogens made explicit.
 fn explicit(text: &str) -> Topology {
@@ -29,7 +30,7 @@ fn explicit(text: &str) -> Topology {
 
 /// Parameterizes the molecules, one after another, at the origin; typing
 /// reads no coordinates.
-fn parameterize(molecules: Vec<Topology>) -> Result<UffParameters, UffError> {
+fn parameterize(molecules: Vec<Topology>) -> Result<UffParameters, ForceFieldError> {
     let topology = Arc::new(crate::combined_all(molecules));
     let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
     let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
@@ -212,15 +213,14 @@ fn every_untyped_atom_is_named_with_its_label() {
     // Rutherfordium (Z = 104) is beyond the table. Ethane has eight atoms, so
     // rutherfordium is atom 9.
     let error = parameterize(vec![explicit("CC"), explicit("C[Rf]C")]).unwrap_err();
-    let UffError::UntypedAtoms { atoms, .. } = &error else {
-        panic!("{error:?}");
-    };
-    assert_eq!(error.molecule(), 1);
-    assert_eq!(atoms.len(), 1);
     assert_eq!(
-        (atoms[0].atom(), atoms[0].label()),
-        (AtomIndex::new(9), "Rf1")
+        *error.kind(),
+        ForceFieldErrorKind::Unparameterized,
+        "{error:?}"
     );
+    assert_eq!(error.molecule(), Some(1));
+    assert_eq!(error.atoms(), [AtomIndex::new(9)]);
+    // The message names the atom with its label.
     assert_eq!(
         error.to_string(),
         "Atom 9 of molecule 1 has no UFF atom type for \"Rf1\"."
@@ -231,16 +231,18 @@ fn every_untyped_atom_is_named_with_its_label() {
 fn implicit_hydrogens_are_rejected() {
     let molecule = smiles::to_topology("CO").unwrap();
     let error = parameterize(vec![molecule]).unwrap_err();
+    assert_eq!(*error.kind(), ForceFieldErrorKind::Chemistry, "{error:?}");
+    assert_eq!(error.molecule(), Some(0));
+    let source = std::error::Error::source(&error)
+        .and_then(|source| source.downcast_ref::<ChemistryError>())
+        .unwrap();
     assert!(
-        matches!(
-            &error,
-            UffError::Preparation { source, .. }
-                if matches!(**source, PreparationError::ImplicitHydrogens(_))
-        ),
-        "{error:?}"
+        matches!(source.kind(), ChemistryErrorKind::ImplicitHydrogens(_)),
+        "{source:?}"
     );
+    assert_eq!(error.to_string(), "Cannot prepare molecule 0.");
     assert_eq!(
-        kekule::diagnostics::ErrorChain::new(&error).to_string(),
+        error_chain(&error),
         "Cannot prepare molecule 0. Atoms 0 and 1 have implicit hydrogens. Add them as \
          explicit atoms."
     );
@@ -259,33 +261,56 @@ fn with_first_bond(text: &str, order: BondOrder) -> Topology {
 #[test]
 fn zero_order_and_metal_free_dative_bonds_are_rejected() {
     let error = parameterize(vec![with_first_bond("[Na][Cl]", BondOrder::Zero)]).unwrap_err();
-    assert!(
-        matches!(
-            error,
-            UffError::UnsupportedBond {
-                reason: UnsupportedBond::ZeroOrder,
-                ..
-            }
-        ),
+    assert_eq!(
+        *error.kind(),
+        ForceFieldErrorKind::UnsupportedBond(UnsupportedBond::ZeroOrder),
         "{error:?}"
     );
+    assert_eq!(error.molecule(), Some(0));
+    assert_eq!(error.atoms(), [AtomIndex::new(0), AtomIndex::new(1)]);
     assert_eq!(
         error.to_string(),
         "The bond between atoms 0 and 1 of molecule 0 has order zero."
     );
     let error = parameterize(vec![with_first_bond("NB", BondOrder::Dative)]).unwrap_err();
-    assert!(
-        matches!(
-            error,
-            UffError::UnsupportedBond {
-                reason: UnsupportedBond::DativeWithoutMetal,
-                ..
-            }
-        ),
+    assert_eq!(
+        *error.kind(),
+        ForceFieldErrorKind::UnsupportedBond(UnsupportedBond::DativeWithoutMetal),
         "{error:?}"
     );
     assert_eq!(
         error.to_string(),
         "The dative bond between atoms 0 and 1 of molecule 0 does not join exactly one metal."
     );
+}
+
+/// `error` and every error of its `source()` chain as consecutive sentences,
+/// as an application writes them: empty texts and a cause whose text repeats
+/// the previous one are skipped, and each sentence starts upper case and ends
+/// with a full stop.
+fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut chain = String::new();
+    let mut previous: Option<String> = None;
+    let mut next = Some(error);
+    while let Some(error) = next {
+        next = error.source();
+        let text = error.to_string();
+        let text = text.trim();
+        if text.is_empty() || previous.as_deref() == Some(text) {
+            continue;
+        }
+        if previous.is_some() {
+            chain.push(' ');
+        }
+        let mut characters = text.chars();
+        if let Some(first) = characters.next() {
+            chain.extend(first.to_uppercase());
+            chain.push_str(characters.as_str());
+        }
+        if !text.ends_with(['.', '!', '?']) {
+            chain.push('.');
+        }
+        previous = Some(text.to_owned());
+    }
+    chain
 }

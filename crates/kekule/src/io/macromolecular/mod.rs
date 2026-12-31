@@ -24,9 +24,9 @@ use crate::cif::structure_error;
 use crate::crystal::Crystal;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError, GeometryError};
 use crate::fixed_u32_id::FixedId;
-use crate::math::{CellParameters, PeriodicCell, PeriodicCellError};
+use crate::math::{CellParameters, PeriodicCell};
 use crate::structure::{Positions, Structure};
 use crate::topology::AtomIndex;
 use crate::units::Area;
@@ -73,7 +73,7 @@ const PLACEHOLDER_CELL: [f64; 6] = [1.0, 1.0, 1.0, 90.0, 90.0, 90.0];
 fn stated_cell(
     parameters: [Option<f64>; 6],
     space_groups: &[&str],
-) -> Result<Result<PeriodicCell, CellOmissionReason>, PeriodicCellError> {
+) -> Result<Result<PeriodicCell, CellOmissionReason>, GeometryError> {
     let [Some(a), Some(b), Some(c), Some(alpha), Some(beta), Some(gamma)] = parameters else {
         return Ok(Err(CellOmissionReason::Incomplete));
     };
@@ -102,7 +102,7 @@ fn source_cell(
     parameters: [Option<f64>; 6],
     space_groups: &[&str],
     crystal: Option<&Crystal>,
-) -> Result<(Option<PeriodicCell>, Option<String>), PeriodicCellError> {
+) -> Result<(Option<PeriodicCell>, Option<String>), GeometryError> {
     let asymmetric_unit =
         crystal.is_some_and(|crystal| crystal.space_group().operations().len() > 1);
     Ok(match stated_cell(parameters, space_groups)? {

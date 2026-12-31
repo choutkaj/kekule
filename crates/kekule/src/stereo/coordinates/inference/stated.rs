@@ -3,8 +3,8 @@
 //! together, and the foci the molecule leaves unasserted take the
 //! configurations the coordinates give.
 use super::{
-    add_inferred, infer_coordinate_stereo, publish_stereo_edit, CoordinateStereoOptions,
-    MoleculePositions, StereoError,
+    add_inferred, infer_coordinate_stereo, publish_stereo_edit, ChemistryError,
+    CoordinateStereoOptions, MoleculePositions,
 };
 use crate::algorithms::coordinates_contradict;
 use crate::molecule::*;
@@ -67,7 +67,7 @@ pub fn state_coordinate_stereo(
     molecule: &Topology,
     positions: &Positions,
     options: CoordinateStereoOptions,
-) -> Result<(Topology, EditMap, CoordinateStereoStatement), StereoError> {
+) -> Result<(Topology, EditMap, CoordinateStereoStatement), ChemistryError> {
     // Validates the molecule and the positions.
     let inferred = infer_coordinate_stereo(molecule, positions, options)?;
     let source = MoleculePositions::new(molecule, positions);
@@ -124,14 +124,16 @@ pub fn state_coordinate_stereo(
         element.kind = inverted_kind(&element.kind).expect("a specified element");
         staged
             .replace_stereo_element(id, element)
-            .map_err(|error| StereoError::CouldNotCreateElement(Box::new(error)))?;
+            .map_err(crate::algorithms::stereo_error::could_not_create_element)?;
     }
     // The inverted configurations decide which configurations the others
     // fix, so the new foci are inferred for the restated molecule.
     let (restated, _) = staged.snapshot();
     let inferred = infer_coordinate_stereo(&restated, positions, options)?;
     let created_elements = add_inferred(&mut staged, inferred.elements)?;
-    staged.validate_stereo()?;
+    staged
+        .validate_stereo()
+        .map_err(crate::algorithms::stereo_error::invalid_stereo)?;
     let (published, map, ids) = publish_stereo_edit(staged)?;
     Ok((
         published,

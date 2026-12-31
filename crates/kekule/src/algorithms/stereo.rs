@@ -1,3 +1,4 @@
+use crate::diagnostics::ChemistryError;
 use crate::molecule::*;
 use crate::topology::graph::Removals;
 use crate::topology::{EditMap, Topology};
@@ -6,7 +7,7 @@ mod axis_geometry;
 pub(crate) use axis_geometry::atom_is_atropisomeric_sp2_endpoint;
 mod edits;
 mod eligibility;
-mod error;
+pub(crate) mod error;
 mod geometry;
 mod nitrogen;
 mod perception;
@@ -16,7 +17,6 @@ mod symmetry;
 use eligibility::{
     has_repeated_terminal_ligands, tetrahedral_carriers, unclassified_tetrahedral_geometry,
 };
-pub use error::StereoError;
 pub use geometry::AtomPositionSource;
 pub(crate) use geometry::{
     allene_orientation_at, axis_orientation_in, coordinates_are_planar, coordinates_contradict,
@@ -243,7 +243,7 @@ fn double_bond_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
 /// candidate set, this does not depend on the molecule's stereo elements.
 pub(crate) fn locally_eligible_double_bonds(
     mol: &Topology,
-) -> Result<std::collections::BTreeSet<BondIndex>, StereoError> {
+) -> Result<std::collections::BTreeSet<BondIndex>, ChemistryError> {
     let perception = prepared(mol)?;
     let perceived = Perceived::unchecked(mol, &perception);
     Ok(double_bond_candidates(perceived)
@@ -321,7 +321,7 @@ pub(crate) fn atom_axis_carriers(
 pub(crate) fn stereogenic_axes(
     mol: Perceived<'_>,
     options: StereoSearchOptions,
-) -> Result<Vec<StereoCandidate>, StereoError> {
+) -> Result<Vec<StereoCandidate>, ChemistryError> {
     let axes = mol
         .bonds()
         .filter(|&(axis, _)| !has_axis_stereo(mol.graph(), axis))
@@ -368,7 +368,7 @@ pub(crate) fn stereogenic_axis_candidates(
     mol: Perceived<'_>,
     axes: Vec<StereoCandidate>,
     options: StereoSearchOptions,
-) -> Result<Vec<StereoCandidate>, StereoError> {
+) -> Result<Vec<StereoCandidate>, ChemistryError> {
     if axes.is_empty() {
         return Ok(axes);
     }

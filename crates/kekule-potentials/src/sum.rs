@@ -7,8 +7,9 @@ use kekule::parallel::Run;
 use kekule::structure::StructureView;
 use kekule::topology::Topology;
 
-use crate::key::{ComponentKey, KeyError};
-use crate::potential::{Energy, EnergyComponent, EvaluationError, Potential};
+use crate::error::{PotentialError, PotentialErrorKind};
+use crate::key::ComponentKey;
+use crate::potential::{Energy, EnergyComponent, EvaluationError, EvaluationErrorKind, Potential};
 use crate::workspace::Workspace;
 
 /// The sum of several potentials of one topology layout, itself a
@@ -156,8 +157,16 @@ impl Sum {
         components: &mut Vec<EnergyComponent>,
     ) -> Result<(), EvaluationError> {
         let reported = energy.components();
-        let undeclared = || EvaluationError::UndeclaredComponents {
-            part: part.label.clone(),
+        let undeclared = || {
+            EvaluationError::new(
+                EvaluationErrorKind::UndeclaredComponents {
+                    part: part.label.clone(),
+                },
+                format!(
+                    "The {} part returned energy components other than the ones it declares.",
+                    part.label
+                ),
+            )
         };
         if part.declared.is_empty() {
             if !reported.is_empty() {
@@ -292,26 +301,37 @@ impl SumBuilder {
     ///
     /// # Errors
     ///
-    /// - [`SumError::Empty`] without parts.
-    /// - [`SumError::DuplicateLabel`] if two parts share a label.
-    /// - [`SumError::TopologyMismatch`] for a part whose topology does not
+    /// - [`PotentialErrorKind::Empty`] without parts.
+    /// - [`PotentialErrorKind::DuplicateLabel`] if two parts share a label.
+    /// - [`PotentialErrorKind::PartTopologyMismatch`] for a part whose topology does not
     ///   share the sum's layout.
-    /// - [`SumError::DuplicateComponent`] if two components of the sum
+    /// - [`PotentialErrorKind::DuplicateComponent`] if two components of the sum
     ///   would share a key.
-    /// - [`SumError::Key`] if a prefixed key is not a valid key, such as
+    /// - [`PotentialErrorKind::PrefixedKey`] if a prefixed key is not a valid key, such as
     ///   one longer than [`MAX_KEY_LEN`](crate::MAX_KEY_LEN), naming the part.
-    pub fn build(self) -> Result<Sum, SumError> {
+    pub fn build(self) -> Result<Sum, PotentialError> {
         if self.parts.is_empty() {
-            return Err(SumError::Empty);
+            return Err(PotentialError::new(
+                PotentialErrorKind::Empty,
+                "The sum has no parts.",
+            ));
         }
         let mut parts: Vec<Part> = Vec::with_capacity(self.parts.len());
         let mut keys: Vec<ComponentKey> = Vec::new();
         for (label, potential) in self.parts {
             if parts.iter().any(|part| part.label == label) {
-                return Err(SumError::DuplicateLabel(label));
+                let message = format!("Two parts of the sum are labeled {label}.");
+                return Err(PotentialError::new(
+                    PotentialErrorKind::DuplicateLabel(label),
+                    message,
+                ));
             }
             if !self.topology.shares_layout(potential.topology()) {
-                return Err(SumError::TopologyMismatch { part: label });
+                let message = format!("The {label} part has a different topology layout.");
+                return Err(PotentialError::new(
+                    PotentialErrorKind::PartTopologyMismatch { part: label },
+                    message,
+                ));
             }
             let declared: Box<[ComponentKey]> = potential.component_keys().into();
             let start = keys.len();
@@ -322,7 +342,15 @@ impl SumBuilder {
                     keys.push(if self.prefixed {
                         match ComponentKey::new(format!("{}.{}", label.as_str(), key.as_str())) {
                             Ok(key) => key,
-                            Err(error) => return Err(SumError::Key { part: label, error }),
+                            Err(error) => {
+                                let message =
+                                    format!("Cannot prefix the components of the {label} part.");
+                                return Err(PotentialError::new(
+                                    PotentialErrorKind::PrefixedKey { part: label },
+                                    message,
+                                )
+                                .with_source(error));
+                            }
                         }
                     } else {
                         key.clone()
@@ -335,7 +363,11 @@ impl SumBuilder {
                 .find(|&(offset, key)| keys[..start + offset].contains(key))
                 .map(|(_, key)| key.clone())
             {
-                return Err(SumError::DuplicateComponent { key, part: label });
+                let message = format!("The {label} part repeats the {key} component.");
+                return Err(PotentialError::new(
+                    PotentialErrorKind::DuplicateComponent { key, part: label },
+                    message,
+                ));
             }
             parts.push(Part {
                 label,
@@ -349,66 +381,5 @@ impl SumBuilder {
             parts,
             keys,
         })
-    }
-}
-
-/// A [`Sum`] that cannot be built from its parts.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SumError {
-    /// The builder has no parts.
-    Empty,
-    /// Two parts share this label.
-    DuplicateLabel(ComponentKey),
-    /// The topology of the labeled part does not share the sum's layout; an
-    /// independently equal topology does not either.
-    TopologyMismatch {
-        /// The part's label.
-        part: ComponentKey,
-    },
-    /// Two components of the sum would share a key. Label the parts so that
-    /// their components differ, or build the sum with
-    /// [`SumBuilder::with_prefixed_components`].
-    DuplicateComponent {
-        /// The repeated key.
-        key: ComponentKey,
-        /// The label of the part that repeats it.
-        part: ComponentKey,
-    },
-    /// Prefixing a component of the labeled part with its label gives text
-    /// that is not a valid key, such as one longer than
-    /// [`MAX_KEY_LEN`](crate::MAX_KEY_LEN). Shorten the label, or build the
-    /// sum without prefixed components.
-    Key {
-        /// The part's label.
-        part: ComponentKey,
-        /// Why the prefixed key is not valid.
-        error: KeyError,
-    },
-}
-
-impl fmt::Display for SumError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Empty => f.write_str("The sum has no parts."),
-            Self::DuplicateLabel(label) => write!(f, "Two parts of the sum are labeled {label}."),
-            Self::TopologyMismatch { part } => {
-                write!(f, "The {part} part has a different topology layout.")
-            }
-            Self::DuplicateComponent { key, part } => {
-                write!(f, "The {part} part repeats the {key} component.")
-            }
-            Self::Key { part, .. } => {
-                write!(f, "Cannot prefix the components of the {part} part.")
-            }
-        }
-    }
-}
-
-impl std::error::Error for SumError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Key { error, .. } => Some(error),
-            _ => None,
-        }
     }
 }

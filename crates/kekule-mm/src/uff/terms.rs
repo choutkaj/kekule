@@ -13,8 +13,8 @@ use kekule::topology::{AtomIndex, BondIndex, Topology};
 
 use crate::uff::atom_types::{lookup, nearest, AtomicParameters, KCAL, NM_PER_ANGSTROM};
 use crate::uff::coordination::{geometry, Geometry};
-use crate::uff::error::{UffError, UntypedAtom};
 use crate::uff::typing::{digit, AtomChemistry, Prepared};
+use crate::{ForceFieldError, ForceFieldErrorKind};
 
 /// Bond-order correction scale `lambda`.
 const LAMBDA: f64 = 0.1332;
@@ -94,7 +94,7 @@ impl MoleculeTerms {
         Perceived::new(&self.molecule, &self.perception).expect("the perception is of this copy")
     }
 
-    pub(crate) fn new(prepared: Prepared) -> Result<Self, UffError> {
+    pub(crate) fn new(prepared: Prepared) -> Result<Self, ForceFieldError> {
         let chemistry = AtomChemistry::new(&prepared);
         let Prepared {
             molecule,
@@ -126,17 +126,11 @@ impl MoleculeTerms {
                     approximated.push(atom);
                 }
             } else {
-                untyped.push(UntypedAtom {
-                    atom: names[atom.index()],
-                    label: label.as_str().into(),
-                });
+                untyped.push((names[atom.index()], label.as_str()));
             }
         }
         if !untyped.is_empty() {
-            return Err(UffError::UntypedAtoms {
-                molecule: index,
-                atoms: untyped.into_boxed_slice(),
-            });
+            return Err(untyped_atoms(index, &untyped));
         }
         let orders = molecule
             .bonds()
@@ -676,4 +670,33 @@ pub(crate) fn inversion_parameters(number: u8, bound_to_sp2_oxygen: bool) -> (f6
         (22.0 / (c0 + c1 + c2), [c0, c1, c2])
     };
     (k / 3.0, coefficients)
+}
+
+/// The failure for `untyped` atoms of `molecule`, each with the label typing
+/// built for it, such as `Rf6`, in index order.
+fn untyped_atoms(molecule: usize, untyped: &[(AtomIndex, &str)]) -> ForceFieldError {
+    let ids: Vec<String> = untyped
+        .iter()
+        .map(|(atom, _)| atom.index().to_string())
+        .collect();
+    let atoms = match ids.as_slice() {
+        [one] => format!("Atom {one}"),
+        [rest @ .., last] => format!("Atoms {} and {last}", rest.join(", ")),
+        [] => "No atoms".to_owned(),
+    };
+    let labels: Vec<String> = untyped
+        .iter()
+        .map(|(_, label)| format!("\"{label}\""))
+        .collect();
+    let labels = match labels.as_slice() {
+        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => labels.concat(),
+    };
+    let verb = if untyped.len() == 1 { "has" } else { "have" };
+    ForceFieldError::new(
+        ForceFieldErrorKind::Unparameterized,
+        format!("{atoms} of molecule {molecule} {verb} no UFF atom type for {labels}."),
+    )
+    .of_molecule(molecule)
+    .with_atoms(untyped.iter().map(|&(atom, _)| atom))
 }

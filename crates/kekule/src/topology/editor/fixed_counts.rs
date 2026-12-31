@@ -14,8 +14,9 @@
 //! hydrogen, those a loss gave first, then fills open valence; past the
 //! atom's largest allowed valence it is owed, later losses pay it back
 //! first, and publication fails while it is owed.
-use super::{AtomIndex, TopologyEditError, TopologyEditor};
+use super::{AtomIndex, TopologyEditor};
 use crate::algorithms::is_metal;
+use crate::diagnostics::EditError;
 use crate::molecule::valence_model::allowed_valences;
 use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens};
 use std::collections::BTreeMap;
@@ -181,7 +182,7 @@ pub(super) struct FixedCount {
 
 impl TopologyEditor {
     /// The bond valence of `atom` in the draft.
-    pub(super) fn bond_valence(&self, atom: AtomIndex) -> Result<usize, TopologyEditError> {
+    pub(super) fn bond_valence(&self, atom: AtomIndex) -> Result<usize, EditError> {
         Ok(self
             .require_incident_bonds(atom)?
             .map(|(_, bond)| bond_valence(bond.order))
@@ -195,12 +196,12 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::HydrogenCountOverflow`] when a count would pass
+    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow) when a count would pass
     /// 255.
     pub(super) fn fixed_counts_after(
         &self,
         changes: &ValenceChanges,
-    ) -> Result<Vec<FixedCount>, TopologyEditError> {
+    ) -> Result<Vec<FixedCount>, EditError> {
         self.fixed_counts_settling(changes, &[])
     }
 
@@ -210,7 +211,7 @@ impl TopologyEditor {
         &self,
         changes: &ValenceChanges,
         added: &[AtomIndex],
-    ) -> Result<Vec<FixedCount>, TopologyEditError> {
+    ) -> Result<Vec<FixedCount>, EditError> {
         let mut counts = Vec::new();
         if !self.settles {
             return Ok(counts);
@@ -227,7 +228,7 @@ impl TopologyEditor {
             let owed = self.hydrogen_deficits.get(&atom).copied().unwrap_or(0);
             let credit = self.hydrogen_credits.get(&atom).copied().unwrap_or(0);
             let settled = settle(value, owed, credit, before, after)
-                .map_err(|count| TopologyEditError::HydrogenCountOverflow { atom, count })?;
+                .map_err(|count| EditError::hydrogen_count_overflow(atom, count))?;
             if let Some(settled) = settled {
                 counts.push(FixedCount { atom, settled });
             }
@@ -237,10 +238,7 @@ impl TopologyEditor {
 
     /// Writes counts from [`Self::fixed_counts_after`] once the edit that
     /// changed the bonds is applied.
-    pub(super) fn set_fixed_counts(
-        &mut self,
-        counts: Vec<FixedCount>,
-    ) -> Result<(), TopologyEditError> {
+    pub(super) fn set_fixed_counts(&mut self, counts: Vec<FixedCount>) -> Result<(), EditError> {
         if counts.is_empty() {
             return Ok(());
         }
@@ -248,7 +246,7 @@ impl TopologyEditor {
             let value = self
                 .graph
                 .atom_mut(atom)
-                .ok_or(TopologyEditError::InvalidAtom(atom))?;
+                .ok_or_else(|| EditError::missing_atom(atom))?;
             value.hydrogens = ImplicitHydrogens::Fixed(settled.count);
             if settled.credit == 0 {
                 self.hydrogen_credits.remove(&atom);
@@ -327,9 +325,9 @@ impl TopologyEditor {
     }
 
     /// Fails for the first atom that still owes hydrogens.
-    pub(super) fn check_hydrogen_deficits(&self) -> Result<(), TopologyEditError> {
+    pub(super) fn check_hydrogen_deficits(&self) -> Result<(), EditError> {
         match self.hydrogen_deficits.iter().next() {
-            Some((&atom, &missing)) => Err(TopologyEditError::HydrogenDeficit { atom, missing }),
+            Some((&atom, &missing)) => Err(EditError::hydrogen_deficit(atom, missing)),
             None => Ok(()),
         }
     }

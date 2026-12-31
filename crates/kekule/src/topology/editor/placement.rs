@@ -3,10 +3,11 @@
 //! collapsed into counts, atoms bonded in a hydrogen's place, fused rings,
 //! and reads and inversions of stored stereo. Each plans before it changes
 //! anything, so a failure leaves the draft as it was.
+use crate::diagnostics::EditError;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::fixed_counts::ValenceChanges;
-use super::{AtomIndex, BondIndex, TopologyEditError, TopologyEditor};
+use super::{AtomIndex, BondIndex, TopologyEditor};
 use crate::algorithms::hydrogens::{
     assign_collapsed_hydrogen_counts, collapse_stereo_hydrogen_carrier,
     materialize_stereo_hydrogen_carriers, removable_hydrogen, stereo_hydrogen_bindings,
@@ -61,17 +62,11 @@ pub(crate) struct FusionPlan {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum DraftHydrogenError {
     /// An index is invalid or the draft rejected an edit.
-    Topology(TopologyEditError),
+    Topology(EditError),
     /// The atom's represented stereo cannot follow its hydrogens.
     Stereo(AtomIndex),
     /// The atom's implicit count would overflow.
     Overflow(AtomIndex, usize),
-}
-
-impl From<TopologyEditError> for DraftHydrogenError {
-    fn from(error: TopologyEditError) -> Self {
-        Self::Topology(error)
-    }
 }
 
 impl TopologyEditor {
@@ -81,7 +76,7 @@ impl TopologyEditor {
     pub(crate) fn materializable_hydrogens(
         &self,
         atom: AtomIndex,
-    ) -> Result<(usize, AddedHydrogenOrigin), TopologyEditError> {
+    ) -> Result<(usize, AddedHydrogenOrigin), EditError> {
         let value = self.require_atom(atom)?;
         Ok(match value.hydrogens {
             ImplicitHydrogens::Fixed(count) => (usize::from(count), AddedHydrogenOrigin::Fixed),
@@ -94,7 +89,7 @@ impl TopologyEditor {
 
     /// Whether `atom`'s represented valence breaks the valence model's
     /// strict rules.
-    pub(crate) fn exceeds_valence(&self, atom: AtomIndex) -> Result<bool, TopologyEditError> {
+    pub(crate) fn exceeds_valence(&self, atom: AtomIndex) -> Result<bool, EditError> {
         let value = self.require_atom(atom)?;
         Ok(rdkit_valence_violation(&self.graph, atom, value).is_some())
     }
@@ -113,7 +108,8 @@ impl TopologyEditor {
         atom: AtomIndex,
         count: usize,
     ) -> Result<(), DraftHydrogenError> {
-        self.require_atom(atom)?;
+        self.require_atom(atom)
+            .map_err(DraftHydrogenError::Topology)?;
         for (_, value) in self.stereo_elements() {
             let implicit = match &value.kind {
                 StereoElementKind::Tetrahedral(stereo) if stereo.center == atom => stereo
@@ -155,7 +151,7 @@ impl TopologyEditor {
         parent: AtomIndex,
         count: usize,
         origin: AddedHydrogenOrigin,
-    ) -> Result<Vec<(AtomIndex, BondIndex)>, TopologyEditError> {
+    ) -> Result<Vec<(AtomIndex, BondIndex)>, EditError> {
         self.require_atom(parent)?;
         if count == 0 {
             return Ok(Vec::new());
@@ -191,14 +187,14 @@ impl TopologyEditor {
         order: BondOrder,
         replaced: Option<AtomIndex>,
         removed: &[AtomIndex],
-    ) -> Result<(AtomIndex, BondIndex), TopologyEditError> {
+    ) -> Result<(AtomIndex, BondIndex), EditError> {
         self.require_atom(parent)?;
         let mut changes = ValenceChanges::default();
         changes.change(parent, None, Some(order));
         for &hydrogen in replaced.iter().chain(removed) {
             let bond = self
                 .require_bond_between(parent, hydrogen)?
-                .ok_or(TopologyEditError::InvalidAtom(hydrogen))?;
+                .ok_or_else(|| EditError::missing_atom(hydrogen))?;
             let bond = self.require_bond(bond)?.order;
             changes.change(parent, Some(bond), None);
         }
@@ -224,7 +220,7 @@ impl TopologyEditor {
         atom: AtomIndex,
         order: BondOrder,
         replaced: Option<AtomIndex>,
-    ) -> Result<BondIndex, TopologyEditError> {
+    ) -> Result<BondIndex, EditError> {
         if order != BondOrder::Single {
             return self.add_bond_replacing_implicit_hydrogens(parent, atom, order);
         }
@@ -273,7 +269,7 @@ impl TopologyEditor {
         atom: AtomIndex,
         removed: &[AtomIndex],
         added: usize,
-    ) -> Result<Vec<AtomIndex>, TopologyEditError> {
+    ) -> Result<Vec<AtomIndex>, EditError> {
         if let ([hydrogen], 0) = (removed, added) {
             self.hand_carrier_to_lone_pair(atom, *hydrogen)?;
         }
@@ -307,7 +303,7 @@ impl TopologyEditor {
         &mut self,
         atom: AtomIndex,
         hydrogen: AtomIndex,
-    ) -> Result<(), TopologyEditError> {
+    ) -> Result<(), EditError> {
         self.require_atom(atom)?;
         self.require_atom(hydrogen)?;
         let elements = self
@@ -348,10 +344,7 @@ impl TopologyEditor {
     /// it, and listed in [`Self::pruned_stereo`]; fixed counts follow the
     /// whole edit, at the ends even when the draft added them. Returns the new atoms in plan order. The caller has
     /// checked the plan, so nothing changes on error.
-    pub(crate) fn fuse_ring(
-        &mut self,
-        plan: &FusionPlan,
-    ) -> Result<Vec<AtomIndex>, TopologyEditError> {
+    pub(crate) fn fuse_ring(&mut self, plan: &FusionPlan) -> Result<Vec<AtomIndex>, EditError> {
         let shared = self.require_bond(plan.shared)?.clone();
         let count = plan.atoms.len();
         let end_of = |index: usize| index.checked_sub(count);
@@ -372,7 +365,7 @@ impl TopologyEditor {
             for &hydrogen in end.replaced.iter().chain(&end.removed) {
                 let bond = self
                     .require_bond_between(end.atom, hydrogen)?
-                    .ok_or(TopologyEditError::InvalidAtom(hydrogen))?;
+                    .ok_or_else(|| EditError::missing_atom(hydrogen))?;
                 changes.change(end.atom, Some(self.require_bond(bond)?.order), None);
             }
         }
@@ -430,7 +423,7 @@ impl TopologyEditor {
     pub(crate) fn hydrogen_places_opposite(
         &self,
         bond: BondIndex,
-    ) -> Result<Option<bool>, TopologyEditError> {
+    ) -> Result<Option<bool>, EditError> {
         self.require_bond(bond)?;
         let is_hydrogen = |carrier: StereoCarrier| match carrier {
             StereoCarrier::ImplicitHydrogen => true,
@@ -465,7 +458,7 @@ impl TopologyEditor {
     pub(crate) fn invert_stored_stereo(
         &mut self,
         focus: Result<AtomIndex, BondIndex>,
-    ) -> Result<bool, TopologyEditError> {
+    ) -> Result<bool, EditError> {
         match focus {
             Ok(atom) => self.require_atom(atom).map(drop)?,
             Err(bond) => self.require_bond(bond).map(drop)?,
@@ -490,10 +483,7 @@ impl TopologyEditor {
 
     /// The specified tetrahedral stereo stored at `atom`; `None` when it has
     /// none or its configuration is unknown.
-    pub(crate) fn stored_center(
-        &self,
-        atom: AtomIndex,
-    ) -> Result<Option<StoredCenter>, TopologyEditError> {
+    pub(crate) fn stored_center(&self, atom: AtomIndex) -> Result<Option<StoredCenter>, EditError> {
         self.require_atom(atom)?;
         for (_, element) in self.stereo_elements() {
             let StereoElementKind::Tetrahedral(stereo) = &element.kind else {
@@ -532,7 +522,8 @@ impl TopologyEditor {
         let mut entries = Vec::new();
         let mut seen = BTreeSet::new();
         for &parent in parents {
-            self.require_atom(parent)?;
+            self.require_atom(parent)
+                .map_err(DraftHydrogenError::Topology)?;
             if seen.insert(parent) {
                 entries.push(Entry {
                     parent,
@@ -543,12 +534,16 @@ impl TopologyEditor {
         }
         let mut candidates = BTreeSet::new();
         for entry in &mut entries {
-            for hydrogen in self.require_neighbors(entry.parent)? {
+            for hydrogen in self
+                .require_neighbors(entry.parent)
+                .map_err(DraftHydrogenError::Topology)?
+            {
                 let atom = self.atom(hydrogen).expect("neighbors are live");
                 if atom.element.atomic_number() != 1 {
                     continue;
                 }
-                let outcome = removable_hydrogen(&self.graph, &self.properties, hydrogen, atom)?
+                let outcome = removable_hydrogen(&self.graph, &self.properties, hydrogen, atom)
+                    .map_err(DraftHydrogenError::Topology)?
                     .and_then(|(_, bond)| annotated(hydrogen, bond).map_or(Ok(()), Err));
                 match outcome {
                     Ok(()) => {
@@ -590,7 +585,9 @@ impl TopologyEditor {
         let mut totals = BTreeMap::new();
         let mut by_parent = BTreeMap::new();
         for entry in entries.iter().filter(|entry| !entry.removable.is_empty()) {
-            let (implicit, _) = self.materializable_hydrogens(entry.parent)?;
+            let (implicit, _) = self
+                .materializable_hydrogens(entry.parent)
+                .map_err(DraftHydrogenError::Topology)?;
             let total = implicit + entry.removable.len();
             if u8::try_from(total).is_err() {
                 return Err(DraftHydrogenError::Overflow(entry.parent, total));
@@ -620,11 +617,15 @@ impl TopologyEditor {
                 bindings.get(&hydrogen).map(Vec::as_slice).unwrap_or(&[]),
             )
             .map_err(|_| DraftHydrogenError::Stereo(hydrogen))?;
-            for (bond, _) in self.require_incident_bonds(hydrogen)? {
+            for (bond, _) in self
+                .require_incident_bonds(hydrogen)
+                .map_err(DraftHydrogenError::Topology)?
+            {
                 bonds[bond.index()] = None;
             }
             atoms[hydrogen.index()] = None;
-            self.remove_atom(hydrogen)?;
+            self.remove_atom(hydrogen)
+                .map_err(DraftHydrogenError::Topology)?;
         }
         let adjustments = assign_collapsed_hydrogen_counts(self, &totals, &fixed)
             .expect("planned counts fit and name live parents")

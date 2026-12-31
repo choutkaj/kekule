@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use crate::molecule::Element;
 use crate::topology::{AtomIndex, AtomSelection};
 
-use super::AlignmentError;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind, UnknownHydrogenCount};
 
 /// An [`AtomSelection`] with every permutation of its atoms that a symmetry
 /// of the molecular graph allows, for symmetry-corrected fitting and RMSD.
@@ -59,7 +59,7 @@ impl SymmetricSelection {
     /// # Errors
     ///
     /// As [`Self::with_limits`].
-    pub fn new(selection: &AtomSelection) -> Result<Self, AlignmentError> {
+    pub fn new(selection: &AtomSelection) -> Result<Self, AnalysisError> {
         Self::with_limits(selection, SymmetryLimits::default())
     }
 
@@ -67,17 +67,17 @@ impl SymmetricSelection {
     ///
     /// # Errors
     ///
-    /// - [`AlignmentError::SymmetryLimitExceeded`] when the selection admits more than
+    /// - [`AnalysisErrorKind::Limit`] when the selection admits more than
     ///   [`SymmetryLimits::max_permutations`] permutations or the search
     ///   examines more than [`SymmetryLimits::max_search_steps`] mappings.
-    /// - [`AlignmentError::Perception`] when hydrogen counts must be inferred
+    /// - [`AnalysisErrorKind::Perception`] when hydrogen counts must be inferred
     ///   and perceiving the topology fails.
-    /// - [`AlignmentError::UnknownHydrogenCount`] when an atom's hydrogen count
+    /// - [`AnalysisErrorKind::UnknownHydrogenCount`] when an atom's hydrogen count
     ///   is unknown even after perception.
     pub fn with_limits(
         selection: &AtomSelection,
         limits: SymmetryLimits,
-    ) -> Result<Self, AlignmentError> {
+    ) -> Result<Self, AnalysisError> {
         let topology = selection.topology();
         let empty = Perception::empty(topology);
         let search = match Search::new(Perceived::unchecked(topology, &empty), selection.indices())
@@ -85,12 +85,23 @@ impl SymmetricSelection {
             Ok(search) => search,
             // Inferred hydrogen counts are known only after perception.
             Err(_) => {
-                let perception = Perception::of(topology).map_err(AlignmentError::Perception)?;
+                let perception = Perception::of(topology).map_err(|error| {
+                    AnalysisError::new(
+                        AnalysisErrorKind::Perception,
+                        "Cannot perceive hydrogen counts.",
+                    )
+                    .with_source(error)
+                })?;
                 Search::new(
                     Perceived::unchecked(topology, &perception),
                     selection.indices(),
                 )
-                .map_err(|atom| AlignmentError::UnknownHydrogenCount { atom })?
+                .map_err(|atom| {
+                    AnalysisError::new(
+                        AnalysisErrorKind::UnknownHydrogenCount(UnknownHydrogenCount::new(atom)),
+                        format!("The hydrogen count of {atom} is unknown."),
+                    )
+                })?
             }
         };
         let permutations = search.run(limits)?;
@@ -261,7 +272,7 @@ impl Search {
 
     /// Enumerates each distinct restriction to the selection of the graph
     /// automorphisms that fix the selection setwise, identity first.
-    fn run(self, limits: SymmetryLimits) -> Result<Vec<Box<[usize]>>, AlignmentError> {
+    fn run(self, limits: SymmetryLimits) -> Result<Vec<Box<[usize]>>, AnalysisError> {
         let identity = (0..self.selected).collect::<Box<[usize]>>();
         if self.selected == 0 {
             return Ok(vec![identity]);
@@ -295,12 +306,10 @@ impl Search {
                     continue;
                 }
                 if permutations.len() == limits.max_permutations {
-                    return Err(AlignmentError::SymmetryLimitExceeded(
-                        LimitExceeded::first_beyond(
-                            Resource::Permutations,
-                            limits.max_permutations,
-                        ),
-                    ));
+                    return Err(symmetry_limit(LimitExceeded::first_beyond(
+                        Resource::Permutations,
+                        limits.max_permutations,
+                    )));
                 }
                 permutations.push(self.restriction(&image));
                 // Other extensions of this restriction add nothing; resume
@@ -331,14 +340,15 @@ impl Search {
         used: &mut [bool],
         steps: &mut usize,
         limits: SymmetryLimits,
-    ) -> Result<bool, AlignmentError> {
+    ) -> Result<bool, AnalysisError> {
         let depth = candidates.len() - 1;
         let atom = self.order[depth];
         while let Some(target) = candidates[depth].pop() {
             if *steps == limits.max_search_steps {
-                return Err(AlignmentError::SymmetryLimitExceeded(
-                    LimitExceeded::first_beyond(Resource::SearchStates, limits.max_search_steps),
-                ));
+                return Err(symmetry_limit(LimitExceeded::first_beyond(
+                    Resource::SearchStates,
+                    limits.max_search_steps,
+                )));
             }
             *steps += 1;
             if self.consistent(atom, target, image, used) {
@@ -464,4 +474,12 @@ fn search_order(selection: &[AtomIndex], local: &[usize], adjacency: &[Vec<usize
         order.push(next_start);
         queue.push_back(next_start);
     }
+}
+
+/// The error of a symmetry search that exceeded `limit`.
+fn symmetry_limit(limit: LimitExceeded) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::Limit(limit),
+        format!("The symmetry search exceeded its {}.", limit.describe()),
+    )
 }

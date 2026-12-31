@@ -3,7 +3,6 @@ use crate::molecule::{Perceived, Perception};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::charges::{neutralize, reionize};
-use super::error::StandardizationError;
 use super::fragments::{keep_largest_fragment, remove_salts_and_solvents};
 use super::normalize::{normalize, NormalizationRule};
 use super::options::{StandardizationOptions, StandardizationStep};
@@ -12,6 +11,7 @@ use crate::algorithms::{
     remove_hydrogens_keeping, AromaticityOptions, RingPerceptionOptions, ValenceOptions,
 };
 use crate::bond_orders::hydrogen_declaration;
+use crate::diagnostics::ChemistryError;
 use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{
@@ -110,16 +110,17 @@ pub struct Standardization {
 ///
 /// # Errors
 ///
-/// - [`StandardizationError::Perception`] when a molecule cannot be
-///   perceived.
-/// - [`StandardizationError::Match`] when matching a rule exceeds the
-///   default limits of substructure search.
-/// - [`StandardizationError::Publication`] when a changed molecule, or the
-///   standard form, cannot be published.
+/// A [`ChemistryError`] of kind:
+/// - [`Perception`](crate::diagnostics::ChemistryErrorKind::Perception) when
+///   a molecule cannot be perceived.
+/// - [`Match`](crate::diagnostics::ChemistryErrorKind::Match) when matching a
+///   rule exceeds the default limits of substructure search.
+/// - [`Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when a changed
+///   molecule, or the standard form, cannot be published.
 pub fn standardize(
     topology: &Topology,
     options: &StandardizationOptions,
-) -> Result<Standardization, StandardizationError> {
+) -> Result<Standardization, ChemistryError> {
     let mut mixture = Mixture::new(topology)?;
     for step in &options.steps {
         match step {
@@ -146,18 +147,12 @@ pub fn standardize(
     for part in mixture.parts {
         editor
             .append(&part.molecule)
-            .map_err(|error| StandardizationError::Publication {
-                molecule: part.source,
-                source: Box::new(error),
-            })?;
+            .map_err(|error| super::error::publication(part.source, error))?;
         source_atoms.extend(part.atom_map);
     }
     let (standard, _) = editor
         .publish()
-        .map_err(|error| StandardizationError::Publication {
-            molecule: 0,
-            source: Box::new(error),
-        })?;
+        .map_err(|error| super::error::publication(0, error))?;
     Ok(Standardization {
         topology: standard,
         source_atoms,
@@ -187,7 +182,7 @@ pub(super) struct Mixture {
 }
 
 impl Mixture {
-    fn new(topology: &Topology) -> Result<Self, StandardizationError> {
+    fn new(topology: &Topology) -> Result<Self, ChemistryError> {
         let parts = topology
             .molecules()
             .map(|source| {
@@ -200,7 +195,7 @@ impl Mixture {
                     perception,
                 })
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<_, ChemistryError>>()?;
         Ok(Self {
             parts,
             changes: Vec::new(),
@@ -231,7 +226,7 @@ impl Mixture {
         part: usize,
         edit: &Edit,
         change: impl IntoIterator<Item = StandardizationChange>,
-    ) -> Result<(), StandardizationError> {
+    ) -> Result<(), ChemistryError> {
         let edited = self.parts[part]
             .edited(edit)?
             .expect("only aromatic rules need a new Kekulé form");
@@ -362,7 +357,7 @@ impl Part {
         &self,
         query: &QueryGraph,
         unique: bool,
-    ) -> Result<Vec<Vec<AtomIndex>>, StandardizationError> {
+    ) -> Result<Vec<Vec<AtomIndex>>, ChemistryError> {
         PreparedTarget::new(self.perceived())
             .all(
                 query,
@@ -372,15 +367,12 @@ impl Part {
                 },
             )
             .map(|matches| matches.iter().map(|found| found.atoms().to_vec()).collect())
-            .map_err(|error| StandardizationError::Match {
-                molecule: self.source,
-                source: Box::new(error),
-            })
+            .map_err(|error| super::error::matching(self.source, error))
     }
 
     /// The part after an edit, or `None` when its aromatic bonds have no
     /// Kekulé form then.
-    pub(super) fn edited(&self, edit: &Edit) -> Result<Option<Edited>, StandardizationError> {
+    pub(super) fn edited(&self, edit: &Edit) -> Result<Option<Edited>, ChemistryError> {
         let molecule = self.perceived();
         let mut hydrogens = molecule
             .atom_ids()
@@ -476,13 +468,9 @@ impl Part {
             (editor.atom_mut(atom).expect("live atom")).set_hydrogens(declared);
         }
 
-        let (edited, map) =
-            editor
-                .publish()
-                .map_err(|error| StandardizationError::Publication {
-                    molecule: self.source,
-                    source: Box::new(error),
-                })?;
+        let (edited, map) = editor
+            .publish()
+            .map_err(|error| super::error::publication(self.source, error))?;
         let cleared = (molecule.stereo_elements())
             .filter(|(id, _)| !survives(&molecule, &map, &edited, *id))
             .map(|(_, element)| StandardizationChange::StereoCleared {
@@ -540,7 +528,7 @@ fn focus(molecule: &Topology, element: &StereoElement) -> Vec<AtomIndex> {
 
 /// Installs what the rules match on. Valence is not judged: some rules repair
 /// atoms outside their valences.
-fn perceive(molecule: &Topology, source: usize) -> Result<Perception, StandardizationError> {
+fn perceive(molecule: &Topology, source: usize) -> Result<Perception, ChemistryError> {
     let steps = || {
         let mut perception = Perception::empty(molecule);
         let permissive = ValenceOptions {
@@ -552,10 +540,7 @@ fn perceive(molecule: &Topology, source: usize) -> Result<Perception, Standardiz
         perceive_rings(molecule, &mut perception, rings)?;
         let aromaticity = AromaticityOptions::for_molecule(molecule);
         perceive_aromaticity(molecule, &mut perception, aromaticity)?;
-        Ok(perception)
+        Ok::<_, ChemistryError>(perception)
     };
-    steps().map_err(|error| StandardizationError::Perception {
-        molecule: source,
-        source: Box::new(error),
-    })
+    steps().map_err(|error| super::error::perception(source, error))
 }

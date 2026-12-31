@@ -11,9 +11,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
 
+use kekule::diagnostics::GeometryErrorKind;
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
-use kekule::structure::{Geometry, LogWeightError, ObservationError, Positions, StructureSet};
+use kekule::structure::{Geometry, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology};
 use kekule::units::Time;
 use kekule::xyz::XyzWriteOptions;
@@ -1107,11 +1108,11 @@ fn saved_log_weights_bind_to_a_grown_file_as_its_first_frames() {
     let weights = saved_log_weights();
     let atoms = AtomSelection::all(Arc::clone(&topology));
     assert_eq!(
-        reopened.rmsf(&atoms, Some(&weights)).unwrap_err(),
-        ObservationError::LogWeights(LogWeightError::CountMismatch {
+        reopened.rmsf(&atoms, Some(&weights)).unwrap_err().kind(),
+        &GeometryErrorKind::LogWeightCount {
             geometries: 5,
             log_weights: 3,
-        })
+        }
     );
     let mut extended = weights.clone();
     extended.resize(5, None);

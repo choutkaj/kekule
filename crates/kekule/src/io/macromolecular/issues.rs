@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use super::altloc::SourceResidueId;
 use super::crystal::CrystalFinding;
 use super::types::{ConnectionResolutionReason, Finding};
-use crate::diagnostics::{counted, Issue, Severity, SourceLocation};
+use crate::diagnostics::{Count, Issue, Severity, SourceLocation};
 use crate::fixed_u32_id::FixedId;
 use crate::structure::Structure;
 use crate::topology::{AtomIndex, ResidueIndex};
@@ -63,8 +63,16 @@ pub(super) fn issues(
     if let Some(issue) = omitted_rows.issue(&lookup, |rows, residues| {
         format!(
             "{} of other alternate locations in {} are not read.",
-            counted(rows, "atom site", "atom sites"),
-            counted(residues, "residue", "residues"),
+            format_args!(
+                "{} {}",
+                Count(rows),
+                if rows == 1 { "atom site" } else { "atom sites" }
+            ),
+            format_args!(
+                "{} {}",
+                Count(residues),
+                if residues == 1 { "residue" } else { "residues" }
+            ),
         )
     }) {
         summaries.push((omitted_rows.at, issue));
@@ -72,7 +80,11 @@ pub(super) fn issues(
     if let Some(issue) = omitted_exchange.issue(&lookup, |rows, _| {
         format!(
             "{} of a hydrogen or deuterium that shares its exchangeable site {} not read.",
-            counted(rows, "atom site", "atom sites"),
+            format_args!(
+                "{} {}",
+                Count(rows),
+                if rows == 1 { "atom site" } else { "atom sites" }
+            ),
             if rows == 1 { "is" } else { "are" },
         )
     }) {

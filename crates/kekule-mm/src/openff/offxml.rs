@@ -1,5 +1,6 @@
 use crate::openff::DeclaredChargeModel;
-use crate::openff::{parameters::*, OpenffError, OpenffErrorKind, Result};
+use crate::openff::{parameters::*, Result};
+use crate::{ForceFieldError, ForceFieldErrorKind};
 use kekule::{
     query::QueryGraph,
     smarts,
@@ -13,15 +14,15 @@ mod quantity;
 pub(crate) use quantity::parse_quantity;
 use quantity::{UnitScale, E_CHARGE, KJ_PER_MOL, KJ_PER_MOL_NM2, KJ_PER_MOL_RAD2, NM, RAD};
 
-fn error(detail: impl std::fmt::Display) -> OpenffError {
-    OpenffError::new(OpenffErrorKind::ForceField, detail)
+fn error(detail: impl std::fmt::Display) -> ForceFieldError {
+    ForceFieldError::new(ForceFieldErrorKind::ForceField, detail)
 }
 
 fn invalid(
     detail: impl std::fmt::Display,
     source: impl std::error::Error + Send + Sync + 'static,
-) -> OpenffError {
-    OpenffError::caused(OpenffErrorKind::ForceField, detail, source)
+) -> ForceFieldError {
+    ForceFieldError::caused(ForceFieldErrorKind::ForceField, detail, source)
 }
 
 /// Names an OFFXML element in a failure, such as `bond parameter "b1"` or
@@ -47,7 +48,12 @@ fn describe(n: Node<'_, '_>) -> String {
 
 /// [`describe`] at the start of a sentence.
 fn subject(n: Node<'_, '_>) -> String {
-    crate::openff::error::capitalized(&describe(n))
+    let text = describe(n);
+    let mut characters = text.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().chain(characters).collect(),
+        None => String::new(),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -129,19 +135,19 @@ impl ForceField {
     ///
     /// # Errors
     ///
-    /// [`OpenffErrorKind::Composition`] if the nonbonded settings or the declared
+    /// [`ForceFieldErrorKind::Composition`] if the nonbonded settings or the declared
     /// NAGL models differ.
     pub fn append(&mut self, other: &Self) -> Result<()> {
         if !compatible_settings(&self.settings, &other.settings) {
-            return Err(OpenffError::new(
-                OpenffErrorKind::Composition,
+            return Err(ForceFieldError::new(
+                ForceFieldErrorKind::Composition,
                 "Cannot combine the force fields. Their nonbonded settings differ.",
             ));
         }
         if let (Some(a), Some(b)) = (self.charge_model(), other.charge_model()) {
             if a != b {
-                return Err(OpenffError::new(
-                    OpenffErrorKind::Composition,
+                return Err(ForceFieldError::new(
+                    ForceFieldErrorKind::Composition,
                     "Cannot combine the force fields. They declare different NAGL models.",
                 ));
             }
@@ -163,7 +169,7 @@ impl ForceField {
     ///
     /// # Errors
     ///
-    /// [`OpenffErrorKind::ForceField`] only if the bundled document fails to
+    /// [`ForceFieldErrorKind::ForceField`] only if the bundled document fails to
     /// compile, which indicates a corrupted build.
     pub fn rosemary() -> Result<Self> {
         Self::from_offxml(include_str!("../../data/rosemary.offxml"))
@@ -216,11 +222,11 @@ impl ForceField {
     ///
     /// # Errors
     ///
-    /// [`OpenffErrorKind::Io`] if the file cannot be read, otherwise as
+    /// [`ForceFieldErrorKind::Io`] if the file cannot be read, otherwise as
     /// [`Self::from_offxml`], with the path attached.
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
-        let xml = std::fs::read_to_string(path).map_err(|e| OpenffError::io(path, e))?;
+        let xml = std::fs::read_to_string(path).map_err(|e| ForceFieldError::io(path, e))?;
         Self::from_offxml(&xml).map_err(|e| e.at_path(path))
     }
     /// Compile one SMIRNOFF 0.3 document with MDL aromaticity.
@@ -233,7 +239,7 @@ impl ForceField {
     ///
     /// # Errors
     ///
-    /// [`OpenffErrorKind::ForceField`] if the XML is malformed, a SMIRKS pattern or
+    /// [`ForceFieldErrorKind::ForceField`] if the XML is malformed, a SMIRKS pattern or
     /// quantity is invalid, or the document is outside the supported subset.
     pub fn from_offxml(xml: &str) -> Result<Self> {
         let document = roxmltree::Document::parse(xml)
@@ -1029,8 +1035,8 @@ fn length_default(n: Node<'_, '_>, key: &str, default: &str) -> Result<Length> {
 /// The value of attribute `key`, or of `default` without one, in `target`.
 fn quantity_default(n: Node<'_, '_>, key: &str, default: &str, target: UnitScale) -> Result<f64> {
     parse_quantity(n.attribute(key).unwrap_or(default), target).map_err(|e| {
-        OpenffError::caused(
-            OpenffErrorKind::ForceField,
+        ForceFieldError::caused(
+            ForceFieldErrorKind::ForceField,
             format!("The {key} of {} is invalid.", describe(n)),
             e,
         )

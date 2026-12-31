@@ -1,7 +1,7 @@
 use super::expression::MAX_QUERY_EXPRESSION_DEPTH;
 use super::graph::MAX_QUERY_TOTAL_ATOMS;
+use crate::diagnostics::{ChemistryErrorKind, LimitExceeded, Resource};
 use crate::diagnostics::{DiagnosticKind, SourceLocation};
-use crate::failure::{LimitExceeded, Resource};
 use crate::query::*;
 use crate::smarts::{self, SmartsParseOptions};
 use crate::substructure::*;
@@ -182,16 +182,20 @@ fn query_stereo_builder_checks_ownership_and_revalidates_later_topology() {
         carriers[0] = center;
     }
     assert!(matches!(
-        builder.add_stereo_constraint(invalid),
-        Err(QueryGraphError::InvalidStereo(_))
+        builder
+            .add_stereo_constraint(invalid)
+            .map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::InvalidQueryStereo(_))
     ));
     let mut invalid = constraint.clone();
     if let QueryStereoConstraint::Tetrahedral { center, .. } = &mut invalid {
         *center = QueryAtomId::new(99);
     }
     assert!(matches!(
-        builder.add_stereo_constraint(invalid),
-        Err(QueryGraphError::InvalidAtomId(_))
+        builder
+            .add_stereo_constraint(invalid)
+            .map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::MissingQueryAtom(_))
     ));
     let mut permuted = builder.clone();
     let mut alternate = constraint.clone();
@@ -208,8 +212,10 @@ fn query_stereo_builder_checks_ownership_and_revalidates_later_topology() {
     builder.add_stereo_constraint(constraint.clone()).unwrap();
     assert_eq!(builder.clone().build().unwrap(), permuted.build().unwrap());
     assert!(matches!(
-        builder.add_stereo_constraint(constraint),
-        Err(QueryGraphError::InvalidStereo(_))
+        builder
+            .add_stereo_constraint(constraint)
+            .map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::InvalidQueryStereo(_))
     ));
 
     // Matching represented stereo needs no perception when other predicates do not.
@@ -224,8 +230,8 @@ fn query_stereo_builder_checks_ownership_and_revalidates_later_topology() {
         .add_bond(center, extra, BondExpression::always())
         .unwrap();
     assert!(matches!(
-        builder.build(),
-        Err(QueryGraphError::InvalidStereo(_))
+        builder.build().map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::InvalidQueryStereo(_))
     ));
 }
 
@@ -296,14 +302,12 @@ fn query_graph_builder_bounds_total_atoms() {
         graph(MAX_QUERY_TOTAL_ATOMS).map(|graph| graph.atom_count()),
         Ok(4_096)
     );
+    let error = graph(MAX_QUERY_TOTAL_ATOMS + 1).expect_err("the query is too large");
     assert_eq!(
-        graph(MAX_QUERY_TOTAL_ATOMS + 1).map(|graph| graph.atom_count()),
-        Err(QueryGraphError::LimitExceeded(LimitExceeded::new(
-            Resource::Atoms,
-            4_096,
-            4_097
-        )))
+        error.kind(),
+        &ChemistryErrorKind::Limit(LimitExceeded::new(Resource::Atoms, 4_096, 4_097))
     );
+    assert!(error.to_string().starts_with("The query exceeded its "));
 }
 
 #[test]
@@ -331,8 +335,10 @@ fn query_graph_is_distinct_from_the_concrete_molecule_kernel() {
         .add_bond(carbon, hetero, BondExpression::always())
         .unwrap();
     assert_eq!(
-        builder.add_bond(carbon, hetero, BondExpression::always()),
-        Err(QueryGraphError::DuplicateBond {
+        builder
+            .add_bond(carbon, hetero, BondExpression::always())
+            .map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::DuplicateQueryBond {
             a: carbon,
             b: hetero
         })
@@ -365,10 +371,14 @@ fn query_expressions_normalize_constants_and_enforce_depth_bounds() {
         deep = AtomExpression::all([deep.negate().unwrap(), carbon.clone()]).unwrap();
     }
     assert_eq!(deep.depth(), MAX_QUERY_EXPRESSION_DEPTH);
+    let error = deep.negate().expect_err("the expression is too deep");
     assert!(matches!(
-        deep.negate(),
-        Err(QueryExpressionError::LimitExceeded(limit)) if limit.resource() == Resource::ExpressionDepth
+        error.kind(),
+        ChemistryErrorKind::Limit(limit) if limit.resource() == Resource::ExpressionDepth
     ));
+    assert!(error
+        .to_string()
+        .starts_with("The query expression exceeded its "));
 }
 
 #[test]
@@ -936,11 +946,13 @@ fn programmatic_bond_predicates_keep_their_represented_meaning() {
         1
     );
     assert_eq!(
-        prepared(&raw).all(
-            &smarts::parse_str("*-*", Default::default()).unwrap(),
-            Default::default()
-        ),
-        Err(SubstructureMatchError::MissingPerception(
+        prepared(&raw)
+            .all(
+                &smarts::parse_str("*-*", Default::default()).unwrap(),
+                Default::default()
+            )
+            .map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::MissingTargetPerception(
             QueryPerception::Aromaticity
         ))
     );
@@ -1012,8 +1024,10 @@ fn matcher_requires_only_the_perception_used_by_the_ir() {
     ] {
         let query = smarts::parse_str(smarts, Default::default()).unwrap();
         assert_eq!(
-            prepared(&raw).all(&query, Default::default()),
-            Err(SubstructureMatchError::MissingPerception(perception)),
+            prepared(&raw)
+                .all(&query, Default::default())
+                .map_err(|error| error.kind().clone()),
+            Err(ChemistryErrorKind::MissingTargetPerception(perception)),
             "{smarts}"
         );
     }
@@ -1033,9 +1047,12 @@ fn matcher_search_and_candidate_limits_are_hard_failures() {
         )
         .unwrap_err();
     assert!(matches!(
-        candidate_error,
-        SubstructureMatchError::LimitExceeded { limit, .. } if limit.resource() == Resource::CandidatePairs
+        candidate_error.kind(),
+        ChemistryErrorKind::SubstructureLimit { limit, .. } if limit.resource() == Resource::CandidatePairs
     ));
+    assert!(candidate_error
+        .to_string()
+        .starts_with("The substructure search exceeded its "));
 
     let state_error = prepared(&target)
         .all(
@@ -1048,21 +1065,26 @@ fn matcher_search_and_candidate_limits_are_hard_failures() {
         )
         .unwrap_err();
     assert!(matches!(
-        state_error,
-        SubstructureMatchError::LimitExceeded { limit, .. } if limit.resource() == Resource::SearchStates
+        state_error.kind(),
+        ChemistryErrorKind::SubstructureLimit { limit, .. } if limit.resource() == Resource::SearchStates
     ));
 
-    assert_eq!(
-        prepared(&target).all(
+    let error = prepared(&target)
+        .all(
             &query,
             SubstructureMatchOptions {
                 max_query_atoms: MAX_SUBSTRUCTURE_QUERY_ATOMS + 1,
                 ..SubstructureMatchOptions::default()
             },
-        ),
-        Err(SubstructureMatchError::InvalidLimit {
-            resource: Resource::Atoms,
-            limit: MAX_SUBSTRUCTURE_QUERY_ATOMS + 1,
-        })
+        )
+        .expect_err("the query atom bound is above its ceiling");
+    assert_eq!(error.kind(), &ChemistryErrorKind::InvalidOption);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "The substructure search limit on {} is {}. Set a positive limit.",
+            Resource::Atoms,
+            MAX_SUBSTRUCTURE_QUERY_ATOMS + 1
+        )
     );
 }

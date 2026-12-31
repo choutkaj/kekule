@@ -12,7 +12,7 @@ use std::io::{ErrorKind, Read};
 use super::chunks::{self, Tag, KEND, KNOWN, MAX_BLOCK_BYTES};
 use super::{check_magic, NativeKind, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION};
 use crate::crc32::Crc32;
-use crate::diagnostics::{counted, Count, DiagnosticKind, Format, FormatError};
+use crate::diagnostics::{Count, DiagnosticKind, Format, FormatError};
 
 /// Bytes skipped per read of a block's payload.
 const SKIP_BYTES: usize = 64 * 1024;
@@ -74,7 +74,15 @@ impl fmt::Display for NativeInspection {
         writeln!(
             formatter,
             ", {}.",
-            counted(to_usize(self.bytes), "byte", "bytes")
+            format_args!(
+                "{} {}",
+                Count(to_usize(self.bytes)),
+                if to_usize(self.bytes) == 1 {
+                    "byte"
+                } else {
+                    "bytes"
+                }
+            )
         )?;
         for chunk in &self.chunks {
             let class = match (chunk.is_critical(), chunk.is_known()) {

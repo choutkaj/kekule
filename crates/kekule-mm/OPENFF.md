@@ -30,7 +30,7 @@ path. Both entry points use the same compiler as the Rosemary preset.
 
 ```rust,no_run
 let force_field = kekule_mm::openff::ForceField::from_file("my-forcefield.offxml")?;
-# Ok::<(), kekule_mm::openff::OpenffError>(())
+# Ok::<(), kekule_mm::ForceFieldError>(())
 ```
 
 ## Custom OFFXML subset
@@ -152,22 +152,23 @@ ID, or the origin the charge model or the supplied charges gave.
 
 ## Errors
 
-Every failure, lowering with `to_mm_system` included, is a `kekule_mm::openff::OpenffError`. `OpenffError::kind()` returns a stable
-`OpenffErrorKind` for programmatic handling. The display text is one or two
+Every failure, lowering with `to_mm_system` included, is a `kekule_mm::ForceFieldError`, the error UFF
+parameterization shares. `ForceFieldError::kind()` returns a stable
+`ForceFieldErrorKind` for programmatic handling. The display text is one or two
 sentences: the file or molecule that failed, such as `Cannot
-parameterize molecule 2.`, then the detail, such as `Atoms 3 and 5
+parameterize molecule 2.`, then the specific failure, such as `Atoms 3 and 5
 have no vdW parameter.` Failures inside one molecule of a system name the first molecule
-like it through `OpenffError::molecule()`, and file failures name the file through `OpenffError::path()`.
+like it through `ForceFieldError::molecule()`, and file failures name the file through `ForceFieldError::path()`.
 Failures caused by particular atoms name every such atom through
-`OpenffError::atoms()`, as indices of the topology passed in: all atoms with implicit hydrogens or radicals, and every atom of the
+`ForceFieldError::atoms()`, as indices of the topology passed in: all atoms with implicit hydrogens or radicals, and every atom of the
 interactions a handler leaves unassigned. Other failures name no atom. A
 failure of the charge model is a `Charges` failure whose source is its
-`kekule::charges::ChargeError`, which names the model's own error in turn.
+`kekule::diagnostics::ChemistryError`, which names the model's own error in turn.
 A wrapped lower-level error (I/O, XML, or a Kekule perception error) is
-the source and is available through `OpenffError::get_ref()` for downcasting. The
+the source, for downcasting. The
 wrapper's own sentence says what failed at its level, such as `Cannot parse the
-SMIRKS pattern of bond parameter "b1".`, and does not repeat the source;
-`kekule::diagnostics::ErrorChain` writes the whole chain.
+SMIRKS pattern of bond parameter "b1".`, and does not repeat the source; an
+application writes the `source()` chain after it.
 
 | Kind | Meaning |
 | --- | --- |
@@ -178,7 +179,7 @@ SMIRKS pattern of bond parameter "b1".`, and does not repeat the source;
 | `UnsupportedMolecule` | Implicit hydrogens or radicals |
 | `Unparameterized` | The rules leave an atom or interaction without parameters |
 | `Charges` | Library charges are incomplete or do not conserve the formal charge, supplied charges are for another topology, or the charge model failed |
-| `ResourceLimit` | A bounded combinatorial search exceeded its limit |
+| `Limit` | A bounded combinatorial search exceeded the limit it holds |
 | `Conversion` | `ParameterizedTopology::to_mm_system` cannot lower the result: a nonperiodic method has no molecular-mechanics form, a torsion divisor is zero, or a parameter is invalid |
 | `Chemistry` | An underlying Kekule perception, matching, or editing operation failed |
 

@@ -26,12 +26,32 @@ fn lookup_preparation_names_the_input_atoms_of_an_isotope_free_copy() {
     // implicit hydrogens.
     let input = kekule::smiles::to_topology("[H]O[H].[2H]OC").unwrap();
     let error = lookup_molecule(input.molecule(1).unwrap()).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::UnsupportedMolecule);
+    assert_eq!(*error.kind(), ErrorKind::UnsupportedMolecule);
     assert_eq!(error.atoms(), [AtomIndex::new(5)]);
     assert_eq!(
         error.to_string(),
         "Atom 5 has implicit hydrogens. Add them as explicit atoms."
     );
+}
+
+#[test]
+fn an_unsupported_molecule_keeps_the_preparation_failures_causes() {
+    let causes = |error: &(dyn std::error::Error + 'static)| {
+        std::iter::successors(error.source(), |cause| cause.source())
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+    };
+    for text in ["COC", "[H]C([H])([H])[C]([H])[H]"] {
+        let input = kekule::smiles::to_topology(text).unwrap();
+        let error = prepare_molecule(input.molecule(0).unwrap()).unwrap_err();
+        assert_eq!(*error.kind(), ErrorKind::UnsupportedMolecule, "{text}");
+        // The failure displays the preparation failure transparently, so its
+        // `source()` chain is that failure's own: no cause, as before.
+        let preparation = prepare(input.molecule(0).unwrap(), policy()).unwrap_err();
+        assert_eq!(error.to_string(), preparation.to_string());
+        assert_eq!(causes(&error), causes(&preparation), "{text}");
+        assert!(causes(&error).is_empty(), "{text}");
+    }
 }
 
 #[cfg(feature = "ash")]

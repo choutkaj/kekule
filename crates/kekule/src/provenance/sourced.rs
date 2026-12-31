@@ -1,5 +1,5 @@
 //! Structures and structure sets joined with their source's provenance.
-use std::fmt;
+use crate::diagnostics::{EditError, EditErrorKind};
 
 use crate::fixed_u32_id::FixedId;
 use crate::structure::{Structure, StructureSet};
@@ -48,7 +48,7 @@ impl SourcedStructure {
     ///
     /// # Errors
     ///
-    /// [`SourcedStructureError`] when the provenance names an atom, a chain,
+    /// [`EditError`](crate::diagnostics::EditError) when the provenance names an atom, a chain,
     /// or a residue that the structure's topology does not have, or a
     /// symmetry operation its crystal does not have: the first such atom of
     /// its atom records, coordination records, and links to symmetry mates,
@@ -57,7 +57,7 @@ impl SourcedStructure {
     pub fn from_parts(
         structure: Structure,
         provenance: StructureProvenance,
-    ) -> Result<Self, SourcedStructureError> {
+    ) -> Result<Self, EditError> {
         provenance.check(structure.topology())?;
         Ok(Self {
             structure,
@@ -70,7 +70,7 @@ impl StructureProvenance {
     /// Whether every atom, chain, residue, and symmetry operation this
     /// provenance names exists in `topology` and in its crystal; see
     /// [`SourcedStructure::from_parts`].
-    pub(crate) fn check(&self, topology: &Topology) -> Result<(), SourcedStructureError> {
+    pub(crate) fn check(&self, topology: &Topology) -> Result<(), EditError> {
         let recorded = (self.atoms.iter().enumerate())
             .filter(|(_, atom)| atom.is_some())
             .map(|(index, _)| AtomIndex::from_index(index));
@@ -81,7 +81,7 @@ impl StructureProvenance {
             .chain(linked)
             .find(|&atom| topology.atom(atom).is_none())
         {
-            return Err(SourcedStructureError::UnknownAtom(atom));
+            return Err(EditError::unknown_provenance_atom(atom));
         }
         let operations = self
             .crystal
@@ -92,7 +92,7 @@ impl StructureProvenance {
             .map(|copy| copy.operation())
             .find(|&operation| operation >= operations)
         {
-            return Err(SourcedStructureError::UnknownOperation(operation));
+            return Err(EditError::unknown_provenance_operation(operation));
         }
         for instance in self
             .polymer_entities
@@ -100,11 +100,11 @@ impl StructureProvenance {
             .flat_map(PolymerEntity::instances)
         {
             if let Some(chain) = instance.chain().filter(|&id| topology.chain(id).is_none()) {
-                return Err(SourcedStructureError::UnknownChain(chain));
+                return Err(EditError::unknown_provenance_chain(chain));
             }
             for residue in instance.positions().iter().filter_map(|at| at.residue()) {
                 if topology.residue(residue).is_none() {
-                    return Err(SourcedStructureError::UnknownResidue(residue));
+                    return Err(EditError::unknown_provenance_residue(residue));
                 }
             }
         }
@@ -118,46 +118,45 @@ impl StructureProvenance {
 /// structure names that structure as read; after an edit,
 /// [`StructureProvenance::follow_edit`] gives the provenance of the edited
 /// structure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SourcedStructureError {
+impl EditError {
     /// The provenance names this atom: one with source identity, a partner
     /// of a coordination record, or a partner of a link to a symmetry mate.
-    UnknownAtom(AtomIndex),
+    pub(crate) fn unknown_provenance_atom(atom: AtomIndex) -> Self {
+        Self::new(
+            EditErrorKind::MissingAtom(atom),
+            format!("The provenance names {atom}. The structure has no such atom."),
+        )
+    }
+
     /// A link to a symmetry mate names this operation, which the
     /// provenance's crystal does not have.
-    UnknownOperation(usize),
-    /// The provenance names this chain as the chain of a polymer entity's
-    /// instance.
-    UnknownChain(ChainIndex),
-    /// The provenance names this residue as the residue at a position of a
-    /// polymer entity's instance.
-    UnknownResidue(ResidueIndex),
-}
-
-impl fmt::Display for SourcedStructureError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnknownAtom(atom) => write!(
-                formatter,
-                "The provenance names {atom}. The structure has no such atom."
-            ),
-            Self::UnknownOperation(operation) => write!(
-                formatter,
+    pub(crate) fn unknown_provenance_operation(operation: usize) -> Self {
+        Self::new(
+            EditErrorKind::MissingOperation(operation),
+            format!(
                 "The provenance names symmetry operation {operation}. Its crystal has no such operation."
             ),
-            Self::UnknownChain(chain) => write!(
-                formatter,
-                "The provenance names {chain}. The structure has no such chain."
-            ),
-            Self::UnknownResidue(residue) => write!(
-                formatter,
-                "The provenance names {residue}. The structure has no such residue."
-            ),
-        }
+        )
+    }
+
+    /// The provenance names this chain as the chain of a polymer entity's
+    /// instance.
+    pub(crate) fn unknown_provenance_chain(chain: ChainIndex) -> Self {
+        Self::new(
+            EditErrorKind::MissingChain(chain),
+            format!("The provenance names {chain}. The structure has no such chain."),
+        )
+    }
+
+    /// The provenance names this residue as the residue at a position of a
+    /// polymer entity's instance.
+    pub(crate) fn unknown_provenance_residue(residue: ResidueIndex) -> Self {
+        Self::new(
+            EditErrorKind::MissingResidue(residue),
+            format!("The provenance names {residue}. The structure has no such residue."),
+        )
     }
 }
-
-impl std::error::Error for SourcedStructureError {}
 
 /// A structure set with its source's provenance, one per geometry: an
 /// interpretation without its reports, and what the

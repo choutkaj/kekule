@@ -1,7 +1,6 @@
 //! Annotations of a topology.
-use crate::properties::{
-    property_rows, OwnerProperties, PropertyError, PropertyTable, PropertyTableMut,
-};
+use crate::diagnostics::EditError;
+use crate::properties::{property_rows, OwnerProperties, PropertyTable, PropertyTableMut};
 
 use super::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
 
@@ -82,14 +81,14 @@ impl TopologyProperties {
     ///
     /// # Errors
     ///
-    /// [`PropertyError::InvalidIndex`] when a row is outside its table.
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when a row is outside its table.
     pub(crate) fn select(
         &self,
         atoms: &[usize],
         bonds: &[usize],
         chains: &[usize],
         residues: &[usize],
-    ) -> Result<Self, PropertyError> {
+    ) -> Result<Self, EditError> {
         Ok(Self {
             owner: self.owner.clone(),
             atoms: self.atoms.select_indices(atoms)?,

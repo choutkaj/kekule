@@ -1,17 +1,17 @@
 //! Exact lattice geometry. Cartesian inputs and outputs are in nm.
-use super::{PeriodicCell, PeriodicCellError, Point3, Vector3};
-use crate::failure::{LimitExceeded, Resource};
+use super::{PeriodicCell, Point3, Vector3};
+use crate::diagnostics::{GeometryError, LimitExceeded, Resource};
 
 /// Maximum lattice images an exact nearest-image search examines.
 pub const MAX_LATTICE_IMAGES: usize = 1_000_000;
 
 /// The nearest-image search would examine `images` lattice images, more than
 /// [`MAX_LATTICE_IMAGES`]; `None` means more than `u64` counts.
-fn image_limit(images: Option<u64>) -> PeriodicCellError {
+fn image_limit(images: Option<u64>) -> GeometryError {
     let observed = images
         .and_then(|images| usize::try_from(images).ok())
         .unwrap_or(usize::MAX);
-    PeriodicCellError::LimitExceeded(LimitExceeded::new(
+    GeometryError::image_search_limit(LimitExceeded::new(
         Resource::LatticeImages,
         MAX_LATTICE_IMAGES,
         observed.max(MAX_LATTICE_IMAGES + 1),
@@ -39,9 +39,10 @@ impl Lattice {
     ///
     /// # Errors
     ///
-    /// [`PeriodicCellError::NumericalFailure`] when the reciprocal basis is
-    /// not finite, such as for a nearly degenerate cell.
-    pub fn new(cell: PeriodicCell) -> Result<Self, PeriodicCellError> {
+    /// A [`GeometryError`] of kind
+    /// [`NumericalFailure`](Kind::NumericalFailure) when the reciprocal basis
+    /// is not finite, such as for a nearly degenerate cell.
+    pub fn new(cell: PeriodicCell) -> Result<Self, GeometryError> {
         let [a, b, c] = cell.vectors();
         let inverse_volume = 1.0 / a.dot(b.cross(c));
         let reciprocal = [
@@ -50,7 +51,7 @@ impl Lattice {
             a.cross(b) * inverse_volume,
         ];
         if !reciprocal.iter().all(|v| v.is_finite()) {
-            return Err(PeriodicCellError::NumericalFailure);
+            return Err(GeometryError::cell_numerical_failure());
         }
         Ok(Self {
             basis: [a, b, c],
@@ -64,12 +65,13 @@ impl Lattice {
     ///
     /// # Errors
     ///
-    /// [`PeriodicCellError::NumericalFailure`] when a coordinate is not
+    /// A [`GeometryError`] of kind
+    /// [`NumericalFailure`](Kind::NumericalFailure) when a coordinate is not
     /// finite.
-    pub fn fractional(&self, vector: Vector3) -> Result<[f64; 3], PeriodicCellError> {
+    pub fn fractional(&self, vector: Vector3) -> Result<[f64; 3], GeometryError> {
         let fractional = self.reciprocal.map(|dual| dual.dot(vector));
         if !fractional.iter().all(|v| v.is_finite()) {
-            return Err(PeriodicCellError::NumericalFailure);
+            return Err(GeometryError::cell_numerical_failure());
         }
         Ok(fractional)
     }
@@ -78,9 +80,10 @@ impl Lattice {
     ///
     /// # Errors
     ///
-    /// [`PeriodicCellError::NumericalFailure`] when a coordinate is not
+    /// A [`GeometryError`] of kind
+    /// [`NumericalFailure`](Kind::NumericalFailure) when a coordinate is not
     /// finite.
-    pub fn fractional_point(&self, point: Point3) -> Result<[f64; 3], PeriodicCellError> {
+    pub fn fractional_point(&self, point: Point3) -> Result<[f64; 3], GeometryError> {
         self.fractional(point - self.origin)
     }
 
@@ -97,7 +100,7 @@ impl Lattice {
     /// # Errors
     ///
     /// As [`Self::nearest_image`].
-    pub fn minimum_image(&self, delta: Vector3) -> Result<Vector3, PeriodicCellError> {
+    pub fn minimum_image(&self, delta: Vector3) -> Result<Vector3, GeometryError> {
         self.nearest_image(delta).map(|(vector, _)| vector)
     }
 
@@ -107,11 +110,12 @@ impl Lattice {
     ///
     /// # Errors
     ///
-    /// [`PeriodicCellError::NumericalFailure`] when the search exceeds
-    /// numerical precision or range, and
-    /// [`PeriodicCellError::LimitExceeded`] when more than
-    /// [`MAX_LATTICE_IMAGES`] candidate images would need examination.
-    pub fn nearest_image(&self, delta: Vector3) -> Result<(Vector3, [i64; 3]), PeriodicCellError> {
+    /// A [`GeometryError`] of kind
+    /// [`NumericalFailure`](Kind::NumericalFailure) when the search exceeds
+    /// numerical precision or range, and of kind [`Limit`](Kind::Limit) when
+    /// more than [`MAX_LATTICE_IMAGES`] candidate images would need
+    /// examination.
+    pub fn nearest_image(&self, delta: Vector3) -> Result<(Vector3, [i64; 3]), GeometryError> {
         let fractional = self.fractional(delta)?;
         let mut images = [0.0; 3];
         for axis in 0..3 {
@@ -123,7 +127,7 @@ impl Lattice {
         let mut best_images = images.map(|n| n as i64);
         let mut best_squared = best.norm_squared();
         if !best_squared.is_finite() {
-            return Err(PeriodicCellError::NumericalFailure);
+            return Err(GeometryError::cell_numerical_failure());
         }
         // In an exactly orthogonal basis the three image choices are
         // independent, so rounding each one already gives the nearest image,
@@ -149,7 +153,7 @@ impl Lattice {
                     || !high.is_finite()
                     || low.abs().max(high.abs()) >= 2.0_f64.powi(52)
                 {
-                    return Err(PeriodicCellError::NumericalFailure);
+                    return Err(GeometryError::cell_numerical_failure());
                 }
                 let (low, high) = (low as i64, high as i64);
                 let count = (high - low + 1).max(0) as u64;
@@ -177,9 +181,9 @@ impl Lattice {
     }
 }
 
-fn checked_image(value: f64) -> Result<f64, PeriodicCellError> {
+fn checked_image(value: f64) -> Result<f64, GeometryError> {
     if !value.is_finite() || value.abs() >= 2.0_f64.powi(52) {
-        return Err(PeriodicCellError::NumericalFailure);
+        return Err(GeometryError::cell_numerical_failure());
     }
     Ok(value.round())
 }
@@ -201,11 +205,12 @@ impl Lattice {
     ///
     /// # Errors
     ///
-    /// [`PeriodicCellError::NumericalFailure`] when the search exceeds
-    /// numerical precision or range, and
-    /// [`PeriodicCellError::LimitExceeded`] when more than
-    /// [`MAX_LATTICE_IMAGES`] integer candidates would need examination.
-    pub fn shortest_translation(&self) -> Result<Vector3, PeriodicCellError> {
+    /// A [`GeometryError`] of kind
+    /// [`NumericalFailure`](Kind::NumericalFailure) when the search exceeds
+    /// numerical precision or range, and of kind [`Limit`](Kind::Limit) when
+    /// more than [`MAX_LATTICE_IMAGES`] integer candidates would need
+    /// examination.
+    pub fn shortest_translation(&self) -> Result<Vector3, GeometryError> {
         let mut best = self
             .basis
             .iter()
@@ -253,8 +258,11 @@ impl Lattice {
             }
         }
         if !best.is_finite() || best.norm() == 0.0 {
-            return Err(PeriodicCellError::NumericalFailure);
+            return Err(GeometryError::cell_numerical_failure());
         }
         Ok(best)
     }
 }
+
+#[cfg(doc)]
+use crate::diagnostics::GeometryErrorKind as Kind;

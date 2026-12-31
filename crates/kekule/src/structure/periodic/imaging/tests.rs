@@ -85,13 +85,14 @@ fn nearest_image_fails_explicitly_on_excessive_search_or_lost_integer_precision(
             .nearest_image(delta)
             .map_err(|error| cell_error(error, 7))
     };
+    let error = nearest_image(Vector3::new(0.49, 0.49, 0.0)).unwrap_err();
     assert!(matches!(
-        nearest_image(Vector3::new(0.49, 0.49, 0.0)),
-        Err(PeriodicError::LimitExceeded { frame: 7, limit })
+        error.kind(),
+        GeometryErrorKind::Limit(limit)
             if limit.resource() == crate::diagnostics::Resource::LatticeImages
     ));
-    assert!(matches!(
-        nearest_image(Vector3::new(1.0e100, 0.0, 0.0)),
-        Err(PeriodicError::NumericalFailure { frame: 7 })
-    ));
+    assert!(error.to_string().contains(" in frame 7 "), "{error}");
+    let error = nearest_image(Vector3::new(1.0e100, 0.0, 0.0)).unwrap_err();
+    assert_eq!(error.kind(), &GeometryErrorKind::NumericalFailure);
+    assert!(error.to_string().contains(" in frame 7 "), "{error}");
 }

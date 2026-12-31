@@ -24,7 +24,6 @@ use crate::{
             CipSkipped, CipSkippedReason,
         },
         coordinates::CoordinateStereoOptions,
-        StereoError,
     },
 };
 use std::num::NonZeroU16;
@@ -350,10 +349,10 @@ fn cip_default_depth_resolves_a_remote_constitutional_difference() {
     )
     .expect_err("the distinguishing atom is beyond depth 32");
     assert!(matches!(
-        error.cip_failures(),
+        cip_failures(&error),
         [CipAssignmentFailure::LimitExceeded { element, limit }]
             if *element == StereoElementId::new(0)
-                && limit.resource() == crate::failure::Resource::DigraphDepth
+                && limit.resource() == crate::diagnostics::Resource::DigraphDepth
                 && limit.limit() == 32
     ));
     assert_eq!(perception, previous);
@@ -396,10 +395,10 @@ fn cip_stops_at_the_first_distinguishing_shell_within_the_node_budget() {
         )
         .expect_err("the first distinguishing shell must fit in its entirety");
         assert!(matches!(
-            error.cip_failures(),
+            cip_failures(&error),
             [CipAssignmentFailure::LimitExceeded { element, limit }]
                 if *element == StereoElementId::new(0)
-                    && limit.resource() == crate::failure::Resource::DigraphNodes
+                    && limit.resource() == crate::diagnostics::Resource::DigraphNodes
                     && limit.limit() == 9
         ));
         assert_eq!(perception, previous);
@@ -431,10 +430,10 @@ fn cip_depth_limit_cannot_promote_isotope_rule_or_claim_nonstereogenicity() {
         )
         .expect_err("a truncated constitutional tie cannot be resolved");
         assert!(matches!(
-            error.cip_failures(),
+            cip_failures(&error),
             [CipAssignmentFailure::LimitExceeded { element, limit }]
                 if *element == StereoElementId::new(0)
-                    && limit.resource() == crate::failure::Resource::DigraphDepth
+                    && limit.resource() == crate::diagnostics::Resource::DigraphDepth
                     && limit.limit() == 0
         ));
         assert_eq!(perception, previous);
@@ -1931,7 +1930,7 @@ fn cip_requires_known_implicit_hydrogen_counts() {
                     &mut perception,
                     Default::default()
                 ),
-                Err(StereoError::CipAssignment(
+                Err(crate::algorithms::stereo_error::cip_assignment(
                     unknown
                         .iter()
                         .map(|&atom| CipAssignmentFailure::UnknownHydrogenCount(
@@ -1968,10 +1967,10 @@ fn failed_cip_resource_limit_restores_previous_stereo_section() {
     .expect_err("the constrained reassignment should fail");
 
     assert!(matches!(
-        error.cip_failures(),
+        cip_failures(&error),
         [CipAssignmentFailure::LimitExceeded { element, limit }]
             if *element == StereoElementId::new(0)
-                && limit.resource() == crate::failure::Resource::DigraphNodes
+                && limit.resource() == crate::diagnostics::Resource::DigraphNodes
                 && limit.limit() == 1
     ));
     assert_eq!(installed_cip_descriptors(&perception), before);
@@ -2031,10 +2030,10 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
     let error = stereo_api::cip::assign_cip_descriptors(&molecule, &mut perception, options)
         .expect_err("the later center should exceed the resource limit");
     assert!(matches!(
-        error.cip_failures(),
+        cip_failures(&error),
         [CipAssignmentFailure::LimitExceeded { element, limit }]
             if *element == StereoElementId::new(1)
-                && limit.resource() == crate::failure::Resource::DigraphNodes
+                && limit.resource() == crate::diagnostics::Resource::DigraphNodes
                 && limit.limit() == 1
     ));
     assert!(installed_cip_descriptors(&perception).is_empty());
@@ -2082,8 +2081,7 @@ fn failed_cip_validation_preserves_previous_stereo_section() {
     let error = stereo_api::cip::assign_cip_descriptors(&mol, &mut perception, Default::default())
         .expect_err("invalid stored stereo should reject CIP assignment");
 
-    assert!(error
-        .cip_failures()
+    assert!(cip_failures(&error)
         .iter()
         .all(|issue| matches!(issue, CipAssignmentFailure::InvalidStereo { .. })));
     assert_eq!(installed_cip_descriptors(&perception), before);
@@ -2385,4 +2383,12 @@ fn double_bond_descriptor_map(
             | StereoElementKind::Axis(_) => None,
         })
         .collect()
+}
+
+/// The per-element failures a CIP assignment error reports, or none.
+fn cip_failures(error: &crate::diagnostics::ChemistryError) -> &[CipAssignmentFailure] {
+    match error.kind() {
+        crate::diagnostics::ChemistryErrorKind::CipAssignment(failures) => failures,
+        _ => &[],
+    }
 }

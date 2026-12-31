@@ -94,7 +94,8 @@
 //! breadth-first order, whose state is the valence that each atom with
 //! undecided bonds still receives. The states held at once are bounded by
 //! [`BondOrderOptions::max_search_states`], so a result is the optimum or the
-//! call fails with [`BondOrderError::SearchLimit`]; a fused aromatic system
+//! call fails with a [`ChemistryError`](crate::diagnostics::ChemistryError)
+//! of kind [`Limit`](crate::diagnostics::ChemistryErrorKind::Limit); a fused aromatic system
 //! of a hundred atoms holds some thousands. Ties resolve by atom and bond
 //! order, so the result is deterministic.
 //!
@@ -182,7 +183,7 @@ mod assignment;
 
 pub use assignment::{
     assign_bond_orders, assign_listed_bond_orders, infer_bond_orders, AssignedAtom, AssignedBond,
-    BondOrderAlternative, BondOrderAssignment, BondOrderError, BondOrderIssue, BondOrderOptions,
+    BondOrderAlternative, BondOrderAssignment, BondOrderIssue, BondOrderOptions,
     HydrogenCompleteness, DEFAULT_BOND_ORDER_AMBIGUITY_MARGIN,
     DEFAULT_BOND_ORDER_MAX_SEARCH_STATES,
 };

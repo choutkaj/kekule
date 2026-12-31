@@ -1,10 +1,9 @@
 //! Sparse coordinates staged while a format graph is built.
 
-use std::fmt;
-
 use crate::algorithms::AtomPositionSource;
+use crate::diagnostics::{CapacityExceeded, Countable, EditError, EditErrorKind};
 use crate::math::Point3;
-use crate::structure::{DenseArrayError, Positions};
+use crate::structure::Positions;
 use crate::topology::{AtomIndex, Topology};
 use crate::units::LengthUnit;
 
@@ -20,32 +19,25 @@ impl StagedCoordinates {
     pub(crate) fn with_atom_capacity(
         atom_capacity: usize,
         unit: LengthUnit,
-    ) -> Result<Self, StagedCoordinateError> {
+    ) -> Result<Self, EditError> {
         let mut positions = Vec::new();
         positions
             .try_reserve_exact(atom_capacity)
-            .map_err(|_| StagedCoordinateError::CapacityOverflow)?;
+            .map_err(|_| capacity_overflow())?;
         positions.resize(atom_capacity, None);
         Ok(Self { positions, unit })
     }
 
     /// Stages `point`, in [`Self::unit`], as the position of `atom`.
-    pub(crate) fn set_position(
-        &mut self,
-        atom: AtomIndex,
-        point: Point3,
-    ) -> Result<(), StagedCoordinateError> {
+    pub(crate) fn set_position(&mut self, atom: AtomIndex, point: Point3) -> Result<(), EditError> {
         if !point.is_finite() {
-            return Err(StagedCoordinateError::NonFinitePosition { atom });
+            return Err(non_finite_position(atom));
         }
-        let required_len = atom
-            .index()
-            .checked_add(1)
-            .ok_or(StagedCoordinateError::CapacityOverflow)?;
+        let required_len = atom.index().checked_add(1).ok_or_else(capacity_overflow)?;
         if self.positions.len() < required_len {
             self.positions
                 .try_reserve(required_len - self.positions.len())
-                .map_err(|_| StagedCoordinateError::CapacityOverflow)?;
+                .map_err(|_| capacity_overflow())?;
             self.positions.resize(required_len, None);
         }
         self.positions[atom.index()] = Some(point);
@@ -58,18 +50,15 @@ impl StagedCoordinates {
     }
 
     /// The staged positions of every atom of `topology`, in atom order.
-    pub(crate) fn to_positions(
-        &self,
-        topology: &Topology,
-    ) -> Result<Positions, StagedCoordinateError> {
+    pub(crate) fn to_positions(&self, topology: &Topology) -> Result<Positions, EditError> {
         let values = topology
             .atom_ids()
             .map(|atom| {
                 self.position_value(atom)
-                    .ok_or(StagedCoordinateError::MissingPosition { atom })
+                    .ok_or_else(|| missing_position(atom))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Positions::from_scaled(values, self.unit.nm_per_unit())?)
+        Positions::from_scaled(values, self.unit.nm_per_unit())
     }
 }
 
@@ -79,43 +68,28 @@ impl AtomPositionSource for StagedCoordinates {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum StagedCoordinateError {
-    CapacityOverflow,
-    MissingPosition { atom: AtomIndex },
-    NonFinitePosition { atom: AtomIndex },
-    Position(DenseArrayError),
+/// The staged coordinates cannot address another atom.
+fn capacity_overflow() -> EditError {
+    EditError::new(
+        EditErrorKind::Capacity(CapacityExceeded::new(Countable::Atom)),
+        "The coordinates exceed the addressable number of atoms.",
+    )
 }
 
-impl fmt::Display for StagedCoordinateError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use crate::diagnostics::Capitalized;
-        match self {
-            Self::CapacityOverflow => {
-                formatter.write_str("The coordinates exceed the addressable number of atoms.")
-            }
-            Self::MissingPosition { atom } => {
-                write!(formatter, "{} has no position.", Capitalized(atom))
-            }
-            Self::NonFinitePosition { atom } => {
-                write!(formatter, "The position of {atom} is not finite.")
-            }
-            Self::Position(error) => error.fmt(formatter),
-        }
-    }
+/// `atom` has no staged position.
+pub(crate) fn missing_position(atom: AtomIndex) -> EditError {
+    EditError::new(
+        EditErrorKind::MissingAtom(atom),
+        format!("Atom {} has no position.", atom.index()),
+    )
 }
 
-impl std::error::Error for StagedCoordinateError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Position(error) => error.source(),
-            _ => None,
-        }
-    }
-}
-
-impl From<DenseArrayError> for StagedCoordinateError {
-    fn from(error: DenseArrayError) -> Self {
-        Self::Position(error)
-    }
+/// The position staged for `atom` is not finite.
+fn non_finite_position(atom: AtomIndex) -> EditError {
+    EditError::new(
+        EditErrorKind::NonFinite {
+            index: Some(atom.index()),
+        },
+        format!("The position of {atom} is not finite."),
+    )
 }
