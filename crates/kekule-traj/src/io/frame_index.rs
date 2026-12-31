@@ -937,7 +937,7 @@ pub(crate) fn index_mismatch(
 /// };
 /// use kekule_traj::{SeekableTrajectoryReader, TrajectoryReader};
 ///
-/// let topology = std::sync::Arc::new(smiles::to_topology("CC")?);
+/// let topology = std::sync::Arc::new(smiles::read("CC", &Default::default())?.topology);
 /// let reader = open_indexed_trajectory("ethane.xtc", topology.clone(), Default::default())?;
 /// std::fs::write("ethane.xtc.index", reader.to_frame_index().to_bytes())?;
 ///
@@ -1093,7 +1093,7 @@ impl TrajectoryFrameIndex {
     /// ```no_run
     /// use kekule_traj::io::open_indexed_trajectory;
     ///
-    /// let topology = kekule::smiles::to_topology("CC")?;
+    /// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
     /// let reader = open_indexed_trajectory("run.xtc", topology.clone(), Default::default())?;
     /// let used = reader.to_frame_index().prefix_fingerprint("run.xtc", 100)?;
     ///

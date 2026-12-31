@@ -42,7 +42,7 @@ impl TopologyEditor {
     /// use kekule::topology::RepeatedSeparation;
     /// use kekule::smiles;
     ///
-    /// let mut editor = smiles::to_topology("CN(=O)=O")?.into_editor();
+    /// let mut editor = smiles::read("CN(=O)=O", &Default::default())?.topology.into_editor();
     /// let nitrogens = editor.normalize_pnictogens(RepeatedSeparation::Skip);
     /// let (nitromethane, _) = editor.finish()?;
     /// assert_eq!(nitrogens.len(), 1);

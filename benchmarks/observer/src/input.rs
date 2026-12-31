@@ -1,6 +1,8 @@
 //! Reads one small-molecule input into connected components keyed by source.
 
+use kekule::diagnostics::{FormatError, FormatStage};
 use kekule::perception::Perception;
+use kekule::sdf::SdfRead;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule::units::Length;
@@ -31,31 +33,49 @@ pub(crate) fn read(format: &str, text: &str) -> Result<Vec<Component>, Failure> 
     match format {
         "smiles" => read_smiles(text),
         "mol" => {
-            let document = molfile::parse_str(text, Default::default())
-                .map_err(|e| Failure::new("parse", e))?;
-            let interpretation = document
-                .interpret(Default::default())
-                .map_err(|e| Failure::new("parse", e))?;
-            from_structure(interpretation.structure())
+            let read =
+                molfile::read(text, &Default::default()).map_err(|e| Failure::new("parse", e))?;
+            from_structure(&read.structure)
         }
         "sdf" => {
-            let document =
-                sdf::parse_str(text, Default::default()).map_err(|e| Failure::new("parse", e))?;
-            let [record] = document.records() else {
-                return Err(Failure::new(
-                    "request",
-                    format!(
-                        "expected one SDF record, found {}",
-                        document.records().len()
-                    ),
-                ));
-            };
-            let interpretation = record
-                .interpret(Default::default())
-                .map_err(|e| Failure::new("parse", e))?;
-            from_structure(interpretation.structure())
+            let read = read_one_sdf(text).map_err(|failure| match failure {
+                OneSdf::Failed(e) => Failure::new("parse", e),
+                OneSdf::Records(count) => {
+                    Failure::new("request", format!("expected one SDF record, found {count}"))
+                }
+            })?;
+            from_structure(&read.molfile.structure)
         }
         other => Err(Failure::new("request", format!("unknown format {other:?}"))),
+    }
+}
+
+/// Why an SDF input does not read as one record.
+pub(crate) enum OneSdf {
+    /// A record does not parse, or the only record does not read.
+    Failed(FormatError),
+    /// The input parses into this many records, not one.
+    Records(usize),
+}
+
+/// The only record of an SDF input.
+///
+/// Every record is parsed first, so a record that does not parse fails
+/// before the record count is checked, and the only record's failure to
+/// read fails after it.
+pub(crate) fn read_one_sdf(text: &str) -> Result<SdfRead, OneSdf> {
+    let mut records = sdf::records(text.as_bytes(), &Default::default()).collect::<Vec<_>>();
+    if records.len() == 1 {
+        return records.pop().expect("one record").map_err(OneSdf::Failed);
+    }
+    let count = records.len();
+    match records
+        .into_iter()
+        .filter_map(Result::err)
+        .find(|error| error.stage() == FormatStage::Parse)
+    {
+        Some(error) => Err(OneSdf::Failed(error)),
+        None => Err(OneSdf::Records(count)),
     }
 }
 
@@ -63,13 +83,9 @@ pub(crate) fn read(format: &str, text: &str) -> Result<Vec<Component>, Failure> 
 /// topology atom index is the source atom.
 fn read_smiles(text: &str) -> Result<Vec<Component>, Failure> {
     let line = text.lines().next().unwrap_or_default().trim();
-    let document =
-        smiles::parse_str(line, Default::default()).map_err(|e| Failure::new("parse", e))?;
-    let interpretation = document
-        .interpret(Default::default())
-        .map_err(|e| Failure::new("parse", e))?;
-    Ok(interpretation
-        .topology()
+    let read = smiles::read(line, &Default::default()).map_err(|e| Failure::new("parse", e))?;
+    Ok(read
+        .topology
         .molecules()
         .map(|molecule| {
             let (topology, map) = molecule.to_topology();

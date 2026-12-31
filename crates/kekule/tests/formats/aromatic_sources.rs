@@ -16,7 +16,9 @@ fn canonical(molecule: Topology) -> String {
 }
 
 fn smiles_molecule(source: &str) -> Topology {
-    smiles::to_topology(source).unwrap_or_else(|error| panic!("{source}: {error}"))
+    smiles::read(source, &Default::default())
+        .map(|read| read.topology)
+        .unwrap_or_else(|error| panic!("{source}: {error}"))
 }
 
 /// A V2000 ring of `atoms` (symbol and charge) on a regular polygon, bond
@@ -52,11 +54,10 @@ fn v2000_ring(atoms: &[(&str, i8)], bonds: &[u8]) -> String {
 
 fn molfile_molecule(text: &str) -> Topology {
     Arc::unwrap_or_clone(
-        molfile::parse_str(text, Default::default())
-            .unwrap()
-            .interpret(Default::default())
+        molfile::read(text, &Default::default())
             .unwrap_or_else(|error| panic!("{error}\n{text}"))
-            .into_topology(),
+            .structure
+            .shared_topology(),
     )
 }
 

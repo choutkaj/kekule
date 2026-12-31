@@ -67,7 +67,7 @@ impl Default for PreparationPolicy {
 /// ```
 /// use kekule::perception::{prepare, PreparationPolicy};
 ///
-/// let topology = kekule::smiles::to_topology("[H]C([H])([H])N(=O)=O")?;
+/// let topology = kekule::smiles::read("[H]C([H])([H])N(=O)=O", &Default::default())?.topology;
 /// let molecule = topology.molecule(0).unwrap();
 /// let (prepared, _perception) = prepare(molecule, PreparationPolicy::default())?;
 /// let charges: Vec<_> = prepared.atoms().map(|(_, atom)| atom.formal_charge()).collect();

@@ -82,7 +82,7 @@ impl Geometry {
     /// use kekule::{math::Point3, smiles, structure::{Geometry, Positions}};
     /// use kekule::molecule::{Atom, BondOrder, Element};
     ///
-    /// let topology = smiles::to_topology("C")?;
+    /// let topology = smiles::read("C", &Default::default())?.topology;
     /// let geometry = Geometry::new(Positions::zeros(1));
     /// let mut editor = topology.edit();
     /// let carbon = topology.atom_ids().next().unwrap();

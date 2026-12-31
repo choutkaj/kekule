@@ -23,7 +23,7 @@ use crate::units::{Length, LengthUnit};
 
 use super::atom_line::element_of_token;
 use super::frame::XyzFault;
-use super::{XyzAtom, XyzDocument, XyzFrame};
+use super::{XyzAtom, XyzDocument, XyzFrame, XyzParseOptions};
 use crate::algorithms::is_metal;
 
 /// The distance, in ångström, added to the sum of two covalent radii within
@@ -36,7 +36,7 @@ const LONG_BOND_TOLERANCE_ANGSTROM: f64 = 0.45;
 /// metal and a carbon within which they bond.
 const METAL_CARBON_BOND_TOLERANCE_ANGSTROM: f64 = 0.2;
 
-/// Which frame [`XyzDocument::interpret`] interprets.
+/// Which frame [`read`](crate::xyz::read) reads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum XyzFrameSelection {
     /// The only frame; a document with several fails with
@@ -75,18 +75,17 @@ impl Common {
 /// indexes; larger ones fail rather than collapse into one grid cell.
 const MAX_COORDINATE_ANGSTROM: f64 = 1.0e15;
 
-/// The [`Default`] bound of [`XyzInterpretOptions::max_atom_contacts`] and
+/// The [`Default`] bound of [`XyzReadOptions::max_atom_contacts`] and
 /// [`XyzStructureSetInterpretOptions::max_atom_contacts`].
 ///
 /// No atom of a molecule or crystal has this many atoms within covalent
 /// bonding distance, so reaching it means overlapping or corrupt coordinates.
 pub const DEFAULT_XYZ_MAX_ATOM_CONTACTS: usize = 32;
 
-/// Options of [`XyzDocument::interpret`].
+/// Options of [`read`](crate::xyz::read).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct XyzInterpretOptions {
-    /// Which frame to interpret; [`XyzFrameSelection::RequireSingle`] by
-    /// default.
+pub struct XyzReadOptions {
+    /// Which frame to read; [`XyzFrameSelection::RequireSingle`] by default.
     pub frame: XyzFrameSelection,
     /// Whether, and how, bond orders, formal charges and hydrogen counts are
     /// perceived from the coordinates
@@ -94,43 +93,59 @@ pub struct XyzInterpretOptions {
     /// every bond single or dative and every atom neutral. The frame is
     /// assigned as a whole, so
     /// [`BondOrderOptions::total_charge`] is the charge of all its atoms. The
-    /// report then says so in place of saying that the file states no bond
-    /// orders or charges, and
-    /// [`XyzInterpretationReport::bond_orders`] the assignment.
+    /// issues then say so in place of saying that the file states no bond
+    /// orders or charges, and [`XyzRead::bond_orders`] holds the assignment.
     pub bond_orders: Option<BondOrderOptions>,
     /// The length unit of the file's coordinates; ångström by default.
     pub length_unit: LengthUnit,
-    /// What happens to columns after the coordinates, such as extended
-    /// XYZ per-atom properties, which Kekule does not interpret.
-    /// [`UnsupportedContent::Reject`] by default;
-    /// [`UnsupportedContent::Report`] omits them with one
-    /// issue naming the atom lines.
-    pub extra_columns: UnsupportedContent,
+    /// Whether columns after the coordinates, such as extended XYZ per-atom
+    /// properties, which Kekule does not read, are omitted with one issue
+    /// naming the atom lines rather than failing; `false` by default.
+    pub lenient: bool,
     /// The most atoms one atom may have within covalent bonding distance,
     /// bonded or too close to bond, at least 1;
     /// [`DEFAULT_XYZ_MAX_ATOM_CONTACTS`] by default. It bounds the work of
     /// distance inference on overlapping coordinates.
     pub max_atom_contacts: usize,
+    /// Maximum UTF-8 byte length of the input;
+    /// [`XyzParseOptions::DEFAULT_MAX_INPUT_BYTES`] by default.
+    pub max_input_bytes: usize,
+    /// Maximum number of atom lines over all frames;
+    /// [`XyzParseOptions::DEFAULT_MAX_ATOM_RECORDS`] by default.
+    pub max_atom_records: usize,
 }
 
-impl Default for XyzInterpretOptions {
+impl Default for XyzReadOptions {
     fn default() -> Self {
         Self {
             frame: XyzFrameSelection::default(),
             bond_orders: None,
             length_unit: LengthUnit::Angstrom,
-            extra_columns: UnsupportedContent::Reject,
+            lenient: false,
             max_atom_contacts: DEFAULT_XYZ_MAX_ATOM_CONTACTS,
+            max_input_bytes: XyzParseOptions::DEFAULT_MAX_INPUT_BYTES,
+            max_atom_records: XyzParseOptions::DEFAULT_MAX_ATOM_RECORDS,
         }
     }
 }
 
-impl XyzInterpretOptions {
+impl XyzReadOptions {
     const fn common(&self) -> Common {
         Common {
             length_unit: self.length_unit,
-            extra_columns: self.extra_columns,
+            extra_columns: if self.lenient {
+                UnsupportedContent::Report
+            } else {
+                UnsupportedContent::Reject
+            },
             max_atom_contacts: self.max_atom_contacts,
+        }
+    }
+
+    pub(crate) const fn parse_options(&self) -> XyzParseOptions {
+        XyzParseOptions {
+            max_input_bytes: self.max_input_bytes,
+            max_atom_records: self.max_atom_records,
         }
     }
 }
@@ -185,7 +200,7 @@ pub struct XyzInferredBond {
     pub atoms: [AtomIndex; 2],
     /// [`BondOrder::Dative`] between a metal and a non-metal, otherwise
     /// [`BondOrder::Single`], or the order perceived from the coordinates
-    /// under [`XyzInterpretOptions::bond_orders`].
+    /// under [`XyzReadOptions::bond_orders`].
     pub order: BondOrder,
     /// The interatomic distance.
     pub distance: Length,
@@ -204,19 +219,19 @@ pub(crate) enum XyzFinding {
     /// is single, or dative to a metal, and every atom is neutral, so the
     /// structure misrepresents any multiple bond, ion, or radical. Every
     /// report has this issue unless
-    /// [`XyzInterpretOptions::bond_orders`] asks for perception.
+    /// [`XyzReadOptions::bond_orders`] asks for perception.
     BondOrdersAndChargesUnknown,
     /// Bond orders, formal charges and hydrogen counts are perceived from
-    /// the coordinates, as [`XyzInterpretOptions::bond_orders`] asks. They
+    /// the coordinates, as [`XyzReadOptions::bond_orders`] asks. They
     /// are the most plausible reading of the geometry, not a statement of
-    /// the file; [`XyzInterpretationReport::bond_orders`] has the evidence.
+    /// the file; [`XyzRead::bond_orders`] has the evidence.
     BondOrdersAndChargesPerceived,
     /// What bond order perception reports: an atom without a valence, a
     /// total charge that was not reached, or hydrogens found incomplete.
     BondOrderPerception(BondOrderIssue<AtomIndex>),
     /// Other assignments of bond orders are nearly as plausible as the
     /// chosen one, such as a tautomer;
-    /// [`XyzInterpretationReport::bond_orders`] lists them.
+    /// [`XyzRead::bond_orders`] lists them.
     BondOrdersAmbiguous {
         /// The number of other assignments.
         alternatives: usize,
@@ -267,7 +282,8 @@ pub(crate) enum XyzFinding {
         maximum: usize,
     },
     /// The columns after the coordinates of atom lines were omitted, as
-    /// [`XyzInterpretOptions::extra_columns`] allows.
+    /// [`XyzReadOptions::lenient`] or
+    /// [`XyzStructureSetInterpretOptions::extra_columns`] allows.
     ExtraColumnsOmitted {
         /// The atoms.
         atoms: Vec<AtomIndex>,
@@ -445,7 +461,7 @@ pub struct XyzInterpretationReport {
     pub inferred_bonds: Vec<XyzInferredBond>,
     /// The bond orders, charges and hydrogen counts perceived from the
     /// coordinates, with their evidence and the alternatives, when
-    /// [`XyzInterpretOptions::bond_orders`] asks for them. Atoms are dense
+    /// [`XyzReadOptions::bond_orders`] asks for them. Atoms are dense
     /// indices and a bond is its two atoms, lower index first.
     pub bond_orders: Option<BondOrderAssignment<AtomIndex, [AtomIndex; 2]>>,
     /// That the file states no bond orders or charges, or that they were
@@ -487,37 +503,63 @@ impl XyzInterpretationReport {
     }
 }
 
-/// One frame interpreted as a structure, with its report.
-#[derive(Debug, Clone)]
-pub struct XyzInterpretation {
-    structure: Structure,
-    report: XyzInterpretationReport,
+/// One frame read as a structure, with what reading inferred and why.
+///
+/// Connectivity comes from distances alone, under the rules and tolerances
+/// [`XyzInterpretationReport`] states.
+#[derive(Debug, Clone, PartialEq)]
+pub struct XyzRead {
+    /// The structure: atom `i` is atom line `i` of the frame.
+    pub structure: Structure,
+    /// The zero-based index of the frame read.
+    pub frame: usize,
+    /// The frame's comment line verbatim. Kekule does not interpret it,
+    /// including extended XYZ keys such as `Lattice`.
+    pub comment: String,
+    /// Every bond of the structure, in dense atom order of its endpoints;
+    /// all of them are inferred.
+    pub inferred_bonds: Vec<XyzInferredBond>,
+    /// The bond orders, charges and hydrogen counts perceived from the
+    /// coordinates, with their evidence and the alternatives, when
+    /// [`XyzReadOptions::bond_orders`] asks for them. Atoms are dense
+    /// indices and a bond is its two atoms, lower index first.
+    pub bond_orders: Option<BondOrderAssignment<AtomIndex, [AtomIndex; 2]>>,
+    /// That the file states no bond orders or charges, or that they were
+    /// perceived with what perception reports, then fallback radii, close
+    /// contacts, long contacts left unbonded, exceeded valences, and
+    /// omitted columns, in that order.
+    pub issues: Vec<Issue>,
 }
 
-impl XyzInterpretation {
-    /// The interpreted structure.
-    pub fn structure(&self) -> &Structure {
-        &self.structure
+impl XyzRead {
+    /// The distance added to the sum of covalent radii within which two
+    /// atoms other than a metal and a carbon always bond: 0.3 Å.
+    pub fn bond_tolerance(&self) -> Length {
+        Length::from_angstrom(FIRM_BOND_TOLERANCE_ANGSTROM)
     }
 
-    /// The structure's topology.
-    pub fn topology(&self) -> &Topology {
-        self.structure.topology()
+    /// The distance added to the sum of covalent radii within which two
+    /// non-metal atoms bond when their valences allow, and a metal and an
+    /// atom other than carbon bond: 0.45 Å.
+    pub fn long_bond_tolerance(&self) -> Length {
+        Length::from_angstrom(LONG_BOND_TOLERANCE_ANGSTROM)
     }
 
-    /// What interpretation inferred and why.
-    pub fn report(&self) -> &XyzInterpretationReport {
-        &self.report
+    /// The distance added to the sum of covalent radii within which a metal
+    /// and a carbon bond: 0.2 Å.
+    pub fn metal_carbon_bond_tolerance(&self) -> Length {
+        Length::from_angstrom(METAL_CARBON_BOND_TOLERANCE_ANGSTROM)
     }
 
-    /// The interpreted structure, discarding the report.
-    pub fn into_structure(self) -> Structure {
-        self.structure
+    /// The distance at or below which atoms are too close to bond: 0.4 Å.
+    pub fn minimum_bond_distance(&self) -> Length {
+        Length::from_angstrom(MIN_COVALENT_BOND_DISTANCE_ANGSTROM)
     }
 
-    /// The structure and its report.
-    pub fn into_parts(self) -> (Structure, XyzInterpretationReport) {
-        (self.structure, self.report)
+    /// The covalent radius assumed for an element without a tabulated one:
+    /// 0.77 Å.
+    pub fn fallback_covalent_radius(&self) -> Length {
+        Length::from_angstrom(FALLBACK_COVALENT_RADIUS_ANGSTROM)
     }
 }
 
@@ -578,8 +620,8 @@ fn no_frames() -> FormatError {
 
 pub(crate) fn interpret_xyz(
     document: &XyzDocument,
-    options: &XyzInterpretOptions,
-) -> Result<XyzInterpretation, FormatError> {
+    options: &XyzReadOptions,
+) -> Result<XyzRead, FormatError> {
     let common = options.common();
     common.check()?;
     let frames = document.frames();
@@ -604,9 +646,14 @@ pub(crate) fn interpret_xyz(
     let structure = frame
         .build_structure(common.length_unit)
         .map_err(|error| in_frame(error, index))?;
-    Ok(XyzInterpretation {
+    let report = frame.report;
+    Ok(XyzRead {
         structure,
-        report: frame.report,
+        frame: report.frame,
+        comment: report.comment,
+        inferred_bonds: report.inferred_bonds,
+        bond_orders: report.bond_orders,
+        issues: report.issues,
     })
 }
 

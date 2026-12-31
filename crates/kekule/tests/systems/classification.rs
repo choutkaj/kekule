@@ -79,7 +79,9 @@ fn first_class(topology: &Topology) -> MoleculeClass {
 
 #[test]
 fn ordinary_connected_molecule_defaults_to_small_molecule() {
-    let molecule = kekule::smiles::to_topology("CCO").unwrap();
+    let molecule = kekule::smiles::read("CCO", &Default::default())
+        .unwrap()
+        .topology;
     let (topology, residue) = one_residue_topology(&molecule, "UNL");
     let molecule = topology.molecules().next().unwrap();
     assert_eq!(molecule.class(), MoleculeClass::SmallMolecule);
@@ -202,7 +204,9 @@ fn append_preserves_class_and_structural_subset_reinfers() {
         .map(|residue| residue.class())
         .collect::<Vec<_>>();
     let mut editor = Arc::try_unwrap(source).unwrap().into_editor();
-    let ligand = kekule::smiles::to_topology("CCO").unwrap();
+    let ligand = kekule::smiles::read("CCO", &Default::default())
+        .unwrap()
+        .topology;
     editor.append(&ligand).unwrap();
     let (appended, _) = editor.finish().unwrap();
     assert_eq!(first_class(&appended), existing_class);
@@ -333,7 +337,9 @@ fn typed_class_selections_select_molecules_and_residues() {
 
 #[test]
 fn generic_mmcif_writing_maps_canonical_protein_water_and_small_molecule_classes() {
-    let molecule = kekule::smiles::to_topology("CC").unwrap();
+    let molecule = kekule::smiles::read("CC", &Default::default())
+        .unwrap()
+        .topology;
     let count = molecule.atom_count();
     let structure = Structure::new(molecule, Positions::zeros(count)).unwrap();
     let written = kekule::mmcif::write([&structure], Default::default())
@@ -358,8 +364,12 @@ fn generic_mmcif_writing_maps_canonical_protein_water_and_small_molecule_classes
 
 #[test]
 fn readme_combined_structure_workflow_needs_no_mmcif_classification_sidecar() {
-    let first = kekule::smiles::to_topology("CC").unwrap();
-    let second = kekule::smiles::to_topology("CO").unwrap();
+    let first = kekule::smiles::read("CC", &Default::default())
+        .unwrap()
+        .topology;
+    let second = kekule::smiles::read("CO", &Default::default())
+        .unwrap()
+        .topology;
     let mut editor = TopologyEditor::new();
     let first_map = editor.append(&first).unwrap();
     let second_map = editor.append(&second).unwrap();

@@ -44,7 +44,7 @@
 //! use kekule::native::{self, NativeReadOptions, NativeWriteOptions};
 //! use kekule::smiles;
 //!
-//! let topology = smiles::to_topology("c1ccccc1O.[Na+].[Cl-]")?;
+//! let topology = smiles::read("c1ccccc1O.[Na+].[Cl-]", &Default::default())?.topology;
 //! let bytes = native::write(&topology, NativeWriteOptions::default())?.0;
 //! let decoded = native::read(bytes.as_slice(), NativeReadOptions::default())?.into_topology()?;
 //! assert_eq!(decoded, topology);

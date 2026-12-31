@@ -33,7 +33,11 @@ fn assert_empty_selection<T: std::fmt::Debug>(result: Result<T, GeometryError>) 
 }
 
 fn linear_carbon_topology() -> Arc<Topology> {
-    Arc::new(kekule::smiles::to_topology("CCC").unwrap())
+    Arc::new(
+        kekule::smiles::read("CCC", &Default::default())
+            .unwrap()
+            .topology,
+    )
 }
 
 fn positions(points: [Point3; 3]) -> Positions {
@@ -487,7 +491,11 @@ fn stored_coordinate_statistics_do_not_implicitly_image_or_align_periodic_frames
 
 /// A chain of `atoms` carbons, whose topology ignores geometry.
 fn carbon_chain(atoms: usize) -> Arc<Topology> {
-    Arc::new(kekule::smiles::to_topology(&"C".repeat(atoms)).unwrap())
+    Arc::new(
+        kekule::smiles::read(&"C".repeat(atoms), &Default::default())
+            .unwrap()
+            .topology,
+    )
 }
 
 fn group(top: &Arc<Topology>, members: impl IntoIterator<Item = usize>) -> AtomSelection {

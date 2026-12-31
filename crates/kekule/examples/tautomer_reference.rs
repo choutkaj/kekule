@@ -61,7 +61,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// The molecules, with the charges of five-valent nitrogen separated as RDKit's
 /// parser does.
 fn molecules(source: &str) -> Result<Topology, Box<dyn Error>> {
-    let mut editor = smiles::to_topology(source)?.into_editor();
+    let mut editor = smiles::read(source, &Default::default())?
+        .topology
+        .into_editor();
     editor.normalize_pnictogens(RepeatedSeparation::LikeRdkit);
     Ok(editor.finish()?.0)
 }

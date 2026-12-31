@@ -16,7 +16,9 @@ use kekule_solvation::{AlpbOptions, AlpbParameters, AlpbPotential, SolvationErro
 /// The molecules of a SMILES string, one after another, each perceived and
 /// with its hydrogens after its own atoms.
 fn topology(smiles: &str, hydrogens: bool) -> Arc<Topology> {
-    let read = kekule::smiles::to_topology(smiles).unwrap();
+    let read = kekule::smiles::read(smiles, &Default::default())
+        .unwrap()
+        .topology;
     let molecules: Vec<Topology> = read
         .molecules()
         .map(|molecule| {
@@ -237,7 +239,11 @@ fn pentavalent_nitrogen_takes_the_types_of_its_charge_separated_form() {
     };
     let ash = AlpbParameters::ash();
     let types = |smiles: &str| {
-        let topology = Arc::new(kekule::smiles::to_topology(smiles).unwrap());
+        let topology = Arc::new(
+            kekule::smiles::read(smiles, &Default::default())
+                .unwrap()
+                .topology,
+        );
         let values = charges(&topology, vec![0.0; 7], "test.zero");
         let potential = AlpbPotential::new(&values, &ash, options).unwrap();
         (0..7)

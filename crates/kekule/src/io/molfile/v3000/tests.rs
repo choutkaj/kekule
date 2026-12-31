@@ -1,4 +1,5 @@
-use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
+use crate::diagnostics::{DiagnosticKind, SourceLocation};
+use crate::io::parse_molfile_document;
 use crate::math::Point3;
 use crate::molecule::{
     Atom, AtomRadical, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
@@ -67,16 +68,15 @@ fn v3000_fixed_hydrogens_use_molecular_valence_not_query_constraints() {
 #[test]
 fn v3000_stereo_projection_uses_unrounded_coordinates() {
     let source = "small drawing\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 4 3 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 F -0.00001 0.00001 0 0\nM  V30 2 C 0 0 0 0\nM  V30 3 C 0.00001 0 0 0\nM  V30 4 F 0.00002 -0.00001 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2\nM  V30 2 2 2 3\nM  V30 3 1 3 4\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n";
-    let document = molfile::parse_str(source, Default::default()).unwrap();
-    let interpreted = document.interpret(Default::default()).unwrap();
-    let molecule = interpreted.topology();
+    let interpreted = molfile::read(source, &Default::default()).unwrap();
+    let molecule = interpreted.structure.topology();
     let expected = &molecule.stereo_elements().next().unwrap().1.kind;
     assert!(
         matches!(expected, StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_some())
     );
     // Four-place rounding collapses the drawing and cannot preserve its E/Z.
     assert!(molfile::write(
-        interpreted.structure(),
+        &interpreted.structure,
         molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V2000,
             ..molfile::MolfileWriteOptions::default()
@@ -88,7 +88,7 @@ fn v3000_stereo_projection_uses_unrounded_coordinates() {
         molfile::MolfileWriteVersion::Auto,
     ] {
         let text = molfile::write(
-            interpreted.structure(),
+            &interpreted.structure,
             molfile::MolfileWriteOptions {
                 version,
                 ..molfile::MolfileWriteOptions::default()
@@ -158,11 +158,10 @@ fn v3000_atom_cfg_preserves_parity_unknown_and_atom_block_order() {
                 };
                 assert_eq!(assigned.assigned[0].descriptor, expected);
             }
-            let document = molfile::parse_str(&source, Default::default()).unwrap();
-            let interpreted = document.interpret(Default::default()).unwrap();
+            let interpreted = molfile::read(&source, &Default::default()).unwrap();
             for output in [
                 molfile::write(
-                    interpreted.structure(),
+                    &interpreted.structure,
                     molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V2000,
                         ..molfile::MolfileWriteOptions::default()
@@ -171,7 +170,7 @@ fn v3000_atom_cfg_preserves_parity_unknown_and_atom_block_order() {
                 .unwrap()
                 .0,
                 molfile::write(
-                    interpreted.structure(),
+                    &interpreted.structure,
                     molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V3000,
                         ..molfile::MolfileWriteOptions::default()
@@ -196,7 +195,7 @@ fn v3000_atom_cfg_preserves_parity_unknown_and_atom_block_order() {
         }
     }
     for cfg in ["4", "-1", "1 CFG=1"] {
-        assert!(molfile::parse_str(
+        assert!(parse_molfile_document(
             &atom_cfg_tetrahedron(1, None).replace("CFG=1", &format!("CFG={cfg}")),
             Default::default()
         )
@@ -254,10 +253,9 @@ fn v3000_atom_cfg_yields_to_contradicting_3d_coordinates() {
 fn v3000_atom_cfg_checks_redundant_wedges_and_unknown_precedence() {
     let source = atom_cfg_tetrahedron(1, None);
     let molecule = read_molfile(&source).unwrap();
-    let document = molfile::parse_str(&source, Default::default()).unwrap();
-    let interpreted = document.interpret(Default::default()).unwrap();
+    let interpreted = molfile::read(&source, &Default::default()).unwrap();
     let wedged = molfile::write(
-        interpreted.structure(),
+        &interpreted.structure,
         molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
@@ -667,16 +665,13 @@ fn molfile_writes_no_e_z_at_ineligible_double_bonds() {
     // methylene nor carry an E/Z assertion there, which they cannot express.
     for methyl_z in [0.1, 0.0] {
         let interpretation =
-            molfile::parse_str(&drawn_propene(false, methyl_z), Default::default())
-                .unwrap()
-                .interpret(Default::default())
-                .unwrap();
+            molfile::read(&drawn_propene(false, methyl_z), &Default::default()).unwrap();
         for version in [
             molfile::MolfileWriteVersion::V2000,
             molfile::MolfileWriteVersion::V3000,
         ] {
             let written = molfile::write(
-                interpretation.structure(),
+                &interpretation.structure,
                 molfile::MolfileWriteOptions {
                     version,
                     ..molfile::MolfileWriteOptions::default()
@@ -694,7 +689,7 @@ fn molfile_writes_no_e_z_at_ineligible_double_bonds() {
             );
         }
 
-        let mut editor = interpretation.topology().edit();
+        let mut editor = interpretation.structure.topology().edit();
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
                 DoubleBondStereo {
@@ -709,7 +704,7 @@ fn molfile_writes_no_e_z_at_ineligible_double_bonds() {
             .unwrap();
         let asserted = editor.finish().unwrap().0;
         let structure =
-            Structure::new(asserted, interpretation.structure().positions().clone()).unwrap();
+            Structure::new(asserted, interpretation.structure.positions().clone()).unwrap();
         let error =
             molfile::write(&structure, molfile::MolfileWriteOptions::default()).unwrap_err();
         assert_eq!(
@@ -728,15 +723,17 @@ fn molfile_drawings_of_double_bonds_without_e_z_round_trip_unmarked() {
     // 2-methylbut-2-ene: the drawn C(CH3)2=CH bond has no configuration to
     // assert, so it reads without E/Z and writes without a crossed bond.
     let drawing = "\n  kekule\n\n  5  4  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n    1.3300    0.0000    0.0000 C   0  0  0  0  0  0\n   -0.7000    1.2000    0.0000 C   0  0  0  0  0  0\n   -0.7000   -1.2000    0.0000 C   0  0  0  0  0  0\n    2.0000    1.2000    0.0000 C   0  0  0  0  0  0\n  1  2  2  0\n  1  3  1  0\n  1  4  1  0\n  2  5  1  0\nM  END\n";
-    let interpretation = molfile::parse_str(drawing, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
-    assert!(interpretation.topology().stereo_elements().next().is_none());
-    let written = molfile::write(interpretation.structure(), Default::default())
+    let interpretation = molfile::read(drawing, &Default::default()).unwrap();
+    assert!(interpretation
+        .structure
+        .topology()
+        .stereo_elements()
+        .next()
+        .is_none());
+    let written = molfile::write(&interpretation.structure, Default::default())
         .unwrap()
         .0;
-    let document = molfile::parse_str(&written, Default::default()).unwrap();
+    let document = parse_molfile_document(&written, Default::default()).unwrap();
     assert!(
         document.bonds().iter().all(|bond| bond.stereo.is_none()),
         "{written}"
@@ -801,8 +798,7 @@ fn sdf_conformations_of_smiles_with_e_z_marks_at_bonds_without_e_z_round_trip() 
         let structure = Structure::new(molecule.clone(), lifted_conformation(&molecule)).unwrap();
         let (text, report) = sdf::write([&structure], Default::default()).unwrap();
         assert!(report.is_empty(), "{source}");
-        let document = sdf::parse_str(&text, Default::default()).unwrap();
-        let record = document.records()[0].interpret(Default::default()).unwrap();
+        let record = sdf::read(&text, &Default::default()).unwrap();
         // V2000 keeps four decimal places of angstroms.
         let angstroms = |positions: &Positions| {
             (0..positions.len())
@@ -814,7 +810,7 @@ fn sdf_conformations_of_smiles_with_e_z_marks_at_bonds_without_e_z_round_trip() 
                 })
                 .collect::<Vec<_>>()
         };
-        for (read, written) in angstroms(record.structure().positions())
+        for (read, written) in angstroms(record.molfile.structure.positions())
             .into_iter()
             .zip(angstroms(structure.positions()))
         {
@@ -1020,10 +1016,9 @@ M  END
             expected_specified
         );
 
-        let document = molfile::parse_str(&input, Default::default()).unwrap();
-        let interpreted = document.interpret(Default::default()).unwrap();
+        let interpreted = molfile::read(&input, &Default::default()).unwrap();
         let written = molfile::write(
-            interpreted.structure(),
+            &interpreted.structure,
             molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V3000,
                 ..molfile::MolfileWriteOptions::default()
@@ -1118,29 +1113,29 @@ M  V30 END CTAB
 M  END
 ";
     let document =
-        molfile::parse_str(valence, Default::default()).expect("VAL is valid V3000 syntax");
+        parse_molfile_document(valence, Default::default()).expect("VAL is valid V3000 syntax");
     let molecule = document
-        .interpret(Default::default())
+        .read(false)
         .expect("VAL can be interpreted from source semantics")
         .into_molecule();
     let carbon = molecule.atom(AtomIndex::new(0)).expect("carbon");
     assert_eq!(carbon.hydrogens, ImplicitHydrogens::Fixed(4));
 
     let zero_declarations = valence.replace("VAL=4", "VAL=-1");
-    let document = molfile::parse_str(&zero_declarations, Default::default())
+    let document = parse_molfile_document(&zero_declarations, Default::default())
         .expect("zero-count sentinels are valid syntax");
     let molecule = document
-        .interpret(Default::default())
+        .read(false)
         .expect("zero-count sentinels have exact source semantics")
         .into_molecule();
     let carbon = molecule.atom(AtomIndex::new(0)).expect("carbon");
     assert_eq!(carbon.hydrogens, ImplicitHydrogens::Fixed(0));
 
     let undeclared = valence.replace(" VAL=4", "");
-    let document = molfile::parse_str(&undeclared, Default::default())
+    let document = parse_molfile_document(&undeclared, Default::default())
         .expect("undeclared atom is valid syntax");
     let molecule = document
-        .interpret(Default::default())
+        .read(false)
         .expect("undeclared hydrogen policy interprets")
         .into_molecule();
     assert_eq!(
@@ -1149,10 +1144,10 @@ M  END
     );
 
     let unsupported = valence.replace("1 C 0 0 0 0 VAL=4", "1 Xx 0 0 0 0");
-    let document = molfile::parse_str(&unsupported, Default::default())
+    let document = parse_molfile_document(&unsupported, Default::default())
         .expect("unknown symbol remains valid syntax");
     assert!(document
-        .interpret(Default::default())
+        .read(false)
         .expect_err("core element support belongs to interpretation")
         .message()
         .contains("is unknown"));
@@ -1315,7 +1310,7 @@ fn mol_v3000_bond_block_is_optional_without_declared_bonds() {
         (methane, vec![0], vec![]),
         (highlighted.as_str(), vec![0], vec![hilite]),
     ] {
-        let document = molfile::parse_str(input, Default::default()).unwrap();
+        let document = parse_molfile_document(input, Default::default()).unwrap();
         assert!(document.bonds().is_empty(), "{input}");
         assert_eq!(
             document
@@ -1326,12 +1321,7 @@ fn mol_v3000_bond_block_is_optional_without_declared_bonds() {
             charges
         );
         assert_eq!(document.unsupported(), unsupported);
-        let structure = document
-            .interpret(molfile::MolfileInterpretOptions {
-                unsupported: UnsupportedContent::Report,
-            })
-            .unwrap()
-            .into_structure();
+        let structure = document.read(true).unwrap().structure;
         assert_eq!(structure.topology().molecule_count(), charges.len());
         assert_eq!(structure.topology().bond_count(), 0);
     }
@@ -1355,31 +1345,31 @@ M  V30 END CTAB
 M  END
 ";
 
-    let input_error = molfile::parse_str(
+    let input_error = molfile::read(
         input,
-        molfile::MolfileParseOptions {
+        &molfile::MolfileReadOptions {
             max_input_bytes: input.len() - 1,
-            ..molfile::MolfileParseOptions::default()
+            ..molfile::MolfileReadOptions::default()
         },
     )
     .expect_err("Molfile input limit should apply");
     assert!(input_error.message().contains("input"));
 
-    let atom_error = molfile::parse_str(
+    let atom_error = molfile::read(
         input,
-        molfile::MolfileParseOptions {
+        &molfile::MolfileReadOptions {
             max_v3000_atoms: 0,
-            ..molfile::MolfileParseOptions::default()
+            ..molfile::MolfileReadOptions::default()
         },
     )
     .expect_err("V3000 atom limit should apply");
     assert!(atom_error.message().contains("atom limit"));
 
-    let line_error = molfile::parse_str(
+    let line_error = molfile::read(
         input,
-        molfile::MolfileParseOptions {
+        &molfile::MolfileReadOptions {
             max_v3000_logical_line_bytes: 4,
-            ..molfile::MolfileParseOptions::default()
+            ..molfile::MolfileReadOptions::default()
         },
     )
     .expect_err("V3000 logical line limit should apply");
@@ -1554,11 +1544,7 @@ fn mol_writers_encode_single_electron_radicals_as_doublets() {
     .0;
     assert!(v3000.contains(" RAD=2"), "{v3000}");
     for text in [v2000, v3000] {
-        let reread = molfile::parse_str(&text, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap()
-            .into_molecule();
+        let reread = read_molfile(&text).unwrap();
         assert_eq!(reread.atoms().next().unwrap().1.radical, doublet);
         assert_eq!(
             smiles_api::write(&reread, smiles_api::SmilesWriteOptions::default())

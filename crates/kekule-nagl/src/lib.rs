@@ -15,7 +15,7 @@ use kekule::perception::Perception;
 use kekule::smiles;
 use kekule_nagl::{NaglModel, NaglSource};
 
-let mut topology = smiles::to_topology("CCO")?;
+let mut topology = smiles::read("CCO", &Default::default())?.topology;
 let perception = Perception::of(&topology)?;
 topology.add_hydrogens(&perception, Default::default())?;
 let model = NaglModel::ash()?;

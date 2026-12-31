@@ -18,7 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             input = arg;
         }
     }
-    let mut molecule = smiles::to_topology(&input)?;
+    let mut molecule = smiles::read(&input, &Default::default())?.topology;
     if molecule.molecule_count() != 1 {
         return Err("supply one connected molecule".into());
     }

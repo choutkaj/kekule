@@ -13,7 +13,7 @@ use crate::topology::Molecule;
 /// ```
 /// use kekule::charges::{self, FormalCharges};
 ///
-/// let topology = kekule::smiles::to_topology("[Na+].[Cl-]")?;
+/// let topology = kekule::smiles::read("[Na+].[Cl-]", &Default::default())?.topology;
 /// let charges = charges::assign(&FormalCharges, topology)?;
 /// assert_eq!(charges.charges(), &[1.0, -1.0]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())

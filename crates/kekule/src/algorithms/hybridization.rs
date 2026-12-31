@@ -146,7 +146,7 @@ impl AtomHybridizations {
 /// ```
 /// use kekule::perception::hybridization::{atom_hybridizations, Hybridization};
 ///
-/// let acid = kekule::smiles::to_topology("CC(=O)O")?;
+/// let acid = kekule::smiles::read("CC(=O)O", &Default::default())?.topology;
 /// let perception = kekule::perception::Perception::of(&acid)?;
 /// let acid = kekule::perception::Perceived::new(&acid, &perception)?;
 /// let hybridizations = atom_hybridizations(acid)?;

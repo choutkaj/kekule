@@ -1,16 +1,15 @@
-//! SMILES parsing, interpretation, and topology writing.
+//! SMILES reading and topology writing.
 //!
-//! [`parse_str`] reads one record into a [`SmilesDocument`], and
-//! [`SmilesDocument::interpret`] builds one topology from it;
-//! [`to_topology`] does both. Connected components are molecules of the one
-//! topology, atoms keep their source order, and no perception runs.
+//! [`read`] reads one record into a [`SmilesRead`]: one topology whose
+//! connected components are its molecules, atoms in source order, without
+//! perception. [`records`] streams the records of a `.smi` file.
 //! [`write()`] writes a topology or one of its molecules as ordinary,
 //! isomeric, or canonical SMILES.
 //!
 //! ```
 //! use kekule::smiles::{self, SmilesWriteOptions};
 //!
-//! let topology = smiles::to_topology("CCO.[Na+].[Cl-]")?;
+//! let topology = smiles::read("CCO.[Na+].[Cl-]", &Default::default())?.topology;
 //! assert_eq!(topology.molecule_count(), 3);
 //! let ethanol = topology.molecules().next().unwrap();
 //! assert_eq!(ethanol.atom_count(), 3);
@@ -20,10 +19,6 @@
 //! ```
 
 pub use crate::io::smiles::{
-    parse_reader, parse_str, records, to_topology, write, write_to, SmilesSource, SmilesWriteMode,
-    SmilesWriteOptions,
-};
-pub use crate::io::{
-    SmilesAtomMapping, SmilesBondMapping, SmilesDocument, SmilesInterpretOptions,
-    SmilesInterpretation, SmilesInterpretationReport, SmilesParseOptions, SmilesRecords,
+    read, records, write, write_to, SmilesRead, SmilesReadOptions, SmilesRecords, SmilesSource,
+    SmilesWriteMode, SmilesWriteOptions,
 };

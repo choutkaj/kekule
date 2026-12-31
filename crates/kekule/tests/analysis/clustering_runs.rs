@@ -36,7 +36,11 @@ impl Lcg {
 }
 
 fn topology(atoms: usize) -> Arc<Topology> {
-    Arc::new(kekule::smiles::to_topology(&"C".repeat(atoms)).unwrap())
+    Arc::new(
+        kekule::smiles::read(&"C".repeat(atoms), &Default::default())
+            .unwrap()
+            .topology,
+    )
 }
 
 /// A geometry at `points` and its weight.

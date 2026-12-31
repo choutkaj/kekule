@@ -21,7 +21,7 @@
 //! ```
 //! use kekule::charges::{self, Gasteiger};
 //!
-//! let mut ethanol = kekule::smiles::to_topology("CCO")?;
+//! let mut ethanol = kekule::smiles::read("CCO", &Default::default())?.topology;
 //! let perception = kekule::perception::Perception::of(&ethanol)?;
 //! ethanol.add_hydrogens(&perception, Default::default())?;
 //!

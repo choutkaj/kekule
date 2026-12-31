@@ -17,7 +17,9 @@ use std::sync::Arc;
 fn connected_query_extensions_scale_with_local_adjacency() {
     // Visiting length-three windows must not retry every remote atom at each
     // extension. This bounded test used to exhaust its search-state budget.
-    let m = smiles::to_topology(&"C".repeat(1500)).unwrap();
+    let m = smiles::read(&"C".repeat(1500), &Default::default())
+        .unwrap()
+        .topology;
     let q = smarts::parse_str("[#6:1]~[#6:2]~[#6:3]", Default::default()).unwrap();
     let perception = Perception::empty(&m);
     let matches = PreparedTarget::new(Perceived::new(&m, &perception).unwrap())
@@ -46,7 +48,7 @@ fn connected_query_extensions_scale_with_local_adjacency() {
 
 /// The molecule of `source` and its perception.
 fn molecule(source: &str) -> (Topology, Perception) {
-    let m = smiles::to_topology(source).unwrap();
+    let m = smiles::read(source, &Default::default()).unwrap().topology;
     let perception = Perception::of(&m).unwrap();
     (m, perception)
 }
@@ -60,7 +62,7 @@ fn combined(sources: &[&str]) -> (Arc<Topology>, Perception) {
     let mut editor = TopologyEditor::new();
     for source in sources {
         editor
-            .append(&smiles::to_topology(source).unwrap())
+            .append(&smiles::read(source, &Default::default()).unwrap().topology)
             .unwrap();
     }
     let (topology, _) = editor.finish().unwrap();
@@ -283,7 +285,7 @@ fn complete_enumeration_never_silently_truncates() {
 #[test]
 fn recursive_limits_errors_and_prerequisites_survive_negation() {
     let q = smarts::parse_str("[!$([H3])]", Default::default()).unwrap();
-    let unperceived = smiles::to_topology("CC").unwrap();
+    let unperceived = smiles::read("CC", &Default::default()).unwrap().topology;
     let empty = Perception::empty(&unperceived);
     assert!(matches!(
         PreparedTarget::new(Perceived::new(&unperceived, &empty).unwrap())

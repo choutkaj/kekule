@@ -244,7 +244,7 @@ pub fn assign_cip_descriptors(
 /// use kekule::stereo::cip::{self, CipAssignmentOptions};
 ///
 /// // The chains of the second center first differ at their third carbons.
-/// let molecule = smiles::to_topology("F[C@H](Cl)CC[C@H](O)CCCF")?;
+/// let molecule = smiles::read("F[C@H](Cl)CC[C@H](O)CCCF", &Default::default())?.topology;
 /// let mut perception = kekule::perception::Perception::of(&molecule)?;
 /// let shallow = CipAssignmentOptions {
 ///     max_depth: 1,

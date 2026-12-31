@@ -86,7 +86,7 @@ use kekule::{
 
 fn main() -> Result<(), Box<dyn Error>> {
     // A dot-free SMILES produces one connected molecule.
-    let molecule = smiles::to_topology("C[C@@H](C(=O)O)N")?;
+    let molecule = smiles::read("C[C@@H](C(=O)O)N", &Default::default())?.topology;
     assert!(molecule.is_connected());
     let mut perception = Perception::of(&molecule)?;
 
@@ -145,9 +145,10 @@ fn print_structure(label: &str, structure: &Structure) {
 
 fn main() -> Result<(), Box<dyn Error>> {
     // SDF is record-oriented. This example deliberately loads one record.
-    let sdf_document = sdf::parse_str(&fs::read_to_string("ligand.sdf")?, Default::default())?;
-    let sdf_record = sdf_document.records().first().expect("SDF has a record");
-    let sdf_structure = sdf_record.interpret(Default::default())?.into_structure();
+    let sdf_record = sdf::records(File::open("ligand.sdf")?, &Default::default())
+        .next()
+        .expect("SDF has a record")?;
+    let sdf_structure = sdf_record.molfile.structure;
     assert!(sdf_structure.topology().is_connected());
     print_structure("SDF structure", &sdf_structure);
     sdf::write_to(

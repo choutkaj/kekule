@@ -153,8 +153,9 @@ fn oxohalogen_cleanup_requires_only_oxygen_neighbors_and_odd_modeled_valence() {
 
 #[test]
 fn source_stereo_is_canonicalized_once_during_interpretation() {
-    let (mut molecule, interpretation) =
+    let interpretation =
         read_smiles_with_report("C/C=C\\F").expect("directional SMILES should interpret");
+    let mut molecule = interpretation.topology.clone();
 
     assert_eq!(interpretation.created_stereo_elements.len(), 1);
     let once = molecule.clone();

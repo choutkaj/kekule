@@ -562,7 +562,7 @@ pub fn write_structure_set(
 /// use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission};
 /// use kekule_traj::io::{write_structure_set_to, TrajectoryWriteOptions};
 /// use kekule_traj::TrajectoryFormat;
-/// # let topology = kekule::smiles::to_topology("[He]")?;
+/// # let topology = kekule::smiles::read("[He]", &Default::default())?.topology;
 /// # let points = vec![Point3::new(1.5, 0.0, 0.0)];
 /// # let mut geometry = Geometry::new(Positions::from_angstrom(points)?);
 /// # geometry.set_time(Some(Time::from_ps(0.0)))?;

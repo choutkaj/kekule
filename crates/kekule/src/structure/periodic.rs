@@ -34,7 +34,7 @@
 //! use kekule::structure::{periodic, Positions, Geometry, StructureSet};
 //! use kekule::smiles;
 //!
-//! let topology = Arc::new(smiles::to_topology("CC")?);
+//! let topology = Arc::new(smiles::read("CC", &Default::default())?.topology);
 //! let lengths = Vector3::new(1.0, 1.0, 1.0);
 //! let cell = PeriodicCell::orthorhombic(lengths, [true; 3])?;
 //! let points = vec![Point3::new(0.125, 0.0, 0.0), Point3::new(0.875, 0.0, 0.0)];

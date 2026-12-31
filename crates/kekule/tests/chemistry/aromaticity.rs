@@ -13,7 +13,7 @@ use kekule::topology::{Topology, TopologyEditor};
 use crate::support::aromaticity_cases;
 
 fn molecule(source: &str) -> Topology {
-    smiles::to_topology(source).unwrap()
+    smiles::read(source, &Default::default()).unwrap().topology
 }
 
 #[test]
@@ -415,7 +415,9 @@ fn a_depth_first_ring_basis_is_a_perception_warning() {
         [kekule::perception::PerceptionWarning::RingBasisFallback]
     );
 
-    let benzene = smiles::to_topology("c1ccccc1").unwrap();
+    let benzene = smiles::read("c1ccccc1", &Default::default())
+        .unwrap()
+        .topology;
     assert!(Perception::of(&benzene).unwrap().warnings().is_empty());
 
     // A topology holding both molecules reports the cage's warning once.

@@ -625,8 +625,10 @@ fn key(name: &str) -> PropertyKey {
 /// Two waters and an acetate, in an interleaved atom order, with chains,
 /// residues, both atom names, and properties at every topology scope.
 fn topology() -> Topology {
-    let water = smiles::to_topology("O").unwrap();
-    let acetate = smiles::to_topology("CC(=O)[O-]").unwrap();
+    let water = smiles::read("O", &Default::default()).unwrap().topology;
+    let acetate = smiles::read("CC(=O)[O-]", &Default::default())
+        .unwrap()
+        .topology;
     let oxygen = AtomIndex::new(0);
     let mut editor = TopologyEditor::new();
     let first = editor.append(&water).unwrap().atom(oxygen).unwrap();
@@ -709,7 +711,7 @@ fn topology() -> Topology {
 }
 
 fn water_topology() -> Arc<Topology> {
-    Arc::new(smiles::to_topology("O.O").unwrap())
+    Arc::new(smiles::read("O.O", &Default::default()).unwrap().topology)
 }
 
 fn positions(seed: f64) -> Positions {
@@ -924,10 +926,12 @@ REMARK 350   BIOMT3   2  0.000000  0.000000  1.000000        0.00000
 /// and without a spin, charges, an isotope, fixed hydrogens, and an atom
 /// map.
 fn coded_topology() -> Topology {
-    let skeleton = smiles::to_topology(
+    let skeleton = smiles::read(
         "F/C=C/C=C\\C[C@H](Cl)[C@@H](Br)[C@](F)(I)C[S@@](=O)C/C=C/C/C=C\\[13CH2:4]CCCCC#N",
+        &Default::default(),
     )
-    .unwrap();
+    .unwrap()
+    .topology;
     let carbon = Element::from_symbol("C").unwrap();
     let other_neighbor = |atom: AtomIndex, except: AtomIndex| {
         skeleton
@@ -1088,7 +1092,10 @@ fn coded_topology() -> Topology {
 /// Butane with its first bond moved to the third carbon, so its bonds are
 /// not in atom order, and real properties in bohr and picometres.
 fn rewired_topology() -> Topology {
-    let mut editor = smiles::to_topology("CCCC").unwrap().into_editor();
+    let mut editor = smiles::read("CCCC", &Default::default())
+        .unwrap()
+        .topology
+        .into_editor();
     editor
         .set_bond_endpoints(BondIndex::new(0), AtomIndex::new(0), AtomIndex::new(2))
         .unwrap();
@@ -1117,8 +1124,9 @@ fn rewired_topology() -> Topology {
 /// Two allenes, one with an unknown configuration, and a hexatriene's
 /// cis/trans on its middle bond.
 fn cumulene_topology() -> Topology {
-    let mut editor = smiles::to_topology("CC=[C@]=CC/C=C=C=C/CC=[C@@]=C(F)C")
+    let mut editor = smiles::read("CC=[C@]=CC/C=C=C=C/CC=[C@@]=C(F)C", &Default::default())
         .unwrap()
+        .topology
         .into_editor();
     let (id, mut element) = editor
         .stereo_elements()
@@ -1138,7 +1146,7 @@ fn cumulene_topology() -> Topology {
 
 /// Methane with a string property longer than a block.
 fn long_string_topology() -> Topology {
-    let mut topology = smiles::to_topology("C").unwrap();
+    let mut topology = smiles::read("C", &Default::default()).unwrap().topology;
     let text = "0123456789abcdef".repeat(4_200);
     topology
         .properties_mut()

@@ -50,7 +50,7 @@ pub(crate) use expand::{expand_mask, Expansion};
 /// use std::sync::Arc;
 /// use kekule::{smiles, topology::{AtomIndex, AtomSelection, BondSelectionMode}};
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let topology = smiles::to_topology("CCO")?;
+/// let topology = smiles::read("CCO", &Default::default())?.topology;
 /// let mut selected = AtomSelection::empty(topology.clone());
 /// selected.toggle(AtomIndex::new(0))?; // e.g. a picked atom
 /// let neighborhood = selected.expand_bonded(1);

@@ -17,7 +17,7 @@ fn prepare_molecule(
 }
 
 fn molecule(text: &str) -> Topology {
-    smiles::to_topology(text).unwrap()
+    smiles::read(text, &Default::default()).unwrap().topology
 }
 
 fn formal_charges(molecule: &Topology) -> Vec<i8> {

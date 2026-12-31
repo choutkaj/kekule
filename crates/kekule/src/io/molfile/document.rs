@@ -4,22 +4,21 @@
 use std::fmt;
 
 use crate::diagnostics::{
-    normalize_line_endings, read_bounded, DiagnosticKind, Format, FormatError, LimitExceeded,
-    Resource, SourceLocation,
+    normalize_line_endings, DiagnosticKind, Format, FormatError, LimitExceeded, Resource,
+    SourceLocation,
 };
 use crate::io::sdf::{parse_data_items, SdfDataField};
 use crate::math::Point3;
 
-use super::interpret::{
-    interpret_molfile_document, MolfileInterpretOptions, MolfileInterpretation,
-};
+use super::interpret::{interpret_molfile_document, MolfileRead};
 use super::v2000::parse_v2000_ctab;
 use super::v3000::parse_v3000_ctab;
 
-/// Resource limits shared by version-autodetected Molfile parsing.
+/// Options of [`read`](crate::molfile::read): resource limits and whether
+/// reading is lenient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MolfileParseOptions {
-    /// Maximum UTF-8 byte length of the complete Molfile document.
+pub struct MolfileReadOptions {
+    /// Maximum UTF-8 byte length of the complete Molfile.
     pub max_input_bytes: usize,
     /// Maximum declared V3000 atom count.
     pub max_v3000_atoms: usize,
@@ -27,9 +26,13 @@ pub struct MolfileParseOptions {
     pub max_v3000_bonds: usize,
     /// Maximum byte length after joining one continued `M  V30` logical line.
     pub max_v3000_logical_line_bytes: usize,
+    /// Whether content Kekule does not read, such as a V2000 `M  STY`
+    /// record or a V3000 `SGROUP` block, is omitted and listed in
+    /// [`MolfileRead::omitted`] rather than failing; `false` by default.
+    pub lenient: bool,
 }
 
-impl MolfileParseOptions {
+impl MolfileReadOptions {
     /// The [`Default`] bound of [`Self::max_input_bytes`].
     pub const DEFAULT_MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
     /// The [`Default`] bound of [`Self::max_v3000_atoms`].
@@ -40,13 +43,14 @@ impl MolfileParseOptions {
     pub const DEFAULT_MAX_V3000_LOGICAL_LINE_BYTES: usize = 1024 * 1024;
 }
 
-impl Default for MolfileParseOptions {
+impl Default for MolfileReadOptions {
     fn default() -> Self {
         Self {
             max_input_bytes: Self::DEFAULT_MAX_INPUT_BYTES,
             max_v3000_atoms: Self::DEFAULT_MAX_V3000_ATOMS,
             max_v3000_bonds: Self::DEFAULT_MAX_V3000_BONDS,
             max_v3000_logical_line_bytes: Self::DEFAULT_MAX_V3000_LOGICAL_LINE_BYTES,
+            lenient: false,
         }
     }
 }
@@ -293,7 +297,7 @@ pub(crate) struct MolfileStereoGroup {
     pub(super) location: SourceLocation,
 }
 
-/// Valid source content that Molfile interpretation does not support.
+/// Valid source content that Molfile reading does not support.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MolfileUnsupportedContent {
     /// A V2000 property record other than `M  CHG`, `M  ISO`, and `M  RAD`,
@@ -409,7 +413,7 @@ pub(super) struct MolfileCtab {
 /// Locations refer to the original input, so a Molfile inside an SDF record
 /// reports lines of the SDF file.
 #[derive(Debug, Clone, PartialEq)]
-pub struct MolfileDocument {
+pub(crate) struct MolfileDocument {
     pub(super) version: MolfileVersion,
     pub(super) header: MolfileHeader,
     pub(super) ctab: MolfileCtab,
@@ -418,30 +422,30 @@ pub struct MolfileDocument {
 
 impl MolfileDocument {
     /// Version declared on the counts line.
-    pub const fn version(&self) -> MolfileVersion {
+    pub(crate) const fn version(&self) -> MolfileVersion {
         self.version
     }
 
     /// The title, the first line of the header; may be empty.
-    pub fn title(&self) -> &str {
+    pub(crate) fn title(&self) -> &str {
         &self.header.title
     }
 
     /// The program, user, and date line, the second of the header; may be
     /// empty. Its columns 21 and 22 state the dimensions, `2D` or `3D`.
-    pub fn program(&self) -> &str {
+    pub(crate) fn program(&self) -> &str {
         &self.header.program
     }
 
     /// The comment, the third line of the header; may be empty.
-    pub fn comment(&self) -> &str {
+    pub(crate) fn comment(&self) -> &str {
         &self.header.comment
     }
 
     /// The counts-line chiral flag. It is retained as source metadata;
     /// interpretation does not translate it into stereo groups, and reports
     /// an issue when it is unset on a flat drawing with configurations.
-    pub const fn chiral_flag(&self) -> bool {
+    pub(crate) const fn chiral_flag(&self) -> bool {
         self.ctab.chiral_flag
     }
 
@@ -466,35 +470,20 @@ impl MolfileDocument {
     /// retained as source metadata and interpretation does not read them.
     /// The end of the input closes the last item. Always empty for the
     /// Molfile of an SDF record, whose items are
-    /// [`SdfRecord::data_fields`](crate::sdf::SdfRecord::data_fields).
-    pub fn data_fields(&self) -> &[SdfDataField] {
+    /// [`SdfRead::data_fields`](crate::sdf::SdfRead::data_fields).
+    pub(crate) fn data_fields(&self) -> &[SdfDataField] {
         &self.data_fields
     }
 
     /// Content that interpretation rejects by default, in source order.
-    pub fn unsupported(&self) -> &[MolfileUnsupported] {
+    pub(crate) fn unsupported(&self) -> &[MolfileUnsupported] {
         &self.ctab.unsupported
     }
 
-    /// Interprets this document once into connected chemistry with matching
-    /// component geometry and source reports. Unsupported content fails or is
-    /// omitted and reported, as `options` selects.
-    ///
-    /// # Errors
-    ///
-    /// A [`FormatError`] located at the offending atom or record, with kind
-    /// [`DiagnosticKind::Unsupported`] for content in
-    /// [`Self::unsupported`] under the default rejecting policy or valences
-    /// Kekule cannot resolve, [`DiagnosticKind::InvalidValue`] for an unknown
-    /// element symbol or an out-of-range charge or mass,
-    /// [`DiagnosticKind::Inconsistent`] for a declared valence below the
-    /// bonded valence, and [`DiagnosticKind::Chemistry`] when the represented
-    /// chemistry cannot be published.
-    pub fn interpret(
-        &self,
-        options: MolfileInterpretOptions,
-    ) -> Result<MolfileInterpretation, FormatError> {
-        interpret_molfile_document(self, options)
+    /// Reads this document into a structure: unsupported content fails
+    /// unless `lenient`, which omits and lists it.
+    pub(crate) fn read(&self, lenient: bool) -> Result<MolfileRead, FormatError> {
+        interpret_molfile_document(self, lenient)
     }
 }
 
@@ -548,7 +537,7 @@ impl<'a> MolfileLines<'a> {
 
 pub(crate) fn parse_molfile_document(
     input: &str,
-    options: MolfileParseOptions,
+    options: MolfileReadOptions,
 ) -> Result<MolfileDocument, FormatError> {
     if input.len() > options.max_input_bytes {
         let limit = LimitExceeded::new(Resource::InputBytes, options.max_input_bytes, input.len());
@@ -581,21 +570,11 @@ pub(crate) fn parse_molfile_document(
     Ok(document)
 }
 
-/// Reads and parses one Molfile, enforcing the byte limit while reading.
-pub(crate) fn parse_molfile_reader(
-    reader: impl std::io::Read,
-    options: MolfileParseOptions,
-) -> Result<MolfileDocument, FormatError> {
-    let input = read_bounded(reader, options.max_input_bytes, Format::Molfile)
-        .map_err(|error| error.at(SourceLocation::at_line(1)))?;
-    parse_molfile_document(&input, options)
-}
-
 /// Parses the Molfile at the start of `lines` and returns the index of its
 /// `M  END` line. Content after `M  END` is the caller's.
 pub(in crate::io) fn parse_molfile_lines(
     lines: MolfileLines<'_>,
-    options: MolfileParseOptions,
+    options: MolfileReadOptions,
 ) -> Result<(MolfileDocument, usize), FormatError> {
     let (Some(title), Some(program), Some(comment), Some(counts)) =
         (lines.text(0), lines.text(1), lines.text(2), lines.text(3))

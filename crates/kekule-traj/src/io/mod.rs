@@ -33,7 +33,7 @@
 //! use kekule::smiles;
 //! use kekule_traj::io::{read_structure_set, write_structure_set};
 //!
-//! let topology = Arc::new(smiles::to_topology("[He]")?);
+//! let topology = Arc::new(smiles::read("[He]", &Default::default())?.topology);
 //! let points = vec![Point3::new(1.5, 0.0, 0.0)];
 //! let geometry = Geometry::new(Positions::from_angstrom(points)?);
 //! let frames = StructureSet::from_geometries(Arc::clone(&topology), [geometry])?;

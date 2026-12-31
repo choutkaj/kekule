@@ -753,21 +753,21 @@ fn write(format: &str, text: &str, options: &Value) -> Result<Facts, Failure> {
         }
         "molfile-v2000" | "molfile-v3000" | "sdf" => {
             let structure = match format {
-                "mol" => molfile::parse_str(text, Default::default())
-                    .map_err(|e| Failure::new("parse", e))?
-                    .interpret(Default::default())
-                    .map_err(|e| Failure::new("parse", e))?
-                    .into_structure(),
-                "sdf" => {
-                    let document = sdf::parse_str(text, Default::default())
-                        .map_err(|e| Failure::new("parse", e))?;
-                    let [record] = document.records() else {
-                        return Err(Failure::new("request", "expected one SDF record"));
-                    };
-                    record
-                        .interpret(Default::default())
+                "mol" => {
+                    molfile::read(text, &Default::default())
                         .map_err(|e| Failure::new("parse", e))?
-                        .into_structure()
+                        .structure
+                }
+                "sdf" => {
+                    input::read_one_sdf(text)
+                        .map_err(|failure| match failure {
+                            input::OneSdf::Failed(e) => Failure::new("parse", e),
+                            input::OneSdf::Records(_) => {
+                                Failure::new("request", "expected one SDF record")
+                            }
+                        })?
+                        .molfile
+                        .structure
                 }
                 other => {
                     return Err(Failure::new(
@@ -777,9 +777,8 @@ fn write(format: &str, text: &str, options: &Value) -> Result<Facts, Failure> {
                 }
             };
             if target == "sdf" {
-                let record = sdf::SdfRecordInterpretation::new("", structure, vec![]);
                 sdf::write(
-                    &[record],
+                    [sdf::SdfRecordSource::structure(&structure)],
                     sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V2000,
                         ..molfile::MolfileWriteOptions::default()

@@ -313,7 +313,7 @@ const DIRECT_PAIRS: usize = 256;
 /// use kekule::topology::AtomSelection;
 /// use kekule::units::Length;
 ///
-/// let topology = std::sync::Arc::new(kekule::smiles::to_topology("CCCC")?);
+/// let topology = std::sync::Arc::new(kekule::smiles::read("CCCC", &Default::default())?.topology);
 /// let atoms = topology.atom_ids().collect::<Vec<_>>();
 /// let group = |members: &[usize]| {
 ///     AtomSelection::from_atoms(topology.clone(), members.iter().map(|&atom| atoms[atom]))
@@ -755,7 +755,7 @@ impl StructureSet {
     /// use kekule::structure::{Geometry, Positions, StructureSet};
     /// use kekule::units::Length;
     ///
-    /// let topology = kekule::smiles::to_topology("CC")?;
+    /// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
     /// let mut set = StructureSet::new(topology.clone());
     /// for x in [0.0, 1.0] {
     ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.15, 0.0, 0.0)];

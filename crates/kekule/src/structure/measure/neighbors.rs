@@ -26,7 +26,7 @@ use super::norm;
 /// use kekule::structure::{measure::NeighborSearch, Positions, Structure};
 ///
 /// let positions = Positions::from_angstrom([Point3::origin(), Point3::new(1.5, 0.0, 0.0), Point3::new(4.0, 0.0, 0.0)])?;
-/// let structure = Structure::new(smiles::to_topology("C.C.C")?, positions)?;
+/// let structure = Structure::new(smiles::read("C.C.C", &Default::default())?.topology, positions)?;
 /// let search = NeighborSearch::new(
 ///     structure.as_structure_view(), None, Length::from_angstrom(2.0),
 /// )?;

@@ -9,7 +9,10 @@ fn serial() -> ScopedThreads {
 
 /// A topology of one chain, the chain [`backbone`]'s residues name.
 fn one_chain() -> Topology {
-    let mut editor = crate::smiles::to_topology("C").unwrap().into_editor();
+    let mut editor = crate::smiles::read("C", &Default::default())
+        .unwrap()
+        .topology
+        .into_editor();
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor.add_residue(chain, "GLY", None, None, None).unwrap();
     editor

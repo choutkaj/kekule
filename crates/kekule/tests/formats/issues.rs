@@ -75,13 +75,10 @@ fn rows_left_out_are_one_issue_each_naming_their_residues() {
 fn smiles_issues_name_atoms_of_the_whole_record() {
     // Two methyls make atom 5 no stereocenter; it is the second atom of the
     // second component and the fifth of the record.
-    let interpretation = smiles::parse_str("CCO.C[C@H](C)CC", Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
-    assert_eq!(interpretation.topology().molecule_count(), 2);
-    let [issue] = interpretation.report().issues.as_slice() else {
-        panic!("one issue: {:?}", interpretation.report().issues);
+    let read = smiles::read("CCO.C[C@H](C)CC", &Default::default()).unwrap();
+    assert_eq!(read.topology.molecule_count(), 2);
+    let [issue] = read.issues.as_slice() else {
+        panic!("one issue: {:?}", read.issues);
     };
     assert_eq!(
         issue.message(),
@@ -92,7 +89,7 @@ fn smiles_issues_name_atoms_of_the_whole_record() {
     assert_eq!(issue.atoms(), [AtomIndex::new(4)]);
     assert!(issue.residues().is_empty());
     // In the record's topology, the marked atom bonds three carbons.
-    let topology = interpretation.into_topology();
+    let topology = read.topology;
     let marked = topology.neighbors(AtomIndex::new(4)).unwrap();
     assert_eq!(marked.count(), 3);
 }

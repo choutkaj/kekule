@@ -147,12 +147,9 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
             false,
         ),
     ] {
-        let document = crate::smiles::parse_str(smiles, Default::default())
-            .expect("auxiliary ligand regression");
-        let molecule = document
-            .interpret(Default::default())
-            .expect("interpret")
-            .into_topology();
+        let molecule = crate::smiles::read(smiles, &Default::default())
+            .expect("auxiliary ligand regression")
+            .topology;
         let perception = Perception::of(&molecule).expect("perceive");
         let view = Perceived::unchecked(&molecule, &perception);
         let (element, stereo) = molecule
@@ -211,12 +208,9 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
 
 #[test]
 fn auxiliary_traversal_visits_each_occurrence_once_from_every_root() {
-    let document = crate::smiles::parse_str("CC1=CCC(C)CC1", Default::default())
-        .expect("cyclic branched ligand");
-    let molecule = document
-        .interpret(Default::default())
-        .expect("interpret")
-        .into_topology();
+    let molecule = crate::smiles::read("CC1=CCC(C)CC1", &Default::default())
+        .expect("cyclic branched ligand")
+        .topology;
     let perception = Perception::of(&molecule).expect("perceive");
     let view = Perceived::unchecked(&molecule, &perception);
     let fractions = cip_mancude_atoms(view);
@@ -260,11 +254,9 @@ fn auxiliary_traversal_visits_each_occurrence_once_from_every_root() {
 #[test]
 fn symmetric_stereo_assertions_do_not_create_cip_centers() {
     let smiles = "C1[C@H]2C[C@H]3C[C@@H]1C[C@@H](C2)C3";
-    let document = crate::smiles::parse_str(smiles, Default::default()).expect("SMILES");
-    let molecule = document
-        .interpret(Default::default())
-        .expect("interpret")
-        .into_topology();
+    let molecule = crate::smiles::read(smiles, &Default::default())
+        .expect("SMILES")
+        .topology;
     let mut perception = Perception::of(&molecule).expect("perceive");
     let report =
         super::assign_cip_descriptors(&molecule, &mut perception, CipAssignmentOptions::default())
@@ -279,15 +271,12 @@ fn symmetric_stereo_assertions_do_not_create_cip_centers() {
 #[test]
 fn trogers_base_retains_the_published_bridged_nitrogen_configuration() {
     // Hanson validation suite VS132 specifies 6S,14S (one-based atom numbers).
-    let document = crate::smiles::parse_str(
+    let molecule = crate::smiles::read(
         "CC=1C=CC=2[N@@]3CC=4C=C(C=CC4[N@](CC2C1)C3)C",
-        Default::default(),
+        &Default::default(),
     )
-    .expect("SMILES");
-    let molecule = document
-        .interpret(Default::default())
-        .expect("interpret")
-        .into_topology();
+    .expect("SMILES")
+    .topology;
     let mut perception = Perception::of(&molecule).expect("perceive");
     for (element, stereo) in molecule.stereo_elements() {
         let StereoElementKind::Tetrahedral(stereo) = &stereo.kind else {
@@ -1273,10 +1262,13 @@ fn a_ranking_rests_on_unranked_elements_without_auxiliary_descriptors() {
     // The amine's center ranks its ligands by the fluorinated centers in
     // them. The center between each pair of those is nonstereogenic, so its
     // stated configuration has no descriptor in any digraph.
-    let mut editor =
-        crate::smiles::to_topology("N[C@H](C([C@H](F)C)[C@H](F)C)C([C@@H](F)C)[C@@H](F)C")
-            .unwrap()
-            .into_editor();
+    let mut editor = crate::smiles::read(
+        "N[C@H](C([C@H](F)C)[C@H](F)C)C([C@@H](F)C)[C@@H](F)C",
+        &Default::default(),
+    )
+    .unwrap()
+    .topology
+    .into_editor();
     for [center, first, second] in [[2, 3, 6], [9, 10, 13]] {
         let atom = |index| StereoCarrier::Atom(AtomIndex::new(index));
         editor

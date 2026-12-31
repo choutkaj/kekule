@@ -16,7 +16,11 @@ const OUTSIDE: f64 = 1.0 + 1e-9;
 const NUDGE: f64 = 1e-6;
 
 fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
-    let topology = Arc::new(crate::smiles::to_topology(smiles).expect("valid SMILES"));
+    let topology = Arc::new(
+        crate::smiles::read(smiles, &Default::default())
+            .expect("valid SMILES")
+            .topology,
+    );
     assert_eq!(
         topology.atom_count(),
         points.len(),
@@ -94,7 +98,13 @@ fn angstrom(value: Length) -> f64 {
 #[test]
 fn classifies_features() {
     let features = |smiles: &str| {
-        InteractionFeatures::new(crate::smiles::to_topology(smiles).unwrap(), None).unwrap()
+        InteractionFeatures::new(
+            crate::smiles::read(smiles, &Default::default())
+                .unwrap()
+                .topology,
+            None,
+        )
+        .unwrap()
     };
     let groups = |smiles: &str| {
         features(smiles)
@@ -637,8 +647,13 @@ fn unique_molecules_map_their_features_onto_members() {
     // Classified once per unique molecule and mapped onto each member, in
     // atom order.
     let source = "OC(=O)c1ccccc1.O.OC(=O)c1ccccc1.[NH3+]CC";
-    let features =
-        InteractionFeatures::new(crate::smiles::to_topology(source).unwrap(), None).unwrap();
+    let features = InteractionFeatures::new(
+        crate::smiles::read(source, &Default::default())
+            .unwrap()
+            .topology,
+        None,
+    )
+    .unwrap();
     let summary = |features: &InteractionFeatures| {
         (
             features

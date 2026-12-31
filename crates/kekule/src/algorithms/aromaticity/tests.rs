@@ -10,18 +10,15 @@ fn huckel_electron_count_does_not_narrow_large_candidate_systems() {
 #[test]
 fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
     let source = "On2c1-c(ccc2)ccn1";
-    let document = crate::smiles::parse_str(source, Default::default()).expect("parses");
-    let (molecule, report) = document
-        .interpret(Default::default())
-        .expect("interprets")
-        .into_parts();
+    let read = crate::smiles::read(source, &Default::default()).expect("reads");
     let explicit_single_offset = source.find('-').expect("explicit single marker") + 1;
-    let fusion_single = report
-        .bond_mappings
+    let fusion_single = read
+        .bond_offsets
         .iter()
-        .find(|mapping| mapping.source_offset == explicit_single_offset)
-        .map(|mapping| mapping.bond)
+        .position(|&offset| offset == explicit_single_offset)
+        .map(|bond| crate::topology::BondIndex::new(bond as u32))
         .expect("explicit fusion single mapping");
+    let molecule = read.topology;
     assert_eq!(
         molecule.bond(fusion_single).unwrap().order,
         BondOrder::Single

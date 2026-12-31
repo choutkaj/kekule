@@ -258,7 +258,11 @@ fn reconstruction_reuses_bond_image_ties_when_traversal_reverses_an_edge() {
 }
 
 fn imaging_topology() -> Arc<Topology> {
-    Arc::new(kekule::smiles::to_topology("CC.CC.O").unwrap())
+    Arc::new(
+        kekule::smiles::read("CC.CC.O", &Default::default())
+            .unwrap()
+            .topology,
+    )
 }
 
 #[test]

@@ -182,7 +182,9 @@ fn builds_reject_inconsistent_parts() {
     );
     // An independently equal topology does not share the layout.
     let other = structure_of(
-        kekule::smiles::to_topology("CCO").unwrap(),
+        kekule::smiles::read("CCO", &Default::default())
+            .unwrap()
+            .topology,
         &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
     );
     assert_eq!(
@@ -247,7 +249,9 @@ fn build_errors_are_sentences() {
         "Two parts of the sum are labeled \"test.bowl\"."
     );
     let other = structure_of(
-        kekule::smiles::to_topology("CCO").unwrap(),
+        kekule::smiles::read("CCO", &Default::default())
+            .unwrap()
+            .topology,
         &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
     );
     assert_eq!(
@@ -426,7 +430,9 @@ fn the_first_failing_part_fails_the_sum() {
     );
     // A view of another topology is rejected by the sum itself.
     let other = structure_of(
-        kekule::smiles::to_topology("CCO").unwrap(),
+        kekule::smiles::read("CCO", &Default::default())
+            .unwrap()
+            .topology,
         &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
     );
     let mismatch = Err(EvaluationErrorKind::TopologyMismatch(

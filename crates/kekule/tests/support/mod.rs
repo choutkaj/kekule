@@ -36,15 +36,20 @@ pub(crate) fn read_molecule(input: &str, directory: &Path) -> Topology {
         Some(file) => {
             let text = std::fs::read_to_string(directory.join(file))
                 .unwrap_or_else(|error| panic!("{file}: {error}"));
-            let document = sdf::parse_str(&text, Default::default())
-                .unwrap_or_else(|error| panic!("{file}: {error}"));
-            let topology = document.records()[0]
-                .interpret(Default::default())
+            let topology = sdf::records(text.as_bytes(), &Default::default())
+                .next()
+                .unwrap_or_else(|| panic!("{file}: no records"))
                 .unwrap_or_else(|error| panic!("{file}: {error}"))
-                .into_topology();
+                .molfile
+                .structure
+                .shared_topology();
             Arc::unwrap_or_clone(topology)
         }
-        None => smiles::to_topology(input).unwrap_or_else(|error| panic!("{input}: {error}")),
+        None => {
+            smiles::read(input, &Default::default())
+                .unwrap_or_else(|error| panic!("{input}: {error}"))
+                .topology
+        }
     };
     assert!(
         topology.is_connected(),
@@ -53,19 +58,16 @@ pub(crate) fn read_molecule(input: &str, directory: &Path) -> Topology {
     topology
 }
 
-/// Parses and interprets one SMILES record as one molecule. Perception is
-/// not run.
+/// Reads one SMILES record as one topology. Perception is not run.
 pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    let document = smiles::parse_str(input, Default::default())?;
-    Ok(document.interpret(Default::default())?.into_topology())
+    Ok(smiles::read(input, &Default::default())?.topology)
 }
 
-/// Like [`read_smiles`], with the interpretation report.
+/// Like [`read_smiles`], with the whole read.
 pub(crate) fn read_smiles_with_report(
     input: &str,
-) -> Result<(Topology, smiles::SmilesInterpretationReport), Box<dyn std::error::Error>> {
-    let document = smiles::parse_str(input, Default::default())?;
-    Ok(document.interpret(Default::default())?.into_parts())
+) -> Result<smiles::SmilesRead, Box<dyn std::error::Error>> {
+    Ok(smiles::read(input, &Default::default())?)
 }
 
 /// The molecule of one SMILES record and its perception.

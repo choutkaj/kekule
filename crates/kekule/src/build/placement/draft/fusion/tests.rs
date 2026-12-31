@@ -83,7 +83,9 @@ fn a_flat_ring_has_no_mirror_image_and_a_chair_has_one() {
 /// (E)-2-butene in the xy plane, its methyls opposite: its draft and
 /// positions.
 fn trans_butene() -> (TopologyEditor, Vec<Point3>) {
-    let topology = crate::smiles::to_topology("C/C=C/C").unwrap();
+    let topology = crate::smiles::read("C/C=C/C", &Default::default())
+        .unwrap()
+        .topology;
     let positions = vec![
         Point3::new(-0.075, 0.13, 0.0),
         Point3::origin(),

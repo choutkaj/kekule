@@ -63,7 +63,9 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
     let bundled = NaglModel::ash().unwrap();
     assert_eq!(loaded.identity(), bundled.identity());
     assert_eq!(loaded.lookup_entry_count(), bundled.lookup_entry_count());
-    let mut ethanol = kekule::smiles::to_topology("CCO").unwrap();
+    let mut ethanol = kekule::smiles::read("CCO", &Default::default())
+        .unwrap()
+        .topology;
     let perception = kekule::perception::Perception::of(&ethanol).unwrap();
     ethanol
         .add_hydrogens(&perception, Default::default())
@@ -124,7 +126,9 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
     let entries = changed["lookup_tables"]["am1bcc_charges"]
         .as_array_mut()
         .unwrap();
-    let mut methane = kekule::smiles::to_topology("C").unwrap();
+    let mut methane = kekule::smiles::read("C", &Default::default())
+        .unwrap()
+        .topology;
     let perception = kekule::perception::Perception::of(&methane).unwrap();
     methane
         .add_hydrogens(&perception, Default::default())
@@ -140,7 +144,9 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
     entry["charges"].as_array_mut().unwrap().push(json!(0.0));
     scratch.write(&changed, &weights);
     let broken = NaglModel::load(&scratch.0).unwrap();
-    let mut molecule = kekule::smiles::to_topology("C").unwrap();
+    let mut molecule = kekule::smiles::read("C", &Default::default())
+        .unwrap()
+        .topology;
     let perception = kekule::perception::Perception::of(&molecule).unwrap();
     molecule
         .add_hydrogens(&perception, Default::default())

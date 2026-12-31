@@ -90,7 +90,7 @@ impl Graph {
     /// use kekule::stereo::CumulatedChainCenter;
     ///
     /// // Penta-2,3-diene, an allene.
-    /// let molecule = smiles::to_topology("CC=C=CC")?;
+    /// let molecule = smiles::read("CC=C=CC", &Default::default())?.topology;
     /// let atoms: Vec<_> = molecule.atom_ids().collect();
     /// let bond = molecule.bond_between(atoms[1], atoms[2]).unwrap();
     ///

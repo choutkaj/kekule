@@ -15,7 +15,7 @@ use kekule::topology::Topology;
 use kekule::topology::TopologyEditor;
 
 fn parse(source: &str) -> Topology {
-    smiles::to_topology(source).unwrap()
+    smiles::read(source, &Default::default()).unwrap().topology
 }
 
 fn canonical(molecule: &Topology) -> String {

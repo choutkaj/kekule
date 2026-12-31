@@ -120,23 +120,13 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
         let expected_labels = cip_labels(&sample.molecule, &mut expected);
         for (format, text) in outputs {
             let reread = if format == "SDF" {
-                sdf::parse_str(&text, Default::default())
+                sdf::read(&text, &Default::default())
+                    .map(|record| record.molfile.structure)
                     .map_err(|e| e.to_string())
-                    .and_then(|document| {
-                        document.records()[0]
-                            .interpret(Default::default())
-                            .map(|interpretation| interpretation.into_structure())
-                            .map_err(|e| e.to_string())
-                    })
             } else {
-                molfile::parse_str(&text, Default::default())
+                molfile::read(&text, &Default::default())
+                    .map(|read| read.structure)
                     .map_err(|e| e.to_string())
-                    .and_then(|document| {
-                        document
-                            .interpret(Default::default())
-                            .map(|interpretation| interpretation.into_structure())
-                            .map_err(|e| e.to_string())
-                    })
             };
             let reread = match reread {
                 Ok(structure) => structure,

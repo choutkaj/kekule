@@ -6,7 +6,9 @@ use kekule::smiles;
 use kekule::topology::Topology;
 
 fn one_smiles(input: &str) -> Topology {
-    let topology = smiles::to_topology(input).expect("SMILES interprets");
+    let topology = smiles::read(input, &Default::default())
+        .expect("SMILES interprets")
+        .topology;
     assert_eq!(topology.molecule_count(), 1);
     topology
 }
@@ -26,7 +28,9 @@ fn perception_is_reconstructible_and_not_part_of_represented_equality() {
 
 #[test]
 fn represented_equality_ignores_adjacency_history_but_not_bond_chemistry() {
-    let molecule = kekule::smiles::to_topology("CCC").unwrap();
+    let molecule = kekule::smiles::read("CCC", &Default::default())
+        .unwrap()
+        .topology;
     let atoms = molecule.atom_ids().collect::<Vec<_>>();
     let bond = molecule.bond_ids().next().unwrap();
     let mut editor = molecule.edit();

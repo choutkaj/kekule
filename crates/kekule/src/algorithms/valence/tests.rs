@@ -518,7 +518,9 @@ fn fused_aromatic_valence_comes_from_localized_bond_orders() {
 
 #[test]
 fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
-    let molecule = crate::smiles::to_topology("C[CH2]O").unwrap();
+    let molecule = crate::smiles::read("C[CH2]O", &Default::default())
+        .unwrap()
+        .topology;
     assert_eq!(
         super::explicit_valence(molecule.graph(), AtomIndex::new(0)),
         1

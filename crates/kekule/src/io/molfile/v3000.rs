@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::{DiagnosticKind, LimitExceeded, Resource};
-use crate::io::MolfileParseOptions;
+use crate::io::MolfileReadOptions;
 use crate::math::Point3;
 
 use super::document::{
@@ -17,7 +17,7 @@ use crate::diagnostics::FormatError;
 /// of its `M  END` line.
 pub(super) fn parse_v3000_ctab(
     lines: MolfileLines<'_>,
-    options: MolfileParseOptions,
+    options: MolfileReadOptions,
 ) -> Result<(MolfileCtab, usize), FormatError> {
     let (records, end) = collect_v3000_lines(lines, options)?;
     let Some(first) = records.first() else {
@@ -221,7 +221,7 @@ struct V3000Line {
 
 fn collect_v3000_lines(
     lines: MolfileLines<'_>,
-    options: MolfileParseOptions,
+    options: MolfileReadOptions,
 ) -> Result<(Vec<V3000Line>, usize), FormatError> {
     let limit = |index| {
         let limit = LimitExceeded::first_beyond(

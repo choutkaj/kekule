@@ -3,7 +3,7 @@
 use kekule::{smiles, topology::Topology};
 
 fn molecule(s: &str) -> Topology {
-    smiles::to_topology(s).unwrap()
+    smiles::read(s, &Default::default()).unwrap().topology
 }
 
 #[test]

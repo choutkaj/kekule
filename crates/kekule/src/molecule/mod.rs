@@ -15,7 +15,7 @@
 //! use kekule::molecule::{BondOrder, Element};
 //! use kekule::topology::{AtomIndex, BondIndex};
 //!
-//! let phenol = kekule::smiles::to_topology("Oc1ccccc1")?;
+//! let phenol = kekule::smiles::read("Oc1ccccc1", &Default::default())?.topology;
 //! assert_eq!(phenol.atom_count(), 7);
 //! assert_eq!(phenol.atom(AtomIndex::new(0)).unwrap().element(), Element::O);
 //! assert_eq!(phenol.bond(BondIndex::new(0)).unwrap().order(), BondOrder::Single);

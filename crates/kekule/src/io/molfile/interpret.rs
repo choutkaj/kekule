@@ -3,8 +3,9 @@
 //! record, with a source-line report.
 use crate::diagnostics::{
     CapacityExceeded, ChemistryError, ChemistryErrorKind, Count, Countable, DiagnosticKind, Format,
-    FormatError, Issue, Severity, SourceLocation, UnsupportedContent,
+    FormatError, Issue, Severity, SourceLocation,
 };
+use crate::io::SdfDataField;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::num::{NonZeroU16, NonZeroU32};
@@ -33,15 +34,6 @@ use super::document::{
     MolfileRadical, MolfileStereoGroup, MolfileStereoGroupKind, MolfileUnsupported, MolfileVersion,
 };
 use crate::io::staged_coordinates::StagedCoordinates;
-
-/// Policy for Molfile and SDF record interpretation.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct MolfileInterpretOptions {
-    /// What to do with [`MolfileDocument::unsupported`] content. It fails
-    /// interpretation by default; [`UnsupportedContent::Report`] omits it and
-    /// lists it in [`MolfileInterpretation::omitted`].
-    pub unsupported: UnsupportedContent,
-}
 
 /// A Molfile interpretation failure, located at the source line it concerns
 /// when it concerns one.
@@ -409,39 +401,6 @@ fn stage_molfile(document: &MolfileDocument) -> Result<StagedMolfile, FormatErro
     })
 }
 
-/// The source atom line of one interpreted atom.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MolfileAtomMapping {
-    /// The interpreted atom, which is also its position in the atom block.
-    pub atom: AtomIndex,
-    /// The source atom line.
-    pub location: SourceLocation,
-}
-
-/// The source bond line of one interpreted bond.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MolfileBondMapping {
-    /// The interpreted bond, which is also its position in the bond block.
-    pub bond: BondIndex,
-    /// The source bond line.
-    pub location: SourceLocation,
-}
-
-/// Source correspondence and diagnostics of one interpreted record.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MolfileInterpretationReport {
-    /// The source line of every atom, in atom order.
-    pub atom_mappings: Vec<MolfileAtomMapping>,
-    /// The source line of every bond, in bond order.
-    pub bond_mappings: Vec<MolfileBondMapping>,
-    /// Canonical stereo elements decoded from source bond marks.
-    pub created_stereo_elements: Vec<StereoElementId>,
-    /// What interpretation left out, guessed, or decided that changes the
-    /// meaning of the molecule. Atoms are named by their dense index in the
-    /// interpretation's structure, which is their source order.
-    pub issues: Vec<Issue>,
-}
-
 /// What interpretation found in a record, in its own words until it is an
 /// [`Issue`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -781,60 +740,51 @@ impl fmt::Display for MolfileFinding {
     }
 }
 
-/// One final canonical structure and its source report.
+/// One Molfile read as a structure, with its header, source lines, and
+/// issues.
 ///
 /// Atom and bond order is the source atom- and bond-block order. Each
 /// connected component is one molecule of the topology, under a synthetic
-/// hierarchy of one `UNL` residue per molecule in chain `A`.
+/// hierarchy of one `UNL` residue per molecule in chain `A`. Locations refer
+/// to the original input, so the Molfile of an SDF record reports lines of
+/// the SDF file.
 #[derive(Debug, Clone, PartialEq)]
-pub struct MolfileInterpretation {
-    structure: Structure,
-    report: MolfileInterpretationReport,
-    omitted: Vec<MolfileUnsupported>,
-}
-
-impl MolfileInterpretation {
-    /// The interpreted structure.
-    pub fn structure(&self) -> &Structure {
-        &self.structure
-    }
-
-    /// The topology of [`Self::structure`].
-    pub fn topology(&self) -> &Topology {
-        self.structure.topology()
-    }
-
-    /// Source correspondence and diagnostics.
-    pub fn report(&self) -> &MolfileInterpretationReport {
-        &self.report
-    }
-
+pub struct MolfileRead {
+    /// The structure.
+    pub structure: Structure,
+    /// The version declared on the counts line.
+    pub version: MolfileVersion,
+    /// The title, the first line of the header; may be empty.
+    pub title: String,
+    /// The program, user, and date line, the second of the header; may be
+    /// empty. Its columns 21 and 22 state the dimensions, `2D` or `3D`.
+    pub program: String,
+    /// The comment, the third line of the header; may be empty.
+    pub comment: String,
+    /// The counts-line chiral flag. It is retained as source metadata;
+    /// reading does not translate it into stereo groups, and reports an
+    /// issue when it is unset on a flat drawing with configurations.
+    pub chiral_flag: bool,
+    /// SDF data items after `M  END` of a standalone Molfile, in source
+    /// order, as sources such as ChEMBL append them. Like the header, they
+    /// are retained as source metadata and not read. The end of the input
+    /// closes the last item. Always empty for the Molfile of an SDF record,
+    /// whose items are [`SdfRead::data_fields`](crate::sdf::SdfRead::data_fields).
+    pub data_fields: Vec<SdfDataField>,
+    /// The source line of every atom, in atom order.
+    pub atom_lines: Vec<SourceLocation>,
+    /// The source line of every bond, in bond order.
+    pub bond_lines: Vec<SourceLocation>,
+    /// Canonical stereo elements decoded from source bond marks.
+    pub created_stereo_elements: Vec<StereoElementId>,
     /// Unsupported source content omitted under
-    /// [`UnsupportedContent::Report`]; empty otherwise.
-    pub fn omitted(&self) -> &[MolfileUnsupported] {
-        &self.omitted
-    }
-
-    /// The topology of [`Self::structure`], without copying it.
-    pub fn into_topology(self) -> std::sync::Arc<Topology> {
-        self.structure.shared_topology()
-    }
-
-    /// The interpreted structure, discarding the report.
-    pub fn into_structure(self) -> Structure {
-        self.structure
-    }
-
-    /// The structure, the report, and the omitted content.
-    pub fn into_parts(
-        self,
-    ) -> (
-        Structure,
-        MolfileInterpretationReport,
-        Vec<MolfileUnsupported>,
-    ) {
-        (self.structure, self.report, self.omitted)
-    }
+    /// [`MolfileReadOptions::lenient`](crate::molfile::MolfileReadOptions::lenient),
+    /// in source order; empty otherwise.
+    pub omitted: Vec<MolfileUnsupported>,
+    /// What reading left out, guessed, or decided that changes the meaning
+    /// of the molecule. Atoms are named by their dense index in the
+    /// structure, which is their source order.
+    pub issues: Vec<Issue>,
 }
 
 /// Places each molecule of the draft in its own `UNL` residue of chain `A`,
@@ -872,20 +822,19 @@ fn add_synthetic_hierarchy(editor: &mut TopologyEditor) -> Result<(), FormatErro
 /// coordinate-stereo model keeps the graph and is reported.
 pub(crate) fn interpret_molfile_document(
     document: &MolfileDocument,
-    options: MolfileInterpretOptions,
-) -> Result<MolfileInterpretation, FormatError> {
-    let omitted = match options.unsupported {
-        UnsupportedContent::Reject => {
-            if let Some(unsupported) = document.unsupported().first() {
-                return Err(interpret_error_at(
-                    DiagnosticKind::Unsupported,
-                    unsupported.location,
-                    format!("The {} is not supported.", unsupported.content),
-                ));
-            }
-            Vec::new()
+    lenient: bool,
+) -> Result<MolfileRead, FormatError> {
+    let omitted = if lenient {
+        document.unsupported().to_vec()
+    } else {
+        if let Some(unsupported) = document.unsupported().first() {
+            return Err(interpret_error_at(
+                DiagnosticKind::Unsupported,
+                unsupported.location,
+                format!("The {} is not supported.", unsupported.content),
+            ));
         }
-        UnsupportedContent::Report => document.unsupported().to_vec(),
+        Vec::new()
     };
     let StagedMolfile {
         mut editor,
@@ -1115,19 +1064,13 @@ pub(crate) fn interpret_molfile_document(
             warnings.push(MolfileFinding::AbsoluteStereoWithoutChiralFlag { elements });
         }
     }
-    let atom_mappings = topology
+    let atom_lines = topology
         .atom_ids()
-        .map(|atom| MolfileAtomMapping {
-            atom,
-            location: atom_lines[atom.index()],
-        })
+        .map(|atom| atom_lines[atom.index()])
         .collect();
-    let bond_mappings = topology
+    let bond_lines = topology
         .bond_ids()
-        .map(|bond| MolfileBondMapping {
-            bond,
-            location: bond_lines[bond.index()],
-        })
+        .map(|bond| bond_lines[bond.index()])
         .collect();
     let issues = warnings
         .iter()
@@ -1141,15 +1084,19 @@ pub(crate) fn interpret_molfile_document(
         )
         .with_source(error)
     })?;
-    Ok(MolfileInterpretation {
+    Ok(MolfileRead {
         structure,
-        report: MolfileInterpretationReport {
-            atom_mappings,
-            bond_mappings,
-            created_stereo_elements,
-            issues,
-        },
+        version: document.version(),
+        title: document.title().to_owned(),
+        program: document.program().to_owned(),
+        comment: document.comment().to_owned(),
+        chiral_flag: document.chiral_flag(),
+        data_fields: document.data_fields().to_vec(),
+        atom_lines,
+        bond_lines,
+        created_stereo_elements,
         omitted,
+        issues,
     })
 }
 

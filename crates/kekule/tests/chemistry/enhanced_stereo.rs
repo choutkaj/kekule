@@ -7,11 +7,7 @@ use kekule::{
 };
 
 fn molecule(text: &str) -> Topology {
-    let mol = smiles::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
-        .into_topology();
+    let mol = smiles::read(text, &Default::default()).unwrap().topology;
     Perception::of(&mol).unwrap();
     mol
 }
@@ -76,7 +72,7 @@ fn topology_export_has_one_extension_and_record_global_indices() {
             .map(|(text, _)| text)
             .unwrap();
         assert_eq!(text.matches('|').count(), 2, "{text}");
-        let restored = smiles::to_topology(&text).unwrap();
+        let restored = smiles::read(&text, &Default::default()).unwrap().topology;
         assert_eq!(restored.molecule_count(), 2);
         let mut kinds = restored
             .stereo_groups()

@@ -202,7 +202,7 @@ pub struct XyzSource<'a> {
     /// use kekule::structure::{Positions, Structure};
     /// use kekule::xyz::{self, XyzSource};
     ///
-    /// let topology = kekule::smiles::to_topology("C=O")?;
+    /// let topology = kekule::smiles::read("C=O", &Default::default())?.topology;
     /// let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0); 2])?;
     /// let structure = Structure::new(topology, positions)?;
     /// let perception = Perception::of(structure.topology())?;
@@ -442,7 +442,7 @@ fn site_omissions<'v>(views: impl Iterator<Item = StructureView<'v>>) -> [WriteO
 /// use kekule::xyz::{XyzFrameWriter, XyzWriteOptions};
 ///
 /// let positions = Positions::from_nm([Point3::new(0.1, 0.0, 0.0)])?;
-/// let mut structure = Structure::new(smiles::to_topology("[He]")?, positions)?;
+/// let mut structure = Structure::new(smiles::read("[He]", &Default::default())?.topology, positions)?;
 /// let frames = XyzFrameWriter::new(structure.shared_topology(), XyzWriteOptions::default(), None)?;
 /// let mut text = Vec::new();
 /// for _ in 0..2 {

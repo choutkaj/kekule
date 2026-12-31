@@ -854,14 +854,15 @@ fn interpreted_xyz_topology_streams_every_frame_of_its_file() {
     // the streaming reader then decodes all frames against it.
     let text = "3\nfirst\nO 0 0 0\nH 0.957 0 0\nH -0.24 0.927 0\n\
                 3\nsecond\nO 0 0 0.1\nH 0.96 0 0.1\nH -0.25 0.93 0.1\n";
-    let interpretation = kekule::xyz::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(kekule::xyz::XyzInterpretOptions {
+    let read = kekule::xyz::read(
+        text,
+        &kekule::xyz::XyzReadOptions {
             frame: kekule::xyz::XyzFrameSelection::First,
             ..Default::default()
-        })
-        .unwrap();
-    let topology = interpretation.structure().shared_topology();
+        },
+    )
+    .unwrap();
+    let topology = read.structure.shared_topology();
     assert_eq!(topology.bond_count(), 2);
     let mut reader = XyzReader::new(
         Cursor::new(text.as_bytes()),
@@ -911,7 +912,11 @@ fn write_one_frame(topology: Arc<Topology>) -> (String, WriteReport) {
 #[test]
 fn xyz_writer_reports_the_charges_isotopes_and_hydrogens_it_leaves_out() {
     // Acetate labeled with carbon-13.
-    let topology = Arc::new(kekule::smiles::to_topology("[13CH3]C(=O)[O-]").unwrap());
+    let topology = Arc::new(
+        kekule::smiles::read("[13CH3]C(=O)[O-]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let oxide = AtomIndex::new(3);
     let (text, report) = write_one_frame(Arc::clone(&topology));
     // The writer holds no perception, so the carbonyl carbon and oxygen have
@@ -990,11 +995,8 @@ O 0 0 0
 H 0.957 0 0
 H -0.24 0.927 0
 ";
-    let interpretation = kekule::xyz::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
-    let topology = interpretation.structure().shared_topology();
+    let read = kekule::xyz::read(text, &Default::default()).unwrap();
+    let topology = read.structure.shared_topology();
     // Interpretation fixes every count at zero and gives unnamed sites.
     let bonds = [WriteOmission::Bonds { bonds: 2 }];
     let (_, report) = write_one_frame(Arc::clone(&topology));
@@ -1011,9 +1013,7 @@ H -0.24 0.927 0
     }
     let set = support::time_ordered(
         Arc::clone(&topology),
-        [support::Frame::new(
-            interpretation.structure().positions().clone(),
-        )],
+        [support::Frame::new(read.structure.positions().clone())],
     );
     let path = temporary_path(Some("xyz"));
     let saved = kekule_traj::io::write_structure_set(&path, &set, Default::default());

@@ -1,20 +1,24 @@
 use super::cx::{SmilesCxFieldKind, SmilesCxStereoGroupKind};
-use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
-use crate::fixed_u32_id::FixedId;
+use crate::diagnostics::{DiagnosticKind, FormatStage, Issue, SourceLocation};
 use crate::molecule::{
     Atom, AtomRadical, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
     ImplicitHydrogens, Perceived, Perception, StereoCarrier, StereoDescriptor, StereoElement,
     StereoElementKind, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
-use crate::smiles::{SmilesInterpretOptions, SmilesParseOptions};
+use crate::smiles::SmilesReadOptions;
 use crate::test_fixtures::{
     byte_offset, canonical_smiles_round_trip, carbon, chain_text, element_atom, perceive,
-    read_smiles, read_smiles_components, FailureStage,
+    read_smiles, read_smiles_components,
 };
 use crate::topology::TopologyEditor;
 use crate::topology::{AtomIndex, BondIndex, Topology};
 use crate::{smiles as smiles_api, stereo as stereo_api};
 use std::num::{NonZeroU16, NonZeroU32};
+
+/// Parses one record as [`smiles_api::read`] does, without reading it.
+fn parse(source: &str) -> Result<super::parse::SmilesDocument, crate::diagnostics::FormatError> {
+    super::parse_smiles_record(source, 1, SmilesReadOptions::default())
+}
 
 fn assigned_descriptors(molecule: &Topology, perception: &mut Perception) -> Vec<StereoDescriptor> {
     stereo_api::cip::assign_cip_descriptors(molecule, perception, Default::default())
@@ -215,31 +219,31 @@ fn aromatic_bond_count(molecule: Perceived<'_>) -> usize {
 
 #[test]
 fn smiles_parse_options_bound_input_atoms_and_bonds() {
-    let input_error = smiles_api::parse_str(
+    let input_error = smiles_api::read(
         "CC",
-        SmilesParseOptions {
+        &SmilesReadOptions {
             max_input_bytes: 1,
-            ..SmilesParseOptions::default()
+            ..SmilesReadOptions::default()
         },
     )
     .expect_err("SMILES input byte limit should apply");
     assert!(input_error.message().contains("input"));
 
-    let atom_error = smiles_api::parse_str(
+    let atom_error = smiles_api::read(
         "CC",
-        SmilesParseOptions {
+        &SmilesReadOptions {
             max_atoms: 1,
-            ..SmilesParseOptions::default()
+            ..SmilesReadOptions::default()
         },
     )
     .expect_err("SMILES atom limit should apply");
     assert!(atom_error.message().contains("atom limit"));
 
-    let bond_error = smiles_api::parse_str(
+    let bond_error = smiles_api::read(
         "CC",
-        SmilesParseOptions {
+        &SmilesReadOptions {
             max_bonds: 0,
-            ..SmilesParseOptions::default()
+            ..SmilesReadOptions::default()
         },
     )
     .expect_err("SMILES bond limit should apply");
@@ -253,20 +257,15 @@ fn smiles_record_metadata_does_not_change_source_atom_order_or_connectivity() {
         ("C1.C1", vec![vec![0, 1]]),
     ] {
         let source = format!("\t{base}  molécula\twith a name ");
-        let document = smiles_api::parse_str(&source, Default::default()).unwrap();
-        let interpreted = document.interpret(Default::default()).unwrap();
-        assert_eq!(interpreted, document.interpret_base().unwrap());
-        assert_eq!(interpreted.name(), Some("molécula\twith a name"));
-        assert_eq!(interpreted.cx_extension(), None);
-        assert_eq!(interpreted.omitted_cx_extension_span(), None);
-        let bare = smiles_api::parse_str(base, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
-        assert_eq!(interpreted.topology(), bare.topology());
+        let interpreted = smiles_api::read(&source, &Default::default()).unwrap();
+        assert_eq!(interpreted.name.as_deref(), Some("molécula\twith a name"));
+        assert_eq!(interpreted.cx_extension, None);
+        assert!(interpreted.omitted_cx_fields.is_empty());
+        let bare = smiles_api::read(base, &Default::default()).unwrap();
+        assert_eq!(interpreted.topology, bare.topology);
         assert_eq!(
             interpreted
-                .topology()
+                .topology
                 .molecules()
                 .map(|molecule| molecule
                     .atoms()
@@ -276,18 +275,11 @@ fn smiles_record_metadata_does_not_change_source_atom_order_or_connectivity() {
                 .collect::<Vec<_>>(),
             indices
         );
-        let mappings = &interpreted.report().atom_mappings;
-        assert_eq!(mappings.len(), bare.report().atom_mappings.len());
-        for (index, (mapping, original)) in mappings
-            .iter()
-            .zip(&bare.report().atom_mappings)
-            .enumerate()
-        {
-            assert_eq!(mapping.atom, AtomIndex::from_index(index));
-            assert_eq!(
-                mapping.source_span,
-                original.source_span.start + 1..original.source_span.end + 1
-            );
+        let spans = &interpreted.atom_spans;
+        assert_eq!(spans.len(), interpreted.topology.atom_count());
+        assert_eq!(spans.len(), bare.atom_spans.len());
+        for (span, original) in spans.iter().zip(&bare.atom_spans) {
+            assert_eq!(span, &(original.start + 1..original.end + 1));
         }
     }
 }
@@ -296,32 +288,19 @@ fn smiles_record_metadata_does_not_change_source_atom_order_or_connectivity() {
 fn smiles_full_interpretation_never_silently_drops_unsupported_cx_extensions() {
     for extension in ["|a:0|", "|(0,0,0)|", "|futureField:0|", "|r:0|"] {
         let source = format!("C {extension} name");
-        let document = smiles_api::parse_str(&source, Default::default()).unwrap();
-        assert!(document.interpret(Default::default()).is_err(), "{source}");
-        assert!(smiles_api::to_topology(&source).is_err(), "{source}");
-        let projection = document.interpret_base().unwrap();
-        assert_eq!(projection.cx_extension(), Some(extension));
-        assert_eq!(
-            projection.omitted_cx_extension_span(),
-            document.cx_extension_span()
+        let document = parse(&source).unwrap();
+        assert_eq!(document.cx_extension(), Some(extension));
+        assert!(document.read(false).is_err(), "{source}");
+        assert!(
+            smiles_api::read(&source, &Default::default()).is_err(),
+            "{source}"
         );
     }
     for source in ["C ||", "C | \t | name"] {
-        let document = smiles_api::parse_str(source, Default::default()).unwrap();
-        assert_eq!(
-            document
-                .interpret(Default::default())
-                .unwrap()
-                .omitted_cx_extension_span(),
-            None
-        );
-        assert_eq!(
-            document
-                .interpret_base()
-                .unwrap()
-                .omitted_cx_extension_span(),
-            document.cx_extension_span()
-        );
+        assert!(smiles_api::read(source, &Default::default())
+            .unwrap()
+            .omitted_cx_fields
+            .is_empty());
     }
 }
 
@@ -338,12 +317,9 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
     ] {
         for base in ["C".to_owned(), format!("[CH{}]", 4 - electrons)] {
             let source = format!("{base} |^{code}:0| radical");
-            let interpretation = smiles_api::parse_str(&source, Default::default())
-                .unwrap()
-                .interpret(Default::default())
-                .unwrap();
-            assert_eq!(interpretation.omitted_cx_extension_span(), None);
-            let molecule = interpretation.into_topology();
+            let interpretation = smiles_api::read(&source, &Default::default()).unwrap();
+            assert!(interpretation.omitted_cx_fields.is_empty());
+            let molecule = interpretation.topology;
             let atom = molecule.atom(AtomIndex::new(0)).unwrap();
             assert_eq!(atom.radical, AtomRadical::new(electrons, spin), "{source}");
             let perception = perceive(&molecule).unwrap();
@@ -362,11 +338,8 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
         }
     }
     let source = "C(.O)N |^1:2,^2:1|";
-    let interpreted = smiles_api::parse_str(source, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
-    let topology = interpreted.topology();
+    let interpreted = smiles_api::read(source, &Default::default()).unwrap();
+    let topology = &interpreted.topology;
     assert_eq!(
         topology.atom(AtomIndex::new(2)).unwrap().radical,
         AtomRadical::new(1, None)
@@ -376,17 +349,6 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
         AtomRadical::new(2, None)
     );
     assert_eq!(topology.atom(AtomIndex::new(0)).unwrap().radical, None);
-    let document = smiles_api::parse_str("C |^1:0|", Default::default()).unwrap();
-    assert_eq!(
-        document
-            .interpret_base()
-            .unwrap()
-            .topology()
-            .atom(AtomIndex::new(0))
-            .unwrap()
-            .radical,
-        None
-    );
 }
 
 #[test]
@@ -505,7 +467,7 @@ fn cxsmiles_enhanced_groups_preserve_members_and_legacy_relative_configuration()
 #[test]
 fn cxsmiles_rejects_ambiguous_invalid_and_unsupported_chemical_fields() {
     use DiagnosticKind::*;
-    use FailureStage::{Interpret, Parse};
+    use FormatStage::{Interpret, Parse};
 
     // Field text starts at byte 14 of `F[C@H](Cl)Br |...|`.
     for (fields, stage, kind, offset) in [
@@ -531,35 +493,22 @@ fn cxsmiles_rejects_ambiguous_invalid_and_unsupported_chemical_fields() {
         ("(0,0,0)", Interpret, Unsupported, 14),
     ] {
         let source = format!("F[C@H](Cl)Br |{fields}|");
-        let document = match smiles_api::parse_str(&source, Default::default()) {
-            Err(error) => {
-                assert_eq!(
-                    (Parse, error.kind(), byte_offset(&error)),
-                    (stage, kind, offset),
-                    "{source}: {error}"
-                );
-                continue;
-            }
-            Ok(document) => document,
-        };
-        let error = document.interpret(Default::default()).unwrap_err();
+        let error = smiles_api::read(&source, &Default::default()).unwrap_err();
         assert_eq!(
-            (Interpret, error.kind(), byte_offset(&error)),
+            (error.stage(), error.kind(), byte_offset(&error)),
             (stage, kind, offset),
             "{source}: {error}"
         );
-        assert!(error.message().contains("CXSMILES"), "{source}: {error}");
-        assert!(
-            document.interpret_base().is_ok(),
-            "explicit projection omits every parsed field"
-        );
+        if error.stage() == Interpret {
+            assert!(error.message().contains("CXSMILES"), "{source}: {error}");
+        }
     }
 }
 
 #[test]
 fn unsupported_cxsmiles_fields_are_typed_and_reported_on_request() {
     let source = "C/C=C/[C@H](F)Cl |c:1,t:3,&1:3,$_AV:;;x$| name";
-    let document = smiles_api::parse_str(source, Default::default()).unwrap();
+    let document = parse(source).unwrap();
     let fields = document
         .cx_fields()
         .iter()
@@ -584,7 +533,7 @@ fn unsupported_cxsmiles_fields_are_typed_and_reported_on_request() {
         ]
     );
 
-    let error = document.interpret(Default::default()).unwrap_err();
+    let error = smiles_api::read(source, &Default::default()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(error.location(), Some(SourceLocation::at_column(1, 19)));
     assert_eq!(
@@ -592,38 +541,34 @@ fn unsupported_cxsmiles_fields_are_typed_and_reported_on_request() {
         "The CXSMILES field \"c:1\" is not supported."
     );
 
-    let report = SmilesInterpretOptions {
-        unsupported: UnsupportedContent::Report,
+    let lenient = SmilesReadOptions {
+        lenient: true,
+        ..SmilesReadOptions::default()
     };
-    let interpretation = document.interpret(report).unwrap();
+    let interpretation = smiles_api::read(source, &lenient).unwrap();
     let omitted = interpretation
-        .omitted_cx_field_spans()
-        .map(|span| &source[span])
+        .omitted_cx_fields
+        .iter()
+        .map(|span| &source[span.clone()])
         .collect::<Vec<_>>();
     assert_eq!(omitted, ["c:1", "t:3", "$_AV:;;x$"]);
-    let molecule = interpretation.topology();
+    let molecule = &interpretation.topology;
     assert_eq!(
         molecule.stereo_groups().next().unwrap().1.kind,
         StereoGroupKind::And
     );
-    assert_eq!(interpretation.omitted_cx_extension_span(), None);
-
-    let base = document.interpret_base().unwrap();
-    assert_eq!(base.omitted_cx_fields, document.cx_fields());
 }
 
 #[test]
 fn smiles_record_stream_locates_records_and_isolates_malformed_lines() {
     let input = b"CCO ethanol\r\n\r\nC1CC bad ring\nc1ccccc1 benzene\rO\xff water\n[Na+].[Cl-] |^1:9| salt\n";
-    let records = smiles_api::records(input.as_slice(), Default::default())
+    let records = smiles_api::records(input.as_slice(), &Default::default())
         .map(|record| match record {
-            Ok(document) => Ok((
-                document.location().line(),
-                document.name().map(str::to_owned),
-            )),
+            Ok(read) => Ok((read.line, read.name)),
             Err(error) => Err((error.kind(), error.location())),
         })
         .collect::<Vec<_>>();
+    // Interpretation failures are located at the record's input line.
     assert_eq!(
         records,
         [
@@ -634,38 +579,27 @@ fn smiles_record_stream_locates_records_and_isolates_malformed_lines() {
             )),
             Ok((4, Some("benzene".to_owned()))),
             Err((DiagnosticKind::Io, Some(SourceLocation::at_column(5, 2)))),
-            Ok((6, Some("salt".to_owned()))),
+            Err((
+                DiagnosticKind::InvalidReference,
+                Some(SourceLocation::at_column(6, 14))
+            )),
         ]
     );
 
-    // Interpretation failures are located at the record's input line.
-    let document = smiles_api::records(input.as_slice(), Default::default())
-        .last()
-        .unwrap()
-        .unwrap();
-    let error = document.interpret(Default::default()).unwrap_err();
-    assert_eq!(
-        (error.kind(), error.location()),
-        (
-            DiagnosticKind::InvalidReference,
-            Some(SourceLocation::at_column(6, 14))
-        )
-    );
-
-    let options = SmilesParseOptions {
+    let options = SmilesReadOptions {
         max_input_bytes: 8,
-        ..SmilesParseOptions::default()
+        ..SmilesReadOptions::default()
     };
-    let limited = smiles_api::records(b"CCO\nCCCCCCCCCCCC\nO\n".as_slice(), options)
-        .map(|record| record.map(|document| document.base_smiles().to_owned()))
+    let limited = smiles_api::records(b"CCO\nCCCCCCCCCCCC\nO\n".as_slice(), &options)
+        .map(|record| record.map(|read| read.topology))
         .map(|record| record.map_err(|error| (error.kind(), error.location())))
         .collect::<Vec<_>>();
     assert_eq!(
         limited,
         [
-            Ok("CCO".to_owned()),
+            Ok(read_smiles("CCO").unwrap()),
             Err((DiagnosticKind::Limit, Some(SourceLocation::at_column(2, 1)))),
-            Ok("O".to_owned()),
+            Ok(read_smiles("O").unwrap()),
         ]
     );
 }
@@ -681,62 +615,64 @@ fn smiles_record_rejects_malformed_framing_and_multiple_records() {
         ("C |$line\nbreak$|", 8),
         ("C name\rnext", 6),
     ] {
-        let error = smiles_api::parse_str(source, Default::default()).unwrap_err();
+        let error = smiles_api::read(source, &Default::default()).unwrap_err();
         assert_eq!(byte_offset(&error), offset, "{source:?}: {error}");
     }
-    assert!(smiles_api::parse_str("C|r|", Default::default()).is_err());
-    let named = smiles_api::parse_str("C a name |with literal bars|", Default::default()).unwrap();
-    assert_eq!(named.cx_extension(), None);
-    assert_eq!(named.name(), Some("a name |with literal bars|"));
+    assert!(smiles_api::read("C|r|", &Default::default()).is_err());
+    let named = smiles_api::read("C a name |with literal bars|", &Default::default()).unwrap();
+    assert_eq!(named.cx_extension, None);
+    assert_eq!(named.name.as_deref(), Some("a name |with literal bars|"));
 }
 
 #[test]
 fn smiles_record_limits_cover_metadata_and_syntax_errors_point_into_base() {
     let source = "\tCC |unknown:999| molecule";
-    let options = SmilesParseOptions {
+    // Lenient reading omits the unknown field, so only the limits can fail.
+    let options = SmilesReadOptions {
         max_input_bytes: source.len(),
         max_atoms: 2,
         max_bonds: 1,
+        lenient: true,
     };
-    assert!(smiles_api::parse_str(source, options).is_ok());
+    assert!(smiles_api::read(source, &options).is_ok());
     for (options, message) in [
         (
-            SmilesParseOptions {
+            SmilesReadOptions {
                 max_input_bytes: source.len() - 1,
                 ..options
             },
             "size limit",
         ),
         (
-            SmilesParseOptions {
+            SmilesReadOptions {
                 max_atoms: 1,
                 ..options
             },
             "atom limit",
         ),
         (
-            SmilesParseOptions {
+            SmilesReadOptions {
                 max_bonds: 0,
                 ..options
             },
             "bond limit",
         ),
     ] {
-        assert!(smiles_api::parse_str(source, options)
+        assert!(smiles_api::read(source, &options)
             .unwrap_err()
             .message()
             .contains(message));
     }
     assert_eq!(
-        byte_offset(&smiles_api::parse_str("\tC( title", Default::default()).unwrap_err()),
+        byte_offset(&smiles_api::read("\tC( title", &Default::default()).unwrap_err()),
         3
     );
     assert_eq!(
-        byte_offset(&smiles_api::parse_str("\t[CH3 title", Default::default()).unwrap_err()),
+        byte_offset(&smiles_api::read("\t[CH3 title", &Default::default()).unwrap_err()),
         1
     );
     assert_eq!(
-        byte_offset(&smiles_api::parse_str("\tC. title", Default::default()).unwrap_err()),
+        byte_offset(&smiles_api::read("\tC. title", &Default::default()).unwrap_err()),
         3
     );
 }
@@ -933,9 +869,10 @@ fn malformed_smiles_grammar_is_rejected_by_the_document_parser() {
         ("[si]1ccccc1", DiagnosticKind::Unsupported, 2),
         ("Cé", DiagnosticKind::Syntax, 1),
     ] {
-        let parsed = std::panic::catch_unwind(|| smiles_api::parse_str(input, Default::default()))
+        let parsed = std::panic::catch_unwind(|| smiles_api::read(input, &Default::default()))
             .unwrap_or_else(|_| panic!("`{input}` panicked"));
         let error = parsed.expect_err("malformed SMILES must fail document parsing");
+        assert_eq!(error.stage(), FormatStage::Parse, "{input}: {error}");
         assert_eq!(
             (error.kind(), byte_offset(&error)),
             (kind, offset),
@@ -947,7 +884,7 @@ fn malformed_smiles_grammar_is_rejected_by_the_document_parser() {
         );
     }
     assert_eq!(
-        smiles_api::parse_str("C(", Default::default())
+        smiles_api::read("C(", &Default::default())
             .unwrap_err()
             .to_string(),
         "Cannot parse the SMILES input at line 1, column 3. A branch is not closed."
@@ -1248,12 +1185,15 @@ fn smiles_interpretation_rejects_inconsistent_source_aromaticity() {
     ];
 
     for (source, offset, message) in cases {
-        let document = smiles_api::parse_str(source, Default::default())
-            .unwrap_or_else(|_| panic!("source syntax should parse: {source}"));
-        let error = match document.interpret(Default::default()) {
+        let error = match smiles_api::read(source, &Default::default()) {
             Ok(_) => panic!("inconsistent source aromaticity should fail: {source}"),
             Err(error) => error,
         };
+        assert_eq!(
+            error.stage(),
+            FormatStage::Interpret,
+            "source syntax should parse: {source}"
+        );
 
         assert_eq!(byte_offset(&error), offset, "{source}: {error}");
         assert_eq!(error.message(), message, "{source}: {error}");
@@ -1599,13 +1539,14 @@ fn bracket_atoms_interpret_radical_electrons_without_asserting_spin() {
         );
     }
 
-    let document = smiles_api::parse_str("[Xx]", Default::default())
-        .expect("element spelling is valid syntax");
-    assert!(document
-        .interpret(Default::default())
-        .expect_err("unsupported core element belongs to interpretation")
-        .message()
-        .contains("is unknown"));
+    let error = smiles_api::read("[Xx]", &Default::default())
+        .expect_err("unsupported core element belongs to interpretation");
+    assert_eq!(
+        error.stage(),
+        FormatStage::Interpret,
+        "element spelling is valid syntax"
+    );
+    assert!(error.message().contains("is unknown"));
 }
 
 #[test]
@@ -2171,11 +2112,8 @@ fn smiles_aromatic_arsenic_round_trip() {
 fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
     // The ethyls and the methyls are equivalent.
     for source in ["C/C=C(/CC)CC", "C[C@H](C)CC"] {
-        let (molecule, report) = smiles_api::parse_str(source, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap()
-            .into_parts();
+        let report = smiles_api::read(source, &Default::default()).unwrap();
+        let molecule = &report.topology;
         assert_eq!(molecule.stereo_elements().count(), 0, "{source}");
         assert_eq!(report.issues.len(), 1, "{source}: {:?}", report.issues);
         assert!(
@@ -2184,7 +2122,7 @@ fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
             "{source}: {}",
             report.issues[0]
         );
-        let written = smiles_api::write(&molecule, smiles_api::SmilesWriteOptions::isomeric())
+        let written = smiles_api::write(molecule, smiles_api::SmilesWriteOptions::isomeric())
             .map(|(text, _)| text)
             .unwrap();
         assert!(!written.contains(['@', '/', '\\']), "{written}");
@@ -2192,34 +2130,27 @@ fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
 }
 
 /// The stereo element kinds of a SMILES record, with its
-/// report and the double bonds whose directional marks it does not read.
+/// read and the double bonds whose directional marks it does not read.
 fn smiles_stereo(
     source: &str,
 ) -> (
     Vec<StereoElementKind>,
-    smiles_api::SmilesInterpretationReport,
+    smiles_api::SmilesRead,
     Vec<BondIndex>,
 ) {
-    let (molecule, report) = smiles_api::parse_str(source, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
-        .into_parts();
-    let kinds = molecule
+    let report = smiles_api::read(source, &Default::default()).unwrap();
+    let kinds = report
+        .topology
         .stereo_elements()
         .map(|(_, element)| element.kind.clone())
         .collect();
-    let omitted = omitted_double_bonds(&molecule, &report);
+    let omitted = omitted_double_bonds(&report.topology, &report.issues);
     (kinds, report, omitted)
 }
 
-/// The double bonds whose directional marks `report` says are not read.
-fn omitted_double_bonds(
-    molecule: &Topology,
-    report: &smiles_api::SmilesInterpretationReport,
-) -> Vec<BondIndex> {
-    report
-        .issues
+/// The double bonds whose directional marks `issues` say are not read.
+fn omitted_double_bonds(molecule: &Topology, issues: &[Issue]) -> Vec<BondIndex> {
+    issues
         .iter()
         .filter(|issue| issue.message().ends_with("The bond cannot have E/Z."))
         .map(|issue| {
@@ -2288,15 +2219,12 @@ fn smiles_keeps_e_z_at_double_bonds_with_e_z() {
         assert_eq!(stereo.orientation, Some(orientation), "{source}");
     }
     // An omitted assertion in one component leaves the others' E/Z alone.
-    let components = smiles_api::parse_str("F/C=C(/F)F.C/C=C/C", Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
-    let topology = components.topology();
+    let components = smiles_api::read("F/C=C(/F)F.C/C=C/C", &Default::default()).unwrap();
+    let topology = &components.topology;
     let omitted = topology
         .molecules()
         .map(|molecule| {
-            (components.report().issues.iter())
+            (components.issues.iter())
                 .filter(|issue| issue.message().ends_with("The bond cannot have E/Z."))
                 .filter(|issue| {
                     !issue.atoms().is_empty()

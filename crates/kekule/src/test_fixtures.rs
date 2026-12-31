@@ -5,14 +5,16 @@
 
 use crate::diagnostics::ChemistryError;
 use crate::diagnostics::DiagnosticKind;
+use crate::diagnostics::FormatStage;
 use crate::io::{canonicalize_molecule_for_publication, BondMark, NormalizationReport};
 use crate::math::Point3;
 use crate::molecule::{
     Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perceived, Perception, StereoElement,
     StereoElementId, StereoElementKind, StereoGroup, StereoGroupId,
 };
-use crate::sdf::{SdfParseOptions, SdfRecordInterpretation};
-use crate::smiles::SmilesInterpretationReport;
+use crate::molfile::MolfileRead;
+use crate::sdf::{SdfRead, SdfReadOptions};
+use crate::smiles::SmilesRead;
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use crate::{molfile, sdf, smiles as smiles_api};
@@ -96,7 +98,7 @@ pub(crate) fn oxygen() -> Atom {
 }
 
 pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    Ok(smiles_api::to_topology(input)?)
+    Ok(smiles_api::read(input, &Default::default())?.topology)
 }
 
 /// Reads `input` and asserts `orientation` at the atom `center` over
@@ -169,9 +171,8 @@ pub(crate) fn canonical_smiles_round_trip(
 
 pub(crate) fn read_smiles_with_report(
     input: &str,
-) -> Result<(Topology, SmilesInterpretationReport), Box<dyn std::error::Error>> {
-    let document = smiles_api::parse_str(input, Default::default())?;
-    Ok(document.interpret(Default::default())?.into_parts())
+) -> Result<SmilesRead, Box<dyn std::error::Error>> {
+    Ok(smiles_api::read(input, &Default::default())?)
 }
 
 pub(crate) trait CanonicalizeFixture {
@@ -221,8 +222,9 @@ impl CanonicalizeFixture for TopologyEditor {
 }
 
 pub(crate) fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    let document = molfile::parse_str(input, Default::default())?;
-    let topology = document.interpret(Default::default())?.into_topology();
+    let topology = molfile::read(input, &Default::default())?
+        .structure
+        .shared_topology();
     exactly_one(Arc::unwrap_or_clone(topology), "molfile")
 }
 
@@ -235,66 +237,55 @@ pub(crate) enum FailureStage {
 
 /// Where a malformed Molfile fails: its stage, diagnostic kind, and line.
 pub(crate) fn molfile_failure(input: &str) -> (FailureStage, DiagnosticKind, Option<usize>) {
-    match molfile::parse_str(input, Default::default()) {
-        Err(error) => (
+    let error = molfile::read(input, &Default::default()).expect_err("malformed Molfile must fail");
+    match error.stage() {
+        FormatStage::Parse => (
             FailureStage::Parse,
             error.kind(),
             Some(error.location().unwrap().line()),
         ),
-        Ok(document) => {
-            let error = document
-                .interpret(Default::default())
-                .expect_err("malformed Molfile must fail");
-            (
-                FailureStage::Interpret,
-                error.kind(),
-                error.location().map(|location| location.line()),
-            )
-        }
+        _ => (
+            FailureStage::Interpret,
+            error.kind(),
+            error.location().map(|location| location.line()),
+        ),
     }
 }
 
+/// The one molecule of a Molfile and the read it came from.
 pub(crate) fn read_molfile_with_report(
     input: &str,
-) -> Result<(Topology, molfile::MolfileInterpretationReport), Box<dyn std::error::Error>> {
-    let document = molfile::parse_str(input, Default::default())?;
-    let (structure, report, _) = document.interpret(Default::default())?.into_parts();
-    let topology = exactly_one(structure.topology().clone(), "molfile")?;
-    Ok((topology, report))
+) -> Result<(Topology, MolfileRead), Box<dyn std::error::Error>> {
+    let read = molfile::read(input, &Default::default())?;
+    let topology = exactly_one(read.structure.topology().clone(), "molfile")?;
+    Ok((topology, read))
 }
 
-pub(crate) fn read_sdf_records(
-    input: &str,
-) -> Result<Vec<SdfRecordInterpretation>, Box<dyn std::error::Error>> {
-    read_sdf_records_with_options(input, SdfParseOptions::default())
+pub(crate) fn read_sdf_records(input: &str) -> Result<Vec<SdfRead>, Box<dyn std::error::Error>> {
+    read_sdf_records_with_options(input, SdfReadOptions::default())
 }
 
 pub(crate) fn read_sdf_records_with_options(
     input: &str,
-    options: SdfParseOptions,
-) -> Result<Vec<SdfRecordInterpretation>, Box<dyn std::error::Error>> {
-    let document = sdf::parse_str(input, options)?;
-    Ok(document
-        .records()
-        .iter()
-        .map(|record| record.interpret(Default::default()))
-        .collect::<Result<_, _>>()?)
+    options: SdfReadOptions,
+) -> Result<Vec<SdfRead>, Box<dyn std::error::Error>> {
+    Ok(sdf::records(input.as_bytes(), &options).collect::<Result<_, _>>()?)
 }
 
 pub(crate) fn read_sdf_molecules(input: &str) -> Result<Vec<Topology>, Box<dyn std::error::Error>> {
     read_sdf_records(input)?
         .into_iter()
-        .map(|record| exactly_one(record.structure().topology().clone(), "SDF record"))
+        .map(|record| exactly_one(record.molfile.structure.topology().clone(), "SDF record"))
         .collect::<Result<Vec<_>, _>>()
 }
 
 pub(crate) fn read_sdf_molecules_with_options(
     input: &str,
-    options: SdfParseOptions,
+    options: SdfReadOptions,
 ) -> Result<Vec<Topology>, Box<dyn std::error::Error>> {
     read_sdf_records_with_options(input, options)?
         .into_iter()
-        .map(|record| exactly_one(record.structure().topology().clone(), "SDF record"))
+        .map(|record| exactly_one(record.molfile.structure.topology().clone(), "SDF record"))
         .collect::<Result<Vec<_>, _>>()
 }
 
@@ -311,10 +302,13 @@ pub(crate) trait MolfileInterpretationTestExt {
     fn into_molecule(self) -> Topology;
 }
 
-impl MolfileInterpretationTestExt for molfile::MolfileInterpretation {
+impl MolfileInterpretationTestExt for MolfileRead {
     fn into_molecule(self) -> Topology {
-        exactly_one(Arc::unwrap_or_clone(self.into_topology()), "molfile")
-            .unwrap_or_else(|error| panic!("test fixture must have one molecule: {error}"))
+        exactly_one(
+            Arc::unwrap_or_clone(self.structure.shared_topology()),
+            "molfile",
+        )
+        .unwrap_or_else(|error| panic!("test fixture must have one molecule: {error}"))
     }
 }
 
@@ -322,9 +316,9 @@ pub(crate) trait SdfRecordTestExt {
     fn molecule(&self) -> &Topology;
 }
 
-impl SdfRecordTestExt for SdfRecordInterpretation {
+impl SdfRecordTestExt for SdfRead {
     fn molecule(&self) -> &Topology {
-        let topology = self.structure().topology();
+        let topology = self.molfile.structure.topology();
         assert_eq!(
             topology.molecule_count(),
             1,

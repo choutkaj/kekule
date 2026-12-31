@@ -20,7 +20,11 @@ fn structure(smiles: &str, points: &[[f64; 3]]) -> Structure {
         .map(|&[x, y, z]| Point3::new(x, y, z))
         .collect::<Vec<_>>();
     let positions = Positions::from_angstrom(points).unwrap();
-    Structure::new(smiles::to_topology(smiles).unwrap(), positions).unwrap()
+    Structure::new(
+        smiles::read(smiles, &Default::default()).unwrap().topology,
+        positions,
+    )
+    .unwrap()
 }
 
 /// A fixture's first coordinate model, as read.

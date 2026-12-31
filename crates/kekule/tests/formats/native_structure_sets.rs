@@ -31,7 +31,9 @@ enum Carried {
 
 /// Three one-atom geometries at [`X`] nm carrying `carried`.
 fn geometries(carried: Carried) -> StructureSet {
-    let topology = kekule::smiles::to_topology("O").unwrap();
+    let topology = kekule::smiles::read("O", &Default::default())
+        .unwrap()
+        .topology;
     let geometries = (0..3).map(|index| {
         let mut geometry =
             Geometry::new(Positions::from_nm([Point3::new(X[index], 0.0, 0.0)]).unwrap());

@@ -245,7 +245,7 @@ impl Perception {
 /// use kekule::perception::{Perceived, Perception};
 /// use kekule::topology::AtomIndex;
 ///
-/// let phenol = kekule::smiles::to_topology("Oc1ccccc1")?;
+/// let phenol = kekule::smiles::read("Oc1ccccc1", &Default::default())?.topology;
 /// let perception = Perception::of(&phenol)?;
 /// let perceived = Perceived::new(&phenol, &perception)?;
 /// assert_eq!(perceived.atom_is_aromatic(AtomIndex::new(1)), Some(true));

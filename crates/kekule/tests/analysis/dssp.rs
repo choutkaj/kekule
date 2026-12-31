@@ -215,7 +215,9 @@ fn dssp_molecule_membership_handles_many_solvent_molecules() {
 
     let crambin = crambin_structure();
     let count = 10_000;
-    let waters = kekule::smiles::to_topology(&vec!["O"; count].join(".")).unwrap();
+    let waters = kekule::smiles::read(&vec!["O"; count].join("."), &Default::default())
+        .unwrap()
+        .topology;
     let mut editor = crambin.topology().edit();
     let appended = editor.append(&waters).unwrap();
     let chain = editor.add_chain("water", None).unwrap();
@@ -255,7 +257,9 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
 
     for (labels, authors) in [(true, false), (false, true), (false, false)] {
         // Two glycine backbones, then a water, all in chain A.
-        let source = kekule::smiles::to_topology("NCC=O.NCC=O.O").unwrap();
+        let source = kekule::smiles::read("NCC=O.NCC=O.O", &Default::default())
+            .unwrap()
+            .topology;
         let mut editor = source.edit();
         let chain = editor.add_chain("A", None).unwrap();
         let mut points = Vec::new();

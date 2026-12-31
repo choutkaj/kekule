@@ -71,7 +71,7 @@ pub struct PrunedAlignment {
 /// use kekule::smiles;
 /// use kekule::structure::{Positions, Structure};
 ///
-/// let topology = smiles::to_topology("CCCCC")?;
+/// let topology = smiles::read("CCCCC", &Default::default())?.topology;
 /// let points = [
 ///     Point3::new(0.0, 0.0, 0.0),
 ///     Point3::new(1.5, 0.0, 0.0),

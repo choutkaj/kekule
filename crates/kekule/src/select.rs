@@ -26,7 +26,7 @@
 //! use kekule::select::{self, SelectEvaluateOptions, SelectParseOptions};
 //! use kekule::smiles;
 //!
-//! let topology = smiles::to_topology("c1ccccc1O.[OH2]")?;
+//! let topology = smiles::read("c1ccccc1O.[OH2]", &Default::default())?.topology;
 //! let perception = kekule::perception::Perception::of(&topology)?;
 //! let expression = select::parse("aromatic or (element O and not water)", SelectParseOptions::default())?;
 //! assert_eq!(expression.to_string(), "aromatic or element O and not water");

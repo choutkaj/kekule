@@ -24,7 +24,11 @@ fn at(i: u32) -> AtomIndex {
 
 /// Formaldehyde, H0 C1 H2 O3.
 fn topology() -> Arc<Topology> {
-    Arc::new(kekule::smiles::to_topology("[H]C([H])=O").unwrap())
+    Arc::new(
+        kekule::smiles::read("[H]C([H])=O", &Default::default())
+            .unwrap()
+            .topology,
+    )
 }
 
 fn structure(topology: &Arc<Topology>, points: &[[f64; 3]]) -> Structure {
@@ -217,7 +221,11 @@ fn masses_default_to_standard_atomic_weights() {
         .unwrap();
     assert_eq!(given.masses().unwrap(), &[2.0, 12.0, 2.0, 16.0]);
 
-    let isotopic = Arc::new(kekule::smiles::to_topology("[2H]C([2H])=O").unwrap());
+    let isotopic = Arc::new(
+        kekule::smiles::read("[2H]C([2H])=O", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let system = MmSystem::builder(isotopic).build().unwrap();
     assert!((system.masses().unwrap()[0] - 2.014).abs() < 1e-3);
 }
@@ -518,7 +526,11 @@ fn components_follow_the_charges() {
 
 #[test]
 fn a_cutoff_drops_distant_lennard_jones_pairs() {
-    let topology = Arc::new(kekule::smiles::to_topology("[He].[He]").unwrap());
+    let topology = Arc::new(
+        kekule::smiles::read("[He].[He]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let system = |cutoff| {
         MmPotential::new(
             MmSystem::builder(Arc::clone(&topology))

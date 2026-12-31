@@ -3,7 +3,7 @@ use crate::{smiles, structure::Positions};
 
 fn fixture(smiles: &str, points: &[Point3]) -> Structure {
     Structure::new(
-        smiles::to_topology(smiles).unwrap(),
+        smiles::read(smiles, &Default::default()).unwrap().topology,
         Positions::from_nm(points).unwrap(),
     )
     .unwrap()
@@ -151,7 +151,9 @@ fn prepared_selection_is_a_snapshot_and_repeated_definitions_stay_independent() 
     let baseline = chain();
     let points = baseline.positions().values().repeat(2);
     let mut structure = Structure::new(
-        smiles::to_topology("CCCC.CCCC").unwrap(),
+        smiles::read("CCCC.CCCC", &Default::default())
+            .unwrap()
+            .topology,
         Positions::from_nm(points).unwrap(),
     )
     .unwrap();

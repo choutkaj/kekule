@@ -11,7 +11,7 @@
 //! use kekule::smiles::{self, SmilesWriteOptions};
 //! use kekule::standardization::{standardize, StandardizationOptions};
 //!
-//! let salt = smiles::to_topology("[Na+].O=C([O-])c1ccc(cc1)N(=O)=O")?;
+//! let salt = smiles::read("[Na+].O=C([O-])c1ccc(cc1)N(=O)=O", &Default::default())?.topology;
 //! let standard = standardize(&salt, &StandardizationOptions::default())?;
 //!
 //! let acid = &standard.topology;

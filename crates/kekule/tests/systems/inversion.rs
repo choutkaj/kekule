@@ -28,12 +28,10 @@ fn read(atoms: &[(&str, [f64; 3])], bonds: &[(usize, usize, u8)]) -> Draft {
         text.push_str(&format!("{a:3}{b:3}{order:3}  0\n"));
     }
     text.push_str("M  END\n$$$$\n");
-    let structure = kekule::sdf::parse_str(&text, Default::default())
+    let structure = kekule::sdf::read(&text, &Default::default())
         .unwrap()
-        .records()[0]
-        .interpret(Default::default())
-        .unwrap()
-        .into_structure();
+        .molfile
+        .structure;
     Draft::of(&structure)
 }
 

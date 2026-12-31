@@ -14,7 +14,7 @@ use kekule::perception::Perception;
 use kekule::structure::Structure;
 use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
-use kekule::xyz::{self, XyzInterpretOptions, XyzInterpretationReport};
+use kekule::xyz::{self, XyzRead, XyzReadOptions};
 
 use crate::support::{self, issue_messages, read_smiles, CoordinateCase};
 
@@ -64,25 +64,21 @@ fn canonical_set(sources: &[&str]) -> String {
     parts.join(".")
 }
 
-fn perceiving(options: BondOrderOptions) -> XyzInterpretOptions {
-    XyzInterpretOptions {
+fn perceiving(options: BondOrderOptions) -> XyzReadOptions {
+    XyzReadOptions {
         bond_orders: Some(options),
-        ..XyzInterpretOptions::default()
+        ..XyzReadOptions::default()
     }
 }
 
-fn interpret(text: &str, options: XyzInterpretOptions) -> (Structure, XyzInterpretationReport) {
-    xyz::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(options)
-        .unwrap()
-        .into_parts()
+fn interpret(text: &str, options: XyzReadOptions) -> XyzRead {
+    xyz::read(text, &options).unwrap()
 }
 
 /// The canonical SMILES of the molecules of a frame, sorted and joined by
 /// dots.
 fn perceived(text: &str, options: BondOrderOptions) -> String {
-    let (structure, _) = interpret(text, perceiving(options));
+    let structure = interpret(text, perceiving(options)).structure;
     molecules(&structure)
 }
 
@@ -199,9 +195,31 @@ fn the_result_does_not_depend_on_atom_order_or_orientation() {
 fn assignment_is_deterministic_and_every_assigned_atom_has_a_valence() {
     for case in small_cases() {
         for text in [case.with_hydrogens(), case.without_hydrogens()] {
-            let (structure, report) = interpret(&text, perceiving(BondOrderOptions::default()));
-            let (_, again) = interpret(&text, perceiving(BondOrderOptions::default()));
-            assert_eq!(report, again, "{}", case.name);
+            let report = interpret(&text, perceiving(BondOrderOptions::default()));
+            let structure = &report.structure;
+            let again = interpret(&text, perceiving(BondOrderOptions::default()));
+            // Each read builds its own structure, so the reports and the
+            // topologies are compared.
+            assert_eq!(
+                (
+                    report.frame,
+                    &report.comment,
+                    &report.inferred_bonds,
+                    &report.bond_orders,
+                    &report.issues,
+                    report.structure.topology()
+                ),
+                (
+                    again.frame,
+                    &again.comment,
+                    &again.inferred_bonds,
+                    &again.bond_orders,
+                    &again.issues,
+                    again.structure.topology()
+                ),
+                "{}",
+                case.name
+            );
             let assignment = report.bond_orders.unwrap();
             assert_eq!(assignment.unresolved_atoms().count(), 0, "{}", case.name);
             assert!(assignment.penalty.is_finite(), "{}", case.name);
@@ -216,7 +234,7 @@ fn assignment_is_deterministic_and_every_assigned_atom_has_a_valence() {
 #[test]
 fn a_frame_is_read_single_bonded_unless_perception_is_asked_for() {
     let benzene = case("benzene").with_hydrogens();
-    let (_, report) = interpret(&benzene, Default::default());
+    let report = interpret(&benzene, Default::default());
     assert!(report
         .inferred_bonds
         .iter()
@@ -225,8 +243,9 @@ fn a_frame_is_read_single_bonded_unless_perception_is_asked_for() {
     assert_eq!(report.issues[0].severity(), Severity::Note);
     assert!(report.bond_orders.is_none());
 
-    let (structure, report) = interpret(&benzene, perceiving(BondOrderOptions::default()));
-    assert_eq!(molecules(&structure), canonical_smiles("c1ccccc1"));
+    let report = interpret(&benzene, perceiving(BondOrderOptions::default()));
+    let structure = &report.structure;
+    assert_eq!(molecules(structure), canonical_smiles("c1ccccc1"));
     assert_eq!(issue_messages(&report.issues), [ORDERS_PERCEIVED]);
     assert_eq!(report.issues[0].severity(), Severity::Note);
     assert_eq!(
@@ -276,8 +295,9 @@ fn hydrogens_are_detected_as_complete_polar_or_missing() {
     let acetamide = case("acetamide");
     let options = BondOrderOptions::default();
     let read = |text: &str| {
-        let (structure, report) = interpret(text, perceiving(options));
-        (molecules(&structure), report.bond_orders.unwrap().hydrogens)
+        let report = interpret(text, perceiving(options));
+        let structure = &report.structure;
+        (molecules(structure), report.bond_orders.unwrap().hydrogens)
     };
     let expected = canonical_smiles("CC(N)=O");
     assert_eq!(
@@ -343,8 +363,9 @@ fn no_radical_is_invented() {
     // With its hydrogens stated complete, a carbon with three is an ion,
     // and the ion of the other sign is the reported alternative.
     for text in [PLANAR_METHYL, METHANE_LESS_ONE] {
-        let (structure, report) = interpret(text, perceiving(complete));
-        let (radical, charge, hydrogens) = carbon(&structure);
+        let report = interpret(text, perceiving(complete));
+        let structure = &report.structure;
+        let (radical, charge, hydrogens) = carbon(structure);
         assert_eq!(radical, None);
         assert_eq!(charge.abs(), 1);
         assert_eq!(hydrogens, ImplicitHydrogens::Fixed(0));
@@ -353,7 +374,7 @@ fn no_radical_is_invented() {
         assert_eq!(assignment.alternatives.len(), 1);
         assert_eq!(assignment.alternatives[0].atoms[0].formal_charge, -charge);
         // A neutral molecule is then no assignment.
-        let (_, report) = interpret(
+        let report = interpret(
             text,
             perceiving(BondOrderOptions {
                 total_charge: Some(0),
@@ -369,7 +390,8 @@ fn no_radical_is_invented() {
 
     // A carbon with one hydrogen has no valence at any charge, and is
     // reported without one.
-    let (structure, report) = interpret(METHYLIDYNE, perceiving(complete));
+    let report = interpret(METHYLIDYNE, perceiving(complete));
+    let structure = &report.structure;
     assert_eq!(
         issue_messages(&report.issues),
         [
@@ -383,14 +405,15 @@ fn no_radical_is_invented() {
         report.issues[1].to_string(),
         "Atom 1 (C) has no valence its element allows. Check its bonds and hydrogens."
     );
-    assert_eq!(carbon(&structure), (None, 0, ImplicitHydrogens::Fixed(0)));
+    assert_eq!(carbon(structure), (None, 0, ImplicitHydrogens::Fixed(0)));
 }
 
 #[test]
 fn hydrogens_that_do_not_account_for_the_geometry_are_read_as_incomplete() {
     // Left to decide, a pyramidal carbon with three hydrogens lacks one.
     for text in [METHANE_LESS_ONE, METHYLIDYNE] {
-        let (structure, report) = interpret(text, perceiving(BondOrderOptions::default()));
+        let report = interpret(text, perceiving(BondOrderOptions::default()));
+        let structure = &report.structure;
         assert_eq!(
             issue_messages(&report.issues),
             [
@@ -404,7 +427,7 @@ fn hydrogens_that_do_not_account_for_the_geometry_are_read_as_incomplete() {
             report.bond_orders.unwrap().hydrogens,
             HydrogenCompleteness::Incomplete
         );
-        assert_eq!(molecules(&structure), canonical_smiles("C"));
+        assert_eq!(molecules(structure), canonical_smiles("C"));
     }
     assert_eq!(
         BondOrderIssue::<AtomIndex>::HydrogensIncomplete.to_string(),
@@ -413,7 +436,7 @@ fn hydrogens_that_do_not_account_for_the_geometry_are_read_as_incomplete() {
 
     // A planar one is the cation its geometry says, and a molecule with
     // every hydrogen stays as it is.
-    let (_, report) = interpret(PLANAR_METHYL, perceiving(BondOrderOptions::default()));
+    let report = interpret(PLANAR_METHYL, perceiving(BondOrderOptions::default()));
     assert_eq!(
         report.bond_orders.unwrap().hydrogens,
         HydrogenCompleteness::Complete
@@ -441,8 +464,9 @@ fn hydrogens_that_do_not_account_for_the_geometry_are_read_as_incomplete() {
         perceived(&frame(&ethanol), BondOrderOptions::default()),
         canonical_smiles("CCO")
     );
-    let (structure, report) = interpret(&frame(&partial), perceiving(BondOrderOptions::default()));
-    assert_eq!(molecules(&structure), canonical_smiles("CCO"));
+    let report = interpret(&frame(&partial), perceiving(BondOrderOptions::default()));
+    let structure = &report.structure;
+    assert_eq!(molecules(structure), canonical_smiles("CCO"));
     assert_eq!(
         report.bond_orders.unwrap().hydrogens,
         HydrogenCompleteness::Incomplete
@@ -467,21 +491,22 @@ fn a_total_charge_chooses_the_protonation_state() {
 
     // A charge no assignment has is reported, and the result is the free one.
     let water = "3\n\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n";
-    let (structure, report) = interpret(
+    let report = interpret(
         water,
         perceiving(BondOrderOptions {
             total_charge: Some(3),
             ..BondOrderOptions::default()
         }),
     );
-    assert_eq!(molecules(&structure), canonical_smiles("O"));
+    let structure = &report.structure;
+    assert_eq!(molecules(structure), canonical_smiles("O"));
     let unreachable = "No assignment has a total charge of 3. The result has 0.";
     assert_eq!(report.issues[1].message(), unreachable);
 
     // An atom that is not assigned keeps its charge, so a frame of one
     // metal atom reaches no total but zero.
     for (requested, reached) in [(0, true), (1, false)] {
-        let (_, report) = interpret(
+        let report = interpret(
             "1\n\nNa 0.0 0.0 0.0\n",
             perceiving(BondOrderOptions {
                 total_charge: Some(requested),
@@ -550,8 +575,9 @@ fn a_tautomer_that_fits_as_well_is_reported_as_an_alternative() {
         ("O", [0.63, 1.09, 0.0]),
         ("O", [0.63, -1.09, 0.0]),
     ]);
-    let (structure, report) = interpret(&text, perceiving(BondOrderOptions::default()));
-    assert_eq!(molecules(&structure), canonical_smiles("CC(=O)O"));
+    let report = interpret(&text, perceiving(BondOrderOptions::default()));
+    let structure = &report.structure;
+    assert_eq!(molecules(structure), canonical_smiles("CC(=O)O"));
     let assignment = report.bond_orders.unwrap();
     let alternative = &assignment.alternatives[0];
     assert!(alternative.penalty < 1.0e-9);
@@ -595,7 +621,7 @@ fn a_tautomer_that_fits_as_well_is_reported_as_an_alternative() {
     assert_eq!(ambiguous.severity(), Severity::Warning);
 
     // No margin, no alternatives.
-    let (_, report) = interpret(
+    let report = interpret(
         &text,
         perceiving(BondOrderOptions {
             ambiguity_margin: 0.0,
@@ -616,7 +642,8 @@ fn donors_of_a_metal_take_the_charge_of_their_anion_and_coordination_stays() {
         ("Cl", [-1.31, 1.31, -1.31]),
         ("Cl", [1.31, -1.31, -1.31]),
     ]);
-    let (structure, report) = interpret(&zincate, perceiving(BondOrderOptions::default()));
+    let report = interpret(&zincate, perceiving(BondOrderOptions::default()));
+    let structure = &report.structure;
     let assignment = report.bond_orders.unwrap();
     assert_eq!(assignment.coordination_bonds.len(), 4);
     assert!(assignment.bonds.is_empty());
@@ -657,7 +684,7 @@ fn donors_of_a_metal_take_the_charge_of_their_anion_and_coordination_stays() {
         "Zn",
         [0, 1, 2].map(|axis| oxygen[axis] + 2.0 * direction[axis] / length),
     ));
-    let (_, report) = interpret(&frame(&atoms), perceiving(BondOrderOptions::default()));
+    let report = interpret(&frame(&atoms), perceiving(BondOrderOptions::default()));
     let assignment = report.bond_orders.unwrap();
     assert_eq!(assignment.coordination_bonds.len(), 1);
     let charged = assignment
@@ -680,7 +707,7 @@ fn donors_of_a_metal_take_the_charge_of_their_anion_and_coordination_stays() {
 
 #[test]
 fn a_molecule_is_inferred_without_change_and_assigned_in_place() {
-    let (structure, _) = interpret(&case("acetone").with_hydrogens(), Default::default());
+    let structure = interpret(&case("acetone").with_hydrogens(), Default::default()).structure;
     assert_eq!(structure.topology().molecule_count(), 1);
     let molecule = structure.topology().clone();
     let positions = structure.positions();
@@ -706,7 +733,7 @@ fn a_molecule_is_inferred_without_change_and_assigned_in_place() {
 
 #[test]
 fn molecule_assignment_fails_without_changing_the_draft() {
-    let (structure, _) = interpret(&case("coronene").with_hydrogens(), Default::default());
+    let structure = interpret(&case("coronene").with_hydrogens(), Default::default()).structure;
     assert_eq!(structure.topology().molecule_count(), 1);
     let molecule = structure.topology().clone();
     let positions = structure.positions();
@@ -740,14 +767,16 @@ fn molecule_assignment_fails_without_changing_the_draft() {
     assert_eq!(molecule, before);
 
     // The same limit fails interpretation.
-    let error = xyz::parse_str(&case("coronene").with_hydrogens(), Default::default())
-        .unwrap()
-        .interpret(perceiving(BondOrderOptions {
+    let error = xyz::read(
+        &case("coronene").with_hydrogens(),
+        &perceiving(BondOrderOptions {
             max_search_states: 4,
             ..options
-        }))
-        .unwrap_err();
+        }),
+    )
+    .unwrap_err();
     assert_eq!(error.kind(), kekule::diagnostics::DiagnosticKind::Limit);
+    assert_eq!(error.stage(), kekule::diagnostics::FormatStage::Interpret);
 }
 
 #[test]
@@ -767,7 +796,7 @@ fn a_structure_draft_is_assigned_for_the_listed_atoms_alone() {
             .iter()
             .map(|(element, [x, y, z])| (element.as_str(), [x + 30.0, *y, *z])),
     );
-    let (structure, _) = interpret(&frame(&atoms), Default::default());
+    let structure = interpret(&frame(&atoms), Default::default()).structure;
 
     let positions = structure.positions();
     let ids = structure.topology().atom_ids().collect::<Vec<_>>();
@@ -825,7 +854,7 @@ fn bonds_to_atoms_out_of_scope_keep_their_order_and_count_as_valence() {
     // alone are listed, so the carbon's bonds to its methyl and nitrogen
     // stay single and the carbonyl is found.
     let amide = case("n_methylacetamide");
-    let (structure, _) = interpret(&amide.without_hydrogens(), Default::default());
+    let structure = interpret(&amide.without_hydrogens(), Default::default()).structure;
     let editor = structure.topology();
     let listed = editor
         .atoms()
@@ -907,7 +936,8 @@ fn a_cage_of_fused_rings_is_assigned_within_the_default_limit() {
         hydrogens: HydrogenCompleteness::Complete,
         ..BondOrderOptions::default()
     };
-    let (structure, report) = interpret(&text, perceiving(complete));
+    let report = interpret(&text, perceiving(complete));
+    let structure = &report.structure;
     let topology = structure.topology();
     let molecule = first_molecule(topology);
     assert_eq!(molecule.atom_count(), 60);
@@ -928,7 +958,7 @@ fn a_cage_of_fused_rings_is_assigned_within_the_default_limit() {
 
     // Without the statement the carbons, none of which is planar, may each
     // lack a hydrogen; that reading is found as fast.
-    let (structure, _) = interpret(&text, perceiving(BondOrderOptions::default()));
+    let structure = interpret(&text, perceiving(BondOrderOptions::default())).structure;
     let topology = structure.topology();
     assert_eq!(first_molecule(topology).atom_count(), 60);
 }
@@ -940,7 +970,7 @@ fn a_ring_sulfur_keeps_two_single_bonds() {
     // valent, so only the rarity of that sulfur decides.
     let thiophene = case("thiophene");
     for text in [thiophene.with_hydrogens(), thiophene.without_hydrogens()] {
-        let (structure, _) = interpret(&text, perceiving(BondOrderOptions::default()));
+        let structure = interpret(&text, perceiving(BondOrderOptions::default())).structure;
         let topology = structure.topology();
         let molecule = first_molecule(topology);
         let (sulfur, _) = molecule
@@ -987,7 +1017,8 @@ fn disputed(name: &str) -> (String, Option<(usize, usize, f64)>) {
 /// [`disputed`] with other options.
 fn disputed_with(name: &str, options: BondOrderOptions) -> (String, Option<(usize, usize, f64)>) {
     let case = support::deposited_model(name);
-    let (structure, report) = interpret(&case.without_hydrogens(), perceiving(options));
+    let report = interpret(&case.without_hydrogens(), perceiving(options));
+    let structure = &report.structure;
     let assignment = report.bond_orders.unwrap();
     let mut listed = assignment
         .alternatives
@@ -1014,7 +1045,7 @@ fn disputed_with(name: &str, options: BondOrderOptions) -> (String, Option<(usiz
         (hydrogens, alternative.bonds.len(), alternative.penalty)
     });
     assert!(listed.next().is_none());
-    (molecules(&structure), alternative)
+    (molecules(structure), alternative)
 }
 
 #[test]
@@ -1054,7 +1085,7 @@ fn the_reading_without_disputed_bonds_is_listed_without_a_margin() {
     };
     assert_eq!(disputed_with(name, without_margin), disputed(name));
     let case = support::deposited_model(name);
-    let (_, report) = interpret(&case.without_hydrogens(), perceiving(without_margin));
+    let report = interpret(&case.without_hydrogens(), perceiving(without_margin));
     assert_eq!(report.bond_orders.unwrap().alternatives.len(), 1);
 }
 
@@ -1431,8 +1462,8 @@ fn an_oxygen_on_a_flat_carbon_keeps_its_charge() {
     // A molecule with every hydrogen is read as before.
     for case in small_cases() {
         let text = case.with_hydrogens();
-        let (_, report) = interpret(&text, perceiving(added));
-        let (_, plain) = interpret(&text, perceiving(BondOrderOptions::default()));
+        let report = interpret(&text, perceiving(added));
+        let plain = interpret(&text, perceiving(BondOrderOptions::default()));
         assert_eq!(report.bond_orders, plain.bond_orders, "{}", case.name);
     }
 }

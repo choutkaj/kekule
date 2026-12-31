@@ -350,7 +350,11 @@ fn every_codec_writer_refuses_to_continue_after_a_write_cut_off_partway() {
 /// `bias`.
 fn methane_set_with_last_bias(count: usize) -> kekule::structure::StructureSet {
     use kekule::properties::{PropertyKey, PropertyValue};
-    let topology = Arc::new(kekule::smiles::to_topology("C").unwrap());
+    let topology = Arc::new(
+        kekule::smiles::read("C", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let geometries = (0..count).map(|index| {
         Geometry::new(Positions::from_angstrom([Point3::new(index as f64, 0.0, 0.0)]).unwrap())
     });

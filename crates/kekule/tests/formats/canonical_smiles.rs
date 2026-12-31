@@ -44,7 +44,7 @@ fn canonical_smiles_matches_rdkit_charge_closures_stereo_and_cx_radicals() {
         ),
     ] {
         let write = |text: &str| {
-            let topology = smiles::to_topology(text).unwrap();
+            let topology = smiles::read(text, &Default::default()).unwrap().topology;
             let perception = Perception::of(&topology).unwrap();
             let topology = Perceived::new(&topology, &perception).unwrap();
             smiles::write(
@@ -67,7 +67,7 @@ fn canonical_smiles_requires_installed_aromaticity() {
     // Without aromaticity the two Kekule forms of o-xylene were written as two
     // different "canonical" strings. Any ring needs it; acyclic CCO does not.
     for source in ["CC1=C(C)C=CC=C1", "CC1=CC=CC=C1C", "C1CC1"] {
-        let molecule = smiles::to_topology(source).unwrap();
+        let molecule = smiles::read(source, &Default::default()).unwrap().topology;
         let error = smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .unwrap_err();
@@ -80,7 +80,7 @@ fn canonical_smiles_requires_installed_aromaticity() {
             "{source}"
         );
     }
-    let acyclic = smiles::to_topology("OCC").unwrap();
+    let acyclic = smiles::read("OCC", &Default::default()).unwrap().topology;
     assert_eq!(
         smiles::write(&acyclic, smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
@@ -92,7 +92,7 @@ fn canonical_smiles_requires_installed_aromaticity() {
 #[test]
 fn cx_radical_emission_preserves_occupancy_and_rejects_explicit_spin() {
     for source in ["[CH3]", "[CH2]", "[CH]", "[C]", "[Cu]", "[O-][O]"] {
-        let original = smiles::to_topology(source).unwrap();
+        let original = smiles::read(source, &Default::default()).unwrap().topology;
         let perception = Perception::of(&original).unwrap();
         let original = Perceived::new(&original, &perception).unwrap();
         for text in [
@@ -106,7 +106,7 @@ fn cx_radical_emission_preserves_occupancy_and_rejects_explicit_spin() {
                 .map(|(text, _)| text)
                 .unwrap(),
         ] {
-            let restored = smiles::to_topology(&text).unwrap();
+            let restored = smiles::read(&text, &Default::default()).unwrap().topology;
             let radicals = |m: &Topology| {
                 let mut states = m
                     .atoms()
@@ -129,7 +129,7 @@ fn cx_radical_emission_preserves_occupancy_and_rejects_explicit_spin() {
         }
     }
     for source in ["[CH2] |^3:0|", "[CH2] |^4:0|", "[CH] |^6:0|", "[CH] |^7:0|"] {
-        let molecule = smiles::to_topology(source).unwrap();
+        let molecule = smiles::read(source, &Default::default()).unwrap().topology;
         assert!(
             smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
                 .map(|(text, _)| text)
@@ -156,14 +156,16 @@ fn canonical_smiles_uses_rdkit_style_roots_and_branch_continuations() {
         (["C(CCF)COCCCCCl", "ClCCCCOCCCCF"], "FCCCCOCCCCCl"),
     ] {
         for source in sources {
-            let molecule = smiles::to_topology(source).unwrap();
+            let molecule = smiles::read(source, &Default::default()).unwrap().topology;
             let perception = Perception::of(&molecule).unwrap();
             let molecule = Perceived::new(&molecule, &perception).unwrap();
             let written = smiles::write(molecule, smiles::SmilesWriteOptions::canonical())
                 .map(|(text, _)| text)
                 .unwrap();
             assert_eq!(written, expected, "{source}");
-            let restored = smiles::to_topology(&written).unwrap();
+            let restored = smiles::read(&written, &Default::default())
+                .unwrap()
+                .topology;
             let perception = Perception::of(&restored).unwrap();
             let restored = Perceived::new(&restored, &perception).unwrap();
             assert_eq!(
@@ -179,11 +181,13 @@ fn canonical_smiles_uses_rdkit_style_roots_and_branch_continuations() {
 #[test]
 fn canonical_smiles_retains_charged_and_mapped_hydrogen_atoms() {
     for source in ["[H-][Na+]", "[H+]C", "[H:7]C", "[H-:7][Na+]"] {
-        let original = smiles::to_topology(source).unwrap();
+        let original = smiles::read(source, &Default::default()).unwrap().topology;
         let written = smiles::write(&original, smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .unwrap();
-        let restored = smiles::to_topology(&written).unwrap();
+        let restored = smiles::read(&written, &Default::default())
+            .unwrap()
+            .topology;
         assert_eq!(
             restored.formal_charge(),
             original.formal_charge(),
@@ -325,7 +329,9 @@ fn canonical_smiles_is_invariant_under_atom_bond_and_endpoint_permutations() {
     for &(count, edges) in graphs {
         let mut permutation = (0..count).collect::<Vec<_>>();
         let expected = canonical(carbon_graph(count, edges, &permutation, false));
-        let restored = smiles::to_topology(&expected).unwrap();
+        let restored = smiles::read(&expected, &Default::default())
+            .unwrap()
+            .topology;
         let perception = Perception::of(&restored).unwrap();
         let restored = Perceived::new(&restored, &perception).unwrap();
         assert_eq!(
@@ -349,7 +355,7 @@ fn canonical_smiles_is_invariant_under_atom_bond_and_endpoint_permutations() {
 #[test]
 fn canonical_smiles_ranks_the_emitted_hydrogen_and_isotope_projection() {
     let canonical = |source: &str| {
-        let molecule = smiles::to_topology(source).unwrap();
+        let molecule = smiles::read(source, &Default::default()).unwrap().topology;
         let perception = Perception::of(&molecule).unwrap();
         let molecule = Perceived::new(&molecule, &perception).unwrap();
         smiles::write(molecule, smiles::SmilesWriteOptions::canonical())
@@ -395,13 +401,17 @@ fn canonical_smiles_ranks_the_emitted_hydrogen_and_isotope_projection() {
 
 #[test]
 fn canonical_hydrogen_normalization_preserves_isotope_vertices() {
-    let original = smiles::to_topology("[H]C([3H])(F)Cl").unwrap();
+    let original = smiles::read("[H]C([3H])(F)Cl", &Default::default())
+        .unwrap()
+        .topology;
     let perception = Perception::of(&original).unwrap();
     let original = Perceived::new(&original, &perception).unwrap();
     let written = smiles::write(original, smiles::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap();
-    let restored = smiles::to_topology(&written).unwrap();
+    let restored = smiles::read(&written, &Default::default())
+        .unwrap()
+        .topology;
     let perception = Perception::of(&restored).unwrap();
     let restored = Perceived::new(&restored, &perception).unwrap();
     assert_eq!(restored.atom_count(), 4);
@@ -500,13 +510,15 @@ fn canonical_stereo_is_invariant_under_atom_and_bond_permutations() {
         "F[P@](Cl)Br",
         "[H][C@@](F)(Cl)Br",
     ] {
-        let original = smiles::to_topology(source).unwrap();
+        let original = smiles::read(source, &Default::default()).unwrap().topology;
         let perception = Perception::of(&original).unwrap();
         let original = Perceived::new(&original, &perception).unwrap();
         let expected = smiles::write(original, smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .unwrap();
-        let restored = smiles::to_topology(&expected).unwrap();
+        let restored = smiles::read(&expected, &Default::default())
+            .unwrap()
+            .topology;
         let perception = Perception::of(&restored).unwrap();
         let restored = Perceived::new(&restored, &perception).unwrap();
         assert_eq!(
@@ -538,7 +550,7 @@ fn canonical_topology_sorts_components_without_collapsing_instances() {
         mode: smiles::SmilesWriteMode::Canonical,
     };
     let canonical = |source: &str| {
-        let topology = smiles::to_topology(source).unwrap();
+        let topology = smiles::read(source, &Default::default()).unwrap().topology;
         let perception = Perception::of(&topology).unwrap();
         let topology = Perceived::new(&topology, &perception).unwrap();
         smiles::write(topology, options)
@@ -552,7 +564,7 @@ fn canonical_topology_sorts_components_without_collapsing_instances() {
 #[test]
 fn canonical_aromatic_output_does_not_depend_on_localized_double_bonds() {
     let canonical = |source: &str| {
-        let molecule = smiles::to_topology(source).unwrap();
+        let molecule = smiles::read(source, &Default::default()).unwrap().topology;
         let perception = Perception::of(&molecule).unwrap();
         let molecule = Perceived::new(&molecule, &perception).unwrap();
         smiles::write(molecule, smiles::SmilesWriteOptions::canonical())
@@ -578,11 +590,13 @@ fn canonical_aromatic_output_does_not_depend_on_localized_double_bonds() {
 #[test]
 fn canonical_retains_isolated_and_molecular_hydrogen_without_perception() {
     for source in ["[H]", "[H][H]", "[2H][H]"] {
-        let molecule = smiles::to_topology(source).unwrap();
+        let molecule = smiles::read(source, &Default::default()).unwrap().topology;
         let written = smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .unwrap();
-        let restored = smiles::to_topology(&written).unwrap();
+        let restored = smiles::read(&written, &Default::default())
+            .unwrap()
+            .topology;
         assert_eq!(restored.atom_count(), molecule.atom_count());
         assert_eq!(
             smiles::write(&restored, smiles::SmilesWriteOptions::canonical())
@@ -609,7 +623,9 @@ fn smiles_uses_all_one_hundred_ring_labels_and_bounds_live_labels() {
         .map(|(text, _)| text)
         .unwrap();
     assert!(written.contains('0'), "{written}");
-    let restored = smiles::to_topology(&written).unwrap();
+    let restored = smiles::read(&written, &Default::default())
+        .unwrap()
+        .topology;
     assert_eq!(restored.bond_count(), molecule.bond_count());
     let error = smiles::write(
         &carbon_graph(21, &complete, &order, false),
@@ -623,13 +639,15 @@ fn smiles_uses_all_one_hundred_ring_labels_and_bounds_live_labels() {
 #[test]
 fn canonical_labeling_prunes_equivalent_phenyl_branches() {
     let source = "COC1C(C(C(C(O1)CBr)OC(C2=CC=CC=C2)(C3=CC=CC=C3)C4=CC=CC=C4)OC(C5=CC=CC=C5)(C6=CC=CC=C6)C7=CC=CC=C7)OC(C8=CC=CC=C8)(C9=CC=CC=C9)C1=CC=CC=C1";
-    let molecule = smiles::to_topology(source).unwrap();
+    let molecule = smiles::read(source, &Default::default()).unwrap().topology;
     let perception = Perception::of(&molecule).unwrap();
     let molecule = Perceived::new(&molecule, &perception).unwrap();
     let written = smiles::write(molecule, smiles::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap();
-    let restored = smiles::to_topology(&written).unwrap();
+    let restored = smiles::read(&written, &Default::default())
+        .unwrap()
+        .topology;
     let perception = Perception::of(&restored).unwrap();
     let restored = Perceived::new(&restored, &perception).unwrap();
     assert_eq!(restored.atom_count(), molecule.atom_count());
@@ -654,7 +672,7 @@ fn source_order_spiro_groups_preserve_native_stereo_on_rereading() {
         r"COC(=O)[C@H]1C(F)(F)[C@@]21C[C@H](C2)C3=NC(=NO3)C(C)C4=CC=CO4 |&1:4,8,10,r| ID:Z4875774646",
         r"O=C(O)[C@H]1C[C@@]21C[C@H](C2)NC(=O)C=3C=CC=C(C3)OCC4=CN5C=CC=CC5=N4 |&1:3,5,7,r| ID:Z3510152401",
     ] {
-        let molecule = smiles::to_topology(source).unwrap();
+        let molecule = smiles::read(source, &Default::default()).unwrap().topology;
         let perception = Perception::of(&molecule).unwrap();
         let molecule = Perceived::new(&molecule, &perception).unwrap();
         let expected = smiles::write(molecule, smiles::SmilesWriteOptions::canonical())
@@ -663,7 +681,9 @@ fn source_order_spiro_groups_preserve_native_stereo_on_rereading() {
         let written = smiles::write(molecule, smiles::SmilesWriteOptions::isomeric())
             .map(|(text, _)| text)
             .unwrap();
-        let restored = smiles::to_topology(&written).unwrap();
+        let restored = smiles::read(&written, &Default::default())
+            .unwrap()
+            .topology;
         let perception = Perception::of(&restored).unwrap();
         let restored = Perceived::new(&restored, &perception).unwrap();
         assert_eq!(

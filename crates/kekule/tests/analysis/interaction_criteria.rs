@@ -23,7 +23,11 @@ const INSIDE: f64 = 1.0 - 1e-9;
 const OUTSIDE: f64 = 1.0 + 1e-9;
 
 fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
-    let topology = Arc::new(kekule::smiles::to_topology(smiles).expect("valid SMILES"));
+    let topology = Arc::new(
+        kekule::smiles::read(smiles, &Default::default())
+            .expect("valid SMILES")
+            .topology,
+    );
     assert_eq!(
         topology.atom_count(),
         points.len(),

@@ -54,11 +54,8 @@ fn centre(center: &str, carbons: usize, extra: &[&str]) -> String {
     v2000(&atoms, &bonds)
 }
 
-fn interpret(text: &str) -> molfile::MolfileInterpretation {
-    molfile::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+fn interpret(text: &str) -> molfile::MolfileRead {
+    molfile::read(text, &Default::default()).unwrap()
 }
 
 /// An issue as these tests compare it: its severity, message, source
@@ -66,7 +63,7 @@ fn interpret(text: &str) -> molfile::MolfileInterpretation {
 type Seen = (Severity, String, Option<SourceLocation>, Vec<usize>);
 
 /// The issues of the one molecule of `interpretation`, as [`Seen`].
-fn seen(interpretation: &molfile::MolfileInterpretation) -> Vec<Seen> {
+fn seen(interpretation: &molfile::MolfileRead) -> Vec<Seen> {
     let seen = |issue: &Issue| {
         (
             issue.severity(),
@@ -75,7 +72,7 @@ fn seen(interpretation: &molfile::MolfileInterpretation) -> Vec<Seen> {
             issue.atoms().iter().map(|atom| atom.index()).collect(),
         )
     };
-    interpretation.report().issues.iter().map(seen).collect()
+    interpretation.issues.iter().map(seen).collect()
 }
 
 /// The source line of the `index`th atom of a [`v2000`] record.
@@ -182,7 +179,7 @@ fn neutral_onium_centres_take_their_charge_not_a_hydrogen() {
         ("I", 2),
     ] {
         let interpretation = interpret(&centre(center, ligands, &[]));
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         assert_eq!(
             perceived(molecule)[0],
             (center.to_owned(), 1, 0),
@@ -208,7 +205,7 @@ fn single_bonds_to_terminal_chalcogens_separate_charges() {
         (sulfone, 4),
     ] {
         let interpretation = interpret(&text);
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         let atoms = perceived(molecule);
         assert_eq!((atoms[0].1, atoms[0].2), (1, 0), "{text}");
         assert_eq!((atoms[chalcogen].1, atoms[chalcogen].2), (-1, 0), "{text}");
@@ -228,7 +225,7 @@ fn donor_bonds_to_boron_separate_charges() {
     // BH3-, not a cation with BH2.
     for (center, carbons) in [("P", 3), ("S", 2)] {
         let interpretation = interpret(&centre(center, carbons, &["B"]));
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         let atoms = perceived(molecule);
         assert_eq!(atoms[0], (center.to_owned(), 1, 0));
         assert_eq!(atoms[carbons + 1], ("B".to_owned(), -1, 3));
@@ -278,7 +275,7 @@ fn metal_donors_take_no_charge_or_hydrogen() {
             .collect::<Vec<_>>();
         let text = v2000_orders(&atoms, bonds);
         let interpretation = interpret(&text);
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         let read = permissive(molecule);
         assert_eq!(read[0], (symbols[0].to_owned(), 0, 0), "{symbols:?}");
         let charge = read.iter().map(|(_, charge, _)| *charge).sum::<i8>();
@@ -307,7 +304,7 @@ fn chalcogens_bound_to_metals_take_the_opposite_charge() {
             .map(|symbol| (*symbol, 0))
             .collect::<Vec<_>>();
         let interpretation = interpret(&v2000_orders(&atoms, &bonds));
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         let read = permissive(molecule);
         let oxygen = symbols.len() - 2;
         assert_eq!(read[0], (symbols[0].to_owned(), 1, 0));
@@ -364,7 +361,7 @@ fn over_bonded_atoms_take_charges_with_their_partners() {
             .map(|symbol| (*symbol, 0))
             .collect::<Vec<_>>();
         let interpretation = interpret(&v2000_orders(&atoms, bonds));
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         let read = perceived(molecule);
         assert_eq!(read[0], (symbols[0].to_owned(), 1, 0), "{symbols:?}");
         assert_eq!(
@@ -382,7 +379,7 @@ fn over_bonded_atoms_take_charges_with_their_partners() {
     // boron -1.
     for (center, charge) in [("N", 1), ("B", -1)] {
         let interpretation = interpret(&centre(center, 4, &[]));
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         assert_eq!(perceived(molecule)[0], (center.to_owned(), charge, 0));
         assert_eq!(seen(&interpretation), [charge_from_bonds(0, charge)]);
     }
@@ -416,7 +413,7 @@ fn dative_bonds_are_written_toward_their_metal() {
         };
         assert!(text.lines().any(|line| line.starts_with(bond)), "{text}");
         let read = interpret(&text);
-        assert_eq!(perceived(read.topology()), perceived(&ammine));
+        assert_eq!(perceived(read.structure.topology()), perceived(&ammine));
     }
 }
 
@@ -472,20 +469,22 @@ fn stated_charges_and_default_valences_are_kept() {
     ] {
         let expected = atoms.iter().map(|(_, charge)| *charge).collect::<Vec<_>>();
         let interpretation = interpret(&v2000(&atoms, &bonds));
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         let charges = perceived(molecule)
             .into_iter()
             .map(|(_, charge, _)| charge)
             .collect::<Vec<_>>();
         assert_eq!(charges, expected);
-        assert!(interpretation.report().issues.is_empty());
+        assert!(interpretation.issues.is_empty());
     }
 }
 
 #[test]
 fn smiles_onium_spellings_keep_their_opensmiles_hydrogen() {
     // OpenSMILES gives the organic-subset sulfur of CS(C)C one hydrogen.
-    let molecule = smiles::to_topology("CS(C)C").unwrap();
+    let molecule = smiles::read("CS(C)C", &Default::default())
+        .unwrap()
+        .topology;
     assert_eq!(perceived(&molecule)[1], ("S".to_owned(), 0, 1));
 }
 
@@ -510,15 +509,17 @@ const VERSIONS: [molfile::MolfileWriteVersion; 2] = [
 fn molfiles_written_from_onium_hydrides_read_back_unchanged() {
     // The hydrogen of CS(C)C is not the Molfile default, so the writer states
     // the valence and the reader keeps the hydride neutral.
-    let molecule = smiles::to_topology("CS(C)C").unwrap();
+    let molecule = smiles::read("CS(C)C", &Default::default())
+        .unwrap()
+        .topology;
     for version in VERSIONS {
         let interpretation = interpret(&write(&molecule, version));
         assert_eq!(
-            perceived(interpretation.topology())[1],
+            perceived(interpretation.structure.topology())[1],
             ("S".to_owned(), 0, 1),
             "{version:?}"
         );
-        assert!(interpretation.report().issues.is_empty());
+        assert!(interpretation.issues.is_empty());
     }
 }
 
@@ -575,16 +576,23 @@ fn molfiles_state_the_hydrogens_readers_would_infer_otherwise() {
             _ => -1,
         };
         let cases = [
-            (sodium.topology(), vec![Some(zero)]),
-            (stannyl.topology(), vec![Some(3), None, None, None]),
+            (sodium.structure.topology(), vec![Some(zero)]),
+            (
+                stannyl.structure.topology(),
+                vec![Some(3), None, None, None],
+            ),
             (&iron_hydride, vec![None, Some(zero)]),
         ];
         for (molecule, expected) in cases {
             let text = write(molecule, version);
             assert_eq!(stated_valences(&text), expected, "{text}");
             let read = interpret(&text);
-            assert_eq!(perceived(read.topology()), perceived(molecule), "{text}");
-            assert!(read.report().issues.is_empty(), "{text}");
+            assert_eq!(
+                perceived(read.structure.topology()),
+                perceived(molecule),
+                "{text}"
+            );
+            assert!(read.issues.is_empty(), "{text}");
         }
     }
 }
@@ -595,7 +603,7 @@ fn unbonded_metals_gain_no_hydrides_and_are_reported() {
         "Li", "Na", "K", "Cs", "Mg", "Ca", "Ba", "Al", "Ga", "Sn", "Pb", "Bi", "Po",
     ] {
         let interpretation = interpret(&v2000(&[(symbol, 0)], &[]));
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         assert_eq!(perceived(molecule), [(symbol.to_owned(), 0, 0)], "{symbol}");
         assert_eq!(
             seen(&interpretation),
@@ -612,7 +620,7 @@ fn under_bonded_metals_gain_no_hydrides_and_are_reported() {
     // with two bonds.
     for (center, carbons, valence) in [("Sn", 3, 3), ("Al", 2, 2), ("Mg", 1, 1), ("Bi", 2, 2)] {
         let interpretation = interpret(&centre(center, carbons, &[]));
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         assert_eq!(perceived(molecule)[0], (center.to_owned(), 0, 0));
         assert_eq!(
             seen(&interpretation),
@@ -637,8 +645,8 @@ fn metals_at_allowed_valences_are_not_reported() {
         atoms.extend(std::iter::repeat_n(("C", 0), carbons));
         let bonds = (2..=atoms.len()).map(|atom| (1, atom)).collect::<Vec<_>>();
         let interpretation = interpret(&v2000(&atoms, &bonds));
-        let molecule = interpretation.topology();
+        let molecule = interpretation.structure.topology();
         assert_eq!(perceived(molecule)[0].2, 0, "{atoms:?}");
-        assert!(interpretation.report().issues.is_empty(), "{atoms:?}");
+        assert!(interpretation.issues.is_empty(), "{atoms:?}");
     }
 }

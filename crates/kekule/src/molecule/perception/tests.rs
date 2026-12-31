@@ -480,14 +480,10 @@ fn default_perceive_installs_only_valence_rings_and_aromaticity() {
 
 #[test]
 fn interpretation_canonicalizes_source_stereo_before_perception() {
-    let document =
-        smiles_api::parse_str("F/C=C/c1ccccc1", Default::default()).expect("SMILES parses");
-    let interpretation = document
-        .interpret(Default::default())
-        .expect("SMILES interprets");
-    let (molecule, report) = interpretation.into_parts();
+    let read = smiles_api::read("F/C=C/c1ccccc1", &Default::default()).expect("SMILES reads");
 
-    assert_eq!(report.created_stereo_elements.len(), 1);
+    assert_eq!(read.created_stereo_elements.len(), 1);
+    let molecule = read.topology;
     assert!(molecule
         .bonds()
         .all(|(_, bond)| matches!(bond.order, BondOrder::Single | BondOrder::Double)));

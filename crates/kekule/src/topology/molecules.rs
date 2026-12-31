@@ -127,7 +127,7 @@ impl Topology {
     /// The molecules, ordered by their first atom.
     ///
     /// ```
-    /// let topology = kekule::smiles::to_topology("O.CCO.[Na+]")?;
+    /// let topology = kekule::smiles::read("O.CCO.[Na+]", &Default::default())?.topology;
     /// let sizes: Vec<_> = topology.molecules().map(|m| m.atom_count()).collect();
     /// assert_eq!(sizes, [1, 3, 1]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -162,7 +162,7 @@ impl Topology {
     /// onto it position by position.
     ///
     /// ```
-    /// let topology = kekule::smiles::to_topology("O.CCO.O.[H]O[H].CCO.OCC")?;
+    /// let topology = kekule::smiles::read("O.CCO.O.[H]O[H].CCO.OCC", &Default::default())?.topology;
     /// let unique = topology.unique_molecules();
     /// // Water, ethanol, explicit-hydrogen water, and ethanol in another order.
     /// assert_eq!(unique.len(), 4);

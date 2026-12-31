@@ -120,7 +120,7 @@ impl Carries {
 /// use kekule::units::Time;
 ///
 /// let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0)])?;
-/// let mut structure = Structure::new(smiles::to_topology("O")?, positions)?;
+/// let mut structure = Structure::new(smiles::read("O", &Default::default())?.topology, positions)?;
 /// structure.geometry_mut().set_time(Some(Time::from_ps(1.0)))?;
 ///
 /// // A format of positions alone fails on the time, or omits it.

@@ -76,7 +76,9 @@ fn both_models_reproduce_openff_nagl_charges_and_features() {
             reference["lookup_entries"].as_u64().unwrap() as usize
         );
         for r in reference["records"].as_array().unwrap() {
-            let molecule = smiles::to_topology(r["smiles"].as_str().unwrap()).unwrap();
+            let molecule = smiles::read(r["smiles"].as_str().unwrap(), &Default::default())
+                .unwrap()
+                .topology;
             let before = molecule.clone();
             if r["inference"]["status"] == "ok" {
                 charges(
@@ -185,12 +187,14 @@ fn bundle_validation_fails_before_charging() {
         assert!(NaglModel::load(&scratch.0).is_err(), "{pointer}");
     }
     let model = NaglModel::load(&directory).unwrap();
-    let molecule = smiles::to_topology(
+    let molecule = smiles::read(
         reference()["models"][1]["records"][0]["smiles"]
             .as_str()
             .unwrap(),
+        &Default::default(),
     )
-    .unwrap();
+    .unwrap()
+    .topology;
     let expected = model.assign_charges(molecule.molecule(0).unwrap()).unwrap();
     // Reorder an external model's element vocabulary and matching tensor columns.
     // This represents the same learned function and catches implicit feature ordering.
@@ -241,7 +245,9 @@ fn bundle_validation_fails_before_charging() {
         .iter()
         .find(|r| r["id"] == "methane")
         .unwrap();
-    let methane = smiles::to_topology(case["smiles"].as_str().unwrap()).unwrap();
+    let methane = smiles::read(case["smiles"].as_str().unwrap(), &Default::default())
+        .unwrap()
+        .topology;
     let ash_model = NaglModel::load(bundles().join("openff-gnn-am1bcc-1.0.0")).unwrap();
     let key = ash_model
         .lookup_key(methane.molecule(0).unwrap())

@@ -14,7 +14,7 @@
 //! use kekule_nagl::NaglModel;
 //! use kekule_potentials::Potential;
 //!
-//! let topology = smiles::to_topology("[H]O[H]")?;
+//! let topology = smiles::read("[H]O[H]", &Default::default())?.topology;
 //! let points = vec![
 //!     Point3::new(0.0757, 0.0586, 0.0),
 //!     Point3::new(0.0, 0.0, 0.0),

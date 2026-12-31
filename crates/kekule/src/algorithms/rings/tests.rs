@@ -863,7 +863,12 @@ fn default_profile_bounds_grow_linearly_with_the_graph() {
 fn ring_rich_polymers_perceive_with_default_bounds() {
     // Polystyrene with 1,000 phenyl rings exceeded the fixed default bounds
     // when every ring search scanned the molecule; searches now stay local.
-    let molecule = crate::smiles::to_topology(&format!("C{}", "C(c1ccccc1)".repeat(1000))).unwrap();
+    let molecule = crate::smiles::read(
+        &format!("C{}", "C(c1ccccc1)".repeat(1000)),
+        &Default::default(),
+    )
+    .unwrap()
+    .topology;
     let mut perception = Perception::empty(&molecule);
     perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
     let rings = perception
@@ -880,7 +885,9 @@ fn ring_rich_polymers_perceive_with_default_bounds() {
 // molecule size. Every 1,4-cyclohexylene ring here has two such roots.
 #[test]
 fn rings_found_from_two_roots_recover_locally() {
-    let molecule = crate::smiles::to_topology(&"C1CCC(CC1)".repeat(1000)).unwrap();
+    let molecule = crate::smiles::read(&"C1CCC(CC1)".repeat(1000), &Default::default())
+        .unwrap()
+        .topology;
     let mut perception = Perception::empty(&molecule);
     perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
     let rings = perception

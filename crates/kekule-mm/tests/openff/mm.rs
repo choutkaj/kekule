@@ -48,7 +48,9 @@ const GEOMETRY: [[f64; 3]; 7] = [
 ];
 
 fn acetaldehyde() -> Arc<Topology> {
-    let molecule = kekule::smiles::to_topology(ACETALDEHYDE).unwrap();
+    let molecule = kekule::smiles::read(ACETALDEHYDE, &Default::default())
+        .unwrap()
+        .topology;
     Arc::new(molecule)
 }
 

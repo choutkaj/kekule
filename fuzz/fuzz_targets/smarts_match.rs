@@ -25,7 +25,7 @@ fuzz_target!(|data: &[u8]| {
     ) else {
         return;
     };
-    let Ok(topology) = smiles::to_topology(source) else {
+    let Ok(topology) = smiles::read(source, &Default::default()).map(|read| read.topology) else {
         return;
     };
     for (target, _) in topology.molecules().map(|molecule| molecule.to_topology()) {

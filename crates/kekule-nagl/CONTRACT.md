@@ -11,7 +11,7 @@ takes any charge model, where a force field's LibraryCharges take precedence.
 use kekule::{charges, smiles};
 use kekule_nagl::{NaglModel, NaglSource};
 
-let mut topology = smiles::to_topology("CCO")?;
+let mut topology = smiles::read("CCO", &Default::default())?.topology;
 let perception = kekule::perception::Perception::of(&topology)?;
 topology.add_hydrogens(&perception, Default::default())?;
 let model = NaglModel::ash()?;

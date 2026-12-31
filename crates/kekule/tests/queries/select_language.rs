@@ -590,16 +590,12 @@ fn sam_with(records: &str) -> Structure {
     let start = text.find("\nSAM\n").unwrap() + 1;
     let end = start + text[start..].find("M  END").unwrap();
     let text = format!("{}{records}{}", &text[..end], &text[end..]);
-    let document = kekule::sdf::parse_str(&text, Default::default()).unwrap();
-    let record = document
-        .records()
-        .iter()
-        .find(|record| record.title() == "SAM")
-        .unwrap();
-    let mut structure = record
-        .interpret(Default::default())
+    let mut structure = kekule::sdf::records(text.as_bytes(), &Default::default())
+        .map(Result::unwrap)
+        .find(|record| record.molfile.title == "SAM")
         .unwrap()
-        .into_structure();
+        .molfile
+        .structure;
     let count = structure.topology().atom_count();
     let charges = structure
         .topology()
@@ -1205,7 +1201,9 @@ fn topology_evaluation_reports_terms_that_need_more() {
             .map_err(|error| error.kind().clone()),
         Err(AnalysisErrorKind::RequiresStructure { .. })
     ));
-    let unperceived = smiles::to_topology("c1ccccc1O").unwrap();
+    let unperceived = smiles::read("c1ccccc1O", &Default::default())
+        .unwrap()
+        .topology;
     let error = parse("aromatic")
         .evaluate(unperceived.clone(), SelectEvaluateOptions::default())
         .unwrap_err();
@@ -1323,7 +1321,9 @@ fn boolean_terms_skip_nothing_that_could_fail() {
             "{text}"
         );
     }
-    let unperceived = smiles::to_topology("c1ccccc1O").unwrap();
+    let unperceived = smiles::read("c1ccccc1O", &Default::default())
+        .unwrap()
+        .topology;
     assert!(matches!(
         parse("none and aromatic")
             .evaluate(unperceived.clone(), SelectEvaluateOptions::default())
@@ -1348,7 +1348,11 @@ fn boolean_terms_skip_nothing_that_could_fail() {
 
 #[test]
 fn chemistry_terms_read_supplied_perception() {
-    let topology = Arc::new(smiles::to_topology("c1ccccc1CC(=O)[OH].[Na+]").unwrap());
+    let topology = Arc::new(
+        smiles::read("c1ccccc1CC(=O)[OH].[Na+]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let perception = Perception::of(&topology).unwrap();
     let count = |text: &str| {
         parse(text)
@@ -1374,7 +1378,11 @@ fn chemistry_terms_read_supplied_perception() {
 
 #[test]
 fn hydrogen_terms_distinguish_polar_hydrogens() {
-    let topology = Arc::new(smiles::to_topology("[H]OC([H])([H])N([H])[H]").unwrap());
+    let topology = Arc::new(
+        smiles::read("[H]OC([H])([H])N([H])[H]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let count = |text: &str| {
         parse(text)
             .evaluate(topology.clone(), SelectEvaluateOptions::default())
@@ -1399,7 +1407,11 @@ fn hydrogen_terms_distinguish_polar_hydrogens() {
 
 #[test]
 fn polar_hydrogen_takes_thiol_hydrogens() {
-    let topology = Arc::new(smiles::to_topology("[H]SC([H])([H])[H]").unwrap());
+    let topology = Arc::new(
+        smiles::read("[H]SC([H])([H])[H]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let select = |text: &str| {
         parse(text)
             .evaluate(topology.clone(), SelectEvaluateOptions::default())
@@ -1414,7 +1426,7 @@ fn polar_hydrogen_takes_thiol_hydrogens() {
 
 #[test]
 fn properties_compare_in_their_units_and_scopes() {
-    let mut topology = smiles::to_topology("CCO").unwrap();
+    let mut topology = smiles::read("CCO", &Default::default()).unwrap().topology;
     let key = |name: &str| PropertyKey::new(name).unwrap();
     {
         let mut properties = topology.properties_mut();
@@ -1524,7 +1536,7 @@ impl SelectionResolver for Resolver {
             ))),
             (HostTermKind::Reference, "9", _) => Ok(HostValue::Points(self.other.clone())),
             (HostTermKind::Reference, "foreign", _) => Ok(HostValue::Atoms(AtomSelection::all(
-                smiles::to_topology("C").unwrap(),
+                smiles::read("C", &Default::default()).unwrap().topology,
             ))),
             _ => Err(HostTermError::new(format!("unknown {}", term.text()))),
         }
@@ -1533,7 +1545,7 @@ impl SelectionResolver for Resolver {
 
 #[test]
 fn host_terms_resolve_atoms_and_points_across_objects() {
-    let topology = Arc::new(smiles::to_topology("C.C.C").unwrap());
+    let topology = Arc::new(smiles::read("C.C.C", &Default::default()).unwrap().topology);
     let points = vec![
         Point3::new(0.0, 0.0, 0.0),
         Point3::new(10.0, 0.0, 0.0),
@@ -1887,7 +1899,9 @@ fn shared_reference_points_select_what_per_structure_points_select() {
 
 #[test]
 fn shared_host_points_measure_each_cutoff_exactly() {
-    let topology = smiles::to_topology("C.C.C.C").unwrap();
+    let topology = smiles::read("C.C.C.C", &Default::default())
+        .unwrap()
+        .topology;
     let points = (0..4)
         .map(|index| Point3::new(f64::from(index), 0.5 * f64::from(index), 0.0))
         .collect::<Vec<_>>();
@@ -1989,7 +2003,7 @@ impl SelectionResolver for Recorder {
 
 #[test]
 fn host_term_references_still_resolve_through_resolve() {
-    let topology = smiles::to_topology("C.C.C").unwrap();
+    let topology = smiles::read("C.C.C", &Default::default()).unwrap().topology;
     let points = (0..3)
         .map(|index| Point3::new(10.0 * f64::from(index), 0.0, 0.0))
         .collect::<Vec<_>>();
@@ -2020,7 +2034,9 @@ fn host_term_references_still_resolve_through_resolve() {
 fn reference_point_failures_name_the_reference_and_its_span() {
     // The same molecule twice, perceived only in the evaluated structure.
     let aniline = || {
-        let topology = smiles::to_topology("c1ccccc1N").unwrap();
+        let topology = smiles::read("c1ccccc1N", &Default::default())
+            .unwrap()
+            .topology;
         let points = (0..7)
             .map(|index| Point3::new(1.4 * f64::from(index), 0.0, 0.0))
             .collect::<Vec<_>>();
@@ -2081,7 +2097,7 @@ fn within_on_a_million_atoms_takes_under_fifty_milliseconds() {
         .chain(std::iter::repeat_n("[H]O[H]", waters))
         .collect::<Vec<_>>()
         .join(".");
-    let source = smiles::to_topology(&text).unwrap();
+    let source = smiles::read(&text, &Default::default()).unwrap().topology;
     let mut editor = source.edit();
     let chain = editor.add_chain("L", Some("L".into())).unwrap();
     let residue = editor
@@ -2419,7 +2435,11 @@ fn within_and_smarts_stop_inside_the_term_once_cancelled() {
     }
 
     // SMARTS matching polls once the target is prepared, and per match.
-    let topology = Arc::new(smiles::to_topology("c1ccccc1CC(=O)[OH].[Na+]").unwrap());
+    let topology = Arc::new(
+        smiles::read("c1ccccc1CC(=O)[OH].[Na+]", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let perception = Perception::of(&topology).unwrap();
     let smarts = parse("smarts \"[#6]\"");
     let cancellation = third_poll();

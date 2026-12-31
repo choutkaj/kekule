@@ -26,12 +26,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => NaglModel::ash()?,
     };
 
-    let document = sdf::parse_str(&fs::read_to_string(path)?, Default::default())?;
-    let record = document
-        .records()
-        .first()
-        .ok_or("the SDF document has no records")?;
-    let structure = record.interpret(Default::default())?.into_structure();
+    let structure = sdf::records(fs::File::open(path)?, &Default::default())
+        .next()
+        .ok_or("the SDF document has no records")??
+        .molfile
+        .structure;
 
     // Parameterization binds the structure's exact topology snapshot.
     let parameters = ForceField::rosemary()?.parameterize(structure.shared_topology(), &nagl)?;

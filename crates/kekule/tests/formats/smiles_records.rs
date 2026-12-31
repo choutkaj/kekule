@@ -15,83 +15,59 @@ fn byte_offset(error: &FormatError) -> usize {
 #[test]
 fn smiles_record_preserves_name_extension_and_original_byte_spans() {
     let source = " \t[Na+].[Cl-]\t|$ion&#124;label;$,unknown:0|  sůl | sample\t ";
-    let document = smiles::parse_str(source, Default::default()).unwrap();
-    assert_eq!(document.source(), source);
-    assert_eq!(document.base_smiles(), "[Na+].[Cl-]");
-    assert_eq!(document.base_smiles_span(), 2..13);
-    assert_eq!(
-        document.cx_extension(),
-        Some("|$ion&#124;label;$,unknown:0|")
-    );
-    assert_eq!(document.name(), Some("sůl | sample"));
-    assert_eq!(&source[document.name_span().unwrap()], "sůl | sample");
-    assert_eq!(
-        &source[document.cx_extension_span().unwrap()],
-        document.cx_extension().unwrap()
-    );
-    let error = document.interpret(Default::default()).unwrap_err();
-    assert_eq!(
-        byte_offset(&error),
-        document.cx_extension_span().unwrap().start + 1
-    );
+    let extension = "|$ion&#124;label;$,unknown:0|";
+    let extension_start = source.find(extension).unwrap();
+    let error = smiles::read(source, &Default::default()).unwrap_err();
+    assert_eq!(byte_offset(&error), extension_start + 1);
     assert!(error.message().contains("CXSMILES"));
-    assert!(document
-        .interpret(Default::default())
-        .map(|interpretation| interpretation.into_topology())
-        .is_err());
 
-    let projected = document.interpret_base().unwrap();
-    assert_eq!(projected, document.interpret_base().unwrap());
-    assert_eq!(projected.name(), document.name());
-    assert_eq!(projected.cx_extension(), document.cx_extension());
+    let lenient = smiles::SmilesReadOptions {
+        lenient: true,
+        ..Default::default()
+    };
+    let read = smiles::read(source, &lenient).unwrap();
+    assert_eq!(read, smiles::read(source, &lenient).unwrap());
+    assert_eq!(read.name.as_deref(), Some("sůl | sample"));
+    assert_eq!(read.cx_extension.as_deref(), Some(extension));
     assert_eq!(
-        projected.omitted_cx_extension_span(),
-        document.cx_extension_span()
+        read.omitted_cx_fields
+            .iter()
+            .map(|span| &source[span.clone()])
+            .collect::<Vec<_>>(),
+        ["$ion&#124;label;$", "unknown:0"]
     );
-    let topology = projected.topology();
+    let topology = &read.topology;
     assert_eq!(topology.molecule_count(), 2);
     assert!(topology
         .molecules()
         .all(|molecule| molecule.atom_count() == 1));
-    let mappings = &projected.report().atom_mappings;
-    assert_eq!(mappings.len(), 2);
-    for (index, mapping) in mappings.iter().enumerate() {
-        assert_eq!(mapping.atom, AtomIndex::new(index as u32));
-        assert_eq!(
-            &source[mapping.source_span.clone()],
-            ["[Na+]", "[Cl-]"][index]
-        );
+    // The base SMILES `[Na+].[Cl-]` spans bytes 2..13.
+    assert_eq!(read.atom_spans, [2..7, 8..13]);
+    for (index, span) in read.atom_spans.iter().enumerate() {
+        assert_eq!(&source[span.clone()], ["[Na+]", "[Cl-]"][index]);
     }
 }
 
 #[test]
 fn smiles_document_keeps_dot_separated_components_before_interpretation() {
     let input = "[Na+].[Cl-]";
-    let document = smiles::parse_str(input, Default::default()).expect("document parses");
-    assert_eq!(document.source(), input);
-    let interpretation = document
-        .interpret(Default::default())
-        .expect("document interprets");
-    let topology = interpretation.topology();
+    let interpretation = smiles::read(input, &Default::default()).expect("document reads");
+    let topology = &interpretation.topology;
     assert_eq!(topology.atom_count(), 2);
     assert_eq!(topology.bond_count(), 0);
     assert_eq!(topology.molecule_count(), 2);
     assert!(topology
         .molecules()
         .all(|molecule| molecule.atom_count() == 1));
-    assert_eq!(interpretation.report().atom_mappings.len(), 2);
-    assert!(interpretation.report().bond_mappings.is_empty());
+    assert_eq!(interpretation.atom_spans.len(), 2);
+    assert!(interpretation.bond_offsets.is_empty());
 }
 
 #[test]
 fn smiles_percent_ring_labels_consume_exactly_two_digits() {
     // `%123` is label 12 then label 3: atom 0 closes rings to atoms 5 and 8.
     let source = "C%123CCCCC%12CCC3";
-    let document = smiles::parse_str(source, Default::default()).unwrap();
-    let molecule = document
-        .interpret(Default::default())
-        .unwrap()
-        .into_topology();
+    let molecule = smiles::read(source, &Default::default()).unwrap().topology;
     assert_eq!(molecule.atom_count(), 9);
     assert_eq!(molecule.bond_count(), 10);
     let atom = AtomIndex::new;
@@ -101,11 +77,8 @@ fn smiles_percent_ring_labels_consume_exactly_two_digits() {
 
 #[test]
 fn dot_smiles_interprets_as_connected_molecules() {
-    let document = smiles::parse_str("CC(=O)[O-].[Na+]", Default::default()).expect("valid salt");
-    let interpretation = document
-        .interpret(Default::default())
-        .expect("interpret salt");
-    let topology = interpretation.topology();
+    let interpretation = smiles::read("CC(=O)[O-].[Na+]", &Default::default()).expect("read salt");
+    let topology = &interpretation.topology;
     assert_eq!(topology.molecule_count(), 2);
     let atoms = topology
         .molecules()
@@ -118,29 +91,23 @@ fn dot_smiles_interprets_as_connected_molecules() {
             vec![AtomIndex::new(4)],
         ]
     );
-    let mappings = &interpretation.report().atom_mappings;
-    assert_eq!(mappings[0].source_span, 0..1);
-    assert_eq!(mappings[4].source_span, 11..16);
+    let spans = &interpretation.atom_spans;
+    assert_eq!(spans[0], 0..1);
+    assert_eq!(spans[4], 11..16);
 }
 
 #[test]
 fn atom_mappings_retain_document_offsets() {
-    let document = smiles::parse_str("C.[Na+]", Default::default()).expect("valid components");
-    let interpretation = document
-        .interpret(Default::default())
-        .expect("interpret components");
-    let mapping = &interpretation.report().atom_mappings[1];
-    assert_eq!(mapping.atom, AtomIndex::new(1));
-    assert_eq!(mapping.source_span, 2..7);
+    let interpretation = smiles::read("C.[Na+]", &Default::default()).expect("read components");
+    assert_eq!(interpretation.topology.atom_count(), 2);
+    assert_eq!(interpretation.atom_spans[1], 2..7);
 }
 
 #[test]
 fn dot_smiles_reads_as_one_topology() {
-    let document = smiles::parse_str("C.O", Default::default()).expect("valid components");
-    let topology = document
-        .interpret(Default::default())
-        .expect("interpret components")
-        .into_topology();
+    let topology = smiles::read("C.O", &Default::default())
+        .expect("read components")
+        .topology;
     assert_eq!(topology.atom_count(), 2);
     assert_eq!(topology.molecule_count(), 2);
 }

@@ -11,13 +11,13 @@ use kekule::{
         cleanup::StereoCandidate, DoubleBondOrientation, StereoCarrier, StereoDescriptor,
         StereoElement, StereoElementKind,
     },
-    topology::{Topology, TopologyEditor},
+    topology::{BondIndex, Topology, TopologyEditor},
 };
 
 use crate::support::issue_messages;
 
 fn molecule(source: &str) -> Topology {
-    smiles::to_topology(source).unwrap()
+    smiles::read(source, &Default::default()).unwrap().topology
 }
 
 /// Isomeric SMILES of `molecule` with its default perception.
@@ -40,7 +40,7 @@ const UNPAIRED: &str = "The directional mark on the bond between ";
 
 /// The issues of `report` whose message begins with `kind`, each as the
 /// dense indices of its atoms. Every dropped mark is a note.
-fn dropped(report: &smiles::SmilesInterpretationReport, kind: &str) -> Vec<Vec<usize>> {
+fn dropped(report: &smiles::SmilesRead, kind: &str) -> Vec<Vec<usize>> {
     (report.issues.iter())
         .filter(|issue| issue.message().starts_with(kind))
         .map(|issue| {
@@ -348,22 +348,23 @@ fn directional_marks_without_a_partner_are_dropped_and_reported() {
         ("F/C=C", vec![0]),
         (r"C1/C=C\CCC1", vec![0, 2]),
     ] {
-        let document = smiles::parse_str(source, Default::default()).unwrap();
-        let interpretation = document
-            .interpret(Default::default())
+        let interpretation = smiles::read(source, &Default::default())
             .unwrap_or_else(|error| panic!("{source}: {error}"));
         assert_eq!(
-            interpretation.topology().stereo_elements().count(),
+            interpretation.topology.stereo_elements().count(),
             0,
             "{source}"
         );
-        let mappings = &interpretation.report().bond_mappings;
+        assert_eq!(
+            interpretation.bond_offsets.len(),
+            interpretation.topology.bond_count()
+        );
         let ends = unpaired
             .iter()
             .map(|&index| {
                 let bond = interpretation
-                    .topology()
-                    .bond(mappings[index].bond)
+                    .topology
+                    .bond(BondIndex::new(index as u32))
                     .unwrap();
                 [bond.a().index(), bond.b().index()]
             })
@@ -378,19 +379,11 @@ fn directional_marks_without_a_partner_are_dropped_and_reported() {
                 )
             })
             .collect::<Vec<_>>();
-        assert_eq!(
-            issue_messages(&interpretation.report().issues),
-            messages,
-            "{source}"
-        );
+        assert_eq!(issue_messages(&interpretation.issues), messages, "{source}");
         let atoms = (ends.iter())
             .map(|&[a, b]| vec![a.min(b), a.max(b)])
             .collect::<Vec<_>>();
-        assert_eq!(
-            dropped(interpretation.report(), UNPAIRED),
-            atoms,
-            "{source}"
-        );
+        assert_eq!(dropped(&interpretation, UNPAIRED), atoms, "{source}");
     }
 }
 
@@ -478,7 +471,7 @@ fn ring_bond_marks_state_one_direction_at_either_or_both_ends() {
     );
     // Symbols of different orders still contradict each other.
     for source in ["C/1CCCCC=1", "C=1CCCCC\\1", "C-1CCCCC=1"] {
-        let error = smiles::parse_str(source, Default::default()).expect_err(source);
+        let error = smiles::read(source, &Default::default()).expect_err(source);
         assert!(
             error.message().contains("different bond symbols"),
             "{source}: {error}"
@@ -562,7 +555,7 @@ fn marks_on_both_sides_of_a_carbonyl_belong_to_its_neighbors() {
     // At a double bond that has E/Z the marks conflict: the invalid example
     // of OpenSMILES 3.8.3, and the entry LMC.
     for source in [r"C/C(\F)=C/F", r"CN1c2ccccc2C(C)(C)/C1=C\C=C\C(/C)=C/C=O"] {
-        let error = smiles::to_topology(source).expect_err(source);
+        let error = smiles::read(source, &Default::default()).expect_err(source);
         assert!(
             crate::support::error_chain(&error).contains("conflicting directional marks"),
             "{source}: {error}"
@@ -590,16 +583,14 @@ fn chirality_at_one_atom_of_a_multiple_bond_is_dropped_and_reported() {
         ("C[C@](=O)O", vec![1], 0),
         ("CC[N@]=C(C)C", vec![2], 0),
     ] {
-        let document = smiles::parse_str(source, Default::default()).unwrap();
-        let interpretation = document
-            .interpret(Default::default())
+        let interpretation = smiles::read(source, &Default::default())
             .unwrap_or_else(|error| panic!("{source}: {error}"));
         assert_eq!(
-            dropped(interpretation.report(), CENTER),
+            dropped(&interpretation, CENTER),
             omitted.iter().map(|&atom| vec![atom]).collect::<Vec<_>>(),
             "{source}"
         );
-        let messages = issue_messages(&interpretation.report().issues);
+        let messages = issue_messages(&interpretation.issues);
         for &atom in &omitted {
             assert!(
                 messages.contains(&center_message(atom)),
@@ -607,19 +598,19 @@ fn chirality_at_one_atom_of_a_multiple_bond_is_dropped_and_reported() {
             );
         }
         assert_eq!(
-            interpretation.topology().stereo_elements().count(),
+            interpretation.topology.stereo_elements().count(),
             kept,
             "{source}"
         );
     }
     // Marks at both atoms are the cis/trans notation OpenSMILES 6.3 proposes.
-    let error = smiles::to_topology("F[C@@H]=[C@H]F").unwrap_err();
+    let error = smiles::read("F[C@@H]=[C@H]F", &Default::default()).unwrap_err();
     assert_eq!(
         error.kind(),
         kekule::diagnostics::DiagnosticKind::Unsupported
     );
     // A saturated atom with three neighbors lacks one, often its hydrogen.
-    assert!(smiles::to_topology("C[C@](F)Cl").is_err());
+    assert!(smiles::read("C[C@](F)Cl", &Default::default()).is_err());
 }
 
 #[test]
@@ -658,22 +649,20 @@ fn cumulene_cis_trans_marks_are_read() {
         ("C/C(C)=C=C=C/C", 0, 1),
         ("C/C=C=C/C", 2, 0),
     ] {
-        let interpretation = smiles::parse_str(source, Default::default())
-            .unwrap()
-            .interpret(Default::default())
+        let interpretation = smiles::read(source, &Default::default())
             .unwrap_or_else(|error| panic!("{source}: {error}"));
         assert_eq!(
-            interpretation.topology().stereo_elements().count(),
+            interpretation.topology.stereo_elements().count(),
             0,
             "{source}"
         );
         assert_eq!(
-            dropped(interpretation.report(), UNPAIRED).len(),
+            dropped(&interpretation, UNPAIRED).len(),
             unpaired,
             "{source}"
         );
         assert_eq!(
-            dropped(interpretation.report(), DOUBLE_BOND).len(),
+            dropped(&interpretation, DOUBLE_BOND).len(),
             omitted,
             "{source}"
         );
@@ -707,21 +696,14 @@ fn ring_double_bond_eligibility_depends_on_size_not_carbon_endpoints() {
 
 #[test]
 fn small_ring_directional_marks_have_no_partner() {
-    let (cyclohexene, report) = smiles::parse_str(r"C1/C=C\CCC1", Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
-        .into_parts();
-    assert_eq!(cyclohexene.stereo_elements().count(), 0);
+    let report = smiles::read(r"C1/C=C\CCC1", &Default::default()).unwrap();
+    assert_eq!(report.topology.stereo_elements().count(), 0);
     assert_eq!(dropped(&report, UNPAIRED).len(), 2);
 
-    let (cyclooctene, report) = smiles::parse_str(r"C1/C=C\CCCCC1", Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
-        .into_parts();
+    let report = smiles::read(r"C1/C=C\CCCCC1", &Default::default()).unwrap();
     assert_eq!(report.created_stereo_elements.len(), 1);
-    let element = cyclooctene
+    let element = report
+        .topology
         .stereo_element(report.created_stereo_elements[0])
         .expect("created stereo element");
     assert!(matches!(element.kind, StereoElementKind::DoubleBond(_)));
@@ -745,11 +727,9 @@ fn nitrogen_configurations_that_invert_or_exchange_are_dropped_and_reported() {
         ("C[N@+](CC)(CCC)Cc1ccccc1", true),
         ("C[N@+]([O-])(CC)CCC", true),
     ] {
-        let document = smiles::parse_str(source, Default::default()).unwrap();
-        let interpretation = document
-            .interpret(Default::default())
+        let interpretation = smiles::read(source, &Default::default())
             .unwrap_or_else(|error| panic!("{source}: {error}"));
-        let molecule = interpretation.topology();
+        let molecule = &interpretation.topology;
         let nitrogens = molecule
             .atom_ids()
             .filter(|&atom| molecule.atom(atom).unwrap().element().symbol() == "N")
@@ -757,20 +737,17 @@ fn nitrogen_configurations_that_invert_or_exchange_are_dropped_and_reported() {
         let elements = molecule.stereo_elements().count();
         if kept {
             assert_eq!(elements, nitrogens.len(), "{source}");
-            assert!(
-                dropped(interpretation.report(), CENTER).is_empty(),
-                "{source}"
-            );
+            assert!(dropped(&interpretation, CENTER).is_empty(), "{source}");
         } else {
             assert_eq!(elements, 0, "{source}");
             assert_eq!(
-                dropped(interpretation.report(), CENTER),
+                dropped(&interpretation, CENTER),
                 (nitrogens.iter())
                     .map(|atom| vec![atom.index()])
                     .collect::<Vec<_>>(),
                 "{source}"
             );
-            let messages = issue_messages(&interpretation.report().issues);
+            let messages = issue_messages(&interpretation.issues);
             for atom in &nitrogens {
                 assert!(
                     messages.contains(&center_message(atom.index())),
@@ -825,16 +802,14 @@ fn configurations_at_atoms_that_are_no_stereocenters_are_dropped_and_reported() 
         ("O[C@@H]1C[C@H]2CC[C@@H]1C2", 0, 0, 3),
         ("O[C@H]1C[C@H]2CC[C@@H]1[C@H](O)C2", 0, 0, 4),
     ] {
-        let document = smiles::parse_str(source, Default::default()).unwrap();
-        let interpretation = document
-            .interpret(Default::default())
+        let interpretation = smiles::read(source, &Default::default())
             .unwrap_or_else(|error| panic!("{source}: {error}"));
-        let report = interpretation.report();
+        let report = &interpretation;
         assert_eq!(
             (
                 dropped(report, CENTER).len(),
                 dropped(report, DOUBLE_BOND).len(),
-                interpretation.topology().stereo_elements().count()
+                interpretation.topology.stereo_elements().count()
             ),
             (omitted, double_bonds, kept),
             "{source}"
@@ -888,13 +863,12 @@ fn bridgeheads_two_carbinols_fix_do_not_split_one_diol() {
 
 #[test]
 fn enhanced_groups_lose_the_centers_that_are_no_stereocenters() {
-    let document = smiles::parse_str(
+    let interpretation = smiles::read(
         "C1C[C@@H]2CC[C@H]1C2.C[C@H](N)C(=O)O |&1:2,5,&2:8|",
-        Default::default(),
+        &Default::default(),
     )
     .unwrap();
-    let interpretation = document.interpret(Default::default()).unwrap();
-    let topology = interpretation.topology();
+    let topology = &interpretation.topology;
     let [first, second] = [0, 1].map(|index| topology.molecule(index).unwrap().to_topology().0);
     assert_eq!(first.stereo_elements().count(), 0);
     assert_eq!(first.stereo_groups().count(), 0);

@@ -51,7 +51,7 @@
 //!
 //! // Two waters 2.9 Å apart, the first donating a hydrogen to the second
 //! // in heavy-atom mode (hydrogens implicit).
-//! let topology = std::sync::Arc::new(kekule::smiles::to_topology("O.O")?);
+//! let topology = std::sync::Arc::new(kekule::smiles::read("O.O", &Default::default())?.topology);
 //! let points = [Point3::new(0.0, 0.0, 0.0), Point3::new(2.9, 0.0, 0.0)];
 //! let positions = Positions::from_angstrom(points)?;
 //! let structure = Structure::new(topology.clone(), positions)?;

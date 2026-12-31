@@ -2,7 +2,7 @@
 
 use kekule::diagnostics::UnsupportedContent;
 use kekule::xyz::{
-    parse_str, XyzFrameSelection, XyzInterpretOptions, XyzParseOptions,
+    parse_str, read, XyzFrameSelection, XyzParseOptions, XyzReadOptions,
     XyzStructureSetInterpretOptions,
 };
 use libfuzzer_sys::fuzz_target;
@@ -20,18 +20,17 @@ fuzz_target!(|data: &[u8]| {
     ) else {
         return;
     };
-    let options = XyzInterpretOptions {
+    let options = XyzReadOptions {
         frame: XyzFrameSelection::First,
-        extra_columns: UnsupportedContent::Report,
-        ..XyzInterpretOptions::default()
+        lenient: true,
+        max_input_bytes: 64 * 1024,
+        max_atom_records: 4 * 1024,
+        ..XyzReadOptions::default()
     };
-    if let Ok(interpreted) = document.interpret(options) {
-        let topology = interpreted.topology();
+    if let Ok(read_input) = read(input, &options) {
+        let topology = read_input.structure.topology();
         assert_eq!(topology.atom_count(), document.frames()[0].atoms().len());
-        assert_eq!(
-            topology.bond_count(),
-            interpreted.report().inferred_bonds.len()
-        );
+        assert_eq!(topology.bond_count(), read_input.inferred_bonds.len());
     }
     let options = XyzStructureSetInterpretOptions {
         extra_columns: UnsupportedContent::Report,

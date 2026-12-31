@@ -20,7 +20,9 @@ use kekule::units::{Area, Length};
 /// index in their molecule.
 fn system() -> Arc<Topology> {
     let names = ["EOH", "BNZ", "HOH", "HOH", "NA"];
-    let molecules = kekule::smiles::to_topology("CCO.c1ccccc1.O.O.[Na+]").unwrap();
+    let molecules = kekule::smiles::read("CCO.c1ccccc1.O.O.[Na+]", &Default::default())
+        .unwrap()
+        .topology;
     let mut editor = TopologyEditor::new();
     let map = editor.append(&molecules).unwrap();
     let chains = [
@@ -161,7 +163,11 @@ fn edit_maps_agree_with_the_published_topology_through_structural_edits() {
                 .add_bond(atom(9), atom(10), BondOrder::Single)
                 .unwrap();
             editor
-                .append(&kekule::smiles::to_topology("CC").unwrap())
+                .append(
+                    &kekule::smiles::read("CC", &Default::default())
+                        .unwrap()
+                        .topology,
+                )
                 .unwrap();
         }),
         ("delete the ion, emptying its residue", |editor, atom| {
@@ -230,7 +236,11 @@ fn unedited_and_sourceless_drafts_report_identity_and_added_maps() {
     // A draft without a source maps only the atoms it added.
     let mut editor = TopologyEditor::new();
     editor
-        .append(&kekule::smiles::to_topology("CO").unwrap())
+        .append(
+            &kekule::smiles::read("CO", &Default::default())
+                .unwrap()
+                .topology,
+        )
         .unwrap();
     let (published, map) = editor.finish().unwrap();
     assert_eq!(map.source_atom_count(), 0);
@@ -367,7 +377,11 @@ fn untouched_residues_keep_their_source_atoms_in_a_draft() {
     // carbon after its source atoms before any edit touches the residue.
     let mut editor = TopologyEditor::new();
     let map = editor
-        .append(&kekule::smiles::to_topology("CCO").unwrap())
+        .append(
+            &kekule::smiles::read("CCO", &Default::default())
+                .unwrap()
+                .topology,
+        )
         .unwrap();
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor
@@ -693,7 +707,9 @@ fn split_fragments_equal_hand_built_molecules() {
     use std::collections::HashMap;
 
     // Atoms by SMILES position: H0 C1 F2 Cl3 C4 S5 C6 C7 H8 Br9 O10.
-    let parsed = kekule::smiles::to_topology("[H][C@](F)(Cl)[CH2]SC[C@@]([H])(Br)O").unwrap();
+    let parsed = kekule::smiles::read("[H][C@](F)(Cl)[CH2]SC[C@@]([H])(Br)O", &Default::default())
+        .unwrap()
+        .topology;
     let atoms = parsed.atom_ids().collect::<Vec<_>>();
     assert_eq!(atoms.len(), 11);
     let hydrogens = |index: usize| parsed.atom(atoms[index]).unwrap().hydrogens();
@@ -1281,7 +1297,11 @@ fn a_member_with_rewired_neighbor_lists_perceives_as_it_does_alone() {
     // and come back, which appends them to their atoms' neighbors. The
     // molecules stay one class, and the rewired member perceives as its own
     // copy does.
-    let source = Arc::new(kekule::smiles::to_topology("Oc1ccccc1.Oc1ccccc1").unwrap());
+    let source = Arc::new(
+        kekule::smiles::read("Oc1ccccc1.Oc1ccccc1", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let mut editor = source.edit();
     let atom = AtomIndex::new;
     for (bond, [a, b], away) in [(7, [7, 8], 9), (8, [8, 9], 11)] {

@@ -47,12 +47,9 @@ fn composition(molecule: Perceived<'_>) -> BTreeMap<AtomIdentity, usize> {
 }
 
 pub(crate) fn assert_output(source: Perceived<'_>, written: &str, canonical: Option<&str>) {
-    let document = smiles::parse_str(written, Default::default())
-        .expect("successful writer output must parse");
-    let restored = document
-        .interpret(Default::default())
-        .expect("writer output must interpret")
-        .into_topology();
+    let restored = smiles::read(written, &Default::default())
+        .expect("successful writer output must read")
+        .topology;
     assert!(
         restored.is_connected(),
         "one molecule must remain one component"

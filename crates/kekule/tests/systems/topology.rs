@@ -93,7 +93,9 @@ fn topology_subset_errors_expose_wrapped_causes() {
 #[test]
 fn per_class_values_expand_to_every_atom_in_atom_order() {
     // Water, sodium, water again: two unique molecules, three molecules.
-    let topology = kekule::smiles::to_topology("[H]O[H].[Na+].[H]O[H]").unwrap();
+    let topology = kekule::smiles::read("[H]O[H].[Na+].[H]O[H]", &Default::default())
+        .unwrap()
+        .topology;
     let unique = topology.unique_molecules();
     assert_eq!(unique.len(), 2);
     let values = [vec![1, 2, 3], vec![4]];

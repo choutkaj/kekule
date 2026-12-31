@@ -267,7 +267,7 @@ fn insufficient_ion_sites(requested: usize, placed: usize) -> AnalysisError {
 /// ```
 /// use kekule::{smiles, build::{self, BoxShape, BoxSizing, SolventOptions},
 ///     structure::{Structure, Positions}, units::Length};
-/// let mut structure = Structure::new(smiles::to_topology("[Na+]")?, Positions::zeros(1))?;
+/// let mut structure = Structure::new(smiles::read("[Na+]", &Default::default())?.topology, Positions::zeros(1))?;
 /// build::add_periodic_box(&mut structure, &BoxSizing::Padding {
 ///     padding: Length::from_nm(1.0), shape: BoxShape::Cube,
 /// })?;

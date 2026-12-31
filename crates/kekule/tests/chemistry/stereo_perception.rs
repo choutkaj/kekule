@@ -49,8 +49,9 @@ fn unit(a: V) -> V {
 }
 
 fn smiles(text: &str) -> Topology {
-    let molecule =
-        kekule::smiles::to_topology(text).unwrap_or_else(|error| panic!("{text}: {error}"));
+    let molecule = kekule::smiles::read(text, &Default::default())
+        .map(|read| read.topology)
+        .unwrap_or_else(|error| panic!("{text}: {error}"));
     Perception::of(&molecule).unwrap();
     molecule
 }
@@ -260,12 +261,12 @@ fn without_stereo(molecule: &Topology) -> Topology {
 }
 
 fn sdf(text: &str) -> (Topology, Vec<V>) {
-    let structure = kekule::sdf::parse_str(text, Default::default())
+    let structure = kekule::sdf::records(text.as_bytes(), &Default::default())
+        .next()
+        .expect("one record")
         .unwrap()
-        .records()[0]
-        .interpret(Default::default())
-        .unwrap()
-        .into_structure();
+        .molfile
+        .structure;
     first_molecule(&structure)
 }
 
@@ -840,7 +841,9 @@ fn quinine_keeps_its_five_configurations_from_3d() {
 }
 
 fn read(source: &str) -> Topology {
-    kekule::smiles::to_topology(source).unwrap_or_else(|error| panic!("{source}: {error}"))
+    kekule::smiles::read(source, &Default::default())
+        .map(|read| read.topology)
+        .unwrap_or_else(|error| panic!("{source}: {error}"))
 }
 
 /// Tetrahedral, nitrogen and double-bond candidate counts, with hydrogens

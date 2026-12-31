@@ -532,7 +532,11 @@ fn editing_one_geometry_of_a_shared_set_copies_that_geometry_alone() {
 
 #[test]
 fn a_rigid_move_carries_the_cell_so_atoms_keep_their_fractional_coordinates() {
-    let topology = Arc::new(kekule::smiles::to_topology("O.O.O.O.O.O").unwrap());
+    let topology = Arc::new(
+        kekule::smiles::read("O.O.O.O.O.O", &Default::default())
+            .unwrap()
+            .topology,
+    );
     let points = vec![
         Point3::new(0.3, 0.4, 0.5),
         Point3::new(1.7, -0.2, 2.1),
@@ -939,7 +943,9 @@ fn failed_and_empty_geometry_edits_keep_the_storage_shared() {
 #[test]
 fn structures_reject_rows_of_other_dimensions() {
     let structure = Structure::new(
-        kekule::smiles::to_topology("CO").unwrap(),
+        kekule::smiles::read("CO", &Default::default())
+            .unwrap()
+            .topology,
         Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();

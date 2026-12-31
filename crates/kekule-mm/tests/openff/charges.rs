@@ -5,7 +5,7 @@ use kekule::{smiles, topology::Topology};
 use kekule_mm::openff::{ForceField, LibraryCharges};
 
 fn molecule(s: &str) -> Topology {
-    smiles::to_topology(s).unwrap()
+    smiles::read(s, &Default::default()).unwrap().topology
 }
 
 #[test]

@@ -29,7 +29,7 @@
 //! use kekule::query::{AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryGraph};
 //! use kekule::{smarts, smiles, substructure};
 //!
-//! let target = smiles::to_topology("CCO")?;
+//! let target = smiles::read("CCO", &Default::default())?.topology;
 //! let perception = kekule::perception::Perception::of(&target)?;
 //! let target = kekule::perception::Perceived::new(&target, &perception)?;
 //! let parsed = smarts::parse_str("[#6]-[#8]", Default::default())?;

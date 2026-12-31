@@ -83,7 +83,9 @@ impl Potential for Bowl {
 
 fn structure(points: &[Point3]) -> Structure {
     Structure::new(
-        kekule::smiles::to_topology("CCO").unwrap(),
+        kekule::smiles::read("CCO", &Default::default())
+            .unwrap()
+            .topology,
         Positions::from_nm(points).unwrap(),
     )
     .unwrap()

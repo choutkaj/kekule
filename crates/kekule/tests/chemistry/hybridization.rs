@@ -22,7 +22,7 @@ use kekule::topology::AtomIndex;
 use Hybridization::{Sp, Sp2, Sp3, Sp3d, Sp3d2, Unspecified, S};
 
 fn perceived(text: &str) -> (Topology, Perception) {
-    let molecule = smiles::to_topology(text).unwrap();
+    let molecule = smiles::read(text, &Default::default()).unwrap().topology;
     let perception = Perception::of(&molecule).unwrap();
     (molecule, perception)
 }
@@ -58,7 +58,7 @@ fn with_bonds(
     order: BondOrder,
     pick: impl Fn(Element, Element) -> bool,
 ) -> (Topology, Perception) {
-    let molecule = smiles::to_topology(text).unwrap();
+    let molecule = smiles::read(text, &Default::default()).unwrap().topology;
     let mut editor = molecule.edit();
     for (id, bond) in molecule.bonds() {
         let (a, b) = bond.endpoints();
@@ -276,7 +276,9 @@ fn a_zero_order_bond_is_left_out_of_the_orbital_count() {
 fn radicals_are_read_as_represented() {
     // A carbon with three bonds and a fixed count of zero hydrogens keeps
     // its open valence: three orbitals, where RDKit would make it a radical.
-    let molecule = smiles::to_topology("CC(C)C").unwrap();
+    let molecule = smiles::read("CC(C)C", &Default::default())
+        .unwrap()
+        .topology;
     let mut editor = molecule.edit();
     editor
         .atom_mut(AtomIndex::new(1))
@@ -289,7 +291,7 @@ fn radicals_are_read_as_represented() {
 
 #[test]
 fn hybridization_needs_conjugation_and_hydrogen_counts() {
-    let molecule = smiles::to_topology("CC").unwrap();
+    let molecule = smiles::read("CC", &Default::default()).unwrap().topology;
     let empty = Perception::empty(&molecule);
     let error = atom_hybridizations(Perceived::new(&molecule, &empty).unwrap()).unwrap_err();
     assert_eq!(
@@ -303,7 +305,9 @@ fn hybridization_needs_conjugation_and_hydrogen_counts() {
     assert!(error.source().is_none());
 
     // Fixed counts need no valence perception.
-    let molecule = smiles::to_topology("[CH3][CH3]").unwrap();
+    let molecule = smiles::read("[CH3][CH3]", &Default::default())
+        .unwrap()
+        .topology;
     let perception = without_valence(&molecule);
     assert_eq!(of(&molecule, &perception), [Sp3, Sp3]);
 }

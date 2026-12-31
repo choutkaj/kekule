@@ -14,7 +14,7 @@
 //! ```
 //! use kekule::{perception::Perception, smiles};
 //!
-//! let phenol = smiles::to_topology("Oc1ccccc1")?;
+//! let phenol = smiles::read("Oc1ccccc1", &Default::default())?.topology;
 //! assert!(Perception::empty(&phenol).aromaticity().is_none());
 //!
 //! let perception = Perception::of(&phenol)?;

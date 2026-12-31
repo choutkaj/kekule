@@ -29,7 +29,7 @@ fn close(actual: f64, expected: f64) {
 /// coordinates from `points` (one copy's worth, offset per copy) or at the
 /// origin.
 fn parameterize(text: &str, copies: usize, points: Option<&[[f64; 3]]>) -> UffParameters {
-    let molecule = smiles::to_topology(text).unwrap();
+    let molecule = smiles::read(text, &Default::default()).unwrap().topology;
     parameterize_molecule(molecule, copies, points)
 }
 
@@ -339,7 +339,7 @@ fn dative_bonds_leave_a_metal_its_d_electrons() {
         ("[Rh](Cl)(P)(P)P", vec![(90, None, 4), (180, Some(1), 2)]),
         ("[Pd](P)(P)(P)P", vec![(109, None, 6)]),
     ] {
-        let molecule = smiles::to_topology(smiles).unwrap();
+        let molecule = smiles::read(smiles, &Default::default()).unwrap().topology;
         let mut editor = molecule.edit();
         for (id, bond) in molecule.bonds() {
             let (_, ligand) = bond.endpoints();

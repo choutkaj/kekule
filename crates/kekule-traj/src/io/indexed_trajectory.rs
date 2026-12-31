@@ -61,7 +61,7 @@ use super::{IndexedFileTrajectoryReader, TrajectoryFileFingerprint, TrajectoryFr
 /// ```no_run
 /// use kekule_traj::io::open_indexed_trajectory;
 ///
-/// let topology = kekule::smiles::to_topology("CC")?;
+/// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
 /// let trajectory = open_indexed_trajectory("Kinase/data/run.xtc", topology, Default::default())?
 ///     .into_indexed_trajectory();
 /// let copy = trajectory.clone();
@@ -256,7 +256,7 @@ impl IndexedTrajectory {
     /// ```no_run
     /// use kekule_traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
     ///
-    /// let topology = kekule::smiles::to_topology("CC")?;
+    /// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
     /// // The trajectory of a running simulation.
     /// let options = TrajectoryOpenOptions {
     ///     growing: true,
@@ -335,7 +335,7 @@ impl IndexedFileTrajectoryReader {
     /// ```no_run
     /// use kekule_traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
     ///
-    /// let topology = kekule::smiles::to_topology("CC")?;
+    /// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
     /// let options = TrajectoryOpenOptions {
     ///     growing: true,
     ///     ..Default::default()

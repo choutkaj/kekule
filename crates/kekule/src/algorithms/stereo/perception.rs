@@ -230,7 +230,7 @@ pub fn cleanup_stereo(
 /// use kekule::stereo::cleanup::plan_stereo_cleanup;
 ///
 /// // Neopentane's central carbon has four methyl groups: no stereocenter.
-/// let neopentane = smiles::to_topology("C[C@](C)(C)C")?;
+/// let neopentane = smiles::read("C[C@](C)(C)C", &Default::default())?.topology;
 /// let plan = plan_stereo_cleanup(&neopentane, Default::default())?;
 /// assert_eq!(plan.removed_elements.len(), neopentane.stereo_elements().count());
 /// # Ok::<(), Box<dyn std::error::Error>>(())

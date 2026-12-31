@@ -53,7 +53,11 @@ fn topology() -> Arc<Topology> {
 
 /// A carbon chain of another layout than [`topology`]'s.
 fn another_topology() -> Arc<Topology> {
-    Arc::new(kekule::smiles::to_topology(&"C".repeat(ATOMS)).unwrap())
+    Arc::new(
+        kekule::smiles::read(&"C".repeat(ATOMS), &Default::default())
+            .unwrap()
+            .topology,
+    )
 }
 
 /// A rotation by `angle` radians about the body diagonal (Rodrigues'

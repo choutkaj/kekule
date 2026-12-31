@@ -1,17 +1,14 @@
 //! The public SDF entry points that `crate::sdf` re-exports.
 
 use crate::diagnostics::FormatError;
-use crate::io::{
-    SdfDocument, SdfParseOptions, SdfRecordInterpretation, SdfRecords, SdfWriteInput,
-    SdfWriteOptions,
-};
+use crate::io::{SdfRead, SdfReadOptions, SdfRecords, SdfWriteInput, SdfWriteOptions};
 
-/// Assembles interpreted records, in order, into one structure set whose
+/// Assembles read records, in order, into one structure set whose
 /// geometries share the first record's topology, record `i` becoming geometry
 /// `i`. Sibling records never form a set implicitly, and the set states
 /// only what the records state.
 ///
-/// A record's data fields stay with its interpretation, and they become its
+/// A record's data fields stay with its read, and they become its
 /// geometry's own properties: each field named by a
 /// [`PropertyKey`](crate::properties::PropertyKey) that no record repeats.
 /// A field holds integers, reals, or booleans (`true`, `false`) when every
@@ -30,14 +27,11 @@ use crate::io::{
 /// use kekule::sdf;
 /// use kekule::structure::{Structure, Positions};
 ///
-/// let water = kekule::smiles::to_topology("O")?;
+/// let water = kekule::smiles::read("O", &Default::default())?.topology;
 /// let positions = Positions::from_angstrom(vec![Point3::new(0.0, 0.0, 0.0)])?;
 /// let structure = Structure::new(water, positions)?;
 /// let (text, _) = sdf::write([&structure, &structure], Default::default())?;
-/// let records = sdf::parse_str(&text, Default::default())?
-///     .records()
-///     .iter()
-///     .map(|record| record.interpret(Default::default()))
+/// let records = sdf::records(text.as_bytes(), &Default::default())
 ///     .collect::<Result<Vec<_>, _>>()?;
 /// let set = sdf::structure_set(&records)?;
 /// assert_eq!(set.len(), 2);
@@ -51,48 +45,38 @@ use crate::io::{
 /// when the records do not form a structure set: none, or differing
 /// topologies.
 pub fn structure_set<'a>(
-    records: impl IntoIterator<Item = &'a SdfRecordInterpretation>,
+    records: impl IntoIterator<Item = &'a SdfRead>,
 ) -> Result<crate::structure::StructureSet, FormatError> {
     crate::io::sdf_structure_set(records)
 }
 
-/// Streams the records of an SDF input from `reader`, each bounded by the
-/// record limits of `options`; [`SdfParseOptions::max_input_bytes`] does not
-/// apply.
+/// Reads the one record of an SDF input as one structure, with its data
+/// fields. The record must end with a `$$$$` line unless reading is
+/// [lenient](SdfReadOptions::lenient); [`records`] reads an input of
+/// several records.
+///
+/// # Errors
+///
+/// A [`FormatError`] of format
+/// [`Format::Sdf`](crate::diagnostics::Format::Sdf) naming record 1:
+/// kind [`DiagnosticKind::Syntax`](crate::diagnostics::DiagnosticKind::Syntax)
+/// for an input of no records or of more than one, a missing final `$$$$`
+/// line of a strict read, and a malformed data field;
+/// [`DiagnosticKind::Limit`](crate::diagnostics::DiagnosticKind::Limit)
+/// when the record exceeds `options`; and the errors of
+/// [`molfile::read`](crate::molfile::read) for its connection table.
+pub fn read(text: &str, options: &SdfReadOptions) -> Result<SdfRead, FormatError> {
+    crate::io::sdf::document::read_sdf(text, *options)
+}
+
+/// Streams the records of an SDF input from `reader`, each read as [`read`]
+/// reads a record and bounded by the record limits of `options`.
 ///
 /// Each item is one record or the failure of one record; reading resumes at
 /// the next `$$$$` delimiter after a malformed, oversized, or non-UTF-8
-/// record. Memory is bounded by one record.
-pub fn records<R: std::io::Read>(reader: R, options: SdfParseOptions) -> SdfRecords<R> {
-    SdfRecords::new(reader, options)
-}
-
-/// Parses every record of an SDF input, failing on the first malformed
-/// record. Use [`records`] to skip past malformed records instead.
-///
-/// # Errors
-///
-/// Returns the [`FormatError`] of the first record that fails: kind
-/// [`DiagnosticKind::Limit`](crate::diagnostics::DiagnosticKind::Limit)
-/// when the input or a record exceeds `options`, and the errors of
-/// [`molfile::parse_str`](crate::molfile::parse_str) for a malformed
-/// connection table or data field.
-pub fn parse_str(input: &str, options: SdfParseOptions) -> Result<SdfDocument, FormatError> {
-    crate::io::parse_sdf_document(input, options)
-}
-
-/// Reads and parses every record of an SDF input from `reader`.
-///
-/// # Errors
-///
-/// As [`parse_str`]. The configured byte limit is enforced while reading;
-/// a read failure or non-UTF-8 input fails with
-/// [`DiagnosticKind::Io`](crate::diagnostics::DiagnosticKind::Io).
-pub fn parse_reader(
-    reader: impl std::io::Read,
-    options: SdfParseOptions,
-) -> Result<SdfDocument, FormatError> {
-    crate::io::parse_sdf_reader(reader, options)
+/// record, or one that does not read. Memory is bounded by one record.
+pub fn records<R: std::io::Read>(reader: R, options: &SdfReadOptions) -> SdfRecords<R> {
+    SdfRecords::new(reader, *options)
 }
 
 /// Writes independent records in input order, with the
@@ -102,7 +86,7 @@ pub fn parse_reader(
 /// properties ([`SdfWriteOptions::molfile`]), counted over all records.
 ///
 /// Records convert from structures, structure views
-/// ([`SdfRecordSource::structure`](crate::sdf::SdfRecordSource::structure)), or interpreted records, which keep
+/// ([`SdfRecordSource::structure`](crate::sdf::SdfRecordSource::structure)), or read records, which keep
 /// their titles and data fields. A structure set (`sdf::write(&set,
 /// options)`) writes one record per geometry, which [`structure_set`] reads
 /// back with its properties; the set's own properties fail the write or are

@@ -16,7 +16,9 @@ use kekule::topology::{AtomIndex, AtomSelection};
 /// Five geometries of one pentanol backbone, each turned, moved and bent
 /// differently, so no two are related by a rigid motion.
 fn set() -> StructureSet {
-    let topology = kekule::smiles::to_topology("CCCCO").unwrap();
+    let topology = kekule::smiles::read("CCCCO", &Default::default())
+        .unwrap()
+        .topology;
     let base = [
         Point3::new(0.0, 0.0, 0.0),
         Point3::new(1.5, 0.1, 0.0),

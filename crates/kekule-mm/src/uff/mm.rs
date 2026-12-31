@@ -51,7 +51,7 @@ impl UffParameters {
     /// use kekule_potentials::{ComponentKey, Potential};
     ///
     /// // Hydrogen fluoride, H0 F1, at 0.092 nm.
-    /// let topology = smiles::to_topology("[H]F")?;
+    /// let topology = smiles::read("[H]F", &Default::default())?.topology;
     /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.092, 0.0, 0.0)];
     /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     ///
@@ -80,7 +80,7 @@ impl UffParameters {
     /// use kekule_mm::MmPotential;
     /// use kekule_potentials::{ComponentKey, Potential};
     ///
-    /// let topology = smiles::to_topology("[H][H]")?;
+    /// let topology = smiles::read("[H][H]", &Default::default())?.topology;
     /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)];
     /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     ///

@@ -30,7 +30,7 @@ impl Perception {
     /// ```
     /// use kekule::perception::Perception;
     ///
-    /// let topology = kekule::smiles::to_topology("c1ccccc1.c1ccccc1.[Na+]")?;
+    /// let topology = kekule::smiles::read("c1ccccc1.c1ccccc1.[Na+]", &Default::default())?.topology;
     /// let perception = Perception::of(&topology)?;
     /// let aromaticity = perception.aromaticity().expect("perceived");
     /// assert_eq!(aromaticity.atoms().len(), 12);
