@@ -444,41 +444,6 @@ fn implicit_carriers_match(mol: Perceived<'_>, element: &StereoElement) -> bool 
     }
 }
 
-/// The carrier `element`'s center traded, as `(had, holds)`, when it has
-/// `implicit_hydrogens` implicit hydrogens now: an implicit
-/// hydrogen it gained where it had a lone pair carrier stands there, as a
-/// new bond at a lone pair does, and a lone pair stands where the implicit
-/// hydrogen it lost was. `None` when its implicit-hydrogen carriers match or
-/// no such trade makes them match.
-pub(crate) fn traded_carrier(
-    element: &StereoElement,
-    implicit_hydrogens: usize,
-) -> Option<(StereoCarrier, StereoCarrier)> {
-    let StereoElementKind::Tetrahedral(stereo) = &element.kind else {
-        return None;
-    };
-    let count = |carrier: StereoCarrier| {
-        stereo
-            .carriers
-            .iter()
-            .filter(|held| **held == carrier)
-            .count()
-    };
-    let hydrogens = count(StereoCarrier::ImplicitHydrogen);
-    let lone_pairs = count(StereoCarrier::ImplicitLonePair);
-    match (implicit_hydrogens, hydrogens, lone_pairs) {
-        (1, 0, 1) => Some((
-            StereoCarrier::ImplicitLonePair,
-            StereoCarrier::ImplicitHydrogen,
-        )),
-        (0, 1, 0) => Some((
-            StereoCarrier::ImplicitHydrogen,
-            StereoCarrier::ImplicitLonePair,
-        )),
-        _ => None,
-    }
-}
-
 /// The implicit hydrogens of `atom`: installed, else its fixed count or the
 /// valence model's inference on the graph.
 fn implicit_hydrogens(mol: Perceived<'_>, atom: AtomIndex) -> Option<usize> {

@@ -395,7 +395,7 @@ fn add_hydrogens_to_molecule(
     }
 
     materialize_stereo_hydrogen_carriers(&mut editor, &added_by_parent).map_err(edit_failed)?;
-    let (published, _) = editor.publish().map_err(edit_failed)?;
+    let (published, _) = crate::normalization::finish_draft(editor).map_err(edit_failed)?;
     *molecule = published;
     Ok(report)
 }
@@ -523,7 +523,7 @@ pub(crate) fn remove_hydrogens_keeping(
     report.removed.sort_by_key(|entry| entry.hydrogen);
     report.retained.sort_by_key(|entry| entry.hydrogen);
     report.adjustments.sort_by_key(|entry| entry.parent);
-    let (published, edit_map) = editor.publish().map_err(edit_failed)?;
+    let (published, edit_map) = crate::normalization::finish_draft(editor).map_err(edit_failed)?;
     *molecule = published;
     report.edit_map = edit_map;
     Ok(report)

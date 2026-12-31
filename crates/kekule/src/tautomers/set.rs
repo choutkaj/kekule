@@ -394,7 +394,7 @@ impl<'a> Publisher<'a> {
                 }
             }
         }
-        let (molecule, map) = editor.publish()?;
+        let (molecule, map) = crate::normalization::finish_draft(editor)?;
         let mut atom_map = vec![None; molecule.atom_count()];
         for (source, published) in map.atoms().iter().enumerate() {
             if let (Some(published), true) = (published, source < self.input.atom_count()) {

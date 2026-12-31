@@ -1,4 +1,5 @@
 use kekule::diagnostics::EditErrorKind;
+use kekule::stereo::cleanup::prune_ineligible_stereo;
 use kekule::topology::{AtomIndex, BondIndex, PrunedStereo, Topology};
 
 use kekule::{
@@ -473,11 +474,13 @@ fn chemistry_edits_prune_stereo_whose_focus_they_remove() {
         editor
             .validate()
             .unwrap_or_else(|error| panic!("{name}: {error}"));
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(
             editor.take_pruned_stereo(),
             pruned(&source, [StereoElementId::new(0)]),
             "{name}"
         );
+        prune_ineligible_stereo(&mut editor);
         let (edited, _) = editor.finish().unwrap();
         assert_eq!(edited.stereo_elements().count(), 0, "{name}");
         if let Some(expected) = expected {
@@ -513,6 +516,7 @@ fn edits_that_leave_a_focus_outside_its_valences_prune_it_at_publication() {
     for (name, edit) in edits {
         let mut editor = source.edit();
         edit(&mut editor);
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(
             editor.take_pruned_stereo(),
             pruned(&source, [StereoElementId::new(0)]),
@@ -520,6 +524,7 @@ fn edits_that_leave_a_focus_outside_its_valences_prune_it_at_publication() {
         );
         let mut editor = source.edit();
         edit(&mut editor);
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(
             editor.finish().unwrap().0.stereo_elements().count(),
             0,
@@ -527,6 +532,7 @@ fn edits_that_leave_a_focus_outside_its_valences_prune_it_at_publication() {
         );
         let mut editor = source.edit();
         edit(&mut editor);
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(
             editor.finish().ok().unwrap().0.stereo_elements().count(),
             0,
@@ -552,6 +558,7 @@ fn publication_prunes_stereo_that_chemistry_edits_leave_without_a_focus() {
     ketone(&mut editor);
     // Nothing is pruned until the draft is checked.
     assert_eq!(editor.pruned_stereo(), []);
+    prune_ineligible_stereo(&mut editor);
     let (published, _) = editor.finish().unwrap();
     assert_eq!(published.stereo_elements().count(), 0);
     assert_eq!(canonical(&published), "CCC(C)=O");
@@ -596,13 +603,16 @@ fn publication_prunes_stereo_that_chemistry_edits_leave_without_a_focus() {
         } else {
             pruned(&source, [StereoElementId::new(0)])
         };
+        prune_ineligible_stereo(&mut unrepaired);
         assert_eq!(unrepaired.take_pruned_stereo(), expected, "{attached}");
         assert_eq!(draft.normalize_oxohalogens(), [chlorine]);
+        prune_ineligible_stereo(&mut draft);
         assert_eq!(
             draft.take_pruned_stereo(),
             pruned(&source, [StereoElementId::new(0)]),
             "{attached}"
         );
+        prune_ineligible_stereo(&mut draft);
         assert_eq!(draft.finish().unwrap().0.stereo_elements().count(), 0);
     }
 }
@@ -641,10 +651,12 @@ fn a_carrier_edit_that_repeats_a_terminal_ligand_prunes_the_center() {
     let source = molecule("F[C@H](Cl)Br");
     let mut editor = source.edit();
     set_element(&mut editor, 2, "F");
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
         pruned(&source, [StereoElementId::new(0)])
     );
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(canonical(&editor.finish().unwrap().0), "FC(F)Br");
 }
 
@@ -658,10 +670,12 @@ fn an_alkene_end_made_cumulated_loses_its_double_bond_stereo() {
         .bond_between(AtomIndex::new(0), AtomIndex::new(1))
         .unwrap();
     editor.set_bond_order(bond, BondOrder::Double).unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
         pruned(&source, [StereoElementId::new(0)])
     );
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(canonical(&editor.finish().unwrap().0), "C=C=CC");
 
     // A methyl made an ethyl keeps the double bond stereo.
@@ -672,7 +686,9 @@ fn an_alkene_end_made_cumulated_loses_its_double_bond_stereo() {
     editor
         .add_bond(AtomIndex::new(0), carbon, BondOrder::Single)
         .unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.take_pruned_stereo(), []);
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         canonical(&editor.finish().unwrap().0),
         canonical(&molecule("CC/C=C/C"))
@@ -689,10 +705,12 @@ fn opening_an_aziridine_prunes_its_nitrogen_center() {
         .unwrap();
     let mut editor = source.edit();
     editor.delete_bond(ring).unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
         pruned(&source, [StereoElementId::new(0)])
     );
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
 }
 
@@ -797,6 +815,7 @@ fn symmetry_cleanup_removes_a_center_an_edit_made_symmetric() {
         })
         .collect::<Vec<_>>();
     assert_eq!(asserted.len(), 1, "graph edits keep the center");
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.take_pruned_stereo(), asserted);
 
     let restated = restated_after_deletion("CCC[C@H](O)CC", 0);
@@ -969,11 +988,13 @@ fn edits_prune_a_center_their_symmetry_removes_however_far() {
         assert_eq!(source.stereo_elements().count(), 1, "{text}");
         let mut editor = source.edit();
         edit(&mut editor);
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(
             editor.take_pruned_stereo(),
             pruned(&source, [StereoElementId::new(0)]),
             "{text}: {name}"
         );
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(
             editor.finish().unwrap().0.stereo_elements().count(),
             0,
@@ -1005,7 +1026,9 @@ fn a_new_bond_at_a_lone_pair_takes_its_place() {
             .atom_mut(AtomIndex::new(center))
             .unwrap()
             .set_formal_charge(charge);
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(editor.take_pruned_stereo(), [], "{text}");
+        prune_ineligible_stereo(&mut editor);
         let after = center_element(&editor.finish().unwrap().0, center).unwrap();
         let (StereoElementKind::Tetrahedral(before), StereoElementKind::Tetrahedral(after)) =
             (&before.kind, &after.kind)
@@ -1029,6 +1052,7 @@ fn a_new_bond_at_a_lone_pair_takes_its_place() {
     editor
         .add_bond(AtomIndex::new(1), oxygen, BondOrder::Double)
         .unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
         pruned(&source, [StereoElementId::new(0)])
@@ -1065,7 +1089,9 @@ fn a_conversion_keeps_its_stereo_when_it_is_complete_at_the_check() {
             charges(&mut editor);
             single(&mut editor);
         }
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(editor.take_pruned_stereo(), [], "bond first: {bond_first}");
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(
             canonical(&editor.finish().unwrap().0),
             "CC[S@+](C)[O-]",
@@ -1081,6 +1107,7 @@ fn a_conversion_keeps_its_stereo_when_it_is_complete_at_the_check() {
         .atom_mut(AtomIndex::new(1))
         .unwrap()
         .set_hydrogens(kekule::molecule::ImplicitHydrogens::Fixed(0));
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
         pruned(&source, [StereoElementId::new(0)])
@@ -1094,7 +1121,9 @@ fn a_conversion_keeps_its_stereo_when_it_is_complete_at_the_check() {
         .atom_mut(AtomIndex::new(1))
         .unwrap()
         .set_formal_charge(1);
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.take_pruned_stereo(), []);
+    prune_ineligible_stereo(&mut editor);
     let (stepped, _) = editor.finish().unwrap();
     let mut editor = source.edit();
     editor
@@ -1103,12 +1132,14 @@ fn a_conversion_keeps_its_stereo_when_it_is_complete_at_the_check() {
             Atom::new(Element::from_symbol("N").unwrap()).with_formal_charge(1),
         )
         .unwrap();
+    prune_ineligible_stereo(&mut editor);
     let (one_step, _) = editor.finish().unwrap();
     assert_eq!(one_step.stereo_elements().count(), 1);
     assert_eq!(canonical(&stepped), canonical(&one_step));
     // Published as a neutral nitrogen, it has four bonds.
     let mut editor = source.edit();
     set_element(&mut editor, 1, "N");
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
 }
 
@@ -1123,6 +1154,7 @@ fn a_deleted_substituent_hands_its_place_to_the_hydrogen_it_leaves() {
             .atom_mut(AtomIndex::new(1))
             .unwrap()
             .set_hydrogens(Inferred);
+        prune_ineligible_stereo(&mut editor);
         editor.finish().unwrap().0
     };
     // An inferred count gains the hydrogen; a fixed one settles to it, and
@@ -1139,7 +1171,9 @@ fn a_deleted_substituent_hands_its_place_to_the_hydrogen_it_leaves() {
                 .unwrap()
                 .set_hydrogens(count);
         }
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(editor.take_pruned_stereo(), [], "{name}");
+        prune_ineligible_stereo(&mut editor);
         assert_eq!(canonical(&editor.finish().unwrap().0), expected, "{name}");
     }
     let mut editor = fixed.edit();
@@ -1154,6 +1188,7 @@ fn a_deleted_substituent_hands_its_place_to_the_hydrogen_it_leaves() {
         .atom_mut(AtomIndex::new(1))
         .unwrap()
         .set_hydrogens(Fixed(0));
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
         pruned(&fixed, [StereoElementId::new(0)])
@@ -1161,6 +1196,7 @@ fn a_deleted_substituent_hands_its_place_to_the_hydrogen_it_leaves() {
     let mut editor = inferred.edit();
     editor.delete_atom(AtomIndex::new(2)).unwrap();
     editor.delete_atom(AtomIndex::new(3)).unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
         pruned(&inferred, [StereoElementId::new(0)])
@@ -1188,25 +1224,31 @@ fn an_element_edit_that_makes_a_biaryl_ring_symmetric_prunes_its_axis() {
             ),
         )))
         .unwrap();
+    prune_ineligible_stereo(&mut editor);
     let (source, _) = editor.finish().unwrap();
     // Iodine made chlorine keeps the axis: each ring still has two
     // different ortho groups.
     let mut editor = source.edit();
     set_element(&mut editor, 15, "Cl");
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.take_pruned_stereo(), []);
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 1);
     // Chlorine made fluorine gives the first ring two fluorines, so the
     // axis has no configuration left.
     let mut editor = source.edit();
     set_element(&mut editor, 6, "F");
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
         pruned(&source, [StereoElementId::new(0)])
     );
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
     // An axis bond made double is no axis.
     let mut editor = source.edit();
     editor.set_bond_order(axis, BondOrder::Double).unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
         pruned(&source, [StereoElementId::new(0)])
@@ -1334,6 +1376,7 @@ fn equal_molecules_share_their_stereo_check_and_others_keep_their_own() {
     let mut editor = source.edit();
     set_element(&mut editor, 3, "Cl");
     set_element(&mut editor, 11, "Cl");
+    prune_ineligible_stereo(&mut editor);
     let (edited, _) = editor.finish().unwrap();
     let centers = edited
         .stereo_elements()

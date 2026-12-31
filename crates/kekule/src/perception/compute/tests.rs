@@ -1,9 +1,9 @@
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
 use crate::math::Point3;
+use crate::molecule::valence_model::ValenceViolation;
 use crate::perception::aromaticity::AromaticityOptions;
 use crate::perception::{
-    aromaticity as aromaticity_api, valence as valence_api,
-    valence::{ValenceOptions, ValenceViolation},
+    aromaticity as aromaticity_api, valence as valence_api, valence::ValenceOptions,
 };
 use crate::stereo as stereo_api;
 use crate::stereo::marks::{BondMark, BondMarkKind, MarkIssue, MarkWarning};

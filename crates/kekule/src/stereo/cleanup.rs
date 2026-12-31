@@ -22,6 +22,7 @@ mod geometry;
 mod nitrogen;
 mod perception;
 mod recheck;
+pub use recheck::prune_ineligible_stereo;
 pub(crate) use recheck::stereo_is_stale;
 mod symmetry;
 use eligibility::{

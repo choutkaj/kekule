@@ -217,8 +217,7 @@ pub fn cleanup_stereo(
             .remove_stereo_element(id)
             .expect("collected live stereo element");
     }
-    let (published, map) = editor
-        .publish()
+    let (published, map) = crate::normalization::finish_draft(editor)
         .map_err(crate::stereo::cleanup::error::could_not_finish)?;
     Ok((published, map, report))
 }

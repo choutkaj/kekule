@@ -6,6 +6,7 @@ use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::perception::{Perceived, Perception};
 use kekule::smiles as smiles_api;
+use kekule::stereo::cleanup::prune_ineligible_stereo;
 use kekule::stereo::coordinates::state_coordinate_stereo;
 use kekule::stereo::{self as stereo_api, AlleneStereo, StereoElementKind};
 use kekule::structure::{Positions, Structure};
@@ -342,7 +343,9 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
         .bond_between(AtomIndex::new(2), AtomIndex::new(3))
         .unwrap();
     editor.set_bond_order(bond, BondOrder::Single).unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.take_pruned_stereo().len(), 1);
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
     // An end's hydrogen made a methyl repeats a substituent.
     let mut editor = source.edit();
@@ -350,6 +353,7 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
     editor
         .add_bond(AtomIndex::new(1), carbon, BondOrder::Single)
         .unwrap();
+    prune_ineligible_stereo(&mut editor);
     let (edited, _) = editor.finish().unwrap();
     assert_eq!(
         edited.stereo_elements().count(),
@@ -363,7 +367,9 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
     editor
         .add_bond(AtomIndex::new(4), carbon, BondOrder::Single)
         .unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.take_pruned_stereo(), []);
+    prune_ineligible_stereo(&mut editor);
     let (edited, _) = editor.finish().unwrap();
     assert_eq!(allenes(&edited).len(), 1);
     // An end's single bond made double lengthens the chain to a butatriene.
@@ -372,10 +378,12 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
         .bond_between(AtomIndex::new(0), AtomIndex::new(1))
         .unwrap();
     editor.set_bond_order(bond, BondOrder::Double).unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.take_pruned_stereo().len(), 1);
     // Removing the middle atom ends the chain.
     let mut editor = source.edit();
     editor.delete_atom(AtomIndex::new(2)).unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.take_pruned_stereo().len(), 1);
     // A hexatriene's middle bond made single leaves two alkenes without
     // stereo.
@@ -385,6 +393,7 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
         .bond_between(AtomIndex::new(2), AtomIndex::new(3))
         .unwrap();
     editor.set_bond_order(bond, BondOrder::Single).unwrap();
+    prune_ineligible_stereo(&mut editor);
     assert_eq!(editor.take_pruned_stereo().len(), 1);
 }
 

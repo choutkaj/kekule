@@ -180,7 +180,10 @@ an enhanced stereo group. One validator checks every stereo element against
 its focus and carriers. `finish` compares the result with the source: a
 source element the result can no longer carry is pruned and reported, one
 whose carrier only moved follows it, and an invalid element set in the editor
-fails `finish`. Groups may span molecules; a `Molecule` and its copy restrict
+fails `finish`. Whether a carried element is still stereogenic is chemistry:
+`kekule_chem::stereo::cleanup::prune_ineligible_stereo` removes and reports
+the source elements chemistry edits left without a stereo focus, and a
+caller that changed chemistry runs it before `finish`. Groups may span molecules; a `Molecule` and its copy restrict
 a group to their own members. CIP
 descriptors are perceived, transactional, and report what cannot be ranked
 rather than treating it as a tie. The [stereo support](docs/stereo-support.md)
@@ -275,8 +278,9 @@ take effect in `finish`, which renumbers once. `finish` checks structural
 invariants and the canonical representation of source chemistry (bond
 endpoints, hierarchy, stereo carriers, owed hydrogens, oxohalogens as
 `[X+n]` with `[O-]`) and returns the editor with the error on failure;
-chemistry it does not check (stated valence) is reported by perception under
-strict valence validation. Appending fails as a whole on conflicting property
+chemistry it does not check (stated valence, stereo an edit left
+non-stereogenic) is reported by perception under strict valence validation
+or removed by the stereo cleanup of `kekule-chem`. Appending fails as a whole on conflicting property
 types.
 
 Chemistry kernels read topologies, never an editor. A kernel that rewrites

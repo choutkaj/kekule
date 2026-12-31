@@ -407,6 +407,7 @@ fn implicit_hydrogen_carriers_must_match_hydrogen_counts() {
         violations(&crate::molecule::validate_represented_stereo(editor.graph()).unwrap_err()),
         [mismatch]
     );
+    crate::stereo::cleanup::prune_ineligible_stereo(&mut editor);
     editor.validate().expect("the check prunes the element");
     assert_eq!(
         editor.take_pruned_stereo(),

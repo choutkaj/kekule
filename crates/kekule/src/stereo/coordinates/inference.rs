@@ -239,8 +239,7 @@ pub(super) fn publish_stereo_edit(
         .stereo_elements()
         .map(|(id, element)| (id, element.clone()))
         .collect::<Vec<_>>();
-    let (published, map) = editor
-        .publish()
+    let (published, map) = crate::normalization::finish_draft(editor)
         .map_err(crate::stereo::cleanup::error::could_not_finish)?;
     let ids = mapped_stereo_elements(
         before.iter().map(|(id, element)| (*id, element)),

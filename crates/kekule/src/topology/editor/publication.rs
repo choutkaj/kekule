@@ -10,7 +10,8 @@ use super::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
 
 impl TopologyEditor {
     /// Validates the draft and publishes it with dense indices, after
-    /// [`Self::prune_ineligible_stereo`], with the [`EditMap`] from draft
+    /// completing a pending stereo recheck
+    /// ([`Self::complete_stereo_recheck`]), with the [`EditMap`] from draft
     /// indices to published ones; on failure, returns the draft as it was
     /// with the error, for repair through [`DraftError::into_draft`].
     ///
@@ -47,8 +48,8 @@ impl TopologyEditor {
     }
 
     /// The error [`Self::finish`] would return, leaving the draft unchanged:
-    /// the draft is checked as [`Self::prune_ineligible_stereo`] would leave
-    /// it.
+    /// the draft is checked as completing a pending stereo recheck
+    /// ([`Self::complete_stereo_recheck`]) would leave it.
     ///
     /// # Errors
     ///
@@ -60,7 +61,7 @@ impl TopologyEditor {
     /// [`Self::finish`] for internal callers, which drop the draft on
     /// failure.
     pub(crate) fn publish(mut self) -> Result<(Topology, EditMap), EditError> {
-        self.prune_ineligible_stereo();
+        self.complete_structural_recheck();
         self.check()?;
         Ok(self.publish_validated())
     }
@@ -144,9 +145,9 @@ impl Draft for TopologyEditor {
     }
 
     fn check(&self) -> Result<(), EditError> {
-        if self.stereo_check_changes() {
+        if self.structural_recheck_changes() {
             let mut pruned = self.clone();
-            pruned.prune_ineligible_stereo();
+            pruned.complete_structural_recheck();
             return pruned.check();
         }
         self.debug_assert_storage();
@@ -165,7 +166,7 @@ impl Draft for TopologyEditor {
         // returns the draft as it was, its pending recheck included.
         if self.has_pending_stereo_recheck() {
             let mut pruned = self.clone();
-            pruned.prune_ineligible_stereo();
+            pruned.complete_structural_recheck();
             return match pruned.check() {
                 Ok(()) => Ok(pruned.publish_validated()),
                 Err(error) => Err(DraftError::new(error, self)),

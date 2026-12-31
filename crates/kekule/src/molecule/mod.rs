@@ -29,7 +29,7 @@
 mod atom_bond;
 mod element;
 mod element_reference;
-pub(crate) mod valence_model;
+pub mod valence_model;
 
 pub(crate) use crate::topology::graph::Graph;
 pub(crate) use crate::topology::validate_represented_stereo;

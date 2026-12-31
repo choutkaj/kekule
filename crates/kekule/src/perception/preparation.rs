@@ -156,7 +156,7 @@ fn separated(
     if editor.normalize_pnictogens(separation).is_empty() {
         return Ok(copy);
     }
-    let (separated, _) = editor.publish().map_err(|error| {
+    let (separated, _) = crate::normalization::finish_draft(editor).map_err(|error| {
         ChemistryError::new(
             ChemistryErrorKind::Edit,
             "Cannot separate the charges of pentavalent nitrogen and phosphorus.",

@@ -69,7 +69,7 @@ pub(crate) fn working_topology(editor: &mut TopologyEditor) -> &Topology {
 /// Finishes a reader's draft. A reader drops the draft on failure, so it
 /// prunes ineligible stereo in place first, which spares `finish` a copy.
 pub(crate) fn finish_draft(mut editor: TopologyEditor) -> Result<(Topology, EditMap), EditError> {
-    editor.prune_ineligible_stereo();
+    crate::stereo::cleanup::prune_ineligible_stereo(&mut editor);
     editor.finish().map_err(|error| error.into_parts().0)
 }
 

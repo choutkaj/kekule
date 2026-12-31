@@ -54,7 +54,9 @@ mod system;
 pub use classes::{MoleculeClass, ResidueClass};
 pub(crate) use editor::oxohalogen_rewrites;
 pub(crate) use editor::validate_represented_stereo;
-pub use editor::{AtomMut, EditMap, PrunedStereo, RepeatedSeparation, TopologyEditor};
+pub use editor::{
+    AtomMut, EditMap, PrunedStereo, RepeatedSeparation, StereoRecheck, TopologyEditor,
+};
 pub use hierarchy::HierarchyIdKind;
 pub(crate) use hierarchy::{Hierarchy, ResidueLabels};
 pub use hierarchy_views::{ChainView, ResidueView};

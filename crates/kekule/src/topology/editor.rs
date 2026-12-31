@@ -38,6 +38,7 @@ pub(crate) mod placement;
 mod pnictogens;
 mod publication;
 mod stereo;
+mod stereo_recheck;
 mod storage;
 mod working;
 
@@ -48,6 +49,7 @@ pub use pnictogens::RepeatedSeparation;
 pub(crate) use publication::oxohalogen_rewrites;
 pub(crate) use stereo::validate_represented_stereo;
 pub use stereo::PrunedStereo;
+pub use stereo_recheck::StereoRecheck;
 
 /// Transactional construction and editing of a [`Topology`].
 ///
@@ -818,7 +820,7 @@ impl TopologyEditor {
     /// order removes stereo assertions focused on this bond, and cumulene
     /// and allene assertions whose chain it breaks or lengthens; other
     /// stored stereo is rechecked when the draft is checked
-    /// ([`Self::prune_ineligible_stereo`]). Assigning the current order
+    /// ([`Self::stereo_recheck`]). Assigning the current order
     /// leaves the draft unchanged.
     ///
     /// # Errors

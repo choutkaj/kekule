@@ -53,7 +53,7 @@ pub enum PrunedStereo {
 }
 
 impl PrunedStereo {
-    fn of(element: &StereoElement) -> Self {
+    pub(super) fn of(element: &StereoElement) -> Self {
         match &element.kind {
             StereoElementKind::Tetrahedral(stereo) => Self::Tetrahedral {
                 center: stereo.center,
@@ -81,22 +81,25 @@ impl TopologyEditor {
     /// and a bond to an atom whose stereo has a lone pair takes the lone
     /// pair's place.
     ///
-    /// The stereo that chemistry edits made non-stereogenic is checked once
-    /// the edits are complete, by [`Self::take_pruned_stereo`] and at
-    /// publication ([`Self::prune_ineligible_stereo`]), so steps between two
-    /// checks through such a state, such as an S=O bond made single before
-    /// the charges of a sulfonium, keep it.
+    /// The stereo that chemistry edits left uncarriable is checked once the
+    /// edits are complete, by [`Self::take_pruned_stereo`] and at publication
+    /// ([`Self::complete_stereo_recheck`]), so steps between two checks
+    /// through such a state, such as an S=O bond made single before the
+    /// charges of a sulfonium, keep it. Stereo the edits made
+    /// non-stereogenic is chemistry, which
+    /// `kekule::stereo::cleanup::prune_ineligible_stereo` removes before the
+    /// draft is finished.
     pub fn pruned_stereo(&self) -> Vec<PrunedStereo> {
         self.pruned_values.iter().map(PrunedStereo::of).collect()
     }
 
-    /// Checks the stereo that chemistry edits made non-stereogenic
-    /// ([`Self::prune_ineligible_stereo`]), then returns
+    /// Completes a pending stereo recheck
+    /// ([`Self::complete_stereo_recheck`]), then returns
     /// [`Self::pruned_stereo`] and clears the record, so a caller can report
     /// one edit at a time.
     pub fn take_pruned_stereo(&mut self) -> Vec<PrunedStereo> {
         if self.has_pending_stereo_recheck() {
-            self.prune_ineligible_stereo();
+            self.complete_structural_recheck();
         }
         let pruned = self.pruned_stereo();
         self.take_pruned_record();

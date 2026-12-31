@@ -81,7 +81,7 @@ pub(super) fn stale_stereo(
             .remove_stereo_element(id)
             .expect("a cleared element is live");
     }
-    let (molecule, map) = editor.publish().map_err(error::publication)?;
+    let (molecule, map) = crate::normalization::finish_draft(editor).map_err(error::publication)?;
     let (own, dense): (Vec<_>, Vec<_>) =
         mapped_stereo_elements(projected.graph().stereo_elements(), &map, &molecule)
             .into_iter()
@@ -186,7 +186,9 @@ pub(super) fn canonical_key(
         if marked {
             mark_unwritable_bonds(&mut editor);
         }
-        projected = editor.publish().map_err(error::publication)?.0;
+        projected = crate::normalization::finish_draft(editor)
+            .map_err(error::publication)?
+            .0;
         perception = perceive_hydrogens(&projected)?;
         restore_aromaticity(&projected, &mut perception, &ends);
     }

@@ -954,7 +954,7 @@ pub(crate) fn interpret_molfile_document(
     // Publication renumbers stereo elements densely in their order, after
     // pruning what is no longer eligible; atoms and bonds are never deleted,
     // so they keep their source indices.
-    editor.prune_ineligible_stereo();
+    crate::stereo::cleanup::prune_ineligible_stereo(&mut editor);
     let stereo_ids = editor
         .stereo_element_ids()
         .enumerate()

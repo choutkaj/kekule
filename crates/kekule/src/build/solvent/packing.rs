@@ -269,7 +269,7 @@ pub(super) fn solvate(
             append(&mut editor, &ion, chain, component, &[name], index)?;
         }
     }
-    let (topology, map) = editor.publish().map_err(build_failure)?;
+    let (topology, map) = finish_pruned(editor).map_err(build_failure)?;
     // Added atoms clear velocities and forces, which cover the solute only,
     // and owner values, as the report lists.
     let mut source = structure.clone();
@@ -506,4 +506,13 @@ pub(super) fn not_fully_periodic() -> AnalysisError {
         AnalysisErrorKind::NotFullyPeriodic,
         "The cell is not periodic along all three axes.",
     )
+}
+
+/// Publishes a draft, after removing the stereo its chemistry edits left
+/// non-stereogenic.
+fn finish_pruned(
+    mut editor: crate::topology::TopologyEditor,
+) -> Result<(crate::topology::Topology, crate::topology::EditMap), crate::diagnostics::EditError> {
+    crate::stereo::cleanup::prune_ineligible_stereo(&mut editor);
+    editor.finish().map_err(|error| error.into_parts().0)
 }

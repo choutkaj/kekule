@@ -839,7 +839,7 @@ pub fn assign_bond_orders(
         atom.set_formal_charge(charge);
         atom.set_hydrogens(declaration);
     }
-    let (published, map) = staged.publish().map_err(apply_failed)?;
+    let (published, map) = crate::normalization::finish_draft(staged).map_err(apply_failed)?;
     let report = assignment.report(
         &sites.atoms,
         &sites.bonds,
@@ -964,7 +964,7 @@ pub fn assign_listed_bond_orders(
         atom.set_formal_charge(charge);
         atom.set_hydrogens(declaration);
     }
-    let (published, map) = staged.publish().map_err(apply_failed)?;
+    let (published, map) = crate::normalization::finish_draft(staged).map_err(apply_failed)?;
     let report = assignment.report(&sites, &bonds, |atom| atom_ids[atom], |bond| bond_ids[bond]);
     Ok((published, map, report))
 }

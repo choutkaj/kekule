@@ -72,7 +72,7 @@ fn enhanced_group_rejects_an_endpoint_shared_by_two_axes() {
 /// Findings of every kind, as their issues' messages read.
 #[test]
 fn findings_name_atoms_and_bonds_by_line() {
-    use crate::perception::valence::ValenceViolation;
+    use crate::molecule::valence_model::ValenceViolation;
     use crate::stereo::StereoElementId;
     let line = SourceLocation::at_line;
     let mut findings = vec![

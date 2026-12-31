@@ -857,6 +857,22 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** `ValenceViolation` moved from `perception::valence` to
+  `molecule::valence_model`, now a public module: the valence model of
+  represented chemistry defines it, and every public item has one path.
+- **Breaking:** `TopologyEditor::finish`, `validate`, and
+  `take_pruned_stereo` no longer prune stereo that chemistry edits left
+  non-stereogenic (a center an edit made degenerate, however far away, or a
+  focus outside its valences); they prune only what the draft can no longer
+  carry and trade a center's implicit hydrogen and lone pair. Call
+  `stereo::cleanup::prune_ineligible_stereo(&mut editor)`, which removes and
+  reports the rest, before `finish`. The editor's `stereo_recheck` gives
+  the pending comparison and `complete_stereo_recheck` applies it;
+  `trade_stereo_carriers` is public. The library's own edits call the step,
+  so its results are unchanged. Operations of the core crate that edit a
+  topology without handing out an editor (subsets, hierarchy views, appends)
+  keep stereo a cut makes non-stereogenic without removing its carriers; run
+  `stereo::cleanup::cleanup_stereo` on their results.
 - **Breaking:** The line formats read one record with one call,
   `read(text, &options)`, which returns the owner and its issues; reading is
   strict by default and an options field `lenient` allows what lenient

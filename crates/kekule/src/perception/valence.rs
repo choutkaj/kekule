@@ -7,7 +7,7 @@
 //! reached.
 mod open_valence;
 use crate::diagnostics::ChemistryError;
-pub use crate::molecule::valence_model::ValenceViolation;
+use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::valence_model::*;
 use crate::molecule::*;
 use crate::perception::Perception;

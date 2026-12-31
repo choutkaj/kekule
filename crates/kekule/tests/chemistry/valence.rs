@@ -1,9 +1,8 @@
 //! Valence perception failures and their violations.
 use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
+use kekule::molecule::valence_model::ValenceViolation;
 use kekule::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens};
-use kekule::perception::valence::{
-    self as valence_api, ValenceOptions, ValenceValidation, ValenceViolation,
-};
+use kekule::perception::valence::{self as valence_api, ValenceOptions, ValenceValidation};
 use kekule::perception::Perception;
 use kekule::stereo::{StereoElement, StereoElementId, StereoGroup, StereoGroupId};
 use kekule::topology::Topology;

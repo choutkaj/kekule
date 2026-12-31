@@ -154,8 +154,7 @@ pub fn standardize(
             .map_err(|error| super::error::publication(part.source, error))?;
         source_atoms.extend(part.atom_map);
     }
-    let (standard, _) = editor
-        .publish()
+    let (standard, _) = crate::normalization::finish_draft(editor)
         .map_err(|error| super::error::publication(0, error))?;
     Ok(Standardization {
         topology: standard,
@@ -472,8 +471,7 @@ impl Part {
             (editor.atom_mut(atom).expect("live atom")).set_hydrogens(declared);
         }
 
-        let (edited, map) = editor
-            .publish()
+        let (edited, map) = crate::normalization::finish_draft(editor)
             .map_err(|error| super::error::publication(self.source, error))?;
         let cleared = (molecule.stereo_elements())
             .filter(|(id, _)| !survives(&molecule, &map, &edited, *id))

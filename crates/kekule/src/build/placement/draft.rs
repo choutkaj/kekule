@@ -161,7 +161,7 @@ pub fn finish(
             LengthMismatch::new(Countable::Position, slots, positions.len()),
         )));
     }
-    let (published, map) = topology.publish().map_err(AnalysisError::edit)?;
+    let (published, map) = finish_pruned(topology).map_err(AnalysisError::edit)?;
     // Draft atoms in the order of the published topology's.
     let draft = map
         .inverse_atoms()
@@ -1265,4 +1265,13 @@ fn bond_length(a: Element, b: Element, order: BondOrder) -> Result<f64, Analysis
     ideal_bond_length(a, b, order)
         .map(Length::as_nm)
         .ok_or_else(|| unknown_bond_length(a, b))
+}
+
+/// Publishes a draft, after removing the stereo its chemistry edits left
+/// non-stereogenic.
+fn finish_pruned(
+    mut editor: crate::topology::TopologyEditor,
+) -> Result<(crate::topology::Topology, crate::topology::EditMap), crate::diagnostics::EditError> {
+    crate::stereo::cleanup::prune_ineligible_stereo(&mut editor);
+    editor.finish().map_err(|error| error.into_parts().0)
 }

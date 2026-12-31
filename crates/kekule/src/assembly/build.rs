@@ -190,7 +190,7 @@ impl Assembly {
         }
         // Appending onto an empty draft numbers the copies' atoms densely and
         // deletes none, so the published copies keep the draft's indices.
-        let (copied, appended) = editor.publish().map_err(edit_topology)?;
+        let (copied, appended) = finish_pruned(editor).map_err(edit_topology)?;
         debug_assert!(appended
             .atoms()
             .iter()
@@ -206,7 +206,7 @@ impl Assembly {
             .map_err(edit_topology)?;
         let disulfides =
             bond_disulfides(&links, &placed, &copied, &mut editor).map_err(edit_topology)?;
-        let (joined, map) = editor.publish().map_err(edit_topology)?;
+        let (joined, map) = finish_pruned(editor).map_err(edit_topology)?;
         let structure = copied.edited(joined, &map, &[]).map_err(edit)?;
         let correspondence =
             self.correspondence(topology, structure.shared_topology(), &placed, &map);
@@ -566,4 +566,13 @@ fn copy_name(id: &str, suffix: Option<&str>) -> String {
         Some(suffix) => format!("{id}-{suffix}"),
         None => id.to_owned(),
     }
+}
+
+/// Publishes a draft, after removing the stereo its chemistry edits left
+/// non-stereogenic.
+fn finish_pruned(
+    mut editor: crate::topology::TopologyEditor,
+) -> Result<(crate::topology::Topology, crate::topology::EditMap), crate::diagnostics::EditError> {
+    crate::stereo::cleanup::prune_ineligible_stereo(&mut editor);
+    editor.finish().map_err(|error| error.into_parts().0)
 }

@@ -289,8 +289,7 @@ impl ResonanceStructures<'_> {
                 .set_bond_order(id, order)
                 .expect("a source bond takes a contributor order");
         }
-        editor
-            .publish()
+        crate::normalization::finish_draft(editor)
             .map(|(topology, _)| topology)
             .map_err(crate::perception::error::contributor_publication)
     }
