@@ -5,15 +5,15 @@ use std::io::{BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use kekule::topology::Topology;
+use kekule_core::topology::Topology;
 
 use crate::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader,
 };
-use kekule::diagnostics::{LimitExceeded, Resource};
-use kekule::structure::{Geometry, StructureSet};
-use kekule::units::Time;
+use kekule_core::diagnostics::{LimitExceeded, Resource};
+use kekule_core::structure::{Geometry, StructureSet};
+use kekule_core::units::Time;
 
 use super::indexed_reader::{IndexFacts, IndexedSource};
 use super::limits::index_hard_capacity;

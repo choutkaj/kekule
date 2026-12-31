@@ -1,4 +1,4 @@
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 
 use super::{chain, descreening, radii, BornParameters, BornState, KEPT_PAIR_ATOMS};
 use crate::kernels::test_support::{

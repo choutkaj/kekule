@@ -1,0 +1,12 @@
+//! Topologies, hierarchies, structures, structure sets, selections, their
+//! editors, system building, and biological assemblies.
+
+#[path = "../support/mod.rs"]
+mod support;
+
+mod classification_edits;
+mod dense_storage;
+mod geometry_edits;
+mod set_geometries;
+mod structure_atoms;
+mod trajectories;

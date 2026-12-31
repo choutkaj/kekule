@@ -1,0 +1,1015 @@
+//! Clustering structure sets by radius, hierarchically, and around medoids,
+//! weighted by log weights or not, and the populations of the clusterings.
+
+use std::f64::consts::E;
+use std::sync::Arc;
+
+use kekule_analysis::alignment::{
+    self, fitted_rmsd, AlignmentGeometry, AtomCorrespondence, FitAtoms, SymmetricSelection,
+};
+use kekule_analysis::clustering::{
+    cluster_by_radius, cluster_hierarchical, cluster_k_medoids, AllPairs, Clustering, Cut,
+    Dendrogram, DistanceMatrix, Linkage,
+};
+use kekule_analysis::diagnostics::AnalysisErrorKind;
+use kekule_core::diagnostics::{Countable, GeometryErrorKind, IndexOutOfRange};
+use kekule_core::math::{Matrix3, Point3, RigidTransform, Vector3};
+use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::structure::{Geometry, Positions, StructureSet};
+use kekule_core::topology::{AtomSelection, Topology};
+use kekule_core::units::Length;
+
+use crate::errors::{
+    analysis_kind, assert_analysis_error, fit_failure, geometry_input_kind, item_cause,
+    pair_rmsd_failure,
+};
+
+/// One optional natural-log weight per geometry.
+type Weights = Vec<Option<f64>>;
+
+fn quarter_turn() -> RigidTransform {
+    RigidTransform::new(
+        Matrix3::from_columns(
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(-1.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        ),
+        Vector3::new(4.0, -2.0, 1.0),
+    )
+    .unwrap()
+}
+
+/// A chiral four-point shape, or its mirror image, optionally moved rigidly.
+fn shape(mirror: bool, moved: bool) -> Vec<Point3> {
+    let z = if mirror { -1.2 } else { 1.2 };
+    let points = [
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(2.0, 0.0, 0.0),
+        Point3::new(0.0, 1.5, 0.0),
+        Point3::new(0.5, 0.4, z),
+    ];
+    points
+        .into_iter()
+        .map(|point| {
+            if moved {
+                quarter_turn().transform_point(point)
+            } else {
+                point
+            }
+        })
+        .collect()
+}
+
+fn geometry(points: Vec<Point3>) -> Geometry {
+    Geometry::new(Positions::from_nm(points).unwrap())
+}
+
+/// A set of geometries at `members` and weights of their linear weights.
+fn conformers(
+    topology: impl Into<Arc<Topology>>,
+    members: impl IntoIterator<Item = (Vec<Point3>, f64)>,
+) -> (StructureSet, Weights) {
+    let (points, weights): (Vec<_>, Vec<_>) = members.into_iter().unzip();
+    let set = StructureSet::from_geometries(topology, points.into_iter().map(geometry)).unwrap();
+    let weights = given(&weights);
+    (set, weights)
+}
+
+/// The log weights of these linear weights.
+fn given(weights: &[f64]) -> Weights {
+    weights.iter().map(|weight| Some(weight.ln())).collect()
+}
+
+/// `weights` with every geometry outside `kept` left out.
+fn restricted(weights: &[Option<f64>], kept: &[usize]) -> Weights {
+    (0..weights.len())
+        .map(|geometry| weights[geometry].filter(|_| kept.contains(&geometry)))
+        .collect()
+}
+
+/// Asserts that each value is within a few ulps of its expected value.
+fn assert_close(actual: &[f64], expected: &[f64]) {
+    assert_eq!(actual.len(), expected.len());
+    for (actual, expected) in actual.iter().zip(expected) {
+        assert!(
+            (actual - expected).abs() <= 4.0 * f64::EPSILON * expected.abs().max(1.0),
+            "{actual} != {expected}"
+        );
+    }
+}
+
+/// The log populations of `clustering` under `weights`, every cluster
+/// populated.
+fn log_populations(clustering: &Clustering, weights: &[Option<f64>]) -> Vec<f64> {
+    clustering
+        .log_populations(weights)
+        .unwrap()
+        .into_iter()
+        .map(Option::unwrap)
+        .collect()
+}
+
+/// Shape A, A moved, its mirror B, and B moved, weighted 1, 3, 2, 1.
+fn two_shapes() -> (Arc<Topology>, StructureSet, Weights) {
+    let topology = Arc::new(
+        kekule_chem::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
+    );
+    let members = [
+        (shape(false, false), 1.0),
+        (shape(false, true), 3.0),
+        (shape(true, false), 2.0),
+        (shape(true, true), 1.0),
+    ];
+    let (set, weights) = conformers(Arc::clone(&topology), members);
+    (topology, set, weights)
+}
+
+/// The fitted RMSD between the two shapes.
+fn shape_distance(set: &StructureSet, atoms: &AtomSelection) -> f64 {
+    alignment::fit(
+        set.get(0).unwrap(),
+        set.get(2).unwrap(),
+        atoms,
+        Default::default(),
+    )
+    .unwrap()
+    .rmsd
+    .as_nm()
+}
+
+/// A clustering of every geometry.
+fn clustering(assignments: &[usize], representatives: &[usize]) -> Clustering {
+    Clustering::new(
+        assignments.iter().copied().map(Some).collect(),
+        representatives.to_vec(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn radius_clustering_groups_members_around_the_heaviest_leaders() {
+    let (topology, set, weights) = two_shapes();
+    let atoms = AtomSelection::all(Arc::clone(&topology));
+    let distance = shape_distance(&set, &atoms);
+    let radius = |factor: f64| Length::from_nm(distance * factor);
+
+    // By descending weight the moved A (3) leads, then B (2) founds its own
+    // cluster; the remaining members join the cluster of their shape.
+    let clusters = cluster_by_radius(
+        &set,
+        radius(0.5),
+        &atoms,
+        Some(&weights),
+        Default::default(),
+    )
+    .unwrap();
+    assert_eq!(clusters, clustering(&[0, 0, 1, 1], &[1, 2]));
+    assert_eq!(clusters.members(1).collect::<Vec<_>>(), [2, 3]);
+    // The clusters' populations sum their samples' weights: 1 + 3 and 2 + 1
+    // of 7.
+    assert_close(
+        &log_populations(&clusters, &weights),
+        &[(4.0_f64 / 7.0).ln(), (3.0_f64 / 7.0).ln()],
+    );
+    // Unweighted, the set visits its geometries in geometry order: A leads,
+    // then B founds the second cluster.
+    assert_eq!(
+        cluster_by_radius(&set, radius(0.5), &atoms, None, Default::default()).unwrap(),
+        clustering(&[0, 0, 1, 1], &[0, 2])
+    );
+    // A radius reaching the other shape leaves one cluster.
+    assert_eq!(
+        cluster_by_radius(
+            &set,
+            radius(2.0),
+            &atoms,
+            Some(&weights),
+            Default::default()
+        )
+        .unwrap(),
+        clustering(&[0, 0, 0, 0], &[1])
+    );
+    // Geometries that are not samples are in no cluster.
+    let some = restricted(&weights, &[0, 2, 3]);
+    let partial =
+        cluster_by_radius(&set, radius(0.5), &atoms, Some(&some), Default::default()).unwrap();
+    assert_eq!(
+        partial,
+        Clustering::new(vec![Some(1), None, Some(0), Some(0)], vec![2, 0]).unwrap()
+    );
+    // Weights of another set are refused.
+    assert_eq!(
+        geometry_input_kind(cluster_by_radius(
+            &set,
+            radius(0.5),
+            &atoms,
+            Some(&[Some(0.0); 3]),
+            Default::default()
+        )),
+        GeometryErrorKind::LogWeightCount {
+            geometries: 4,
+            log_weights: 3,
+        }
+    );
+
+    let empty = StructureSet::new(Arc::clone(&topology));
+    assert_eq!(
+        cluster_by_radius(&empty, radius(0.5), &atoms, None, Default::default()).unwrap(),
+        clustering(&[], &[])
+    );
+}
+
+#[test]
+fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
+    let (topology, set, weights) = two_shapes();
+    let atoms = AtomSelection::all(Arc::clone(&topology));
+    let weights = Some(weights.as_slice());
+    for value in [-1.0, f64::NAN, f64::INFINITY] {
+        assert_analysis_error(
+            cluster_by_radius(
+                &set,
+                Length::from_nm(value),
+                &atoms,
+                weights,
+                Default::default(),
+            ),
+            AnalysisErrorKind::InvalidOption,
+            "The clustering radius is negative or not finite.",
+        );
+    }
+    let radius = Length::from_nm(0.1);
+    let two_atoms =
+        AtomSelection::from_atoms(Arc::clone(&topology), topology.atom_ids().take(2)).unwrap();
+    assert_eq!(
+        fit_failure(cluster_by_radius(
+            &set,
+            radius,
+            &two_atoms,
+            weights,
+            Default::default()
+        ))
+        .kind(),
+        &AnalysisErrorKind::InsufficientSelectedAtoms {
+            selected: 2,
+            minimum: 3,
+        }
+    );
+
+    // The collinear member is placed second and cannot be fitted.
+    let collinear = (0..4)
+        .map(|index| Point3::new(f64::from(index), 0.0, 0.0))
+        .collect();
+    let (degenerate, weights) = conformers(
+        Arc::clone(&topology),
+        [(shape(false, false), 2.0), (collinear, 1.0)],
+    );
+    assert_eq!(
+        item_cause(
+            &fit_failure(cluster_by_radius(
+                &degenerate,
+                radius,
+                &atoms,
+                Some(&weights),
+                Default::default()
+            )),
+            1
+        )
+        .kind(),
+        &AnalysisErrorKind::DegenerateGeometry {
+            geometry: AlignmentGeometry::Moving,
+        }
+    );
+}
+
+#[test]
+fn symmetric_radius_clustering_merges_rotamers() {
+    // Acetate and a copy with its oxygens exchanged, lifted out of the plane
+    // so no rotation exchanges them.
+    let topology = Arc::new(
+        kekule_chem::smiles::read("CC(=O)[O-]", &Default::default())
+            .unwrap()
+            .topology,
+    );
+    let acetate = |o2: f64, o3: f64| {
+        vec![
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(0.15, 0.0, 0.0),
+            Point3::new(0.22, o2, 0.05),
+            Point3::new(0.22, o3, 0.05),
+        ]
+    };
+    let (set, weights) = conformers(
+        Arc::clone(&topology),
+        [(acetate(0.11, -0.11), 1.0), (acetate(-0.11, 0.11), 1.0)],
+    );
+    let all = AtomSelection::all(Arc::clone(&topology));
+    let radius = Length::from_nm(0.01);
+    assert_eq!(
+        cluster_by_radius(&set, radius, &all, Some(&weights), Default::default()).unwrap(),
+        clustering(&[0, 1], &[0, 1])
+    );
+    let symmetric = SymmetricSelection::new(&all).unwrap();
+    let rotamers =
+        cluster_by_radius(&set, radius, &symmetric, Some(&weights), Default::default()).unwrap();
+    assert_eq!(rotamers, clustering(&[0, 0], &[0]));
+    // The one cluster holds the whole population.
+    assert_eq!(rotamers.log_populations(&weights).unwrap(), [Some(0.0)]);
+}
+
+#[test]
+fn a_heavier_sample_in_no_cluster_leaves_the_cluster_populations_exact() {
+    // Geometry 2 outweighs the clustered ones by e^(10^16) and is in no
+    // cluster, so the clusters weigh 1 and e among themselves.
+    let clustering = Clustering::new(vec![Some(0), Some(1), None], vec![0, 1]).unwrap();
+    let weights = [Some(0.0), Some(1.0), Some(1e16)];
+    let expected = [1.0 / (1.0 + E), E / (1.0 + E)];
+    let probabilities = log_populations(&clustering, &weights)
+        .into_iter()
+        .map(f64::exp)
+        .collect::<Vec<_>>();
+    assert_close(&probabilities, &expected);
+}
+
+#[test]
+fn cluster_populations_sum_their_members_weights() {
+    let (_, mut set, weights) = two_shapes();
+    let key = PropertyKey::new("source").unwrap();
+    set.properties_mut()
+        .insert(key.clone(), PropertyValue::Int(7))
+        .unwrap();
+
+    let clusters = clustering(&[0, 0, 1, 1], &[1, 2]);
+    // Each log population sums the weights 1 + 3 and 2 + 1 of 7.
+    assert_close(
+        &log_populations(&clusters, &weights),
+        &[(4.0_f64 / 7.0).ln(), (3.0_f64 / 7.0).ln()],
+    );
+    // Selecting the representatives keeps their geometries and the set's
+    // values.
+    let kept = set
+        .select(clusters.representatives().iter().copied())
+        .unwrap();
+    assert!(kept.topology().shares_layout(set.topology()));
+    for (cluster, representative) in [(0, 1), (1, 2)] {
+        assert_eq!(
+            kept.get(cluster).unwrap().positions(),
+            set.get(representative).unwrap().positions()
+        );
+    }
+    assert_eq!(kept.properties().get(&key), Some(&PropertyValue::Int(7)));
+
+    // Log weights of another set are refused.
+    assert_eq!(
+        geometry_input_kind(clusters.log_populations(&[Some(0.0); 3])),
+        GeometryErrorKind::LogWeightCount {
+            geometries: 4,
+            log_weights: 3,
+        }
+    );
+    assert_eq!(
+        geometry_input_kind(clusters.log_populations(&[Some(0.0), Some(f64::NAN), None, None])),
+        GeometryErrorKind::NonFiniteLogWeight { geometry: 1 }
+    );
+    // Weights of e^1000, beyond `f64::MAX`, sum without overflow: the first
+    // cluster weighs 2 e^1000 against e^999.
+    let huge = [Some(1000.0), Some(1000.0), Some(999.0)];
+    let total = (2.0 + (-1.0_f64).exp()).ln();
+    assert_close(
+        &log_populations(&clustering(&[0, 0, 1], &[0, 2]), &huge),
+        &[2.0_f64.ln() - total, -1.0 - total],
+    );
+}
+
+#[test]
+fn clusters_give_populations_and_geometries_by_cluster() {
+    // Clusters of weights 1, 3 + 1, and 2; geometry 4 in none.
+    let clusters = Clustering::new(
+        vec![Some(0), Some(1), Some(2), Some(1), None],
+        vec![0, 1, 2],
+    )
+    .unwrap();
+    let weights = given(&[1.0, 3.0, 2.0, 1.0, 100.0]);
+    // Geometry 4 is in no cluster, so it is left out of the total.
+    assert_close(
+        &log_populations(&clusters, &weights),
+        &[1.0 / 7.0, 4.0 / 7.0, 2.0 / 7.0].map(f64::ln),
+    );
+    assert_eq!(clusters.geometries_of(&[1, 0]).unwrap(), [1, 3, 0]);
+    assert_eq!(
+        analysis_kind(clusters.geometries_of(&[3])),
+        AnalysisErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Cluster, 3, 3))
+    );
+    // A cluster without weighted members has no population.
+    let some = restricted(&weights, &[1, 2, 3]);
+    assert_eq!(
+        clusters.log_populations(&some).unwrap()[0],
+        None,
+        "cluster 0 has no samples"
+    );
+}
+
+#[test]
+fn clusterings_contain_their_representatives() {
+    let valid = Clustering::new(vec![Some(0), Some(1), Some(0)], vec![2, 1]).unwrap();
+    assert_eq!(valid.len(), 3);
+    assert_eq!(valid.cluster_count(), 2);
+    assert_eq!(valid.cluster_of(2), Some(0));
+    assert_eq!(valid.cluster_of(5), None);
+    assert_eq!(valid.representative(0), Some(2));
+    assert_eq!(valid.representatives(), [2, 1]);
+    assert_eq!(valid.members(0).collect::<Vec<_>>(), [0, 2]);
+    assert_eq!(valid.members(5).count(), 0);
+    assert_eq!(valid.sizes(), [2, 1]);
+    assert!(Clustering::new(Vec::new(), Vec::new()).unwrap().is_empty());
+
+    for (cluster_of, representatives, error, message) in [
+        (
+            vec![Some(0), Some(2)],
+            vec![0, 1],
+            AnalysisErrorKind::ClusterOutOfRange {
+                geometry: 1,
+                cluster: 2,
+                clusters: 2,
+            },
+            "Geometry 1 is in cluster 2, which has no representative.",
+        ),
+        (
+            vec![Some(0), Some(1)],
+            vec![0, 3],
+            AnalysisErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 3, 2)),
+            "Geometry 3 does not exist. There are 2 geometries.",
+        ),
+        // A cluster whose representative belongs elsewhere would be empty.
+        (
+            vec![Some(0), Some(0)],
+            vec![0, 1],
+            AnalysisErrorKind::RepresentativeNotMember {
+                cluster: 1,
+                geometry: 1,
+            },
+            "Geometry 1 represents cluster 1 but is not in it.",
+        ),
+        (
+            vec![Some(0), None],
+            vec![1],
+            AnalysisErrorKind::RepresentativeNotMember {
+                cluster: 0,
+                geometry: 1,
+            },
+            "Geometry 1 represents cluster 0 but is not in it.",
+        ),
+    ] {
+        let actual = Clustering::new(cluster_of, representatives).unwrap_err();
+        assert_eq!(actual.kind(), &error);
+        assert_eq!(actual.to_string(), message);
+    }
+}
+
+/// Condensed distances between points on a line, in nanometers.
+fn line_distances(points: &[f64]) -> DistanceMatrix {
+    let mut values = Vec::new();
+    for (index, first) in points.iter().enumerate() {
+        for second in &points[index + 1..] {
+            values.push((second - first).abs());
+        }
+    }
+    DistanceMatrix::from_condensed(points.len(), values).unwrap()
+}
+
+/// Points at 0, 1, 4, 10, and 11.5 nm: two tight pairs and a point nearer
+/// the first pair.
+fn five_points() -> DistanceMatrix {
+    line_distances(&[0.0, 1.0, 4.0, 10.0, 11.5])
+}
+
+/// Three members whose summed distances exceed `f64::MAX` nm: 2.3e308 from
+/// member 0, 2.1e308 from member 1, and 2.0e308 from member 2.
+fn huge_distances() -> DistanceMatrix {
+    DistanceMatrix::from_condensed(3, vec![1.2e308, 1.1e308, 0.9e308]).unwrap()
+}
+
+/// Each merge as (clusters, height in nm, size).
+fn merges(dendrogram: &Dendrogram) -> Vec<([usize; 2], f64, usize)> {
+    dendrogram
+        .merges()
+        .iter()
+        .map(|merge| (merge.clusters(), merge.height().as_nm(), merge.size()))
+        .collect()
+}
+
+#[test]
+fn distance_matrices_store_each_unordered_pair_once() {
+    let matrix = DistanceMatrix::from_condensed(3, vec![1.0, 2.0, 3.0]).unwrap();
+    assert_eq!(matrix.member_count(), 3);
+    assert_eq!(matrix.condensed(), &[1.0, 2.0, 3.0][..]);
+    for (first, second, expected) in [
+        (0, 1, 1.0),
+        (1, 0, 1.0),
+        (0, 2, 2.0),
+        (2, 1, 3.0),
+        (2, 2, 0.0),
+    ] {
+        assert_eq!(matrix.get(first, second), Some(Length::from_nm(expected)));
+    }
+    assert_eq!(matrix.get(3, 0), None);
+
+    assert_eq!(
+        analysis_kind(DistanceMatrix::from_condensed(3, vec![1.0, 2.0])),
+        AnalysisErrorKind::CondensedLength {
+            members: 3,
+            expected: 3,
+            actual: 2,
+        }
+    );
+    for invalid in [-1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            analysis_kind(DistanceMatrix::from_condensed(3, vec![1.0, invalid, 3.0])),
+            AnalysisErrorKind::InvalidDistance { index: 1 }
+        );
+    }
+    assert_eq!(
+        analysis_kind(DistanceMatrix::from_condensed(usize::MAX, Vec::new())),
+        AnalysisErrorKind::MatrixTooLarge {
+            members: usize::MAX
+        }
+    );
+    for members in [0, 1] {
+        let trivial = DistanceMatrix::from_condensed(members, Vec::new()).unwrap();
+        assert_eq!(trivial.dendrogram(Linkage::Average).merges().len(), 0);
+    }
+}
+
+#[test]
+fn dendrograms_merge_the_closest_clusters_under_each_linkage() {
+    // Members are clusters 0-4; merges create 5-8. Heights derived by hand:
+    // single takes the closest pair between clusters, complete the
+    // farthest, and average the mean over all pairs.
+    let matrix = five_points();
+    assert_eq!(
+        merges(&matrix.dendrogram(Linkage::Single)),
+        [
+            ([0, 1], 1.0, 2),
+            ([3, 4], 1.5, 2),
+            ([2, 5], 3.0, 3),
+            ([6, 7], 6.0, 5)
+        ]
+    );
+    assert_eq!(
+        merges(&matrix.dendrogram(Linkage::Complete)),
+        [
+            ([0, 1], 1.0, 2),
+            ([3, 4], 1.5, 2),
+            ([2, 5], 4.0, 3),
+            ([6, 7], 11.5, 5)
+        ]
+    );
+    let average = matrix.dendrogram(Linkage::Average);
+    assert_eq!(average.member_count(), 5);
+    assert_eq!(
+        merges(&average)[..3],
+        [([0, 1], 1.0, 2), ([3, 4], 1.5, 2), ([2, 5], 3.5, 3)]
+    );
+    // The mean of the six distances between {0, 1, 4} and {10, 11.5} is
+    // 54.5 / 6 = 109 / 12.
+    let last = average.merges()[3];
+    assert_eq!((last.clusters(), last.size()), ([6, 7], 5));
+    assert!((last.height().as_nm() - 109.0 / 12.0).abs() <= 1.0e-12);
+
+    // Equal distances merge deterministically, keeping the earlier pair.
+    let even = line_distances(&[0.0, 1.0, 2.0]).dendrogram(Linkage::Single);
+    assert_eq!(merges(&even), [([0, 1], 1.0, 2), ([2, 3], 1.0, 3)]);
+}
+
+#[test]
+fn average_linkage_heights_stay_finite_for_the_largest_finite_distances() {
+    // The mean of equal distances is that distance, however close to
+    // `f64::MAX`.
+    let matrix = DistanceMatrix::from_condensed(3, vec![1.0e308; 3]).unwrap();
+    let dendrogram = matrix.dendrogram(Linkage::Average);
+    assert_eq!(
+        merges(&dendrogram),
+        [([0, 1], 1.0e308, 2), ([2, 3], 1.0e308, 3)]
+    );
+    assert_eq!(
+        dendrogram
+            .cut(Cut::Height(Length::from_nm(1.1e308)))
+            .unwrap(),
+        [0, 0, 0]
+    );
+}
+
+#[test]
+fn dendrogram_cuts_apply_merges_by_height_or_cluster_count() {
+    let dendrogram = five_points().dendrogram(Linkage::Average);
+    let count = |clusters| dendrogram.cut(Cut::Count(clusters));
+    assert_eq!(count(1).unwrap(), [0, 0, 0, 0, 0]);
+    assert_eq!(count(2).unwrap(), [0, 0, 0, 1, 1]);
+    assert_eq!(count(3).unwrap(), [0, 0, 1, 2, 2]);
+    assert_eq!(count(5).unwrap(), [0, 1, 2, 3, 4]);
+    for requested in [0, 6] {
+        assert_eq!(
+            analysis_kind(count(requested)),
+            AnalysisErrorKind::InvalidClusterCount {
+                requested,
+                members: 5,
+            }
+        );
+    }
+    // Height cuts are inclusive.
+    let height = |value| dendrogram.cut(Cut::Height(Length::from_nm(value)));
+    assert_eq!(height(1.5).unwrap(), [0, 0, 1, 2, 2]);
+    assert_eq!(height(0.5).unwrap(), [0, 1, 2, 3, 4]);
+    assert_eq!(height(100.0).unwrap(), [0, 0, 0, 0, 0]);
+    for invalid in [-1.0, f64::NAN, f64::INFINITY] {
+        assert_analysis_error(
+            height(invalid),
+            AnalysisErrorKind::InvalidOption,
+            "The dendrogram cut height is negative or not finite.",
+        );
+    }
+
+    let empty = DistanceMatrix::from_condensed(0, Vec::new())
+        .unwrap()
+        .dendrogram(Linkage::Single);
+    assert_eq!(empty.cut(Cut::Count(0)).unwrap(), Vec::<usize>::new());
+    assert_eq!(
+        analysis_kind(empty.cut(Cut::Count(1))),
+        AnalysisErrorKind::InvalidClusterCount {
+            requested: 1,
+            members: 0,
+        }
+    );
+}
+
+#[test]
+fn pairwise_rmsd_fits_every_unordered_pair_of_samples_once() {
+    let (topology, set, weights) = two_shapes();
+    let atoms = AtomSelection::all(Arc::clone(&topology));
+    let matrix = fitted_rmsd(AllPairs::new(&set), &atoms, Default::default()).unwrap();
+    assert_eq!(matrix.member_count(), 4);
+    let fit = |first: usize, second: usize| {
+        alignment::fit(
+            set.get(first).unwrap(),
+            set.get(second).unwrap(),
+            &atoms,
+            Default::default(),
+        )
+        .unwrap()
+        .rmsd
+    };
+    for first in 0..4 {
+        for second in first + 1..4 {
+            assert_eq!(matrix.get(first, second), Some(fit(first, second)));
+            assert_eq!(matrix.get(second, first), Some(fit(first, second)));
+        }
+    }
+    // With weights, the members are the weighted geometries in geometry order.
+    let some = restricted(&weights, &[1, 3]);
+    let samples = fitted_rmsd(
+        AllPairs::new(&set).indices((0..set.len()).filter(|&i| some[i].is_some())),
+        &atoms,
+        Default::default(),
+    )
+    .unwrap();
+    assert_eq!(samples.member_count(), 2);
+    assert_eq!(samples.get(0, 1), Some(fit(1, 3)));
+
+    let empty = fitted_rmsd(
+        AllPairs::new(&StructureSet::new(Arc::clone(&topology))),
+        &atoms,
+        Default::default(),
+    )
+    .unwrap();
+    assert!(empty.is_empty());
+
+    let collinear = (0..4)
+        .map(|index| Point3::new(f64::from(index), 0.0, 0.0))
+        .collect();
+    let (degenerate, _) = conformers(
+        Arc::clone(&topology),
+        [(shape(false, false), 1.0), (collinear, 1.0)],
+    );
+    assert_eq!(
+        pair_rmsd_failure(
+            fitted_rmsd(AllPairs::new(&degenerate), &atoms, Default::default()),
+            0,
+            1
+        )
+        .kind(),
+        &AnalysisErrorKind::DegenerateGeometry {
+            geometry: AlignmentGeometry::Reference,
+        }
+    );
+}
+
+/// Five members of one shape and weights of these linear weights.
+fn weighted_members(weights: [f64; 5]) -> (StructureSet, Weights) {
+    conformers(
+        kekule_chem::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
+        weights.map(|weight| (shape(false, false), weight)),
+    )
+}
+
+#[test]
+fn hierarchical_clusters_are_represented_by_weighted_medoids() {
+    let distances = five_points();
+
+    // Uniformly weighted, member 1 is closest to the rest of {0, 1, 2}
+    // (summed distances 5, 4, 7), and the tie in {3, 4} keeps member 3.
+    let (set, uniform) = weighted_members([1.0; 5]);
+    let clusters = cluster_hierarchical(
+        &set,
+        &distances,
+        Some(&uniform),
+        Linkage::Average,
+        Cut::Count(2),
+    )
+    .unwrap();
+    assert_eq!(clusters, clustering(&[0, 0, 0, 1, 1], &[1, 3]));
+    // Unweighted is the same as equal weights.
+    assert_eq!(
+        cluster_hierarchical(&set, &distances, None, Linkage::Average, Cut::Count(2)).unwrap(),
+        clusters
+    );
+    // Heavy members pull the medoid: weighted sums 4.1, 3.1, 0.7 and 0.3,
+    // 0.15 after scaling by the largest weight.
+    let (set, heavy) = weighted_members([1.0, 1.0, 10.0, 1.0, 2.0]);
+    let weighted = cluster_hierarchical(
+        &set,
+        &distances,
+        Some(&heavy),
+        Linkage::Average,
+        Cut::Count(2),
+    )
+    .unwrap();
+    assert_eq!(weighted.representatives(), [2, 4]);
+    // The dendrogram cut alone, without the distances, gives the same
+    // clusters, each represented by its heaviest member, the first of equal
+    // weights; here the heaviest members are the medoids.
+    let dendrogram = distances.dendrogram(Linkage::Average);
+    assert_eq!(
+        dendrogram.clustering(Cut::Count(2), Some(&heavy)).unwrap(),
+        weighted
+    );
+    assert_eq!(
+        dendrogram.clustering(Cut::Count(2), None).unwrap(),
+        clustering(&[0, 0, 0, 1, 1], &[0, 3])
+    );
+
+    assert_eq!(
+        analysis_kind(cluster_hierarchical(
+            &set,
+            &line_distances(&[0.0, 1.0]),
+            Some(&heavy),
+            Linkage::Average,
+            Cut::Count(1)
+        )),
+        AnalysisErrorKind::MatrixMismatch {
+            expected: 5,
+            actual: 2,
+        }
+    );
+    // A matrix over the weighted geometries clusters them: geometry 2 is in none.
+    let some = restricted(&heavy, &[0, 1, 3, 4]);
+    let partial = cluster_hierarchical(
+        &set,
+        &line_distances(&[0.0, 1.0, 10.0, 11.5]),
+        Some(&some),
+        Linkage::Average,
+        Cut::Count(2),
+    )
+    .unwrap();
+    assert_eq!(
+        partial,
+        Clustering::new(vec![Some(0), Some(0), None, Some(1), Some(1)], vec![0, 4]).unwrap()
+    );
+
+    // Summed distances beyond `f64::MAX` still compare: 2.3e308, 2.1e308,
+    // and 2.0e308 nm make member 2 the medoid.
+    let (three, _) = conformers(
+        kekule_chem::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
+        [1.0; 3].map(|weight| (shape(false, false), weight)),
+    );
+    assert_eq!(
+        cluster_hierarchical(
+            &three,
+            &huge_distances(),
+            None,
+            Linkage::Complete,
+            Cut::Count(1)
+        )
+        .unwrap(),
+        clustering(&[0, 0, 0], &[2])
+    );
+
+    // Fitted RMSDs separate the two shapes under a complete-linkage cut.
+    let (topology, shapes, weights) = two_shapes();
+    let atoms = AtomSelection::all(Arc::clone(&topology));
+    let distance = shape_distance(&shapes, &atoms);
+    let matrix = fitted_rmsd(
+        AllPairs::new(&shapes).indices((0..shapes.len()).filter(|&i| weights[i].is_some())),
+        &atoms,
+        Default::default(),
+    )
+    .unwrap();
+    let clusters = cluster_hierarchical(
+        &shapes,
+        &matrix,
+        Some(&weights),
+        Linkage::Complete,
+        Cut::Height(Length::from_nm(distance / 2.0)),
+    )
+    .unwrap();
+    assert_eq!(clusters, clustering(&[0, 0, 1, 1], &[1, 2]));
+}
+
+#[test]
+fn member_distances_do_not_depend_on_member_order() {
+    let (topology, set, _) = two_shapes();
+    let reversed = set.select([3, 2, 1, 0]).unwrap();
+    let all = AtomSelection::all(Arc::clone(&topology));
+    let symmetric = SymmetricSelection::new(&all).unwrap();
+    for atoms in [FitAtoms::from(&all), FitAtoms::from(&symmetric)] {
+        let forward = fitted_rmsd(AllPairs::new(&set), atoms, Default::default()).unwrap();
+        let backward = fitted_rmsd(AllPairs::new(&reversed), atoms, Default::default()).unwrap();
+        for first in 0..4 {
+            for second in 0..4 {
+                let a = forward.get(first, second).unwrap().as_nm();
+                let b = backward.get(3 - first, 3 - second).unwrap().as_nm();
+                // Fitting either member onto the other gives the same RMSD up
+                // to rounding.
+                assert!((a - b).abs() <= 1.0e-12, "{first} {second}: {a} != {b}");
+            }
+        }
+    }
+
+    // Exchanging two atoms makes each fit depend on which member moves.
+    let ids = topology.atom_ids().collect::<Vec<_>>();
+    let exchanged = AtomCorrespondence::from_pairs(
+        Arc::clone(&topology),
+        Arc::clone(&topology),
+        [
+            (ids[0], ids[1]),
+            (ids[1], ids[0]),
+            (ids[2], ids[2]),
+            (ids[3], ids[3]),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        analysis_kind(fitted_rmsd(
+            AllPairs::new(&set),
+            &exchanged,
+            Default::default()
+        )),
+        AnalysisErrorKind::DirectedCorrespondence
+    );
+    assert_eq!(
+        analysis_kind(cluster_by_radius(
+            &set,
+            Length::from_nm(0.1),
+            &exchanged,
+            None,
+            Default::default()
+        )),
+        AnalysisErrorKind::DirectedCorrespondence
+    );
+    // The pairing is rejected before members are examined.
+    assert_eq!(
+        analysis_kind(fitted_rmsd(
+            AllPairs::new(&StructureSet::new(Arc::clone(&topology))),
+            &exchanged,
+            Default::default()
+        )),
+        AnalysisErrorKind::DirectedCorrespondence
+    );
+}
+
+#[test]
+fn k_medoids_minimizes_the_weighted_distance_to_medoids() {
+    let distances = five_points();
+    // Points 0, 1, 4, 10, 11.5 nm. BUILD picks 4 (summed distance 20.5),
+    // then 10; swapping 4 for 1 lowers the total from 8.5 to the optimum
+    // 5.5, which {1, 11.5} only ties.
+    let (set, uniform) = weighted_members([1.0; 5]);
+    let two = cluster_k_medoids(&set, &distances, Some(&uniform), 2).unwrap();
+    assert_eq!(two, clustering(&[0, 0, 0, 1, 1], &[1, 3]));
+
+    // Weighting 4 by 10 and 11.5 by 2 makes {4, 11.5} optimal at 8.5.
+    let (set, heavy) = weighted_members([1.0, 1.0, 10.0, 1.0, 2.0]);
+    let two = cluster_k_medoids(&set, &distances, Some(&heavy), 2).unwrap();
+    assert_eq!(two, clustering(&[0, 0, 0, 1, 1], &[2, 4]));
+    assert_close(
+        &log_populations(&two, &heavy),
+        &[(12.0_f64 / 15.0).ln(), (3.0_f64 / 15.0).ln()],
+    );
+    // Unweighted, the set weighs its geometries equally, as the uniform
+    // members.
+    assert_eq!(
+        cluster_k_medoids(&set, &distances, None, 2).unwrap(),
+        clustering(&[0, 0, 0, 1, 1], &[1, 3])
+    );
+
+    // One cluster gathers around the weighted medoid; one per member keeps
+    // every member alone.
+    assert_eq!(
+        cluster_k_medoids(&set, &distances, None, 1).unwrap(),
+        clustering(&[0, 0, 0, 0, 0], &[2])
+    );
+    assert_eq!(
+        cluster_k_medoids(&set, &distances, None, 5).unwrap(),
+        clustering(&[0, 1, 2, 3, 4], &[0, 1, 2, 3, 4])
+    );
+
+    // Summed distances beyond `f64::MAX` still compare: member 2 is the
+    // medoid at 2.0e308 nm.
+    let (three, _) = conformers(
+        kekule_chem::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
+        [1.0; 3].map(|weight| (shape(false, false), weight)),
+    );
+    assert_eq!(
+        cluster_k_medoids(&three, &huge_distances(), None, 1).unwrap(),
+        clustering(&[0, 0, 0], &[2])
+    );
+}
+
+#[test]
+fn k_medoids_keeps_each_medoid_in_its_own_cluster() {
+    // Identical members: every choice ties, so the lowest indices become
+    // medoids, and the free member joins the lower one.
+    let (identical, weights) = conformers(
+        kekule_chem::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
+        [1.0; 3].map(|weight| (shape(false, false), weight)),
+    );
+    let zeros = DistanceMatrix::from_condensed(3, vec![0.0; 3]).unwrap();
+    assert_eq!(
+        cluster_k_medoids(&identical, &zeros, Some(&weights), 2).unwrap(),
+        clustering(&[0, 1, 0], &[0, 1])
+    );
+}
+
+#[test]
+fn k_medoids_rejects_invalid_cluster_counts_and_matrices() {
+    let (set, weights) = weighted_members([1.0; 5]);
+    let distances = five_points();
+    for requested in [0, 6] {
+        assert_eq!(
+            analysis_kind(cluster_k_medoids(
+                &set,
+                &distances,
+                Some(&weights),
+                requested
+            )),
+            AnalysisErrorKind::InvalidClusterCount {
+                requested,
+                members: 5,
+            }
+        );
+    }
+    assert_eq!(
+        analysis_kind(cluster_k_medoids(
+            &set,
+            &line_distances(&[0.0, 1.0]),
+            Some(&weights),
+            1
+        )),
+        AnalysisErrorKind::MatrixMismatch {
+            expected: 5,
+            actual: 2,
+        }
+    );
+    let empty = StructureSet::new(
+        kekule_chem::smiles::read("CCCC", &Default::default())
+            .unwrap()
+            .topology,
+    );
+    let none = DistanceMatrix::from_condensed(0, Vec::new()).unwrap();
+    assert_eq!(
+        cluster_k_medoids(&empty, &none, None, 0).unwrap(),
+        clustering(&[], &[])
+    );
+
+    // Fitted RMSDs separate the two shapes into two medoid clusters.
+    let (topology, shapes, weights) = two_shapes();
+    let matrix = fitted_rmsd(
+        AllPairs::new(&shapes).indices((0..shapes.len()).filter(|&i| weights[i].is_some())),
+        &AtomSelection::all(Arc::clone(&topology)),
+        Default::default(),
+    )
+    .unwrap();
+    let clusters = cluster_k_medoids(&shapes, &matrix, Some(&weights), 2).unwrap();
+    let assignments = (0..4)
+        .map(|geometry| clusters.cluster_of(geometry))
+        .collect::<Vec<_>>();
+    assert_eq!(assignments, [0, 0, 1, 1].map(Some));
+}

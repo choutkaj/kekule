@@ -4,7 +4,7 @@
 use crate::trajectory::reason::Reason;
 
 use crate::{TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
-use kekule::math::{PeriodicCell, Vector3};
+use kekule_core::math::{PeriodicCell, Vector3};
 
 use super::codec::frame_error;
 use super::codec_context;

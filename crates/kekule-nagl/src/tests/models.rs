@@ -1,7 +1,8 @@
 //! Tests against independently generated OpenFF observations of the model
 //! internals: lookup keys, features, network charges, and bundle validation.
 use crate::{ErrorKind, NaglModel};
-use kekule::{smiles, topology::Topology};
+use kekule_chem::smiles;
+use kekule_core::topology::Topology;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;

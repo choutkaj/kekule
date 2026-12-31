@@ -11,7 +11,7 @@
 //! The crate separates three layers:
 //!
 //! - [`Potential`] is the evaluation contract. It promises an energy and a
-//!   Cartesian gradient for any [`kekule::structure::StructureView`] sharing one
+//!   Cartesian gradient for any [`kekule::structure::StructureView`](kekule_core::structure::StructureView) sharing one
 //!   topology layout, including snapshots perceived after preparation, and
 //!   assumes nothing about how the energy is built. Energies decompose into
 //!   components named by open [`ComponentKey`]s, so a potential outside this
@@ -30,8 +30,8 @@
 //!   optionally with position restraints, while the others stay fixed.
 //!
 //! Nothing here parameterizes, perceives, adds hydrogens, or otherwise changes
-//! chemistry. Energies are [`kekule::units::MolarEnergy`] values, lengths
-//! [`kekule::units::Length`], and gradients raw vectors in kJ/(mol nm).
+//! chemistry. Energies are [`kekule::units::MolarEnergy`](kekule_core::units::MolarEnergy) values, lengths
+//! [`kekule::units::Length`](kekule_core::units::Length), and gradients raw vectors in kJ/(mol nm).
 //!
 //! # Singular-geometry policy
 //!

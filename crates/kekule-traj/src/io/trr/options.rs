@@ -2,10 +2,10 @@
 
 use super::super::{FrameTimingPolicy, ZeroBoxPolicy};
 use super::FIELDS;
-use kekule::diagnostics::StatePolicies;
-use kekule::diagnostics::{UnrepresentablePolicy, UnsupportedContent};
-use kekule::properties::PropertyKey;
-use kekule::units::Time;
+use kekule_core::diagnostics::StatePolicies;
+use kekule_core::diagnostics::{UnrepresentablePolicy, UnsupportedContent};
+use kekule_core::properties::PropertyKey;
+use kekule_core::units::Time;
 
 /// Stable frame-property key used to preserve the GROMACS TRR lambda scalar.
 pub const TRR_LAMBDA_PROPERTY: &str = "gromacs.trr.lambda";

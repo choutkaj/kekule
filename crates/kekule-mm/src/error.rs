@@ -6,11 +6,11 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use kekule::diagnostics::{
+use kekule_core::diagnostics::{
     ErrorData, IndexOutOfRange, LengthMismatch, LimitExceeded, TopologyMismatch,
 };
-use kekule::error_type;
-use kekule::topology::AtomIndex;
+use kekule_core::error_type;
+use kekule_core::topology::AtomIndex;
 
 use crate::uff::UnsupportedBond;
 
@@ -189,9 +189,9 @@ pub enum MmSystemErrorKind {
     /// [`Countable::PartialCharge`]s or [`Countable::Mass`]es, does not have
     /// one entry per topology atom.
     ///
-    /// [`Countable::VdwParameter`]: kekule::diagnostics::Countable::VdwParameter
-    /// [`Countable::PartialCharge`]: kekule::diagnostics::Countable::PartialCharge
-    /// [`Countable::Mass`]: kekule::diagnostics::Countable::Mass
+    /// [`Countable::VdwParameter`]: kekule_core::diagnostics::Countable::VdwParameter
+    /// [`Countable::PartialCharge`]: kekule_core::diagnostics::Countable::PartialCharge
+    /// [`Countable::Mass`]: kekule_core::diagnostics::Countable::Mass
     LengthMismatch(LengthMismatch),
     /// An exclusion or scaled pair names the same atom twice.
     SelfPair(AtomIndex),
@@ -284,7 +284,7 @@ impl MmSystemError {
 ///
 /// A failure of an OpenFF charge model is a
 /// [`ForceFieldErrorKind::Charges`] failure whose source is the model's
-/// [`ChemistryError`](kekule::diagnostics::ChemistryError).
+/// [`ChemistryError`](kekule_chem::diagnostics::ChemistryError).
 #[derive(Debug, Clone)]
 pub struct ForceFieldError(Box<ForceFieldData>);
 
@@ -461,10 +461,10 @@ impl ForceFieldError {
     }
 
     /// The molecule being parameterized, by its position in
-    /// [`Topology::molecules`](kekule::topology::Topology::molecules), for
+    /// [`Topology::molecules`](kekule_core::topology::Topology::molecules), for
     /// failures inside one molecule of a system. Equal molecules are
     /// parameterized once, so a failure names the first of them
-    /// ([`Topology::unique_molecules`](kekule::topology::Topology::unique_molecules)).
+    /// ([`Topology::unique_molecules`](kekule_core::topology::Topology::unique_molecules)).
     pub fn molecule(&self) -> Option<usize> {
         self.0.molecule
     }

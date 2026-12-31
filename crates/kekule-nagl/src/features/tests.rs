@@ -1,12 +1,12 @@
 use crate::model::Prepared;
-use kekule::topology::Topology;
+use kekule_core::topology::Topology;
 
 fn explicit_hydrogens(smiles: &str) -> Topology {
-    let mut molecule = kekule::smiles::read(smiles, &Default::default())
+    let mut molecule = kekule_chem::smiles::read(smiles, &Default::default())
         .unwrap()
         .topology;
-    let perception = kekule::perception::Perception::of(&molecule).unwrap();
-    kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
+    let perception = kekule_chem::perception::Perception::of(&molecule).unwrap();
+    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
     molecule
 }
 
@@ -14,7 +14,7 @@ fn explicit_hydrogens(smiles: &str) -> Topology {
 fn unprepared(topology: &Topology) -> Prepared {
     Prepared {
         topology: topology.clone(),
-        perception: kekule::perception::Perception::of(topology).unwrap(),
+        perception: kekule_chem::perception::Perception::of(topology).unwrap(),
         atoms: topology.atom_ids().collect(),
     }
 }
@@ -57,9 +57,10 @@ fn complete_ash_features_match_pinned_external_reference() {
         if r["features"]["status"] != "ok" {
             continue;
         }
-        let m = kekule::smiles::read(r["mapped_smiles"].as_str().unwrap(), &Default::default())
-            .unwrap()
-            .topology;
+        let m =
+            kekule_chem::smiles::read(r["mapped_smiles"].as_str().unwrap(), &Default::default())
+                .unwrap()
+                .topology;
         let prepared = crate::model::prepare_molecule(m.molecule(0).unwrap()).unwrap();
         let m = &prepared.topology;
         let specs = r["features"]["values"]

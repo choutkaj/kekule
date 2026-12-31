@@ -16,9 +16,9 @@
 //! a force field's parameters lower to it, as
 //! [`openff::ParameterizedTopology::to_mm_system`] and
 //! [`uff::UffParameters::to_mm_system`] do, and exporters read it. Atoms are dense
-//! [`AtomIndex`](kekule::topology::AtomIndex)es. Single
-//! values are typed scalars ([`kekule::units::Length`], [`kekule::units::Angle`],
-//! [`kekule::units::MolarEnergy`]); force constants and per-atom arrays are
+//! [`AtomIndex`](kekule_core::topology::AtomIndex)es. Single
+//! values are typed scalars ([`kekule::units::Length`](kekule_core::units::Length), [`kekule::units::Angle`](kekule_core::units::Angle),
+//! [`kekule::units::MolarEnergy`](kekule_core::units::MolarEnergy)); force constants and per-atom arrays are
 //! raw `f64` in the fixed units their documentation states: nm, kJ/mol,
 //! radians, elementary charges and daltons.
 //!
@@ -33,11 +33,11 @@
 //!   RDKit does, from the graph and coordinates alone.
 //! - [`openff`] compiles SMIRNOFF force fields, the bundled OpenFF Rosemary
 //!   among them, and assigns their parameters, with partial charges from
-//!   library rules, any [`ChargeModel`](kekule::charges::ChargeModel), or
+//!   library rules, any [`ChargeModel`](kekule_chem::charges::ChargeModel), or
 //!   the caller.
 //!
 //! Both prepare private copies of their molecules with
-//! [`kekule::perception::prepare`] and never change the input topology.
+//! [`kekule::perception::prepare`](kekule_chem::perception::prepare) and never change the input topology.
 //!
 //! # Hamiltonian and components
 //!

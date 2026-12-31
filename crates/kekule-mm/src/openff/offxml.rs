@@ -1,12 +1,8 @@
 use crate::openff::DeclaredChargeModel;
 use crate::openff::{parameters::*, Result};
 use crate::{ForceFieldError, ForceFieldErrorKind};
-use kekule::{
-    query::QueryGraph,
-    smarts,
-    substructure::TaggedQuery,
-    units::{Angle, Length, MolarEnergy},
-};
+use kekule_chem::{query::QueryGraph, smarts, substructure::TaggedQuery};
+use kekule_core::units::{Angle, Length, MolarEnergy};
 use roxmltree::Node;
 use std::{collections::BTreeSet, path::Path};
 

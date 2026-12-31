@@ -32,15 +32,17 @@ rustdoc-args = ["--cfg", "docsrs"]
 workspace = true
 
 [features]
-# Runs independent work on rayon, in kekule and the crates below this one.
-parallel = ["kekule/parallel", "kekule-potentials/parallel"]
+# Runs independent work on rayon, in the crates below this one.
+parallel = ["kekule-core/parallel", "kekule-chem/parallel", "kekule-potentials/parallel"]
 
 [dependencies]
-kekule.workspace = true
+kekule-core.workspace = true
+kekule-chem.workspace = true
 kekule-potentials.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
 [dev-dependencies]
+kekule.workspace = true
 kekule-nagl = { workspace = true, features = ["ash"] }
 kekule-mm.workspace = true

@@ -75,4 +75,4 @@ jobs:
       - name: Regenerate and compare
         run: |
           python3 tools/atomic-data/generate.py --output target/atomic-data/data.rs
-          diff -u crates/kekule/src/descriptors/data.rs target/atomic-data/data.rs
+          diff -u crates/kekule-chem/src/descriptors/data.rs target/atomic-data/data.rs

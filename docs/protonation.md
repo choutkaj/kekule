@@ -3,9 +3,9 @@
 mmCIF and PDB interpretation gives each residue read with a component
 template the protonation state that the model and the source support. It
 never changes chemistry without a report issue (`diagnostics::Issue`). The code is in
-[residue bonds](../crates/kekule/src/formats/residue_bonds.rs),
-[protonation](../crates/kekule/src/formats/residue_bonds/protonation.rs), and the
-readers' [bond resolution](../crates/kekule/src/formats/macromolecular/connectivity.rs).
+[residue bonds](../crates/kekule-io/src/formats/residue_bonds.rs),
+[protonation](../crates/kekule-io/src/formats/residue_bonds/protonation.rs), and the
+readers' [bond resolution](../crates/kekule-io/src/formats/macromolecular/connectivity.rs).
 
 ## Candidates
 

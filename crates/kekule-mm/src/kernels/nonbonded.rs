@@ -26,7 +26,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 use kekule_potentials::{SingularGeometry, TermKey};
 
 use super::neighbors::{NeighborList, INDEX, SCALED};

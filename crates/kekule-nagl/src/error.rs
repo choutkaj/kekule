@@ -2,8 +2,8 @@
 //! a typed source.
 use std::{error::Error as StdError, fmt, path::Path, sync::Arc};
 
-use kekule::diagnostics::LimitExceeded;
-use kekule::topology::AtomIndex;
+use kekule_core::diagnostics::LimitExceeded;
+use kekule_core::topology::AtomIndex;
 
 /// The category of a NAGL failure, for programmatic handling.
 ///

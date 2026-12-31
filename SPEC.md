@@ -62,16 +62,20 @@ only the workspace's own crates share, such as error constructors,
 cancellation and parallel helpers, reader steps, editor internals, and the
 fields native persistence reads, is public but `#[doc(hidden)]`, outside the
 API, and may change in any release; it is never a second path to a documented
-item. Hidden plumbing only shrinks: an invariant test holds each crate's
-count of `#[doc(hidden)]` items at a checked-in number, a change that hides
-fewer lowers it, and no change raises it. Readers build topologies with the public editor and call the public
-kernels of `kekule-chem`. SMILES and SMARTS live in `kekule-chem` because
-canonical labels, tautomers, and standardization use them. Trajectories are a
-separate crate because their codecs need only a geometry and a frame grammar;
-multi-frame XYZ is read only there, with the frame grammar of
-`kekule_io::xyz`. Potentials are a contract crate so that molecular mechanics,
-implicit solvent, and later quantum or machine-learned potentials stay
-separate crates of their own.
+item. Methods that only the tests of other workspace crates call, such as the
+unchecked edits that inject malformed state, are not public in a normal build:
+they are public, and hidden, only with their crate's `test-support` feature,
+which only those crates' dev-dependencies enable. Hidden plumbing only
+shrinks: an invariant test holds each crate's count of `#[doc(hidden)]` items
+in a normal build at a checked-in number, a change that hides fewer lowers it,
+and no change raises it. Readers build topologies with the public editor and
+call the public kernels of `kekule-chem`. SMILES and SMARTS live in
+`kekule-chem` because canonical labels, tautomers, and standardization use
+them. Trajectories are a separate crate because their codecs need only a
+geometry and a frame grammar; multi-frame XYZ is read only there, with the
+frame grammar of `kekule_io::xyz`. Potentials are a contract crate so that
+molecular mechanics, implicit solvent, and later quantum or machine-learned
+potentials stay separate crates of their own.
 
 Optional features are `parallel` in `kekule-core` and the crates above it,
 which runs independent work on `rayon`, and `kekule-nagl`'s `ash`, which bundles
@@ -608,10 +612,12 @@ A module's unit tests live in `<module>/tests.rs` (or files under
 `<module>/tests/` when large), declared once as `#[cfg(test)] mod tests;`. No
 inline test modules. Shared unit fixtures live in `crate::test_fixtures`.
 
-A test that needs only the public API is an integration test. Each crate's
-integration tests build one binary per domain under `tests/<domain>/main.rs`,
-sharing `tests/support/`. Cross-domain invariants over the external corpus
-have their own binary.
+A test that needs only the public API is an integration test, in the lowest
+crate whose dependencies it needs. Each crate's integration tests build one
+binary per domain under `tests/<domain>/main.rs`, sharing `tests/support/`,
+and read the fixtures in `crates/kekule/tests/fixtures`. Cross-domain
+invariants over the external corpus, and tests of the paths `kekule`
+re-exports, are the umbrella's.
 
 Benchmark fixtures are externally supplied; toy molecules belong only in
 focused unit regressions. Comparisons are never weakened, tolerances never

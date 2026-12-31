@@ -1,6 +1,6 @@
 //! Finding the atoms whose spheres can touch.
 
-use kekule::math::Point3;
+use kekule_core::math::Point3;
 
 use super::reset;
 

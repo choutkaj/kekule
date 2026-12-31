@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use kekule::diagnostics::TopologyMismatch;
-use kekule::structure::StructureView;
-use kekule::topology::{AtomIndex, AtomSelection, Topology};
-use kekule::units::{Length, MolarEnergy};
+use kekule_core::diagnostics::TopologyMismatch;
+use kekule_core::structure::StructureView;
+use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
+use kekule_core::units::{Length, MolarEnergy};
 use kekule_potentials::{
     check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
     Potential, TermKey, Workspace,

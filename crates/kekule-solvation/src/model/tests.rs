@@ -1,4 +1,4 @@
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 
 use super::{
     Gradients, Model, Scratch, CHARGE_SURFACE, GENERALIZED_BORN, SHAPE, SHIFT, SURFACE_TENSION,

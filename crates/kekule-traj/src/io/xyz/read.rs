@@ -1,7 +1,7 @@
 use super::*;
 use crate::trajectory::reason::Reason;
-use kekule::topology::AtomIndex;
-use kekule::xyz::frame::{
+use kekule_core::topology::AtomIndex;
+use kekule_io::xyz::frame::{
     read_frame, read_tail, AtomLine, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
 };
 

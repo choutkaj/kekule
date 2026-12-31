@@ -4,7 +4,7 @@ use super::super::FrameStamp;
 use super::{XtcMagic, FORMAT};
 use crate::trajectory::reason::Reason;
 use crate::{TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
-use kekule::math::PeriodicCell;
+use kekule_core::math::PeriodicCell;
 
 pub(super) const XTC_HEADER_BYTES: usize = 56;
 

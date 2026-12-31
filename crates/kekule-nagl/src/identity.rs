@@ -7,11 +7,11 @@
 //! forms that upstream's identifier merges fall back to inference.
 use crate::{Error, ErrorKind, Result};
 
-use kekule::diagnostics::{LimitExceeded, Resource};
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 
-use kekule::perception::{Perceived, Perception};
-use kekule::stereo::{StereoCarrier, StereoElementKind};
-use kekule::topology::{AtomIndex, Topology};
+use kekule_chem::perception::{Perceived, Perception};
+use kekule_core::stereo::{StereoCarrier, StereoElementKind};
+use kekule_core::topology::{AtomIndex, Topology};
 use std::collections::{BTreeMap, HashMap};
 
 fn error(detail: impl std::fmt::Display) -> Error {

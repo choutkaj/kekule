@@ -13,7 +13,8 @@ This release rebuilds the structure layer around one word per concept: a
 `Topology`, a `Geometry`, a `Structure` of one geometry, and a `StructureSet`
 of many, with optional log weights and a `Clustering` of its geometries
 beside it.
-`kekule-traj` builds on the public API of `kekule` alone, and structure
+The library is five crates under the `kekule` umbrella, and `kekule-traj`
+builds on the public API of `kekule-core` and `kekule-io` alone. Structure
 sets read lazily from trajectory files, including files still being
 written. It adds a native binary format, a selection language, a PDB
 writer, XYZ interpretation, builder geometry, non-covalent interactions,
@@ -877,6 +878,22 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** The library is five crates, each built only on the ones below
+  it: `kekule-core` (topologies and their editor, molecules, the hierarchy,
+  represented stereo, properties, selections, geometries, structures and
+  sets, crystal symmetry), `kekule-chem` (perception, stereo, hydrogens,
+  SMILES and SMARTS, tautomers, standardization, descriptors, charges),
+  `kekule-io` (the file formats, components, provenance and assembly
+  definitions), `kekule-analysis` (building, alignment, sequence alignment,
+  clustering, DSSP, interactions, validation, selections) and
+  `kekule-native` (the native format and format detection). `kekule`
+  re-exports them under the paths it had, with `prelude`, and its `parallel`
+  feature turns on theirs. Code that names items through `kekule::` paths
+  compiles unchanged. `kekule-traj` depends on `kekule-core` and
+  `kekule-io`, `kekule-potentials` on `kekule-core`, and `kekule-mm`,
+  `kekule-solvation` and `kekule-nagl` on `kekule-core` and `kekule-chem`,
+  instead of on `kekule`; their items name the same types. The hidden
+  `kekule::error_type!` macro is `kekule_core::error_type!`.
 - **Breaking:** `ValenceViolation` moved from `perception::valence` to
   `molecule::valence_model`, now a public module: the valence model of
   represented chemistry defines it, and every public item has one path.

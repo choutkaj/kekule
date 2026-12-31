@@ -109,65 +109,181 @@
 //! reading a large file) takes a [`diagnostics::Cancellation`] and a
 //! [`diagnostics::ProgressCallback`] in its options; nothing else does.
 #![forbid(unsafe_code)]
-// SPEC "Panics": an internal invariant is an `expect` naming it, never an
-// `unwrap`. Tests may unwrap (`clippy.toml`).
-#![warn(clippy::unwrap_used)]
 #![warn(rustdoc::broken_intra_doc_links)]
 
-#[macro_use]
-#[doc(hidden)]
-pub mod fixed_u32_id;
-#[macro_use]
-mod named_enum;
+// The library lives in kekule-core, kekule-chem, kekule-io, kekule-analysis
+// and kekule-native; this crate gives each of their modules the path it has
+// always had here. A module that several crates share re-exports each name
+// from the crate that defines it.
 
-pub mod alignment;
-pub mod assembly;
-pub mod bond_orders;
-pub mod build;
-pub mod charges;
-pub mod clustering;
-pub mod components;
-pub mod crystal;
-pub mod descriptors;
-pub mod diagnostics;
-mod draft;
-pub mod dssp;
-pub mod formats;
-pub mod hydrogens;
-pub mod interactions;
-pub mod math;
-pub mod mmcif;
-pub mod molecule;
-pub mod molfile;
-pub mod native;
+pub use kekule_analysis::alignment;
 #[doc(hidden)]
-pub mod normalization;
+pub use kekule_core::fixed_u32_id;
+
+pub mod assembly {
+    //! Biological assemblies: the items of [`kekule_io::assembly`] and
+    //! [`kekule_analysis::assembly`], re-exported here by name. Those modules
+    //! document them.
+
+    pub use kekule_analysis::assembly::{
+        assemble, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyReport,
+        AssemblyStereoLoss, AssemblyStructure,
+    };
+    pub use kekule_io::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
+}
+pub use kekule_analysis::build;
+pub use kekule_analysis::clustering;
+pub use kekule_chem::bond_orders;
+pub use kekule_chem::charges;
+pub use kekule_chem::descriptors;
+pub use kekule_core::crystal;
+pub use kekule_io::components;
+
+pub mod diagnostics {
+    //! Errors, reports, cancellation and progress: the items of
+    //! [`kekule_core::diagnostics`], [`kekule_chem::diagnostics`], and
+    //! [`kekule_analysis::diagnostics`], re-exported here by name. Those
+    //! modules document them.
+
+    pub use kekule_analysis::diagnostics::{AnalysisError, AnalysisErrorKind};
+    pub use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
+    #[doc(hidden)]
+    pub use kekule_core::diagnostics::{
+        bond_order_name, error_type, frame_fields, normalize_line_endings, property_fields,
+        read_bounded, read_line, structure_omission, unrepresentable_state, Count, ErrorData,
+        Omissions, Signed, WriteErrors,
+    };
+    pub use kekule_core::diagnostics::{
+        AtomField, Cancellation, Cancelled, CapacityExceeded, Carries, CellReason, Countable,
+        DiagnosticKind, EditError, EditErrorKind, Format, FormatError, FormatErrorDetail,
+        FormatStage, GeometryError, GeometryErrorKind, GeometryField, IndexOutOfRange, Issue,
+        LengthMismatch, LimitExceeded, Progress, ProgressCallback, Resource, Severity,
+        SourceLocation, StatePolicies, TopologyMismatch, UnknownHydrogenCount, UnknownName,
+        UnrepresentablePolicy, UnsupportedContent, WriteOmission, WriteReport,
+    };
+}
+pub use kekule_analysis::dssp;
+
+pub mod formats {
+    //! What structure readers share: the items of [`kekule_io::formats`] and
+    //! [`kekule_native::formats`], re-exported here by name. Those modules
+    //! document them.
+
+    pub use kekule_io::formats::{
+        AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
+        AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector,
+        ConnectivityOptions, CoordinationReading, EntityMetadataPolicy, ModelSelection,
+        SourceResidueId, SourceResiduePosition, StructureInterpretOptions, StructureInterpretation,
+        StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
+        UnknownElementPolicy,
+    };
+    pub use kekule_native::formats::{detect_structure_format, StructureFormat};
+}
+
+pub mod hydrogens {
+    //! Implicit and explicit hydrogens: the items of [`kekule_core::hydrogens`]
+    //! and [`kekule_chem::hydrogens`], re-exported here by name. Those modules
+    //! document them.
+
+    pub use kekule_chem::hydrogens::{
+        add_hydrogens, remove_hydrogens, AddHydrogensOptions, AddHydrogensReport,
+        AddHydrogensScope, AddedHydrogen,
+    };
+    pub use kekule_core::hydrogens::{
+        removable_hydrogen, stereo_hydrogen_is_collapsible, stereo_hydrogen_parents,
+        AddedHydrogenOrigin, HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen,
+        RetainedHydrogen, RetainedHydrogenReason,
+    };
+}
+pub use kekule_analysis::interactions;
+pub use kekule_analysis::select;
 #[doc(hidden)]
-pub mod par;
-pub mod pdb;
-pub mod perception;
+pub use kekule_chem::normalization;
+pub use kekule_chem::perception;
+pub use kekule_chem::query;
+pub use kekule_core::math;
+pub use kekule_core::molecule;
+#[doc(hidden)]
+pub use kekule_core::par;
+pub use kekule_core::properties;
+pub use kekule_io::mmcif;
+pub use kekule_io::molfile;
+pub use kekule_io::pdb;
+pub use kekule_io::provenance;
+pub use kekule_io::sdf;
+pub use kekule_native::native;
+
+pub mod sequence {
+    //! Residue codes and chain sequences: the items of [`kekule_io::sequence`]
+    //! and [`kekule_analysis::sequence`], re-exported here by name. Those
+    //! modules document them.
+
+    pub use kekule_analysis::sequence::{align, SequenceAlignment, SequenceScoring};
+    pub use kekule_io::sequence::{
+        chain_sequences, component_code, residue_code, ChainMonomer, ChainSequence, CodeOrigin,
+        ResidueCode, SequenceOptions,
+    };
+}
+pub use kekule_chem::smarts;
+pub use kekule_chem::smiles;
+pub use kekule_chem::standardization;
+
+pub mod stereo {
+    //! Represented stereo and the algorithms on it: the items of
+    //! [`kekule_core::stereo`] and [`kekule_chem::stereo`], re-exported here by
+    //! name. Those modules document them.
+
+    pub use kekule_chem::stereo::cip;
+    pub use kekule_chem::stereo::cleanup;
+    pub use kekule_chem::stereo::coordinates;
+    pub use kekule_chem::stereo::marks;
+
+    pub use kekule_chem::stereo::StereoSearchOptions;
+    pub use kekule_core::stereo::{
+        has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,
+        AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter,
+        DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
+        StereoElementId, StereoElementKind, StereoFocus, StereoGroup, StereoGroupId,
+        StereoGroupKind, StereoViolation, TetrahedralOrientation, TetrahedralStereo,
+    };
+}
+
+pub mod structure {
+    //! Structures, structure sets and their geometry: the items of
+    //! [`kekule_core::structure`] and [`kekule_analysis::structure`],
+    //! re-exported here by name. Those modules document them.
+
+    pub mod measure {
+        //! Geometric measurements: the items of
+        //! [`kekule_core::structure::measure`] and
+        //! [`kekule_chem::structure::measure`], re-exported here by name. Those
+        //! modules document them.
+
+        pub use kekule_chem::structure::measure::{bond_dihedral, bond_dihedrals, BondDihedral};
+        pub use kekule_core::structure::measure::{
+            angle, dihedral, distance, within, ConnectivityCheck, NeighborSearch,
+        };
+    }
+    pub use kekule_analysis::structure::validation;
+    #[doc(hidden)]
+    pub use kekule_core::structure::observation;
+    pub use kekule_core::structure::periodic;
+
+    pub use kekule_core::structure::{
+        AngleEdit, AsStructureView, DihedralEdit, DistanceEdit, Forces, Geometry, GeometryBuilder,
+        GeometryIter, GeometryMut, GeometryProperties, GeometryPropertiesMut, MergeMismatch,
+        OwnerPropertiesMut, Positions, Structure, StructureSet, StructureView, Velocities,
+    };
+}
+pub use kekule_chem::substructure;
+pub use kekule_chem::tautomers;
+pub use kekule_core::topology;
+pub use kekule_core::units;
+pub use kekule_io::xyz;
+
+pub use kekule_core::DraftError;
+
 pub mod prelude;
-pub mod properties;
-pub mod provenance;
-pub mod query;
-pub mod sdf;
-pub mod select;
-pub mod sequence;
-pub mod smarts;
-pub mod smiles;
-pub mod standardization;
-pub mod stereo;
-pub mod structure;
-pub mod substructure;
-pub mod tautomers;
-pub mod topology;
-pub mod units;
-pub mod xyz;
-
-pub use draft::DraftError;
-
-#[cfg(test)]
-mod test_fixtures;
 
 // Compile and run the README examples so they cannot drift from the API. The
 // README is the workspace root's in the repository and the package root's once

@@ -5,11 +5,13 @@
 //! see THIRD_PARTY.md. Hybridization is
 //! [`HybridizationModel::RdkitLike`], which reads a dative bond's metal as
 //! its acceptor, as preparation requires.
-use kekule::molecule::BondOrder;
-use kekule::perception::hybridization::{atom_hybridizations, AtomHybridizations, Hybridization};
-use kekule::perception::{prepare, PreparationPolicy};
-use kekule::perception::{Perceived, Perception};
-use kekule::topology::{AtomIndex, Molecule, Topology};
+use kekule_chem::perception::hybridization::{
+    atom_hybridizations, AtomHybridizations, Hybridization,
+};
+use kekule_chem::perception::{prepare, PreparationPolicy};
+use kekule_chem::perception::{Perceived, Perception};
+use kekule_core::molecule::BondOrder;
+use kekule_core::topology::{AtomIndex, Molecule, Topology};
 
 use crate::{ForceFieldError, ForceFieldErrorKind};
 
@@ -69,7 +71,7 @@ impl Prepared {
     }
 
     /// The copy of `source` that typing reads, prepared with
-    /// [`kekule::perception::prepare`] as RDKit's sanitization normalizes
+    /// [`kekule::perception::prepare`](kekule_chem::perception::prepare) as RDKit's sanitization normalizes
     /// it, except that a nitrogen is charge-separated once.
     pub(crate) fn new(source: Molecule<'_>) -> Result<Self, ForceFieldError> {
         let acceptors = dative_acceptors(source)?;

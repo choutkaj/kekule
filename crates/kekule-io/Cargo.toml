@@ -1,0 +1,52 @@
+[package]
+name = "kekule-io"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/kekule-io"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+description = "File formats for Kekule structures: Molfile and SDF, XYZ, CIF and mmCIF, PDB, chemical component dictionaries, structure provenance, and assemblies."
+publish = true
+# Tests and the shared fixtures they read (crates/kekule/tests/fixtures) are
+# not shipped; the workspace runs them.
+include = [
+    "/src/**",
+    "/README.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+    "/data/components/*.cif",
+    "/data/components/codes.tsv",
+    "/data/components/charges.tsv",
+    "/data/components/PROVENANCE.md",
+]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true
+
+[features]
+# Runs independent work on rayon. Every result equals the single-threaded one,
+# for every thread count.
+parallel = ["kekule-core/parallel", "kekule-chem/parallel"]
+
+[dependencies]
+crc32fast.workspace = true
+kekule-core.workspace = true
+kekule-chem.workspace = true
+
+[dev-dependencies]
+# Documentation examples use the umbrella paths. A path-only dependency is
+# dropped from the package.
+kekule = { path = "../kekule" }
+# The unit tests inject malformed state with the hidden methods of `test-support`.
+kekule-core = { workspace = true, features = ["test-support"] }
+# The test support runs work on pools of several sizes.
+rayon.workspace = true

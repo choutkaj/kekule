@@ -1,5 +1,5 @@
-use kekule::diagnostics::Carries;
-use kekule::units::Length;
+use kekule_core::diagnostics::Carries;
+use kekule_core::units::Length;
 
 use crate::TrajectoryFormat;
 

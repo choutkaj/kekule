@@ -6,38 +6,20 @@ rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/kekule"
-# The package also ships RDKit-derived code (BSD-3-Clause, LICENSE-RDKit),
-# the OpenMM TIP3P water box (MIT, src/build/solvent/data/LICENSE-OPENMM), and
-# the EEQ parameters of tad-multicharge and covalent radii of tad-mctc
-# (Apache-2.0, src/charges/eeq_graph/parameters.rs).
-license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND MIT AND Apache-2.0"
+license.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 description = "Pure Rust cheminformatics and molecular-structure backend."
 publish = true
-# Integration tests (tests/) and their fixtures are not shipped. The fixtures
-# below are compiled into the unit tests in src/, so `cargo test` works from
-# the package; their provenance records travel with them.
+# The library is the crates it re-exports, each under its own licence.
+# Integration tests (tests/) and their fixtures are not shipped.
 include = [
     "/src/**",
     "/examples/**",
     "/benches/**",
-    "/data/components/*.cif",
-    "/data/components/codes.tsv",
-    "/data/components/charges.tsv",
-    "/data/components/PROVENANCE.md",
-    "/data/space_groups/settings.tsv",
-    "/data/space_groups/PROVENANCE.md",
     "/LICENSE-APACHE",
     "/LICENSE-MIT",
-    "/LICENSE-RDKit",
-    "/tests/fixtures/corpus/provenance.toml",
-    "/tests/fixtures/corpus/smoke/sources.lock.json",
-    "/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/*.mol",
-    "/tests/fixtures/mmcif/1AKE.cif",
-    "/tests/fixtures/mmcif/provenance.toml",
-    "/tests/fixtures/select/conformance.txt",
 ]
 
 [package.metadata.docs.rs]
@@ -50,11 +32,20 @@ workspace = true
 [features]
 # Runs independent work on rayon. Every result equals the single-threaded one,
 # for every thread count.
-parallel = ["dep:rayon"]
+parallel = [
+    "kekule-core/parallel",
+    "kekule-chem/parallel",
+    "kekule-io/parallel",
+    "kekule-analysis/parallel",
+    "kekule-native/parallel",
+]
 
 [dependencies]
-crc32fast.workspace = true
-rayon = { workspace = true, optional = true }
+kekule-core.workspace = true
+kekule-chem.workspace = true
+kekule-io.workspace = true
+kekule-analysis.workspace = true
+kekule-native.workspace = true
 
 [dev-dependencies]
 # Determinism tests compare a one-thread pool with a pool of several threads.

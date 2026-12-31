@@ -2,8 +2,8 @@
 
 #[cfg(doc)]
 use crate::TrajectoryIoErrorKind;
-use kekule::diagnostics::UnsupportedContent;
-use kekule::units::LengthUnit;
+use kekule_core::diagnostics::UnsupportedContent;
+use kekule_core::units::LengthUnit;
 
 /// XYZ length-unit interpretation, and what happens to columns after the
 /// coordinates.

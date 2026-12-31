@@ -25,7 +25,7 @@ struct Entry {
 fn protonated_heme() -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let template =
-        std::fs::read_to_string(root.join("../../crates/kekule/data/components/HEM.cif"))
+        std::fs::read_to_string(root.join("../../crates/kekule-io/data/components/HEM.cif"))
             .expect("bundled heme template");
     let header = template
         .lines()

@@ -15,7 +15,7 @@
 //! dE/dx_k = -(E R_k^3 / (3 det I)) (tr(adj I) 1 - adj I) v_k
 //! ```
 
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 
 /// The inertia tensor of spheres, and what the energy and gradient need of it.
 struct Inertia {

@@ -9,15 +9,15 @@
 //! trajectories, and unwrapping through time.
 //!
 //! A trajectory has one fixed topology: file atom `i` is topology atom `i`.
-//! A loaded trajectory is a [`kekule::structure::StructureSet`]; each frame is
-//! one of its [`kekule::structure::Geometry`]s, whose time and MD step are
+//! A loaded trajectory is a [`kekule::structure::StructureSet`](kekule_core::structure::StructureSet); each frame is
+//! one of its [`kekule::structure::Geometry`](kekule_core::structure::Geometry)s, whose time and MD step are
 //! fields of the geometry.
 //!
 //! - [`io`] holds pure-Rust XYZ, DCD, TRR and XTC codecs, the path readers
 //!   and writers, and [`io::read_structure_set`] and
 //!   [`io::write_structure_set`] for whole files.
 //! - A [`TrajectoryReader`] fills a caller's geometry frame by frame, and a
-//!   [`TrajectoryWriter`] takes a [`kekule::structure::StructureView`];
+//!   [`TrajectoryWriter`] takes a [`kekule::structure::StructureView`](kekule_core::structure::StructureView);
 //!   [`TrajectoryIoError`] reports every failure, classified by
 //!   [`TrajectoryIoErrorKind`].
 //! - [`IndexedTrajectory`] verifies and indexes a file for random access
@@ -25,7 +25,7 @@
 //!   chosen frames into a set.
 //! - [`periodic`] unwraps molecules in time, on a set or frame by frame;
 //!   making them whole and imaging them is
-//!   [`kekule::structure::periodic`].
+//!   [`kekule::structure::periodic`](kekule_core::structure::periodic).
 //!
 //! Operations on many geometries take a set; out-of-core callers loop over
 //! frames and call the single-geometry operation or feed an accumulator:

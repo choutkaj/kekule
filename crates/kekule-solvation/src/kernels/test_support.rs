@@ -1,6 +1,6 @@
 //! Coordinates and finite differences for the kernel tests.
 
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 
 /// `n` deterministic pseudo-random points in a cube of edge `edge`, no two
 /// closer than 0.05 nm.

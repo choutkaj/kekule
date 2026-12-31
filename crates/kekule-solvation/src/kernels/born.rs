@@ -37,7 +37,7 @@
 //! the radius of Onufriev, Bashford and Case is
 //! `B = c / (1/a - tanh(Phi)/R)`. It never exceeds `c R a / o`.
 
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 
 use super::{length, reset, SINGULAR_DISTANCE};
 

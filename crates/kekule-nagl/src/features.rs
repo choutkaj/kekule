@@ -3,14 +3,17 @@ use crate::config::Feature;
 use crate::model::Prepared;
 use crate::{Error, ErrorKind, Result};
 
-use kekule::{
+use kekule_core::{
     diagnostics::{EditError, LimitExceeded, Resource},
     molecule::{Atom, BondOrder, Element},
+    topology::{AtomIndex, Topology, TopologyEditor},
+};
+
+use kekule_chem::{
     perception::{Perceived, Perception},
     query::QueryGraph,
     smarts,
     substructure::{PreparedTarget, TaggedQuery, TupleMode},
-    topology::{AtomIndex, Topology, TopologyEditor},
 };
 use serde::Deserialize;
 use std::{
@@ -665,7 +668,7 @@ pub(super) fn features(
                     let column = categories
                         .iter()
                         .position(|s| {
-                            kekule::molecule::Element::from_symbol(s) == Some(atom.element())
+                            kekule_core::molecule::Element::from_symbol(s) == Some(atom.element())
                         })
                         .ok_or_else(|| {
                             Error::new(

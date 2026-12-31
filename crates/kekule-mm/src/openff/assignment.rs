@@ -4,15 +4,15 @@ use crate::openff::{
     ChargeAssignment, LibraryCharges, Result, NAGL,
 };
 use crate::{ForceFieldError, ForceFieldErrorKind};
-use kekule::perception::{Perceived, Perception};
-use kekule::{
+use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::{
     charges::{ChargeModel, PartialCharges},
     diagnostics::{ChemistryError, ChemistryErrorKind},
     perception::aromaticity::{self, AromaticityModel, AromaticityOptions},
     perception::{prepare, PreparationPolicy},
     substructure::{PreparedTarget, SubstructureMatchOptions, TaggedQuery, TupleMode},
-    topology::{AtomIndex, Molecule, RepeatedSeparation, Topology},
 };
+use kekule_core::topology::{AtomIndex, Molecule, RepeatedSeparation, Topology};
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -694,7 +694,7 @@ impl ForceField {
                 "The library charges do not cover every atom of the molecule.",
             ));
         };
-        let charges = kekule::charges::assign_molecule(model, molecule).map_err(|e| {
+        let charges = kekule_chem::charges::assign_molecule(model, molecule).map_err(|e| {
             ForceFieldError::caused(
                 ForceFieldErrorKind::Charges,
                 format!(

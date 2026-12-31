@@ -18,11 +18,11 @@
 //!
 //! Every other center follows RDKit; [`geometry`] returns `None` for it.
 
-use kekule::molecule::BondOrder;
-use kekule::perception::hybridization::Hybridization;
-use kekule::perception::Perceived;
-use kekule::topology::AtomIndex;
-use kekule::topology::Topology;
+use kekule_chem::perception::hybridization::Hybridization;
+use kekule_chem::perception::Perceived;
+use kekule_core::molecule::BondOrder;
+use kekule_core::topology::AtomIndex;
+use kekule_core::topology::Topology;
 
 use crate::uff::atom_types::{lookup, AtomicParameters};
 

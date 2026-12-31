@@ -6,7 +6,7 @@
 //! f_ij = sqrt(r^2 + a^2 e),  a^2 = B_i B_j,  e = exp(-r^2 / (4 a^2))
 //! ```
 
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 
 use super::generalized_born::Adjoints;
 

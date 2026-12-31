@@ -18,12 +18,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-DATA = ROOT / "crates/kekule/data/components"
+DATA = ROOT / "crates/kekule-io/data/components"
 LOCK = HERE / "sources.lock.json"
 URL = "https://files.rcsb.org/ligands/view/{}.cif"
 
 # Grouped as documented in README.md. Changing the selection requires
-# updating the Rust bundle list in crates/kekule/src/components/bundled.rs.
+# updating the Rust bundle list in crates/kekule-io/src/components/bundled.rs.
 SELECTION = {
     "amino acids": [
         "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",

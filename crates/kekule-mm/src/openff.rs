@@ -2,7 +2,7 @@
 //!
 //! [`ForceField::rosemary`] compiles the bundled Rosemary force field. Its
 //! partial charges come from LibraryCharges and from any
-//! [`ChargeModel`](kekule::charges::ChargeModel): Rosemary declares the Ash
+//! [`ChargeModel`](kekule_chem::charges::ChargeModel): Rosemary declares the Ash
 //! NAGL model, which `kekule_nagl::NaglModel::ash` loads, so a complete
 //! OpenFF parameterization needs no external files.
 //!
@@ -29,7 +29,7 @@
 //! searches only stop pathological patterns.
 //!
 //! Parameterization consumes explicit-hydrogen molecules. It prepares private
-//! copies with [`kekule::perception::prepare`] as OpenFF NAGL reads a
+//! copies with [`kekule::perception::prepare`](kekule_chem::perception::prepare) as OpenFF NAGL reads a
 //! molecule that RDKit sanitized, perceives them with MDL aromaticity, and
 //! never changes the input topology. Results retain the exact topology
 //! snapshot and use Kekule's fixed units: nm, kJ/mol, radians, and

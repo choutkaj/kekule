@@ -34,14 +34,16 @@ use std::fmt;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use kekule::diagnostics::{Cancellation, Cancelled, Progress, ProgressCallback, TopologyMismatch};
-use kekule::math::{Point3, Vector3};
-use kekule::structure::{Positions, Structure, StructureView};
-use kekule::topology::{AtomIndex, AtomSelection, Topology};
-use kekule::units::{Length, MolarEnergy};
+use kekule_core::diagnostics::{
+    Cancellation, Cancelled, Progress, ProgressCallback, TopologyMismatch,
+};
+use kekule_core::math::{Point3, Vector3};
+use kekule_core::structure::{Positions, Structure, StructureView};
+use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
+use kekule_core::units::{Length, MolarEnergy};
 
 use crate::{Energy, Evaluation, EvaluationError, Potential, Workspace};
-use kekule::error_type;
+use kekule_core::error_type;
 
 const ARMIJO: f64 = 1e-4;
 const CURVATURE: f64 = 0.9;

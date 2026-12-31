@@ -1,11 +1,11 @@
 use super::*;
-use kekule::diagnostics::{LimitExceeded, Resource};
-use kekule::smiles;
+use kekule_chem::smiles;
+use kekule_core::diagnostics::{LimitExceeded, Resource};
 
 #[test]
 fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
     let molecule = smiles::read("CCCC", &Default::default()).unwrap().topology;
-    let query = kekule::smarts::parse_str("[#6:1]~[#6:2]", Default::default()).unwrap();
+    let query = kekule_chem::smarts::parse_str("[#6:1]~[#6:2]", Default::default()).unwrap();
     let cause = TaggedQuery::new(&query)
         .unwrap()
         .find_matches(
@@ -32,7 +32,7 @@ fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
         Some(ChemistryErrorKind::SubstructureLimit { .. })
     ));
 
-    let zero = kekule::smarts::parse_str("[C:0]", Default::default()).unwrap();
+    let zero = kekule_chem::smarts::parse_str("[C:0]", Default::default()).unwrap();
     let cause = TaggedQuery::new(&zero).unwrap_err();
     let error = matching("parameter \"b1\"", cause);
     assert_eq!(*error.kind(), ForceFieldErrorKind::ForceField);
@@ -49,15 +49,17 @@ fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
 struct Unreachable;
 
 impl ChargeModel for Unreachable {
-    fn name(&self) -> kekule::charges::ChargeModelName {
-        kekule::charges::ChargeModelName::from_static("test.unreachable")
+    fn name(&self) -> kekule_chem::charges::ChargeModelName {
+        kekule_chem::charges::ChargeModelName::from_static("test.unreachable")
     }
 
     fn charge(
         &self,
         _: Molecule<'_>,
-    ) -> std::result::Result<kekule::charges::MoleculeCharges, kekule::diagnostics::ChemistryError>
-    {
+    ) -> std::result::Result<
+        kekule_chem::charges::MoleculeCharges,
+        kekule_chem::diagnostics::ChemistryError,
+    > {
         panic!("library charges must not invoke the model")
     }
 }
@@ -87,7 +89,7 @@ fn complete_library_charges_precede_the_model_partial_coverage_falls_back() {
         charges: vec![0.0],
     };
     modified.library.push(Rule {
-        query: kekule::smarts::parse_str(&h.source.smirks, Default::default()).unwrap(),
+        query: kekule_chem::smarts::parse_str(&h.source.smirks, Default::default()).unwrap(),
         parameter: h,
     });
     let assigned = modified.assign(methanol).unwrap();

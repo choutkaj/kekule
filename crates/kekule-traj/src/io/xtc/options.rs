@@ -4,9 +4,9 @@ use super::super::{codec_context, FrameTimingPolicy, ZeroBoxPolicy};
 use super::{FIELDS, FORMAT};
 use crate::trajectory::reason::Reason;
 use crate::{TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
-use kekule::diagnostics::StatePolicies;
-use kekule::diagnostics::UnrepresentablePolicy;
-use kekule::units::Time;
+use kekule_core::diagnostics::StatePolicies;
+use kekule_core::diagnostics::UnrepresentablePolicy;
+use kekule_core::units::Time;
 
 /// Supported XTC magic and compressed-byte-count profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

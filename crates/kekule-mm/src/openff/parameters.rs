@@ -1,6 +1,8 @@
-use kekule::{
+use kekule_chem::{
     charges::{ChargeOrigin, PartialCharges},
     diagnostics::ChemistryError,
+};
+use kekule_core::{
     topology::{AtomIndex, Topology},
     units::{Angle, Length, MolarEnergy},
 };
@@ -371,7 +373,7 @@ impl ParameterizedTopology {
     /// The charges as Kekule [`PartialCharges`], checked against the charge
     /// contract: one finite charge per atom, each molecule summing to its
     /// formal charge within
-    /// [`CHARGE_SUM_TOLERANCE`](kekule::charges::CHARGE_SUM_TOLERANCE), with
+    /// [`CHARGE_SUM_TOLERANCE`](kekule_chem::charges::CHARGE_SUM_TOLERANCE), with
     /// [`Self::charge_origins`].
     ///
     /// ```
@@ -389,7 +391,7 @@ impl ParameterizedTopology {
     ///
     /// # Errors
     ///
-    /// A [`ChargeSum`](kekule::diagnostics::ChemistryErrorKind::ChargeSum)
+    /// A [`ChargeSum`](kekule_chem::diagnostics::ChemistryErrorKind::ChargeSum)
     /// [`ChemistryError`] only if summing a molecule's library charges in
     /// topology order rounds them just past the tolerance, which
     /// parameterization's own 1e-6 e check of its unique molecule allowed;

@@ -2,13 +2,15 @@
 use crate::search::options;
 use crate::{bundle, config, features, network};
 use crate::{identity, Error, ErrorKind, NaglErrorKind, Result};
-use kekule::{
+use kekule_chem::{
     diagnostics::{ChemistryError, ChemistryErrorKind},
-    molecule::Element,
     perception::{prepare, Perceived, Perception, PreparationPolicy},
     query::QueryGraph,
     smarts,
     substructure::PreparedTarget,
+};
+use kekule_core::{
+    molecule::Element,
     topology::{AtomIndex, Molecule, RepeatedSeparation, Topology},
 };
 use std::{collections::BTreeSet, path::Path};
@@ -58,7 +60,7 @@ impl ModelIdentity {
 /// The perceived private copy of an explicit-hydrogen molecule that
 /// [`NaglModel`] charges, and the input atom each of its atoms stands for.
 ///
-/// The copy is prepared with [`kekule::perception::prepare`] as OpenFF NAGL
+/// The copy is prepared with [`kekule::perception::prepare`](kekule_chem::perception::prepare) as OpenFF NAGL
 /// reads a molecule that RDKit sanitized: a nitrogen is charge-separated as
 /// often as RDKit separates it, which must keep the total charge, and
 /// radicals are refused. Its atom `k` is input atom `atoms[k]`, so failures
@@ -304,7 +306,7 @@ impl NaglModel {
         // Entries input preparation rejects can never be selected. Ash's ten
         // pairs of entries sharing one molecule carry identical charges.
         let graphs = lookup.iter().enumerate().filter_map(|(position, entry)| {
-            let topology = kekule::smiles::read(&entry.mapped_smiles, &Default::default())
+            let topology = kekule_chem::smiles::read(&entry.mapped_smiles, &Default::default())
                 .map(|read| read.topology)
                 .ok()?;
             let molecule = topology.molecule(0).filter(|_| topology.is_connected())?;
@@ -402,7 +404,7 @@ impl NaglModel {
         }
         if let Some(position) = self.index.select(prepared.perceived())? {
             let entry = &self.lookup[position];
-            let components = kekule::smiles::read(&entry.mapped_smiles, &Default::default())
+            let components = kekule_chem::smiles::read(&entry.mapped_smiles, &Default::default())
                 .map(|read| read.topology)
                 .map_err(|e| {
                     Error::caused(

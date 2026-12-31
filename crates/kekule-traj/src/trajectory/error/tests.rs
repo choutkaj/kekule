@@ -1,10 +1,10 @@
 use std::error::Error;
 use std::sync::Arc;
 
-use kekule::diagnostics::{EditError, EditErrorKind};
-use kekule::math::Point3;
-use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::{Geometry, Positions, StructureSet};
+use kekule_core::diagnostics::{EditError, EditErrorKind};
+use kekule_core::math::Point3;
+use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::structure::{Geometry, Positions, StructureSet};
 
 use super::{TrajectoryIoError, TrajectoryIoErrorKind};
 
@@ -31,7 +31,7 @@ fn an_invalid_geometry_keeps_the_geometry_error_as_its_source() {
 #[test]
 fn a_set_refusing_a_geometry_gives_the_geometry_error_as_the_source() {
     let topology = Arc::new(
-        kekule::smiles::read("CC", &Default::default())
+        kekule_chem::smiles::read("CC", &Default::default())
             .unwrap()
             .topology,
     );
@@ -59,7 +59,7 @@ fn a_set_refusing_a_geometry_gives_the_geometry_error_as_the_source() {
 #[test]
 fn another_set_failure_stays_the_source() {
     let topology = Arc::new(
-        kekule::smiles::read("CC", &Default::default())
+        kekule_chem::smiles::read("CC", &Default::default())
             .unwrap()
             .topology,
     );

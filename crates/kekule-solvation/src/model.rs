@@ -3,7 +3,7 @@
 
 use std::f64::consts::PI;
 
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 
 use crate::kernels::born::{self, BornParameters, BornState};
 use crate::kernels::generalized_born::{self, Adjoints};

@@ -24,7 +24,7 @@ class BundledComponentProvenance(unittest.TestCase):
         self.assertEqual(shipped, sorted(locked))
 
     def test_rust_bundle_lists_the_locked_selection(self):
-        source = (ROOT / "crates/kekule/src/components/bundled.rs").read_text(encoding="utf-8")
+        source = (ROOT / "crates/kekule-io/src/components/bundled.rs").read_text(encoding="utf-8")
         listed = re.search(r"bundled_components!\[(.*?)\]", source, re.DOTALL)
         self.assertIsNotNone(listed)
         rust = re.findall(r'"([A-Z0-9]+)"', listed.group(1))
@@ -62,7 +62,7 @@ class DictionaryFileProvenance(unittest.TestCase):
 
     def test_lock_states_the_format_version_of_the_library(self):
         lock = json.loads((HERE / "dictionary.lock.json").read_text(encoding="utf-8"))
-        source = (ROOT / "crates/kekule/src/components/dictionary_file.rs").read_text(encoding="utf-8")
+        source = (ROOT / "crates/kekule-io/src/components/dictionary_file.rs").read_text(encoding="utf-8")
         version = re.search(r"COMPONENT_DICTIONARY_VERSION: u32 = (\d+);", source)
         self.assertIsNotNone(version)
         self.assertEqual(lock["output"]["format_version"], int(version.group(1)))

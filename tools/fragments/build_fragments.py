@@ -210,7 +210,7 @@ CHARGE_CODES = {0: 0, 1: 3, 2: 2, 3: 1, 5: -1, 6: -2, 7: -3}
 
 def rust_table(sdf):
     """The SDF text of `library_sdf` as the Rust table of
-    `crates/kekule/src/build/fragments/library.rs`: each record's fields, its
+    `crates/kekule-analysis/src/build/fragments/library.rs`: each record's fields, its
     atoms as element, formal charge and coordinates in angstroms, and its
     bonds as 0-based atoms and order."""
     out = [

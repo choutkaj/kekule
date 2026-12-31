@@ -1,7 +1,7 @@
 //! Nonbonded settings and pairs of a molecular-mechanics system.
 
-use kekule::topology::AtomIndex;
-use kekule::units::Length;
+use kekule_core::topology::AtomIndex;
+use kekule_core::units::Length;
 
 use crate::error::{finite, positive, MmParameter, MmSystemError, MmSystemErrorKind};
 use crate::kernels::{CoulombRange, VdwRange};

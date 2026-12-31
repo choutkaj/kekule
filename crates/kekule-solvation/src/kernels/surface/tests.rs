@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use kekule::math::{Point3, Vector3};
+use kekule_core::math::{Point3, Vector3};
 
 use super::{areas, Spheres, SurfaceScratch};
 use crate::kernels::lebedev::grid;

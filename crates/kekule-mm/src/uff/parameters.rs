@@ -1,8 +1,8 @@
 //! The typed result of UFF parameterization.
 use std::sync::Arc;
 
-use kekule::topology::{AtomIndex, Topology};
-use kekule::units::{Angle, Length, MolarEnergy};
+use kekule_core::topology::{AtomIndex, Topology};
+use kekule_core::units::{Angle, Length, MolarEnergy};
 
 use crate::uff::atom_types::UffAtomType;
 

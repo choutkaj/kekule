@@ -1,7 +1,7 @@
 //! The radii and screening factors of the atoms.
 
-use kekule::molecule::{Atom, Element, VanDerWaalsRadiusSource};
-use kekule::topology::Topology;
+use kekule_core::molecule::{Atom, Element, VanDerWaalsRadiusSource};
+use kekule_core::topology::Topology;
 
 const HYDROGEN: u8 = 1;
 const NITROGEN: u8 = 7;

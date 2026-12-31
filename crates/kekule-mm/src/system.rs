@@ -3,9 +3,9 @@
 use std::num::NonZeroU16;
 use std::sync::Arc;
 
-use kekule::descriptors::atomic_mass;
-use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
-use kekule::topology::{AtomIndex, Topology};
+use kekule_chem::descriptors::atomic_mass;
+use kekule_core::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
+use kekule_core::topology::{AtomIndex, Topology};
 
 use crate::error::{finite, non_negative, positive, MmParameter, MmSystemError, MmSystemErrorKind};
 use crate::{
@@ -283,7 +283,7 @@ impl MmSystem {
     /// them as [`ScaledPair`]s.
     ///
     /// The charges may come from any `kekule::charges::ChargeModel`, as
-    /// [`PartialCharges::charges`](kekule::charges::PartialCharges::charges)
+    /// [`PartialCharges::charges`](kekule_chem::charges::PartialCharges::charges)
     /// returns them in e. Charges are not checked against formal charges.
     ///
     /// A force field that defines no electrostatics, such as UFF, is not

@@ -3,13 +3,13 @@
 use std::fmt;
 use std::sync::Arc;
 
-use kekule::diagnostics::TopologyMismatch;
-use kekule::math::{Lattice, PeriodicCell, Point3};
-use kekule::structure::{Geometry, Positions, StructureSet, StructureView};
-use kekule::topology::{AtomIndex, Topology};
-use kekule::units::Time;
+use kekule_core::diagnostics::TopologyMismatch;
+use kekule_core::math::{Lattice, PeriodicCell, Point3};
+use kekule_core::structure::{Geometry, Positions, StructureSet, StructureView};
+use kekule_core::topology::{AtomIndex, Topology};
+use kekule_core::units::Time;
 
-kekule::error_type!(
+kekule_core::error_type!(
     /// Failure to unwrap a trajectory or publish its coordinates.
     /// [`kind`](Self::kind) classifies it; `Display` is the message;
     /// `source()` is the typed cause.
@@ -157,7 +157,7 @@ impl UnwrapError {
 /// sequential, sufficiently closely sampled frames. Multiple crossings between
 /// saved frames cannot be inferred; exact half-cell displacements are rejected
 /// as ambiguous. Initial split molecules are not repaired: call
-/// [`make_molecules_whole`](kekule::structure::periodic::make_molecules_whole)
+/// [`make_molecules_whole`](kekule_core::structure::periodic::make_molecules_whole)
 /// first when necessary. Apply before frame-dependent
 /// alignment. This convention is not a universal prescription for diffusion
 /// analysis under a fluctuating simulation cell.
