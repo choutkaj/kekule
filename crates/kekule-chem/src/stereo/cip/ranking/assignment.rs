@@ -359,7 +359,9 @@ pub(super) fn axis_endpoint_carriers(
     if let Some(incident) = mol.incident_bonds(endpoint) {
         for (bond_id, bond) in incident {
             if bond_id != axis {
-                carriers.push(StereoCarrier::Atom(bond.other_atom(endpoint)));
+                carriers.push(StereoCarrier::Atom(
+                    bond.other_atom(endpoint).expect("the bond joins the atom"),
+                ));
             }
         }
     }

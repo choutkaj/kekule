@@ -47,12 +47,8 @@ fn counts_describe_representation_independently_of_how_implicit_h_were_specified
             explicit,
             "{source}"
         );
-        assert_eq!(
-            p.implicit_hydrogens(&molecule, c),
-            Some(implicit),
-            "{source}"
-        );
-        assert_eq!(p.total_hydrogens(&molecule, c), Some(4), "{source}");
+        assert_eq!(p.implicit_hydrogens(c), Some(implicit), "{source}");
+        assert_eq!(p.total_hydrogens(c), Some(4), "{source}");
         let formula = molecular_formula(view(&molecule, &p)).unwrap();
         assert_eq!(
             formula.count(kekule_core::molecule::Element::from_symbol("H").unwrap()),
@@ -72,16 +68,16 @@ fn fixed_counts_are_known_without_perception_and_unknown_is_not_zero() {
         let molecule = parse(source);
         let p = Perception::empty(&molecule);
         let atom = molecule.atom_ids().next().unwrap();
-        assert_eq!(p.implicit_hydrogens(&molecule, atom), expected, "{source}");
-        assert_eq!(p.total_hydrogens(&molecule, atom), expected, "{source}");
+        assert_eq!(p.implicit_hydrogens(atom), expected, "{source}");
+        assert_eq!(p.total_hydrogens(atom), expected, "{source}");
         assert_eq!(molecule.explicit_hydrogens(atom).unwrap(), 0);
     }
     let molecule = parse("C");
     let p = Perception::empty(&molecule);
     let invalid = AtomIndex::new(999);
     assert!(molecule.explicit_hydrogens(invalid).is_none());
-    assert!(p.implicit_hydrogens(&molecule, invalid).is_none());
-    assert!(p.total_hydrogens(&molecule, invalid).is_none());
+    assert!(p.implicit_hydrogens(invalid).is_none());
+    assert!(p.total_hydrogens(invalid).is_none());
 }
 
 #[test]
@@ -96,8 +92,8 @@ fn edits_invalidate_inference_and_preserve_fixed_counts() {
         let (molecule, _) = editor.finish().unwrap();
         // Before perception of the edited molecule, only a fixed count is known.
         let unperceived = Perception::empty(&molecule);
-        assert_eq!(unperceived.implicit_hydrogens(&molecule, c), after_edit);
-        assert_eq!(unperceived.total_hydrogens(&molecule, c), after_edit);
+        assert_eq!(unperceived.implicit_hydrogens(c), after_edit);
+        assert_eq!(unperceived.total_hydrogens(c), after_edit);
         if source.starts_with('[') {
             // The fixed count stays fixed and settles: the carbon gives up the
             // hydrogen whose valence the double bond takes.
@@ -107,7 +103,7 @@ fn edits_invalidate_inference_and_preserve_fixed_counts() {
             );
         }
         let p = Perception::of(&molecule).unwrap();
-        assert_eq!(p.implicit_hydrogens(&molecule, c), Some(after_perception));
+        assert_eq!(p.implicit_hydrogens(c), Some(after_perception));
     }
 }
 
@@ -125,12 +121,12 @@ fn topology_counts_follow_each_equal_molecule_and_reject_foreign_atoms() {
     for member in topology.molecules() {
         let atom = member.atoms()[local];
         assert_eq!(topology.explicit_hydrogens(atom), Some(1));
-        assert_eq!(p.implicit_hydrogens(&topology, atom), Some(3));
-        assert_eq!(p.total_hydrogens(&topology, atom), Some(4));
+        assert_eq!(p.implicit_hydrogens(atom), Some(3));
+        assert_eq!(p.total_hydrogens(atom), Some(4));
     }
     let invalid = AtomIndex::new(999);
     assert!(topology.atom(invalid).is_none());
-    assert!(p.total_hydrogens(&topology, invalid).is_none());
+    assert!(p.total_hydrogens(invalid).is_none());
 }
 
 #[test]
@@ -140,7 +136,7 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
         let p = Perception::of(&molecule).unwrap();
         let c = carbon(&molecule);
         let formula = molecular_formula(view(&molecule, &p)).unwrap();
-        let original_implicit = p.implicit_hydrogens(&molecule, c).unwrap();
+        let original_implicit = p.implicit_hydrogens(c).unwrap();
         assert_eq!(
             kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p, Default::default())
                 .unwrap()
@@ -150,7 +146,7 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
         );
         let p = Perception::of(&molecule).unwrap();
         assert_eq!(molecule.explicit_hydrogens(c).unwrap(), 4);
-        assert_eq!(p.implicit_hydrogens(&molecule, c), Some(0));
+        assert_eq!(p.implicit_hydrogens(c), Some(0));
         let report = kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &p).unwrap();
         let retained = usize::from(source.contains("2H") || source.contains(":7"));
         assert_eq!(report.retained.len(), retained);
@@ -159,7 +155,7 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
         // Removal renumbers atoms that followed a removed hydrogen.
         let c = report.edit_map.atom(c).unwrap();
         let p = Perception::of(&molecule).unwrap();
-        assert_eq!(p.total_hydrogens(&molecule, c), Some(4));
+        assert_eq!(p.total_hydrogens(c), Some(4));
         assert_eq!(molecular_formula(view(&molecule, &p)).unwrap(), formula);
     }
 }
@@ -257,13 +253,9 @@ fn hydrogens_on_zero_order_and_dative_bonds_are_not_counted() {
             Some(expected),
             "{order:?}"
         );
-        assert_eq!(
-            p.total_hydrogens(&molecule, iron),
-            Some(expected),
-            "{order:?}"
-        );
+        assert_eq!(p.total_hydrogens(iron), Some(expected), "{order:?}");
         // The hydride takes no hydrogen of its own either way.
-        assert_eq!(p.total_hydrogens(&molecule, hydrogen), Some(0), "{order:?}");
+        assert_eq!(p.total_hydrogens(hydrogen), Some(0), "{order:?}");
         assert_eq!(
             molecular_formula(view(&molecule, &p)).unwrap().to_string(),
             "FeH",
@@ -310,7 +302,7 @@ fn valence_infers_no_hydrides_on_main_group_metals() {
         let p = Perception::of(&molecule)
             .unwrap_or_else(|error| panic!("neutral {symbol} perceives: {error}"));
         assert_eq!(
-            p.total_hydrogens(&molecule, atom),
+            p.total_hydrogens(atom),
             Some(expected_inferred_hydrogens),
             "neutral {symbol} implicit hydrogens"
         );

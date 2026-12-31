@@ -403,7 +403,7 @@ fn balances_neighbor(
 ) -> bool {
     let molecule = &mixture.parts[part].molecule;
     let cation = (molecule.incident_bonds(atom).into_iter().flatten())
-        .map(|(_, bond)| bond.other_atom(atom))
+        .map(|(_, bond)| bond.other_atom(atom).expect("the bond joins the atom"))
         .find(|&neighbor| mixture.charge((part, neighbor)) > 0);
     let Some(cation) = cation else {
         return false;

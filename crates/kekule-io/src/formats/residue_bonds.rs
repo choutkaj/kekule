@@ -423,7 +423,7 @@ pub(crate) fn is_acid_hydroxyl(graph: &Topology, atom_id: AtomIndex) -> bool {
         return false;
     };
     let neighbours = bonds
-        .filter(|(_, bond)| heavy(bond.other_atom(atom_id)))
+        .filter(|(_, bond)| heavy(bond.other_atom(atom_id).expect("the bond joins the atom")))
         .collect::<Vec<_>>();
     let [(_, bond)] = neighbours[..] else {
         return false;
@@ -431,14 +431,16 @@ pub(crate) fn is_acid_hydroxyl(graph: &Topology, atom_id: AtomIndex) -> bool {
     if bond.order() != BondOrder::Single {
         return false;
     }
-    let neighbour_id = bond.other_atom(atom_id);
+    let neighbour_id = bond.other_atom(atom_id).expect("the bond joins the atom");
     let Some(neighbour) = graph.atom(neighbour_id) else {
         return false;
     };
     match neighbour.element().atomic_number() {
         6 => graph.incident_bonds(neighbour_id).is_some_and(|mut bonds| {
             bonds.any(|(_, bond)| {
-                let other = bond.other_atom(neighbour_id);
+                let other = bond
+                    .other_atom(neighbour_id)
+                    .expect("the bond joins the atom");
                 other != atom_id
                     && bond.order() == BondOrder::Double
                     && graph

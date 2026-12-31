@@ -386,7 +386,7 @@ fn atom_chemistry(structure: &Structure) -> std::collections::BTreeMap<AtomKey, 
                 (
                     atom.element().symbol().to_owned(),
                     atom.formal_charge(),
-                    perception.total_hydrogens(topology, index),
+                    perception.total_hydrogens(index),
                     neighbors,
                 ),
             )

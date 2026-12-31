@@ -200,7 +200,7 @@ fn double_bond_reference_hydrogens(mol: &Topology) -> BTreeSet<AtomIndex> {
             };
             let only_hydrogens = mol.incident_bonds(endpoint).is_some_and(|mut bonds| {
                 bonds.all(|(_, bond)| {
-                    let neighbor = bond.other_atom(endpoint);
+                    let neighbor = bond.other_atom(endpoint).expect("the bond joins the atom");
                     neighbor == other || bond.order() != BondOrder::Single || is_hydrogen(neighbor)
                 })
             });
@@ -579,7 +579,7 @@ fn atom_has_metal_neighbor(mol: &Topology, atom_id: AtomIndex) -> bool {
         .expect("the writer visits live atoms")
         .any(|(_, bond)| {
             let neighbor = mol
-                .atom(bond.other_atom(atom_id))
+                .atom(bond.other_atom(atom_id).expect("the bond joins the atom"))
                 .expect("the writer visits live atoms");
             is_smiles_metal_like(neighbor.element().symbol())
         })

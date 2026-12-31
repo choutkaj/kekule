@@ -151,7 +151,11 @@ fn remove_atoms_with_outside_double_bonds(
             .any(|(bond_id, bond)| {
                 cip_bond_order(bond.order()) > 1
                     && (!ring_membership.bond_in_ring(bond_id)
-                        || !types[bond.other_atom(atom_id).index()].is_mancude())
+                        || !types[bond
+                            .other_atom(atom_id)
+                            .expect("the bond joins the atom")
+                            .index()]
+                        .is_mancude())
             });
         if outside {
             types[atom_id.index()] = MancudeAtomType::Other;
@@ -174,7 +178,11 @@ fn remove_chain_atoms(
         }
         for (bond_id, bond) in mol.incident_bonds(atom_id).into_iter().flatten() {
             if ring_membership.bond_in_ring(bond_id)
-                && types[bond.other_atom(atom_id).index()].is_mancude()
+                && types[bond
+                    .other_atom(atom_id)
+                    .expect("the bond joins the atom")
+                    .index()]
+                .is_mancude()
             {
                 counts[atom_id.index()] += 1;
             }
@@ -193,7 +201,7 @@ fn remove_chain_atoms(
         }
         types[atom_id.index()] = MancudeAtomType::Other;
         for (bond_id, bond) in mol.incident_bonds(atom_id).into_iter().flatten() {
-            let neighbor = bond.other_atom(atom_id);
+            let neighbor = bond.other_atom(atom_id).expect("the bond joins the atom");
             if !ring_membership.bond_in_ring(bond_id) || !types[neighbor.index()].is_mancude() {
                 continue;
             }
@@ -241,7 +249,12 @@ fn part_neighbors<'a>(
         .into_iter()
         .flatten()
         .filter(|(bond_id, _)| ring_membership.bond_in_ring(*bond_id))
-        .map(move |(_, bond)| (bond, bond.other_atom(atom_id)))
+        .map(move |(_, bond)| {
+            (
+                bond,
+                bond.other_atom(atom_id).expect("the bond joins the atom"),
+            )
+        })
 }
 
 fn mancude_atoms(

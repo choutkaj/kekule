@@ -116,9 +116,12 @@ pub fn atom_domains(topology: &Topology, atom: AtomIndex) -> Option<AtomDomains>
     let graph = topology;
     let value = graph.atom(atom)?;
     let implicit = implicit_hydrogen_count(graph, atom)?;
-    let bonds = graph
-        .incident_bonds(atom)?
-        .map(|(_, bond)| (bond.order(), bond.other_atom(atom)));
+    let bonds = graph.incident_bonds(atom)?.map(|(_, bond)| {
+        (
+            bond.order(),
+            bond.other_atom(atom).expect("the bond joins the atom"),
+        )
+    });
     let Ok(input) = domain_input::<std::convert::Infallible>(
         value,
         DomainCounts {

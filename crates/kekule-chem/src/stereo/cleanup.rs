@@ -303,7 +303,7 @@ pub(crate) fn double_bond_endpoint_carriers(
             if bond_id == focus_bond || bond.order() != BondOrder::Single {
                 continue;
             }
-            let other = bond.other_atom(endpoint);
+            let other = bond.other_atom(endpoint).expect("the bond joins the atom");
             if other != other_endpoint {
                 carriers.push(StereoCarrier::Atom(other));
             }
@@ -324,7 +324,7 @@ pub(crate) fn atom_axis_carriers(
     let mut carriers = Vec::new();
     for (bond_id, bond) in mol.incident_bonds(endpoint)? {
         if bond_id != axis {
-            carriers.push(bond.other_atom(endpoint));
+            carriers.push(bond.other_atom(endpoint).expect("the bond joins the atom"));
         }
     }
     carriers.sort();

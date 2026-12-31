@@ -187,7 +187,7 @@ pub(crate) fn explicit_hydrogen_count(graph: &Graph, atom: AtomIndex) -> Option<
                 // Valence counts neither bond, so neither does the count.
                 !matches!(bond.order, BondOrder::Zero | BondOrder::Dative)
                     && graph
-                        .atom(bond.other_atom(atom))
+                        .atom(bond.other_atom(atom).expect("the bond joins the atom"))
                         .expect("bonds join live atoms")
                         .element
                         .atomic_number()

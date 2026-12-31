@@ -1,7 +1,11 @@
 //! The public SMILES entry points: reading one record or a stream of
 //! records, and record writing.
 
-use crate::perception::{Perceived, Perception};
+use crate::diagnostics::ChemistryError;
+use crate::perception::aromaticity::perceive_aromaticity_in_place;
+use crate::perception::rings::{perceive_rings_unchecked, RingPerceptionOptions};
+use crate::perception::valence::{perceive_valence, ValenceOptions};
+use crate::perception::{AromaticityModel, Perceived, Perception, ValenceValidation};
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -19,6 +23,7 @@ use crate::perception::check_perception;
 use kekule_core::diagnostics::{
     DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, WriteReport,
 };
+use kekule_core::molecule::ImplicitHydrogens;
 use kekule_core::stereo::StereoElementId;
 use kekule_core::topology::{AtomIndex, Molecule, Topology};
 
@@ -27,8 +32,7 @@ use kekule_core::topology::{AtomIndex, Molecule, Topology};
 pub enum SmilesWriteMode {
     /// Non-canonical SMILES without stereo. A bracket atom may combine
     /// declared and inferred hydrogens; whether they were inferred is not
-    /// written.
-    #[default]
+    /// written. A topology with stated stereo fails.
     Ordinary,
     /// Non-canonical SMILES with the represented stereo.
     ///
@@ -59,9 +63,8 @@ pub enum SmilesWriteMode {
     /// finds no stereogenic unit. Groups are numbered and listed canonically, and
     /// inverting every member of a non-absolute group gives the same output.
     ///
-    /// A molecule with a ring needs installed aromaticity perception, such
-    /// as [`Perception::of`](crate::perception::Perception::of) installs, and fails with
-    /// [`DiagnosticKind::MissingPerception`] without it. Perceived aromatic
+    /// Hydrogen counts and aromaticity come from the source's perception, or
+    /// from the default one when the source has none. Perceived aromatic
     /// atoms and bonds are written aromatic, so every Kekule form gives one
     /// string under the installed model; a molecule with a stereo center or
     /// E/Z endpoint on an aromatic atom is written in its stored Kekule
@@ -72,11 +75,12 @@ pub enum SmilesWriteMode {
     /// 2,000,000 atom and bond slots and a score `2*n*(n+2*m)` of at most
     /// 50,000,000 for `n` atoms and `m` bonds. Exceeding a bound fails with
     /// [`DiagnosticKind::Limit`].
+    #[default]
     Canonical,
 }
 
 /// Options of [`write()`] and [`write_to()`]; the default writes
-/// [`SmilesWriteMode::Ordinary`] SMILES.
+/// [`SmilesWriteMode::Canonical`] SMILES.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SmilesWriteOptions {
     /// The output policy.
@@ -233,8 +237,8 @@ pub struct SmilesRead {
 pub struct SmilesSource<'a> {
     content: SmilesContent<'a>,
     /// A perception of the source's topology that aromaticity and inferred
-    /// hydrogens are read from; `None` by default, when inferred hydrogens
-    /// and aromaticity are unknown. Writing fails when it describes another
+    /// hydrogens are read from; `None` by default, when [`write()`] perceives
+    /// what the output needs. Writing fails when it describes another
     /// topology.
     pub perception: Option<&'a Perception>,
     /// The name written after the SMILES, separated by one space; `None` by
@@ -303,9 +307,11 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 /// SMILES writing fails rather than leave content out.
 ///
 /// [`SmilesWriteMode`] selects ordinary, isomeric, or canonical output.
-/// Every mode keeps isotopes and total hydrogen counts. A bracket atom whose
-/// hydrogens are inferred needs the source's perception
-/// ([`SmilesSource::perception`]). Radical electrons are stated by bracket valence,
+/// Every mode keeps isotopes and total hydrogen counts. Inferred hydrogens and
+/// aromaticity come from the source's perception
+/// ([`SmilesSource::perception`]); without one, the default perception is
+/// computed when the output needs it, so pass one to write a topology more
+/// than once or under another aromaticity model. Radical electrons are stated by bracket valence,
 /// with redundant CX `^1`, `^2` or `^5` for one, two or three electrons;
 /// explicit spin multiplicities are not supported.
 ///
@@ -321,7 +327,9 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 /// as its source, when
 /// [`SmilesSource::perception`] describes another topology,
 /// [`DiagnosticKind::MissingPerception`]
-/// when required perception is not installed,
+/// when the source's perception lacks a section the output needs,
+/// [`DiagnosticKind::Chemistry`] when the source has no perception and none
+/// can be computed,
 /// [`DiagnosticKind::Unsupported`] when the mode cannot represent the
 /// chemistry without loss, and [`DiagnosticKind::Limit`] when a
 /// canonicalization or stereo-encoding bound of [`SmilesWriteMode`] is
@@ -331,9 +339,7 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 /// use kekule::smiles::{self, SmilesWriteOptions};
 /// let canonical = |source: &str| -> Result<String, Box<dyn std::error::Error>> {
 ///     let topology = smiles::read(source, &Default::default())?.topology;
-///     let perception = kekule::perception::Perception::of(&topology)?;
-///     let perceived = kekule::perception::Perceived::new(&topology, &perception)?;
-///     let (text, report) = smiles::write(perceived, SmilesWriteOptions::canonical())?;
+///     let (text, report) = smiles::write(&topology, SmilesWriteOptions::canonical())?;
 ///     assert!(report.is_empty());
 ///     Ok(text)
 /// };
@@ -361,12 +367,22 @@ pub fn write<'a>(
             .with_detail(FormatErrorDetail::Title));
         }
     }
-    let empty;
+    let computed;
     let perception = match source.perception {
-        Some(perception) => perception,
+        Some(perception) => {
+            if options.mode == SmilesWriteMode::Canonical
+                && perception.valence().is_none()
+                && infers_hydrogens(topology)
+            {
+                return Err(SMILES_WRITE.missing_perception(
+                    "The molecule has no valence perception. Perceive it first.",
+                ));
+            }
+            perception
+        }
         None => {
-            empty = Perception::empty(topology);
-            &empty
+            computed = perceive_for_writing(topology, options.mode)?;
+            &computed
         }
     };
     let mut record = match source.content {
@@ -382,6 +398,62 @@ pub fn write<'a>(
         record.push_str(name);
     }
     Ok((record, WriteReport::empty()))
+}
+
+/// What writing `topology` in `mode` reads from a perception. Canonical
+/// output ranks atoms by hydrogen counts and aromaticity; the other modes
+/// write only inferred hydrogen counts.
+///
+/// A topology the default profile rejects, such as one with a pentavalent
+/// carbon, is written with the counts permissive valence gives it.
+fn perceive_for_writing(
+    topology: &Topology,
+    mode: SmilesWriteMode,
+) -> Result<Perception, FormatError> {
+    if mode != SmilesWriteMode::Canonical {
+        let mut perception = Perception::empty(topology);
+        if infers_hydrogens(topology) {
+            perceive_valence(topology, &mut perception, permissive_valence())
+                .map_err(perception_failure)?;
+        }
+        return Ok(perception);
+    }
+    if let Ok(perception) = Perception::of(topology) {
+        return Ok(perception);
+    }
+    let mut perception = Perception::empty(topology);
+    perceive_valence(topology, &mut perception, permissive_valence())
+        .and_then(|()| {
+            let options = RingPerceptionOptions::for_molecule(topology);
+            perceive_rings_unchecked(topology, &mut perception, options)
+        })
+        .and_then(|()| {
+            perceive_aromaticity_in_place(topology, &mut perception, AromaticityModel::default())
+        })
+        .map_err(perception_failure)?;
+    Ok(perception)
+}
+
+fn infers_hydrogens(topology: &Topology) -> bool {
+    topology
+        .atoms()
+        .any(|(_, atom)| atom.hydrogens() == ImplicitHydrogens::Inferred)
+}
+
+fn permissive_valence() -> ValenceOptions {
+    ValenceOptions {
+        validation: ValenceValidation::Permissive,
+        ..ValenceOptions::default()
+    }
+}
+
+fn perception_failure(source: ChemistryError) -> FormatError {
+    FormatError::write(
+        Format::Smiles,
+        DiagnosticKind::Chemistry,
+        "The molecule cannot be perceived.",
+    )
+    .with_source(source)
 }
 
 /// Writes one SMILES record as a line terminated by `\n`, so repeated

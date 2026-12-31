@@ -243,7 +243,7 @@ fn agreed_reading(
         let mut atoms: Vec<AtomIndex> = mol
             .incident_bonds(endpoint)?
             .filter(|(_, bond)| bond.order() == BondOrder::Single)
-            .map(|(_, bond)| bond.other_atom(endpoint))
+            .map(|(_, bond)| bond.other_atom(endpoint).expect("the bond joins the atom"))
             .filter(|&atom| atom != other)
             .collect();
         match carrier {

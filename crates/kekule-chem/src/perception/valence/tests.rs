@@ -404,7 +404,7 @@ fn normalized_pyrrole_retains_represented_hydrogen_before_valence() {
 
     let written = smiles_api::write(
         Perceived::new(&molecule, &perception).expect("perception fits"),
-        smiles_api::SmilesWriteOptions::default(),
+        smiles_api::SmilesWriteOptions::ordinary(),
     )
     .map(|(text, _)| text)
     .expect("perceived pyrrole should write");

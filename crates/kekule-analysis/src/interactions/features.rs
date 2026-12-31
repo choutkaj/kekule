@@ -573,7 +573,7 @@ impl Local {
                 let mut heavy = Vec::new();
                 let mut explicit = Vec::new();
                 for (_, bond) in molecule.incident_bonds(id).expect("listed atoms are live") {
-                    let other = bond.other_atom(id);
+                    let other = bond.other_atom(id).expect("the bond joins the atom");
                     let element = molecule
                         .atom(other)
                         .expect("bonds join live atoms")

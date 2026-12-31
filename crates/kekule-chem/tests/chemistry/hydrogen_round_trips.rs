@@ -317,7 +317,7 @@ fn hydrogen_collapse_retains_a_double_bond_reference_beside_another_hydrogen() {
         assert_eq!(stereo.orientation, Some(DoubleBondOrientation::Opposite));
         let mut perception = perceive(&molecule).unwrap();
         assert_eq!(
-            perception.implicit_hydrogens(&molecule, ids.atom(right).unwrap()),
+            perception.implicit_hydrogens(ids.atom(right).unwrap()),
             Some(1)
         );
         assert_eq!(
@@ -391,7 +391,7 @@ fn hydrogen_collapse_preserves_a_double_bond_with_only_hydrogen_references() {
 fn add_hydrogens_materializes_perceived_counts() {
     let (mut molecule, perception) = perceived_smiles("C");
     let carbon = molecule.atom_ids().next().expect("carbon");
-    assert_eq!(perception.implicit_hydrogens(&molecule, carbon), Some(4));
+    assert_eq!(perception.implicit_hydrogens(carbon), Some(4));
 
     let report =
         kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
@@ -455,10 +455,7 @@ fn added_hydrogens_use_ordinary_atom_defaults_and_do_not_expand_again() {
             }
             let perception = perceive(&molecule).unwrap();
             for entry in &added.added {
-                assert_eq!(
-                    perception.implicit_hydrogens(&molecule, entry.hydrogen),
-                    Some(0)
-                );
+                assert_eq!(perception.implicit_hydrogens(entry.hydrogen), Some(0));
             }
             let atom_count = molecule.atom_count();
             let bond_count = molecule.bond_count();
@@ -541,9 +538,9 @@ fn fixed_only_leaves_inferred_counts_implicit_without_perception() {
     );
     let perception = perceive(&molecule).expect("partially materialized ethane perceives");
     assert_eq!(molecule.explicit_hydrogens(fixed), Some(3));
-    assert_eq!(perception.implicit_hydrogens(&molecule, fixed), Some(0));
+    assert_eq!(perception.implicit_hydrogens(fixed), Some(0));
     assert_eq!(molecule.explicit_hydrogens(inferred), Some(0));
-    assert_eq!(perception.implicit_hydrogens(&molecule, inferred), Some(3));
+    assert_eq!(perception.implicit_hydrogens(inferred), Some(3));
 }
 
 #[test]
@@ -598,11 +595,7 @@ fn hydrogen_collapse_fixes_counts_that_inference_cannot_reproduce() {
         }
         let mut molecule = editor.finish().unwrap().0;
         let perception = perceive(&molecule).unwrap();
-        assert_eq!(
-            perception.implicit_hydrogens(&molecule, parent),
-            Some(0),
-            "{symbol}"
-        );
+        assert_eq!(perception.implicit_hydrogens(parent), Some(0), "{symbol}");
         let report = kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception).unwrap();
         assert_eq!(report.removed.len(), count, "{symbol}");
         assert_eq!(
@@ -616,10 +609,7 @@ fn hydrogen_collapse_fixes_counts_that_inference_cannot_reproduce() {
             ImplicitHydrogens::Fixed(count as u8)
         );
         let perception = perceive(&molecule).unwrap();
-        assert_eq!(
-            perception.implicit_hydrogens(&molecule, parent),
-            Some(count)
-        );
+        assert_eq!(perception.implicit_hydrogens(parent), Some(count));
         assert_eq!(
             kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
                 .unwrap()

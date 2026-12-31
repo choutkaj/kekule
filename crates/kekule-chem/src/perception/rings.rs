@@ -84,7 +84,12 @@ pub(crate) fn bond_in_ring_smaller_than(
         };
         for (next_bond, next) in incident
             .filter(|(_, edge)| !matches!(edge.order(), BondOrder::Zero | BondOrder::Dative))
-            .map(|(next_bond, edge)| (next_bond, edge.other_atom(atom)))
+            .map(|(next_bond, edge)| {
+                (
+                    next_bond,
+                    edge.other_atom(atom).expect("the bond joins the atom"),
+                )
+            })
         {
             if next_bond == bond_id || seen.get(next.index()).copied().unwrap_or(true) {
                 continue;

@@ -878,6 +878,21 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** `smiles::write` writes canonical SMILES by default
+  (`SmilesWriteMode::Canonical` is the default mode); ask for the former
+  default with `SmilesWriteOptions::ordinary()`. A source without a perception
+  is perceived when the output needs it, so `smiles::write(&topology, ..)`
+  works for rings, bracketed inferred hydrogens and stereo alike. A supplied
+  perception that lacks valence fails for canonical output that needs
+  inferred hydrogen counts.
+- **Breaking:** `Perception::implicit_hydrogens` and
+  `Perception::total_hydrogens` take the atom alone. A perception keeps the
+  counts its topology states, so it can no longer answer for another
+  topology.
+- **Breaking:** `Bond::other_atom` returns `Option<AtomIndex>`, `None` for an
+  atom the bond does not join.
+- **Breaking:** `alignment::rmsd`, `fitted_rmsd` and `aligned_rmsd` over
+  `Geometries` return `Vec<Length>`, as the pairwise forms return `Length`.
 - **Breaking:** The library is five crates, each built only on the ones below
   it: `kekule-core` (topologies and their editor, molecules, the hierarchy,
   represented stereo, properties, selections, geometries, structures and
@@ -2093,6 +2108,9 @@ messages are sentences, and breaking changes run through the workspace.
   gives the same output as before. Canonical SMILES of molecules with stereo
   costs more, since it runs the cleanup analysis. CIP descriptors already
   agreed for every element cleanup keeps and are unchanged.
+- Canonical SMILES of one molecule no longer depends on whether the caller
+  passed a perception: L-alanine was `C[C@H](N)C(O)=O` without one and
+  `C[C@H](N)C(=O)O` with one. Both now give the second.
 - The PDB writer writes atoms in topology order again and fails with
   `PdbWriteErrorKind::NonContiguousResidue` for a residue whose atoms are
   not consecutive, as an edit that appends atoms to a residue leaves it,
