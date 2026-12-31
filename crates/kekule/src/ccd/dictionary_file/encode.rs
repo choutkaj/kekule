@@ -9,9 +9,9 @@ use super::{
     HEADER_BYTES, MAGIC, MAX_DECIMALS, MAX_DIRECTORY_BYTES, MAX_RECORD_BYTES, STEREO,
 };
 use crate::ccd::{Component, ComponentBondOrder, ComponentDetails};
-use crate::crc32::Crc32;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError};
 use crate::molecule::StereoDescriptor;
+use crc32fast::Hasher as Crc32;
 
 fn write_error(kind: DiagnosticKind, message: impl Into<String>) -> FormatError {
     FormatError::write(Format::ComponentDictionary, kind, message)
@@ -143,7 +143,7 @@ impl<W: Write> ComponentDictionaryWriter<W> {
         let mut crc = Crc32::new();
         crc.update(&record);
         self.write(&record)?;
-        self.entries.push((id, record.len(), crc.finish()));
+        self.entries.push((id, record.len(), crc.finalize()));
         Ok(())
     }
 
@@ -184,7 +184,7 @@ impl<W: Write> ComponentDictionaryWriter<W> {
         let mut trailer = Vec::new();
         trailer.extend(offset.to_le_bytes());
         trailer.extend((directory.len() as u64).to_le_bytes());
-        trailer.extend(crc.finish().to_le_bytes());
+        trailer.extend(crc.finalize().to_le_bytes());
         trailer.extend(END_MAGIC);
         self.write(&trailer)?;
         self.writer

@@ -565,7 +565,8 @@ fn fixed_atom_dcd_reopened_from_its_index_reconstructs_later_frames_first() {
         TrajectoryOpenOptions {
             frame_index: Some(index.as_slice().into()),
             ..Default::default()
-        },
+        }
+        .into(),
     )
     .unwrap();
     // The fixed atoms' reference coordinates come from frame 0, which

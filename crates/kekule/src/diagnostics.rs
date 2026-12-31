@@ -13,9 +13,15 @@
 //! Shared payloads each have one message: an [`IndexOutOfRange`], a
 //! [`LengthMismatch`] or a [`CapacityExceeded`] of a [`Countable`] item, a
 //! [`TopologyMismatch`], an [`UnknownHydrogenCount`], an [`UnknownName`], and
-//! a [`LimitExceeded`] naming the counted [`Resource`]. An operation that
-//! accepts a [`Cancellation`] stops when its check turns true and reports
-//! [`Cancelled`], in a [`FormatError`] of kind [`DiagnosticKind::Cancelled`].
+//! a [`LimitExceeded`] naming the counted [`Resource`].
+//!
+//! An operation a user waits for (enumerating tautomers or resonance forms,
+//! reading a large file, minimizing, indexing a trajectory) takes a
+//! [`Cancellation`] and a [`ProgressCallback`] in its options. It stops when
+//! the cancellation's check turns true, fails with its error for
+//! [`Cancelled`] (in a [`FormatError`], of kind [`DiagnosticKind::Cancelled`]),
+//! returns no partial result and leaves its receiver unchanged; it reports
+//! its [`Progress`] to the callback as it works.
 //!
 //! # Example
 //!
@@ -39,6 +45,7 @@ mod input;
 mod issue;
 mod limits;
 mod payloads;
+mod progress;
 mod wording;
 mod write_report;
 
@@ -56,6 +63,7 @@ pub use self::limits::{LimitExceeded, Resource};
 pub use self::payloads::{
     CapacityExceeded, Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch, UnknownName,
 };
+pub use self::progress::{Progress, ProgressCallback};
 pub use self::write_report::{UnrepresentablePolicy, WriteOmission, WriteReport};
 pub use crate::io::write_policy::{Carries, StatePolicies};
 pub use crate::molecule::error::UnknownHydrogenCount;

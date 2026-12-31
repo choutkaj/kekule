@@ -2,7 +2,6 @@ use kekule::diagnostics::{ChemistryError, ChemistryErrorKind, EditErrorKind, Top
 
 use std::sync::Arc;
 
-use kekule::parallel::Run;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::Structure;
 use kekule::topology::{AtomIndex, AtomSelection, BondIndex, Topology, TopologyEditor};
@@ -21,11 +20,6 @@ fn failed_molecule(error: &ChemistryError) -> Option<usize> {
         .take_while(char::is_ascii_digit)
         .collect::<String>();
     digits.parse().ok()
-}
-
-/// Whether the run's cancellation stopped the perception.
-fn is_cancelled(error: &ChemistryError) -> bool {
-    matches!(error.kind(), ChemistryErrorKind::Cancelled)
 }
 
 fn key() -> PropertyKey {
@@ -253,86 +247,6 @@ fn publications_create_new_layouts_and_selections_bind_to_one() {
     );
 }
 
-/// A cancellation requested from the `after`th poll on, counting every poll.
-fn requested_after(
-    after: usize,
-) -> (
-    kekule::diagnostics::Cancellation,
-    Arc<std::sync::atomic::AtomicUsize>,
-) {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let polls = Arc::new(AtomicUsize::new(0));
-    let counter = Arc::clone(&polls);
-    let cancellation = kekule::diagnostics::Cancellation::new(move || {
-        counter.fetch_add(1, Ordering::Relaxed) + 1 >= after
-    });
-    (cancellation, polls)
-}
-
-#[test]
-fn cancellable_perception_stops_once_cancellation_is_requested() {
-    use std::sync::atomic::Ordering;
-
-    let document = kekule::mmcif::parse_str(
-        include_str!("../fixtures/mmcif/1AKE.cif"),
-        Default::default(),
-    )
-    .unwrap();
-    let structure = document
-        .interpret(Default::default())
-        .unwrap()
-        .into_structure();
-    let ensemble = document
-        .interpret_structure_set(Default::default())
-        .unwrap()
-        .into_structure_set();
-    let expected = Perception::of(structure.topology()).unwrap();
-
-    // A check that never turns true changes nothing.
-    let (never, polls) = requested_after(usize::MAX);
-    let perceived = Perception::of_with(
-        structure.topology(),
-        &PerceptionOptions::default(),
-        Run::new().with_cancellation(&never),
-    )
-    .unwrap();
-    assert_eq!(perceived, expected);
-    let polls = polls.load(Ordering::Relaxed);
-    assert!(
-        polls > structure.topology().unique_molecules().len(),
-        "perception polled only {polls} times"
-    );
-
-    // A check that turns true partway stops perception.
-    for after in [1, polls / 2, polls] {
-        let (cancellation, _) = requested_after(after);
-        let error = Perception::of_with(
-            structure.topology(),
-            &PerceptionOptions::default(),
-            Run::new().with_cancellation(&cancellation),
-        )
-        .unwrap_err();
-        assert!(is_cancelled(&error), "poll {after}: {error}");
-
-        let (cancellation, _) = requested_after(after);
-        let error = Perception::of_with(
-            ensemble.topology(),
-            &PerceptionOptions::default(),
-            Run::new().with_cancellation(&cancellation),
-        )
-        .unwrap_err();
-        assert!(is_cancelled(&error));
-    }
-    let (never, _) = requested_after(usize::MAX);
-    let perceived = Perception::of_with(
-        ensemble.topology(),
-        &PerceptionOptions::default(),
-        Run::new().with_cancellation(&never),
-    )
-    .unwrap();
-    assert_default_perception(ensemble.topology(), &perceived);
-}
-
 /// Adenylate kinase without its glycines: its chains cut into fragments,
 /// each a unique molecule to perceive, beside the shared unique molecules of
 /// its waters and ligands.
@@ -389,210 +303,35 @@ fn twelve_ions_two_failing() -> Topology {
     topology
 }
 
-/// Runs work items one at a time on the calling thread, all in order or all
-/// in reverse, so which failure comes first never depends on timing.
-struct OneAtATime {
-    reverse: bool,
-}
-
-impl kekule::parallel::Executor for OneAtATime {
-    fn parallelism(&self) -> std::num::NonZeroUsize {
-        std::num::NonZeroUsize::new(16).unwrap()
-    }
-
-    fn run(&self, count: usize, body: &(dyn Fn(usize) + Sync)) {
-        if self.reverse {
-            (0..count).rev().for_each(body);
-        } else {
-            (0..count).for_each(body);
-        }
-    }
-}
-
-/// Progress counts recorded one call at a time.
-#[derive(Default)]
-struct Counts(std::sync::Mutex<Vec<u64>>);
-
-impl Counts {
-    /// A progress callback that records the counts.
-    fn recorder(&self) -> impl Fn(kekule::parallel::Progress) + Sync + '_ {
-        move |progress| self.0.lock().unwrap().push(progress.completed())
-    }
-
-    /// The counts, after checking that they never fall.
-    fn checked(&self) -> Vec<u64> {
-        let counts = self.0.lock().unwrap().clone();
-        assert!(
-            counts.windows(2).all(|pair| pair[0] <= pair[1]),
-            "{counts:?}"
-        );
-        counts
-    }
+/// `work` on a rayon pool of `threads` threads.
+fn on_threads<R: Send>(threads: usize, work: impl FnOnce() -> R + Send) -> R {
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .unwrap()
+        .install(work)
 }
 
 /// Perception on several threads gives what one thread gives: the same
-/// chemistry, perception and properties, progress counts that never fall,
-/// and the first failing molecule.
+/// chemistry, perception and properties, and the first failing molecule.
 #[test]
 fn perception_on_several_threads_equals_one_thread() {
-    use kekule::parallel::ScopedThreads;
-    use std::num::NonZeroUsize;
-
     let topology = glycine_free_adenylate_kinase().shared_topology();
     let unique = topology.unique_molecules().len();
     assert!(unique > 20, "{unique} unique molecules to perceive");
     assert!(unique < topology.molecule_count());
-    let serial = Perception::of(&topology).unwrap();
-    for threads in [2, 3, 8] {
-        let executor = ScopedThreads::new(NonZeroUsize::new(threads).unwrap());
-        let counts = Counts::default();
-        let record = counts.recorder();
-        let parallel = Perception::of_with(
-            &topology,
-            &PerceptionOptions::default(),
-            Run::new().with_executor(&executor).with_progress(&record),
-        )
-        .unwrap();
-        assert_eq!(parallel, serial);
-        assert_default_perception(&topology, &parallel);
-        let counts = counts.checked();
-        assert_eq!(counts.first(), Some(&0));
-        assert_eq!(counts.last(), Some(&(unique as u64)));
-    }
+    let options = PerceptionOptions::default();
+    let serial = on_threads(1, || Perception::new(&topology, &options).unwrap());
+    let parallel = on_threads(4, || Perception::new(&topology, &options).unwrap());
+    assert_eq!(parallel, serial);
+    assert_default_perception(&topology, &parallel);
 
     let topology = twelve_ions_two_failing();
-    let serial = Perception::of(&topology).unwrap_err();
+    let serial = on_threads(1, || Perception::of(&topology).unwrap_err());
     assert_eq!(failed_molecule(&serial), Some(5));
-    for threads in 1..=6 {
-        let executor = ScopedThreads::new(NonZeroUsize::new(threads).unwrap());
-        let error = Perception::of_with(
-            &topology,
-            &PerceptionOptions::default(),
-            Run::new().with_executor(&executor),
-        )
-        .unwrap_err();
+    for threads in 2..=6 {
+        let error = on_threads(threads, || Perception::of(&topology).unwrap_err());
         assert_eq!(error, serial, "{threads} threads");
-    }
-}
-
-/// The error is the first failing molecule, whichever failure comes first.
-/// In order, no molecule after it finishes; in reverse, every other one does.
-#[test]
-fn perception_fails_with_the_first_failing_molecule_in_any_order() {
-    let topology = twelve_ions_two_failing();
-    let serial = Perception::of(&topology).unwrap_err();
-    assert_eq!(failed_molecule(&serial), Some(5));
-    for (reverse, finished) in [(false, 5), (true, 10)] {
-        let counts = Counts::default();
-        let record = counts.recorder();
-        let executor = OneAtATime { reverse };
-        let error = Perception::of_with(
-            &topology,
-            &PerceptionOptions::default(),
-            Run::new().with_executor(&executor).with_progress(&record),
-        )
-        .unwrap_err();
-        assert_eq!(error, serial, "reverse {reverse}");
-        assert_eq!(
-            counts.checked().last(),
-            Some(&finished),
-            "reverse {reverse}"
-        );
-    }
-}
-
-/// A panic while perceiving a molecule is the outcome only when no earlier
-/// molecule fails, as on one thread.
-#[test]
-fn a_panic_after_the_first_failing_molecule_is_not_the_outcome() {
-    use std::panic::{catch_unwind, AssertUnwindSafe};
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    // A check that panics the first time it runs, in the first molecule
-    // perceived.
-    let panics_once = || {
-        let first = AtomicBool::new(true);
-        kekule::diagnostics::Cancellation::new(move || {
-            assert!(!first.swap(false, Ordering::Relaxed), "the check panicked");
-            false
-        })
-    };
-    let topology = twelve_ions_two_failing();
-    let serial = Perception::of(&topology).unwrap_err();
-
-    // In reverse, the last molecule panics before the 6th fails.
-    let check = panics_once();
-    let executor = OneAtATime { reverse: true };
-    let error = Perception::of_with(
-        &topology,
-        &PerceptionOptions::default(),
-        Run::new()
-            .with_executor(&executor)
-            .with_cancellation(&check),
-    )
-    .unwrap_err();
-    assert_eq!(error, serial);
-
-    // In order, the first molecule panics, and so does perception.
-    let check = panics_once();
-    let executor = OneAtATime { reverse: false };
-    let panic = catch_unwind(AssertUnwindSafe(|| {
-        Perception::of_with(
-            &topology,
-            &PerceptionOptions::default(),
-            Run::new()
-                .with_executor(&executor)
-                .with_cancellation(&check),
-        )
-    }))
-    .unwrap_err();
-    let message = panic
-        .downcast_ref::<&str>()
-        .map(|message| message.to_string())
-        .or_else(|| panic.downcast_ref::<String>().cloned());
-    assert_eq!(message.as_deref(), Some("the check panicked"));
-}
-
-/// Cancelled partway on four threads, perception fails as cancelled and
-/// counts progress that never falls.
-#[test]
-fn perception_on_several_threads_stops_once_cancellation_is_requested() {
-    use kekule::parallel::ScopedThreads;
-    use std::num::NonZeroUsize;
-    use std::sync::atomic::Ordering;
-
-    let structure = glycine_free_adenylate_kinase();
-    let threads = ScopedThreads::new(NonZeroUsize::new(4).unwrap());
-    let (never, polls) = requested_after(usize::MAX);
-    let perceived = Perception::of_with(
-        structure.topology(),
-        &PerceptionOptions::default(),
-        Run::new().with_executor(&threads).with_cancellation(&never),
-    )
-    .unwrap();
-    assert_default_perception(structure.topology(), &perceived);
-    let polls = polls.load(Ordering::Relaxed);
-    let unique = structure.topology().unique_molecules().len() as u64;
-    assert!(
-        polls as u64 > unique,
-        "perception polled only {polls} times"
-    );
-    for after in [1, polls / 2, polls] {
-        let (cancellation, _) = requested_after(after);
-        let counts = Counts::default();
-        let record = counts.recorder();
-        let error = Perception::of_with(
-            structure.topology(),
-            &PerceptionOptions::default(),
-            Run::new()
-                .with_executor(&threads)
-                .with_cancellation(&cancellation)
-                .with_progress(&record),
-        )
-        .unwrap_err();
-        assert!(is_cancelled(&error), "poll {after}: {error}");
-        let counts = counts.checked();
-        assert!(counts.last() < Some(&unique), "poll {after}: {counts:?}");
     }
 }
 

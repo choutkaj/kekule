@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::Vector3;
-use kekule::parallel::Run;
 use kekule::topology::AtomIndex;
 use kekule::units::MolarEnergy;
 use kekule_potentials::{
@@ -15,8 +14,8 @@ use kekule_potentials::{
 };
 
 use crate::support::{
-    assert_into_matches, key, moved, start, structure_of, Cached, Calls, Claimed, EnergyOnly,
-    Failing, Probe, Quadratic, Split,
+    assert_into_matches, key, moved, start, structure_of, Cached, Calls, EnergyOnly, Failing,
+    Probe, Quadratic, Split,
 };
 
 fn energies(components: &[EnergyComponent]) -> Vec<(ComponentKey, f64)> {
@@ -384,13 +383,9 @@ fn gradients_add_and_evaluate_into_reaches_each_part() {
             .map(|c| c.energy.as_kj_per_mol())
             .sum::<f64>()
     );
-    // Its parts are given the sum's run.
-    calls.threads.lock().unwrap().clear();
-    let run = Run::new().with_executor(&Claimed(7));
-    let again = sum.evaluate_into_with(view, &mut workspace, run).unwrap();
+    let again = sum.evaluate_into(view, &mut workspace).unwrap();
     assert_eq!(again, energy);
     assert_eq!(workspace.gradient(), expected);
-    assert_eq!(*calls.threads.lock().unwrap(), [7]);
     assert_into_matches(&sum, view, &mut workspace);
     assert_into_matches(
         &sum,

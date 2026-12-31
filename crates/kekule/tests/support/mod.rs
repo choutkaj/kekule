@@ -479,39 +479,30 @@ pub(crate) fn hierarchy_record(topology: &Topology) -> HierarchyRecord {
     }
 }
 
-/// Runs work items last first, on the calling thread.
-pub(crate) struct Reversed(pub(crate) usize);
+/// The thread counts a determinism test compares: one, and several.
+pub(crate) const THREAD_COUNTS: [usize; 2] = [1, 4];
 
-impl kekule::parallel::Executor for Reversed {
-    fn parallelism(&self) -> std::num::NonZeroUsize {
-        std::num::NonZeroUsize::new(self.0).unwrap()
-    }
-
-    fn run(&self, count: usize, body: &(dyn Fn(usize) + Sync)) {
-        (0..count).rev().for_each(body);
-    }
+/// `work` on a rayon pool of `threads` threads. Without the `parallel`
+/// feature the library ignores the pool and runs on the calling thread.
+pub(crate) fn on_threads<T: Send>(threads: usize, work: impl FnOnce() -> T + Send) -> T {
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .expect("a rayon pool")
+        .install(work)
 }
 
-/// Runs the odd work items on one spawned thread and the even ones, last
-/// first, on another, concurrently.
-pub(crate) struct Interleaved;
-
-impl kekule::parallel::Executor for Interleaved {
-    fn parallelism(&self) -> std::num::NonZeroUsize {
-        std::num::NonZeroUsize::new(5).unwrap()
+/// `work` on each of [`THREAD_COUNTS`], checked to give one result, which
+/// it returns.
+pub(crate) fn same_on_every_thread_count<T: Send + PartialEq + std::fmt::Debug>(
+    work: impl Fn() -> T + Send + Sync,
+) -> T {
+    let [first, rest @ ..] = THREAD_COUNTS;
+    let expected = on_threads(first, &work);
+    for threads in rest {
+        assert_eq!(on_threads(threads, &work), expected, "{threads} threads");
     }
-
-    fn run(&self, count: usize, body: &(dyn Fn(usize) + Sync)) {
-        std::thread::scope(|scope| {
-            let odd = scope.spawn(|| (1..count).step_by(2).for_each(body));
-            let even = scope.spawn(|| (0..count).step_by(2).rev().for_each(body));
-            for worker in [odd, even] {
-                if let Err(panic) = worker.join() {
-                    std::panic::resume_unwind(panic);
-                }
-            }
-        });
-    }
+    expected
 }
 
 /// The typed detail of a failed format operation.

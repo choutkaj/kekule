@@ -8,17 +8,16 @@ use kekule::diagnostics::{
     Cancellation, LimitExceeded, Resource, UnsupportedContent, WriteOmission, WriteReport,
 };
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::parallel::Run;
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::{Length, LengthUnit, Time};
 use kekule::xyz::{XyzParseOptions, XyzWriteOptions};
 use kekule_traj::io::xyz::{IndexedXyzReader, XyzReadOptions, XyzReader, XyzWriter};
 use kekule_traj::io::{
-    create_trajectory_writer, detect_trajectory_format, open_indexed_trajectory,
-    open_indexed_trajectory_with, open_trajectory, FieldAvailability, FormatDetectionEvidence,
-    RandomAccessCapability, TrajectoryFormatHint, TrajectoryIoLimits, TrajectoryOpenNote,
-    TrajectoryOpenOptions, TrajectoryWriteOptions,
+    create_trajectory_writer, detect_trajectory_format, open_indexed_trajectory, open_trajectory,
+    FieldAvailability, FormatDetectionEvidence, IndexedOpenOptions, RandomAccessCapability,
+    TrajectoryFormatHint, TrajectoryIoLimits, TrajectoryOpenNote, TrajectoryOpenOptions,
+    TrajectoryWriteOptions,
 };
 use kekule_traj::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
@@ -368,12 +367,8 @@ fn path_detection_metadata_indexing_and_atomic_finish_are_bounded() {
     );
     assert!(sequential.read_next(&mut super::blank(&topology)).unwrap());
 
-    let indexed = open_indexed_trajectory(
-        &path,
-        Arc::clone(&topology),
-        TrajectoryOpenOptions::default(),
-    )
-    .unwrap();
+    let indexed =
+        open_indexed_trajectory(&path, Arc::clone(&topology), Default::default()).unwrap();
     assert_eq!(indexed.frame_count(), Some(2));
     assert_eq!(indexed.metadata().indexed_frame_count, Some(2));
     assert_eq!(
@@ -1245,7 +1240,7 @@ fn xyz_open_reports_count_the_frames_with_extra_columns() {
         extra_columns: UnsupportedContent::Report,
         ..Default::default()
     });
-    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options.clone());
+    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options.clone().into());
     // Reopened from its index, the file is noted alike, and options that
     // reject the columns refuse the index.
     let reopen = |options: TrajectoryOpenOptions| {
@@ -1256,7 +1251,8 @@ fn xyz_open_reports_count_the_frames_with_extra_columns() {
             TrajectoryOpenOptions {
                 frame_index: Some(bytes.as_slice().into()),
                 ..options
-            },
+            }
+            .into(),
         )
     };
     let reopened = reopen(options).map(|reader| reader.open_report().notes.to_vec());
@@ -1285,8 +1281,8 @@ fn a_growing_xyz_line_ending_in_cr_waits_for_its_lf() {
         growing: true,
         ..Default::default()
     };
-    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), growing.clone());
-    let complete = open_indexed_trajectory(&path, topology, TrajectoryOpenOptions::default());
+    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), growing.clone().into());
+    let complete = open_indexed_trajectory(&path, topology, Default::default());
     std::fs::remove_file(&path).unwrap();
     // The writer may not have written the LF of the last CRLF yet.
     assert_eq!(
@@ -1317,18 +1313,24 @@ fn a_cancelled_xyz_scan_stops_in_the_blank_lines_after_the_last_frame() {
         let polls = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&polls);
         let cancellation = Cancellation::new(move || counted.fetch_add(1, Ordering::Relaxed) >= 2);
-        let cancelled = open_indexed_trajectory_with(
+        let cancelled = open_indexed_trajectory(
             &path,
             topology(),
-            options.clone(),
-            Run::new().with_cancellation(&cancellation),
+            IndexedOpenOptions {
+                open: options.clone(),
+                cancellation: Some(cancellation),
+                ..Default::default()
+            },
         );
         let never = Cancellation::new(|| false);
-        let finished = open_indexed_trajectory_with(
+        let finished = open_indexed_trajectory(
             &path,
             topology(),
-            options,
-            Run::new().with_cancellation(&never),
+            IndexedOpenOptions {
+                open: options,
+                cancellation: Some(never),
+                ..Default::default()
+            },
         );
         stopped.push((
             cancelled.err().map(|error| error.kind()),

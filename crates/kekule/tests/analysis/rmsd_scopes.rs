@@ -1,15 +1,11 @@
 //! Every RMSD measure over every scope gives the values of its pairs.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use kekule::alignment::{
-    aligned_rmsd, aligned_rmsd_with, fit, fitted_rmsd, fitted_rmsd_with, rmsd, rmsd_with,
-    AlignedRmsdOptions, AtomCorrespondence, Geometries, Pair,
+    aligned_rmsd, fit, fitted_rmsd, rmsd, AlignedRmsdOptions, AtomCorrespondence, Geometries, Pair,
 };
 use kekule::clustering::AllPairs;
 use kekule::diagnostics::{AnalysisErrorKind, Countable, IndexOutOfRange};
 use kekule::math::Point3;
-use kekule::parallel::{Progress, Run};
 use kekule::structure::{Geometry, Positions, StructureSet, StructureView};
 use kekule::topology::{AtomIndex, AtomSelection};
 
@@ -135,37 +131,6 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
             );
         }
     }
-}
-
-#[test]
-fn runs_count_the_values_measured_in_each_scope() {
-    let set = set();
-    let atoms = AtomSelection::all(set.shared_topology());
-    let options = Default::default();
-    let completed = AtomicU64::new(0);
-    let total = AtomicU64::new(0);
-    let progress = |progress: Progress| {
-        completed.store(progress.completed(), Ordering::Relaxed);
-        total.store(progress.total(), Ordering::Relaxed);
-    };
-    let run = || Run::default().with_progress(&progress);
-    let counted = || {
-        (
-            completed.load(Ordering::Relaxed),
-            total.load(Ordering::Relaxed),
-        )
-    };
-
-    let views = views(&set);
-    let pair = Pair::new(&views[1], &views[0]);
-    rmsd_with(pair, &atoms, options, run()).unwrap();
-    assert_eq!(counted(), (1, 1));
-    let geometries = Geometries::new(&set, 0).indices([1, 3, 4]);
-    fitted_rmsd_with(geometries, &atoms, options, run()).unwrap();
-    assert_eq!(counted(), (3, 3));
-    let pairs = AllPairs::new(&set);
-    aligned_rmsd_with(pairs, &atoms, &atoms, Default::default(), run()).unwrap();
-    assert_eq!(counted(), (10, 10));
 }
 
 #[test]

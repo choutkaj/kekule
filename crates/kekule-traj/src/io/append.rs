@@ -7,7 +7,7 @@ use std::io::{BufWriter, Cursor, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
-use kekule::parallel::Run;
+use kekule::diagnostics::{Cancellation, ProgressCallback};
 use kekule::topology::Topology;
 
 use crate::{
@@ -19,7 +19,7 @@ use super::file_writer::{resolve_format, resumed_stream_writer};
 use super::trr::TrrReadOptions;
 use super::xtc::XtcReadOptions;
 use super::{
-    codec_context, index_mismatch, io_context, open_indexed_trajectory_with,
+    codec_context, index_mismatch, io_context, open_indexed_trajectory, IndexedOpenOptions,
     TrajectoryFileFingerprint, TrajectoryFormatHint, TrajectoryOpenOptions, TrajectoryStreamWriter,
     TrajectoryWriteOptions,
 };
@@ -37,6 +37,35 @@ pub enum KeepFrames {
     /// record a step keep frames by step: XTC, TRR, and DCD, whose frames
     /// follow its header's step sequence.
     ThroughStep(u64),
+}
+
+/// Configuration of [`append_trajectory`]: the write options the file was
+/// written with, and the cancellation and progress of the scan.
+///
+/// [`Default`] writes with [`TrajectoryWriteOptions::default`], without
+/// cancellation or progress.
+#[derive(Debug, Clone, Default)]
+pub struct AppendOptions {
+    /// The write options of the file and the writer that continues it.
+    pub write: TrajectoryWriteOptions,
+    /// The cancellation the scan polls, before the first frame, after every
+    /// frame verified, and once more before the file changes; once it is
+    /// requested the append fails with [`TrajectoryIoErrorKind::Cancelled`]
+    /// and leaves the file as it was. Unset by default.
+    pub cancellation: Option<Cancellation>,
+    /// The callback that follows the scan. Its progress counts the bytes
+    /// verified, of the file's size, and its items the frames verified so
+    /// far, kept or not. Unset by default.
+    pub progress: Option<ProgressCallback>,
+}
+
+impl From<TrajectoryWriteOptions> for AppendOptions {
+    fn from(write: TrajectoryWriteOptions) -> Self {
+        Self {
+            write,
+            ..Self::default()
+        }
+    }
 }
 
 /// What [`append_trajectory`] kept of a trajectory file, and what it
@@ -79,7 +108,7 @@ struct Kept {
 /// count for XYZ, and writes the frames after the checkpoint as it computes
 /// them; with the write options the file was written with, the file then
 /// holds, byte for byte, what one uninterrupted run would have written.
-/// `options` are those write options. The scan of the frames the file
+/// [`AppendOptions::write`] are those write options. The scan of the frames the file
 /// holds reads the whole file.
 ///
 /// The frames are verified as [`open_indexed_trajectory`] verifies those of a
@@ -100,7 +129,9 @@ struct Kept {
 /// ([`super::FrameTimingPolicy::Number`]), and its
 /// [`TrajectoryStreamWriter::report`] covers the frames it appends. The write
 /// options take the format, or the file extension does; their overwrite
-/// policy does not apply.
+/// policy does not apply. The [cancellation](AppendOptions::cancellation)
+/// and [progress](AppendOptions::progress) of `options` stop and follow the
+/// scan.
 ///
 /// The file is cut after the kept frames before the writer is returned, and
 /// a DCD header then counts them, so the file holds a complete trajectory of
@@ -130,8 +161,10 @@ struct Kept {
 /// frame and the errors of [`open_indexed_trajectory`], as for a file that
 /// does not fit the topology; [`TrajectoryIoErrorKind::IndexMismatch`] when
 /// the file changes before it is cut; the option errors of the codec
-/// writer's constructor; and [`TrajectoryIoErrorKind::Io`] when the file
-/// does not exist or cannot be read, cut, or written. The file changes only
+/// writer's constructor; [`TrajectoryIoErrorKind::Io`] when the file
+/// does not exist or cannot be read, cut, or written; and
+/// [`TrajectoryIoErrorKind::Cancelled`] once the cancellation of `options`
+/// is requested, before the file changes. The file changes only
 /// once every check has passed; an I/O error after that leaves it cut after
 /// the kept frames, which another call completes.
 ///
@@ -146,7 +179,7 @@ struct Kept {
 /// // The run was checkpointed at step 5000 and restarts from there.
 /// let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
 /// let (mut writer, report) =
-///     append_trajectory("run.xtc", topology, KeepFrames::ThroughStep(5000), options)?;
+///     append_trajectory("run.xtc", topology, KeepFrames::ThroughStep(5000), options.into())?;
 /// eprintln!(
 ///     "kept {} frames, dropped {} frames and {} bytes",
 ///     report.kept_frames, report.dropped_frames, report.dropped_bytes
@@ -165,7 +198,7 @@ pub fn append_trajectory(
     path: impl AsRef<Path>,
     topology: impl Into<Arc<Topology>>,
     keep: KeepFrames,
-    options: TrajectoryWriteOptions,
+    options: AppendOptions,
 ) -> Result<
     (
         TrajectoryStreamWriter<BufWriter<File>>,
@@ -173,33 +206,11 @@ pub fn append_trajectory(
     ),
     TrajectoryIoError,
 > {
-    append_trajectory_with(path, topology, keep, options, Run::default())
-}
-
-/// [`append_trajectory`] under a [`Run`], scanning on the calling thread.
-/// Its cancellation is polled before the first frame, after every frame
-/// verified, and once more before the file changes. Progress counts the
-/// bytes verified, of the file's size, and its
-/// [items](kekule::parallel::Progress::items) count the frames verified so
-/// far, kept or not.
-///
-/// # Errors
-///
-/// As [`append_trajectory`], and [`TrajectoryIoErrorKind::Cancelled`] once
-/// `run`'s cancellation is requested, before the file changes.
-pub fn append_trajectory_with(
-    path: impl AsRef<Path>,
-    topology: impl Into<Arc<Topology>>,
-    keep: KeepFrames,
-    options: TrajectoryWriteOptions,
-    run: Run<'_>,
-) -> Result<
-    (
-        TrajectoryStreamWriter<BufWriter<File>>,
-        TrajectoryAppendReport,
-    ),
-    TrajectoryIoError,
-> {
+    let AppendOptions {
+        write: options,
+        cancellation,
+        progress,
+    } = options;
     let path = path.as_ref();
     let topology = topology.into();
     let label = options.path_label(path);
@@ -217,7 +228,7 @@ pub fn append_trajectory_with(
     // cell exactly when the writer writes one for a frame without a cell,
     // and a TRR lambda must be zero when the writer writes zero. The other
     // readers accept every frame their writers write.
-    let scan = TrajectoryOpenOptions {
+    let open = TrajectoryOpenOptions {
         format_hint: TrajectoryFormatHint::Explicit(format),
         source_label: Some(label.clone()),
         xtc_options: XtcReadOptions {
@@ -230,6 +241,11 @@ pub fn append_trajectory_with(
         growing: true,
         ..TrajectoryOpenOptions::default()
     };
+    let scan = IndexedOpenOptions {
+        open,
+        cancellation: cancellation.clone(),
+        progress,
+    };
     let kept = kept_frames(
         path,
         Arc::clone(&topology),
@@ -237,7 +253,6 @@ pub fn append_trajectory_with(
         keep,
         &options,
         scan,
-        run,
         &label,
     )?;
     // The writer's own option errors come before the file changes.
@@ -269,15 +284,17 @@ pub fn append_trajectory_with(
     // A file without anything complete is started again before the scan
     // polls the cancellation, which is therefore polled once more here,
     // before the file changes.
-    run.check().map_err(|cancelled| {
-        TrajectoryIoError::codec(
-            TrajectoryIoErrorKind::Cancelled,
-            TrajectoryIoOperation::Open,
-            Some(format),
-        )
-        .with_source_label(&label)
-        .with_source(cancelled)
-    })?;
+    if let Some(cancellation) = &cancellation {
+        cancellation.check().map_err(|cancelled| {
+            TrajectoryIoError::codec(
+                TrajectoryIoErrorKind::Cancelled,
+                TrajectoryIoOperation::Open,
+                Some(format),
+            )
+            .with_source_label(&label)
+            .with_source(cancelled)
+        })?;
+    }
     let length = file.metadata().map_err(io)?.len();
     file.set_len(kept.end).map_err(io)?;
     let mut stream = BufWriter::new(file);
@@ -302,20 +319,18 @@ pub fn append_trajectory_with(
     Ok((writer, report))
 }
 
-/// Scans the file under `scan` and `run` and chooses the frames to keep,
+/// Scans the file under `scan` and chooses the frames to keep,
 /// checking that `options` continue them.
-#[allow(clippy::too_many_arguments)]
 fn kept_frames(
     path: &Path,
     topology: Arc<Topology>,
     format: TrajectoryFormat,
     keep: KeepFrames,
     options: &TrajectoryWriteOptions,
-    scan: TrajectoryOpenOptions,
-    run: Run<'_>,
+    scan: IndexedOpenOptions,
     label: &str,
 ) -> Result<Kept, TrajectoryIoError> {
-    let mut reader = match open_indexed_trajectory_with(path, topology, scan, run) {
+    let mut reader = match open_indexed_trajectory(path, topology, scan) {
         Ok(reader) => reader,
         // Nothing complete to keep: the file starts again.
         Err(error) if error.kind() == TrajectoryIoErrorKind::Incomplete => {

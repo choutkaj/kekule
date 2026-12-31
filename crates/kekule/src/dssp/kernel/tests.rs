@@ -1,11 +1,4 @@
-use std::num::NonZeroUsize;
-
 use super::*;
-use crate::parallel::ScopedThreads;
-
-fn serial() -> ScopedThreads {
-    ScopedThreads::new(NonZeroUsize::MIN)
-}
 
 /// A topology of one chain, the chain [`backbone`]'s residues name.
 fn one_chain() -> Topology {
@@ -261,8 +254,7 @@ fn candidate_pairs_match_every_close_pair() {
         }
         let grid = ca_grid(&residues);
         let found = AtomicUsize::new(0);
-        let analysis =
-            candidate_pairs(&residues, &grid, 0..count, &found, usize::MAX, None).unwrap();
+        let analysis = candidate_pairs(&residues, &grid, 0..count, &found, usize::MAX).unwrap();
         let maximum_squared = MAX_CA_PAIR_DISTANCE_ANGSTROMS.powi(2);
         let mut later = Vec::new();
         let mut later_starts = vec![0];
@@ -338,7 +330,7 @@ fn ladder_limit_bounds_provisional_topology_before_bulge_merging() {
     insert_bond(&mut residues[7].acceptors, 3, -1.0);
 
     assert!(matches!(
-        calculate_beta_sheets(&one_chain(), &residues, &candidates(10, &[(2, 5), (4, 7)]), 1, &serial(), None),
+        calculate_beta_sheets(&one_chain(), &residues, &candidates(10, &[(2, 5), (4, 7)]), 1),
         Err(error)
             if *error.kind() == AnalysisErrorKind::Limit(LimitExceeded::first_beyond(Resource::Ladders, 1))
     ));
@@ -349,15 +341,8 @@ fn parallel_and_antiparallel_bridge_formulas_are_distinct() {
     let mut parallel = backbone(8);
     insert_bond(&mut parallel[3].acceptors, 5, -1.0);
     insert_bond(&mut parallel[5].acceptors, 1, -1.0);
-    let sheets = calculate_beta_sheets(
-        &one_chain(),
-        &parallel,
-        &candidates(8, &[(2, 5)]),
-        1,
-        &serial(),
-        None,
-    )
-    .expect("bridge");
+    let sheets = calculate_beta_sheets(&one_chain(), &parallel, &candidates(8, &[(2, 5)]), 1)
+        .expect("bridge");
     assert_eq!(sheets.counts.bridges, 1);
     assert_eq!(sheets.structure[2], DsspSecondaryStructure::BetaBridge);
     assert!(sheets.residues[2].partners[0]
@@ -366,29 +351,15 @@ fn parallel_and_antiparallel_bridge_formulas_are_distinct() {
     let mut antiparallel = backbone(8);
     insert_bond(&mut antiparallel[2].acceptors, 5, -1.0);
     insert_bond(&mut antiparallel[5].acceptors, 2, -1.0);
-    let sheets = calculate_beta_sheets(
-        &one_chain(),
-        &antiparallel,
-        &candidates(8, &[(2, 5)]),
-        1,
-        &serial(),
-        None,
-    )
-    .expect("bridge");
+    let sheets = calculate_beta_sheets(&one_chain(), &antiparallel, &candidates(8, &[(2, 5)]), 1)
+        .expect("bridge");
     assert!(sheets.residues[2].partners[0]
         .is_some_and(|partner| !partner.parallel && partner.partner == 5));
     assert_eq!(
-        calculate_beta_sheets(
-            &one_chain(),
-            &backbone(8),
-            &candidates(8, &[]),
-            0,
-            &serial(),
-            None,
-        )
-        .expect("no bridge")
-        .counts
-        .ladders,
+        calculate_beta_sheets(&one_chain(), &backbone(8), &candidates(8, &[]), 0,)
+            .expect("no bridge")
+            .counts
+            .ladders,
         0
     );
 }

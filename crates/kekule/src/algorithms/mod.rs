@@ -52,15 +52,15 @@ pub(crate) use kekulization::{
 };
 pub use open_valence::{open_valences, OpenValence};
 pub use perception::PerceptionOptions;
-pub(crate) use perception::{complete_ring_set, perceive_molecule, perceive_molecule_with};
+pub(crate) use perception::{complete_ring_set, perceive_molecule, perceive_molecule_under};
 pub(crate) use preparation::{atom_list, implicit_hydrogens_message, radicals_message};
 pub use preparation::{prepare, PreparationPolicy};
-pub(crate) use resonance::{canonical_kekule_ranks, perceive_resonance_cancellable};
+pub(crate) use resonance::{canonical_kekule_ranks, perceive_resonance_unchecked};
 pub use resonance::{
     enumerate_resonance, perceive_resonance, ResonanceContributor, ResonanceFlags,
     ResonanceOptions, ResonanceStructures,
 };
-pub(crate) use rings::{compute_ring_membership, ordered_atom_pair, perceive_rings_cancellable};
+pub(crate) use rings::{compute_ring_membership, ordered_atom_pair, perceive_rings_unchecked};
 pub use rings::{perceive_rings, RingPerceptionOptions, RingPerceptionScope};
 pub use rotatable_bonds::{rotatable_bonds, RotatableBondOptions, RotatableBondSet};
 pub(crate) use stereo::error as stereo_error;

@@ -9,15 +9,13 @@
 //! configure the run; failures are
 //! [`AnalysisError`](crate::diagnostics::AnalysisError).
 //!
-//! [`assign_with`] runs one assignment under a
-//! [`Run`](crate::parallel::Run), on any executor. Every executor and thread
-//! count returns the same result as the calling thread alone, including the
+//! With the `parallel` feature, assignment and plan preparation run on rayon,
+//! and every thread count returns the single-threaded result, including the
 //! order of tied hydrogen bonds and every identifier.
 //!
 //! A [`DsspPlan`] prepares what assignment reads from a topology once, so the
 //! frames of a trajectory, or the geometries of an ensemble, are each assigned
 //! from their backbone coordinates alone, with the same results.
-//! [`DsspPlan::new_with`] prepares a plan under a run, on any executor.
 //!
 //! Assignment does not parse structures, choose coordinate models or alternate
 //! locations, repair hierarchy data, or install derived state in the structure.
@@ -66,7 +64,7 @@ mod assignment;
 mod kernel;
 
 pub use assignment::{
-    assign, assign_with, DsspBetaPartner, DsspBridgeDirection, DsspChainBreak, DsspHelixPosition,
+    assign, DsspBetaPartner, DsspBridgeDirection, DsspChainBreak, DsspHelixPosition,
     DsspHydrogenBond, DsspLimits, DsspOptions, DsspPlan, DsspReport, DsspResidue,
     DsspResidueSource, DsspResult, DsspSecondaryStructure, DsspSkipReason, DsspSkippedResidue,
     DsspStatistics,

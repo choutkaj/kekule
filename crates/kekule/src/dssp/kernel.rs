@@ -2,31 +2,19 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::diagnostics::{
-    AnalysisError, AnalysisErrorKind, Cancellation, Cancelled, LimitExceeded, Resource,
-};
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind, LimitExceeded, Resource};
 use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::structure::StructureView;
 use crate::topology::polymer::{self, BackboneRole, PolymerKind};
 use crate::topology::{AtomIndex, ChainIndex, ResidueClass, ResidueIndex, ResidueView, Topology};
 use crate::units::{Angle, MolarEnergy, ANGSTROM_PER_NM};
 
-use super::assignment::{dssp_cancelled, dssp_limit};
+use super::assignment::dssp_limit;
 use super::*;
-use crate::parallel::{map_ranges, map_weighted_ranges, Executor, Progress, Run};
-
-/// The stages [`assign`] reports as progress: backbone extraction,
-/// hydrogen bonds, beta sheets, classification, and publication.
-const STAGES: usize = 5;
+use crate::par::{map_ranges, map_weighted_ranges};
 
 /// Fewest residues a stage gives one thread.
 const MIN_CHUNK: usize = 256;
-
-/// Polls `cancellation` on every [`Cancellation::POLL_STRIDE`]th `step` of a
-/// kernel loop.
-fn poll(cancellation: Option<&Cancellation>, step: usize) -> Result<(), AnalysisError> {
-    Cancellation::poll_every(cancellation, step).map_err(dssp_cancelled)
-}
 
 const MAX_PEPTIDE_BOND_ANGSTROMS: f64 = 2.5;
 const MAX_CA_PAIR_DISTANCE_ANGSTROMS: f64 = 9.0;
@@ -212,48 +200,25 @@ pub(super) fn assign(
     prepared: &Prepared,
     structure: StructureView<'_>,
     options: DsspOptions,
-    run: Run<'_>,
 ) -> Result<DsspResult, AnalysisError> {
-    let executor = run.executor();
-    let cancellation = run.cancellation();
-    // Reports `done` stages and polls the cancellation.
-    let stage = |done: usize| {
-        run.report(Progress::of(done, STAGES));
-        run.check().map_err(dssp_cancelled)
-    };
-    stage(0)?;
     let (mut residues, mut report, chain_segments) =
-        extract_backbones(prepared, structure, options.limits, executor)?;
+        extract_backbones(prepared, structure, options.limits)?;
     if residues.is_empty() {
         return Err(AnalysisError::new(
             AnalysisErrorKind::NoAnalyzableProteinResidues,
             "No residue has a complete N, CA, C and O backbone.",
         ));
     }
-    stage(1)?;
 
-    let candidates = analyze_backbone(
-        &mut residues,
-        options.limits.max_candidate_pairs,
-        executor,
-        cancellation,
-    )?;
+    let candidates = analyze_backbone(&mut residues, options.limits.max_candidate_pairs)?;
     report.candidate_hydrogen_bond_pairs = candidates.len();
-    stage(2)?;
     let topology = structure.topology();
-    let sheets = calculate_beta_sheets(
-        topology,
-        &residues,
-        &candidates,
-        options.limits.max_ladders,
-        executor,
-        cancellation,
-    )?;
+    let sheets =
+        calculate_beta_sheets(topology, &residues, &candidates, options.limits.max_ladders)?;
     drop(candidates);
     report.generated_ladders = sheets.counts.ladders;
-    stage(3)?;
 
-    let published = map_ranges(executor, residues.len(), MIN_CHUNK, |range| {
+    let published = map_ranges(residues.len(), MIN_CHUNK, |range| {
         let classified = classify_range(
             &residues,
             &sheets.structure,
@@ -285,7 +250,6 @@ pub(super) fn assign(
             .collect::<Vec<_>>();
         (published, counts, hydrogen_bonds)
     });
-    stage(4)?;
     let mut public_residues = Vec::with_capacity(residues.len());
     let mut counts = [0; DsspSecondaryStructure::ALL.len()];
     let mut hydrogen_bonds = 0;
@@ -310,7 +274,6 @@ pub(super) fn assign(
             .zip(counts)
             .collect(),
     };
-    run.report(Progress::of(STAGES, STAGES));
     Ok(DsspResult {
         residues: public_residues,
         lookup,
@@ -351,16 +314,10 @@ struct PreparedResidue {
 
 impl Prepared {
     /// Finds `topology`'s molecules outside every residue, orders its chains
-    /// and finds each peptide residue's backbone atoms, polling
-    /// `cancellation` as it goes.
-    pub(super) fn new(
-        topology: &Topology,
-        executor: &dyn Executor,
-        cancellation: Option<&Cancellation>,
-    ) -> Result<Self, Cancelled> {
+    /// and finds each peptide residue's backbone atoms.
+    pub(super) fn new(topology: &Topology) -> Self {
         let mut represented = vec![false; topology.molecule_count()];
-        for (step, residue) in topology.residues().enumerate() {
-            Cancellation::poll_every(cancellation, step)?;
+        for residue in topology.residues() {
             for &atom in residue.atoms() {
                 let molecule = topology
                     .molecule_of(atom)
@@ -414,26 +371,22 @@ impl Prepared {
                     .max(1)
             })
             .collect::<Vec<_>>();
-        let prepared = map_weighted_ranges(executor, &sizes, |range| {
+        let prepared = map_weighted_ranges(&sizes, |range| {
             logical_chains[range]
                 .iter()
                 .map(|logical| {
-                    Cancellation::poll(cancellation)?;
                     let mut residues = Vec::new();
                     let mut entries = Vec::new();
-                    for (step, entry) in order_chain(topology, logical).iter().enumerate() {
-                        Cancellation::poll_every(cancellation, step)?;
+                    for entry in order_chain(topology, logical) {
                         entries.push(entry.peptide.then(|| {
-                            residues.push(prepare_residue(topology, entry));
+                            residues.push(prepare_residue(topology, &entry));
                             residues.len() - 1
                         }));
                     }
-                    Ok((entries, residues))
+                    (entries, residues)
                 })
-                .collect::<Result<Vec<_>, Cancelled>>()
+                .collect::<Vec<_>>()
         });
-        // A range that saw the cancellation stopped early.
-        let prepared = prepared.into_iter().collect::<Result<Vec<_>, _>>()?;
         let mut chains = Vec::with_capacity(logical_chains.len());
         let mut residues = Vec::new();
         for (entries, chain_residues) in prepared.into_iter().flatten() {
@@ -457,12 +410,12 @@ impl Prepared {
             .map(|(residue, index)| (residue.key, index))
             .collect::<Vec<_>>();
         lookup.sort_unstable();
-        Ok(Self {
+        Self {
             molecules_without_residues,
             chains,
             residues,
             lookup,
-        })
+        }
     }
 
     /// How many residues assignment reads.
@@ -609,7 +562,6 @@ fn extract_backbones(
     prepared: &Prepared,
     structure: StructureView<'_>,
     limits: DsspLimits,
-    executor: &dyn Executor,
 ) -> Result<(Vec<BackboneResidue>, DsspReport, usize), AnalysisError> {
     let topology = structure.topology();
     let mut report = DsspReport {
@@ -625,7 +577,7 @@ fn extract_backbones(
 
     // Reading a residue's backbone depends on nothing else; segments,
     // limits and errors are then decided in DSSP order.
-    let backbones = map_ranges(executor, prepared.residues.len(), MIN_CHUNK, |range| {
+    let backbones = map_ranges(prepared.residues.len(), MIN_CHUNK, |range| {
         prepared.residues[range]
             .iter()
             .map(|residue| read_backbone(structure, residue))
@@ -897,34 +849,17 @@ impl CandidatePairs {
 
 /// Computes every residue's backbone geometry, the candidate pairs and
 /// their hydrogen-bond energies, installs the geometry and the bonds, and
-/// returns the candidate pairs, polling `cancellation` as it goes.
+/// returns the candidate pairs.
 fn analyze_backbone(
     residues: &mut [BackboneResidue],
     max_candidate_pairs: usize,
-    executor: &dyn Executor,
-    cancellation: Option<&Cancellation>,
 ) -> Result<CandidatePairs, AnalysisError> {
     let grid = ca_grid(residues);
     let found = AtomicUsize::new(0);
     let shared = &*residues;
-    let ranges = map_ranges(executor, shared.len(), MIN_CHUNK, |range| {
-        analyze_range(
-            shared,
-            &grid,
-            range,
-            &found,
-            max_candidate_pairs,
-            cancellation,
-        )
+    let ranges = map_ranges(shared.len(), MIN_CHUNK, |range| {
+        analyze_range(shared, &grid, range, &found, max_candidate_pairs)
     });
-    // A range that saw the cancellation stopped early, leaving the pairs
-    // incomplete whatever the other ranges found.
-    if let Some(Err(cancelled)) = ranges
-        .iter()
-        .find(|range| matches!(range, Err(error) if *error.kind() == AnalysisErrorKind::Cancelled))
-    {
-        return Err(cancelled.clone());
-    }
     // DSSP finds every candidate before it evaluates any energy, so the
     // candidate limit takes precedence over an earlier range's energy error.
     if let Some(Err(limit)) = ranges.iter().find(
@@ -941,7 +876,6 @@ fn analyze_backbone(
     // residues and then from those with later ones, each in increasing
     // order of the partner, so every residue fills its slots on its own.
     for (index, residue) in residues.iter_mut().enumerate() {
-        poll(cancellation, index)?;
         let (part, local) = candidates.locate(index);
         residue.geometry = part.geometry[local];
         for &(earlier, [forward, backward]) in candidates.earlier(index).flatten() {
@@ -971,23 +905,14 @@ fn analyze_range(
     range: Range<usize>,
     found: &AtomicUsize,
     max_candidate_pairs: usize,
-    cancellation: Option<&Cancellation>,
 ) -> Result<RangeAnalysis, AnalysisError> {
-    let mut analysis = candidate_pairs(
-        residues,
-        grid,
-        range.clone(),
-        found,
-        max_candidate_pairs,
-        cancellation,
-    )?;
+    let mut analysis = candidate_pairs(residues, grid, range.clone(), found, max_candidate_pairs)?;
     analysis.geometry = range
         .clone()
         .map(|index| residue_geometry(residues, index))
         .collect();
     analysis.energies = Vec::with_capacity(analysis.later.len());
     for (local, first) in range.enumerate() {
-        poll(cancellation, local)?;
         let span = analysis.later_starts[local]..analysis.later_starts[local + 1];
         for &second in &analysis.later[span] {
             let forward = hydrogen_bond_energy(residues, first, second)?;
@@ -1137,7 +1062,6 @@ fn candidate_pairs(
     range: Range<usize>,
     found: &AtomicUsize,
     max_candidate_pairs: usize,
-    cancellation: Option<&Cancellation>,
 ) -> Result<RangeAnalysis, AnalysisError> {
     let maximum_squared = MAX_CA_PAIR_DISTANCE_ANGSTROMS.powi(2);
     let mut analysis = RangeAnalysis {
@@ -1146,8 +1070,7 @@ fn candidate_pairs(
         ..RangeAnalysis::default()
     };
     let mut partners = Vec::new();
-    for (local, first) in range.enumerate() {
-        poll(cancellation, local)?;
+    for first in range {
         let ca = residues[first].ca;
         partners.clear();
         let candidate = Point3::new(f64::from(ca.x), f64::from(ca.y), f64::from(ca.z));
@@ -1268,23 +1191,16 @@ fn calculate_beta_sheets(
     residues: &[BackboneResidue],
     candidates: &CandidatePairs,
     max_ladders: usize,
-    executor: &dyn Executor,
-    cancellation: Option<&Cancellation>,
 ) -> Result<BetaSheets, AnalysisError> {
-    let found = map_ranges(executor, residues.len(), MIN_CHUNK, |range| {
+    let found = map_ranges(residues.len(), MIN_CHUNK, |range| {
         let mut found = Vec::new();
-        for (local, first) in range.enumerate() {
-            poll(cancellation, local)?;
+        for first in range {
             found.extend(candidates.later(first).0.iter().filter_map(|&second| {
                 test_bridge(residues, first, second).map(|bridge_type| (first, second, bridge_type))
             }));
         }
-        Ok(found)
+        found
     });
-    // Cancellation is the only error of a range.
-    let found = found
-        .into_iter()
-        .collect::<Result<Vec<_>, AnalysisError>>()?;
     let mut bridges = Vec::<Bridge>::new();
     // A bridge extends the ladder whose last pair is its predecessor, one
     // residue back on its first strand. Bridges come in candidate order, so
@@ -1295,8 +1211,7 @@ fn calculate_beta_sheets(
     let (mut previous, mut current) = (Vec::<(usize, BridgeType, usize)>::new(), Vec::new());
     let mut row = None;
     let mut counts = BetaCounts::default();
-    for (step, (first, second, bridge_type)) in found.into_iter().flatten().enumerate() {
-        poll(cancellation, step)?;
+    for (first, second, bridge_type) in found.into_iter().flatten() {
         if row != Some(first) {
             if row.is_some_and(|row| row + 1 == first) {
                 std::mem::swap(&mut previous, &mut current);
@@ -1371,7 +1286,7 @@ fn calculate_beta_sheets(
             right.i[0],
         ))
     });
-    merge_bulges(residues, &mut bridges, cancellation)?;
+    merge_bulges(residues, &mut bridges);
     if bridges.len() > max_ladders {
         return Err(dssp_limit(LimitExceeded::new(
             Resource::Ladders,
@@ -1392,12 +1307,8 @@ fn calculate_beta_sheets(
 
 /// Merges ladders across beta bulges, as DSSP does: each ladder in order
 /// absorbs every later ladder, in order, that continues it across a bulge,
-/// growing as it goes, and polls `cancellation` periodically.
-fn merge_bulges(
-    residues: &[BackboneResidue],
-    bridges: &mut Vec<Bridge>,
-    cancellation: Option<&Cancellation>,
-) -> Result<(), AnalysisError> {
+/// growing as it goes.
+fn merge_bulges(residues: &[BackboneResidue], bridges: &mut Vec<Bridge>) {
     // A ladder continues another only if its first strand starts at most
     // five residues after the other's first strand ends, so later ladders
     // are found by where their first strand starts, which merging never
@@ -1408,7 +1319,6 @@ fn merge_bulges(
     }
     let mut merged = vec![false; bridges.len()];
     for first in 0..bridges.len() {
-        poll(cancellation, first)?;
         if merged[first] {
             continue;
         }
@@ -1448,7 +1358,6 @@ fn merge_bulges(
     }
     let mut merged = merged.into_iter();
     bridges.retain(|_| !merged.next().expect("one flag per ladder"));
-    Ok(())
 }
 
 /// Whether ladder `second` continues ladder `first` across a beta bulge.

@@ -1,15 +1,12 @@
 //! Default perception of a topology, computed once per unique molecule and
 //! copied to every member.
-use std::any::Any;
 use std::collections::BTreeMap;
-use std::panic::{self, AssertUnwindSafe};
-use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::algorithms::{perceive_molecule_with, PerceptionOptions};
-use crate::diagnostics::{Cancellation, ChemistryError};
+use crate::algorithms::{perceive_molecule_under, PerceptionOptions};
+use crate::diagnostics::ChemistryError;
 use crate::molecule::perception::PerceptionPart;
 use crate::molecule::{Perception, StereoElementId, StereoFocus};
-use crate::parallel::{map_weighted_ranges, FirstFailure, Progress, Run, Stop};
+use crate::par::{self, FirstFailure, Stop};
 
 use super::{AtomIndex, BondIndex, Molecule, Topology, UniqueMolecules};
 
@@ -42,46 +39,29 @@ impl Perception {
     /// A [`ChemistryError`] naming the step, and the first failing molecule
     /// by its index when the topology has several.
     pub fn of(topology: &Topology) -> Result<Self, ChemistryError> {
-        Self::of_with(topology, &PerceptionOptions::default(), Run::default())
+        Self::new(topology, &PerceptionOptions::default())
     }
 
-    /// The perception of `topology` under `options`, on a [`Run`]. Unique
-    /// molecules are independent, so
-    /// the run's executor perceives them in parallel, in work items of about
-    /// equal atom counts. The result, the error, and a panic are those of
-    /// perceiving them in order on the calling thread. Its cancellation is
-    /// polled between unique molecules and inside each. Progress counts the
-    /// unique molecules done.
+    /// The perception of `topology` under `options`, as [`Self::of`] computes
+    /// the default profile. Unique molecules may be perceived in parallel;
+    /// the result and the error are those of perceiving them in order.
     ///
     /// # Errors
     ///
-    /// As [`Self::of`], and a [`ChemistryError`] of kind
-    /// [`Cancelled`](crate::diagnostics::ChemistryErrorKind::Cancelled) once
-    /// `run`'s cancellation is requested.
-    pub fn of_with(
-        topology: &Topology,
-        options: &PerceptionOptions,
-        run: Run<'_>,
-    ) -> Result<Self, ChemistryError> {
+    /// As [`Self::of`].
+    pub fn new(topology: &Topology, options: &PerceptionOptions) -> Result<Self, ChemistryError> {
         if topology.molecule_count() <= 1 {
-            return perceive_molecule_with(topology, options, run);
+            return perceive_molecule_under(topology, options);
         }
-        topology.merged_perception(options, run)
+        topology.merged_perception(options)
     }
 }
 
 impl Topology {
     /// The perception of each unique molecule, copied to its members.
-    fn merged_perception(
-        &self,
-        options: &PerceptionOptions,
-        run: Run<'_>,
-    ) -> Result<Perception, ChemistryError> {
+    fn merged_perception(&self, options: &PerceptionOptions) -> Result<Perception, ChemistryError> {
         let unique = self.unique_molecules();
-        let total = unique.len();
-        run.report(Progress::of(0, total));
-        let perceived = self.perceive_classes(&unique, options, run)?;
-        run.report(Progress::of(total, total));
+        let perceived = self.perceive_classes(&unique, options)?;
         // Each molecule's class and membership, found in one pass over the
         // classes, so expansion stays linear in the number of molecules.
         let mut members = vec![None; self.molecule_count()];
@@ -116,35 +96,22 @@ impl Topology {
             .collect::<Vec<_>>();
         Ok(Perception::merge(self, &parts))
     }
-}
 
-/// Why a unique molecule's perception stopped.
-enum Failure {
-    Error(ChemistryError),
-    /// A panic, resumed on the calling thread.
-    Panic(Box<dyn Any + Send>),
-}
-
-impl Topology {
-    /// Perceives a copy of each class representative of `unique` on `run`'s
-    /// executor and returns the copies in class order.
+    /// Perceives a copy of each class representative of `unique`, in work
+    /// items of about equal atom counts, and returns the copies in class
+    /// order, or the error of the first failing class.
     fn perceive_classes(
         &self,
         unique: &UniqueMolecules,
         options: &PerceptionOptions,
-        run: Run<'_>,
     ) -> Result<Vec<(Topology, Perception)>, ChemistryError> {
         let classes = unique.classes();
-        let total = classes.len();
-        // Counting and reporting under one lock keeps calls one at a time and
-        // their counts nondecreasing.
-        let completed = Mutex::new(0usize);
-        let failure = Arc::new(FirstFailure::new());
+        let failure = FirstFailure::new();
         let weights = classes
             .iter()
             .map(|class| class.members()[0].atoms().len())
             .collect::<Vec<_>>();
-        let ranges = map_weighted_ranges(run.executor(), &weights, |range| {
+        let ranges = par::map_weighted_ranges(&weights, |range| {
             let mut copies = Vec::with_capacity(range.len());
             for position in range {
                 if failure.precedes(position) {
@@ -152,59 +119,24 @@ impl Topology {
                 }
                 let index = classes[position].representative();
                 let representative = self.molecule(index).expect("a class names a molecule");
-                // A molecule stops once the run is cancelled or an earlier
-                // one has failed; only the topology reports progress.
-                let cancellation = {
-                    let (failure, run) = (Arc::clone(&failure), run.cancellation().cloned());
-                    Cancellation::new(move || {
-                        failure.precedes(position)
-                            || run.as_ref().is_some_and(Cancellation::is_cancelled)
-                    })
-                };
-                let perceived = panic::catch_unwind(AssertUnwindSafe(|| {
-                    let (copy, _) = representative.to_topology();
-                    let run = Run::new().with_cancellation(&cancellation);
-                    perceive_molecule_with(&copy, options, run).map(|perception| (copy, perception))
-                }));
-                let failed = match perceived {
-                    Ok(Ok(copy)) => {
-                        copies.push(copy);
-                        None
-                    }
-                    Ok(Err(error)) => Some(Failure::Error(error.in_molecule(
-                        index,
-                        representative.atoms(),
-                        representative.bonds(),
-                    ))),
-                    Err(panic) => Some(Failure::Panic(panic)),
-                };
-                if let Some(failed) = failed {
-                    // After an earlier failure, this one cannot matter,
-                    // whether the earlier one stopped it or not.
-                    if failure.precedes(position) {
-                        return Err(Stop::Superseded);
-                    }
-                    failure.record(position);
-                    return Err(Stop::Error(failed));
-                }
-                if run.reports_progress() {
-                    let mut completed = completed.lock().unwrap_or_else(PoisonError::into_inner);
-                    *completed += 1;
-                    // The topology reports the last count once all are done.
-                    if *completed < total {
-                        run.report(Progress::of(*completed, total));
+                let (copy, _) = representative.to_topology();
+                match perceive_molecule_under(&copy, options) {
+                    Ok(perception) => copies.push((copy, perception)),
+                    Err(error) => {
+                        failure.record(position);
+                        return Err(Stop::Error(error.in_molecule(
+                            index,
+                            representative.atoms(),
+                            representative.bonds(),
+                        )));
                     }
                 }
             }
             Ok(copies)
         });
-        let mut copies = Vec::with_capacity(total);
+        let mut copies = Vec::with_capacity(classes.len());
         for range in ranges {
-            match range.map_err(Stop::into_error) {
-                Ok(range) => copies.extend(range),
-                Err(Failure::Error(error)) => return Err(error),
-                Err(Failure::Panic(panic)) => panic::resume_unwind(panic),
-            }
+            copies.extend(range.map_err(Stop::into_error)?);
         }
         Ok(copies)
     }

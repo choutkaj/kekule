@@ -509,6 +509,59 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     assert_eq!(p, before);
 }
 
+#[test]
+fn a_requested_cancellation_stops_enumeration() {
+    use kekule::diagnostics::{Cancellation, Cancelled};
+    use std::error::Error;
+
+    let (m, p) = molecule("CC(=O)[O-]");
+    let never = ResonanceOptions {
+        cancellation: Some(Cancellation::new(|| false)),
+        ..ResonanceOptions::default()
+    };
+    let forms = enumerate_resonance(view(&m, &p), never).unwrap();
+    let expected = enumerate_resonance(view(&m, &p), ResonanceOptions::default()).unwrap();
+    assert_eq!(forms.contributors(), expected.contributors());
+
+    let cancelled = ResonanceOptions {
+        cancellation: Some(Cancellation::new(|| true)),
+        ..ResonanceOptions::default()
+    };
+    let error = enumerate_resonance(view(&m, &p), cancelled).unwrap_err();
+    assert_eq!(error.kind(), &ChemistryErrorKind::Cancelled);
+    assert_eq!(error.to_string(), "Resonance enumeration stopped.");
+    assert!(error
+        .source()
+        .is_some_and(|source| source.downcast_ref::<Cancelled>().is_some()));
+}
+
+#[test]
+fn progress_counts_the_work_spent_of_the_work_bound() {
+    use kekule::diagnostics::{Progress, ProgressCallback};
+    use std::sync::{Arc, Mutex};
+
+    let (m, p) = molecule("CC(=O)[O-]");
+    let seen = Arc::new(Mutex::new(Vec::<Progress>::new()));
+    let record = Arc::clone(&seen);
+    let options = ResonanceOptions {
+        progress: Some(ProgressCallback::new(move |progress| {
+            record.lock().unwrap().push(progress);
+        })),
+        ..ResonanceOptions::default()
+    };
+    let forms = enumerate_resonance(view(&m, &p), options).unwrap();
+    assert_eq!(forms.contributors().len(), 2);
+    let bound = ResonanceOptions::DEFAULT_MAX_TOTAL_WORK as u64;
+    let seen = seen.lock().unwrap();
+    assert!(seen.len() >= 2, "{seen:?}");
+    assert_eq!(seen[0], Progress::new(0, bound));
+    let last = seen.last().unwrap();
+    assert!(last.completed > 0 && last.completed < bound, "{last:?}");
+    assert!(seen
+        .windows(2)
+        .all(|pair| pair[0].completed <= pair[1].completed && pair[1].total == bound));
+}
+
 /// Delocalized bonds as sorted pairs of atom-map numbers.
 fn delocalized(smi: &str) -> Vec<[u32; 2]> {
     let (m, p) = molecule(smi);

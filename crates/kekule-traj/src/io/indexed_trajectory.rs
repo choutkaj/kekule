@@ -263,7 +263,7 @@ impl IndexedTrajectory {
     ///     ..Default::default()
     /// };
     /// let mut trajectory =
-    ///     open_indexed_trajectory("run.xtc", topology, options)?.into_indexed_trajectory();
+    ///     open_indexed_trajectory("run.xtc", topology, options.into())?.into_indexed_trajectory();
     /// loop {
     ///     let added = trajectory.refresh()?;
     ///     for index in trajectory.len() - added..trajectory.len() {
@@ -340,7 +340,7 @@ impl IndexedFileTrajectoryReader {
     ///     growing: true,
     ///     ..Default::default()
     /// };
-    /// let reader = open_indexed_trajectory("run.xtc", topology, options)?;
+    /// let reader = open_indexed_trajectory("run.xtc", topology, options.into())?;
     /// println!("{} bytes still being written", reader.pending_byte_count());
     /// let geometry = reader.into_indexed_trajectory().read(0)?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())

@@ -157,9 +157,6 @@ fn combine_into(
 /// observations can be observed in parallel:
 ///
 /// ```
-/// use std::num::NonZeroUsize;
-/// use std::sync::Mutex;
-/// use kekule::parallel::{Executor, ScopedThreads};
 /// use kekule::alignment::{RmsfAccumulator, RmsfResult};
 /// use kekule::structure::StructureSet;
 /// use kekule::topology::AtomSelection;
@@ -167,21 +164,24 @@ fn combine_into(
 /// # -> Result<RmsfResult, Box<dyn std::error::Error>> {
 /// // Four ranges of frames, whatever the thread count.
 /// let (frames, ranges) = (trajectory.len(), 4);
-/// let partials = (0..ranges).map(|_| Mutex::new(None)).collect::<Vec<_>>();
-/// let executor = ScopedThreads::new(NonZeroUsize::new(2).unwrap());
-/// executor.run(ranges, &|range| {
-///     let partial = RmsfAccumulator::new(atoms).and_then(|mut rmsf| {
-///         for index in range * frames / ranges..(range + 1) * frames / ranges {
-///             rmsf.observe(index, &trajectory.get(index).unwrap(), 1.0)?;
-///         }
-///         Ok(rmsf)
-///     });
-///     *partials[range].lock().unwrap() = Some(partial);
+/// let partials = std::thread::scope(|scope| {
+///     let handles = (0..ranges)
+///         .map(|range| {
+///             scope.spawn(move || {
+///                 let mut rmsf = RmsfAccumulator::new(atoms)?;
+///                 for index in range * frames / ranges..(range + 1) * frames / ranges {
+///                     rmsf.observe(index, &trajectory.get(index).unwrap(), 1.0)?;
+///                 }
+///                 Ok::<_, kekule::diagnostics::GeometryError>(rmsf)
+///             })
+///         })
+///         .collect::<Vec<_>>();
+///     handles.into_iter().map(|handle| handle.join().unwrap()).collect::<Vec<_>>()
 /// });
 /// // Merged in range order, the result depends on the split alone.
 /// let mut rmsf = RmsfAccumulator::new(atoms)?;
 /// for partial in partials {
-///     rmsf.merge(&partial.into_inner().unwrap().unwrap()?)?;
+///     rmsf.merge(&partial?)?;
 /// }
 /// # Ok(rmsf.finish()?)
 /// # }

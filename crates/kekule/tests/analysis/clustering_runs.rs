@@ -1,25 +1,22 @@
-//! Clustering runs on executors: every executor and thread count returns the
-//! single-threaded matrix, clustering, or error; progress counts up to the
-//! total; and a cancelled run returns no result.
+//! Clustering on every thread count returns the single-threaded matrix,
+//! clustering, or error.
 
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use kekule::alignment::{self, fitted_rmsd, fitted_rmsd_with, AlignmentGeometry};
+use kekule::alignment::{self, fitted_rmsd, AlignmentGeometry};
 use kekule::clustering::{AllPairs, Clustering};
-use kekule::diagnostics::{AnalysisError, AnalysisErrorKind, Cancellation};
+use kekule::diagnostics::AnalysisErrorKind;
 use kekule::math::Point3;
-use kekule::parallel::{Executor, Progress, Run, ScopedThreads};
 use kekule::structure::{Geometry, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology};
 use kekule::units::Length;
 
 use crate::errors::{fit_failure, pair_rmsd_failure};
-use crate::support::{Interleaved, Reversed};
+use crate::support::{on_threads, same_on_every_thread_count};
 
-/// Enough atoms that one fit makes a checkpoint and four a work item, so
-/// small sets split.
+/// Enough atoms that one fit makes a unit of work and four a work item,
+/// so small sets split.
 const ATOMS: usize = 16_384;
 
 /// Deterministic values in `[0, 1)` from a linear congruential generator.
@@ -211,138 +208,62 @@ fn naive_leaders(
     Clustering::new(assignments, representatives).unwrap()
 }
 
-/// [`ScopedThreads`] that records the most work items one call ran.
-struct Recording {
-    threads: ScopedThreads,
-    most: AtomicUsize,
-}
-
-impl Recording {
-    fn new(threads: usize) -> Self {
-        Self {
-            threads: ScopedThreads::new(NonZeroUsize::new(threads).unwrap()),
-            most: AtomicUsize::new(0),
-        }
-    }
-}
-
-impl Executor for Recording {
-    fn parallelism(&self) -> NonZeroUsize {
-        self.threads.parallelism()
-    }
-
-    fn run(&self, count: usize, body: &(dyn Fn(usize) + Sync)) {
-        self.most.fetch_max(count, Ordering::Relaxed);
-        self.threads.run(count, body);
-    }
-}
-
-/// Every executor these tests compare with the calling thread alone.
-fn executors() -> Vec<Box<dyn Executor>> {
-    let mut executors: Vec<Box<dyn Executor>> = [2, 3, 8]
-        .into_iter()
-        .map(|threads| {
-            Box::new(ScopedThreads::new(NonZeroUsize::new(threads).unwrap())) as Box<dyn Executor>
-        })
-        .collect();
-    executors.push(Box::new(Reversed(5)));
-    executors.push(Box::new(Interleaved));
-    executors
-}
-
 fn radius() -> Length {
     Length::from_angstrom(0.5)
 }
 
-/// Progress reports of one run, checked to be nondecreasing with a fixed
-/// total.
-#[derive(Default)]
-struct Reports(Mutex<Vec<Progress>>);
-
-impl Reports {
-    fn record(&self, progress: Progress) {
-        self.0.lock().unwrap().push(progress);
-    }
-
-    /// Takes the reports so far.
-    fn checked(&self, total: u64) -> Vec<u64> {
-        let reports = std::mem::take(&mut *self.0.lock().unwrap());
-        assert!(reports.iter().all(|report| report.total() == total));
-        let completed = reports.iter().map(Progress::completed).collect::<Vec<_>>();
-        assert!(
-            completed.windows(2).all(|pair| pair[0] < pair[1]),
-            "{completed:?}"
-        );
-        assert_eq!(completed.first(), Some(&0));
-        assert!(completed.iter().all(|done| *done <= total));
-        completed
-    }
-}
-
 #[test]
-fn pairwise_rmsd_is_the_serial_matrix_on_every_executor() {
+fn pairwise_rmsd_is_the_same_on_every_thread_count() {
     let (set, weights) = conformer_set(5, 1, &[]);
     let atoms = AtomSelection::all(set.shared_topology());
-    let serial = fitted_rmsd(weighted(&set, &weights), &atoms, Default::default()).unwrap();
-    for executor in executors() {
-        let reports = Reports::default();
-        let progress = |progress| reports.record(progress);
-        let run = Run::default()
-            .with_executor(executor.as_ref())
-            .with_progress(&progress);
-        let matrix =
-            fitted_rmsd_with(weighted(&set, &weights), &atoms, Default::default(), run).unwrap();
-        assert_eq!(matrix, serial);
-        assert_eq!(reports.checked(15).last(), Some(&15));
-    }
+    let matrix = same_on_every_thread_count(|| {
+        fitted_rmsd(weighted(&set, &weights), &atoms, Default::default())
+    });
+    assert_eq!(matrix.unwrap().member_count(), 6);
 
-    let recording = Recording::new(4);
-    let run = Run::default().with_executor(&recording);
+    let (set, weights) = conformer_set(9, 0, &[4, 7]);
+    let atoms = AtomSelection::all(set.shared_topology());
+    let matrix = same_on_every_thread_count(|| {
+        fitted_rmsd(weighted(&set, &weights), &atoms, Default::default())
+    });
     assert_eq!(
-        fitted_rmsd_with(weighted(&set, &weights), &atoms, Default::default(), run).unwrap(),
-        serial
-    );
-    assert_eq!(
-        recording.most.into_inner(),
-        3,
-        "15 pairs split into three work items of at least four"
+        pair_rmsd_failure(matrix, 0, 4).kind(),
+        &AnalysisErrorKind::DegenerateGeometry {
+            geometry: AlignmentGeometry::Reference,
+        }
     );
 }
 
 #[test]
-fn radius_clustering_is_the_serial_clustering_on_every_executor() {
+fn radius_clustering_is_the_same_on_every_thread_count() {
     let (set, weights) = conformer_set(9, 2, &[]);
     let atoms = AtomSelection::all(set.shared_topology());
-    let serial = set
-        .cluster_by_radius(radius(), &atoms, Some(&weights), Default::default())
-        .unwrap();
-    assert_eq!(serial, naive_leaders(&set, &weights, &atoms, radius()));
-    assert_eq!(serial.representatives().len(), 9);
-    for executor in executors() {
-        let reports = Reports::default();
-        let progress = |progress| reports.record(progress);
-        let run = Run::default()
-            .with_executor(executor.as_ref())
-            .with_progress(&progress);
-        let clustering = set
-            .cluster_by_radius_with(radius(), &atoms, Some(&weights), Default::default(), run)
-            .unwrap();
-        assert_eq!(clustering, serial);
-        assert_eq!(reports.checked(11).last(), Some(&11));
+    let clustering = same_on_every_thread_count(|| {
+        set.cluster_by_radius(radius(), &atoms, Some(&weights), Default::default())
+    })
+    .unwrap();
+    assert_eq!(clustering, naive_leaders(&set, &weights, &atoms, radius()));
+    assert_eq!(clustering.representatives().len(), 9);
+
+    let (set, weights) = jittered(6, 7, 120);
+    let atoms = AtomSelection::all(set.shared_topology());
+    for value in [0.0, 0.4, 0.8, 1.5, 100.0] {
+        let radius = Length::from_angstrom(value);
+        let clustering = same_on_every_thread_count(|| {
+            set.cluster_by_radius(radius, &atoms, Some(&weights), Default::default())
+        });
+        assert_eq!(
+            clustering.unwrap(),
+            naive_leaders(&set, &weights, &atoms, radius),
+            "{value} A"
+        );
     }
 
-    let recording = Recording::new(2);
-    let run = Run::default().with_executor(&recording);
-    assert_eq!(
-        set.cluster_by_radius_with(radius(), &atoms, Some(&weights), Default::default(), run)
-            .unwrap(),
-        serial
-    );
-    assert_eq!(
-        recording.most.into_inner(),
-        2,
-        "batches of members split in two"
-    );
+    let (set, weights) = conformer_set(9, 0, &[4, 7]);
+    let atoms = AtomSelection::all(set.shared_topology());
+    fit_failure(same_on_every_thread_count(|| {
+        set.cluster_by_radius(radius(), &atoms, Some(&weights), Default::default())
+    }));
 }
 
 #[test]
@@ -360,15 +281,6 @@ fn radius_clustering_places_members_as_one_fit_at_a_time_would() {
             expected,
             "{value} A"
         );
-        for executor in executors() {
-            let run = Run::default().with_executor(executor.as_ref());
-            assert_eq!(
-                set.cluster_by_radius_with(radius, &atoms, Some(&weights), Default::default(), run)
-                    .unwrap(),
-                expected,
-                "{value} A"
-            );
-        }
     }
     assert_eq!(cluster_counts.first(), Some(&120));
     assert_eq!(cluster_counts.last(), Some(&1));
@@ -378,140 +290,6 @@ fn radius_clustering_places_members_as_one_fit_at_a_time_would() {
             .all(|count| (2..120).contains(count)),
         "{cluster_counts:?}"
     );
-}
-
-#[test]
-fn failed_fits_report_the_serial_error_on_every_executor() {
-    let (set, weights) = conformer_set(9, 0, &[4, 7]);
-    let atoms = AtomSelection::all(set.shared_topology());
-    let matrix = fitted_rmsd(weighted(&set, &weights), &atoms, Default::default());
-    assert_eq!(
-        pair_rmsd_failure(matrix.clone(), 0, 4).kind(),
-        &AnalysisErrorKind::DegenerateGeometry {
-            geometry: AlignmentGeometry::Reference,
-        }
-    );
-    let clustering = set.cluster_by_radius(radius(), &atoms, Some(&weights), Default::default());
-    fit_failure(clustering.clone());
-    for executor in executors() {
-        let run = Run::default().with_executor(executor.as_ref());
-        assert_eq!(
-            fitted_rmsd_with(weighted(&set, &weights), &atoms, Default::default(), run),
-            matrix
-        );
-        assert_eq!(
-            set.cluster_by_radius_with(radius(), &atoms, Some(&weights), Default::default(), run),
-            clustering
-        );
-    }
-}
-
-fn cancelled<T>(result: Result<T, AnalysisError>) -> bool {
-    matches!(
-        result,
-        Err(error) if *error.kind() == AnalysisErrorKind::Cancelled
-            && error.to_string() == "Clustering stopped."
-    )
-}
-
-#[test]
-fn cancelled_runs_return_no_result() {
-    let (set, weights) = conformer_set(5, 1, &[]);
-    let atoms = AtomSelection::all(set.shared_topology());
-
-    // Requested before the run: nothing is fitted.
-    let requested = Cancellation::new(|| true);
-    let reports = Reports::default();
-    let progress = |progress| reports.record(progress);
-    let run = Run::default()
-        .with_cancellation(&requested)
-        .with_progress(&progress);
-    assert!(cancelled(fitted_rmsd_with(
-        weighted(&set, &weights),
-        &atoms,
-        Default::default(),
-        run
-    )));
-    assert_eq!(reports.checked(15), [0]);
-    assert!(cancelled(set.cluster_by_radius_with(
-        radius(),
-        &atoms,
-        Some(&weights),
-        Default::default(),
-        run
-    )));
-    assert!(cancelled(fitted_rmsd_with(
-        AllPairs::new(&StructureSet::new(set.shared_topology())),
-        &atoms,
-        Default::default(),
-        run
-    )));
-
-    // Requested partway, from the progress callback.
-    for executor in executors() {
-        let flag = Arc::new(AtomicBool::new(false));
-        let cancellation = Cancellation::from_flag(Arc::clone(&flag));
-        let reports = Reports::default();
-        let progress = |progress: Progress| {
-            reports.record(progress);
-            if progress.completed() > 0 {
-                flag.store(true, Ordering::Relaxed);
-            }
-        };
-        let run = Run::default()
-            .with_executor(executor.as_ref())
-            .with_cancellation(&cancellation)
-            .with_progress(&progress);
-        assert!(cancelled(fitted_rmsd_with(
-            weighted(&set, &weights),
-            &atoms,
-            Default::default(),
-            run
-        )));
-        let completed = reports.checked(15);
-        assert!(*completed.last().unwrap() < 15, "{completed:?}");
-
-        flag.store(false, Ordering::Relaxed);
-        let reports = Reports::default();
-        let progress = |progress: Progress| {
-            reports.record(progress);
-            if progress.completed() > 0 {
-                flag.store(true, Ordering::Relaxed);
-            }
-        };
-        let run = run.with_progress(&progress);
-        assert!(cancelled(set.cluster_by_radius_with(
-            radius(),
-            &atoms,
-            Some(&weights),
-            Default::default(),
-            run
-        )));
-        let completed = reports.checked(6);
-        assert!(*completed.last().unwrap() < 6, "{completed:?}");
-    }
-}
-
-/// Runs every work item but the last.
-struct Skipping;
-
-impl Executor for Skipping {
-    fn parallelism(&self) -> NonZeroUsize {
-        NonZeroUsize::new(4).unwrap()
-    }
-
-    fn run(&self, count: usize, body: &(dyn Fn(usize) + Sync)) {
-        (0..count.saturating_sub(1)).for_each(body);
-    }
-}
-
-#[test]
-#[should_panic(expected = "executor skipped work item 2")]
-fn an_executor_that_skips_work_items_panics() {
-    let (set, weights) = conformer_set(5, 1, &[]);
-    let atoms = AtomSelection::all(set.shared_topology());
-    let run = Run::default().with_executor(&Skipping);
-    let _ = fitted_rmsd_with(weighted(&set, &weights), &atoms, Default::default(), run);
 }
 
 /// 1,000 geometries of the first 352 alpha carbons of RCSB 1AKE, each atom
@@ -573,26 +351,25 @@ fn clustering_timing_on_a_thousand_geometries_of_352_atoms() {
         leaders.representatives().len()
     );
     for threads in [1, 2, 4, 6, 8, available] {
-        let executor = ScopedThreads::new(NonZeroUsize::new(threads).unwrap());
-        let run = Run::default().with_executor(&executor);
-        let start = Instant::now();
-        let matrix =
-            fitted_rmsd_with(weighted(&set, &weights), &atoms, Default::default(), run).unwrap();
-        let pairs = start.elapsed();
-        assert_eq!(matrix, serial, "{threads} threads");
-        let start = Instant::now();
-        set.cluster_hierarchical(&matrix, Some(&weights), Linkage::Average, Cut::Count(10))
-            .unwrap();
-        let hierarchical = start.elapsed();
-        let start = Instant::now();
-        let clustering = set
-            .cluster_by_radius_with(radius, &atoms, Some(&weights), Default::default(), run)
-            .unwrap();
-        let leader = start.elapsed();
-        assert_eq!(clustering, leaders, "{threads} threads");
-        report += &format!(
-            "\n  {threads} threads: matrix {pairs:.2?}, hierarchical cut {hierarchical:.2?}, leader {leader:.2?}"
-        );
+        on_threads(threads, || {
+            let start = Instant::now();
+            let matrix = fitted_rmsd(weighted(&set, &weights), &atoms, Default::default()).unwrap();
+            let pairs = start.elapsed();
+            assert_eq!(matrix, serial, "{threads} threads");
+            let start = Instant::now();
+            set.cluster_hierarchical(&matrix, Some(&weights), Linkage::Average, Cut::Count(10))
+                .unwrap();
+            let hierarchical = start.elapsed();
+            let start = Instant::now();
+            let clustering = set
+                .cluster_by_radius(radius, &atoms, Some(&weights), Default::default())
+                .unwrap();
+            let leader = start.elapsed();
+            assert_eq!(clustering, leaders, "{threads} threads");
+            report += &format!(
+                "\n  {threads} threads: matrix {pairs:.2?}, hierarchical cut {hierarchical:.2?}, leader {leader:.2?}"
+            );
+        });
     }
     eprintln!("{report}");
 }

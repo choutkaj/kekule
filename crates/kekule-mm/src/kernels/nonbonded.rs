@@ -16,15 +16,17 @@
 //!   included, and needs no other thread's part. Each pair is then computed
 //!   twice. The energies of a row's pairs `(i, j)` with `i < j` are kept and
 //!   added to the running sums in order, whichever thread finishes first.
+//!
+//! With the `parallel` feature, a gradient of many pairs is spread over the
+//! threads of rayon's current pool that way when it has more than one; the
+//! calling thread sweeps every other evaluation.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use kekule::diagnostics::Cancelled;
 use kekule::math::{Point3, Vector3};
-use kekule::parallel::{Executor, Run};
 use kekule_potentials::{SingularGeometry, TermKey};
 
 use super::neighbors::{NeighborList, INDEX, SCALED};
@@ -95,25 +97,6 @@ pub(crate) struct Nonbonded {
     pub skin: f64,
 }
 
-/// An evaluation that did not finish.
-#[derive(Debug)]
-pub(crate) enum Failure {
-    Singular(Singular),
-    Cancelled(Cancelled),
-}
-
-impl From<Singular> for Failure {
-    fn from(error: Singular) -> Self {
-        Self::Singular(error)
-    }
-}
-
-impl From<Cancelled> for Failure {
-    fn from(error: Cancelled) -> Self {
-        Self::Cancelled(error)
-    }
-}
-
 impl Nonbonded {
     /// The van der Waals and electrostatics energies at `x`, whose gradients
     /// are added to `gradients`.
@@ -126,13 +109,11 @@ impl Nonbonded {
         x: &[Point3],
         gradients: &mut Gradients<'_>,
         list: Option<&mut NeighborList>,
-        run: Run<'_>,
-    ) -> Result<(f64, f64), Failure> {
+    ) -> Result<(f64, f64), Singular> {
         let n = x.len();
         let reach = self.reach();
-        let executor = run.executor();
         let threads = match gradients {
-            Gradients::Total(_) => executor.parallelism().get(),
+            Gradients::Total(_) => threads(),
             Gradients::None | Gradients::Components(_) => 1,
         };
         let mut own = NeighborList::default();
@@ -141,7 +122,7 @@ impl Nonbonded {
                 Some(list) => (list, self.skin),
                 None => (&mut own, 0.0),
             };
-            list.update(self, x, reach, skin, threads > 1, run)?;
+            list.update(self, x, reach, skin, threads > 1);
             Some(&*list).filter(|list| !list.declined())
         } else {
             None
@@ -149,9 +130,9 @@ impl Nonbonded {
         let pairs = listed.map_or(n * n / 2, NeighborList::pairs);
         match gradients {
             Gradients::Total(gradient) if threads > 1 && pairs >= PARALLEL_PAIRS => {
-                self.spread(x, gradient, listed, reach, run)
+                self.spread(x, gradient, listed, reach)
             }
-            _ => self.sweep(x, gradients, listed, reach, run),
+            _ => self.sweep(x, gradients, listed, reach),
         }
     }
 
@@ -193,15 +174,11 @@ impl Nonbonded {
         gradients: &mut Gradients<'_>,
         list: Option<&NeighborList>,
         reach: f64,
-        run: Run<'_>,
-    ) -> Result<(f64, f64), Failure> {
+    ) -> Result<(f64, f64), Singular> {
         let limit = reach * reach;
         let (mut vdw, mut electrostatics) = (0.0, 0.0);
         let mut block = Block::new();
         for i in 0..x.len() {
-            if i % ITEM_ATOMS == 0 {
-                run.check()?;
-            }
             // Only this row changes the atom's own gradient until it ends.
             let mut own = match gradients {
                 Gradients::Total(gradient) => gradient[i],
@@ -250,15 +227,15 @@ impl Nonbonded {
         Ok((vdw, electrostatics))
     }
 
-    /// The same sums on the run's executor: each thread sums whole rows.
+    /// The same sums on the threads of [`spread_items`]: each thread sums
+    /// whole rows.
     fn spread(
         &self,
         x: &[Point3],
         gradient: &mut [Vector3],
         list: Option<&NeighborList>,
         reach: f64,
-        run: Run<'_>,
-    ) -> Result<(f64, f64), Failure> {
+    ) -> Result<(f64, f64), Singular> {
         let n = x.len();
         let limit = reach * reach;
         let atoms = list.map_or_else(|| item_atoms(n), NeighborList::item_atoms);
@@ -268,7 +245,7 @@ impl Nonbonded {
         // earlier pair, so they are skipped.
         let failed = AtomicUsize::new(usize::MAX);
         let error = Mutex::new(None::<Singular>);
-        spread_items(run, items.len(), &|item| {
+        spread_items(items.len(), &|item| {
             if item > failed.load(Ordering::Relaxed) {
                 return;
             }
@@ -311,9 +288,9 @@ impl Nonbonded {
             }
             drop(gradient);
             Ledger::enter(&ledger, item, energies);
-        })?;
+        });
         if let Some(singular) = error.into_inner().unwrap_or_else(PoisonError::into_inner) {
-            return Err(singular.into());
+            return Err(singular);
         }
         let ledger = ledger.into_inner().unwrap_or_else(PoisonError::into_inner);
         assert!(
@@ -816,49 +793,45 @@ pub(super) fn item_atoms(partners: usize) -> usize {
     (ITEM_PAIRS / partners.max(1)).clamp(1, ITEM_ATOMS)
 }
 
-/// Runs `work` on each of `items` items on the run's executor. A thread takes
-/// the next item when it is done with one.
-///
-/// Polls the run's cancellation before every item.
-pub(super) fn spread_items(
-    run: Run<'_>,
-    items: usize,
-    work: &(dyn Fn(usize) + Sync),
-) -> Result<(), Cancelled> {
-    let executor: &dyn Executor = run.executor();
+/// The threads an evaluation may spread its work over: those of rayon's
+/// current pool with the `parallel` feature, the calling thread alone
+/// without it.
+fn threads() -> usize {
+    #[cfg(feature = "parallel")]
+    {
+        rayon::current_num_threads()
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        1
+    }
+}
+
+/// Runs `work` on each of `items` items, on the [`threads`] there are. A
+/// thread takes the next item when it is done with one, so items finish
+/// about in order.
+pub(super) fn spread_items(items: usize, work: &(dyn Fn(usize) + Sync)) {
     let next = AtomicUsize::new(0);
-    let done = AtomicUsize::new(0);
-    let cancelled = Mutex::new(None);
-    executor.run(executor.parallelism().get().min(items), &|_| loop {
+    let claim = || loop {
         let item = next.fetch_add(1, Ordering::Relaxed);
         if item >= items {
             return;
         }
-        if let Err(error) = run.check() {
-            next.store(items, Ordering::Relaxed);
-            *lock(&cancelled) = Some(error);
-            return;
-        }
         work(item);
-        done.fetch_add(1, Ordering::Relaxed);
-    });
-    match cancelled
-        .into_inner()
-        .unwrap_or_else(PoisonError::into_inner)
-    {
-        Some(error) => Err(error),
-        None => {
-            assert!(
-                done.into_inner() == items,
-                "the executor ran every work item"
-            );
-            Ok(())
+    };
+    #[cfg(feature = "parallel")]
+    rayon::scope(|scope| {
+        for _ in 1..threads().min(items) {
+            scope.spawn(|_| claim());
         }
-    }
+        claim();
+    });
+    #[cfg(not(feature = "parallel"))]
+    claim();
 }
 
-/// Locks a mutex, also after another thread panicked while holding it: the
-/// executor passes that panic on.
+/// Locks a mutex, also after another thread panicked while holding it:
+/// rayon passes that panic on once every thread has returned.
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

@@ -19,8 +19,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kekule::diagnostics::{LimitExceeded, Resource};
-use kekule::parallel::{Progress, Run};
+use kekule::diagnostics::{Cancellation, LimitExceeded, Progress, ProgressCallback, Resource};
 
 use crate::{TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
 
@@ -511,18 +510,24 @@ impl Fnv1a {
     }
 }
 
-/// The run of one index build: bytes verified are its progress, of the
-/// file's size, and frames indexed its items.
+/// The cancellation and progress of one index build: bytes verified are its
+/// progress, of the file's size, and frames indexed its items.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct IndexBuildControl<'a> {
-    run: Run<'a>,
+    cancellation: Option<&'a Cancellation>,
+    progress: Option<&'a ProgressCallback>,
     total_byte_count: u64,
 }
 
 impl<'a> IndexBuildControl<'a> {
-    pub(crate) const fn new(run: Run<'a>, total_byte_count: u64) -> Self {
+    pub(crate) const fn new(
+        cancellation: Option<&'a Cancellation>,
+        progress: Option<&'a ProgressCallback>,
+        total_byte_count: u64,
+    ) -> Self {
         Self {
-            run,
+            cancellation,
+            progress,
             total_byte_count,
         }
     }
@@ -536,10 +541,17 @@ impl<'a> IndexBuildControl<'a> {
         format: TrajectoryFormat,
         source_label: &str,
     ) -> Result<(), TrajectoryIoError> {
-        let frames = u64::try_from(frame_count).unwrap_or(u64::MAX);
-        self.run
-            .report(Progress::new(byte_count, self.total_byte_count).with_items(frames));
-        self.run.check().map_err(|cancelled| {
+        if let Some(progress) = self.progress {
+            let frames = u64::try_from(frame_count).unwrap_or(u64::MAX);
+            progress.report(Progress {
+                items: Some(frames),
+                ..Progress::new(byte_count, self.total_byte_count)
+            });
+        }
+        let Some(cancellation) = self.cancellation else {
+            return Ok(());
+        };
+        cancellation.check().map_err(|cancelled| {
             TrajectoryIoError::codec(
                 TrajectoryIoErrorKind::Cancelled,
                 TrajectoryIoOperation::Index,
@@ -947,7 +959,7 @@ pub(crate) fn index_mismatch(
 ///     frame_index: Some(cached.into()),
 ///     ..Default::default()
 /// };
-/// let mut reader = open_indexed_trajectory("ethane.xtc", topology, options)?;
+/// let mut reader = open_indexed_trajectory("ethane.xtc", topology, options.into())?;
 /// let scanned = reader
 ///     .open_report()
 ///     .notes

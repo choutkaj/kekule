@@ -5,6 +5,7 @@
 //! the BSD 3-Clause license reproduced in LICENSE-RDKit in this crate.
 use crate::diagnostics::{
     Cancellation, ChemistryError, ChemistryErrorKind, Countable, IndexOutOfRange, LimitExceeded,
+    ProgressCallback,
 };
 use crate::molecule::{
     BondOrder, ImplicitHydrogens, PerceptionStep, ResonanceGroup, ResonancePerception,
@@ -68,7 +69,7 @@ impl std::ops::BitOr for ResonanceFlags {
 }
 
 /// Bounds and contributor policy for explicit enumeration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResonanceOptions {
     /// Contributor policy; empty by default.
     pub flags: ResonanceFlags,
@@ -79,6 +80,11 @@ pub struct ResonanceOptions {
     /// Bounds search visits, copied state, and permutation construction/sorting.
     /// Exhaustion returns an error without a partial result.
     pub max_total_work: usize,
+    /// Stops the search, polled as it works; `None` by default.
+    pub cancellation: Option<Cancellation>,
+    /// Follows the work units spent, of [`Self::max_total_work`], a bound
+    /// the search may end below; `None` by default.
+    pub progress: Option<ProgressCallback>,
 }
 
 impl ResonanceOptions {
@@ -96,6 +102,8 @@ impl Default for ResonanceOptions {
             flags: ResonanceFlags::default(),
             max_structures: Self::DEFAULT_MAX_STRUCTURES,
             max_total_work: Self::DEFAULT_MAX_TOTAL_WORK,
+            cancellation: None,
+            progress: None,
         }
     }
 }
@@ -141,17 +149,16 @@ pub fn perceive_resonance(
     perception: &mut Perception,
 ) -> Result<(), ChemistryError> {
     perception.check_fits(mol, PerceptionStep::Resonance)?;
-    perceive_resonance_cancellable(mol, perception, None)
+    perceive_resonance_unchecked(mol, perception)
 }
 
-/// [`perceive_resonance`], polling `cancellation` as the path search works.
-pub(crate) fn perceive_resonance_cancellable(
+/// [`perceive_resonance`] for a `perception` known to fit `mol`.
+pub(crate) fn perceive_resonance_unchecked(
     mol: &Topology,
     perception: &mut Perception,
-    cancellation: Option<&Cancellation>,
 ) -> Result<(), ChemistryError> {
     let view = Perceived::unchecked(mol, perception);
-    let groups = delocalization::delocalized_groups(view, cancellation)?;
+    let groups = delocalization::delocalized_groups(view)?;
     perception.resonance = Some(ResonancePerception::new(groups));
     Ok(())
 }
@@ -233,8 +240,8 @@ impl ResonanceStructures<'_> {
     }
     /// The options used, with [`ResonanceFlags::effective`] flags and the
     /// structure limit clamped to [`ResonanceOptions::MAX_STRUCTURES`].
-    pub const fn options(&self) -> ResonanceOptions {
-        self.options
+    pub const fn options(&self) -> &ResonanceOptions {
+        &self.options
     }
     /// The configured structure limit was reached; completeness is not claimed.
     pub const fn limit_reached(&self) -> bool {
@@ -306,6 +313,8 @@ impl ResonanceStructures<'_> {
 ///   implicit hydrogen count is unknown.
 /// - [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit) when the search exceeds
 ///   [`ResonanceOptions::max_total_work`].
+/// - [`ChemistryErrorKind::Cancelled`](crate::diagnostics::ChemistryErrorKind::Cancelled) once
+///   [`ResonanceOptions::cancellation`] is requested.
 /// - [`ChemistryErrorKind::UnsupportedBond`](crate::diagnostics::ChemistryErrorKind::UnsupportedBond) or
 ///   [`ChemistryErrorKind::InvalidElectronCount`](crate::diagnostics::ChemistryErrorKind::InvalidElectronCount) when a group holds a bond or
 ///   electron count the search cannot represent.
@@ -336,7 +345,7 @@ pub fn enumerate_resonance(
             return Err(PerceptionStep::ResonanceStructures.unknown_hydrogens(id));
         }
     }
-    let contributors = search::enumerate(mol, &groups, options)?;
+    let contributors = search::enumerate(mol, &groups, &options)?;
     let limit_reached = contributors.len() == options.max_structures;
     Ok(ResonanceStructures {
         source: mol,

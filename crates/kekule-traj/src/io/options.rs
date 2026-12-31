@@ -2,6 +2,8 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
+use kekule::diagnostics::{Cancellation, ProgressCallback};
+
 use crate::TrajectoryFormat;
 
 use super::{dcd, trr, xtc, xyz, TrajectoryFormatHint, TrajectoryIoLimits};
@@ -138,6 +140,39 @@ impl From<xtc::XtcReadOptions> for TrajectoryOpenOptions {
     fn from(xtc_options: xtc::XtcReadOptions) -> Self {
         Self {
             xtc_options,
+            ..Self::default()
+        }
+    }
+}
+
+/// Configuration of [`open_indexed_trajectory`](super::open_indexed_trajectory):
+/// the open options, and the cancellation and progress of the scan.
+///
+/// [`Default`] opens with [`TrajectoryOpenOptions::default`], without
+/// cancellation or progress.
+#[derive(Debug, Clone, Default)]
+pub struct IndexedOpenOptions {
+    /// The format policies, limits, and cached index of the open.
+    pub open: TrajectoryOpenOptions,
+    /// The cancellation the scan polls, before the first frame and after
+    /// every verified frame; once it is requested the open fails with
+    /// [`TrajectoryIoErrorKind::Cancelled`](crate::TrajectoryIoErrorKind::Cancelled).
+    /// Unset by default.
+    pub cancellation: Option<Cancellation>,
+    /// The callback that follows the scan. Its progress counts the bytes
+    /// verified, headers included, of the file's size when it was opened,
+    /// and its items the frames indexed so far. From a cached index the scan
+    /// reads only the appended bytes: progress counts from the end of the
+    /// indexed ones, and items count every frame indexed so far, the
+    /// imported ones included. When the index does not fit, progress starts
+    /// again for the scan of the whole file. Unset by default.
+    pub progress: Option<ProgressCallback>,
+}
+
+impl From<TrajectoryOpenOptions> for IndexedOpenOptions {
+    fn from(open: TrajectoryOpenOptions) -> Self {
+        Self {
+            open,
             ..Self::default()
         }
     }

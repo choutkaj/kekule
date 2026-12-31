@@ -7,12 +7,11 @@ use crate::algorithms::{
     covalent_bonding_radius, is_metal, within_bonding_distance, COVALENT_BOND_TOLERANCE_ANGSTROM,
 };
 use crate::ccd::is_cysteine;
-use crate::diagnostics::{AnalysisError, Cancellation, EditError};
+use crate::diagnostics::{AnalysisError, EditError};
 use crate::fixed_u32_id::FixedId;
 use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::is_s_block_metal;
 use crate::molecule::{BondOrder, Element, StereoCarrier, StereoElement, StereoElementKind};
-use crate::parallel::Run;
 use crate::structure::{Geometry, Structure};
 use crate::topology::{
     AtomIndex, AtomSelection, BondIndex, ChainIndex, EditMap, Topology, TopologyEditor,
@@ -68,22 +67,6 @@ impl Assembly {
     /// the same identifiers, and the structure errors of taking the chains
     /// and publishing the copies, as [`AnalysisErrorKind::AssemblyBuild`].
     pub fn to_structure(&self, structure: &Structure) -> Result<AssemblyStructure, AnalysisError> {
-        self.to_structure_with(structure, Run::default())
-    }
-
-    /// [`Self::to_structure`] under a [`Run`], on the calling thread.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::to_structure`], and [`AnalysisErrorKind::Cancelled`] once
-    /// `run`'s cancellation is requested.
-    pub fn to_structure_with(
-        &self,
-        structure: &Structure,
-        run: Run<'_>,
-    ) -> Result<AssemblyStructure, AnalysisError> {
-        let cancellation = run.cancellation();
-        let cancelled = |source| error::cancelled(&self.id, source);
         let edit = |source| error::build_failure(&self.id, source);
         let edit_topology = |source: EditError| error::build_failure(&self.id, source);
         let topology = structure.shared_topology();
@@ -94,7 +77,6 @@ impl Assembly {
         let mut placed = Vec::<PlacedCopy>::new();
         let mut lost_stereo = Vec::new();
         for (generator_index, generator) in self.generators.iter().enumerate() {
-            Cancellation::poll(cancellation).map_err(cancelled)?;
             let listed = generator
                 .chains
                 .iter()
@@ -143,7 +125,6 @@ impl Assembly {
                 })
                 .collect::<Vec<_>>();
             for (operation_index, operation) in generator.operations.iter().enumerate() {
-                Cancellation::poll(cancellation).map_err(cancelled)?;
                 let suffix = (!operation.is_identity()).then(|| operation.name());
                 for (chain, label) in &chains {
                     let named = copy_name(label, suffix.as_deref());
@@ -213,12 +194,10 @@ impl Assembly {
             Geometry::concatenated(parts.iter().map(|(part, moved)| (&**part, moved.clone())))
                 .map_err(edit)?;
         let copied = Structure::from_parts(copied, geometry).map_err(edit)?;
-        Cancellation::poll(cancellation).map_err(cancelled)?;
         let mut editor = copied.topology().edit();
         let cut_bonds = self
             .join_copies(&links, &placed, &mut editor)
             .map_err(edit_topology)?;
-        Cancellation::poll(cancellation).map_err(cancelled)?;
         let disulfides =
             bond_disulfides(&links, &placed, &copied, &mut editor).map_err(edit_topology)?;
         let (joined, map) = editor.publish().map_err(edit_topology)?;

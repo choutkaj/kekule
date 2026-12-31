@@ -89,7 +89,7 @@ fn open(
     topology: &Arc<Topology>,
     options: TrajectoryOpenOptions,
 ) -> IndexedTrajectory {
-    open_indexed_trajectory(path, Arc::clone(topology), options)
+    open_indexed_trajectory(path, Arc::clone(topology), options.into())
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap()
 }
@@ -165,8 +165,13 @@ fn append(
     to: usize,
     options: TrajectoryWriteOptions,
 ) {
-    let (mut writer, report) =
-        append_trajectory(path, Arc::clone(topology), KeepFrames::First(from), options).unwrap();
+    let (mut writer, report) = append_trajectory(
+        path,
+        Arc::clone(topology),
+        KeepFrames::First(from),
+        options.into(),
+    )
+    .unwrap();
     assert_eq!(report.kept_frames, from);
     for frame in all.iter().take(to).skip(from) {
         writer.write_frame(frame).unwrap();
@@ -311,8 +316,13 @@ fn refresh_takes_appended_frames() {
         .collect::<Vec<_>>();
 
     // A restarted run continues the file after its three frames.
-    let (mut writer, report) =
-        append_trajectory(&path, Arc::clone(&topology), KeepFrames::First(3), options).unwrap();
+    let (mut writer, report) = append_trajectory(
+        &path,
+        Arc::clone(&topology),
+        KeepFrames::First(3),
+        options.into(),
+    )
+    .unwrap();
     assert_eq!(report.kept_frames, 3);
     for frame in all.iter().skip(3).take(2) {
         writer.write_frame(frame).unwrap();
@@ -355,8 +365,13 @@ fn refresh_counts_from_the_trajectory_after_concurrent_reads() {
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
     write_structure_set(&path, &head, options.clone()).unwrap();
     let mut trajectory = open_growing(&path, &topology);
-    let (mut writer, _) =
-        append_trajectory(&path, Arc::clone(&topology), KeepFrames::First(2), options).unwrap();
+    let (mut writer, _) = append_trajectory(
+        &path,
+        Arc::clone(&topology),
+        KeepFrames::First(2),
+        options.into(),
+    )
+    .unwrap();
     for (count, frame) in all.iter().enumerate().skip(2) {
         writer.write_frame(frame).unwrap();
         writer.flush().unwrap();
@@ -705,8 +720,13 @@ fn xyz_and_dcd_trajectories_take_appended_frames_on_refresh() {
         assert_eq!(trajectory.len(), 3, "{format}");
         let before = read_at_once(&trajectory, 4).remove(0);
 
-        let (mut writer, _) =
-            append_trajectory(&path, Arc::clone(&topology), KeepFrames::First(3), options).unwrap();
+        let (mut writer, _) = append_trajectory(
+            &path,
+            Arc::clone(&topology),
+            KeepFrames::First(3),
+            options.into(),
+        )
+        .unwrap();
         for frame in all.iter().skip(3).take(2) {
             writer.write_frame(frame).unwrap();
         }
@@ -788,7 +808,7 @@ fn a_trajectory_from_an_open_reader_and_its_clone_read_without_opening_the_file(
         growing: true,
         ..Default::default()
     };
-    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), growing).unwrap();
+    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), growing.into()).unwrap();
     let mut trajectory = reader.into_indexed_trajectory();
     let opened = open_growing(&path, &topology);
     assert_eq!(trajectory.len(), 3);
@@ -932,7 +952,7 @@ fn reads_under(
         limits,
         ..Default::default()
     };
-    let Ok(trajectory) = open_indexed_trajectory(file.path, Arc::clone(topology), options)
+    let Ok(trajectory) = open_indexed_trajectory(file.path, Arc::clone(topology), options.into())
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
     else {
         return false;
@@ -1052,7 +1072,8 @@ fn a_frame_meets_the_scratch_limit_alike_whatever_the_reader_read_before() {
             TrajectoryOpenOptions {
                 limits,
                 ..Default::default()
-            },
+            }
+            .into(),
         )
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         {
@@ -1177,8 +1198,13 @@ fn the_fingerprint_of_the_first_frames_ignores_what_follows_them() {
 
     // A restarted run rewrites the last frame: the first three are as they
     // were.
-    let (mut writer, _) =
-        append_trajectory(&path, Arc::clone(&topology), KeepFrames::First(4), options).unwrap();
+    let (mut writer, _) = append_trajectory(
+        &path,
+        Arc::clone(&topology),
+        KeepFrames::First(4),
+        options.into(),
+    )
+    .unwrap();
     writer
         .write_frame(shifted(&all, 0.25).get(4).unwrap())
         .unwrap();

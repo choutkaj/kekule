@@ -99,9 +99,10 @@ current layout. The layout and its version change whenever the index needs
 to; no host keeps an index as data.
 
 `open_indexed_trajectory` takes the cached bytes from
-`TrajectoryOpenOptions::frame_index`. It uses them when they fit the
-file and the open options. Otherwise it scans the file, as it does without
-them: opening never reports the cache as an error.
+`TrajectoryOpenOptions::frame_index` of its `IndexedOpenOptions::open`. It
+uses them when they fit the file and the open options. Otherwise it scans
+the file, as it does without them: opening never reports the cache as an
+error.
 An index does not fit when it has another version, its bytes are damaged,
 it belongs to another file, the bytes it covers changed, or it disagrees
 with the options, such as a DCD index built under another time policy. The

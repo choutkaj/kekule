@@ -1,21 +1,17 @@
 //! Workspaces, `evaluate_into`, the checked entry points, and pointer
 //! forwarding.
 
-use std::error::Error;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use kekule::diagnostics::{Cancellation, TopologyMismatch};
+use kekule::diagnostics::TopologyMismatch;
 use kekule::math::Vector3;
-use kekule::parallel::Run;
 use kekule_potentials::{
-    check_structure, ComponentKey, EvaluationError, EvaluationErrorKind, MinimizationError,
-    MinimizationErrorKind, Potential, Sum, Workspace,
+    check_structure, ComponentKey, EvaluationError, EvaluationErrorKind, Potential, Sum, Workspace,
 };
 
 use crate::support::{
-    assert_into_matches, key, moved, start, structure, Cached, Calls, Claimed, Probe, Quadratic,
-    Split,
+    assert_into_matches, key, moved, start, structure, Cached, Calls, Probe, Quadratic, Split,
 };
 
 #[test]
@@ -179,43 +175,10 @@ fn arc_and_box_forward_every_method() {
         pointer.energy(view).unwrap();
         pointer.evaluate_into(view, &mut Workspace::new()).unwrap();
         pointer.evaluate(view).unwrap();
-        let run = Run::new().with_executor(&Claimed(5));
-        pointer
-            .evaluate_into_with(view, &mut Workspace::new(), run)
-            .unwrap();
+        pointer.compute(view, &mut Workspace::new()).unwrap();
     }
     assert_eq!(calls.compute_energy.load(Ordering::Relaxed), 4);
     assert_eq!(calls.compute.load(Ordering::Relaxed), 12);
-    assert_eq!(*calls.threads.lock().unwrap(), [1, 1, 5].repeat(4));
-}
-
-#[test]
-fn an_evaluation_under_a_run_matches_and_can_be_cancelled() {
-    let structure = start();
-    let view = structure.as_structure_view();
-    let potential = Cached(Quadratic::new(&structure, 2.0));
-    let mut workspace = Workspace::new();
-    let evaluation = potential.evaluate(view).unwrap();
-    let run = Run::new().with_executor(&Claimed(3));
-    let energy = potential
-        .evaluate_into_with(view, &mut workspace, run)
-        .unwrap();
-    assert_eq!(&energy, evaluation.energy());
-    assert_eq!(workspace.gradient(), evaluation.gradient());
-
-    let cancellation = Cancellation::new(|| true);
-    let run = run.with_cancellation(&cancellation);
-    let error = potential
-        .evaluate_into_with(view, &mut workspace, run)
-        .unwrap_err();
-    assert_eq!(error.kind(), &EvaluationErrorKind::Cancelled);
-    assert_eq!(error, error.clone());
-    assert_eq!(error.to_string(), "The evaluation stopped.");
-    assert!(error.source().is_some());
-    assert_eq!(
-        MinimizationError::from(error).kind(),
-        &MinimizationErrorKind::Cancelled
-    );
 }
 
 #[test]
@@ -262,9 +225,8 @@ impl Potential for WrongCount {
         &self,
         _: kekule::structure::StructureView<'_>,
         workspace: &mut Workspace,
-        run: Run<'_>,
     ) -> Result<kekule_potentials::Energy, EvaluationError> {
-        Quadratic::new(&self.other, 1.0).compute(self.other.as_structure_view(), workspace, run)
+        Quadratic::new(&self.other, 1.0).compute(self.other.as_structure_view(), workspace)
     }
 }
 

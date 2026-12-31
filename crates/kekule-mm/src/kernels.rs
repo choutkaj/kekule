@@ -15,7 +15,7 @@ mod neighbors;
 mod nonbonded;
 
 pub(crate) use neighbors::NeighborList;
-pub(crate) use nonbonded::{CoulombRange, Failure, Nonbonded, PairScales, VdwRange};
+pub(crate) use nonbonded::{CoulombRange, Nonbonded, PairScales, VdwRange};
 
 /// Coulomb conversion factor, kJ mol^-1 nm e^-2, matching OpenMM.
 pub(crate) const COULOMB: f64 = 138.935_457_644_381_98;

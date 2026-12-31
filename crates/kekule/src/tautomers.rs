@@ -59,7 +59,7 @@ mod transforms;
 
 pub use options::TautomerOptions;
 pub use set::{
-    canonical_tautomer, enumerate_tautomers, enumerate_tautomers_with, CanonicalTautomer,
-    MovedHydrogen, Tautomer, TautomerCompletion, TautomerSet, TautomerStep,
+    canonical_tautomer, enumerate_tautomers, CanonicalTautomer, MovedHydrogen, Tautomer,
+    TautomerCompletion, TautomerSet, TautomerStep,
 };
 pub use transforms::TautomerTransform;

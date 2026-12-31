@@ -4,11 +4,10 @@ use kekule::diagnostics::{
 use kekule::dssp::{self, DsspChainBreak, DsspLimits, DsspOptions, DsspSecondaryStructure};
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif;
-use kekule::parallel::Run;
 use kekule::topology::{AtomIndex, ResidueIndex};
 
 use crate::errors::{analysis_kind, assert_analysis_error};
-use crate::support::{Interleaved, Reversed};
+use crate::support::on_threads;
 
 const CRAMBIN_MMCIF: &str = include_str!("../fixtures/mmcif/1CRN.cif");
 
@@ -378,16 +377,13 @@ fn tiled(structure: &kekule::structure::Structure, copies: usize) -> kekule::str
     kekule::structure::Structure::new(topology, positions).expect("one position per atom")
 }
 
-/// Assigns `structure` on `threads` scoped threads.
+/// Assigns `structure` on a rayon pool of `threads` threads.
 fn assign_on_threads(
     structure: &kekule::structure::Structure,
     options: DsspOptions,
     threads: usize,
 ) -> Result<kekule::dssp::DsspResult, AnalysisError> {
-    let executor = kekule::parallel::ScopedThreads::new(
-        std::num::NonZeroUsize::new(threads).expect("nonzero thread count"),
-    );
-    dssp::assign_with(structure, options, Run::new().with_executor(&executor))
+    on_threads(threads, || dssp::assign(structure, options))
 }
 
 /// One backbone atom of the analyzed residue at `index`.
@@ -416,8 +412,8 @@ fn dssp_threads_return_the_serial_result() {
         tiled(&crambin_structure(), 27),
         tiled(&adenylate_kinase_structure(), 8),
     ] {
-        let serial =
-            dssp::assign(&structure, DsspOptions::default()).expect("tiled structure analyzes");
+        let serial = assign_on_threads(&structure, DsspOptions::default(), 1)
+            .expect("tiled structure analyzes");
         // Enough residues for every stage to split across the threads.
         assert!(serial.residues().len() > 1000);
         for threads in [2, 3, 5, 8, 16] {
@@ -467,7 +463,7 @@ fn dssp_threads_report_the_serial_error() {
             limits,
             ..DsspOptions::default()
         };
-        let expected = dssp::assign(&structure, options);
+        let expected = assign_on_threads(&structure, options, 1);
         for threads in [2, 7] {
             assert_eq!(assign_on_threads(&structure, options, threads), expected);
         }
@@ -489,7 +485,7 @@ fn dssp_threads_report_the_serial_error() {
     position.x = f32::MAX as f64;
     broken.set_position(far, position).unwrap();
     for (structure, expected) in [(&carbonyl, "degenerate"), (&broken, "out of range")] {
-        let serial = dssp::assign(structure, DsspOptions::default());
+        let serial = assign_on_threads(structure, DsspOptions::default(), 1);
         match (serial.as_ref().map_err(AnalysisError::kind), expected) {
             (Err(AnalysisErrorKind::DegenerateBackboneGeometry { .. }), "degenerate")
             | (Err(AnalysisErrorKind::CoordinateOutOfRange { .. }), "out of range") => {}
@@ -565,156 +561,34 @@ fn dssp_plan_assigns_every_structure_of_its_layout_as_assign_does() {
             ..DsspOptions::default()
         },
     ];
-    let threads = kekule::parallel::ScopedThreads::new(std::num::NonZeroUsize::new(3).unwrap());
     for options in options {
-        let plan = DsspPlan::new(structure.shared_topology(), options);
+        let plan = on_threads(1, || DsspPlan::new(structure.shared_topology(), options));
         assert_eq!(plan.options(), options);
         assert!(plan.topology().shares_layout(structure.topology()));
-        // Plans prepared on other executors assign as the serial plan does.
-        let prepared_on = |executor: &dyn kekule::parallel::Executor| {
-            let run = Run::new().with_executor(executor);
-            DsspPlan::new_with(structure.shared_topology(), options, run).unwrap()
-        };
-        let parallel_plans = [prepared_on(&Reversed(4)), prepared_on(&threads)];
+        // A plan prepared on several threads assigns as the serial plan does.
+        let parallel = on_threads(4, || DsspPlan::new(structure.shared_topology(), options));
+        assert_eq!(parallel.options(), options);
+        assert!(parallel.topology().shares_layout(structure.topology()));
         for (index, frame) in frames.iter().enumerate() {
-            let expected = dssp::assign(frame, options);
-            assert_eq!(plan.assign(frame), expected, "frame {index}, {options:?}");
-            for parallel in &parallel_plans {
-                assert_eq!(parallel.options(), options);
-                assert!(parallel.topology().shares_layout(structure.topology()));
-                assert_eq!(
-                    parallel.assign_with(frame, Run::new().with_executor(&threads)),
-                    expected,
-                    "frame {index}, {options:?}, prepared on several threads"
-                );
-            }
+            let expected = on_threads(1, || dssp::assign(frame, options));
             assert_eq!(
-                plan.assign_with(frame, Run::new().with_executor(&Reversed(4))),
+                on_threads(1, || plan.assign(frame)),
                 expected,
                 "frame {index}, {options:?}"
             );
             assert_eq!(
-                plan.assign_with(frame, Run::new().with_executor(&threads)),
+                on_threads(4, || parallel.assign(frame)),
                 expected,
-                "frame {index}, {options:?}, 3 threads"
+                "frame {index}, {options:?}, prepared and assigned on 4 threads"
+            );
+            assert_eq!(
+                on_threads(4, || plan.assign(frame)),
+                expected,
+                "frame {index}, {options:?}, 4 threads"
             );
         }
     }
     assert_ne!(dssp::assign(&frames[1], DsspOptions::default()), Ok(serial));
-
-    let reversed = DsspPlan::new(structure.shared_topology(), DsspOptions::default());
-    assert_eq!(
-        reversed.assign_with(&structure, Run::new().with_executor(&Reversed(5))),
-        dssp::assign(&structure, DsspOptions::default())
-    );
-}
-
-#[test]
-fn dssp_runs_report_their_stages_and_stop_when_cancelled() {
-    use kekule::diagnostics::{Cancellation, Cancelled};
-    use kekule::dssp::DsspPlan;
-    use kekule::parallel::Progress;
-    use std::sync::Mutex;
-
-    let structure = adenylate_kinase_structure();
-    let serial = dssp::assign(&structure, DsspOptions::default());
-    let reports = Mutex::new(Vec::new());
-    let progress = |progress: Progress| reports.lock().unwrap().push(progress);
-    let run = Run::new()
-        .with_executor(&Reversed(3))
-        .with_progress(&progress);
-    assert_eq!(
-        dssp::assign_with(&structure, DsspOptions::default(), run),
-        serial
-    );
-    let stages = std::mem::take(&mut *reports.lock().unwrap());
-    assert_eq!(
-        stages,
-        (0..=5)
-            .map(|done| Progress::new(done, 5))
-            .collect::<Vec<_>>()
-    );
-
-    let cancellation = Cancellation::new(|| true);
-    let cancelled = Run::new().with_cancellation(&cancellation);
-    let error = dssp::assign_with(&structure, DsspOptions::default(), cancelled).unwrap_err();
-    assert_eq!(error.kind(), &AnalysisErrorKind::Cancelled, "{error:?}");
-    assert_eq!(error.to_string(), "DSSP assignment stopped.");
-    assert!(std::error::Error::source(&error).is_some_and(|source| source.is::<Cancelled>()));
-    let plan = DsspPlan::new(structure.shared_topology(), DsspOptions::default());
-    assert!(matches!(
-        analysis_kind(plan.assign_with(&structure, cancelled)),
-        AnalysisErrorKind::Cancelled
-    ));
-    assert!(DsspPlan::new_with(
-        structure.shared_topology(),
-        DsspOptions::default(),
-        cancelled
-    )
-    .is_err());
-
-    // Requested after the first poll, before preparing reads the topology:
-    // only a poll inside preparation stops it, on every executor.
-    let threads = kekule::parallel::ScopedThreads::new(std::num::NonZeroUsize::new(3).unwrap());
-    let executors: [&dyn kekule::parallel::Executor; 2] = [&Reversed(3), &threads];
-    for executor in executors {
-        let polls = std::sync::atomic::AtomicUsize::new(0);
-        let cancellation = Cancellation::new(move || {
-            polls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 1
-        });
-        let run = Run::new()
-            .with_executor(executor)
-            .with_cancellation(&cancellation);
-        assert!(
-            DsspPlan::new_with(structure.shared_topology(), DsspOptions::default(), run).is_err()
-        );
-    }
-}
-
-#[test]
-fn dssp_stops_inside_the_bond_and_sheet_stages_once_cancelled() {
-    use kekule::diagnostics::Cancellation;
-    use kekule::parallel::{Progress, ScopedThreads};
-    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-    use std::sync::Arc;
-
-    let structure = tiled(&adenylate_kinase_structure(), 8);
-    let threads = ScopedThreads::new(std::num::NonZeroUsize::new(4).unwrap());
-    let executors: [&dyn kekule::parallel::Executor; 3] = [
-        &ScopedThreads::new(std::num::NonZeroUsize::MIN),
-        &Reversed(3),
-        &threads,
-    ];
-    // Stage 1 done starts the hydrogen bonds; stage 2 done, the sheets.
-    for stage in [1, 2] {
-        for executor in executors {
-            let done = Arc::new(AtomicU64::new(0));
-            let progress = {
-                let done = Arc::clone(&done);
-                move |progress: Progress| done.store(progress.completed(), Ordering::Relaxed)
-            };
-            // Requested at the second poll after `stage` is reported: the
-            // stage's own poll passes, so only a poll inside the next stage's
-            // kernel stops it, before it reports.
-            let polls = Arc::new(AtomicUsize::new(0));
-            let cancellation = {
-                let done = Arc::clone(&done);
-                Cancellation::new(move || {
-                    done.load(Ordering::Relaxed) == stage
-                        && polls.fetch_add(1, Ordering::Relaxed) >= 1
-                })
-            };
-            let run = Run::new()
-                .with_executor(executor)
-                .with_cancellation(&cancellation)
-                .with_progress(&progress);
-            assert!(matches!(
-                analysis_kind(dssp::assign_with(&structure, DsspOptions::default(), run)),
-                AnalysisErrorKind::Cancelled
-            ));
-            assert_eq!(done.load(Ordering::Relaxed), stage);
-        }
-    }
 }
 
 #[test]
@@ -751,23 +625,20 @@ fn dssp_threads_timing_on_a_hundred_thousand_and_a_million_atoms() {
         );
         for threads in [1, 2, 4, 6, 8, available] {
             let options = DsspOptions::default();
-            let executor = kekule::parallel::ScopedThreads::new(
-                std::num::NonZeroUsize::new(threads).expect("nonzero thread count"),
-            );
-            let run = Run::new().with_executor(&executor);
-            let plan = kekule::dssp::DsspPlan::new_with(structure.shared_topology(), options, run)
-                .unwrap();
+            let plan = on_threads(threads, || {
+                kekule::dssp::DsspPlan::new(structure.shared_topology(), options)
+            });
             for (name, assign) in [
                 (
                     "",
-                    &(|| dssp::assign_with(&structure, options, run)) as &dyn Fn() -> _,
+                    &(|| dssp::assign(&structure, options)) as &(dyn Fn() -> _ + Sync),
                 ),
-                (" plan", &|| plan.assign_with(&structure, run)),
+                (" plan", &|| plan.assign(&structure)),
             ] {
                 let mut times = (0..runs)
                     .map(|_| {
                         let start = std::time::Instant::now();
-                        let result = assign().unwrap();
+                        let result = on_threads(threads, assign).unwrap();
                         let elapsed = start.elapsed();
                         assert_eq!(result, serial, "{threads} threads{name}");
                         elapsed
@@ -782,66 +653,5 @@ fn dssp_threads_timing_on_a_hundred_thousand_and_a_million_atoms() {
             }
         }
         eprintln!("{report}");
-    }
-}
-
-#[test]
-fn dssp_executors_return_the_serial_result_in_any_work_order() {
-    let structure = tiled(&adenylate_kinase_structure(), 8);
-    let serial = dssp::assign(&structure, DsspOptions::default()).unwrap();
-    let limited = DsspOptions {
-        limits: DsspLimits {
-            max_candidate_pairs: serial.report().candidate_hydrogen_bond_pairs / 2,
-            ..DsspLimits::default()
-        },
-        ..DsspOptions::default()
-    };
-    let executors: [&dyn kekule::parallel::Executor; 3] =
-        [&Reversed(3), &Reversed(16), &Interleaved];
-    for executor in executors {
-        let run = Run::new().with_executor(executor);
-        assert_eq!(
-            dssp::assign_with(&structure, DsspOptions::default(), run).unwrap(),
-            serial
-        );
-        assert_eq!(
-            dssp::assign_with(&structure, limited, run),
-            dssp::assign(&structure, limited)
-        );
-    }
-}
-
-#[test]
-fn scoped_threads_pass_a_work_item_panic_to_the_caller() {
-    use kekule::parallel::{Executor, ScopedThreads};
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    for threads in [1, 2, 4, 16] {
-        let executor = ScopedThreads::new(std::num::NonZeroUsize::new(threads).unwrap());
-        // Item 0 runs on the calling thread; item 5 on a spawned one when
-        // there are several.
-        for failing in [0, 5] {
-            let ran = AtomicUsize::new(0);
-            let panic = std::panic::catch_unwind(|| {
-                executor.run(8, &|index| {
-                    ran.fetch_add(1, Ordering::Relaxed);
-                    assert_ne!(index, failing, "work item {index} fails");
-                });
-            })
-            .expect_err("the work item panic reaches the caller");
-            let message = panic
-                .downcast_ref::<String>()
-                .expect("formatted panic message");
-            assert!(
-                message.contains(&format!("work item {failing} fails")),
-                "{message}"
-            );
-            assert!(ran.into_inner() >= 1);
-        }
-        let ran = AtomicUsize::new(0);
-        executor.run(8, &|_| {
-            ran.fetch_add(1, Ordering::Relaxed);
-        });
-        assert_eq!(ran.into_inner(), 8, "{threads} threads run every item once");
     }
 }

@@ -32,7 +32,7 @@
 //!
 //! | Domain | Modules |
 //! | --- | --- |
-//! | Foundations | [`units`], [`math`], [`properties`], [`diagnostics`], [`parallel`] |
+//! | Foundations | [`units`], [`math`], [`properties`], [`diagnostics`] |
 //! | Chemistry | [`molecule`], [`stereo`] ([`cip`](stereo::cip), [`coordinates`](stereo::coordinates), [`cleanup`](stereo::cleanup)), [`perception`] ([`valence`](perception::valence), [`rings`](perception::rings), [`aromaticity`](perception::aromaticity), [`conjugation`](perception::conjugation), [`resonance`](perception::resonance), [`hybridization`](perception::hybridization)), [`hydrogens`], [`descriptors`], [`sequence`] |
 //! | Queries | [`query`], [`smarts`], [`substructure`], [`select`] |
 //! | Standard forms | [`tautomers`], [`standardization`] |
@@ -95,6 +95,19 @@
 //! by index accept any topology snapshot sharing their layout
 //! ([`topology::Topology::shares_layout`]), so perception never detaches
 //! selections, buffers, or prepared potentials.
+//!
+//! # Features
+//!
+//! `parallel` (off by default) runs independent work, such as the unique
+//! molecules of a perception, clustering fits, DSSP, symmetry mates and
+//! selection distances, on [rayon](https://docs.rs/rayon)'s current thread
+//! pool. Every result equals the single-threaded one, bit for bit, for every
+//! thread count; a host picks the threads by running the call inside its own
+//! `rayon::ThreadPool`.
+//!
+//! An operation a user waits for (enumerating tautomers or resonance forms,
+//! reading a large file) takes a [`diagnostics::Cancellation`] and a
+//! [`diagnostics::ProgressCallback`] in its options; nothing else does.
 #![forbid(unsafe_code)]
 // SPEC "Panics": an internal invariant is an `expect` naming it, never an
 // `unwrap`. Tests may unwrap (`clippy.toml`).
@@ -116,7 +129,6 @@ pub mod charges;
 mod cif;
 pub mod clustering;
 pub mod components;
-mod crc32;
 pub mod crystal;
 pub mod descriptors;
 pub mod diagnostics;
@@ -131,7 +143,7 @@ pub mod mmcif;
 pub mod molecule;
 pub mod molfile;
 pub mod native;
-pub mod parallel;
+mod par;
 pub mod pdb;
 pub mod perception;
 pub mod prelude;

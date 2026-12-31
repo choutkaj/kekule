@@ -2,7 +2,6 @@
 //! of a set, or every pair of a set's geometries.
 
 use crate::diagnostics::AnalysisError;
-use crate::parallel::{Progress, Run};
 use crate::structure::{AsStructureView, StructureSet, StructureView};
 use crate::units::Length;
 
@@ -49,7 +48,6 @@ pub trait RmsdScope<'a>: sealed::Sealed {
         self,
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
-        run: Run<'_>,
         token: Token,
     ) -> Result<Self::Output, Self::Error>;
 
@@ -58,7 +56,6 @@ pub trait RmsdScope<'a>: sealed::Sealed {
         self,
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
-        run: Run<'_>,
         token: Token,
     ) -> Result<Self::Output, Self::Error>;
 
@@ -68,7 +65,6 @@ pub trait RmsdScope<'a>: sealed::Sealed {
         fit: FitAtoms<'a>,
         measurement: FitAtoms<'a>,
         options: AlignedRmsdOptions<'_>,
-        run: Run<'_>,
         token: Token,
     ) -> Result<Self::Output, Self::Error>;
 }
@@ -122,10 +118,8 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         self,
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
-        run: Run<'_>,
         _: Token,
     ) -> Result<Length, AnalysisError> {
-        run.check().map_err(super::rigid::alignment_cancelled)?;
         let sets = atoms.pair_sets(self.moving, self.reference)?;
         let weights = NormalizedWeights::new(options.weighting, atoms.pair_count())?;
         let value = best_measure(
@@ -136,7 +130,6 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
             options.periodic_policy,
             None,
         )?;
-        run.report(Progress::of(1, 1));
         Ok(Length::from_nm(value))
     }
 
@@ -144,12 +137,9 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         self,
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
-        run: Run<'_>,
         _: Token,
     ) -> Result<Length, AnalysisError> {
-        run.check().map_err(super::rigid::alignment_cancelled)?;
         let value = super::fit(self.moving, self.reference, atoms, options)?.rmsd;
-        run.report(Progress::of(1, 1));
         Ok(value)
     }
 
@@ -158,10 +148,8 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         fit: FitAtoms<'a>,
         measurement: FitAtoms<'a>,
         options: AlignedRmsdOptions<'_>,
-        run: Run<'_>,
         _: Token,
     ) -> Result<Length, AnalysisError> {
-        run.check().map_err(super::rigid::alignment_cancelled)?;
         let (moving, reference) = (self.moving, self.reference);
         let fit_sets = fit.pair_sets(moving, reference)?;
         let measurement_sets = measurement.pair_sets(moving, reference)?;
@@ -180,7 +168,6 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
             policy,
             Some(alignment.transform),
         )?;
-        run.report(Progress::of(1, 1));
         Ok(Length::from_nm(value))
     }
 }
@@ -192,8 +179,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
 /// Every geometry is measured, on the calling thread, unless
 /// [`Self::indices`] lists some. For a trajectory too large for memory, load
 /// chunks of an indexed trajectory of the `kekule-traj` crate in
-/// turn. The list is read lazily and polls a [`Run`]'s cancellation, so an
-/// endless list stops when cancelled.
+/// turn. The list is read lazily.
 ///
 /// ```
 /// use kekule::alignment::{rmsd, Geometries};
@@ -238,9 +224,9 @@ impl<'a> Geometries<'a> {
         self
     }
 
-    fn measure(self, measured: Measured<'_, '_>, run: Run<'_>) -> Result<Vec<f64>, AnalysisError> {
+    fn measure(self, measured: Measured<'_, '_>) -> Result<Vec<f64>, AnalysisError> {
         let indices = self.indices.unwrap_or_else(|| Box::new(0..self.set.len()));
-        geometry_values(self.set, indices, self.reference, measured, run)
+        geometry_values(self.set, indices, self.reference, measured)
     }
 }
 
@@ -264,20 +250,18 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
         self,
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
-        run: Run<'_>,
         _: Token,
     ) -> Result<Vec<f64>, AnalysisError> {
-        self.measure(Measured::Direct(atoms, options), run)
+        self.measure(Measured::Direct(atoms, options))
     }
 
     fn fitted(
         self,
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
-        run: Run<'_>,
         _: Token,
     ) -> Result<Vec<f64>, AnalysisError> {
-        self.measure(Measured::Fitted(atoms, options), run)
+        self.measure(Measured::Fitted(atoms, options))
     }
 
     fn aligned(
@@ -285,10 +269,9 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
         fit: FitAtoms<'a>,
         measurement: FitAtoms<'a>,
         options: AlignedRmsdOptions<'_>,
-        run: Run<'_>,
         _: Token,
     ) -> Result<Vec<f64>, AnalysisError> {
-        self.measure(Measured::Aligned(fit, measurement, options), run)
+        self.measure(Measured::Aligned(fit, measurement, options))
     }
 }
 
@@ -319,22 +302,7 @@ pub fn rmsd<'a, S: RmsdScope<'a>>(
     atoms: impl Into<FitAtoms<'a>>,
     options: AlignmentOptions<'_>,
 ) -> Result<S::Output, S::Error> {
-    scope.direct(atoms.into(), options, Run::default(), Token(()))
-}
-
-/// [`rmsd`] under a [`Run`]. Progress counts the values measured.
-///
-/// # Errors
-///
-/// As [`rmsd`], and a cancellation error once `run`'s cancellation is
-/// requested.
-pub fn rmsd_with<'a, S: RmsdScope<'a>>(
-    scope: S,
-    atoms: impl Into<FitAtoms<'a>>,
-    options: AlignmentOptions<'_>,
-    run: Run<'_>,
-) -> Result<S::Output, S::Error> {
-    scope.direct(atoms.into(), options, run, Token(()))
+    scope.direct(atoms.into(), options, Token(()))
 }
 
 /// RMSD in `scope` after fitting each moving view onto its reference over
@@ -354,22 +322,7 @@ pub fn fitted_rmsd<'a, S: RmsdScope<'a>>(
     atoms: impl Into<FitAtoms<'a>>,
     options: AlignmentOptions<'_>,
 ) -> Result<S::Output, S::Error> {
-    scope.fitted(atoms.into(), options, Run::default(), Token(()))
-}
-
-/// [`fitted_rmsd`] under a [`Run`]. Progress counts the values measured.
-///
-/// # Errors
-///
-/// As [`fitted_rmsd`], and a cancellation error once `run`'s cancellation is
-/// requested.
-pub fn fitted_rmsd_with<'a, S: RmsdScope<'a>>(
-    scope: S,
-    atoms: impl Into<FitAtoms<'a>>,
-    options: AlignmentOptions<'_>,
-    run: Run<'_>,
-) -> Result<S::Output, S::Error> {
-    scope.fitted(atoms.into(), options, run, Token(()))
+    scope.fitted(atoms.into(), options, Token(()))
 }
 
 /// RMSD in `scope` over `measurement` pairs after fitting each moving view
@@ -390,29 +343,7 @@ pub fn aligned_rmsd<'a, S: RmsdScope<'a>>(
     measurement: impl Into<FitAtoms<'a>>,
     options: AlignedRmsdOptions<'_>,
 ) -> Result<S::Output, S::Error> {
-    scope.aligned(
-        fit.into(),
-        measurement.into(),
-        options,
-        Run::default(),
-        Token(()),
-    )
-}
-
-/// [`aligned_rmsd`] under a [`Run`]. Progress counts the values measured.
-///
-/// # Errors
-///
-/// As [`aligned_rmsd`], and a cancellation error once `run`'s cancellation
-/// is requested.
-pub fn aligned_rmsd_with<'a, S: RmsdScope<'a>>(
-    scope: S,
-    fit: impl Into<FitAtoms<'a>>,
-    measurement: impl Into<FitAtoms<'a>>,
-    options: AlignedRmsdOptions<'_>,
-    run: Run<'_>,
-) -> Result<S::Output, S::Error> {
-    scope.aligned(fit.into(), measurement.into(), options, run, Token(()))
+    scope.aligned(fit.into(), measurement.into(), options, Token(()))
 }
 
 /// What [`superpose`] fits and moves in place.

@@ -30,6 +30,7 @@ fuzz_target!(|data: &[u8]| {
             flags: ResonanceFlags::from_bits(mask).unwrap(),
             max_structures: 16,
             max_total_work: 10_000,
+            ..ResonanceOptions::default()
         };
         let perceived = Perceived::new(&mol, &perception).expect("its own perception");
         if let Ok(forms) = enumerate_resonance(perceived, options) {

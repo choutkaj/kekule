@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use kekule::charges::PartialCharges;
 use kekule::math::{Point3, Vector3};
-use kekule::parallel::Run;
 use kekule::perception::{prepare, PreparationPolicy};
 use kekule::structure::StructureView;
 use kekule::topology::{AtomIndex, Topology};
@@ -354,7 +353,6 @@ impl Potential for GbsaPotential {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let parts = workspace.begin_split::<Scratch>(structure.atom_count());
         let energies = self.run(structure, parts.scratch, Gradients::Total(parts.gradient))?;

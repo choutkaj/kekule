@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use kekule::diagnostics::TopologyMismatch;
-use kekule::parallel::Run;
 use kekule::structure::StructureView;
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
@@ -13,7 +12,7 @@ use kekule_potentials::{
 };
 
 use crate::error::{non_negative, MmParameter, MmSystemError, MmSystemErrorKind};
-use crate::kernels::{self, Failure, Gradients, NeighborList, Nonbonded, PairScales, Singular};
+use crate::kernels::{self, Gradients, NeighborList, Nonbonded, PairScales, Singular};
 use crate::{CosineAngleForm, Dielectric, MmSystem};
 
 /// How far a neighbor list reaches beyond the cutoff by default, in nm.
@@ -45,29 +44,27 @@ static KEYS: [ComponentKey; kernels::COMPONENTS] = [
 /// [van der Waals](crate::VdwCutoff) and the
 /// [Coulomb](crate::CoulombCutoff) interactions end at some distance, or the
 /// only one the system has does, the pairs come from a neighbor list, and the
-/// time grows with the number of atoms. [`Potential::evaluate_into`] and
-/// [`Potential::evaluate_into_with`] keep the list in the workspace until an
-/// atom has moved half of [its skin](Self::with_list_skin), as over most
-/// steps of a minimization; the other methods build one for each call. A
-/// list takes four bytes a pair, or eight when several threads evaluate. One
-/// that would exceed 1 GiB is not kept, and every pair is visited.
+/// time grows with the number of atoms. [`Potential::evaluate_into`] keeps
+/// the list in the workspace until an atom has moved half of
+/// [its skin](Self::with_list_skin), as over most steps of a minimization;
+/// the other methods build one for each call. A list takes four bytes a
+/// pair, or eight when several threads evaluate. One that would exceed
+/// 1 GiB is not kept, and every pair is visited.
 ///
-/// [`Potential::evaluate_into_with`] spreads the nonbonded pairs over the
-/// executor of its [`Run`], which [`kekule_potentials::minimize_with`] and
-/// its scoped twin pass on. Two threads gain little over one, because
-/// each then computes the pairs of its own atoms in full; more gain more.
+/// With the `parallel` feature, an evaluation with a gradient spreads many
+/// nonbonded pairs, and the building of their list, over the threads of
+/// rayon's current pool. Two threads gain little over one, because each
+/// then computes the pairs of its own atoms in full; more gain more.
 ///
 /// None of this changes a result: for one system and structure, energies
 /// and gradients have the same bits on any number of threads, with a new, a
 /// kept or no neighbor list, and with any skin.
 ///
 /// ```
-/// use std::ops::ControlFlow;
-/// use kekule::parallel::{Run, ScopedThreads};
 /// use kekule::units::Length;
 /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
 /// use kekule_mm::{CoulombCutoff, MmPotential, MmSystem, SigmaMixing, VdwCutoff};
-/// use kekule_potentials::{minimize_with, MinimizationStatus, MinimizeOptions};
+/// use kekule_potentials::{minimize, MinimizationStatus, MinimizeOptions};
 ///
 /// let nm = Length::from_nm;
 /// # let topology = smiles::read("[Na+].[Cl-]", &Default::default())?.topology;
@@ -86,14 +83,7 @@ static KEYS: [ComponentKey; kernels::COMPONENTS] = [
 ///     .with_vdw_cutoff(VdwCutoff::Switched { start: nm(1.0), end: nm(1.2) })?
 ///     .with_coulomb_cutoff(CoulombCutoff::ShiftedForce(nm(1.2)))?;
 /// let potential = MmPotential::new(system);
-/// let threads = ScopedThreads::new(std::thread::available_parallelism()?);
-/// let result = minimize_with(
-///     &potential,
-///     structure.as_structure_view(),
-///     &MinimizeOptions::default(),
-///     |_| ControlFlow::Continue(()),
-///     Run::new().with_executor(&threads),
-/// )?;
+/// let result = minimize(&potential, structure.as_structure_view(), &MinimizeOptions::default())?;
 /// assert_eq!(result.status, MinimizationStatus::Converged);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -313,7 +303,7 @@ impl MmPotential {
     ) -> Result<Vec<ComponentEvaluation>, EvaluationError> {
         check_structure(self.system.topology(), structure)?;
         let mut gradients = Gradients::components(structure.atom_count());
-        let energies = self.run(structure, &mut gradients, None, Run::new())?;
+        let energies = self.run(structure, &mut gradients, None)?;
         let Gradients::Components(gradients) = gradients else {
             unreachable!("component gradients were requested");
         };
@@ -337,7 +327,6 @@ impl MmPotential {
         structure: StructureView<'_>,
         gradients: &mut Gradients<'_>,
         list: Option<&mut NeighborList>,
-        run: Run<'_>,
     ) -> Result<[f64; kernels::COMPONENTS], EvaluationError> {
         let x = structure.positions().values();
         let located = |error: Singular| {
@@ -378,11 +367,10 @@ impl MmPotential {
         .map_err(located)?;
         let inversions = kernels::inversions(&self.inversions, x, gradients).map_err(located)?;
         energies[kernels::IMPROPER_TORSIONS] = impropers + inversions;
-        let nonbonded = self.nonbonded.evaluate(x, gradients, list, run);
-        let (vdw, electrostatics) = nonbonded.map_err(|failure| match failure {
-            Failure::Singular(error) => located(error),
-            Failure::Cancelled(cancelled) => EvaluationError::from(cancelled),
-        })?;
+        let (vdw, electrostatics) = self
+            .nonbonded
+            .evaluate(x, gradients, list)
+            .map_err(located)?;
         energies[kernels::VAN_DER_WAALS] = vdw;
         energies[kernels::ELECTROSTATICS] = electrostatics;
         Ok(energies)
@@ -404,7 +392,7 @@ impl Potential for MmPotential {
     /// coordinates whose energy is defined but whose gradient is not are
     /// accepted here.
     fn compute_energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
-        self.energy_from(self.run(structure, &mut Gradients::None, None, Run::new())?)
+        self.energy_from(self.run(structure, &mut Gradients::None, None)?)
     }
 
     /// Bonds, angles, proper torsions, improper torsions, van der Waals and,
@@ -414,20 +402,18 @@ impl Potential for MmPotential {
     }
 
     /// Accumulates the gradient in the workspace's buffer, keeps the
-    /// neighbor list in its scratch, and spreads the nonbonded pairs and the
-    /// building of the list over the run's executor.
+    /// neighbor list in its scratch, and with the `parallel` feature spreads
+    /// the nonbonded pairs and the building of the list over rayon's threads.
     fn compute(
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        run: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let parts = workspace.begin_split::<NeighborList>(structure.atom_count());
         let energies = self.run(
             structure,
             &mut Gradients::Total(parts.gradient),
             Some(parts.scratch),
-            run,
         )?;
         self.energy_from(energies)
     }

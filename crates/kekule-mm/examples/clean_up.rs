@@ -15,19 +15,21 @@
 //! fixed, and writes the coordinates back. `--whole` cleans up the whole ligand
 //! instead of the group.
 
-use std::sync::{atomic::AtomicBool, Arc};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::{collections::BTreeSet, env, error::Error, fs, ops::ControlFlow, time::Instant};
 
 use kekule::diagnostics::Cancellation;
 use kekule::math::{Point3, Vector3};
-use kekule::parallel::Run;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, AtomSelection};
 use kekule::{mmcif, sdf};
 use kekule_mm::openff::ForceField;
 use kekule_mm::MmPotential;
 use kekule_nagl::NaglModel;
-use kekule_potentials::{minimize_with, MinimizationScope, MinimizeOptions, Potential};
+use kekule_potentials::{
+    minimize, MinimizationObserver, MinimizationScope, MinimizeOptions, Potential,
+};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut paths = Vec::new();
@@ -140,25 +142,25 @@ fn main() -> Result<(), Box<dyn Error>> {
     check_gradient(&potential, &molecule)?;
 
     let clock = Instant::now();
-    let mut steps = 0;
+    let steps = Arc::new(AtomicUsize::new(0));
+    let observed = Arc::clone(&steps);
     // A GUI sets the flag when the user cancels.
     let cancel = Arc::new(AtomicBool::new(false));
-    let cancellation = Cancellation::from_flag(Arc::clone(&cancel));
-    let result = minimize_with(
+    let result = minimize(
         &potential,
         molecule.as_structure_view(),
         // Whole drug-like ligands from ideal geometries can take over 1000 steps.
         &MinimizeOptions {
             max_iterations: 5_000,
             scope: Some(scope),
+            cancellation: Some(Cancellation::from_flag(Arc::clone(&cancel))),
+            observer: Some(MinimizationObserver::new(move |_| {
+                observed.fetch_add(1, Ordering::Relaxed);
+                // A GUI returns `Break` here to keep the geometry so far.
+                ControlFlow::Continue(())
+            })),
             ..MinimizeOptions::default()
         },
-        |_| {
-            steps += 1;
-            // A GUI returns `Break` here to keep the geometry so far.
-            ControlFlow::Continue(())
-        },
-        Run::new().with_cancellation(&cancellation),
     )?;
     let minimize_time = clock.elapsed();
 
@@ -184,7 +186,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         result.evaluations,
         result.max_gradient,
     );
-    assert_eq!(steps, result.iterations);
+    assert_eq!(steps.load(Ordering::Relaxed), result.iterations);
     println!("atoms outside the targets unchanged to the bit: {unchanged}");
     println!(
         "time: load {:.1} ms, subset {:.1} ms, parameterize {:.1} ms, minimize {:.1} ms",

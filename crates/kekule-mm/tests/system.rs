@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::parallel::Run;
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::{Angle, Length, MolarEnergy};
@@ -564,7 +563,6 @@ impl Potential for Tether {
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let points = structure.positions().values();
         let energy = points

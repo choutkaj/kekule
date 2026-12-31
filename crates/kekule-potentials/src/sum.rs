@@ -3,7 +3,6 @@
 use std::fmt;
 use std::sync::Arc;
 
-use kekule::parallel::Run;
 use kekule::structure::StructureView;
 use kekule::topology::Topology;
 
@@ -29,8 +28,7 @@ use crate::workspace::Workspace;
 /// its components. The gradient is the sum of the parts' gradients.
 /// [`Potential::energy`] asks each part for its energy alone, and
 /// [`Potential::evaluate_into`] gives each part its own child
-/// [`Workspace::part`], so the parts keep their buffers between calls.
-/// [`Potential::evaluate_into_with`] passes its run on to each part. The
+/// [`Workspace::part`], so the parts keep their buffers between calls. The
 /// first part that fails fails the sum with its error.
 ///
 /// Every part covers the whole topology. A model of only some of its atoms,
@@ -45,7 +43,6 @@ use crate::workspace::Workspace;
 /// use std::sync::Arc;
 ///
 /// use kekule::{math::{Point3, Vector3}, smiles, structure::{Positions, Structure, StructureView}};
-/// use kekule::parallel::Run;
 /// use kekule::topology::Topology;
 /// use kekule::units::MolarEnergy;
 /// use kekule_potentials::{ComponentKey, Energy, EvaluationError, Potential, Sum, Workspace};
@@ -62,7 +59,6 @@ use crate::workspace::Workspace;
 ///         &self,
 ///         structure: StructureView<'_>,
 ///         workspace: &mut Workspace,
-///         _run: Run<'_>,
 ///     ) -> Result<Energy, EvaluationError> {
 ///         let points = structure.positions().values();
 ///         let energy = points.iter().map(|p| 0.5 * (p.x * p.x + p.y * p.y + p.z * p.z)).sum();
@@ -85,7 +81,6 @@ use crate::workspace::Workspace;
 ///         &self,
 ///         structure: StructureView<'_>,
 ///         workspace: &mut Workspace,
-///         _run: Run<'_>,
 ///     ) -> Result<Energy, EvaluationError> {
 ///         workspace.begin(structure.atom_count());
 ///         Energy::new(MolarEnergy::from_kj_per_mol(1.0))
@@ -222,20 +217,19 @@ impl Potential for Sum {
         &self.keys
     }
 
-    /// Evaluates the parts one after another, each under `run`, through
-    /// [`Potential::evaluate_into_with`].
+    /// Evaluates the parts one after another, through
+    /// [`Potential::evaluate_into`].
     fn compute(
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
-        run: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let mut components = Vec::with_capacity(self.keys.len());
         let split = workspace.begin_split::<()>(structure.atom_count());
         let mut parts = split.parts;
         for (index, part) in self.parts.iter().enumerate() {
             let child = parts.part(index);
-            let energy = part.potential.evaluate_into_with(structure, child, run)?;
+            let energy = part.potential.evaluate_into(structure, child)?;
             self.collect(part, &energy, &mut components)?;
             for (total, g) in split.gradient.iter_mut().zip(child.gradient()) {
                 *total += *g;

@@ -192,7 +192,8 @@ fuzz_target!(|data: &[u8]| {
         TrajectoryOpenOptions {
             frame_index: Some(forged.into()),
             ..TrajectoryOpenOptions::default()
-        },
+        }
+        .into(),
     ) else {
         return;
     };
