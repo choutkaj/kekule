@@ -72,8 +72,8 @@ and no change raises it. Readers build topologies with the public editor and
 call the public kernels of `kekule-chem`. SMILES and SMARTS live in
 `kekule-chem` because canonical labels, tautomers, and standardization use
 them. Trajectories are a separate crate because their codecs need only a
-geometry and a frame grammar; multi-frame XYZ is read only there, with the
-frame grammar of `kekule_io::xyz`. Potentials are a contract crate so that
+geometry and a frame grammar; multi-frame XYZ streams there, with the frame
+grammar of `kekule_io::xyz`, which itself reads frames into a structure set. Potentials are a contract crate so that
 molecular mechanics, implicit solvent, and later quantum or machine-learned
 potentials stay separate crates of their own.
 

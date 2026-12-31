@@ -72,7 +72,7 @@ pub enum DiagnosticKind {
     Inconsistent,
     /// The represented chemistry cannot be constructed or published.
     Chemistry,
-    /// A writer requires perception the source does not have installed;
+    /// A writer needs a perception the source was not given;
     /// perceive it and retry.
     MissingPerception,
     /// The caller's [`Cancellation`](super::Cancellation) stopped the

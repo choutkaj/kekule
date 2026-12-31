@@ -43,7 +43,9 @@ use kekule_core::topology::Molecule;
 /// Every molecule's charges must sum to its formal charge. A model that
 /// transfers charge between molecules, such as machine-learned charges over
 /// an ion pair, cannot be expressed.
-pub trait ChargeModel {
+///
+/// A model is `Send + Sync`, so that one can serve several threads.
+pub trait ChargeModel: Send + Sync {
     /// The model's name, such as `kekule.gasteiger`.
     fn name(&self) -> ChargeModelName;
 

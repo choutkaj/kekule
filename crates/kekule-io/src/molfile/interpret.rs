@@ -824,7 +824,7 @@ fn add_synthetic_hierarchy(editor: &mut TopologyEditor) -> Result<(), FormatErro
 
 /// Interprets a document: its graph, its stereo marks and parities, and the
 /// configurations its 3D coordinates specify, leaving explicitly unknown ones
-/// unknown. No perception is computed for the result. A valence outside the
+/// unknown. A valence outside the
 /// coordinate-stereo model keeps the graph and is reported.
 pub(crate) fn interpret_molfile_document(
     document: &MolfileDocument,

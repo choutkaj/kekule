@@ -139,10 +139,10 @@ impl AtomHybridizations {
 /// hydrogens and conjugation come from the perception, so the
 /// documented differences of their models from RDKit carry over.
 ///
-/// Hybridization reads the perception and stores nothing in it: it is not
+/// Hybridization reads the perception and adds nothing to it: it is not
 /// a perception section, and the result is not tied to the molecule, so a
 /// chemical edit leaves an earlier result stale.
-/// It needs installed conjugation and a known
+/// It needs conjugation and a known
 /// implicit hydrogen count at every atom: a fixed count, or an inferred one
 /// from valence perception. [`Perception::of`](crate::perception::Perception::of) perceives both.
 /// Explicit and implicit hydrogens count alike, so a molecule assigns the
@@ -171,7 +171,7 @@ impl AtomHybridizations {
 ///
 /// A [`ChemistryError`] of step
 /// [`Hybridization`](PerceptionStep::Hybridization):
-/// [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception) when conjugation is not installed,
+/// [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception) when the perception has no conjugation,
 /// [`ChemistryErrorKind::UndirectedDativeBond`](crate::diagnostics::ChemistryErrorKind::UndirectedDativeBond) for the first dative bond,
 /// in bond order, without exactly one metal endpoint, and
 /// [`ChemistryErrorKind::UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for the first atom whose

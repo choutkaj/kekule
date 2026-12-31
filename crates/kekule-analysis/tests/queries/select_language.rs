@@ -3,10 +3,10 @@
 //! per-atom reference predicates independent of the evaluator.
 
 use kekule_core::topology::ResidueLabels;
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use kekule_analysis::diagnostics::{AnalysisError, AnalysisErrorKind};
 
@@ -1739,7 +1739,7 @@ struct SharedScene<'a> {
     structures: &'a [Structure],
     current: usize,
     /// Reference points by canonical text, and how often they were built.
-    built: &'a RefCell<BTreeMap<String, (ReferencePoints, usize)>>,
+    built: &'a Mutex<BTreeMap<String, (ReferencePoints, usize)>>,
 }
 
 impl SharedScene<'_> {
@@ -1769,7 +1769,7 @@ impl SelectionResolver for SharedScene<'_> {
         _: HostRequest<'_>,
     ) -> Result<ReferencePoints, HostTermError> {
         let key = reference.to_string();
-        if let Some((points, count)) = self.built.borrow_mut().get_mut(&key) {
+        if let Some((points, count)) = self.built.lock().unwrap().get_mut(&key) {
             *count += 1;
             return Ok(points.clone());
         }
@@ -1790,7 +1790,7 @@ impl SelectionResolver for SharedScene<'_> {
             points.extend(atoms.indices().iter().map(|atom| positions[atom.index()]));
         }
         let points = ReferencePoints::new(Positions::from_nm(points).unwrap());
-        self.built.borrow_mut().insert(key, (points.clone(), 1));
+        self.built.lock().unwrap().insert(key, (points.clone(), 1));
         Ok(points)
     }
 }
@@ -1820,7 +1820,7 @@ fn shared_reference_points_select_what_per_structure_points_select() {
         "byres (within 5 of ligand) and protein",
         "within 0 of chain A",
     ];
-    let built = RefCell::new(BTreeMap::new());
+    let built = Mutex::new(BTreeMap::new());
     let mut selected = 0;
     for expression in expressions {
         for current in 0..structures.len() {
@@ -1843,12 +1843,13 @@ fn shared_reference_points_select_what_per_structure_points_select() {
     }
     assert!(selected > 0);
     // Each reference was built once and reused by every other structure.
-    for (reference, (_, count)) in built.borrow().iter() {
+    for (reference, (_, count)) in built.lock().unwrap().iter() {
         assert!(*count >= structures.len(), "{reference}: {count}");
     }
     assert_eq!(
         built
-            .borrow()
+            .lock()
+            .unwrap()
             .keys()
             .map(String::as_str)
             .collect::<Vec<_>>(),
@@ -1934,7 +1935,7 @@ fn resolvers_without_reference_points_keep_todays_results() {
 /// Records what evaluation asks of it.
 #[derive(Default)]
 struct Recorder {
-    calls: RefCell<Vec<String>>,
+    calls: Mutex<Vec<String>>,
 }
 
 impl SelectionResolver for Recorder {
@@ -1944,7 +1945,8 @@ impl SelectionResolver for Recorder {
         request: HostRequest<'_>,
     ) -> Result<HostValue, HostTermError> {
         self.calls
-            .borrow_mut()
+            .lock()
+            .unwrap()
             .push(format!("resolve {} as {:?}", term.text(), request.role()));
         Ok(HostValue::Atoms(AtomSelection::empty(
             request.shared_topology(),
@@ -1957,7 +1959,8 @@ impl SelectionResolver for Recorder {
         request: HostRequest<'_>,
     ) -> Result<ReferencePoints, HostTermError> {
         self.calls
-            .borrow_mut()
+            .lock()
+            .unwrap()
             .push(format!("points of {reference} as {:?}", request.role()));
         Ok(ReferencePoints::default())
     }
@@ -1982,7 +1985,7 @@ fn host_term_references_still_resolve_through_resolve() {
         .unwrap();
     assert_eq!(selected.len(), 3);
     assert_eq!(
-        *recorder.calls.borrow(),
+        *recorder.calls.lock().unwrap(),
         [
             "resolve 2 as Reference",
             "resolve 2 as Reference",
@@ -2155,7 +2158,7 @@ fn within_over_many_structures_grows_with_atoms_plus_points() {
             "byres (within 5 of ligand) and protein",
         ] {
             let shared = time(&|| {
-                let built = RefCell::new(BTreeMap::new());
+                let built = Mutex::new(BTreeMap::new());
                 (0..structures.len())
                     .map(|current| {
                         SharedScene {
@@ -2307,13 +2310,14 @@ fn within_selects_the_same_atoms_on_every_thread_count() {
 /// second copy's points, and other references read every copy, built once.
 struct StackedCopies<'a> {
     structures: &'a [Structure],
-    built: RefCell<BTreeMap<String, ReferencePoints>>,
+    built: Mutex<BTreeMap<String, ReferencePoints>>,
 }
 
 impl StackedCopies<'_> {
     fn points(&self, key: String, points: impl FnOnce() -> Vec<Point3>) -> ReferencePoints {
         self.built
-            .borrow_mut()
+            .lock()
+            .unwrap()
             .entry(key)
             .or_insert_with(|| ReferencePoints::new(Positions::from_nm(points()).unwrap()))
             .clone()
@@ -2365,7 +2369,7 @@ fn shared_references_over_stacked_copies_run_within_a_frame() {
             .map(|_| {
                 let host = StackedCopies {
                     structures: &structures,
-                    built: RefCell::default(),
+                    built: Mutex::default(),
                 };
                 let options = SelectEvaluateOptions {
                     resolver: Some(&host),

@@ -551,7 +551,9 @@ impl std::error::Error for HostTermError {
 /// reference with the same [`ReferencePoints`] for each of them, built once
 /// per evaluation: clones share one spatial index, so the cost of `within`
 /// grows with the atoms plus the reference points, not their product.
-pub trait SelectionResolver {
+///
+/// A resolver is `Send + Sync`, so that one can serve several threads.
+pub trait SelectionResolver: Send + Sync {
     /// Resolves one term.
     ///
     /// # Errors

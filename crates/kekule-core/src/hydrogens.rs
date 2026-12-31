@@ -3,8 +3,9 @@
 //! `kekule-chem`'s.
 
 pub(crate) mod collapse;
+#[doc(hidden)]
+pub use collapse::{removable_hydrogen, stereo_hydrogen_is_collapsible, stereo_hydrogen_parents};
 pub use collapse::{
-    removable_hydrogen, stereo_hydrogen_is_collapsible, stereo_hydrogen_parents,
     AddedHydrogenOrigin, HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen,
     RetainedHydrogen, RetainedHydrogenReason,
 };

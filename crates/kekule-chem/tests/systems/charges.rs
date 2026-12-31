@@ -3,6 +3,7 @@
 
 use std::error::Error;
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use kekule_chem::charges::{
@@ -276,7 +277,7 @@ impl Error for Refused {}
 
 /// Charges each molecule on its own, counting its calls.
 struct PerMolecule {
-    calls: std::cell::Cell<usize>,
+    calls: AtomicUsize,
 }
 
 impl ChargeModel for PerMolecule {
@@ -285,7 +286,7 @@ impl ChargeModel for PerMolecule {
     }
 
     fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError> {
-        self.calls.set(self.calls.get() + 1);
+        self.calls.fetch_add(1, Ordering::Relaxed);
         let topology = molecule.topology();
         let atoms = molecule
             .atoms()
@@ -336,10 +337,10 @@ fn unique_molecule_charges_expand_to_interleaved_molecules() {
     }
 
     let model = PerMolecule {
-        calls: std::cell::Cell::new(0),
+        calls: AtomicUsize::new(0),
     };
     let charges = charges::assign(&model, Arc::clone(&topology)).unwrap();
-    assert_eq!(model.calls.get(), 2);
+    assert_eq!(model.calls.into_inner(), 2);
     for atom in topology.atom_indices() {
         let molecule = topology.molecule_of(atom).unwrap();
         let size = molecule.atom_count();
@@ -358,7 +359,7 @@ fn unique_molecule_charges_expand_to_interleaved_molecules() {
 #[test]
 fn a_molecule_the_model_refuses_is_named() {
     let model = PerMolecule {
-        calls: std::cell::Cell::new(0),
+        calls: AtomicUsize::new(0),
     };
     let topology = smiles::read("[H]C([H])([H])[H].[H]O[H]").unwrap();
     let error = charges::assign(&model, topology).unwrap_err();

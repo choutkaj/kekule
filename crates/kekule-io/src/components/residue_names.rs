@@ -36,7 +36,6 @@ pub struct ResidueNames<'c> {
 impl<'c> ResidueNames<'c> {
     /// The names of a residue of the component `templates` define, whose
     /// atoms take `taken`.
-    #[doc(hidden)]
     pub fn new(
         templates: Option<(&'c Component, Vec<&'c Component>)>,
         taken: impl IntoIterator<Item = String>,
@@ -53,7 +52,6 @@ impl<'c> ResidueNames<'c> {
     /// `parent`, taken for later calls. A hydrogen takes the first name the
     /// templates bond to `parent`, else a terminal hydrogen's name readers
     /// bond to it. Any other atom takes [`Self::numbered_name`].
-    #[doc(hidden)]
     pub fn allocate(&mut self, element: Element, parent: Option<&str>) -> String {
         let name = parent
             .filter(|_| element.atomic_number() == 1)
@@ -65,7 +63,6 @@ impl<'c> ResidueNames<'c> {
 
     /// Takes `name` for a new atom when no atom takes it and no template
     /// places it, and returns whether it did.
-    #[doc(hidden)]
     pub fn claim(&mut self, name: &str) -> bool {
         let free = !self.is_taken(name) && !self.placed(name);
         if free {
@@ -78,7 +75,6 @@ impl<'c> ResidueNames<'c> {
     /// following it in a name of the residue, skipping names the templates
     /// place: readers then bond the atom by distance rather than by a name
     /// that means another atom.
-    #[doc(hidden)]
     pub fn numbered_name(&self, element: Element) -> String {
         let prefix = name_prefix(element);
         let start = self

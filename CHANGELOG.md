@@ -879,6 +879,14 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** `charges::ChargeModel` and `select::SelectionResolver` are
+  `Send + Sync`, so one model or resolver serves several threads.
+- `AtomIndex`, `BondIndex`, `ResidueIndex`, `ChainIndex` and the other
+  identifiers convert from a position with `TryFrom<usize>`.
+- **Breaking:** Helpers that only the workspace's crates share left the
+  documented API: the `rdkit_*` functions of `molecule::valence_model`,
+  `xyz::frame`, `hydrogens::removable_hydrogen` and `stereo_hydrogen_*`, and
+  the stereo recheck of `TopologyEditor`.
 - **Breaking:** An operation that rewrites a topology and reports what it did
   returns `topology::Rewrite { topology, edit_map, report }` instead of a
   tuple: `cleanup_stereo`, `materialize_coordinate_stereo`,
