@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU16;
 
 use super::error;
-use super::frame::{Frame, State};
+use super::frame::{publish, publish_mapped, Frame, State};
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::ChemistryError;
 use crate::perception::{AromaticityModel, ValenceValidation};
@@ -15,7 +15,7 @@ use crate::{
     perception::valence::{perceive_valence, ValenceOptions},
     stereo::cleanup::{mapped_stereo_elements, stereo_is_stale},
 };
-use kekule_core::molecule::valence_model::explicit_valence;
+use kekule_core::molecule::valence_model::explicit_valence_of;
 use kekule_core::topology::Topology;
 use kekule_core::topology::TopologyEditor;
 use kekule_core::topology::{AtomIndex, BondIndex};
@@ -74,16 +74,11 @@ pub(super) fn stale_stereo(
     state: &State,
     cleared: &BTreeSet<StereoElementId>,
 ) -> Result<BTreeSet<StereoElementId>, ChemistryError> {
-    let projected = frame.project_with_stereo(state);
-    let mut editor = projected.edit();
-    for &id in cleared {
-        editor
-            .remove_stereo_element(id)
-            .expect("a cleared element is live");
-    }
-    let (molecule, map) = crate::normalization::finish_draft(editor).map_err(error::publication)?;
+    // Only the structural checks of publication: whether an element still
+    // means something is what this asks.
+    let (molecule, map) = publish_mapped(frame.draft(state, Some(cleared)))?;
     let (own, dense): (Vec<_>, Vec<_>) =
-        mapped_stereo_elements(projected.stereo_elements(), &map, &molecule)
+        mapped_stereo_elements(frame.molecule().stereo_elements(), &map, &molecule)
             .into_iter()
             .unzip();
     // The published copy is unperceived.
@@ -128,32 +123,27 @@ pub(super) fn canonical_key(
         .stereo_elements()
         .any(|(id, _)| !cleared.contains(&id));
     let marked = has_unwritable_bonds(molecule);
-    let mut projected = if keeps_stereo {
-        frame.project_with_stereo(state)
-    } else {
-        frame.project(state)
-    };
+    let mut editor = frame.draft(state, keeps_stereo.then_some(cleared));
     for index in 0..frame.atom_count() {
         let id = AtomIndex::new(index as u32);
-        let valence = explicit_valence(&projected, id);
-        let atom = projected.atom_mut_unchecked(id).expect("live atom");
+        let valence = explicit_valence_of(&editor, id);
+        let mut atom = editor.atom(id).expect("live atom").clone();
         if let Some(radical) = atom.radical() {
-            *atom = atom
-                .clone()
-                .with_radical(AtomRadical::new(radical.electron_count(), None));
+            atom = atom.with_radical(AtomRadical::new(radical.electron_count(), None));
         }
         if mobile.get(index) == Some(&false) {
             let isotope = atom.isotope().map_or(0, NonZeroU16::get);
-            *atom = atom
-                .clone()
-                .with_isotope(NonZeroU16::new(isotope.saturating_add(500)));
+            atom = atom.with_isotope(NonZeroU16::new(isotope.saturating_add(500)));
         }
         // However the input declares its hydrogens, one form is written.
-        *atom = atom.clone().with_hydrogens(ImplicitHydrogens::Inferred);
+        atom = atom.with_hydrogens(ImplicitHydrogens::Inferred);
         let hydrogens =
-            hydrogen_declaration(atom, state.charges[index], valence, state.hydrogens[index]);
-        *atom = atom.clone().with_hydrogens(hydrogens);
+            hydrogen_declaration(&atom, state.charges[index], valence, state.hydrogens[index]);
+        editor
+            .replace_atom(id, atom.with_hydrogens(hydrogens))
+            .expect("live atom");
     }
+    let mut projected = publish(editor)?;
     let permissive = ValenceOptions {
         validation: ValenceValidation::Permissive,
         ..ValenceOptions::default()
@@ -165,7 +155,7 @@ pub(super) fn canonical_key(
     };
     // The projection keeps the frame's ring basis. Valence comes first:
     // installing it drops aromaticity.
-    let mut perception = frame.perception().clone();
+    let mut perception = frame.perception_of(&projected);
     perceive_valence(&projected, &mut perception, permissive).map_err(error::perception)?;
     // The default model, so that the text is what `smiles::write` gives for
     // the published tautomer.
@@ -183,11 +173,6 @@ pub(super) fn canonical_key(
         let mut editor = projected.into_editor();
         // The projection states every hydrogen count itself.
         editor.set_settles(false);
-        for &id in cleared.iter().filter(|_| keeps_stereo) {
-            editor
-                .remove_stereo_element(id)
-                .expect("a cleared element is live");
-        }
         if marked {
             mark_unwritable_bonds(&mut editor);
         }
@@ -219,11 +204,18 @@ pub(super) fn canonical_key(
             perception = perceive_hydrogens(&projected)?;
             restore_aromaticity(&projected, &mut perception, &ends);
             // Ordinary hydrogen atoms would be written as counts again.
-            for index in heavy..projected.atom_count() {
+            let mut editor = projected.into_editor();
+            editor.set_settles(false);
+            for index in heavy..editor.atom_count() {
                 let id = AtomIndex::new(index as u32);
-                let atom = projected.atom_mut_unchecked(id).expect("live atom");
-                *atom = atom.clone().with_isotope(NonZeroU16::new(999));
+                let atom = editor.atom(id).expect("live atom").clone();
+                editor
+                    .replace_atom(id, atom.with_isotope(NonZeroU16::new(999)))
+                    .expect("live atom");
             }
+            projected = publish(editor)?;
+            // Isotopes change no section of the perception.
+            perception = perception.rebound_to(&projected);
             let text = write(&projected, &perception)?;
             Ok(Key {
                 text,
