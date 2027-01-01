@@ -68,7 +68,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // The inhibitor of a copy in the middle of the block, by atom order.
     let middle = (2 + 5 * 2 + 25) as usize * kras.atom_count();
-    let ligand = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
+    let ligand = topology.select_atoms(|atom, _| {
         (middle..middle + kras.atom_count()).contains(&atom.index())
             && topology
                 .residue_of(atom)
@@ -111,24 +111,24 @@ fn main() -> Result<(), Box<dyn Error>> {
         within_by(&ligand, &unstacked),
     );
     let pocket = ligand.expand_to_residues();
-    let marked = AtomSelection::from_predicate(Arc::clone(&topology), |_, atom, _| {
-        let point = structure.positions().values()[atom.index()];
-        ligand
-            .indices()
-            .iter()
-            .any(|other| (structure.positions().values()[other.index()] - point).norm() <= 0.8)
-    })
-    .expand_to_residues()
-    .union(&pocket)?;
+    let marked = topology
+        .select_atoms(|atom, _| {
+            let point = structure.positions().values()[atom.index()];
+            ligand
+                .indices()
+                .iter()
+                .any(|other| (structure.positions().values()[other.index()] - point).norm() <= 0.8)
+        })
+        .expand_to_residues()
+        .union(&pocket)?;
     row(
         "inhibitor and pocket × every atom",
         marked.len(),
         all.len(),
         within(&marked),
     );
-    let copy = AtomSelection::from_predicate(Arc::clone(&topology), |_, atom, _| {
-        (middle..middle + kras.atom_count()).contains(&atom.index())
-    });
+    let copy = topology
+        .select_atoms(|atom, _| (middle..middle + kras.atom_count()).contains(&atom.index()));
     row(
         "one copy × every atom",
         copy.len(),

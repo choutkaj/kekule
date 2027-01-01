@@ -53,7 +53,8 @@ fn all(structure: &Structure) -> AtomSelection {
 }
 
 fn alpha_carbons(structure: &Structure) -> AtomSelection {
-    AtomSelection::for_author_atom_names(structure.shared_topology(), ["CA"])
+    let topology = structure.topology();
+    topology.select_atoms(|atom, _| topology.author_atom_name(atom) == Some("CA"))
 }
 
 fn from_sequence(

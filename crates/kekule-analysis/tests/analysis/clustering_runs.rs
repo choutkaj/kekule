@@ -286,7 +286,9 @@ fn adenylate_kinase_geometries() -> (StructureSet, LogWeights, AtomSelection) {
     .interpret()
     .unwrap()
     .into_structure();
-    let alpha_carbons = AtomSelection::for_label_atom_names(structure.shared_topology(), ["CA"]);
+    let topology = structure.topology();
+    let alpha_carbons =
+        topology.select_atoms(|atom, _| topology.label_atom_name(atom) == Some("CA"));
     let first = alpha_carbons
         .indices()
         .iter()

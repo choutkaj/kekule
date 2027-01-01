@@ -2545,3 +2545,45 @@ fn the_default_bounds_are_the_documented_ones() {
         1_000_000
     );
 }
+
+#[test]
+fn atoms_parses_perceives_and_evaluates_in_one_call() {
+    // A topology, perceived because `aromatic` and `smarts` read chemistry.
+    let topology = smiles::read("c1ccccc1CO.O").unwrap();
+    let perception = Perception::perceive(&topology).unwrap();
+    for text in ["aromatic and not water", "smarts \"[OX2H]C\" or ring"] {
+        let expected = parse(text)
+            .evaluate_with(
+                &topology,
+                &SelectEvaluateOptions {
+                    perception: Some(&perception),
+                    ..SelectEvaluateOptions::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(select::atoms(&topology, text).unwrap(), expected, "{text}");
+    }
+    assert_eq!(select::atoms(&topology, "aromatic").unwrap().len(), 6);
+    // A structure answers spatial terms as `evaluate_structure` does.
+    let structure = structure("mmcif/1AKE.cif");
+    let text = "protein and within 5 of resname AP5";
+    let pocket = select::atoms(&structure, text).unwrap();
+    assert_eq!(pocket, parse(text).evaluate_structure(&structure).unwrap());
+    assert!(!pocket.is_empty());
+    assert_eq!(
+        select::atoms(&structure.as_structure_view(), text).unwrap(),
+        pocket
+    );
+    // Text that does not parse, and spatial terms on a topology.
+    let error = select::atoms(&topology, "resname ALA, GLY").unwrap_err();
+    assert_eq!(error.kind(), &AnalysisErrorKind::SelectionText);
+    assert!(
+        std::error::Error::source(&error)
+            .is_some_and(|source| source.to_string().contains("separated by spaces")),
+        "{error}"
+    );
+    assert!(matches!(
+        select::atoms(&topology, "within 3 of water").map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::RequiresStructure { .. })
+    ));
+}

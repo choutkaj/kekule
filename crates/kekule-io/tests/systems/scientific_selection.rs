@@ -196,17 +196,17 @@ fn lookup_respects_identifier_namespace_scope_insertion_and_ambiguity() {
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::Ambiguous { matches: 2, .. })
     ));
-    let ca = AtomSelection::for_label_atom_names(Arc::clone(&top), ["CA", "missing"]);
+    // Label and author names are separate namespaces.
+    let ca =
+        top.select_atoms(|atom, _| matches!(top.label_atom_name(atom), Some("CA" | "missing")));
     assert_eq!(ca.indices(), [ids[0], ids[1], ids[3]]);
-    let authors = AtomSelection::for_author_atom_names(Arc::clone(&top), ["alpha"]);
+    let authors = top.select_atoms(|atom, _| top.author_atom_name(atom) == Some("alpha"));
     assert_eq!(authors.indices(), [ids[0], ids[1]]);
-    assert!(
-        AtomSelection::for_author_atom_names(Arc::clone(&top), ["CA"])
-            .indices()
-            .is_empty()
-    );
+    assert!(top
+        .select_atoms(|atom, _| top.author_atom_name(atom) == Some("CA"))
+        .is_empty());
     // The residue classes are derived from the component names.
-    let amino = AtomSelection::for_residue_classes(Arc::clone(&top), [ResidueClass::AminoAcid]);
+    let amino = top.select_residues(|residue| residue.class() == ResidueClass::AminoAcid);
     assert_eq!(amino.indices(), [ids[0], ids[1], ids[2], ids[3]]);
     assert_eq!(ca.intersection(&amino).unwrap(), ca);
 }
@@ -269,10 +269,9 @@ fn original_1ake_pocket_uses_checked_composition_and_retains_source_associations
     let top = structure.shared_topology();
     let residue = top.residue_by_author_id("A", "215", None).unwrap();
     assert_eq!(residue.name(), "AP5");
-    let ligand = AtomSelection::for_residues(Arc::clone(&top), [residue.index()]).unwrap();
+    let ligand = top.select_residues(|candidate| candidate.index() == residue.index());
     assert_eq!(ligand.len(), 57);
-    let hydrogen =
-        AtomSelection::for_elements(Arc::clone(&top), [Element::from_symbol("H").unwrap()]);
+    let hydrogen = top.select_atoms(|_, atom| atom.element() == Element::from_symbol("H").unwrap());
     let candidates = AtomSelection::all(Arc::clone(&top))
         .difference(&hydrogen)
         .unwrap();

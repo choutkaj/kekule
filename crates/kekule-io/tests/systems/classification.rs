@@ -325,14 +325,14 @@ fn typed_class_selections_select_molecules_and_residues() {
     let (protein, _) = linear_residue_topology(&["ALA", "GLY"], ("N", "C"));
     let topology = Arc::new(protein);
     assert_eq!(
-        AtomSelection::for_molecule_classes(Arc::clone(&topology), [MoleculeClass::Protein])
-            .indices()
+        topology
+            .select_molecules(|molecule| molecule.class() == MoleculeClass::Protein)
             .len(),
         topology.atom_count()
     );
     assert_eq!(
-        AtomSelection::for_residue_classes(Arc::clone(&topology), [ResidueClass::AminoAcid])
-            .indices()
+        topology
+            .select_residues(|residue| residue.class() == ResidueClass::AminoAcid)
             .len(),
         topology.atom_count()
     );

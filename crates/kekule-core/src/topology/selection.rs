@@ -1,15 +1,11 @@
-use crate::diagnostics::{EditError, EditErrorKind, TopologyMismatch};
+use crate::diagnostics::{Countable, EditError, EditErrorKind, LengthMismatch, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
-use crate::topology::HierarchyIdKind;
-use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::molecule::{Atom, Element};
+use crate::molecule::Atom;
 
-use super::{
-    AtomIndex, BondIndex, ChainIndex, MoleculeClass, ResidueClass, ResidueIndex, Topology,
-};
+use super::{AtomIndex, BondIndex, ChainView, EditMap, Molecule, ResidueView, Topology};
 
 mod bonds;
 mod expand;
@@ -32,21 +28,36 @@ pub use expand::Expansion;
 ///
 /// | Source | Constructors |
 /// | --- | --- |
+/// | A condition on atoms, residues, chains, or molecules | [`Topology::select_atoms`], [`Topology::select_residues`], [`Topology::select_chains`], [`Topology::select_molecules`] |
+/// | Selection-language text | `select::atoms` |
 /// | Picking | [`Self::from_atoms`] |
 /// | Atom order, such as a host's indices or bit mask | [`Self::from_sorted_indices`], [`Self::from_mask`] |
 /// | All/none | [`Self::all`], [`Self::empty`] |
-/// | Molecules | [`Self::for_molecules`] |
-/// | Chemistry or custom properties | [`Self::for_elements`], [`Self::for_molecule_classes`], [`Self::from_predicate`] |
-/// | Hierarchy | [`Self::for_chains`], [`Self::for_chain_label`], [`Self::for_residues`], [`Self::for_residue_classes`] |
-/// | Exact names in separate namespaces | [`Self::for_label_atom_names`], [`Self::for_author_atom_names`] |
 /// | Substructure matches | `substructure::selection_of_matches` |
 /// | Cartesian distance in one structure | [`crate::structure::measure::within`] |
 ///
-/// Hierarchy constructors return atom sets, not independently selected hierarchy
-/// nodes. Implicit hydrogens are not atoms and cannot be selected separately.
-/// Predicates can inspect charge, bond environment, properties or perceived
-/// chemistry through the topology, without growing a separate query language.
-/// [`Self::filter`] restricts an existing set.
+/// Residue, chain, and molecule conditions select the atoms of the entities
+/// that meet them, not the entities. Implicit hydrogens are not atoms and
+/// cannot be selected separately. Conditions can read charge, bond
+/// environment, properties, or perceived chemistry through captured values,
+/// without growing a separate query language. [`Self::filter`] restricts an
+/// existing set.
+///
+/// ```
+/// use kekule::molecule::Element;
+/// use kekule::topology::MoleculeClass;
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let topology = kekule::smiles::read("CCO.O")?;
+/// let carbons = topology.select_atoms(|_, atom| atom.element() == Element::C);
+/// let water = topology.select_molecules(|molecule| molecule.class() == MoleculeClass::Water);
+/// assert_eq!(carbons.len(), 2);
+/// assert_eq!(water.iter().collect::<Vec<_>>(), [kekule::topology::AtomIndex::new(3)]);
+/// for molecule in carbons.molecules() {
+///     assert_eq!(molecule.index(), 0);
+/// }
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Interactive selection
 ///
@@ -151,22 +162,6 @@ impl AtomSelection {
     /// Removes all members while retaining the topology binding.
     pub fn clear(&mut self) {
         self.indices.clear();
-    }
-
-    /// Selects all atoms for which the predicate returns true, in order. The
-    /// predicate sees the topology, so it can read hierarchy and properties;
-    /// capture a perception to read rings, aromaticity or hydrogens.
-    pub fn from_predicate(
-        topology: impl Into<Arc<Topology>>,
-        mut predicate: impl FnMut(&Topology, AtomIndex, &Atom) -> bool,
-    ) -> Self {
-        let topology = topology.into();
-        let indices = topology
-            .atoms()
-            .filter(|&(index, atom)| predicate(&topology, index, atom))
-            .map(|(index, _)| index)
-            .collect();
-        Self { topology, indices }
     }
 
     /// Keeps selected atoms satisfying a predicate, preserving order.
@@ -318,35 +313,6 @@ impl AtomSelection {
                 BondSelectionMode::Incident => a || b,
                 BondSelectionMode::Boundary => a != b,
             }
-        })
-    }
-
-    /// Selects atoms with one of these exact label names. Atoms without one
-    /// do not match. Compose with residue-class selections for biological
-    /// roles.
-    pub fn for_label_atom_names<'a>(
-        topology: impl Into<Arc<Topology>>,
-        names: impl IntoIterator<Item = &'a str>,
-    ) -> Self {
-        let names = names.into_iter().collect::<BTreeSet<_>>();
-        Self::from_predicate(topology, |topology, atom, _| {
-            topology
-                .label_atom_name(atom)
-                .is_some_and(|name| names.contains(name))
-        })
-    }
-
-    /// Selects atoms with one of these exact author names; never falls back
-    /// to label names. Atoms without one do not match.
-    pub fn for_author_atom_names<'a>(
-        topology: impl Into<Arc<Topology>>,
-        names: impl IntoIterator<Item = &'a str>,
-    ) -> Self {
-        let names = names.into_iter().collect::<BTreeSet<_>>();
-        Self::from_predicate(topology, |topology, atom, _| {
-            topology
-                .author_atom_name(atom)
-                .is_some_and(|name| names.contains(name))
         })
     }
 
@@ -508,142 +474,6 @@ impl AtomSelection {
         })
     }
 
-    /// Selects every atom of the given molecules, numbered as
-    /// [`Topology::molecules`] yields them.
-    ///
-    /// # Errors
-    ///
-    /// [`EditErrorKind::MissingMolecule`](crate::diagnostics::EditErrorKind::MissingMolecule) when a molecule is not in
-    /// `topology`.
-    pub fn for_molecules(
-        topology: impl Into<Arc<Topology>>,
-        molecules: impl IntoIterator<Item = usize>,
-    ) -> Result<Self, EditError> {
-        let topology = topology.into();
-        let mut selected = vec![false; topology.molecule_count()];
-        for molecule in molecules {
-            *selected
-                .get_mut(molecule)
-                .ok_or_else(|| EditError::molecule_not_in_topology(molecule))? = true;
-        }
-        let indices = topology
-            .atom_indices()
-            .filter(|&atom| {
-                let molecule = topology
-                    .molecule_of(atom)
-                    .expect("topology atoms have molecules");
-                selected[molecule.index()]
-            })
-            .collect();
-        Ok(Self { topology, indices })
-    }
-
-    /// Selects all atoms in molecules having one of `classes`.
-    pub fn for_molecule_classes(
-        topology: impl Into<Arc<Topology>>,
-        classes: impl IntoIterator<Item = MoleculeClass>,
-    ) -> Self {
-        let topology = topology.into();
-        let classes = classes.into_iter().collect::<BTreeSet<_>>();
-        let molecules = topology
-            .molecules()
-            .filter(|molecule| classes.contains(&molecule.class()))
-            .map(|molecule| molecule.index())
-            .collect::<Vec<_>>();
-        Self::for_molecules(Arc::clone(&topology), molecules).expect("the topology's own molecules")
-    }
-
-    /// Selects every atom whose element is one of `elements`.
-    pub fn for_elements(
-        topology: impl Into<Arc<Topology>>,
-        elements: impl IntoIterator<Item = Element>,
-    ) -> Self {
-        let elements = elements.into_iter().collect::<BTreeSet<_>>();
-        Self::from_predicate(topology, |_, _, atom| elements.contains(&atom.element))
-    }
-
-    /// Selects the atoms placed in the given residues.
-    ///
-    /// # Errors
-    ///
-    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when a residue is not in `topology`.
-    pub fn for_residues(
-        topology: impl Into<Arc<Topology>>,
-        residues: impl IntoIterator<Item = ResidueIndex>,
-    ) -> Result<Self, EditError> {
-        let topology = topology.into();
-        let mut atoms = Vec::new();
-        for residue in residues {
-            let view = topology
-                .residue(residue)
-                .ok_or_else(|| EditError::residue_not_in_topology(residue))?;
-            atoms.extend_from_slice(view.atoms());
-        }
-        Self::from_atoms(topology, atoms)
-    }
-
-    /// Selects all atoms in residues having one of `classes`.
-    pub fn for_residue_classes(
-        topology: impl Into<Arc<Topology>>,
-        classes: impl IntoIterator<Item = ResidueClass>,
-    ) -> Self {
-        let topology = topology.into();
-        let classes = classes.into_iter().collect::<BTreeSet<_>>();
-        let residues = topology
-            .residues()
-            .filter(|residue| classes.contains(&residue.class()))
-            .map(|residue| residue.index())
-            .collect::<Vec<_>>();
-        Self::for_residues(Arc::clone(&topology), residues).expect("the topology's own residues")
-    }
-
-    /// Selects the atoms placed in the residues of the given chains.
-    ///
-    /// # Errors
-    ///
-    /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain) when a chain is not in `topology`.
-    pub fn for_chains(
-        topology: impl Into<Arc<Topology>>,
-        chains: impl IntoIterator<Item = ChainIndex>,
-    ) -> Result<Self, EditError> {
-        let topology = topology.into();
-        let mut atoms = Vec::new();
-        for chain in chains {
-            let view = topology
-                .chain(chain)
-                .ok_or_else(|| EditError::chain_not_in_topology(chain))?;
-            for residue in view.residues() {
-                atoms.extend_from_slice(residue.atoms());
-            }
-        }
-        Self::from_atoms(topology, atoms)
-    }
-
-    /// Selects the atoms of every chain whose label identifier equals `label`.
-    ///
-    /// # Errors
-    ///
-    /// [`EditErrorKind::NotFound`](crate::diagnostics::EditErrorKind::NotFound) when no chain has
-    /// this label.
-    pub fn for_chain_label(
-        topology: impl Into<Arc<Topology>>,
-        label: &str,
-    ) -> Result<Self, EditError> {
-        let topology = topology.into();
-        let chains = topology
-            .chains()
-            .filter(|chain| chain.label_id() == label)
-            .map(|chain| chain.index())
-            .collect::<Vec<_>>();
-        if chains.is_empty() {
-            return Err(EditError::hierarchy_not_found(
-                HierarchyIdKind::Chain,
-                label,
-            ));
-        }
-        Self::for_chains(topology, chains)
-    }
-
     /// Checks that `topology` shares this selection's layout
     /// ([`Topology::shares_layout`]), so its indices address the same atoms.
     ///
@@ -670,6 +500,155 @@ impl AtomSelection {
     /// The selected atoms, sorted and unique.
     pub fn indices(&self) -> &[AtomIndex] {
         &self.indices
+    }
+
+    /// The selected atoms, in topology order; `&selection` iterates the same.
+    pub fn iter(&self) -> std::iter::Copied<std::slice::Iter<'_, AtomIndex>> {
+        self.indices.iter().copied()
+    }
+
+    /// The residues with a selected atom, in residue order.
+    pub fn residues(&self) -> impl Iterator<Item = ResidueView<'_>> + '_ {
+        let mut residues = self
+            .iter()
+            .filter_map(|atom| self.topology.residue_of(atom))
+            .map(|residue| residue.index())
+            .collect::<Vec<_>>();
+        residues.sort_unstable();
+        residues.dedup();
+        residues
+            .into_iter()
+            .map(|residue| self.topology.residue(residue).expect("a topology residue"))
+    }
+
+    /// The molecules with a selected atom, in molecule order.
+    pub fn molecules(&self) -> impl Iterator<Item = Molecule<'_>> + '_ {
+        let mut molecules = self
+            .iter()
+            .filter_map(|atom| self.topology.molecule_of(atom))
+            .map(|molecule| molecule.index())
+            .collect::<Vec<_>>();
+        molecules.sort_unstable();
+        molecules.dedup();
+        molecules.into_iter().map(|molecule| {
+            self.topology
+                .molecule(molecule)
+                .expect("a topology molecule")
+        })
+    }
+
+    /// This selection carried through an edit of its topology: the surviving
+    /// atoms at their new indices in `edited`, the topology the edit made.
+    /// Removed atoms drop out, and added atoms are not selected.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// when `map` does not start from this selection's atoms or does not
+    /// end at `edited`'s.
+    pub fn remap(
+        &self,
+        map: &EditMap,
+        edited: impl Into<Arc<Topology>>,
+    ) -> Result<Self, EditError> {
+        let edited = edited.into();
+        if map.source_atom_count() != self.topology.atom_count() {
+            return Err(EditError::length_mismatch(LengthMismatch::new(
+                Countable::Atom,
+                self.topology.atom_count(),
+                map.source_atom_count(),
+            )));
+        }
+        if map.atom_count() != edited.atom_count() {
+            return Err(EditError::length_mismatch(LengthMismatch::new(
+                Countable::Atom,
+                edited.atom_count(),
+                map.atom_count(),
+            )));
+        }
+        let atoms = self
+            .iter()
+            .filter_map(|atom| map.atom(atom))
+            .collect::<Vec<_>>();
+        Self::from_atoms(edited, atoms)
+    }
+}
+
+impl<'a> IntoIterator for &'a AtomSelection {
+    type Item = AtomIndex;
+    type IntoIter = std::iter::Copied<std::slice::Iter<'a, AtomIndex>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+/// Selections by conditions on atoms and on the residues, chains, and
+/// molecules that hold them, bound to this topology's layout.
+impl Topology {
+    /// The atoms that meet `condition`, which sees each atom's index and atom.
+    pub fn select_atoms(
+        &self,
+        mut condition: impl FnMut(AtomIndex, &Atom) -> bool,
+    ) -> AtomSelection {
+        let indices = self
+            .atoms()
+            .filter(|&(index, atom)| condition(index, atom))
+            .map(|(index, _)| index)
+            .collect();
+        AtomSelection {
+            topology: Arc::new(self.clone()),
+            indices,
+        }
+    }
+
+    /// The atoms of the residues that meet `condition`.
+    pub fn select_residues(
+        &self,
+        mut condition: impl FnMut(ResidueView<'_>) -> bool,
+    ) -> AtomSelection {
+        let atoms = self
+            .residues()
+            .filter(|&residue| condition(residue))
+            .flat_map(|residue| residue.atoms().iter().copied())
+            .collect::<Vec<_>>();
+        AtomSelection::from_atoms(self, atoms).expect("the topology's own atoms")
+    }
+
+    /// The atoms of the chains that meet `condition`.
+    pub fn select_chains(&self, mut condition: impl FnMut(ChainView<'_>) -> bool) -> AtomSelection {
+        let atoms = self
+            .chains()
+            .filter(|&chain| condition(chain))
+            .flat_map(|chain| chain.residues())
+            .flat_map(|residue| residue.atoms().iter().copied())
+            .collect::<Vec<_>>();
+        AtomSelection::from_atoms(self, atoms).expect("the topology's own atoms")
+    }
+
+    /// The atoms of the molecules (connected components) that meet
+    /// `condition`.
+    pub fn select_molecules(
+        &self,
+        mut condition: impl FnMut(Molecule<'_>) -> bool,
+    ) -> AtomSelection {
+        let mut selected = vec![false; self.molecule_count()];
+        for molecule in self.molecules() {
+            selected[molecule.index()] = condition(molecule);
+        }
+        let indices = self
+            .atom_indices()
+            .filter(|&atom| {
+                let molecule = self
+                    .molecule_of(atom)
+                    .expect("topology atoms have molecules");
+                selected[molecule.index()]
+            })
+            .collect();
+        AtomSelection {
+            topology: Arc::new(self.clone()),
+            indices,
+        }
     }
 }
 
@@ -698,22 +677,6 @@ impl EditError {
         Self::new(
             EditErrorKind::MissingBond(bond),
             format!("Bond {} is not in the topology.", bond.index()),
-        )
-    }
-
-    /// A chain is not in the topology's hierarchy.
-    pub(crate) fn chain_not_in_topology(chain: ChainIndex) -> Self {
-        Self::new(
-            EditErrorKind::MissingChain(chain),
-            format!("Chain {} is not in the topology.", chain.index()),
-        )
-    }
-
-    /// A residue is not in the topology's hierarchy.
-    pub(crate) fn residue_not_in_topology(residue: ResidueIndex) -> Self {
-        Self::new(
-            EditErrorKind::MissingResidue(residue),
-            format!("Residue {} is not in the topology.", residue.index()),
         )
     }
 

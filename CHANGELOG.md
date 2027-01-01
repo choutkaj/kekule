@@ -25,6 +25,14 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Added
 
+- `select::atoms(&source, text)` parses selection text, perceives the
+  topology when a term reads chemistry, and evaluates it against a topology,
+  structure, or other structure view in one call. Its parse failures are
+  `AnalysisErrorKind::SelectionText`.
+- `AtomSelection::iter`, `IntoIterator for &AtomSelection`,
+  `AtomSelection::residues` and `AtomSelection::molecules` (the residues and
+  molecules with a selected atom), and `AtomSelection::remap`, which carries
+  a selection through an edit's `EditMap`.
 - The native format stores a `MultiTopologySet` exactly
   (`NativeKind::MultiTopologySet`, `NativeObject::MultiTopologySet`,
   `NativeObject::into_multi_topology_set`).
@@ -898,6 +906,17 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** Selections by condition are methods of `Topology`, one per
+  level: `select_atoms(|index, atom| …)`, `select_residues(|residue| …)`,
+  `select_chains(|chain| …)` and `select_molecules(|molecule| …)`. They
+  replace `AtomSelection::from_predicate`, `for_elements`, `for_residues`,
+  `for_residue_classes`, `for_chains`, `for_chain_label`, `for_molecules`,
+  `for_molecule_classes`, `for_label_atom_names` and
+  `for_author_atom_names`: write
+  `topology.select_residues(|residue| residue.name() == "HIS")` or
+  `topology.select_chains(|chain| chain.author_id() == Some("A"))`.
+  `AtomSelection::all`, `empty`, `from_atoms`, `from_sorted_indices`,
+  `from_mask`, `filter` and the set operations stay.
 - **Breaking:** Structure writers (Molfile, SDF, PDB, mmCIF, XYZ) leave
   out occupancies, B factors, times, and MD steps they cannot carry by
   default and report each, so a ligand cut from a PDB entry writes as SDF and

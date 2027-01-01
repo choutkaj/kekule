@@ -64,7 +64,7 @@ fn of_ligand(structure: &Structure, ligand: &str) -> Found {
         })
         .collect::<Vec<_>>();
     assert!(unperceived.is_empty(), "{unperceived:?}");
-    let ligand = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
+    let ligand = topology.select_atoms(|atom, _| {
         topology
             .residue_of(atom)
             .is_some_and(|residue| residue.name() == ligand)
@@ -267,7 +267,7 @@ fn hydrophobic_contacts_do_not_depend_on_reporting_pi_stacking() {
     let structure = load("1ACJ");
     let topology = structure.shared_topology();
     let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
-    let tacrine = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
+    let tacrine = topology.select_atoms(|atom, _| {
         topology
             .residue_of(atom)
             .is_some_and(|residue| residue.name() == "THA")
@@ -373,7 +373,7 @@ fn split_structures_give_the_same_interactions() {
     let structure = load("9UOH");
     let topology = structure.shared_topology();
     let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
-    let ligand = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
+    let ligand = topology.select_atoms(|atom, _| {
         topology
             .residue_of(atom)
             .is_some_and(|residue| residue.name() == "A1L9E")

@@ -40,17 +40,14 @@
 //! use kekule::{
 //!     molecule::Element,
 //!     structure::{measure, Structure},
-//!     topology::AtomSelection,
 //!     units::Length,
 //! };
 //! # fn pocket(structure: &Structure) -> Result<Structure, Box<dyn std::error::Error>> {
-//! let topology = structure.shared_topology();
-//! let ligand = topology.residue_by_author_id("A", "215", None)?;
-//! let reference = AtomSelection::for_residues(topology.clone(), [ligand.index()])?;
-//! let hydrogen = AtomSelection::for_elements(
-//!     topology.clone(), [Element::from_symbol("H").unwrap()],
-//! );
-//! let candidates = AtomSelection::all(topology.clone()).difference(&hydrogen)?;
+//! let topology = structure.topology();
+//! let ligand = topology.residue_by_author_id("A", "215", None)?.index();
+//! let reference = topology.select_residues(|residue| residue.index() == ligand);
+//! let hydrogen = topology.select_atoms(|_, atom| atom.element() == Element::H);
+//! let candidates = hydrogen.complement();
 //! let atoms = measure::within(
 //!     structure, &candidates, &reference, Length::from_angstrom(5.0),
 //! )?.expand_to_residues();

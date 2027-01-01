@@ -55,3 +55,58 @@ fn a_property_edit_of_a_clone_leaves_the_original_as_it_was() {
     assert!(labelled.shares_layout(&topology));
     assert_eq!(labelled.molecule_count(), topology.molecule_count());
 }
+
+/// Ethanol and a lone oxygen: two molecules.
+fn ethanol_and_oxygen() -> Topology {
+    let mut editor = ethanol().edit();
+    editor.add_atom(Atom::new(Element::O)).unwrap();
+    editor.finish().unwrap().0
+}
+
+#[test]
+fn conditions_select_atoms_and_the_entities_that_hold_them() {
+    let topology = ethanol_and_oxygen();
+    let oxygens = topology.select_atoms(|_, atom| atom.element() == Element::O);
+    assert_eq!(
+        oxygens.iter().collect::<Vec<_>>(),
+        [AtomIndex::new(2), AtomIndex::new(3)]
+    );
+    assert!(oxygens.topology().shares_layout(&topology));
+    // Iterating a selection by reference yields its atoms in order.
+    let mut seen = Vec::new();
+    for atom in &oxygens {
+        seen.push(atom);
+    }
+    assert_eq!(seen, oxygens.indices());
+    assert_eq!(
+        oxygens
+            .molecules()
+            .map(|molecule| molecule.index())
+            .collect::<Vec<_>>(),
+        [0, 1]
+    );
+    let small = topology.select_molecules(|molecule| molecule.atom_count() == 1);
+    assert_eq!(small.indices(), [AtomIndex::new(3)]);
+    // Without a hierarchy there are no residues or chains to select.
+    assert!(topology.select_residues(|_| true).is_empty());
+    assert!(topology.select_chains(|_| true).is_empty());
+    assert_eq!(oxygens.residues().count(), 0);
+}
+
+#[test]
+fn a_selection_follows_an_edit_of_its_topology() {
+    let topology = ethanol_and_oxygen();
+    let selected = topology.select_atoms(|atom, _| atom.index() >= 1);
+    // Remove the first carbon: the others move down by one.
+    let mut editor = topology.edit();
+    editor.remove_atom(AtomIndex::new(0)).unwrap();
+    let (edited, map) = editor.finish().unwrap();
+    let carried = selected.remap(&map, &edited).unwrap();
+    assert!(carried.topology().shares_layout(&edited));
+    assert_eq!(
+        carried.indices(),
+        [AtomIndex::new(0), AtomIndex::new(1), AtomIndex::new(2)]
+    );
+    // The map must start from the selection's topology.
+    assert!(carried.remap(&map, &edited).is_err());
+}
