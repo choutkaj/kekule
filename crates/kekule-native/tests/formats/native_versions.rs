@@ -8,9 +8,13 @@
 //! A generation whose folder holds a `RELEASED` file is frozen: its files
 //! are never written again. Until a generation is released, a layout change
 //! or a new or edited fixture rewrites its files and their fuzz seeds:
-//! `cargo test -p kekule --test formats native_versions::record -- --ignored`,
-//! then `cargo test -p kekule --lib record_every_code -- --ignored`. Once
-//! the newest generation is released, the same commands record the next one.
+//! `cargo test -p kekule-native --test formats native_versions::record -- --ignored`,
+//! then the same command with `record_every_code`. Once the newest generation
+//! is released, the same commands record the next one.
+//!
+//! A file states the Kekule version that wrote it, so a release writes other
+//! bytes for the same object. Comparisons leave that statement out
+//! ([`content`]).
 
 use kekule_core::topology::ResidueLabels;
 use std::path::{Path, PathBuf};
@@ -25,7 +29,9 @@ use kekule_core::stereo::{
     AxisOrientation, AxisStereo, StereoCarrier, StereoElement, StereoElementKind, StereoGroup,
     StereoGroupKind,
 };
-use kekule_core::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
+use kekule_core::structure::{
+    Forces, Geometry, MultiTopologySet, Positions, Structure, StructureSet, Velocities,
+};
 use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule_core::units::{Area, Time};
 use kekule_io::pdb;
@@ -51,9 +57,8 @@ enum Build {
     /// By interpretation, whose output may change: the builder only records
     /// new files.
     Recorded(fn() -> Vec<u8>),
-    /// By the unit test `record_every_code`, from a report that only the
-    /// crate can build.
-    Unit,
+    /// By the test `native_provenance::record_every_code`.
+    Apart,
 }
 
 /// What reading a fixture's file gives.
@@ -116,7 +121,7 @@ const FIXTURES: &[Fixture] = &[
     Fixture {
         name: "sourced_structure_every_code",
         kind: NativeKind::SourcedStructure,
-        build: Build::Unit,
+        build: Build::Apart,
         reads: Reads::Itself,
     },
     stable("structure_set", NativeKind::StructureSet, || {
@@ -135,6 +140,9 @@ const FIXTURES: &[Fixture] = &[
             write(&interpretation)
         },
     ),
+    stable("multi_topology_set", NativeKind::MultiTopologySet, || {
+        write(&multi_topology_set())
+    }),
     Fixture {
         reads: Reads::Same("structure"),
         ..stable("unknown_ancillary_chunks", NativeKind::Structure, || {
@@ -158,7 +166,7 @@ const FIXTURES: &[Fixture] = &[
 ];
 
 fn write<'a>(source: impl Into<NativeSource<'a>>) -> Vec<u8> {
-    native::write(source).unwrap().0
+    native::write(source).unwrap()
 }
 
 /// Encodes a decoded object again with the current writer.
@@ -169,6 +177,7 @@ fn encode(object: &NativeObject) -> Vec<u8> {
         NativeObject::SourcedStructure(value) => write(value.as_ref()),
         NativeObject::StructureSet(value) => write(value.as_ref()),
         NativeObject::SourcedStructureSet(value) => write(value.as_ref()),
+        NativeObject::MultiTopologySet(value) => write(value.as_ref()),
     }
 }
 
@@ -302,7 +311,7 @@ fn files_of_every_generation_read_as_the_newest_files() {
                 }
             };
             let encoded = encode(&decode(&bytes, fixture, &label));
-            if encoded != read(newest, expected.name) {
+            if content(&encoded) != content(&read(newest, expected.name)) {
                 mismatches.push(format!(
                     "{label} does not encode to {}/{}",
                     generation_name(newest),
@@ -320,7 +329,7 @@ fn stable_builders_build_the_newest_files() {
     for fixture in FIXTURES {
         if let Build::Stable(build) = fixture.build {
             assert!(
-                build() == read(generation, fixture.name),
+                content(&build()) == content(&read(generation, fixture.name)),
                 "the {} builder no longer builds its file (run native_versions::record)",
                 fixture.name
             );
@@ -340,6 +349,7 @@ fn the_newest_generation_covers_every_object_kind() {
         NativeKind::SourcedStructure,
         NativeKind::StructureSet,
         NativeKind::SourcedStructureSet,
+        NativeKind::MultiTopologySet,
     ] {
         assert!(kinds.contains(&kind), "no fixture of kind {kind}");
     }
@@ -362,7 +372,9 @@ fn the_newest_generation_holds_every_chunk() {
         .flat_map(|(_, bytes)| chunks(bytes))
         .map(|chunk| chunk.tag)
         .collect::<Vec<_>>();
-    for tag in [b"TOPO", b"GEOM", b"SSET", b"PROV", b"KEND"] {
+    for tag in [
+        b"TOPO", b"GEOM", b"SSET", b"MSET", b"PROV", b"kver", b"KEND",
+    ] {
         assert!(
             tags.contains(tag),
             "no fixture holds a \"{}\" chunk",
@@ -418,7 +430,7 @@ fn record() {
     std::fs::create_dir_all(&seeds).unwrap();
     for fixture in FIXTURES {
         let bytes = match fixture.build {
-            Build::Unit => continue,
+            Build::Apart => continue,
             Build::Stable(build) => build(),
             Build::Recorded(build) => match previous {
                 Some(previous) if path(previous, fixture.name).is_file() => {
@@ -514,12 +526,29 @@ fn chunks(bytes: &[u8]) -> Vec<Chunk> {
 }
 
 /// The offset of the first chunk tagged `tag` in a native file.
-fn chunk(bytes: &[u8], tag: &[u8; 4]) -> usize {
+pub(super) fn chunk(bytes: &[u8], tag: &[u8; 4]) -> usize {
     chunks(bytes)
         .iter()
         .find(|chunk| &chunk.tag == tag)
         .expect("the file holds the chunk")
         .offset
+}
+
+/// What a file states about its object: its bytes without the chunk naming
+/// the Kekule version that wrote it, and without the checksum over both. A
+/// pre-release file, whose header differs, is returned whole.
+fn content(bytes: &[u8]) -> Vec<u8> {
+    if bytes[0] != 0x8B {
+        return bytes.to_vec();
+    }
+    let chunks = chunks(bytes);
+    let mut content = bytes[..bytes.len() - 4].to_vec();
+    for pair in chunks.windows(2).rev() {
+        if &pair[0].tag == b"kver" {
+            content.drain(pair[0].offset..pair[1].offset);
+        }
+    }
+    content
 }
 
 /// One chunk tagged `tag` of two blocks.
@@ -571,7 +600,8 @@ fn pre_release() -> Vec<u8> {
     let mut file = vec![0x89, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
     file.extend_from_slice(&10u32.to_le_bytes());
     file.extend_from_slice(&[1, 0, 0, 0]);
-    file.extend_from_slice(&write(&topology())[13..]);
+    // A reader stops at the magic, so the rest stays the same in every release.
+    file.extend_from_slice(&content(&write(&topology()))[13..]);
     file
 }
 
@@ -609,6 +639,34 @@ fn hand_built_files_read_as_stated() {
 }
 
 // The objects the files hold.
+
+/// Hydrogen cyanide, its isomer, which no geometry belongs to, and its ions,
+/// with properties of the set and of a topology, and a time per geometry.
+fn multi_topology_set() -> MultiTopologySet {
+    // Hydrogen, carbon, nitrogen in each, as the set requires.
+    let mut topologies =
+        ["[H]C#N", "[H]1.[C-]#[N+]1", "[H+].[C-]#N"].map(|text| smiles::read(text).unwrap());
+    topologies[1]
+        .properties_mut()
+        .owner_mut()
+        .insert("name", PropertyValue::String("isocyanide".into()))
+        .unwrap();
+    let geometries = [0.0, 0.05, 0.1].map(|x| {
+        let points = [
+            Point3::new(x, 0.1, 0.0),
+            Point3::origin(),
+            Point3::new(0.115, 0.0, 0.0),
+        ];
+        let mut geometry = Geometry::new(Positions::from_nm(points).unwrap());
+        geometry.set_time(Some(Time::from_ps(x))).unwrap();
+        geometry
+    });
+    let mut set = MultiTopologySet::from_parts(topologies, geometries, [0, 2, 0]).unwrap();
+    set.properties_mut()
+        .insert("method", PropertyValue::String("DFT".into()))
+        .unwrap();
+    set
+}
 
 /// Two waters and an acetate, in an interleaved atom order, with chains,
 /// residues, both atom names, and properties at every topology scope.

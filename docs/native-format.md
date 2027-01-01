@@ -1,7 +1,8 @@
 # Native serialization format
 
 Kekule's native format is the exact persistence of one canonical owner: a
-`Topology`, `Structure`, or `StructureSet`. A structure or structure set may
+`Topology`, `Structure`, `StructureSet`, or `MultiTopologySet`. A structure or
+structure set may
 carry the provenance of its source, which makes it a `SourcedStructure` or a
 `SourcedStructureSet`. Analysis results, such as weights and clusterings, are
 not native objects: the host that computes them persists them. Scientific
@@ -53,10 +54,13 @@ not by the file name.
   `std::io::Read`. The writer encodes through a staging buffer of at most
   128 KiB, plus the entry it is writing for a stereo element, polymer entity,
   or assembly, whose length precedes its fields. It never holds the whole file. The reader reads exactly the bytes of one
-  object, so several objects can follow each other in one stream. Neither
+  object, so several objects can follow each other in one stream, which
+  `native::objects` iterates. Neither
   buffers the caller's I/O: wrap an unbuffered file in `BufReader` or
   `BufWriter`.
-- **Canonical.** Equal values encode to equal bytes. The writer emits chunks
+- **Canonical.** One Kekule release encodes equal values to equal bytes.
+  Releases differ in the `kver` chunk, which names the release that wrote the
+  file, and so in the checksum. The writer emits chunks
   in one fixed order, cuts blocks at fixed sizes, and writes owner properties
   and property columns in key order. The reader rejects keys that are not
   strictly ascending.
@@ -172,8 +176,8 @@ The newest generation without `RELEASED` changes in place. Its files and fuzz
 seeds are regenerated whenever the layout or a fixture changes:
 
 ```sh
-cargo test -p kekule --test formats native_versions::record -- --ignored
-cargo test -p kekule --lib record_every_code -- --ignored
+cargo test -p kekule-native --test formats native_versions::record -- --ignored
+cargo test -p kekule-native --test formats record_every_code -- --ignored
 ```
 
 The fixtures are `.kekule` files in `crates/kekule/tests/fixtures/native/`.
@@ -183,8 +187,9 @@ packed width, and a chunk of several blocks. Hand-built files add an
 unknown ancillary chunk (skipped), an unknown critical chunk (refused),
 trailing bytes in a known chunk (ignored), and a file with the pre-release
 magic (refused with its own error). Tests decode every file of every
-generation. A file of the newest generation re-encodes to its own bytes. A
-file of a frozen generation decodes to a value equal to its file in the newest
+generation. A file of the newest generation re-encodes to its own bytes, apart
+from its `kver` chunk and checksum, so a release that changes only the version
+leaves the files as they are. A file of a frozen generation decodes to a value equal to its file in the newest
 generation. The same files seed the `native` fuzz target.
 
 ## Layout
@@ -218,14 +223,14 @@ A `required` string column or dictionary has no absent entries.
 file    := header chunk* end
 header  := magic[8] version:u32 kind:u8
 magic   := 0x8B 'K' 'E' 'K' 0x0D 0x0A 0x1A 0x0A
-kind    := 1 topology | 2 structure | 3 structure set
+kind    := 1 topology | 2 structure | 3 structure set | 4 multi-topology set
 chunk   := tag[4] block* 0:u32
 block   := length:u32 bytes[length]           1 <= length <= 2^31
 end     := 'K' 'E' 'N' 'D' crc:u32
 ```
 
 The magic's non-ASCII first byte and its CR LF, EOF, and LF bytes detect
-text-mode transfer damage, as in PNG. Kind `0` is invalid; a kind above `3`
+text-mode transfer damage, as in PNG. Kind `0` is invalid; a kind above `4`
 is rejected as written by a newer Kekule.
 
 A tag is four ASCII letters. An uppercase first letter marks a critical
@@ -249,9 +254,11 @@ decoded object is returned only after the checksum matches
 
 | Tag | Class | Holds |
 | --- | --- | --- |
+| `kver` | ancillary | The Kekule version that wrote the file |
 | `TOPO` | critical | A topology's atoms, bonds, stereo, hierarchy, and properties |
 | `GEOM` | critical | One geometry |
 | `SSET` | critical | A structure set's properties, geometry count, and whether it has provenance |
+| `MSET` | critical | A multi-topology set's properties, topology count, and the topology index of each geometry |
 | `PROV` | critical | The provenance of one structure or geometry |
 
 The tags `MOLE`, `pval`, `prng`, `paro`, `pcnj`, `pres`, `pcip`, and `GEXT`
@@ -260,20 +267,22 @@ of version 1 are retired and never reused.
 Each object kind has one chunk grammar:
 
 ```text
-topology kind       := TOPO
-structure kind      := TOPO GEOM PROV?
-structure set kind  := TOPO SSET GEOM{n} PROV{n}?
+topology kind            := kver? TOPO
+structure kind           := kver? TOPO GEOM PROV?
+structure set kind       := kver? TOPO SSET GEOM{n} PROV{n}?
+multi-topology set kind  := kver? MSET TOPO{t} GEOM{n}
 ```
 
-`n` is the geometry count `SSET` states. A structure set stores either no
+`n` is the geometry count `SSET` or `MSET` states, and `t` the topology count
+`MSET` states. A structure set stores either no
 provenance or one per geometry, in geometry order, as its `provenance` flag
 states, so a set of no geometries keeps whether it has provenance. A
 structure with provenance decodes as a `SourcedStructure`, and a structure
 set with provenance as a `SourcedStructureSet`.
 
 The writer emits chunks in this order and nothing else. The reader requires
-every known chunk at its place in this order, and rejects a known chunk out
-of place. An unknown ancillary chunk may stand at
+every critical chunk at its place in this order, and rejects one out of
+place. An ancillary chunk may stand at
 any chunk boundary, from just after the header to just before the end, and
 is skipped: the reader cannot know where a newer writer placed it, and
 skipping it is safe wherever it stands. An unknown critical chunk is rejected with `NativeReadErrorKind::Chunk` of
@@ -282,6 +291,19 @@ Kekule. Update Kekule to read it."
 
 After decoding a known chunk's fields, the reader skips the rest of the
 chunk. The fields of every chunk listed below are required.
+
+### The writing Kekule version
+
+```text
+kver := version:str
+```
+
+`version` is the version of the Kekule that wrote the file, such as `1.2.0`.
+It helps to diagnose a file and means nothing to a reader, which skips the
+chunk whatever it holds. What a file needs from its reader is stated by the
+format version and the chunks alone. `native::inspect` reports the version of
+the first `kver` chunk when it is 1 to 64 visible ASCII characters. Files
+written before this chunk was added have none.
 
 ### Records in chunks
 
@@ -405,6 +427,8 @@ b_factors    := scalars
 scalars      := 0 (absent) | 1 present:bits(atom_count) f64[populated]
 
 SSET         := owner geometry_count:count provenance:bool
+MSET         := owner topology_count:count geometry_count:count
+                topology_index:packed(geometry_count)
 ```
 
 Values are in Kekule's fixed units: positions and cell vectors in nm,
@@ -418,6 +442,13 @@ property table has one row per topology atom.
 A structure set stores its geometries in set order, each as a structure's
 `GEOM`, with its time, MD step, and own properties. The set's owner map holds
 the properties of the set as a whole.
+
+A multi-topology set stores `MSET` first, then its topologies in index order,
+each as a whole `TOPO`, and its geometries in set order. `topology_index`
+names the topology of each geometry. A topology without geometries is stored
+like any other, and equal topologies are not merged. Every decoded topology
+has a layout of its own, also those that shared one when written. The set has
+no provenance.
 
 ### Provenance
 
@@ -508,7 +539,8 @@ sources: `0` stated, `1` derived. Code origins: `0` component, `1` parent,
 ## Inspecting
 
 `native::inspect` reads a file's container without decoding its object. It
-reports the header's version and kind code, one summary per chunk tag in the
+reports the header's version and kind code, the Kekule version that wrote the
+file when it states one, one summary per chunk tag in the
 order the tags first appear, and how the input ends. A summary gives the
 tag's chunk count, payload bytes, and first offset, and whether the tag is
 critical and known. The input ends intact, with a checksum that does not
@@ -570,18 +602,21 @@ Decoder checks:
 | Properties | Strictly ascending keys within the string size limit. One row per entity of the table's scope. At least one present cell per column. |
 | Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies, B factors, and the time finite. |
 | Structure set | Provenance, when the set states it, numbers one per geometry. |
+| Multi-topology set | At least one topology, each with the elements of the first, in order. Topology indices below the topology count. |
 | Provenance | Known structural codes. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
 
 ## Limits
 
 `NativeReadOptions` bounds the input bytes; the atoms and bonds of one
-topology; the geometries of one structure set, hierarchy chains and
+topology; the geometries of one set and the topologies of a multi-topology
+set, hierarchy chains and
 residues, property columns and owner values, and the entries of provenance
 lists; and the byte length of one string. A provenance has at most one atom
 record per atom of its structure. Block lengths and skipped chunks count against the
 input bytes. The fields of `NativeReadOptions::default()` hold the
 defaults. Exceeding a limit is a `FormatError` of kind
-`DiagnosticKind::Limit` carrying `LimitExceeded`.
+`DiagnosticKind::Limit` carrying `LimitExceeded`. For a stream of several
+objects read with `native::objects`, the limits hold for each object.
 
 A dense property column allocates its rows when its presence bits are read:
 up to 24 bytes per row, and each row costs at least one input bit. A

@@ -296,14 +296,14 @@ fn topology_allocation_is_shared_only_by_structure_clones() {
         &structure.shared_topology(),
         &rebuilt.shared_topology()
     ));
-    // A topology clone keeps its layout, so equal positions on a clone of
-    // the topology make an equal structure; moved positions do not.
+    // Equal positions on an equal topology make an equal structure, whether
+    // or not the topologies share a layout; moved positions do not.
     assert!(structure.topology().shares_layout(rebuilt.topology()));
     assert_ne!(structure, cloned);
     assert_eq!(structure, rebuilt);
     let other_layout = Structure::new(two_atom_small(1.5).0, rebuilt.positions().clone()).unwrap();
     assert!(!structure.topology().shares_layout(other_layout.topology()));
-    assert_ne!(structure, other_layout);
+    assert_eq!(structure, other_layout);
 }
 
 #[test]

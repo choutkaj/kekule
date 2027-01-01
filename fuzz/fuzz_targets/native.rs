@@ -1,7 +1,7 @@
 #![no_main]
 use kekule::mmcif::MmcifBlockSource;
 use kekule::molfile::{MolfileWriteOptions, MolfileWriteVersion};
-use kekule::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
+use kekule::native::{self, NativeObject, NativeReadOptions};
 use kekule::pdb::PdbSource;
 use kekule::perception::Perception;
 use kekule::smiles::SmilesWriteOptions;
@@ -11,15 +11,15 @@ use kekule::topology::Topology;
 use libfuzzer_sys::fuzz_target;
 
 fn encode(object: &NativeObject) -> Option<Vec<u8>> {
-    let options = NativeWriteOptions::default();
     let bytes = match object {
-        NativeObject::Topology(value) => native::write_with(value.as_ref(), &options),
-        NativeObject::Structure(value) => native::write_with(value.as_ref(), &options),
-        NativeObject::SourcedStructure(value) => native::write_with(value.as_ref(), &options),
-        NativeObject::StructureSet(value) => native::write_with(value.as_ref(), &options),
-        NativeObject::SourcedStructureSet(value) => native::write_with(value.as_ref(), &options),
+        NativeObject::Topology(value) => native::write(value.as_ref()),
+        NativeObject::Structure(value) => native::write(value.as_ref()),
+        NativeObject::SourcedStructure(value) => native::write(value.as_ref()),
+        NativeObject::StructureSet(value) => native::write(value.as_ref()),
+        NativeObject::SourcedStructureSet(value) => native::write(value.as_ref()),
+        NativeObject::MultiTopologySet(value) => native::write(value.as_ref()),
     };
-    Some(bytes.expect("a decoded object encodes").0)
+    Some(bytes.expect("a decoded object encodes"))
 }
 
 /// The topology of a decoded object, if it has one.
@@ -30,6 +30,7 @@ fn topology(object: &NativeObject) -> Option<&Topology> {
         NativeObject::SourcedStructure(value) => value.structure().topology(),
         NativeObject::StructureSet(value) => value.topology(),
         NativeObject::SourcedStructureSet(value) => value.structure_set().topology(),
+        NativeObject::MultiTopologySet(value) => &value.topologies()[0],
     })
 }
 
@@ -113,6 +114,11 @@ fuzz_target!(|data: &[u8]| {
         NativeObject::StructureSet(value) => write_structure(value.as_ref()),
         NativeObject::SourcedStructureSet(value) => write_structure(value.as_ref()),
         NativeObject::Topology(value) => write_at_origin(value),
+        NativeObject::MultiTopologySet(value) => {
+            for topology in &value.topologies()[1..] {
+                exercise(topology);
+            }
+        }
     }
     if let Some(topology) = topology(&object) {
         exercise_topology(topology);

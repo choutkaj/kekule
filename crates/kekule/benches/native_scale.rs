@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 
 use kekule::math::Point3;
 use kekule::mmcif;
-use kekule::native::{self, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions};
+use kekule::native::{self, NativeObject, NativeReadOptions, NativeSource};
 use kekule::structure::{Geometry, Positions, Structure};
 use kekule::topology::TopologyEditor;
 use sha2::{Digest, Sha256};
@@ -113,7 +113,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let structure = merged_copies(&path, copies)?;
     let built = start.elapsed();
     let topology = structure.topology();
-    let bytes = native::write(&structure)?.0;
+    let bytes = native::write(&structure)?;
     println!(
         "informational only; target={}-{}; {copies} copies built in {:.1} s: atoms={}; \
          residues={}; chains={}; molecules={}; unique molecules={}; bytes={}; \
@@ -308,18 +308,15 @@ fn round(
     file: &Path,
     mode: Mode,
 ) -> Result<(), Box<dyn Error>> {
-    let write = NativeWriteOptions::default();
     let read = NativeReadOptions::default();
-    let bytes = rows[0].measure(mode, || {
-        Ok(native::write_with(structure.topology(), &write)?.0)
-    })?;
+    let bytes = rows[0].measure(mode, || Ok(native::write(structure.topology())?))?;
     let decoded = rows[1].measure(mode, || Ok(native::read_with(bytes.as_slice(), &read)?))?;
     drop(black_box(decoded));
     drop(bytes);
-    let bytes = rows[2].measure(mode, || Ok(native::write_with(structure, &write)?.0))?;
+    let bytes = rows[2].measure(mode, || Ok(native::write(structure)?))?;
     let decoded = rows[3].measure(mode, || Ok(native::read_with(bytes.as_slice(), &read)?))?;
     let decoded = check(decoded, structure)?;
-    let again = rows[4].measure(mode, || Ok(native::write_with(&decoded, &write)?.0))?;
+    let again = rows[4].measure(mode, || Ok(native::write(&decoded)?))?;
     if again != bytes {
         return Err("writing the read structure changed its bytes".into());
     }

@@ -6,7 +6,7 @@
 //! a malformed input yields a [`FormatError`], never a panic.
 //!
 //! The decoder reads the container's chunks in their one fixed order. It
-//! skips unknown ancillary chunks wherever they stand, and the trailing
+//! skips ancillary chunks wherever they stand, and the trailing
 //! bytes of known chunks and entries.
 
 use kekule_io::provenance::{SourcedStructure, SourcedStructureSet};
@@ -14,7 +14,7 @@ use std::io::{ErrorKind, Read};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
 
-use super::chunks::{self, Tag, GEOM, KEND, KNOWN, MAX_BLOCK_BYTES, PROV, SSET, TOPO};
+use super::chunks::{self, Tag, GEOM, KEND, KNOWN, MAX_BLOCK_BYTES, MSET, PROV, SSET, TOPO};
 use super::encode::ABSENT_STRING;
 use super::restore::{self, ChainParts, ResidueParts, TopologyParts};
 use super::{
@@ -26,7 +26,8 @@ use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceede
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
 use kekule_core::properties::{OwnerProperties, PropertyColumn, PropertyTable, PropertyValue};
 use kekule_core::structure::{
-    Forces, Geometry, GeometryProperties, Positions, Structure, StructureSet, Velocities,
+    Forces, Geometry, GeometryProperties, MultiTopologySet, Positions, Structure, StructureSet,
+    Velocities,
 };
 use kekule_core::topology::{
     AtomIndex, BondIndex, ChainIndex, ResidueIndex, ResidueLabels, Topology, TopologyProperties,
@@ -56,8 +57,19 @@ pub(crate) fn read_native(
     reader: &mut impl Read,
     options: NativeReadOptions,
 ) -> Result<NativeObject> {
+    read_native_at(reader, 0, options).map(|(object, _)| object)
+}
+
+/// Decodes the object that starts at byte `start` of a stream, from `reader`
+/// placed there. Returns it with the offset after it. The options bound this
+/// object alone; failures are located in the stream.
+pub(super) fn read_native_at(
+    reader: &mut impl Read,
+    start: u64,
+    options: NativeReadOptions,
+) -> Result<(NativeObject, u64)> {
     options.check()?;
-    let mut decoder = Decoder::new(reader, options);
+    let mut decoder = Decoder::new(reader, start, options);
     let kind = decoder.header()?;
     let object = match kind {
         NativeKind::Topology => NativeObject::Topology(Box::new(decoder.topology()?)),
@@ -75,16 +87,22 @@ pub(crate) fn read_native(
             }
         }
         NativeKind::StructureSet => decoder.structure_set()?,
+        NativeKind::MultiTopologySet => {
+            NativeObject::MultiTopologySet(Box::new(decoder.multi_topology_set()?))
+        }
         NativeKind::SourcedStructure | NativeKind::SourcedStructureSet => {
             unreachable!("header codes name kinds without provenance")
         }
     };
     decoder.end()?;
-    Ok(object)
+    Ok((object, decoder.offset))
 }
 
 struct Decoder<'r, R: Read> {
     source: &'r mut R,
+    /// The offset of the object's first byte in its stream.
+    start: u64,
+    /// The offset of the next byte in the stream.
     offset: u64,
     crc: Crc32,
     options: NativeReadOptions,
@@ -102,10 +120,11 @@ struct Decoder<'r, R: Read> {
 }
 
 impl<'r, R: Read> Decoder<'r, R> {
-    fn new(source: &'r mut R, options: NativeReadOptions) -> Self {
+    fn new(source: &'r mut R, start: u64, options: NativeReadOptions) -> Self {
         Self {
             source,
-            offset: 0,
+            start,
+            offset: start,
             crc: Crc32::new(),
             options,
             scratch: Vec::new(),
@@ -146,7 +165,7 @@ impl<R: Read> Decoder<'_, R> {
 
     /// Reads `buffer.len()` input bytes, as they stand, into the checksum.
     fn raw_fill(&mut self, buffer: &mut [u8]) -> Result<()> {
-        let end = usize::try_from(self.offset)
+        let end = usize::try_from(self.offset - self.start)
             .ok()
             .and_then(|offset| offset.checked_add(buffer.len()));
         let max = self.options.max_input_bytes;
@@ -242,8 +261,9 @@ impl<R: Read> Decoder<'_, R> {
 
     // Chunks.
 
-    /// The next chunk's tag, without opening it. Unknown ancillary chunks
-    /// are skipped; an unknown critical chunk is refused.
+    /// The next chunk's tag, without opening it. Ancillary chunks are
+    /// skipped, as none holds part of the object; an unknown critical chunk is
+    /// refused.
     fn peek(&mut self) -> Result<Tag> {
         if let Some(tag) = self.peeked {
             return Ok(tag);
@@ -256,11 +276,12 @@ impl<R: Read> Decoder<'_, R> {
                     "A chunk tag is not four ASCII letters.",
                 ));
             }
-            if tag == KEND || KNOWN.contains(&tag) {
+            let ancillary = chunks::is_ancillary(tag);
+            if tag == KEND || (KNOWN.contains(&tag) && !ancillary) {
                 self.peeked = Some(tag);
                 return Ok(tag);
             }
-            if !chunks::is_ancillary(tag) {
+            if !ancillary {
                 return Err(self
                     .error(
                         DiagnosticKind::Unsupported,
@@ -1301,6 +1322,65 @@ impl<R: Read> Decoder<'_, R> {
         Ok(NativeObject::SourcedStructureSet(Box::new(
             SourcedStructureSet { set, provenance },
         )))
+    }
+
+    /// A multi-topology set: its `MSET` chunk, its topologies, and its
+    /// geometries.
+    fn multi_topology_set(&mut self) -> Result<MultiTopologySet> {
+        let (owner, topology_count, indices) = self.chunk(MSET, Self::multi_set_record)?;
+        let first = self.topology()?;
+        let mut set = MultiTopologySet::new(first);
+        for _ in 1..topology_count {
+            let topology = self.topology()?;
+            set.push_topology(topology).map_err(|error| {
+                self.rejected(
+                    DiagnosticKind::Inconsistent,
+                    "The stored topologies do not have the same atoms.",
+                )
+                .with_source(error)
+            })?;
+        }
+        for index in indices {
+            let topology = Arc::clone(&set.topologies()[index]);
+            let geometry = self.chunk(GEOM, |decoder| decoder.geometry(&topology))?;
+            set.push(geometry, index)
+                .map_err(|error| self.structure_error(error))?;
+        }
+        *set.properties_mut() = owner;
+        Ok(set)
+    }
+
+    /// The fields of an `MSET` chunk: the set's properties, its number of
+    /// topologies, and the topology index of each geometry.
+    fn multi_set_record(&mut self) -> Result<(OwnerProperties, usize, Vec<usize>)> {
+        let owner = self.owner()?;
+        let topologies = self.count(self.options.max_items, Resource::Records)?;
+        if topologies == 0 {
+            return Err(self.error(
+                DiagnosticKind::Inconsistent,
+                "The multi-topology set has no topologies.",
+            ));
+        }
+        let geometries = self.count(self.options.max_items, Resource::Records)?;
+        let indices = self
+            .packed(geometries)?
+            .into_iter()
+            .map(|index| {
+                usize::try_from(index)
+                    .ok()
+                    .filter(|&index| index < topologies)
+                    .ok_or_else(|| {
+                        self.error(
+                            DiagnosticKind::InvalidReference,
+                            format!(
+                                "A geometry names topology {index} of a set whose number of \
+                                 topologies is {topologies}."
+                            ),
+                        )
+                    })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok((owner, topologies, indices))
     }
 
     /// The fields of an `SSET` chunk.

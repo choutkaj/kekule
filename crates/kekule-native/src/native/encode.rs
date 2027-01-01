@@ -4,18 +4,17 @@
 use kekule_io::provenance::StructureProvenance;
 use std::io::Write;
 
-use super::chunks::{Tag, BLOCK_BYTES, GEOM, KEND, PROV, SSET, TOPO};
-use super::{
-    NativeContent, NativeKind, NativeSource, NativeWriteOptions, NATIVE_FORMAT_VERSION,
-    NATIVE_MAGIC,
-};
+use super::chunks::{Tag, BLOCK_BYTES, GEOM, KEND, KVER, MSET, PROV, SSET, TOPO};
+use super::{NativeContent, NativeKind, NativeSource, NATIVE_FORMAT_VERSION, NATIVE_MAGIC};
 use crc32fast::Hasher as Crc32;
 use kekule_core::diagnostics::{Count, DiagnosticKind, Format, FormatError};
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
 use kekule_core::properties::{
     OwnerProperties, PropertyColumn, PropertyRow, PropertyTable, PropertyValue,
 };
-use kekule_core::structure::{Geometry, GeometryProperties, Structure, StructureSet};
+use kekule_core::structure::{
+    Geometry, GeometryProperties, MultiTopologySet, Structure, StructureSet,
+};
 use kekule_core::{
     molecule::{AtomRadical, BondOrder, ImplicitHydrogens},
     stereo::{
@@ -42,10 +41,7 @@ pub(super) const ABSENT_STRING: u32 = u32::MAX;
 pub(crate) fn write_native_to<'a>(
     writer: &mut impl Write,
     source: impl Into<NativeSource<'a>>,
-    options: NativeWriteOptions,
 ) -> Result {
-    // The writer has no options yet; a new one is read here.
-    let NativeWriteOptions {} = options;
     let source = source.into();
     let provenance = match source.content {
         NativeContent::SourcedStructureSet(set, provenance) => Some((set.len(), provenance)),
@@ -117,6 +113,7 @@ pub(super) fn encode(writer: &mut impl Write, source: NativeSource<'_>) -> Resul
         written: 0,
     };
     encoder.header(source.kind())?;
+    encoder.chunk(KVER, |e| e.str(env!("CARGO_PKG_VERSION")))?;
     match source.content {
         NativeContent::Topology(topology) => encoder.topology(topology)?,
         NativeContent::Structure(structure) => encoder.structure(structure)?,
@@ -131,16 +128,14 @@ pub(super) fn encode(writer: &mut impl Write, source: NativeSource<'_>) -> Resul
                 encoder.provenance(provenance)?;
             }
         }
+        NativeContent::MultiTopologySet(set) => encoder.multi_topology_set(set)?,
     }
     encoder.finish()
 }
 
-pub(crate) fn write_native<'a>(
-    source: impl Into<NativeSource<'a>>,
-    options: NativeWriteOptions,
-) -> Result<Vec<u8>> {
+pub(crate) fn write_native<'a>(source: impl Into<NativeSource<'a>>) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    write_native_to(&mut bytes, source, options)?;
+    write_native_to(&mut bytes, source)?;
     Ok(bytes)
 }
 
@@ -741,6 +736,24 @@ impl<W: Write> Encoder<'_, W> {
             e.count(set.len())?;
             e.bool(provenance)
         })?;
+        for geometry in set.geometries() {
+            self.chunk(GEOM, |e| e.geometry(geometry))?;
+        }
+        Ok(())
+    }
+
+    /// A multi-topology set: its `MSET` chunk, its topologies, and its
+    /// geometries.
+    fn multi_topology_set(&mut self, set: &MultiTopologySet) -> Result {
+        self.chunk(MSET, |e| {
+            e.owner(set.properties())?;
+            e.count(set.topologies().len())?;
+            e.count(set.len())?;
+            e.packed(|| set.topology_indices().iter().map(|&index| index as u64))
+        })?;
+        for topology in set.topologies() {
+            self.topology(topology)?;
+        }
         for geometry in set.geometries() {
             self.chunk(GEOM, |e| e.geometry(geometry))?;
         }

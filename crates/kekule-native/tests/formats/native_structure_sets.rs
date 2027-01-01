@@ -95,7 +95,7 @@ fn stored_geometry_times_values_and_positions_are_finite() {
         let set = geometries(carried);
         let case = format!("{carried:?}");
         let case = case.as_str();
-        let bytes = native::write(&set).unwrap().0;
+        let bytes = native::write(&set).unwrap();
         let value = find(&bytes, &VALUES[1].to_le_bytes());
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert_invalid(&patched(&bytes, value, &bad.to_le_bytes()), message, case);
@@ -132,6 +132,6 @@ fn sweep(bytes: &[u8]) {
 #[test]
 fn every_truncation_and_corruption_of_a_structure_set_fails_cleanly() {
     for carried in [Carried::TimeAndStep, Carried::Property] {
-        sweep(&native::write(&geometries(carried)).unwrap().0);
+        sweep(&native::write(&geometries(carried)).unwrap());
     }
 }

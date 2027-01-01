@@ -46,7 +46,7 @@ fn files(root: &Path) -> Vec<PathBuf> {
 /// Encodes, decodes, and checks that the decoded object encodes to the same
 /// bytes.
 fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
-    let bytes = native::write(source).expect("encodes").0;
+    let bytes = native::write(source).expect("encodes");
     let decoded = native::read(bytes.as_slice()).expect("decodes");
     let again = match &decoded {
         NativeObject::Topology(value) => native::write(value.as_ref()),
@@ -54,8 +54,7 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
         NativeObject::StructureSet(value) => native::write(value.as_ref()),
         other => panic!("unexpected {:?}", other.kind()),
     }
-    .expect("re-encodes")
-    .0;
+    .expect("re-encodes");
     assert!(again == bytes, "re-encoding changed the bytes");
     decoded
 }

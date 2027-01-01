@@ -26,7 +26,7 @@ fn read(bytes: &[u8]) -> Result<NativeObject, FormatError> {
 #[test]
 fn an_unknown_bond_order_refuses_the_file() {
     let molecule = kekule_chem::smiles::read("CC").unwrap();
-    let mut bytes = native::write(&molecule).unwrap().0;
+    let mut bytes = native::write(&molecule).unwrap();
     // One bond from atom 0 to atom 1 with a single bond's order code.
     let bond = [1u32.to_le_bytes(), 0u32.to_le_bytes(), 1u32.to_le_bytes()].concat();
     let code = find(&bytes, &bond) + bond.len();
@@ -45,7 +45,7 @@ fn an_unknown_bond_order_refuses_the_file() {
 #[test]
 fn stored_stereo_is_canonicalized() {
     let molecule = smiles::read("F[C@](Cl)(Br)I").unwrap();
-    let bytes = native::write(&molecule).unwrap().0;
+    let bytes = native::write(&molecule).unwrap();
     // The tetrahedral entry: its kind, its length, the center, then four
     // carriers of a tag and an atom each. Swapping the first two carriers
     // keeps the chirality only together with the opposite orientation, which
@@ -72,7 +72,7 @@ fn stored_stereo_is_canonicalized() {
 #[test]
 fn reads_report_restore_violations_with_their_kind() {
     let topology = read_smiles("CO").unwrap();
-    let bytes = native::write(&topology).unwrap().0;
+    let bytes = native::write(&topology).unwrap();
     // The tag and block length, the atom count, twelve bytes of columns per
     // atom, then the bond count and the first bond's first atom.
     let atom = find(&bytes, b"TOPO") + 8 + 4 + 12 * topology.atom_count() + 4;

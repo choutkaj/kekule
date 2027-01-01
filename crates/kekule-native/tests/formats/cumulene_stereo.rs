@@ -282,7 +282,7 @@ fn native_files_keep_allenes_and_cumulenes() {
         "CC=C=[C@@]=C=CC",
     ] {
         let original = molecule(source);
-        let bytes = native::write(&original).unwrap().0;
+        let bytes = native::write(&original).unwrap();
         let decoded = native::read(bytes.as_slice())
             .unwrap()
             .into_topology()

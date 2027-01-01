@@ -25,18 +25,17 @@ use super::support::{fixture, hierarchy_record};
 /// Encodes `source`, decodes it, and checks that the decoded object encodes
 /// to the same bytes: the encoding is canonical and loses nothing it stores.
 fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
-    let bytes = native::write(source).unwrap().0;
+    let bytes = native::write(source).unwrap();
     let decoded = native::read(bytes.as_slice()).unwrap();
-    let (again, report) = match &decoded {
+    let again = match &decoded {
         NativeObject::Topology(value) => native::write(value.as_ref()),
         NativeObject::Structure(value) => native::write(value.as_ref()),
         NativeObject::StructureSet(value) => native::write(value.as_ref()),
         NativeObject::SourcedStructure(value) => native::write(value.as_ref()),
         NativeObject::SourcedStructureSet(value) => native::write(value.as_ref()),
+        NativeObject::MultiTopologySet(value) => native::write(value.as_ref()),
     }
     .unwrap();
-    // The native format holds everything, so its writer never omits.
-    assert!(report.is_empty());
     assert!(
         again == bytes,
         "re-encoding a decoded object changed its bytes"
@@ -186,7 +185,7 @@ fn annotated_methane() -> (Topology, Vec<u8>) {
         .atoms_mut()
         .set_value("omega", AtomIndex::new(0), Some(PropertyValue::Bool(true)))
         .unwrap();
-    let bytes = native::write(&molecule).unwrap().0;
+    let bytes = native::write(&molecule).unwrap();
     (molecule, bytes)
 }
 
@@ -290,7 +289,7 @@ fn a_key_beyond_the_string_limit_fails_before_allocation() {
         .owner_mut()
         .insert("k".repeat(64), PropertyValue::Int(1))
         .unwrap();
-    let bytes = native::write(&molecule).unwrap().0;
+    let bytes = native::write(&molecule).unwrap();
     let options = NativeReadOptions {
         max_string_bytes: 63,
         ..NativeReadOptions::default()
@@ -322,7 +321,8 @@ fn real_values_take_trailing_fields() {
     let mut newer = bytes[..end].to_vec();
     newer.extend_from_slice(b"new");
     newer.extend_from_slice(&bytes[end..]);
-    for at in [entry, 17] {
+    let block = offset(&newer, b"TOPO") + 4;
+    for at in [entry, block] {
         let length = u32_at(&newer, at) + 3;
         newer[at..at + 4].copy_from_slice(&length.to_le_bytes());
     }
@@ -559,10 +559,9 @@ fn interpreted_structures_keep_their_provenance() {
         // A structure and its provenance held apart write the same bytes, and
         // so does the interpretation without its report.
         let (structure, provenance) = interpretation.clone().into_sourced().into_parts();
-        let apart = native::write(NativeSource::sourced_structure(&structure, &provenance))
-            .unwrap()
-            .0;
-        assert!(apart == native::write(&interpretation).unwrap().0);
+        let apart =
+            native::write(NativeSource::sourced_structure(&structure, &provenance)).unwrap();
+        assert!(apart == native::write(&interpretation).unwrap());
         // A reader that wants the structure alone drops the provenance.
         let structure = native::read(apart.as_slice())
             .unwrap()
@@ -639,7 +638,7 @@ fn interpreted_conformations_keep_one_provenance_per_geometry() {
     }
     assert!(rows.iter().all(|row| row[4] == "."));
 
-    let bytes = native::write(&interpretation).unwrap().0;
+    let bytes = native::write(&interpretation).unwrap();
     let set = native::read(bytes.as_slice())
         .unwrap()
         .into_structure_set()
@@ -651,8 +650,8 @@ fn interpreted_conformations_keep_one_provenance_per_geometry() {
 fn provenance_is_stored_only_when_given() {
     let text = std::fs::read_to_string(fixture("mmcif/1CRN.cif")).unwrap();
     let interpretation = mmcif::parse(&text).unwrap().interpret().unwrap();
-    let plain = native::write(interpretation.structure()).unwrap().0;
-    let interpreted = native::write(&interpretation).unwrap().0;
+    let plain = native::write(interpretation.structure()).unwrap();
+    let interpreted = native::write(&interpretation).unwrap();
     // Both are structures of format version 3: the provenance is a chunk after
     // the structure's.
     assert_eq!(NATIVE_FORMAT_VERSION, 3);
@@ -680,7 +679,7 @@ fn provenance_is_stored_only_when_given() {
         "Cannot interpret the native input. The input holds a structure, not a structure with provenance."
     );
 
-    // Kind 0 is no kind; kinds above 3 are a newer Kekule's.
+    // Kind 0 is no kind; kinds above 4 are a newer Kekule's.
     let mut unknown = interpreted.clone();
     unknown[12] = 0;
     let error = native::read(unknown.as_slice()).unwrap_err();
@@ -689,7 +688,7 @@ fn provenance_is_stored_only_when_given() {
         error.to_string().contains("The object kind 0 is no kind."),
         "{error}"
     );
-    for code in [4, 5, 6, 7, 15, u8::MAX] {
+    for code in [5, 6, 7, 15, u8::MAX] {
         unknown[12] = code;
         let error = native::read(unknown.as_slice()).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Unsupported);
@@ -866,7 +865,7 @@ fn sourced_structure_sets_keep_one_provenance_per_geometry() {
         ..StructureSetInterpretOptions::default()
     };
     let conformations = document.interpret_structure_set_with(&selections).unwrap();
-    let bytes = native::write(&conformations).unwrap().0;
+    let bytes = native::write(&conformations).unwrap();
     assert_eq!(bytes[12], 3);
     let interpretation = native::read(bytes.as_slice())
         .unwrap()
@@ -886,9 +885,7 @@ fn sourced_structure_sets_keep_one_provenance_per_geometry() {
     // A set and its provenance held apart write the same bytes; a set needs
     // one provenance per geometry.
     let (set, provenance) = interpretation.clone().into_parts();
-    let apart = native::write(NativeSource::sourced_structure_set(&set, &provenance))
-        .unwrap()
-        .0;
+    let apart = native::write(NativeSource::sourced_structure_set(&set, &provenance)).unwrap();
     assert!(apart == bytes);
     let error =
         native::write(NativeSource::sourced_structure_set(&set, &provenance[..1])).unwrap_err();
@@ -903,7 +900,7 @@ fn sourced_structure_sets_keep_one_provenance_per_geometry() {
         .into_structure_set()
         .unwrap();
     assert_same_structure_set(&alone, &set);
-    let error = native::read(native::write(&set).unwrap().0.as_slice())
+    let error = native::read(native::write(&set).unwrap().as_slice())
         .unwrap()
         .into_sourced_structure_set()
         .unwrap_err();
@@ -941,7 +938,7 @@ fn structure_sets_of_every_geometry_state_are_one_kind() {
         .unwrap();
     let scan = StructureSet::from_geometries(water_topology(), [angle]).unwrap();
     for set in [&site, &timed, &scan] {
-        let bytes = native::write(set).unwrap().0;
+        let bytes = native::write(set).unwrap();
         assert_header(&bytes, 3);
         assert_same_structure_set(&round_trip(set).into_structure_set().unwrap(), set);
     }
@@ -992,7 +989,7 @@ fn water_geometries() -> Vec<Geometry> {
 /// Asserts that a set round trips as a structure set record, returning the
 /// decoded set.
 fn round_trip_set(set: &StructureSet) -> StructureSet {
-    assert_header(&native::write(set).unwrap().0, 3);
+    assert_header(&native::write(set).unwrap(), 3);
     let decoded = round_trip(set).into_structure_set().unwrap();
     assert_same_structure_set(&decoded, set);
     decoded
@@ -1118,7 +1115,7 @@ fn geometry_steps_and_own_properties_keep_cells_and_values() {
     assert!(decoded.is_empty());
 
     // The geometry count is bounded; every truncation fails cleanly.
-    let bytes = native::write(&scan).unwrap().0;
+    let bytes = native::write(&scan).unwrap();
     let decoded = native::read(bytes.as_slice()).unwrap();
     assert_eq!(decoded.kind(), NativeKind::StructureSet);
     let limited = NativeReadOptions {
@@ -1171,21 +1168,21 @@ fn cells_keep_their_origin_which_every_cell_stores() {
     let at_origin = Structure::new(water_topology(), positions(0.25))
         .unwrap()
         .with_cell(cell());
-    let bytes = native::write(&at_origin).unwrap().0;
+    let bytes = native::write(&at_origin).unwrap();
     for origin in [Point3::new(-1.5, 0.25, 3.0), Point3::new(0.0, 0.0, -1e-300)] {
         let placed = cell().with_origin(origin).unwrap();
         let moved = at_origin.clone().with_cell(placed);
         let decoded = round_trip(&moved).into_structure().unwrap();
         assert_same_structure(&decoded, &moved);
         assert_eq!(decoded.cell().unwrap().origin(), origin);
-        let written = native::write(&moved).unwrap().0;
+        let written = native::write(&moved).unwrap();
         // Every cell stores its origin, so only the origin's bytes differ.
         assert_eq!(written.len(), bytes.len(), "{origin:?}");
         assert!(written != bytes, "{origin:?}");
     }
     // A cell placed at the coordinate origin is the cell at it.
     let zero = cell().with_origin(Point3::origin()).unwrap();
-    let written = native::write(&at_origin.clone().with_cell(zero)).unwrap().0;
+    let written = native::write(&at_origin.clone().with_cell(zero)).unwrap();
     assert!(written == bytes);
 }
 
@@ -1218,8 +1215,8 @@ fn structures_keep_velocities_and_forces_only_when_they_have_them() {
         .unwrap();
     let decoded = round_trip(&moving).into_structure().unwrap();
     assert_same_structure(&decoded, &moving);
-    // A decoded topology is a new layout, so compare the geometries alone.
-    assert_eq!(*decoded, *moving);
+    // The decoded topology has a layout of its own and the same content.
+    assert_eq!(decoded, moving);
 
     // Velocities without forces keep having no forces.
     moving.geometry_mut().take_forces();
@@ -1253,7 +1250,7 @@ fn objects_follow_each_other_in_one_stream() {
 
 #[test]
 fn readers_reject_foreign_magic_and_newer_versions() {
-    let bytes = native::write(&parsed("C")).unwrap().0;
+    let bytes = native::write(&parsed("C")).unwrap();
     let error = native::read(&b"not a native file"[..]).unwrap_err();
     assert_eq!(error.format(), Format::Native);
     assert_eq!(error.kind(), DiagnosticKind::Syntax);
@@ -1331,7 +1328,7 @@ fn every_truncation_and_byte_corruption_fails_cleanly() {
         )
         .unwrap();
     let topology = molecule;
-    let bytes = native::write(&topology).unwrap().0;
+    let bytes = native::write(&topology).unwrap();
     for len in 0..bytes.len() {
         let error = native::read(&bytes[..len]).unwrap_err();
         assert_eq!(error.format(), Format::Native);
@@ -1351,7 +1348,7 @@ fn every_truncation_and_byte_corruption_fails_cleanly() {
 #[test]
 fn limits_bound_declared_counts_before_allocation() {
     let topology = smiles::read("CCO.O.O").unwrap();
-    let bytes = native::write(&topology).unwrap().0;
+    let bytes = native::write(&topology).unwrap();
     let cases = [
         (
             NativeReadOptions {
@@ -1384,11 +1381,12 @@ fn limits_bound_declared_counts_before_allocation() {
         );
     }
 
-    // A count far beyond the input, here the atom count after the header,
-    // the chunk tag, and the block length, is rejected without reserving its
+    // A count far beyond the input, here the atom count after the
+    // chunk tag and the block length, is rejected without reserving its
     // storage.
     let mut huge = bytes;
-    huge[21..25].copy_from_slice(&u32::MAX.to_le_bytes());
+    let atoms = offset(&huge, b"TOPO") + 8;
+    huge[atoms..atoms + 4].copy_from_slice(&u32::MAX.to_le_bytes());
     let error = native::read(huge.as_slice()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert!(native::read_with(
@@ -1476,7 +1474,7 @@ fn million_atom_structure_round_trips_within_a_second() {
     let structure = million_atom_structure();
     assert!(structure.atom_count() >= 999_000);
     let start = std::time::Instant::now();
-    let bytes = native::write(&structure).unwrap().0;
+    let bytes = native::write(&structure).unwrap();
     let encoded = start.elapsed();
     let decoded = native::read(bytes.as_slice())
         .unwrap()
@@ -1510,7 +1508,7 @@ fn hierarchy_nodes_count_against_items_not_atoms() {
         editor.set_atom_residue(atom, Some(residue)).unwrap();
     }
     let (topology, _) = editor.finish().unwrap();
-    let bytes = native::write(&topology).unwrap().0;
+    let bytes = native::write(&topology).unwrap();
     // Three atoms in three chains and residues: the atom limit does not
     // bound hierarchy nodes.
     let options = NativeReadOptions {
@@ -1537,16 +1535,14 @@ fn hierarchy_nodes_count_against_items_not_atoms() {
 fn an_empty_sourced_structure_set_reads_back_sourced() {
     let topology = kekule_chem::smiles::read("O").unwrap();
     let set = StructureSet::from_geometries(topology, Vec::new()).unwrap();
-    let bytes = native::write(NativeSource::sourced_structure_set(&set, &[]))
-        .unwrap()
-        .0;
+    let bytes = native::write(NativeSource::sourced_structure_set(&set, &[])).unwrap();
     let decoded = native::read(bytes.as_slice()).unwrap();
     assert!(
         matches!(&decoded, NativeObject::SourcedStructureSet(sourced)
             if sourced.provenance().is_empty() && sourced.structure_set().is_empty()),
         "{decoded:?}"
     );
-    let plain = native::write(&set).unwrap().0;
+    let plain = native::write(&set).unwrap();
     assert!(matches!(
         native::read(plain.as_slice()).unwrap(),
         NativeObject::StructureSet(_)
