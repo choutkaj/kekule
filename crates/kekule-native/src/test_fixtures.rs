@@ -3,6 +3,8 @@
 //!
 //! Tests import what they use by name; nothing here is glob-imported.
 
+pub(crate) mod provenance;
+
 /// `error` and every error of its `source()` chain as consecutive sentences,
 /// as an application writes them: empty texts and a cause whose text repeats
 /// the previous one are skipped, and each sentence starts upper case and ends

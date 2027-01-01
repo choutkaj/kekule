@@ -1,8 +1,8 @@
 //! Rejection of provenance that names items outside its structure, by the
 //! writer and by the reader.
 
-use super::provenance_fixtures::{atom, parts, provenance};
 use crate::native::{self, NativeSource};
+use crate::test_fixtures::provenance::{atom, parts, provenance};
 use kekule_core::crystal::SymmetryCopy;
 use kekule_core::diagnostics::DiagnosticKind;
 use kekule_core::topology::{ChainIndex, ResidueIndex};

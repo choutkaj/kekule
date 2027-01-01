@@ -2,10 +2,10 @@
 //! holds every variant of every field, the two-model structure it describes,
 //! and the folder of the newest native fixture generation.
 //!
-//! The formats binary reads this file as `support::provenance`, and the
-//! crate's unit tests of rejected provenance read the same file, so the
-//! fixtures have one home. It uses only `kekule-core`, `kekule-io` and `std`,
-//! which both see.
+//! The crate's unit tests read this file as `crate::test_fixtures::provenance`,
+//! and the formats integration binary includes the same file as
+//! `support::provenance`, so the fixtures have one home. It uses only
+//! `kekule-core`, `kekule-io` and `std`, which both see.
 
 use kekule_core::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use kekule_core::math::{Matrix3, PeriodicCell, Point3, Vector3};

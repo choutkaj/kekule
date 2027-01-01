@@ -1,6 +1,8 @@
 //! Fixture access shared by the integration test binaries.
 #![allow(dead_code)]
 
+// The crate's shared unit fixtures of provenance; see the file's own doc.
+#[path = "../../src/test_fixtures/provenance.rs"]
 pub(crate) mod provenance;
 
 use std::path::{Path, PathBuf};
