@@ -111,6 +111,7 @@ structure.
 | `Geometry` | Positions, optional cell, occupancies, B factors, velocities, forces, time and step, geometry properties | A topology |
 | `Structure` | One shared `Arc<Topology>` and one `Geometry` of it | A second chemical model |
 | `StructureSet` | One shared `Arc<Topology>`, geometries in a stable order, set properties | Orders, weights, clusterings, file storage |
+| `MultiTopologySet` | Several `Arc<Topology>`s of the same atoms, geometries in a stable order, the topology index of each, set properties | As `StructureSet`, and how the topologies were found |
 
 Everything else (perception, partial charges, analysis results,
 reports, provenance, force-field parameters) is a value that refers to one of
@@ -352,13 +353,13 @@ prepared targets, each a topology and its perception.
 
 Properties are annotations. There is one table type, `PropertyTable<R>`,
 whose row type names the entity domain, and one scalar map,
-`OwnerProperties`. They appear in two owners and one container:
+`OwnerProperties`. They appear in two owners and two containers:
 
 | Owner | Rows | Scalars |
 | --- | --- | --- |
 | `Topology` | Atoms, bonds, residues, chains | Yes |
 | `Geometry` | Atoms | Yes |
-| `StructureSet` | — | Yes |
+| `StructureSet`, `MultiTopologySet` | — | Yes |
 
 Per-geometry values, such as each frame's energy or the fields a source
 states per record or coordinate model, are scalar properties of each
@@ -400,6 +401,17 @@ set properties. It is always in memory. It knows nothing about what its order
 means or how it was sampled: times, steps, and energies are geometry fields
 and properties, and weights and clusterings are values beside the set.
 Selecting, removing, and subsetting atoms keep each geometry's own fields.
+
+`MultiTopologySet` holds geometries whose bonds differ, such as the path of a
+reaction: its topologies, its geometries, and the index of the topology each
+geometry belongs to. Every topology has the same elements in the same order,
+so an `AtomIndex` names one atom across the set; bonds, charges, radicals,
+stereo, and hierarchy may differ. The caller provides the topologies and the
+indices, and the set never detects bonds. Structures of different atoms are a
+`Vec<Structure>`. Operations on many geometries still take a `&StructureSet`:
+`unify_topology` gives one of every geometry on one topology, for what reads
+atoms alone, and `filter_topology` one of the geometries of one topology, for
+what reads bonds. Both share the coordinates.
 
 Out-of-core access is `kekule_traj::IndexedTrajectory`: it reads geometry `i`
 of a file by index and loads chosen geometries into a `StructureSet`.

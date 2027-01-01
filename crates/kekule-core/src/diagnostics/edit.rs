@@ -142,7 +142,17 @@ pub enum EditErrorKind {
     MixedAppendDynamics,
     /// The periodic cell is invalid; the kind says why.
     Cell(GeometryErrorKind),
-    /// There are no structures to collect.
+    /// A topology entering a multi-topology set has other atoms than the
+    /// topologies of the set: another number of them, or another element at
+    /// one.
+    AtomMismatch {
+        /// The index the topology would have in the set.
+        topology: usize,
+        /// The first atom of another element, or `None` when the number of
+        /// atoms differs.
+        atom: Option<AtomIndex>,
+    },
+    /// There are no structures or topologies to collect.
     EmptySource,
     /// A geometry of a structure set is invalid; see the source.
     InvalidGeometry,

@@ -16,6 +16,8 @@ view. Ordinary getters and operations use semantic names. Copyable views may tak
 | `Topology::edit()` | Clone into a mutable draft. |
 | `Structure::edited(topology, &map, added)` | Carry a structure's geometry over to an edited topology. |
 | `StructureSet::into_geometries()` | Consume a set; its geometries move without copying. |
+| `MultiTopologySet::from(set)` | Consume a structure set; its geometries move without copying. |
+| `MultiTopologySet::filter_topology(k)`, `unify_topology(k)` | Make a structure set while retaining the source; the geometries share their storage. |
 | `IndexedFileTrajectoryReader::into_indexed_trajectory()` | Consume a reader into random access by geometry index. |
 | `as_structure_view()` (`AsStructureView`) | Return a borrowed projection. |
 

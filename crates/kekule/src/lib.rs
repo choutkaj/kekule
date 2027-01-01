@@ -21,6 +21,8 @@
 //!   time, and step, and its own properties, such as the energy of an
 //!   optimization step or the coordinate of a scan point. Trajectory codecs,
 //!   streaming, and indexed trajectories live in the `kekule-traj` crate.
+//! - [`structure::MultiTopologySet`] stores geometries of the same atoms under
+//!   several topologies, such as the path of a reaction.
 //! - A [`clustering::Clustering`] groups the geometries of a set into
 //!   clusters, a value beside the set, indexed by geometry.
 //!
@@ -329,8 +331,8 @@ pub mod structure {
     //!
     //! A [`Structure`] is a topology with one [`Geometry`]: positions, and an
     //! optional periodic cell, velocities and more. A [`StructureSet`] holds many
-    //! geometries of one topology, such as conformers. A [`StructureView`] borrows
-    //! either, and functions on coordinates take `&structure` or a view.
+    //! geometries of one topology, such as conformers, and a [`MultiTopologySet`]
+    //! geometries whose bonds differ. A [`StructureView`] borrows any of them, and functions on coordinates take `&structure` or a view.
     //! [`measure`] reads distances and angles, [`periodic`] makes molecules whole,
     //! and [`validation`] checks bond lengths and clashes.
     //!
@@ -376,7 +378,8 @@ pub mod structure {
     pub use kekule_core::structure::{
         AngleEdit, AsStructureView, DihedralEdit, DistanceEdit, Forces, Geometry, GeometryBuilder,
         GeometryIter, GeometryMut, GeometryProperties, GeometryPropertiesMut, MergeMismatch,
-        OwnerPropertiesMut, Positions, Structure, StructureSet, StructureView, Velocities,
+        MultiTopologyIter, MultiTopologySet, OwnerPropertiesMut, Positions, Structure,
+        StructureSet, StructureView, Velocities,
     };
 }
 pub use kekule_chem::substructure;

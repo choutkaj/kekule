@@ -1,6 +1,7 @@
 //! The messages of failed [`super::StructureSet`] operations.
 
 use crate::diagnostics::{EditError, EditErrorKind};
+use crate::topology::AtomIndex;
 
 impl EditError {
     /// A constructor received no structures.
@@ -10,6 +11,26 @@ impl EditError {
             EditErrorKind::EmptySource,
             "There are no structures to collect.",
         )
+    }
+
+    /// A multi-topology set was given no topologies.
+    pub(crate) fn no_topologies() -> Self {
+        Self::new(
+            EditErrorKind::EmptySource,
+            "There are no topologies to collect.",
+        )
+    }
+
+    /// The topology entering a multi-topology set at index `topology` has
+    /// another number of atoms, or another element at `atom`.
+    pub(crate) fn atom_mismatch(topology: usize, atom: Option<AtomIndex>) -> Self {
+        let message = match atom {
+            Some(atom) => {
+                format!("Topology {topology} has another element at {atom} than topology 0.")
+            }
+            None => format!("Topology {topology} has another number of atoms than topology 0."),
+        };
+        Self::new(EditErrorKind::AtomMismatch { topology, atom }, message)
     }
 
     /// A geometry entering the set has an own property of another type than
