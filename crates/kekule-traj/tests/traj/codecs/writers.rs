@@ -410,9 +410,7 @@ fn every_writer_refuses_an_empty_topology_as_unsupported_before_writing() {
         };
         let topology = Arc::clone(&empty);
         let error = match format {
-            TrajectoryFormat::Xyz => {
-                XyzWriter::new_with(&mut sink, topology, None, &options).err()
-            }
+            TrajectoryFormat::Xyz => XyzWriter::new_with(&mut sink, topology, None, &options).err(),
             TrajectoryFormat::Dcd => DcdWriter::new_with(&mut sink, topology, &options).err(),
             TrajectoryFormat::Trr => TrrWriter::new_with(&mut sink, topology, &options).err(),
             TrajectoryFormat::Xtc => XtcWriter::new_with(&mut sink, topology, &options).err(),

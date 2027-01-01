@@ -1,6 +1,7 @@
 //! Property units: their symbols, kinds and conversion factors.
 
 use kekule_core::properties::{PropertyUnit, PropertyUnitKind};
+use kekule_core::units::{Length, LengthUnit, ANGSTROM_PER_NM, NM_PER_ANGSTROM};
 
 /// The Avogadro constant of the 2019 SI, `6.022 140 76e23 1/mol`.
 const AVOGADRO: f64 = 6.022_140_76e23;
@@ -128,15 +129,10 @@ fn atomic_unit_symbols_name_their_units() {
 }
 
 /// A length unit with the named constructor and reader of [`Length`] for it.
-type NamedUnit = (
-    kekule_core::units::LengthUnit,
-    fn(f64) -> kekule_core::units::Length,
-    fn(kekule_core::units::Length) -> f64,
-);
+type NamedUnit = (LengthUnit, fn(f64) -> Length, fn(Length) -> f64);
 
 #[test]
 fn lengths_convert_in_a_unit_chosen_at_run_time_as_the_named_ones_do() {
-    use kekule_core::units::{Length, LengthUnit};
     let named: [NamedUnit; 4] = [
         (
             LengthUnit::Angstrom,
@@ -168,4 +164,54 @@ fn lengths_convert_in_a_unit_chosen_at_run_time_as_the_named_ones_do() {
         Length::from_nm(1.0).in_unit(LengthUnit::Meter),
         1.0e-9
     ));
+}
+
+/// The length units of coordinates.
+const LENGTH_UNITS: [LengthUnit; 4] = [
+    LengthUnit::Angstrom,
+    LengthUnit::Nanometer,
+    LengthUnit::Bohr,
+    LengthUnit::Meter,
+];
+
+fn length(unit: LengthUnit, value: f64) -> Length {
+    match unit {
+        LengthUnit::Angstrom => Length::from_angstrom(value),
+        LengthUnit::Nanometer => Length::from_nm(value),
+        LengthUnit::Bohr => Length::from_bohr(value),
+        LengthUnit::Meter => Length::from_meters(value),
+    }
+}
+
+fn value_in(unit: LengthUnit, length: Length) -> f64 {
+    match unit {
+        LengthUnit::Angstrom => length.as_angstrom(),
+        LengthUnit::Nanometer => length.as_nm(),
+        LengthUnit::Bohr => length.as_bohr(),
+        LengthUnit::Meter => length.as_meters(),
+    }
+}
+
+#[test]
+fn length_unit_factors_are_the_factors_of_lengths_and_property_units() {
+    for unit in LENGTH_UNITS {
+        assert_eq!(unit.nm_per_unit(), length(unit, 1.0).as_nm(), "{unit}");
+        assert_eq!(unit.unit_per_nm(), value_in(unit, Length::from_nm(1.0)));
+        let property = PropertyUnit::from_symbol(unit.name()).unwrap();
+        let factor = |to| property.conversion_factor_to(to).unwrap();
+        assert_eq!(unit.nm_per_unit(), factor(PropertyUnit::Nanometer));
+        assert_eq!(unit.angstrom_per_unit(), factor(PropertyUnit::Angstrom));
+        assert_eq!(
+            unit.unit_per_nm(),
+            PropertyUnit::Nanometer
+                .conversion_factor_to(property)
+                .unwrap()
+        );
+    }
+}
+
+#[test]
+fn coordinate_factors_are_the_angstrom_factors() {
+    assert_eq!(NM_PER_ANGSTROM, LengthUnit::Angstrom.nm_per_unit());
+    assert_eq!(ANGSTROM_PER_NM, LengthUnit::Angstrom.unit_per_nm());
 }

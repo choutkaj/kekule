@@ -2126,8 +2126,9 @@ messages are sentences, and breaking changes run through the workspace.
   other bonds no longer fail. Write the geometries of a set as frames with
   `kekule_traj::io::write_structure_set` or `write_structure_set_to`, or an
   `XyzWriter`: they write each frame once it is checked rather than checking
-  the whole set first, refuse a set's own properties under every policy, and
-  treat occupancies and B factors as geometry metadata. The parse limits are
+  the whole set first, and refuse a set's own properties under every policy;
+  like `xyz::write`, they leave out and report occupancies and B factors
+  under every policy. The parse limits are
   `XyzReadOptions::max_input_bytes` and `max_atom_records`, with defaults
   `XyzReadOptions::DEFAULT_MAX_INPUT_BYTES` and `DEFAULT_MAX_ATOM_RECORDS`;
   reading still parses every frame against them, but keeps only the

@@ -227,7 +227,7 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
 }
 
 #[test]
-fn occupancies_and_b_factors_follow_the_geometry_metadata_policy() {
+fn occupancies_and_b_factors_are_always_omitted_with_a_report() {
     let mut set = waters();
     let mut geometry = set.get_mut(0).unwrap();
     geometry
@@ -245,9 +245,7 @@ fn occupancies_and_b_factors_follow_the_geometry_metadata_policy() {
         .unwrap()
         .set_occupancies(Some(vec![Some(1.0); 3]))
         .unwrap();
-    // The occupancies of a trajectory frame are geometry metadata.
-    assert_rejects(&set, options(), GeometryField::Occupancies, Some(0));
-    let (text, report) = write(&set, omit()).unwrap();
+    let (text, report) = write(&set, options()).unwrap();
     assert_eq!(text, plain());
     assert_eq!(
         report.omissions,
@@ -466,6 +464,14 @@ fn a_policy_changes_only_whether_what_xyz_cannot_store_is_dropped() {
         assert_eq!(text, plain);
         assert_eq!(report.omissions, [BONDS]);
 
+        // Occupancies are always dropped and reported, never refused.
+        let (text, report) = write(&occupied, options()).unwrap();
+        assert_eq!(text, plain);
+        assert_eq!(
+            report.omissions,
+            [BONDS, WriteOmission::Occupancies { structures: 1 }]
+        );
+
         // A geometry's own values are refused under either policy, at the
         // first geometry with them.
         assert_eq!(
@@ -473,32 +479,20 @@ fn a_policy_changes_only_whether_what_xyz_cannot_store_is_dropped() {
             refused(GeometryField::Properties, Some(1))
         );
 
-        // Occupancies are refused or dropped by the geometry metadata
-        // policy, and a cell by the cell policy.
-        for (set, field, frame, omission) in [
-            (
-                &occupied,
-                GeometryField::Occupancies,
-                0,
-                WriteOmission::Occupancies { structures: 1 },
+        // A cell is refused or dropped by the cell policy.
+        let written = write(&boxed, options());
+        match policy {
+            UnrepresentablePolicy::Fail => assert_eq!(
+                failure(&written.unwrap_err()),
+                refused(GeometryField::Cell, Some(1))
             ),
-            (
-                &boxed,
-                GeometryField::Cell,
-                1,
-                WriteOmission::Cell { structures: 1 },
-            ),
-        ] {
-            let written = write(set, options());
-            match policy {
-                UnrepresentablePolicy::Fail => {
-                    assert_eq!(failure(&written.unwrap_err()), refused(field, Some(frame)))
-                }
-                _ => {
-                    let (text, report) = written.unwrap();
-                    assert_eq!(text, plain);
-                    assert_eq!(report.omissions, [BONDS, omission]);
-                }
+            _ => {
+                let (text, report) = written.unwrap();
+                assert_eq!(text, plain);
+                assert_eq!(
+                    report.omissions,
+                    [BONDS, WriteOmission::Cell { structures: 1 }]
+                );
             }
         }
     }

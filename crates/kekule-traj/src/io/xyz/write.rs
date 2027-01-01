@@ -1,7 +1,7 @@
 use super::*;
 use crate::trajectory::reason::Reason;
 use kekule_chem::perception::Perception;
-use kekule_core::diagnostics::{StatePolicies, TopologyMismatch};
+use kekule_core::diagnostics::{Carries, StatePolicies, TopologyMismatch};
 use kekule_core::units::Length;
 use kekule_io::xyz::XyzFrameWriter;
 
@@ -127,7 +127,8 @@ impl<W: Write> XyzWriter<W> {
     /// topology content [`kekule::xyz::write`](kekule_io::xyz::write) reports,
     /// and then the frame state omitted under [`XyzWriteOptions::cell`],
     /// [`XyzWriteOptions::geometry_metadata`], and
-    /// [`XyzWriteOptions::properties`], counted over every frame written.
+    /// [`XyzWriteOptions::properties`], with the occupancies and B factors
+    /// XYZ leaves out under every policy, counted over every frame written.
     /// The writer writes the same text whatever it reports.
     ///
     /// Inferred hydrogen counts are read from the perception given to
@@ -209,13 +210,19 @@ impl<W: Write> TrajectoryWriter for XyzWriter<W> {
                 TrajectoryIoErrorKind::TopologyMismatch,
             ));
         }
-        let omitted = check_frame_state(
+        // XYZ has no column for occupancies and B factors, so, as
+        // `kekule::xyz::write` does, it leaves them out under every policy
+        // and reports them.
+        let mut omitted = check_frame_state(
             TrajectoryFormat::Xyz,
             &self.source_label,
             self.frame_count,
             frame,
             StatePolicies {
-                carries: FIELDS.carries(),
+                carries: Carries {
+                    sites: true,
+                    ..FIELDS.carries()
+                },
                 geometry_metadata: self.options.geometry_metadata,
                 properties: self.options.properties,
                 cell: self.options.cell,
@@ -224,6 +231,7 @@ impl<W: Write> TrajectoryWriter for XyzWriter<W> {
         let factor = Length::from_nm(1.0).in_unit(self.options.length_unit);
         self.check_positions(frame.positions(), factor)?;
         self.write_positions(frame)?;
+        omitted.extend(site_omissions(frame));
         self.record(omitted);
         Ok(())
     }
@@ -360,4 +368,19 @@ impl<W> KeptError<'_, W> {
         self.error.get_or_insert(error);
         io::Error::new(kind, message)
     }
+}
+
+/// The occupancies and B factors `frame` states, which XYZ leaves out.
+fn site_omissions(frame: StructureView<'_>) -> [WriteOmission; 2] {
+    let stated = |values: Option<&[Option<f64>]>| {
+        usize::from(values.is_some_and(|values| values.iter().any(Option::is_some)))
+    };
+    [
+        WriteOmission::Occupancies {
+            structures: stated(frame.occupancies()),
+        },
+        WriteOmission::BFactors {
+            structures: stated(frame.b_factors()),
+        },
+    ]
 }
