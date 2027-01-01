@@ -84,13 +84,12 @@ impl PropertyColumn {
     }
 
     pub(super) fn validate(&self) -> Result<(), EditError> {
-        if let Self::Real { values, .. } = self {
-            if let Some(index) = values
+        if let Self::Real { values, .. } = self
+            && let Some(index) = values
                 .iter()
                 .position(|value| value.is_some_and(|value| !value.is_finite()))
-            {
-                return Err(EditError::non_finite_property(Some(index)));
-            }
+        {
+            return Err(EditError::non_finite_property(Some(index)));
         }
         Ok(())
     }

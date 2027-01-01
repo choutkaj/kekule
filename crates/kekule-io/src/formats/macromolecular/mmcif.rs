@@ -397,12 +397,11 @@ fn connection_partner(
     if let (Some(label), Some(author)) = (
         selector.label.alternate_location.as_deref(),
         selector.author.alternate_location.as_deref(),
-    ) {
-        if label != author {
-            conflict = Some(ConnectionResolutionReason::ConflictingSelectorValues {
-                selector: ConflictingSelector::LabelAndAuthorAlternateLocations,
-            });
-        }
+    ) && label != author
+    {
+        conflict = Some(ConnectionResolutionReason::ConflictingSelectorValues {
+            selector: ConflictingSelector::LabelAndAuthorAlternateLocations,
+        });
     }
     if let Some(reason) = conflict {
         return Ok(Err(reason));

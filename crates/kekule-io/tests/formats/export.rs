@@ -13,7 +13,7 @@ fn molecule(source: &str) -> Topology {
 }
 
 /// The molecular formula of `molecule` under its default perception.
-fn formula(molecule: &Topology) -> impl PartialEq + std::fmt::Debug {
+fn formula(molecule: &Topology) -> impl PartialEq + std::fmt::Debug + use<> {
     let perception = Perception::of(molecule).unwrap();
     molecular_formula(molecule, &perception).unwrap()
 }

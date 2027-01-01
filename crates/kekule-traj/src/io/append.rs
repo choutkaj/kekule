@@ -295,15 +295,15 @@ pub fn append_trajectory_with(
         .write(true)
         .open(path)
         .map_err(io)?;
-    if let Some(fingerprint) = &kept.fingerprint {
-        if !fingerprint.is_prefix_of_file(&mut file, &label)? {
-            return Err(index_mismatch(
-                TrajectoryIoOperation::Open,
-                format,
-                &label,
-                Reason::new("The file changed before it was cut."),
-            ));
-        }
+    if let Some(fingerprint) = &kept.fingerprint
+        && !fingerprint.is_prefix_of_file(&mut file, &label)?
+    {
+        return Err(index_mismatch(
+            TrajectoryIoOperation::Open,
+            format,
+            &label,
+            Reason::new("The file changed before it was cut."),
+        ));
     }
     // A file without anything complete is started again before the scan
     // polls the cancellation, which is therefore polled once more here,

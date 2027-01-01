@@ -250,7 +250,7 @@ impl AtomCorrespondence {
             .indices()
             .iter()
             .zip(&reference_paired)
-            .filter(|(_, &paired)| !paired)
+            .filter(|&(_, &paired)| !paired)
             .map(|(&index, _)| index)
             .collect();
         let unpaired = |selection: &AtomSelection, indices| {

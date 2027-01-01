@@ -469,13 +469,13 @@ impl ForceField {
         charges: ChargeMethod<'_>,
         partially: bool,
     ) -> Result<(ParameterizedTopology, UnassignedInteractions<AtomIndex>)> {
-        if let ChargeMethod::Supplied(supplied) = charges {
-            if !supplied.topology().shares_layout(&topology) {
-                return Err(ForceFieldError::new(
-                    ForceFieldErrorKind::Charges,
-                    "The supplied charges are for another topology.",
-                ));
-            }
+        if let ChargeMethod::Supplied(supplied) = charges
+            && !supplied.topology().shares_layout(&topology)
+        {
+            return Err(ForceFieldError::new(
+                ForceFieldErrorKind::Charges,
+                "The supplied charges are for another topology.",
+            ));
         }
         self.parameterize_with(topology, partially, charges)
     }
@@ -702,17 +702,18 @@ impl ForceField {
             )
         })?;
         let (charges, origin) = charges.into_parts();
-        if let Some(declared) = &self.charge_model {
-            if origin.model() == &NAGL && origin.model_id() != Some(declared.model_id()) {
-                return Err(ForceFieldError::new(
-                    ForceFieldErrorKind::ModelMismatch,
-                    format!(
-                        "The force field requires NAGL model {:?}. The charges are from {:?}.",
-                        declared.model_id(),
-                        origin.model_id().unwrap_or("an unnamed model")
-                    ),
-                ));
-            }
+        if let Some(declared) = &self.charge_model
+            && origin.model() == &NAGL
+            && origin.model_id() != Some(declared.model_id())
+        {
+            return Err(ForceFieldError::new(
+                ForceFieldErrorKind::ModelMismatch,
+                format!(
+                    "The force field requires NAGL model {:?}. The charges are from {:?}.",
+                    declared.model_id(),
+                    origin.model_id().unwrap_or("an unnamed model")
+                ),
+            ));
         }
         Ok(Some(ChargeAssignment { charges, origin }))
     }

@@ -240,7 +240,7 @@ fn a_bound_keeps_the_assignments_within_it() {
         let found = solve(&group, true, 1 << 20, bound).unwrap();
         let within = expected
             .iter()
-            .filter(|(_, &cost)| cost <= bound)
+            .filter(|&(_, &cost)| cost <= bound)
             .collect::<Vec<_>>();
         assert_eq!(found.len(), within.len(), "{group:?}");
         for assignment in &found {

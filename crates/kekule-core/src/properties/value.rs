@@ -51,10 +51,10 @@ impl PropertyValue {
     }
 
     pub(super) fn validate(&self) -> Result<(), EditError> {
-        if let Self::Real { value, .. } = self {
-            if !value.is_finite() {
-                return Err(EditError::non_finite_property(None));
-            }
+        if let Self::Real { value, .. } = self
+            && !value.is_finite()
+        {
+            return Err(EditError::non_finite_property(None));
         }
         Ok(())
     }

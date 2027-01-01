@@ -834,22 +834,21 @@ pub fn create_trajectory_writer_with(
         .create_new(true)
         .open(&temporary)
         .map_err(|error| io_context(TrajectoryIoOperation::Open, Some(format), &label, error))?;
-    if options.overwrite_policy == OverwritePolicy::Forbid {
-        if let Err(error) = require_hard_links(&temporary, |from, to| std::fs::hard_link(from, to))
-        {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(codec_context(
-                TrajectoryIoErrorKind::UnsupportedVariant,
-                TrajectoryIoOperation::Open,
-                Some(format),
-                &label,
-                Reason::new(
-                    "The destination's file system has no hard links. Writing without \
+    if options.overwrite_policy == OverwritePolicy::Forbid
+        && let Err(error) = require_hard_links(&temporary, |from, to| std::fs::hard_link(from, to))
+    {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(codec_context(
+            TrajectoryIoErrorKind::UnsupportedVariant,
+            TrajectoryIoOperation::Open,
+            Some(format),
+            &label,
+            Reason::new(
+                "The destination's file system has no hard links. Writing without \
                     overwriting needs them.",
-                ),
-            )
-            .with_source(error));
-        }
+            ),
+        )
+        .with_source(error));
     }
     let overwrite = options.overwrite_policy;
     let inner = match stream_writer(

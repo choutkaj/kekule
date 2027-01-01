@@ -118,7 +118,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .indices()
         .iter()
         .enumerate()
-        .filter(|(_, &index)| targets.contains(index))
+        .filter(|&(_, &index)| targets.contains(index))
         .map(|(k, _)| AtomIndex::new(k as u32));
     let scope = MinimizationScope::moving(AtomSelection::from_atoms(
         molecule.shared_topology(),

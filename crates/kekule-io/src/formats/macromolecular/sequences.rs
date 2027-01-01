@@ -228,10 +228,10 @@ fn read_schemes(
     for row in 0..table.row_count() {
         let asym_id = required(table, row, asym)?;
         let entity = optional(table, row, entity).and_then(|entity| indices.get(entity));
-        if let Some(&index) = entity {
-            if listed.insert(asym_id.to_owned()) {
-                instances.push((index, asym_id.to_owned()));
-            }
+        if let Some(&index) = entity
+            && listed.insert(asym_id.to_owned())
+        {
+            instances.push((index, asym_id.to_owned()));
         }
         let scheme = schemes.entry(asym_id.to_owned()).or_default();
         if scheme.author_chain_id.is_none() {

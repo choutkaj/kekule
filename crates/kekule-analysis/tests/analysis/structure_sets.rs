@@ -318,7 +318,7 @@ fn bits(values: &[f64]) -> Vec<u64> {
 }
 
 /// The values of an RMSF result, apart from the selection it was asked for.
-fn rmsf_values(result: &RmsfResult) -> impl Debug + PartialEq {
+fn rmsf_values(result: &RmsfResult) -> impl Debug + PartialEq + use<> {
     (
         bits(result.values()),
         result.observation_count(),
@@ -326,7 +326,7 @@ fn rmsf_values(result: &RmsfResult) -> impl Debug + PartialEq {
     )
 }
 
-fn contact_values(result: &ContactOccupancyResult) -> impl Debug + PartialEq {
+fn contact_values(result: &ContactOccupancyResult) -> impl Debug + PartialEq + use<> {
     (
         bits(result.contact_weights()),
         result.pairs().to_vec(),
@@ -338,7 +338,7 @@ fn contact_values(result: &ContactOccupancyResult) -> impl Debug + PartialEq {
 
 /// The values of a group contact result, apart from the groups it was
 /// asked for.
-fn group_contact_values(result: &GroupContactOccupancyResult) -> impl Debug + PartialEq {
+fn group_contact_values(result: &GroupContactOccupancyResult) -> impl Debug + PartialEq + use<> {
     (
         bits(result.contact_weights()),
         result.pairs().to_vec(),
@@ -401,7 +401,7 @@ impl Statistics {
     }
 
     /// Every value, bit for bit, for comparing two runs.
-    fn values(&self) -> impl Debug + PartialEq {
+    fn values(&self) -> impl Debug + PartialEq + use<> {
         (
             self.rmsf.each_ref().map(rmsf_values),
             contact_values(&self.contacts),
@@ -1058,7 +1058,7 @@ fn clusterings(
     subject: &Clustered<'_>,
     shapes: &[usize],
     visiting: &[usize],
-) -> impl Debug + PartialEq {
+) -> impl Debug + PartialEq + use<> {
     let atoms = all(subject.set.shared_topology());
     let members = subject.members();
     let weights = subject.weights();

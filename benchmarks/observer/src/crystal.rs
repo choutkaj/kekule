@@ -134,13 +134,11 @@ fn interpret(
                 if let (Some(id), Some(distance)) = (
                     block.item("_struct_conn.id"),
                     block.item("_struct_conn.pdbx_dist_value"),
-                ) {
-                    if let Some(distance) = distance
-                        .optional_text()
-                        .and_then(|text| text.parse::<f64>().ok())
-                    {
-                        stated.insert(id.text().to_owned(), distance);
-                    }
+                ) && let Some(distance) = distance
+                    .optional_text()
+                    .and_then(|text| text.parse::<f64>().ok())
+                {
+                    stated.insert(id.text().to_owned(), distance);
                 }
                 continue;
             };
@@ -167,13 +165,12 @@ fn interpret(
     } else {
         // `LINK` and `SSBOND` records state the distance in columns 74-78.
         for (line, record) in text.lines().enumerate() {
-            if record.starts_with("LINK  ") || record.starts_with("SSBOND") {
-                if let Some(distance) = record
+            if (record.starts_with("LINK  ") || record.starts_with("SSBOND"))
+                && let Some(distance) = record
                     .get(73..78.min(record.len()))
                     .and_then(|field| field.trim().parse::<f64>().ok())
-                {
-                    stated.insert(format!("line {}", line + 1), distance);
-                }
+            {
+                stated.insert(format!("line {}", line + 1), distance);
             }
         }
         let interpretation = pdb::parse(text)

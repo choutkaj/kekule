@@ -51,34 +51,34 @@ pub(crate) fn write_native_to<'a>(
         NativeContent::SourcedStructureSet(set, provenance) => Some((set.len(), provenance)),
         _ => None,
     };
-    if let Some((geometries, provenance)) = provenance {
-        if provenance.len() != geometries {
-            return Err(FormatError::write(
-                Format::Native,
-                DiagnosticKind::Inconsistent,
-                format!(
-                    "The structure set has {} and {}. Give one record per geometry.",
-                    format_args!(
-                        "{} {}",
-                        Count(geometries),
-                        if geometries == 1 {
-                            "geometry"
-                        } else {
-                            "geometries"
-                        }
-                    ),
-                    format_args!(
-                        "{} {}",
-                        Count(provenance.len()),
-                        if provenance.len() == 1 {
-                            "provenance record"
-                        } else {
-                            "provenance records"
-                        }
-                    ),
+    if let Some((geometries, provenance)) = provenance
+        && provenance.len() != geometries
+    {
+        return Err(FormatError::write(
+            Format::Native,
+            DiagnosticKind::Inconsistent,
+            format!(
+                "The structure set has {} and {}. Give one record per geometry.",
+                format_args!(
+                    "{} {}",
+                    Count(geometries),
+                    if geometries == 1 {
+                        "geometry"
+                    } else {
+                        "geometries"
+                    }
                 ),
-            ));
-        }
+                format_args!(
+                    "{} {}",
+                    Count(provenance.len()),
+                    if provenance.len() == 1 {
+                        "provenance record"
+                    } else {
+                        "provenance records"
+                    }
+                ),
+            ),
+        ));
     }
     // Readers reject provenance that names what its structure lacks, so it
     // is not written.

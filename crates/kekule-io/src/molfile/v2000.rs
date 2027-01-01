@@ -93,10 +93,9 @@ fn parse_counts_line(line: &str) -> Option<(usize, usize)> {
         return None;
     }
     if let (Some(atom_field), Some(bond_field)) = (ascii_field(line, 0, 3), ascii_field(line, 3, 6))
+        && let (Ok(atoms), Ok(bonds)) = (atom_field.trim().parse(), bond_field.trim().parse())
     {
-        if let (Ok(atoms), Ok(bonds)) = (atom_field.trim().parse(), bond_field.trim().parse()) {
-            return Some((atoms, bonds));
-        }
+        return Some((atoms, bonds));
     }
     let fields = line.split_whitespace().collect::<Vec<_>>();
     Some((fields.first()?.parse().ok()?, fields.get(1)?.parse().ok()?))
@@ -175,16 +174,15 @@ fn fixed_atom_coordinates(line: &str) -> Option<[f64; 3]> {
         // decimal digit of a large negative z coordinate. Read it rather
         // than silently truncating an otherwise valid number.
         ascii_field(line, 20, 31),
-    ) {
-        if let (Ok(x), Ok(y), Ok(z)) = (
-            x.trim().parse::<f64>(),
-            y.trim().parse::<f64>(),
-            z.trim().parse::<f64>(),
-        ) {
-            if x.is_finite() && y.is_finite() && z.is_finite() {
-                return Some([x, y, z]);
-            }
-        }
+    ) && let (Ok(x), Ok(y), Ok(z)) = (
+        x.trim().parse::<f64>(),
+        y.trim().parse::<f64>(),
+        z.trim().parse::<f64>(),
+    ) && x.is_finite()
+        && y.is_finite()
+        && z.is_finite()
+    {
+        return Some([x, y, z]);
     }
     None
 }
@@ -318,13 +316,13 @@ fn apply_atom_v2000_fields(
             atom.radical = Some(MolfileRadical::Doublet);
         }
     }
-    if let Some(code) = number(HYDROGEN_COUNT, "hydrogen-count code")? {
-        if !(0..=5).contains(&code) {
-            return Err(invalid(format!(
-                "The hydrogen-count code {code} of atom {} is not 0 to 5.",
-                atom_index + 1
-            )));
-        }
+    if let Some(code) = number(HYDROGEN_COUNT, "hydrogen-count code")?
+        && !(0..=5).contains(&code)
+    {
+        return Err(invalid(format!(
+            "The hydrogen-count code {code} of atom {} is not 0 to 5.",
+            atom_index + 1
+        )));
     }
     if let Some(code) = number(VALENCE, "valence code")? {
         atom.valence = match code {

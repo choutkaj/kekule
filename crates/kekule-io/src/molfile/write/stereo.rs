@@ -81,19 +81,19 @@ pub(super) fn project_molfile_stereo_bond_marks(
             .stereo_elements()
             .filter(|(_, element)| keeps(element))
         {
-            if let StereoElementKind::DoubleBond(stereo) = &element.kind {
-                if !has_double_bond_stereo(molecule, stereo.bond) {
-                    // A drawn alkene specifies E/Z in Molfile, so one without
-                    // stereo is written as explicitly unknown.
-                    projected.insert(
-                        stereo.bond,
-                        MolfileStereoBondProjection {
-                            from: bond_start(molecule, stereo.bond)?,
-                            kind: BondMarkKind::DoubleBondEither,
-                        },
-                    );
-                    added_unknown.insert(stereo.bond);
-                }
+            if let StereoElementKind::DoubleBond(stereo) = &element.kind
+                && !has_double_bond_stereo(molecule, stereo.bond)
+            {
+                // A drawn alkene specifies E/Z in Molfile, so one without
+                // stereo is written as explicitly unknown.
+                projected.insert(
+                    stereo.bond,
+                    MolfileStereoBondProjection {
+                        from: bond_start(molecule, stereo.bond)?,
+                        kind: BondMarkKind::DoubleBondEither,
+                    },
+                );
+                added_unknown.insert(stereo.bond);
             }
         }
     }

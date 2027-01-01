@@ -659,10 +659,10 @@ pub(super) fn block_space_groups(block: &MmcifBlock) -> Result<Vec<String>, Form
         "_space_group.name_H-M_alt",
     ] {
         let category = tag.split_once('.').expect("qualified tag").0;
-        if let Some(table) = block.category(category)? {
-            if let Some(name) = optional(&table, 0, tag) {
-                names.push(name.to_owned());
-            }
+        if let Some(table) = block.category(category)?
+            && let Some(name) = optional(&table, 0, tag)
+        {
+            names.push(name.to_owned());
         }
     }
     Ok(names)

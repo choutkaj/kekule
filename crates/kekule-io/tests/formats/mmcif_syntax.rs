@@ -28,19 +28,19 @@ fn mmcif_present_categories_missing_required_fields_reject_in_both_encodings() {
             let doc = mmcif::parse(SINGLE_SITE).unwrap();
             let mut s = String::from("data_x\n");
             for entry in doc.blocks()[0].entries() {
-                if let mmcif::MmcifEntry::Loop(table) = entry {
-                    if !table.tags()[0].starts_with(&format!("{category}.")) {
-                        s.push_str(&format!(
-                            "loop_\n{}\n{}\n",
-                            table.tags().join("\n"),
-                            table
-                                .row(0)
-                                .unwrap()
-                                .map(token)
-                                .collect::<Vec<_>>()
-                                .join(" ")
-                        ));
-                    }
+                if let mmcif::MmcifEntry::Loop(table) = entry
+                    && !table.tags()[0].starts_with(&format!("{category}."))
+                {
+                    s.push_str(&format!(
+                        "loop_\n{}\n{}\n",
+                        table.tags().join("\n"),
+                        table
+                            .row(0)
+                            .unwrap()
+                            .map(token)
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    ));
                 }
             }
             s

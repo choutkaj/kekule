@@ -55,14 +55,13 @@ impl TopologyEditor {
                         ..
                     }) => {
                         for (end, carrier) in [(*left, left_carrier), (*right, right_carrier)] {
-                            if matches!(carrier, StereoCarrier::ImplicitHydrogen) {
-                                if let Some(hydrogen) = added_by_parent
+                            if matches!(carrier, StereoCarrier::ImplicitHydrogen)
+                                && let Some(hydrogen) = added_by_parent
                                     .get(&end)
                                     .and_then(|hydrogens| hydrogens.first())
-                                {
-                                    *carrier = StereoCarrier::Atom(*hydrogen);
-                                    changed = true;
-                                }
+                            {
+                                *carrier = StereoCarrier::Atom(*hydrogen);
+                                changed = true;
                             }
                         }
                     }

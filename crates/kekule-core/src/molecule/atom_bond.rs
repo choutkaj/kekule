@@ -188,13 +188,12 @@ impl AtomRadical {
             (1, None) => Some(2),
             (_, multiplicity) => multiplicity,
         };
-        if let Some(multiplicity) = spin_multiplicity {
-            if multiplicity == 0
+        if let Some(multiplicity) = spin_multiplicity
+            && (multiplicity == 0
                 || multiplicity as u16 > electron_count as u16 + 1
-                || multiplicity % 2 == electron_count % 2
-            {
-                return None;
-            }
+                || multiplicity % 2 == electron_count % 2)
+        {
+            return None;
         }
         Some(Self {
             electron_count,

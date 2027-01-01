@@ -257,11 +257,11 @@ fn curated_biomolecules_round_trip_through_pdb() {
                 continue;
             }
         }
-        if let Ok(interpretation) = document.interpret_structure_set() {
-            if interpretation.structure_set().len() > 1 {
-                round_trip_structure_set(&interpretation, &label);
-                multi_model += 1;
-            }
+        if let Ok(interpretation) = document.interpret_structure_set()
+            && interpretation.structure_set().len() > 1
+        {
+            round_trip_structure_set(&interpretation, &label);
+            multi_model += 1;
         }
     }
     eprintln!(

@@ -525,25 +525,25 @@ impl Search {
         groups.sort();
         stereo.sort_unstable();
         let certificate = (certificate, stereo, groups);
-        if let Some((best, representative)) = &self.best {
-            if *best == certificate {
-                // Equal complete certificates prove a graph-and-stereo
-                // automorphism. Reuse it to avoid equivalent subtrees.
-                let mut permutation = vec![0; order.len()];
-                for (&from, &to) in representative.iter().zip(&order) {
-                    permutation[from] = to;
-                }
-                if permutation.iter().enumerate().any(|(from, &to)| from != to)
-                    && !self.automorphisms.contains(&permutation)
-                    && self
-                        .automorphisms
-                        .len()
-                        .saturating_add(1)
-                        .saturating_mul(order.len())
-                        <= MAX_CANONICAL_PENDING_LABELS
-                {
-                    self.automorphisms.push(permutation);
-                }
+        if let Some((best, representative)) = &self.best
+            && *best == certificate
+        {
+            // Equal complete certificates prove a graph-and-stereo
+            // automorphism. Reuse it to avoid equivalent subtrees.
+            let mut permutation = vec![0; order.len()];
+            for (&from, &to) in representative.iter().zip(&order) {
+                permutation[from] = to;
+            }
+            if permutation.iter().enumerate().any(|(from, &to)| from != to)
+                && !self.automorphisms.contains(&permutation)
+                && self
+                    .automorphisms
+                    .len()
+                    .saturating_add(1)
+                    .saturating_mul(order.len())
+                    <= MAX_CANONICAL_PENDING_LABELS
+            {
+                self.automorphisms.push(permutation);
             }
         }
         if self

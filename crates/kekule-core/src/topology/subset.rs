@@ -294,14 +294,13 @@ impl Topology {
                 .map(|(bond, _)| bond),
             _ => None,
         };
-        if let Some(chain) = chain_bond.and_then(|bond| self.cumulated_chain(bond)) {
-            if chain
+        if let Some(chain) = chain_bond.and_then(|bond| self.cumulated_chain(bond))
+            && chain
                 .bonds()
                 .iter()
                 .any(|&chain_bond| bond(chain_bond).is_none())
-            {
-                return None;
-            }
+        {
+            return None;
         }
         let carrier = |focus: AtomIndex, source| match source {
             StereoCarrier::Atom(source) if capped_hydrogen(focus, source) => {

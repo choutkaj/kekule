@@ -49,7 +49,7 @@ fn hidden_items_do_not_grow() {
         "crates without a count: {uncounted:?}"
     );
     let grown = (counts.iter())
-        .filter(|(name, &count)| count > allowed[*name])
+        .filter(|&(name, &count)| count > allowed[name])
         .map(|(name, count)| format!("{name}: {count} > {}", allowed[name]))
         .collect::<Vec<_>>();
     assert!(grown.is_empty(), "hidden items grew:\n{}", grown.join("\n"));

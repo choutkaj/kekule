@@ -75,10 +75,10 @@ impl Bits {
     }
 
     fn trim(&mut self) {
-        if !self.len.is_multiple_of(64) {
-            if let Some(last) = self.words.last_mut() {
-                *last &= (1u64 << (self.len % 64)) - 1;
-            }
+        if !self.len.is_multiple_of(64)
+            && let Some(last) = self.words.last_mut()
+        {
+            *last &= (1u64 << (self.len % 64)) - 1;
         }
     }
 
@@ -404,13 +404,13 @@ impl<'a> Evaluator<'a> {
         let value = resolver
             .resolve(&HostTerm { kind, text }, self.request(role))
             .map_err(|source| host_error(&term, span.clone(), source))?;
-        if let HostValue::Atoms(selection) = &value {
-            if selection.ensure_compatible(self.topology).is_err() {
-                return Err(AnalysisError::new(
-                    AnalysisErrorKind::HostTopologyMismatch { span },
-                    format!("The term {term:?} resolved to atoms of another topology layout."),
-                ));
-            }
+        if let HostValue::Atoms(selection) = &value
+            && selection.ensure_compatible(self.topology).is_err()
+        {
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::HostTopologyMismatch { span },
+                format!("The term {term:?} resolved to atoms of another topology layout."),
+            ));
         }
         Ok(value)
     }
