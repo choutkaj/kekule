@@ -39,6 +39,7 @@ mod perceived_bond_orders;
 mod residue_alternatives;
 mod residue_charges;
 mod residue_links;
+mod residue_names;
 mod sdf_records;
 mod sequence;
 mod sequences;
