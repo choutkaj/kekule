@@ -7,11 +7,13 @@ use std::sync::Arc;
 
 use kekule_chem::perception::Perception;
 use kekule_chem::smiles as smiles_api;
+use kekule_core::diagnostics::DiagnosticKind;
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::properties::PropertyValue;
 use kekule_core::stereo::{
     DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind,
+    TetrahedralOrientation, TetrahedralStereo,
 };
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
@@ -19,7 +21,7 @@ use kekule_core::units::Length;
 use kekule_io::sdf::SdfRead;
 use kekule_io::{molfile, sdf};
 
-use crate::support::{positions as test_positions, read_smiles};
+use crate::support::{molfile_failure, positions as test_positions, read_smiles, FailureStage};
 
 /// `topology`, which must hold exactly one molecule.
 fn exactly_one(topology: Topology, source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
@@ -691,4 +693,265 @@ fn mol_v3000_writer_round_trips_supported_metadata() {
         NonZeroU16::new(13)
     );
     assert_eq!(reparsed.atom_count(), 3);
+}
+
+#[test]
+fn molfile_coordinates_specify_e_z_only_at_locally_eligible_double_bonds() {
+    // RDKit 2026.03.3 assigns no E/Z to either propene and Z to the
+    // 3D isotopologue, whose 2H and methyl share a side. A flat drawing, like
+    // a conformation, gives E/Z only to a bond that can have it.
+    let together = DoubleBondStereo {
+        bond: BondIndex::new(0),
+        left: AtomIndex::new(0),
+        right: AtomIndex::new(1),
+        left_carrier: StereoCarrier::Atom(AtomIndex::new(3)),
+        right_carrier: StereoCarrier::Atom(AtomIndex::new(2)),
+        orientation: Some(DoubleBondOrientation::Together),
+    };
+    for (deuterium, methyl_z, expected) in [
+        (false, 0.1, vec![]),
+        (false, 0.0, vec![]),
+        (true, 0.1, vec![together.clone()]),
+        (true, 0.0, vec![together.clone()]),
+    ] {
+        let molecule = read_molfile(&drawn_propene(deuterium, methyl_z)).unwrap();
+        let double_bonds = molecule
+            .stereo_elements()
+            .map(|(_, element)| match &element.kind {
+                StereoElementKind::DoubleBond(stereo) => stereo.clone(),
+                other => panic!("expected double-bond stereo, found {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            double_bonds, expected,
+            "deuterium {deuterium}, z {methyl_z}"
+        );
+    }
+}
+
+#[test]
+fn mol_v3000_line_continuations_and_aromatic_bonds_localize_without_perception() {
+    let input = "\
+benzene-ish
+kekule
+
+  0  0  0  0  0  0            999 V3000
+M  V30 BEGIN CTAB
+M  V30 COUNTS 2 1 0 0 0
+M  V30 BEGIN ATOM
+M  V30 1 C 0.0 0.0 0.0 -
+M  V30 0
+M  V30 2 C 1.4 0.0 0.0 0
+M  V30 END ATOM
+M  V30 BEGIN BOND
+M  V30 1 4 1 2
+M  V30 END BOND
+M  V30 END CTAB
+M  END
+";
+
+    let small = read_molfile(input).expect("V3000 should parse");
+    let mol = small;
+
+    assert_eq!(
+        mol.bond(BondIndex::new(0)).expect("bond").order(),
+        BondOrder::Double
+    );
+}
+
+#[test]
+fn malformed_mol_v3000_fails_with_structured_kinds_and_lines() {
+    let cases = [
+        (
+            "bad counts",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS nope 0 0 0 0\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(6)),
+        ),
+        (
+            "count mismatch",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 2 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Inconsistent, Some(6)),
+        ),
+        (
+            "non-finite coordinates",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 1e999 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(8)),
+        ),
+        (
+            "bad endpoint",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 1 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::InvalidReference, Some(11)),
+        ),
+        (
+            "unsupported bond type",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 2 1 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 2 C 1 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 8 1 2\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Unsupported, Some(12)),
+        ),
+        (
+            "incomplete counts",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(6)),
+        ),
+        (
+            "zero atom index",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 0 C 0 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::InvalidValue, Some(8)),
+        ),
+        (
+            "duplicate bond index",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 3 2 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 2 C 1 0 0 0\nM  V30 3 C 2 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2\nM  V30 1 1 2 3\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Inconsistent, Some(14)),
+        ),
+        (
+            "duplicate counts",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(7)),
+        ),
+        (
+            "counts after atom section",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 END ATOM\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(6)),
+        ),
+        (
+            "duplicate atom section",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 BEGIN ATOM\nM  V30 END ATOM\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(12)),
+        ),
+        (
+            "duplicate bond section",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(12)),
+        ),
+        (
+            "record outside CTAB",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 NOTE=outside\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(5)),
+        ),
+        (
+            "malformed atom option",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0 BROKEN\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(8)),
+        ),
+        (
+            "duplicate atom option",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0 CHG=1 CHG=2\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(8)),
+        ),
+        (
+            "unsupported bond option",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 2 1 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 2 C 1 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2 TOPO=1\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Interpret, DiagnosticKind::Unsupported, Some(12)),
+        ),
+        (
+            "declared bonds without a BOND section",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 2 1 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 2 C 1 0 0 0\nM  V30 END ATOM\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(12)),
+        ),
+        (
+            "BOND section after COLLECTION",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN COLLECTION\nM  V30 MDLV30/HILITE ATOMS=(1 1)\nM  V30 END COLLECTION\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(13)),
+        ),
+        (
+            "duplicate bond option",
+            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 2 1 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 2 C 1 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2 CFG=1 CFG=1\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+            (FailureStage::Parse, DiagnosticKind::Syntax, Some(12)),
+        ),
+    ];
+
+    for (name, input, expected) in cases {
+        let failure = std::panic::catch_unwind(|| molfile_failure(input))
+            .unwrap_or_else(|_| panic!("{name} panicked"));
+        assert_eq!(failure, expected, "{name}");
+    }
+}
+
+#[test]
+fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
+    let mut molecule = kekule_core::topology::TopologyEditor::new();
+    let a = molecule
+        .add_atom(carbon())
+        .expect("atom identifier capacity");
+    molecule.push_stereo_element_unchecked(StereoElement::new(StereoElementKind::Tetrahedral(
+        TetrahedralStereo {
+            center: a,
+            carriers: [StereoCarrier::ImplicitHydrogen; 4],
+            orientation: Some(TetrahedralOrientation::Clockwise),
+        },
+    )));
+    let molecule = molecule.into_unchecked();
+    assert!(molfile::write_with(
+        &molecule,
+        &molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        }
+    )
+    .expect_err("invalid stereo element should be rejected")
+    .message()
+    .contains("needs coordinates"));
+
+    let mut molecule = kekule_core::topology::TopologyEditor::new();
+    let a = molecule
+        .add_atom(carbon())
+        .expect("atom identifier capacity");
+    let b = molecule
+        .add_atom(carbon())
+        .expect("atom identifier capacity");
+    let bond = molecule.add_bond(a, b, BondOrder::Double).expect("bond");
+    let left_carrier = molecule
+        .add_atom(carbon())
+        .expect("atom identifier capacity");
+    let right_carrier = molecule
+        .add_atom(carbon())
+        .expect("atom identifier capacity");
+    molecule
+        .add_bond(a, left_carrier, BondOrder::Single)
+        .expect("bond");
+    molecule
+        .add_bond(b, right_carrier, BondOrder::Single)
+        .expect("bond");
+    molecule
+        .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
+            DoubleBondStereo {
+                bond,
+                left: a,
+                right: b,
+                left_carrier: StereoCarrier::Atom(left_carrier),
+                right_carrier: StereoCarrier::Atom(right_carrier),
+                orientation: Some(DoubleBondOrientation::Together),
+            },
+        )))
+        .expect("double-bond stereo");
+    assert!(molfile::write_with(
+        &molecule.snapshot().0,
+        &molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        }
+    )
+    .expect_err("specified double-bond stereo should be rejected")
+    .message()
+    .contains("specified stereo"));
+
+    let element = molecule
+        .stereo_element_ids()
+        .next()
+        .expect("stereo element");
+    molecule
+        .remove_stereo_element(element)
+        .expect("remove stereo element");
+    molecule
+        .set_order_unsettled(bond, BondOrder::Quadruple)
+        .expect("bond");
+    assert!(molfile::write_with(
+        &molecule.snapshot().0,
+        &molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        }
+    )
+    .expect_err("quadruple should be rejected")
+    .message()
+    .contains("quadruple"));
 }

@@ -1,6 +1,7 @@
 //! Stereo that Molfile and SDF reads assemble from wedges, 3D tetrahedra and
 //! atropisomeric axes, and what the Molfile writers project from it.
 
+use crate::support::{rdkit_rp6306_atrop_molblock, read_sdf_molecules};
 use kekule_chem::smiles as smiles_api;
 use kekule_core::math::Point3;
 use kekule_core::stereo::{
@@ -8,9 +9,8 @@ use kekule_core::stereo::{
 };
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
+use kekule_io::molfile;
 use kekule_io::molfile::MolfileRead;
-use kekule_io::sdf::{SdfRead, SdfReadOptions};
-use kekule_io::{molfile, sdf};
 
 /// `topology`, which must hold exactly one molecule.
 fn exactly_one(topology: Topology, source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
@@ -56,12 +56,6 @@ fn rdkit_rp6306_atrop3_molblock() -> &'static str {
     )
 }
 
-fn rdkit_rp6306_atrop_molblock() -> &'static str {
-    include_str!(
-        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/RP-6306_atrop1.mol"
-    )
-}
-
 /// The one molecule of a Molfile and the read it came from.
 fn read_molfile_with_report(
     input: &str,
@@ -69,24 +63,6 @@ fn read_molfile_with_report(
     let read = molfile::read_record(input)?;
     let topology = exactly_one(read.structure.topology().clone(), "molfile")?;
     Ok((topology, read))
-}
-
-fn read_sdf_molecules(input: &str) -> Result<Vec<Topology>, Box<dyn std::error::Error>> {
-    read_sdf_records(input)?
-        .into_iter()
-        .map(|record| exactly_one(record.molfile.structure.topology().clone(), "SDF record"))
-        .collect::<Result<Vec<_>, _>>()
-}
-
-fn read_sdf_records(input: &str) -> Result<Vec<SdfRead>, Box<dyn std::error::Error>> {
-    read_sdf_records_with_options(input, SdfReadOptions::default())
-}
-
-fn read_sdf_records_with_options(
-    input: &str,
-    options: SdfReadOptions,
-) -> Result<Vec<SdfRead>, Box<dyn std::error::Error>> {
-    Ok(sdf::records_with(input.as_bytes(), &options).collect::<Result<_, _>>()?)
 }
 
 fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {

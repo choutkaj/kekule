@@ -38,7 +38,7 @@ fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
 use crate::components::ComponentLibrary;
 use crate::formats::macromolecular::Finding;
 use crate::formats::{
-    BondEvidence, ConnectivityOptions, CoordinationReading, SourceResidueId, SourceResiduePosition,
+    BondEvidence, ConnectivityOptions, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation,
 };
 use kekule_core::fixed_u32_id::FixedId;
@@ -687,46 +687,6 @@ const DIGLYCINE: &str = "
         C CA GLY A 2 4.0 2.6 0.0
         C C GLY A 2 5.5 2.6 0.0
         O O GLY A 2 6.1 3.6 0.0";
-
-#[test]
-fn coordination_read_as_a_dative_bond_leaves_a_backbone_atom_free_to_link() {
-    // A zinc that a `metalc` row binds to the N of glycine 2, the atom the
-    // peptide link joins.
-    let text = block(
-        &format!("{DIGLYCINE}\nZN ZN ZN B . 3.33 -0.6 0.0"),
-        "loop_\n_struct_conn.id\n_struct_conn.conn_type_id\n_struct_conn.ptnr1_label_asym_id\n_struct_conn.ptnr1_label_atom_id\n_struct_conn.ptnr1_label_seq_id\n_struct_conn.ptnr2_label_asym_id\n_struct_conn.ptnr2_label_atom_id\n_struct_conn.ptnr2_label_seq_id\nmetalc1 metalc A N 2 B ZN .\n",
-    )
-    .replace("HETATM", "ATOM");
-    let options = StructureInterpretOptions {
-        connectivity: ConnectivityOptions {
-            coordination: CoordinationReading::DativeBonds,
-            ..ConnectivityOptions::default()
-        },
-        ..StructureInterpretOptions::default()
-    };
-    let dative = crate::mmcif::parse(&text)
-        .unwrap()
-        .interpret_with(&options)
-        .unwrap();
-    assert!(dative.provenance().coordination().is_empty());
-    assert_eq!(dative.topology().molecule_count(), 1);
-    assert_eq!(order_between(&dative, "N", "ZN"), BondOrder::Dative);
-    let links = |result: &StructureInterpretation| {
-        bonds(result)
-            .into_iter()
-            .filter(|(_, _, _, evidence)| *evidence == BondEvidence::PolymerLink)
-            .map(|(a, b, _, _)| (a, b))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(links(&dative), [("C".to_owned(), "N".to_owned())]);
-
-    // Read as a record, the zinc is a molecule of its own beside the same
-    // dipeptide.
-    let recorded = interpret(&text);
-    assert_eq!(recorded.provenance().coordination().len(), 1);
-    assert_eq!(recorded.topology().molecule_count(), 2);
-    assert_eq!(links(&recorded), links(&dative));
-}
 
 #[test]
 fn polymer_links_require_bonding_distance() {

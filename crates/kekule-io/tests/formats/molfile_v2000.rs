@@ -8,11 +8,16 @@ use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::properties::PropertyValue;
+use kekule_core::stereo::{
+    DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind,
+};
 use kekule_core::structure::{Positions, Structure};
-use kekule_core::topology::{AtomIndex, Topology};
+use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule_core::units::Length;
 use kekule_io::sdf::{SdfDataField, SdfRead, SdfRecordSource};
 use kekule_io::{molfile, sdf};
+
+use crate::support::{molfile_failure, read_sdf_molecules, FailureStage};
 
 /// `topology`, which must hold exactly one molecule.
 fn exactly_one(topology: Topology, source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
@@ -302,4 +307,286 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
             assert_eq!(atom.atom_map(), NonZeroU32::new(index + 1));
         }
     }
+}
+
+#[test]
+fn sdf_v2000_rejects_v3000_and_bad_endpoints() {
+    let v3000 = "\
+V3000
+  kekule
+
+  0  0  0  0  0  0            999 V3000
+M  END
+$$$$
+";
+    let err = read_sdf_molecules(v3000).expect_err("V3000 should fail");
+    assert!(!err.to_string().is_empty());
+
+    let bad_endpoint = "\
+Bad
+  kekule
+
+  1  1  0  0  0  0            999 V2000
+    0.0000    0.0000    0.0000 C   0  0  0  0  0  0
+  1  2  1  0  0  0  0
+M  END
+$$$$
+";
+    let err = read_sdf_molecules(bad_endpoint).expect_err("bad endpoint should fail");
+    assert!(err.to_string().contains("but the atom block has"));
+}
+
+#[test]
+fn v2000_malformed_structural_fields_fail_with_structured_kinds_and_lines() {
+    let cases = [
+            (
+                "zero endpoint",
+                "Bad\nkekule\n\n  1  1  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n  0  1  1  0  0  0  0\nM  END\n",
+                (FailureStage::Parse, DiagnosticKind::InvalidReference, Some(6)),
+            ),
+            (
+                "non-ASCII counts",
+                "Bad\nkekule\n\né  1  0  0  0  0            999 V2000\nM  END\n",
+                (FailureStage::Parse, DiagnosticKind::Syntax, Some(4)),
+            ),
+            (
+                "non-ASCII atom",
+                "Bad\nkekule\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 Cé  0  0  0  0  0  0\nM  END\n",
+                (FailureStage::Parse, DiagnosticKind::Syntax, Some(5)),
+            ),
+            (
+                "truncated atom",
+                "Bad\nkekule\n\n  1  0  0  0  0  0            999 V2000\n0.0 C\nM  END\n",
+                (FailureStage::Parse, DiagnosticKind::Syntax, Some(5)),
+            ),
+            (
+                "non-ASCII bond",
+                "Bad\nkekule\n\n  1  1  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n  1  é  1  0\nM  END\n",
+                (FailureStage::Parse, DiagnosticKind::Syntax, Some(6)),
+            ),
+            (
+                "count over format limit",
+                "Bad\nkekule\n\n1000 0 V2000\nM  END\n",
+                (FailureStage::Parse, DiagnosticKind::InvalidValue, Some(4)),
+            ),
+            (
+                "inconsistent counts",
+                "Bad\nkekule\n\n  2  1  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nM  END\n",
+                (FailureStage::Parse, DiagnosticKind::Syntax, Some(6)),
+            ),
+            (
+                "truncated M record",
+                "Bad\nkekule\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nM  CHG  2   1   1\nM  END\n",
+                (FailureStage::Parse, DiagnosticKind::Syntax, Some(6)),
+            ),
+            (
+                "zero M-record atom",
+                "Bad\nkekule\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nM  CHG  1   0   1\nM  END\n",
+                (FailureStage::Parse, DiagnosticKind::InvalidReference, Some(6)),
+            ),
+        ];
+
+    for (name, input, expected) in cases {
+        let failure = std::panic::catch_unwind(|| molfile_failure(input))
+            .unwrap_or_else(|_| panic!("{name} panicked"));
+        assert_eq!(failure, expected, "{name}");
+    }
+}
+
+#[test]
+fn sdf_v2000_aromatic_source_is_localized_without_perception() {
+    let input = "\
+Benzene-ish
+  kekule
+
+  2  1  0  0  0  0            999 V2000
+    0.0000    0.0000    0.0000 C   0  0  0  0  0  0
+    1.0000    0.0000    0.0000 C   0  0  0  0  0  0
+  1  2  4  0  0  0  0
+M  END
+$$$$
+";
+
+    let molecules = read_sdf_molecules(input).expect("record should parse");
+    let mol = &molecules[0];
+
+    assert_eq!(
+        mol.bond(BondIndex::new(0)).expect("bond exists").order(),
+        BondOrder::Double
+    );
+}
+
+#[test]
+fn mol_v2000_preserves_coordinates_charges_isotopes_radicals_and_atom_maps() {
+    let input = "\
+charged radical
+kekule benchmark
+metadata fixture
+  2  1  0  0  0  0            999 V2000
+    0.1000    0.2000    0.3000 N   0  0  0  0  0  0  0  0  0  7  0  0
+    1.4000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+  1  2  1  0  0  0  0
+M  CHG  1   1   1
+M  ISO  1   2  13
+M  RAD  1   1   2
+M  END
+";
+
+    let small = read_molfile(input).expect("mol should parse");
+    let atom0 = small.atom(AtomIndex::new(0)).expect("atom exists");
+    let atom1 = small.atom(AtomIndex::new(1)).expect("atom exists");
+    assert_eq!(atom0.formal_charge(), 1);
+    assert_eq!(atom0.radical(), AtomRadical::new(1, Some(2)));
+    assert_eq!(atom0.atom_map(), NonZeroU32::new(7));
+    assert_eq!(atom1.isotope(), NonZeroU16::new(13));
+    assert_eq!(small.atom_count(), 2);
+}
+
+#[test]
+fn v2000_atom_block_charge_code_four_preserves_a_doublet_radical() {
+    let input = "\
+doublet
+kekule
+
+  1  0  0  0  0  0            999 V2000
+    0.0000    0.0000    0.0000 C   0  4  0  0  0  0  0  0  0  0  0  0
+M  END
+";
+
+    let molecule = read_molfile(input).expect("atom-block doublet radical should parse");
+    let atom = molecule.atom(AtomIndex::new(0)).expect("radical atom");
+    assert_eq!(atom.formal_charge(), 0);
+    assert_eq!(atom.radical(), AtomRadical::new(1, Some(2)));
+}
+
+#[test]
+fn v2000_charge_and_radical_properties_replace_all_legacy_values() {
+    let prefix = "precedence\nkekule\n\n  3  2  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  3  0  0  0  0\n    1.0000    0.0000    0.0000 C   0  5  0  0  0  0\n    2.0000    0.0000    0.0000 C   0  4  0  0  0  0\n  1  2  1  0\n  2  3  1  0\n";
+    for (properties, expected) in [
+        ("M  CHG  1   1  -1\n", [(-1, None), (0, None), (0, None)]),
+        (
+            "M  RAD  1   1   1\n",
+            [(0, AtomRadical::new(2, Some(1))), (0, None), (0, None)],
+        ),
+        ("M  RAD  1   3   0\n", [(0, None); 3]),
+    ] {
+        let molecule = read_molfile(&format!("{prefix}{properties}M  END\n")).unwrap();
+        let observed = molecule
+            .atoms()
+            .map(|(_, atom)| (atom.formal_charge(), atom.radical()))
+            .collect::<Vec<_>>();
+        assert_eq!(observed, expected, "{properties}");
+    }
+
+    let entries = [
+        "M  CHG  1   1   1",
+        "M  CHG  1   2  -1",
+        "M  RAD  1   1   2",
+        "M  RAD  1   3   3",
+    ];
+    for order in [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1]] {
+        let properties = order.map(|i| entries[i]).join("\n");
+        let molecule = read_molfile(&format!("{prefix}{properties}\nM  END\n")).unwrap();
+        let observed = molecule
+            .atoms()
+            .map(|(_, atom)| (atom.formal_charge(), atom.radical()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            observed,
+            [
+                (1, AtomRadical::new(1, Some(2))),
+                (-1, None),
+                (0, AtomRadical::new(2, Some(3)))
+            ],
+            "{properties}"
+        );
+    }
+}
+
+#[test]
+fn v2000_rejects_unsupported_stereo_and_bond_representations() {
+    for bond_line in ["  1  2  1  3  0  0  0", "  1  2  2  4  0  0  0"] {
+        let input = format!(
+                "bad stereo\nkekule\n\n  2  1  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n    1.0000    0.0000    0.0000 C   0  0  0  0  0  0\n{bond_line}\nM  END\n"
+            );
+        assert!(read_molfile(&input).is_err());
+    }
+
+    let mut molecule = kekule_core::topology::TopologyEditor::new();
+    let a = molecule
+        .add_atom(carbon())
+        .expect("atom identifier capacity");
+    let b = molecule
+        .add_atom(carbon())
+        .expect("atom identifier capacity");
+    let bond = molecule.add_bond(a, b, BondOrder::Double).expect("bond");
+    let left_carrier = molecule
+        .add_atom(carbon())
+        .expect("atom identifier capacity");
+    let right_carrier = molecule
+        .add_atom(carbon())
+        .expect("atom identifier capacity");
+    molecule
+        .add_bond(a, left_carrier, BondOrder::Single)
+        .expect("bond");
+    molecule
+        .add_bond(b, right_carrier, BondOrder::Single)
+        .expect("bond");
+    molecule
+        .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
+            DoubleBondStereo {
+                bond,
+                left: a,
+                right: b,
+                left_carrier: StereoCarrier::Atom(left_carrier),
+                right_carrier: StereoCarrier::Atom(right_carrier),
+                orientation: Some(DoubleBondOrientation::Opposite),
+            },
+        )))
+        .expect("double-bond stereo");
+    let mut molecule = molecule.into_unchecked();
+    assert!(molfile::write_with(
+        &molecule,
+        &molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        }
+    )
+    .expect_err("specified double-bond stereo should be rejected")
+    .message()
+    .contains("Molfile stereo needs coordinates"));
+
+    let element = molecule
+        .stereo_element_ids()
+        .next()
+        .expect("stereo element");
+    edit(&mut molecule, |editor| {
+        editor
+            .remove_stereo_element(element)
+            .expect("remove stereo element");
+    });
+    edit(&mut molecule, |editor| {
+        editor
+            .set_order_unsettled(bond, BondOrder::Quadruple)
+            .expect("bond");
+    });
+    assert!(molfile::write_with(
+        &molecule,
+        &molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        }
+    )
+    .expect_err("quadruple bond should be rejected")
+    .message()
+    .contains("quadruple"));
+}
+
+/// Applies a structural edit to a published test topology in place, without
+/// publication's checks.
+fn edit<R>(molecule: &mut Topology, edit: impl FnOnce(&mut TopologyEditor) -> R) -> R {
+    let mut editor = molecule.clone().into_editor();
+    let result = edit(&mut editor);
+    *molecule = editor.into_unchecked();
+    result
 }

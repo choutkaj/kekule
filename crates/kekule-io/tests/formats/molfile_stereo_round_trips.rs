@@ -11,7 +11,7 @@ use kekule_core::structure::Structure;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
 use kekule_io::molfile;
 
-use crate::support::{positions as test_positions, read_smiles};
+use crate::support::{positions as test_positions, rdkit_rp6306_atrop_molblock, read_smiles};
 
 /// `topology`, which must hold exactly one molecule.
 fn exactly_one(topology: Topology, source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
@@ -39,12 +39,6 @@ fn read_molfile_with_report(
 
 fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
     Ok(Perception::of(molecule)?)
-}
-
-fn rdkit_rp6306_atrop_molblock() -> &'static str {
-    include_str!(
-        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/RP-6306_atrop1.mol"
-    )
 }
 
 /// A V2000 tetrahedron of `symbol` with V2000 charge code `charge_code`,

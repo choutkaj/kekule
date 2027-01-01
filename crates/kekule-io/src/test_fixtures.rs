@@ -3,17 +3,13 @@
 //!
 //! Tests import what they use by name; nothing here is glob-imported.
 
+use crate::molfile;
 use crate::molfile::MolfileRead;
-use crate::sdf::{SdfRead, SdfReadOptions};
-use crate::{molfile, sdf};
 use kekule_chem::perception::Perception;
 use kekule_chem::smiles as smiles_api;
-use kekule_core::diagnostics::DiagnosticKind;
-use kekule_core::diagnostics::FormatStage;
 use kekule_core::math::Point3;
-use kekule_core::molecule::{Atom, BondOrder, Element};
 use kekule_core::structure::Positions;
-use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
+use kekule_core::topology::Topology;
 use std::sync::Arc;
 
 /// The mmCIF writer issue of a failed format operation.
@@ -26,10 +22,6 @@ pub(crate) fn mmcif_issue<T>(
         .cloned()
 }
 
-pub(crate) fn carbon() -> Atom {
-    Atom::new(Element::from_symbol("C").expect("carbon should be available"))
-}
-
 pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
     Ok(smiles_api::read(input)?)
 }
@@ -38,42 +30,9 @@ pub(crate) fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::e
     Ok(Perception::of(molecule)?)
 }
 
-/// Applies a structural edit to a published test topology in place, without
-/// publication's checks.
-pub(crate) fn edit<R>(molecule: &mut Topology, edit: impl FnOnce(&mut TopologyEditor) -> R) -> R {
-    let mut editor = molecule.clone().into_editor();
-    let result = edit(&mut editor);
-    *molecule = editor.into_unchecked();
-    result
-}
-
 pub(crate) fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
     let topology = molfile::read(input)?.shared_topology();
     exactly_one(Arc::unwrap_or_clone(topology), "molfile")
-}
-
-/// The stage at which malformed input fails.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FailureStage {
-    Parse,
-    Interpret,
-}
-
-/// Where a malformed Molfile fails: its stage, diagnostic kind, and line.
-pub(crate) fn molfile_failure(input: &str) -> (FailureStage, DiagnosticKind, Option<usize>) {
-    let error = molfile::read_record(input).expect_err("malformed Molfile must fail");
-    match error.stage() {
-        FormatStage::Parse => (
-            FailureStage::Parse,
-            error.kind(),
-            Some(error.location().unwrap().line()),
-        ),
-        _ => (
-            FailureStage::Interpret,
-            error.kind(),
-            error.location().map(|location| location.line()),
-        ),
-    }
 }
 
 /// The one molecule of a Molfile and the read it came from.
@@ -83,24 +42,6 @@ pub(crate) fn read_molfile_with_report(
     let read = molfile::read_record(input)?;
     let topology = exactly_one(read.structure.topology().clone(), "molfile")?;
     Ok((topology, read))
-}
-
-pub(crate) fn read_sdf_records(input: &str) -> Result<Vec<SdfRead>, Box<dyn std::error::Error>> {
-    read_sdf_records_with_options(input, SdfReadOptions::default())
-}
-
-pub(crate) fn read_sdf_records_with_options(
-    input: &str,
-    options: SdfReadOptions,
-) -> Result<Vec<SdfRead>, Box<dyn std::error::Error>> {
-    Ok(sdf::records_with(input.as_bytes(), &options).collect::<Result<_, _>>()?)
-}
-
-pub(crate) fn read_sdf_molecules(input: &str) -> Result<Vec<Topology>, Box<dyn std::error::Error>> {
-    read_sdf_records(input)?
-        .into_iter()
-        .map(|record| exactly_one(record.molfile.structure.topology().clone(), "SDF record"))
-        .collect::<Result<Vec<_>, _>>()
 }
 
 /// `topology`, which must hold exactly one molecule.
@@ -126,36 +67,8 @@ impl MolfileInterpretationTestExt for MolfileRead {
     }
 }
 
-pub(crate) fn element_atom(symbol: &str) -> Atom {
-    Atom::new(Element::from_symbol(symbol).expect("test element should be available"))
-}
-
 pub(crate) fn test_positions(points: Vec<Point3>) -> Positions {
     Positions::from_angstrom(points).expect("finite test positions")
-}
-
-pub(crate) fn tetrahedral_marked_graph() -> (TopologyEditor, AtomIndex, Vec<AtomIndex>, BondIndex) {
-    let mut mol = TopologyEditor::new();
-    let center = mol.add_atom(carbon()).expect("atom identifier capacity");
-    let carriers = ["F", "Cl", "Br", "I"]
-        .into_iter()
-        .map(element_atom)
-        .map(|atom| mol.add_atom(atom).expect("atom identifier capacity"))
-        .collect::<Vec<_>>();
-    let mut bonds = Vec::new();
-    for carrier in &carriers {
-        bonds.push(
-            mol.add_bond(center, *carrier, BondOrder::Single)
-                .expect("tetrahedral carrier bond"),
-        );
-    }
-    (mol, center, carriers, bonds[0])
-}
-
-pub(crate) fn rdkit_rp6306_atrop_molblock() -> &'static str {
-    include_str!(
-        "../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/RP-6306_atrop1.mol"
-    )
 }
 
 // Test-only re-encoding of focused source fixtures. No chemistry is generated.

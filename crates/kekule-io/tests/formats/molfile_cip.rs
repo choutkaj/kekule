@@ -1,5 +1,6 @@
 //! CIP descriptors of stereo read from Molfiles, checked against RDKit.
 
+use crate::support::rdkit_rp6306_atrop_molblock;
 use kekule_chem::perception::Perception;
 use kekule_chem::stereo::cip::{CipAssignment, CipAssignmentReport};
 use kekule_core::stereo::{StereoDescriptor, StereoElementId};
@@ -40,12 +41,6 @@ kekule
   1  4  1  0  0  0  0
 M  END
 "
-}
-
-fn rdkit_rp6306_atrop_molblock() -> &'static str {
-    include_str!(
-        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/RP-6306_atrop1.mol"
-    )
 }
 
 fn rdkit_rp6306_atrop3_molblock() -> &'static str {
