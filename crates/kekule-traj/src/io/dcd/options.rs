@@ -211,6 +211,7 @@ impl DcdWriteOptions {
         StatePolicies {
             carries,
             geometry_metadata: self.geometry_metadata,
+            annotations: self.geometry_metadata,
             properties: self.properties,
             cell: self.cell,
         }

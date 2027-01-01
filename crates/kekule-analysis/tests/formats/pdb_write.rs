@@ -603,7 +603,7 @@ fn structure_sets_write_one_model_per_geometry() {
 }
 
 #[test]
-fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
+fn timed_structure_sets_write_models_and_leave_out_their_times() {
     let topology = Arc::new(smiles::read("C").unwrap());
     let positions = |x: f64| Positions::from_angstrom(vec![Point3::new(x, 0.0, 0.0)]).unwrap();
     let scan = StructureSet::from_geometries(
@@ -617,7 +617,12 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
         }),
     )
     .unwrap();
-    let error = pdb::write(&scan).unwrap_err();
+    // Times are left out by default, and refused on request.
+    let refusing = PdbWriteOptions {
+        annotations: UnrepresentablePolicy::Fail,
+        ..PdbWriteOptions::default()
+    };
+    let error = pdb::write_with(&scan, &refusing).unwrap_err();
     assert!(matches!(
         issue(&error),
         PdbWriteErrorKind::UnrepresentableGeometry {
@@ -627,13 +632,9 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
     ));
     assert_eq!(
         error.to_string(),
-        "Cannot write the PDB output. The time of geometry 1 has no PDB representation."
+        "Cannot write the PDB output. The time of geometry 1 has no PDB representation. Allow omitting it to write the rest."
     );
-    let options = PdbWriteOptions {
-        geometry_metadata: UnrepresentablePolicy::Omit,
-        ..PdbWriteOptions::default()
-    };
-    let (written, report) = pdb::write_with(&scan, &options).unwrap();
+    let (written, report) = pdb::write(&scan).unwrap();
     assert_eq!(
         report.omissions,
         [WriteOmission::GeometryState {
@@ -668,11 +669,11 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
         assert_eq!(geometry.positions(), source.positions());
     }
 
-    // An MD step fails, and a lone geometry fails on its own.
+    // An MD step is refused on request too, and a lone geometry on its own.
     let mut step = Geometry::new(positions(0.0));
     step.set_step(Some(3));
     let history = StructureSet::from_geometries(topology, [step]).unwrap();
-    let error = pdb::write(&history).unwrap_err();
+    let error = pdb::write_with(&history, &refusing).unwrap_err();
     assert!(matches!(
         issue(&error),
         PdbWriteErrorKind::UnrepresentableGeometry {
@@ -681,7 +682,7 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
         }
     ));
     let lone = history.get(0).unwrap();
-    let error = pdb::write(pdb::PdbSource::structure(&lone)).unwrap_err();
+    let error = pdb::write_with(pdb::PdbSource::structure(&lone), &refusing).unwrap_err();
     assert_eq!(
         error.detail(),
         Some(&FormatErrorDetail::UnrepresentableState(
@@ -690,9 +691,9 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
     );
     assert_eq!(
         error.to_string(),
-        "Cannot write the PDB output. The MD step of the structure has no PDB representation."
+        "Cannot write the PDB output. The MD step of the structure has no PDB representation. Allow omitting it to write the rest."
     );
-    let (_, report) = pdb::write_with(pdb::PdbSource::structure(&lone), &options).unwrap();
+    let (_, report) = pdb::write(pdb::PdbSource::structure(&lone)).unwrap();
     assert_eq!(
         report.omissions,
         [WriteOmission::GeometryState {
@@ -713,18 +714,18 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
     let error = pdb::write(&moving).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "Cannot write the PDB output. The velocities of geometry 1 have no PDB representation."
+        "Cannot write the PDB output. The velocities of geometry 1 have no PDB representation. Allow omitting them to write the rest."
     );
     let lone = moving.get(0).unwrap();
     let error = pdb::write(pdb::PdbSource::structure(&lone)).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "Cannot write the PDB output. The velocities of the structure have no PDB representation."
+        "Cannot write the PDB output. The velocities of the structure have no PDB representation. Allow omitting them to write the rest."
     );
 
     // An empty structure set is no entry.
     let empty = StructureSet::new(smiles::read("C").unwrap());
-    let error = pdb::write_with(&empty, &options).unwrap_err();
+    let error = pdb::write(&empty).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert!(matches!(
         issue(&error),

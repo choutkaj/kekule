@@ -53,9 +53,11 @@ const SDF_CARRIES: Carries = Carries {
 /// The geometry's own properties follow the data fields, a field per value
 /// named by its key: an integer or a boolean (`true`, `false`) as text, a
 /// real in the shortest decimal text that reads back to it, and a string as
-/// it is. A geometry's time and MD step, and the velocities, forces,
-/// occupancies, and B factors of a geometry or structure, fail unless
-/// [`MolfileWriteOptions::geometry_metadata`] omits them. Per-atom
+/// it is. A geometry's time and MD step, and the occupancies and B factors
+/// of a geometry or structure, are left out and reported unless
+/// [`MolfileWriteOptions::annotations`] refuses them; velocities and forces
+/// fail unless [`MolfileWriteOptions::geometry_metadata`] omits them. The
+/// topology's properties, per-atom
 /// properties, a key that is no data field name (an empty or padded key, or
 /// one with angle brackets or line breaks), and a value SDF cannot carry (an
 /// empty or space-padded string, or one SDF cannot frame) fail unless

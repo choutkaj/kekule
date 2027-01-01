@@ -172,11 +172,13 @@ pub enum PdbWriteErrorKind {
         atoms: [AtomIndex; 2],
     },
     /// The 1-based geometry `geometry` of a structure set has state PDB cannot
-    /// carry, with [`PdbWriteOptions::geometry_metadata`] set to fail.
+    /// carry, with [`PdbWriteOptions::geometry_metadata`],
+    /// [`PdbWriteOptions::annotations`], or [`PdbWriteOptions::properties`]
+    /// set to fail.
     UnrepresentableGeometry {
         /// The 1-based geometry number.
         geometry: usize,
-        /// The state; see [`PdbWriteOptions::geometry_metadata`].
+        /// The state.
         field: GeometryField,
     },
     /// The structure set has no geometries.

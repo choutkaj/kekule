@@ -455,6 +455,7 @@ fn state_policies_fail_or_omit_what_a_format_cannot_carry() {
 
     let omitting = StatePolicies {
         geometry_metadata: UnrepresentablePolicy::Omit,
+        annotations: UnrepresentablePolicy::Omit,
         ..cell_omitted
     };
     let omitted = |field| WriteOmission::GeometryState {

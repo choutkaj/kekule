@@ -93,13 +93,17 @@ pub struct XyzWriteOptions {
     /// The periodic cell of a structure, geometry, or frame, which XYZ cannot
     /// carry; by default one with a cell fails to write.
     pub cell: UnrepresentablePolicy,
-    /// The state of a geometry or frame beyond positions, cells, and
-    /// properties, which XYZ cannot carry: its time, step, velocities, and
-    /// forces. By default one with any of them fails to write. Occupancies
-    /// and B factors, for which XYZ has no column, are left out and reported
-    /// under every policy.
+    /// The velocities and forces of a geometry or frame, which XYZ cannot
+    /// carry. By default one with either fails to write.
     pub geometry_metadata: UnrepresentablePolicy,
-    /// The atom, bond, and own properties of a structure, geometry, or frame,
+    /// A geometry's or frame's time and MD step, which XYZ cannot carry. By
+    /// default the writer leaves them out and the report names each;
+    /// [`UnrepresentablePolicy::Fail`] refuses them. Occupancies and B
+    /// factors, for which XYZ has no column, are left out and reported under
+    /// every policy.
+    pub annotations: UnrepresentablePolicy,
+    /// The properties of the topology, and the atom, bond, and own properties
+    /// of a structure, geometry, or frame,
     /// which XYZ cannot carry; by default one with any of them fails to
     /// write.
     pub properties: UnrepresentablePolicy,
@@ -113,6 +117,7 @@ impl Default for XyzWriteOptions {
             comment: "written by kekule".into(),
             cell: UnrepresentablePolicy::Fail,
             geometry_metadata: UnrepresentablePolicy::Fail,
+            annotations: UnrepresentablePolicy::Omit,
             properties: UnrepresentablePolicy::Fail,
         }
     }
@@ -161,6 +166,7 @@ impl XyzWriteOptions {
         StatePolicies {
             carries,
             geometry_metadata: self.geometry_metadata,
+            annotations: self.annotations,
             properties: self.properties,
             cell: self.cell,
         }

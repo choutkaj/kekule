@@ -92,7 +92,7 @@ pub enum PdbChainIdPolicy {
 /// The default fails on every state PDB cannot carry. Identifiers that do
 /// not fit their columns always fail, since shortening them would change
 /// which atoms a reader identifies; only [`Self::chain_ids`] relaxes this.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PdbWriteOptions {
     /// Geometry state PDB cannot carry, of a structure, a structure set, or
     /// a trajectory frame. PDB models have no order, so by default writing
@@ -102,9 +102,13 @@ pub struct PdbWriteOptions {
     /// writes without them and reports a [`WriteOmission::GeometryState`]
     /// per field.
     pub geometry_metadata: UnrepresentablePolicy,
-    /// Properties PDB cannot carry: a structure's per-atom and own
-    /// properties, and the properties and columns of a structure set or a
-    /// geometry's set. By default any fails to write; under
+    /// A geometry's time and MD step, which PDB cannot carry; occupancies
+    /// and B factors it carries. By default the writer leaves them out and
+    /// the report names each; [`UnrepresentablePolicy::Fail`] refuses them.
+    pub annotations: UnrepresentablePolicy,
+    /// Properties PDB cannot carry: the topology's properties, a structure's
+    /// per-atom and own properties, and the properties and columns of a
+    /// structure set or a geometry's set. By default any fails to write; under
     /// [`UnrepresentablePolicy::Omit`] the report names each
     /// ([`WriteOmission::GeometryState`]).
     pub properties: UnrepresentablePolicy,
@@ -152,12 +156,29 @@ pub struct PdbWriteOptions {
     pub dictionary: Option<Arc<ComponentDictionary>>,
 }
 
+impl Default for PdbWriteOptions {
+    fn default() -> Self {
+        Self {
+            geometry_metadata: UnrepresentablePolicy::Fail,
+            annotations: UnrepresentablePolicy::Omit,
+            properties: UnrepresentablePolicy::Fail,
+            cell: UnrepresentablePolicy::Fail,
+            implicit_hydrogens: UnrepresentablePolicy::Fail,
+            chemistry: UnrepresentablePolicy::Fail,
+            chain_ids: PdbChainIdPolicy::default(),
+            components: None,
+            dictionary: None,
+        }
+    }
+}
+
 impl PdbWriteOptions {
     /// The policies for the state of one structure.
     const fn state_policies(&self) -> StatePolicies {
         StatePolicies {
             carries: PDB_CARRIES,
             geometry_metadata: self.geometry_metadata,
+            annotations: self.annotations,
             properties: self.properties,
             cell: self.cell,
         }
@@ -333,8 +354,13 @@ pub(crate) fn write_pdb_to<'a>(
             let unrepresentable = |(geometry, field)| {
                 fail(PdbWriteErrorKind::UnrepresentableGeometry { geometry, field })
             };
-            record_multi_model_structure_set(set, options.geometry_metadata, &mut omissions)
-                .map_err(unrepresentable)?;
+            record_multi_model_structure_set(
+                set,
+                options.geometry_metadata,
+                options.annotations,
+                &mut omissions,
+            )
+            .map_err(unrepresentable)?;
             record_structure_set_properties(set, options.properties, &mut omissions)
                 .map_err(unrepresentable)?;
             let views = set.iter().collect();

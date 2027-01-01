@@ -2,11 +2,12 @@
 //! (SMILES and Molfile CTABs), and the checks of geometry state a format
 //! cannot carry.
 use kekule_core::diagnostics::{
-    frame_fields, property_fields, structure_omission, DiagnosticKind, Format, FormatError,
-    FormatErrorDetail, GeometryField, Omissions, StatePolicies, UnrepresentablePolicy, WriteErrors,
-    WriteOmission,
+    frame_fields, omit_remedy, property_fields, structure_omission, DiagnosticKind, Format,
+    FormatError, FormatErrorDetail, GeometryField, Omissions, StatePolicies, UnrepresentablePolicy,
+    WriteErrors, WriteOmission,
 };
 use kekule_core::structure::{StructureSet, StructureView};
+use kekule_core::topology::Topology;
 
 pub(crate) const MOLFILE_WRITE: WriteErrors = WriteErrors::new(Format::Molfile);
 
@@ -17,16 +18,53 @@ pub(crate) fn check_geometry_state(
     view: StructureView<'_>,
     policies: StatePolicies,
 ) -> Result<Vec<WriteOmission>, FormatError> {
-    policies.check(view).map_err(|field| {
-        let verb = field.verb();
-        let message = format!("The {field} of the structure {verb} no {format} representation.");
-        FormatError::write(format, DiagnosticKind::Unsupported, message)
-            .with_detail(FormatErrorDetail::UnrepresentableState(field))
-    })
+    let mut omissions = policies
+        .check(view)
+        .map_err(|field| unrepresentable(format, field, "of the structure "))?;
+    omissions.extend(check_topology_properties(
+        format,
+        view.topology(),
+        policies.properties,
+    )?);
+    Ok(omissions)
+}
+
+/// Checks the properties of a written `topology`, which formats other than
+/// the native one cannot carry, under the properties policy.
+pub(crate) fn check_topology_properties(
+    format: Format,
+    topology: &Topology,
+    policy: UnrepresentablePolicy,
+) -> Result<Option<WriteOmission>, FormatError> {
+    if topology.properties().is_empty() {
+        return Ok(None);
+    }
+    if policy == UnrepresentablePolicy::Fail {
+        return Err(unrepresentable(
+            format,
+            GeometryField::TopologyProperties,
+            "",
+        ));
+    }
+    Ok(Some(structure_omission(
+        GeometryField::TopologyProperties,
+        1,
+    )))
+}
+
+/// The error for `field` that `format` cannot carry, `of` naming whose it is
+/// (`"of the structure "`, or empty).
+fn unrepresentable(format: Format, field: GeometryField, of: &str) -> FormatError {
+    let verb = field.verb();
+    let remedy = omit_remedy(field);
+    let message = format!("The {field} {of}{verb} no {format} representation. {remedy}");
+    FormatError::write(format, DiagnosticKind::Unsupported, message)
+        .with_detail(FormatErrorDetail::UnrepresentableState(field))
 }
 
 /// Records or rejects the properties of `set` and of its geometries that a
-/// multi-model format cannot carry: the set's own properties, then each
+/// multi-model format cannot carry: its topology's properties, the set's own
+/// properties, then each
 /// geometry's per-atom and own properties. With
 /// [`UnrepresentablePolicy::Fail`], returns the 1-based number of the first
 /// geometry with such properties and the field, geometry 1 for the set's
@@ -38,7 +76,11 @@ pub(crate) fn record_structure_set_properties(
     omissions: &mut Omissions,
 ) -> Result<(), (usize, GeometryField)> {
     let set_properties = !set.is_empty() && !set.properties().is_empty();
+    let topology_properties = !set.is_empty() && !set.topology().properties().is_empty();
     if policy == UnrepresentablePolicy::Fail {
+        if topology_properties {
+            return Err((1, GeometryField::TopologyProperties));
+        }
         if set_properties {
             return Err((1, GeometryField::SetProperties));
         }
@@ -48,6 +90,9 @@ pub(crate) fn record_structure_set_properties(
             }
         }
         return Ok(());
+    }
+    if topology_properties {
+        omissions.record(structure_omission(GeometryField::TopologyProperties, 1));
     }
     if set_properties {
         omissions.record(WriteOmission::GeometryState {
@@ -64,17 +109,18 @@ pub(crate) fn record_structure_set_properties(
 }
 
 /// Records or rejects the state of `set` that a multi-model format cannot
-/// carry: the geometries' times, steps, velocities, and forces. Its cell
-/// records start at the coordinate origin, so the origins of the
-/// geometries' cells are recorded under every policy.
+/// carry: the geometries' times and steps under `annotations`, and their
+/// velocities and forces under `geometry_metadata`. Its cell records start
+/// at the coordinate origin, so the origins of the geometries' cells are
+/// recorded under every policy.
 ///
-/// With [`UnrepresentablePolicy::Fail`], returns the 1-based number of the
-/// first geometry with such state and the field, checked for each geometry in
-/// the order above. With [`UnrepresentablePolicy::Omit`], records the
-/// omissions.
+/// Returns the 1-based number of the first geometry with such state whose
+/// policy is [`UnrepresentablePolicy::Fail`] and the field, checked for each
+/// geometry in the order above; otherwise records the omissions.
 pub(crate) fn record_multi_model_structure_set(
     set: &StructureSet,
-    policy: UnrepresentablePolicy,
+    geometry_metadata: UnrepresentablePolicy,
+    annotations: UnrepresentablePolicy,
     omissions: &mut Omissions,
 ) -> Result<(), (usize, GeometryField)> {
     omissions.record(WriteOmission::GeometryState {
@@ -87,13 +133,16 @@ pub(crate) fn record_multi_model_structure_set(
             })
             .count(),
     });
-    if policy == UnrepresentablePolicy::Fail {
-        for (index, view) in set.iter().enumerate() {
-            if let Some(field) = frame_fields(view).next() {
-                return Err((index + 1, field));
-            }
+    let policy = |field| match field {
+        GeometryField::Time | GeometryField::Step => annotations,
+        _ => geometry_metadata,
+    };
+    for (index, view) in set.iter().enumerate() {
+        if let Some(field) =
+            frame_fields(view).find(|&field| policy(field) == UnrepresentablePolicy::Fail)
+        {
+            return Err((index + 1, field));
         }
-        return Ok(());
     }
     for field in [
         GeometryField::Time,

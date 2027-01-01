@@ -185,11 +185,13 @@ pub enum MmcifWriteErrorKind {
     /// The structure set has no geometries.
     EmptyStructureSet,
     /// The 1-based geometry `geometry` of a structure set has state mmCIF cannot
-    /// represent, with [`MmcifWriteOptions::geometry_metadata`] set to fail.
+    /// represent, with [`MmcifWriteOptions::geometry_metadata`],
+    /// [`MmcifWriteOptions::annotations`], or [`MmcifWriteOptions::properties`]
+    /// set to fail.
     UnrepresentableGeometry {
         /// The 1-based geometry number.
         geometry: usize,
-        /// The state; see [`MmcifWriteOptions::geometry_metadata`].
+        /// The state.
         field: GeometryField,
     },
 }

@@ -500,7 +500,11 @@ out, and the native format holds everything its objects do, so their writers
 return no report. Writers write atoms in topology order, state
 what their reader cannot derive and no more, and fail on content the format
 cannot carry unless the caller allows omitting that kind of content; the
-report names every omission.
+report names every omission. Occupancies, B factors, times, and MD steps
+record where a geometry came from and leave its chemistry and positions as
+they are, so writers leave them out by default and report it; the caller can
+refuse them instead. A failure names the content and that omitting it writes
+the rest.
 
 The native format (`kekule-native`) is exact persistence of topologies,
 structures, structure sets, multi-topology sets, and provenance. It stores

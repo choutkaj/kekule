@@ -154,6 +154,11 @@ fn lookup_respects_identifier_namespace_scope_insertion_and_ambiguity() {
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::Ambiguous { matches: 2, .. })
     ));
+    assert_eq!(
+        top.chain_by_author_id("A").unwrap_err().to_string(),
+        "2 chains match author ID \"A\", as a protein and the ligands and waters beside it \
+         can share one. Find the chain by its label ID instead."
+    );
     assert!(matches!(
         top.chain_by_author_id("L")
             .map_err(|error| error.kind().clone()),

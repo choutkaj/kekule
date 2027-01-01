@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use kekule_chem::perception::Perception;
 use kekule_chem::smiles as smiles_api;
-use kekule_core::diagnostics::DiagnosticKind;
+use kekule_core::diagnostics::{
+    DiagnosticKind, FormatErrorDetail, GeometryField, UnrepresentablePolicy, WriteOmission,
+};
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::properties::PropertyValue;
@@ -652,15 +654,33 @@ fn mol_v3000_writer_round_trips_supported_metadata() {
         .expect("double bond");
 
     let molecule = molecule.into_unchecked();
-    let written = molfile::write_with(
+    // The topology's properties are no header lines: refused by default,
+    // and left out and reported when omitted.
+    let v3000 = molfile::MolfileWriteOptions {
+        version: molfile::MolfileWriteVersion::V3000,
+        ..molfile::MolfileWriteOptions::default()
+    };
+    assert_eq!(
+        molfile::write_with(&molecule, &v3000).unwrap_err().detail(),
+        Some(&FormatErrorDetail::UnrepresentableState(
+            GeometryField::TopologyProperties
+        ))
+    );
+    let (written, report) = molfile::write_with(
         &molecule,
         &molfile::MolfileWriteOptions {
-            version: molfile::MolfileWriteVersion::V3000,
-            ..molfile::MolfileWriteOptions::default()
+            properties: UnrepresentablePolicy::Omit,
+            ..v3000
         },
     )
-    .expect("V3000 should write")
-    .0;
+    .expect("V3000 should write");
+    assert_eq!(
+        report.omissions,
+        [WriteOmission::GeometryState {
+            field: GeometryField::TopologyProperties,
+            geometries: 1
+        }]
+    );
     assert_eq!(written.lines().nth(1), Some("  kekule            2D"));
     assert!(written.contains("V3000"));
     assert!(written.contains("CHG=1"));

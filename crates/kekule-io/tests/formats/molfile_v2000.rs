@@ -4,7 +4,9 @@
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
 
-use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
+use kekule_core::diagnostics::{
+    DiagnosticKind, GeometryField, SourceLocation, UnrepresentablePolicy, WriteOmission,
+};
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::properties::PropertyValue;
@@ -262,15 +264,20 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
             PropertyValue::String("line one\nline two".to_owned()),
         )
         .unwrap();
-    let mol_text = molfile::write_with(
-        &molecule,
-        &molfile::MolfileWriteOptions {
-            version: molfile::MolfileWriteVersion::V2000,
-            ..molfile::MolfileWriteOptions::default()
-        },
-    )
-    .expect("metadata molecule should write")
-    .0;
+    // A Molfile cannot carry the topology's property; it is left out and
+    // reported.
+    let v2000 = molfile::MolfileWriteOptions {
+        version: molfile::MolfileWriteVersion::V2000,
+        properties: UnrepresentablePolicy::Omit,
+        ..molfile::MolfileWriteOptions::default()
+    };
+    let topology_properties = [WriteOmission::GeometryState {
+        field: GeometryField::TopologyProperties,
+        geometries: 1,
+    }];
+    let (mol_text, report) =
+        molfile::write_with(&molecule, &v2000).expect("metadata molecule should write");
+    assert_eq!(report.omissions, topology_properties);
     assert_eq!(mol_text.lines().nth(1), Some("  kekule            2D"));
     assert_eq!(mol_text.matches("M  CHG").count(), 2);
     assert_eq!(mol_text.matches("M  ISO").count(), 2);
@@ -283,15 +290,15 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         data_fields: &fields,
         ..SdfRecordSource::structure(&structure)
     };
-    let sdf_text = sdf::write_with(
-        [record, record],
-        &sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
-            version: molfile::MolfileWriteVersion::V2000,
-            ..molfile::MolfileWriteOptions::default()
-        }),
-    )
-    .expect("two records should write")
-    .0;
+    let (sdf_text, report) = sdf::write_with([record, record], &sdf::SdfWriteOptions::from(v2000))
+        .expect("two records should write");
+    assert_eq!(
+        report.omissions,
+        [WriteOmission::GeometryState {
+            field: GeometryField::TopologyProperties,
+            geometries: 2,
+        }]
+    );
     assert_eq!(sdf_text.lines().nth(1), Some("  kekule            2D"));
     let records = read_sdf_records(&sdf_text).expect("written records should parse");
     assert_eq!(records.len(), 2);

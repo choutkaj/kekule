@@ -336,4 +336,20 @@ impl EditError {
             format!("{matches} {kind}s match {query}."),
         )
     }
+
+    /// A lookup of a chain by the author identifier `author` found `matches`
+    /// chains, as mmCIF gives the protein, ligands, and waters its authors
+    /// name alike.
+    pub(crate) fn chain_author_ambiguous(author: &str, matches: usize) -> Self {
+        Self::new(
+            EditErrorKind::Ambiguous {
+                kind: HierarchyIdKind::Chain,
+                matches,
+            },
+            format!(
+                "{matches} chains match author ID \"{author}\", as a protein and the ligands \
+                 and waters beside it can share one. Find the chain by its label ID instead."
+            ),
+        )
+    }
 }
