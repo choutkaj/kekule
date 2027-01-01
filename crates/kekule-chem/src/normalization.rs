@@ -178,6 +178,3 @@ pub fn remove_nonstereogenic_source_stereo(
     }
     removed
 }
-
-#[cfg(test)]
-mod tests;

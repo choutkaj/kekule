@@ -9,7 +9,13 @@ use kekule_core::stereo::{
 };
 use kekule_core::topology::{AtomIndex, Topology, TopologyEditor};
 
+use crate::support::{aromatic_bond, canonical_smiles_round_trip};
 use crate::support::{carbon, perceive, read_smiles};
+use kekule_chem::perception::Perceived;
+use kekule_core::diagnostics::Issue;
+use kekule_core::stereo::{StereoElement, TetrahedralStereo};
+use kekule_core::topology::BondIndex;
+use std::num::NonZeroU16;
 
 fn assigned_descriptors(molecule: &Topology, perception: &mut Perception) -> Vec<StereoDescriptor> {
     kekule_chem::stereo::cip::assign_cip_descriptors(molecule, perception)
@@ -688,5 +694,499 @@ fn smiles_directional_carrier_search_preserves_partial_branched_polyene_stereo()
         actual.sort_by_key(|value| format!("{value:?}"));
         expected.sort_by_key(|value| format!("{value:?}"));
         assert_eq!(actual, expected, "{written}");
+    }
+}
+
+#[test]
+fn canonical_smiles_preserves_aromatic_high_order_bonds() {
+    let molecule = read_smiles("C1=CC#CC=C1").expect("cyclohexyne parses");
+    let perception = perceive(&molecule).expect("cyclohexyne perceives");
+
+    let (written, reparsed, reparsed_perception) =
+        canonical_smiles_round_trip(Perceived::new(&molecule, &perception).unwrap());
+    assert!(written.contains('#'), "{written}");
+    assert!(reparsed
+        .bonds()
+        .any(|(bond_id, bond)| bond.order() == BondOrder::Triple
+            && aromatic_bond(&reparsed_perception, bond_id)));
+}
+
+#[test]
+fn canonical_smiles_brackets_atoms_whose_hydrogens_are_not_inferred() {
+    // Atoms bonded to metals and hypervalent or heavy main-group atoms keep
+    // explicit hydrogen counts. Every expected string matches RDKit 2026.09.1
+    // canonical SMILES for the same input.
+    for (source, expected) in [
+        ("c1ccccc1[Hg]", "[Hg][c]1ccccc1"),
+        (
+            "C1=CC=C(C(=C1)[N+](=O)[O-])[Hg]",
+            "O=[N+]([O-])c1cccc[c]1[Hg]",
+        ),
+        ("CC[Hg+]", "C[CH2][Hg+]"),
+        ("C[Tl](C)C", "[CH3][Tl]([CH3])[CH3]"),
+        ("C[Sb](C)C", "[CH3][Sb]([CH3])[CH3]"),
+        ("C[Na]", "[CH3][Na]"),
+        ("Br[Pt+2]Br", "[Br][Pt+2][Br]"),
+        ("Cl[Cr]Cl", "[Cl][Cr][Cl]"),
+        ("OP(=O)O", "O=[PH](O)O"),
+        (
+            "C1=CC=C(C=C1)[Ge](Cl)(Cl)Cl",
+            "[Cl][Ge]([Cl])([Cl])[c]1ccccc1",
+        ),
+        (
+            "C1=CC=C(C=C1)[SnH](C2=CC=CC=C2)Cl",
+            "[Cl][SnH]([c]1ccccc1)[c]1ccccc1",
+        ),
+        ("C1=C[Te]C=C1", "c1cc[te]c1"),
+        (
+            "CCOC(=O)C1=C(C(=C(N1)C)C(=O)OC(C)(C)C)C",
+            "CCOC(=O)c1[nH]c(C)c(C(=O)OC(C)(C)C)c1C",
+        ),
+    ] {
+        let molecule = read_smiles(source).unwrap();
+        let perception = perceive(&molecule).unwrap();
+        let (written, _, _) =
+            canonical_smiles_round_trip(Perceived::new(&molecule, &perception).unwrap());
+        assert_eq!(written, expected, "{source}");
+    }
+}
+
+#[test]
+fn smiles_writer_rejects_lossy_bonds_and_stereo() {
+    let mut molecule = TopologyEditor::new();
+    let a = molecule
+        .add_atom(carbon())
+        .expect("atom identifier capacity");
+    let b = molecule
+        .add_atom(carbon())
+        .expect("atom identifier capacity");
+    let bond = molecule.add_bond(a, b, BondOrder::Dative).expect("bond");
+    let mut molecule = molecule.into_unchecked();
+    assert!(
+        smiles_api::write_with(&molecule, &smiles_api::SmilesWriteOptions::ordinary())
+            .expect_err("dative bond should be rejected")
+            .message()
+            .contains("cannot state zero-order or dative bonds")
+    );
+
+    crate::support::edit(&mut molecule, |editor| {
+        editor
+            .set_bond_order(bond, BondOrder::Single)
+            .expect("bond");
+    });
+    let c = crate::support::edit(&mut molecule, |editor| {
+        editor.add_atom(carbon()).expect("third atom")
+    });
+    let d = crate::support::edit(&mut molecule, |editor| {
+        editor.add_atom(carbon()).expect("fourth atom")
+    });
+    crate::support::edit(&mut molecule, |editor| {
+        editor
+            .add_bond_unpruned(a, c, BondOrder::Single)
+            .expect("bond");
+    });
+    crate::support::edit(&mut molecule, |editor| {
+        editor
+            .add_bond_unpruned(a, d, BondOrder::Single)
+            .expect("bond");
+    });
+    crate::support::edit(&mut molecule, |editor| {
+        editor
+            .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
+                TetrahedralStereo {
+                    center: a,
+                    carriers: [
+                        StereoCarrier::Atom(b),
+                        StereoCarrier::Atom(c),
+                        StereoCarrier::Atom(d),
+                        StereoCarrier::ImplicitHydrogen,
+                    ],
+                    orientation: Some(TetrahedralOrientation::Clockwise),
+                },
+            )))
+            .expect("atom stereo");
+    });
+    assert!(
+        smiles_api::write_with(&molecule, &smiles_api::SmilesWriteOptions::ordinary())
+            .expect_err("atom chirality should be rejected")
+            .message()
+            .contains("stereochemistry")
+    );
+
+    let element = molecule
+        .stereo_element_ids()
+        .next()
+        .expect("stereo element");
+    crate::support::edit(&mut molecule, |editor| {
+        editor
+            .remove_stereo_element(element)
+            .expect("remove atom stereo");
+    });
+    crate::support::edit(&mut molecule, |editor| {
+        let mut atom = editor.atom_mut(a).expect("atom");
+        atom.set_radical(AtomRadical::new(2, Some(3)));
+        atom.set_hydrogens(ImplicitHydrogens::Fixed(1));
+    });
+    assert!(
+        smiles_api::write_with(&molecule, &smiles_api::SmilesWriteOptions::ordinary())
+            .expect_err("ordinary SMILES cannot preserve an explicit spin assertion")
+            .message()
+            .contains("spin multiplicity")
+    );
+
+    crate::support::edit(&mut molecule, |editor| {
+        let mut atom = editor.atom_mut(a).expect("atom");
+        atom.set_radical(AtomRadical::new(1, None));
+        atom.set_hydrogens(ImplicitHydrogens::Fixed(0));
+    });
+    let written = smiles_api::write_with(&molecule, &smiles_api::SmilesWriteOptions::ordinary())
+        .expect("no-implicit-hydrogen atom should write");
+    assert!(written.contains("[C]"));
+    let reparsed = read_smiles(&written).expect("writer output should parse");
+    assert!(reparsed
+        .atoms()
+        .any(|(_, atom)| !atom.hydrogens().is_inferred()));
+}
+
+#[test]
+fn a_supplied_perception_without_valence_fails_and_none_is_perceived() {
+    // The isotope forces a bracket, which must spell out the inferred count.
+    let mut atom = carbon();
+    atom = atom.with_isotope(NonZeroU16::new(13));
+    let mut graph = TopologyEditor::new();
+    graph.add_atom(atom).expect("carbon");
+    let (molecule, _) = graph.finish().expect("single atom molecule");
+
+    let empty = Perception::empty(&molecule);
+    let unperceived = Perceived::new(&molecule, &empty).unwrap();
+    for (writer, result) in [
+        (
+            "regular",
+            smiles_api::write_with(
+                (unperceived.topology(), unperceived.perception()),
+                &smiles_api::SmilesWriteOptions::ordinary(),
+            ),
+        ),
+        (
+            "canonical",
+            smiles_api::write_with(
+                (unperceived.topology(), unperceived.perception()),
+                &smiles_api::SmilesWriteOptions::canonical(),
+            ),
+        ),
+        (
+            "isomeric",
+            smiles_api::write_with(
+                (unperceived.topology(), unperceived.perception()),
+                &smiles_api::SmilesWriteOptions::isomeric(),
+            ),
+        ),
+    ] {
+        let error = match result {
+            Err(error) => error,
+            Ok(written) => {
+                panic!("{writer} writer must not guess an unperceived inferred count: {written}")
+            }
+        };
+        assert_eq!(
+            error.kind(),
+            kekule_core::diagnostics::DiagnosticKind::MissingPerception,
+            "{writer}: {error}"
+        );
+    }
+    for options in [
+        smiles_api::SmilesWriteOptions::ordinary(),
+        smiles_api::SmilesWriteOptions::isomeric(),
+        smiles_api::SmilesWriteOptions::canonical(),
+    ] {
+        assert_eq!(
+            smiles_api::write_with(&molecule, &options).unwrap(),
+            "[13CH4]"
+        );
+    }
+}
+
+#[test]
+fn isomeric_smiles_materializes_required_tetrahedral_hydrogen_without_mutating_source() {
+    let mut molecule = read_smiles("FC(Cl)Br").expect("tetrahedral graph should parse");
+    let perception = perceive(&molecule).expect("tetrahedral graph should perceive");
+    let center = AtomIndex::new(1);
+    assert_eq!(
+        molecule.atom(center).expect("center").hydrogens(),
+        ImplicitHydrogens::Inferred
+    );
+    assert_eq!(
+        perception
+            .valence()
+            .and_then(|valence| valence.inferred_hydrogen_count(center)),
+        Some(1)
+    );
+    crate::support::edit(&mut molecule, |editor| {
+        editor
+            .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
+                TetrahedralStereo {
+                    center,
+                    carriers: [
+                        StereoCarrier::Atom(AtomIndex::new(0)),
+                        StereoCarrier::Atom(AtomIndex::new(2)),
+                        StereoCarrier::Atom(AtomIndex::new(3)),
+                        StereoCarrier::ImplicitHydrogen,
+                    ],
+                    orientation: Some(TetrahedralOrientation::Clockwise),
+                },
+            )))
+            .expect("canonical tetrahedral element");
+    });
+    let mut perception = perceive(&molecule).expect("tetrahedral graph should perceive");
+
+    let before = assigned_descriptors(&molecule, &mut perception);
+    for written in [
+        smiles_api::write_with(
+            (&molecule, &perception),
+            &smiles_api::SmilesWriteOptions::isomeric(),
+        )
+        .unwrap(),
+        smiles_api::write_with(
+            (&molecule, &perception),
+            &smiles_api::SmilesWriteOptions::canonical(),
+        )
+        .unwrap(),
+    ] {
+        let restored = read_smiles(&written).unwrap();
+        let mut restored_perception = perceive(&restored).unwrap();
+        assert_eq!(
+            assigned_descriptors(&restored, &mut restored_perception),
+            before
+        );
+        assert!(written.contains("@H"), "{written}");
+    }
+    assert_eq!(
+        molecule.atom(center).expect("center").hydrogens(),
+        ImplicitHydrogens::Inferred
+    );
+}
+
+#[test]
+fn isomeric_smiles_flips_tetrahedral_marker_for_odd_writer_carrier_order() {
+    let mut molecule = read_smiles("F[C@H](Cl)Br").expect("tetrahedral SMILES should parse");
+    let element = molecule
+        .stereo_element_ids()
+        .next()
+        .expect("stereo element");
+    crate::support::edit(&mut molecule, |editor| {
+        editor
+            .remove_stereo_element(element)
+            .expect("remove parsed stereo");
+    });
+    crate::support::edit(&mut molecule, |editor| {
+        editor
+            .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
+                TetrahedralStereo {
+                    center: AtomIndex::new(1),
+                    carriers: [
+                        StereoCarrier::Atom(AtomIndex::new(0)),
+                        StereoCarrier::ImplicitHydrogen,
+                        StereoCarrier::Atom(AtomIndex::new(3)),
+                        StereoCarrier::Atom(AtomIndex::new(2)),
+                    ],
+                    orientation: Some(TetrahedralOrientation::Clockwise),
+                },
+            )))
+            .expect("replacement stereo element");
+    });
+
+    let written = smiles_api::write_with(&molecule, &smiles_api::SmilesWriteOptions::isomeric())
+        .expect("tetrahedral stereo should write");
+
+    assert_eq!(written, "F[C@@H](Cl)Br");
+}
+
+#[test]
+fn isomeric_smiles_accepts_interpreted_source_stereo_and_leaves_unknown_stereo_unmarked() {
+    let directional = read_smiles("C/C=C\\C").expect("directional bond markers should parse");
+    let written = smiles_api::write_with(&directional, &smiles_api::SmilesWriteOptions::isomeric())
+        .expect("interpreted directional stereo should write without perception");
+    assert!(written.contains('/') || written.contains('\\'));
+
+    // SMILES has no notation for an explicitly unknown configuration. Like
+    // RDKit 2026.03.3, whose canonical SMILES for the unmarked molecules are
+    // FC(Cl)Br and CC=CC, the writers leave it unmarked.
+    for (source, isomeric, canonical) in [
+        ("F[C@H](Cl)Br", "F[CH](Cl)Br", "FC(Cl)Br"),
+        ("C/C=C/C", "CC=CC", "CC=CC"),
+    ] {
+        let mut unknown = read_smiles(source).expect("stereo SMILES should parse");
+        let element = unknown.stereo_element_ids().next().expect("stereo element");
+        let mut replacement = unknown
+            .stereo_element(element)
+            .expect("stereo element")
+            .clone();
+        match &mut replacement.kind {
+            StereoElementKind::Tetrahedral(stereo) => stereo.orientation = None,
+            StereoElementKind::DoubleBond(stereo) => stereo.orientation = None,
+            other => panic!("expected tetrahedral or double-bond stereo, found {other:?}"),
+        }
+        crate::support::edit(&mut unknown, |editor| {
+            editor
+                .replace_stereo_element(element, replacement)
+                .expect("valid replacement");
+        });
+        let unknown_perception = perceive(&unknown).expect("molecule perceives");
+        assert_eq!(
+            smiles_api::write_with(
+                (&unknown, &unknown_perception),
+                &smiles_api::SmilesWriteOptions::isomeric()
+            )
+            .unwrap(),
+            isomeric
+        );
+        assert_eq!(
+            smiles_api::write_with(
+                (&unknown, &unknown_perception),
+                &smiles_api::SmilesWriteOptions::canonical()
+            )
+            .unwrap(),
+            canonical
+        );
+        assert!(unknown
+            .stereo_elements()
+            .next()
+            .is_some_and(|(_, element)| !element.is_specified()));
+    }
+}
+
+#[test]
+fn smiles_writer_reuses_ring_labels_after_closure() {
+    let mut molecule = TopologyEditor::new();
+    let atoms = (0..16)
+        .map(|_| {
+            molecule
+                .add_atom(carbon())
+                .expect("atom identifier capacity")
+        })
+        .collect::<Vec<_>>();
+    for left in 0..atoms.len() {
+        for right in (left + 1)..atoms.len() {
+            molecule
+                .add_bond(atoms[left], atoms[right], BondOrder::Single)
+                .expect("complete graph bond should be valid");
+        }
+    }
+
+    let molecule = molecule.into_unchecked();
+    let written =
+        smiles_api::write_with(&molecule, &smiles_api::SmilesWriteOptions::ordinary()).unwrap();
+    let restored = read_smiles(&written).unwrap();
+    assert_eq!(restored.atom_count(), molecule.atom_count());
+    assert_eq!(restored.bond_count(), molecule.bond_count());
+}
+
+#[test]
+fn smiles_aromatic_arsenic_round_trip() {
+    let molecule = read_smiles("[as]1ccccc1").unwrap();
+    let perception = perceive(&molecule).unwrap();
+    for written in [
+        smiles_api::write_with(
+            (&molecule, &perception),
+            &smiles_api::SmilesWriteOptions::isomeric(),
+        )
+        .unwrap(),
+        smiles_api::write_with(
+            (&molecule, &perception),
+            &smiles_api::SmilesWriteOptions::canonical(),
+        )
+        .unwrap(),
+    ] {
+        let restored = read_smiles(&written).unwrap();
+        let restored_perception = perceive(&restored).unwrap();
+        assert_eq!(restored.atom_count(), 6);
+        let hydrogens = |mol: Perceived<'_>| {
+            mol.atoms()
+                .map(|(id, atom)| {
+                    usize::from(atom.hydrogens().represented_count())
+                        + usize::from(
+                            mol.perception()
+                                .valence()
+                                .and_then(|valence| valence.inferred_hydrogen_count(id))
+                                .unwrap_or(0),
+                        )
+                })
+                .sum::<usize>()
+        };
+        assert_eq!(
+            hydrogens(Perceived::new(&restored, &restored_perception).unwrap()),
+            hydrogens(Perceived::new(&molecule, &perception).unwrap())
+        );
+    }
+}
+
+/// The stereo element kinds of a SMILES record, with its
+/// read and the double bonds whose directional marks it does not read.
+fn smiles_stereo(
+    source: &str,
+) -> (
+    Vec<StereoElementKind>,
+    smiles_api::SmilesRead,
+    Vec<BondIndex>,
+) {
+    let report = smiles_api::read_record(source).unwrap();
+    let kinds = report
+        .topology
+        .stereo_elements()
+        .map(|(_, element)| element.kind.clone())
+        .collect();
+    let omitted = omitted_double_bonds(&report.topology, &report.issues);
+    (kinds, report, omitted)
+}
+
+/// The double bonds whose directional marks `issues` say are not read.
+fn omitted_double_bonds(molecule: &Topology, issues: &[Issue]) -> Vec<BondIndex> {
+    issues
+        .iter()
+        .filter(|issue| issue.message().ends_with("The bond cannot have E/Z."))
+        .map(|issue| {
+            let [a, b] = issue.atoms() else {
+                panic!("the issue names the bond's atoms: {issue:?}");
+            };
+            molecule
+                .bond_between(AtomIndex::new(a.raw()), AtomIndex::new(b.raw()))
+                .expect("the atoms are bonded")
+        })
+        .collect()
+}
+
+#[test]
+fn smiles_omits_e_z_at_double_bonds_without_e_z() {
+    // Directional marks at a double bond that is aromatic, or whose endpoint
+    // bears two identical terminal ligands, assert a configuration the bond
+    // cannot have; the first two inputs are GEOM-drugs SMILES.
+    for (source, bonds, tetrahedral) in [
+        ("C/C(C)=C\\CN1CCN(CC#Cc2ccccc2)C[C@H]1CCO", vec![2], 1),
+        ("C/C(C)=C/[C@H]1[C@H](C(=O)O)C1(C)C", vec![2], 2),
+        ("F/C=C(/F)F", vec![1], 0),
+        ("[H]/C([H])=C/C", vec![2], 0),
+        ("[2H]/C([2H])=C/C", vec![2], 0),
+        ("C/N=C(/N)N", vec![1], 0),
+        // [18]annulene: every double bond is aromatic.
+        (
+            "C1=C/C=C/C=C/C=C/C=C/C=C/C=C/C=C/C=C/1",
+            (0..9).map(|bond| 2 * bond).collect(),
+            0,
+        ),
+    ] {
+        let (kinds, report, omitted) = smiles_stereo(source);
+        assert_eq!(
+            omitted,
+            bonds.into_iter().map(BondIndex::new).collect::<Vec<_>>(),
+            "{source}"
+        );
+        assert!(
+            kinds
+                .iter()
+                .all(|kind| matches!(kind, StereoElementKind::Tetrahedral(_))),
+            "{source}: {kinds:?}"
+        );
+        assert_eq!(kinds.len(), tetrahedral, "{source}");
+        assert_eq!(report.created_stereo_elements.len(), 0, "{source}");
     }
 }

@@ -475,6 +475,3 @@ pub(crate) fn atom_hydrogen_count(mol: Perceived<'_>, atom: AtomIndex) -> u8 {
     // saturation for oversized expert-supplied perception assignments.
     u8::try_from(count).unwrap_or(u8::MAX)
 }
-
-#[cfg(test)]
-mod tests;
