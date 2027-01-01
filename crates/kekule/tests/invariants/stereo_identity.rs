@@ -8,6 +8,7 @@ use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::stereo::cleanup::cleanup_stereo;
 use kekule::tautomers::canonical_tautomer;
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
+use kekule_chem::stereo::cleanup::{identity_plan, plan_stereo_cleanup};
 use std::collections::BTreeMap;
 
 use crate::corpus::{assert_invariant, molecules};
@@ -78,6 +79,76 @@ fn cip_agrees(raw: &Topology, cleaned: &Topology) -> Result<(), String> {
             "CIP {raw_labels:?}\n  cleaned: CIP {clean_labels:?}"
         ))
     }
+}
+
+/// Each stereo molecule of the corpus, then every prefix of it and every
+/// subset one atom short of it, which keep the stereo they carry.
+fn stereo_molecules_and_subsets() -> impl Iterator<Item = (String, Topology)> {
+    molecules()
+        .into_iter()
+        .filter(|sample| sample.molecule.stereo_elements().next().is_some())
+        .flat_map(|sample| {
+            let molecule = sample.molecule;
+            let n = molecule.atom_count();
+            let prefixes = (2..n).map(|kept| (0..kept).collect::<Vec<_>>());
+            let short = (0..n).map(move |skipped| (0..n).filter(|&atom| atom != skipped).collect());
+            let whole = std::iter::once((sample.label.to_string(), molecule.clone()));
+            let label = sample.label;
+            whole.chain(prefixes.chain(short).map(move |atoms: Vec<usize>| {
+                let selection = AtomSelection::from_atoms(
+                    molecule.clone(),
+                    atoms.iter().map(|&atom| AtomIndex::new(atom as u32)),
+                )
+                .unwrap();
+                let (subset, _) = molecule.subset(&selection).unwrap();
+                (format!("{label} {atoms:?}"), subset)
+            }))
+        })
+}
+
+/// Identity outputs settle the stereo cleanup plan without its symmetry
+/// search only where the full plan removes nothing, and otherwise report
+/// the full plan's removals.
+#[test]
+fn identity_cleanup_skips_the_search_only_where_the_plan_removes_nothing() {
+    let mut failures = Vec::new();
+    let (mut settled, mut searched, mut removing) = (0, 0, 0);
+    for (label, molecule) in stereo_molecules_and_subsets() {
+        let full = plan_stereo_cleanup(&molecule, &Default::default());
+        let Ok((identity, skipped)) = identity_plan(&molecule) else {
+            continue;
+        };
+        let full = full.map(|report| report.removed_elements);
+        if full.as_ref().is_ok_and(|removed| !removed.is_empty()) {
+            removing += 1;
+        }
+        if skipped {
+            settled += 1;
+            if full.as_ref().is_ok_and(|removed| !removed.is_empty())
+                || !identity.removed_elements.is_empty()
+            {
+                failures.push((
+                    label,
+                    format!("settled without the search, but the plan removes {full:?}"),
+                ));
+            }
+        } else {
+            searched += 1;
+            if let Ok(full) = full {
+                if full != identity.removed_elements {
+                    failures.push((
+                        label,
+                        format!("removes {:?}, the plan {full:?}", identity.removed_elements),
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        settled > 0 && searched > 0 && removing > 0,
+        "settled {settled}, searched {searched}, removing {removing}"
+    );
+    assert_invariant("identity cleanup shortcut", failures);
 }
 
 /// Subsets keep the stereo they carry, so cutting a substituent can leave a

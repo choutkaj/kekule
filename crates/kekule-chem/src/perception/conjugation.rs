@@ -100,6 +100,7 @@ pub fn perceive_conjugation(
             [b.a(), b.b()]
         })
         .collect();
+    perception.default_profile = false;
     perception.conjugation = Some(ConjugationPerception { atoms, bonds });
     Ok(())
 }

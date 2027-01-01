@@ -11,10 +11,12 @@ use std::borrow::Cow;
 use kekule_core::stereo::StereoElementId;
 use kekule_core::topology::Topology;
 
+use crate::perception::Perception;
+
 #[cfg(doc)]
 use super::cleanup_stereo;
-use super::perception::apply_stereo_cleanup;
-use super::{mapped_stereo_elements, plan_stereo_cleanup};
+use super::mapped_stereo_elements;
+use super::perception::{apply_stereo_cleanup, plan_for_identity};
 
 /// A topology's stereo as identity outputs read it ([`chemical_stereo`]).
 #[derive(Debug)]
@@ -45,13 +47,21 @@ impl ChemicalStereo<'_> {
 /// Borrowed when nothing is removed, and when cleanup cannot judge the
 /// stereo (a molecule past its limits, or one perception fails on): then
 /// there is no cleaned copy to differ from, so the represented stereo
-/// stands.
-pub(crate) fn chemical_stereo(molecule: &Topology) -> ChemicalStereo<'_> {
+/// stands. `perception`, a perception of `molecule`, spares perceiving it
+/// again when it is the profile cleanup reads; the plan settles a molecule
+/// whose stated stereo its symmetry search cannot remove without searching
+/// ([`plan_for_identity`]).
+pub(crate) fn chemical_stereo<'a>(
+    molecule: &'a Topology,
+    perception: Option<&Perception>,
+) -> ChemicalStereo<'a> {
     let mut source_elements = molecule.stereo_element_ids().collect::<Vec<_>>();
     let mut topology = Cow::Borrowed(molecule);
+    let mut rebound = None;
     while !source_elements.is_empty() {
         // The plan alone, which reads, until it removes something.
-        let Ok(report) = plan_stereo_cleanup(&topology, &Default::default()) else {
+        let current = rebound.as_ref().or(perception);
+        let Ok(report) = plan_for_identity(&topology, current) else {
             break;
         };
         if report.removed_elements.is_empty() {
@@ -68,6 +78,8 @@ pub(crate) fn chemical_stereo(molecule: &Topology) -> ChemicalStereo<'_> {
             .into_iter()
             .map(|id| id.expect("cleanup keeps the elements it does not remove"))
             .collect();
+        // Only stereo changed, so every section cleanup reads holds.
+        rebound = current.map(|perception| perception.rebound_to(&cleaned));
         topology = Cow::Owned(cleaned);
     }
     ChemicalStereo {

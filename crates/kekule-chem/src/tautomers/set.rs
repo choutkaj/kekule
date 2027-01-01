@@ -170,7 +170,7 @@ pub fn enumerate_tautomers_with(
     molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<TautomerSet, ChemistryError> {
-    let chemical = chemical_stereo(molecule);
+    let chemical = chemical_stereo(molecule, None);
     let closure = Closure::find(&chemical.topology, options)?;
     let publisher = Publisher::new(&chemical.topology, &closure);
     let mut tautomers = Vec::with_capacity(closure.tautomers.len());
@@ -211,7 +211,7 @@ pub fn canonical_tautomer_with(
     molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<CanonicalTautomer, ChemistryError> {
-    let chemical = chemical_stereo(molecule);
+    let chemical = chemical_stereo(molecule, None);
     let closure = Closure::find(&chemical.topology, options)?;
     let publisher = Publisher::new(&chemical.topology, &closure);
     Ok(CanonicalTautomer {

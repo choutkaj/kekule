@@ -48,6 +48,8 @@ kekule-analysis.workspace = true
 kekule-native.workspace = true
 
 [dev-dependencies]
+# The invariants compare stereo cleanup's shortcuts with its full plan.
+kekule-chem = { workspace = true, features = ["test-support"] }
 # Determinism tests compare a one-thread pool with a pool of several threads.
 rayon.workspace = true
 sha2.workspace = true

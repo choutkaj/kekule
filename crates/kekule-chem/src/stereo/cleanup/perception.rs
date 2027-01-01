@@ -183,10 +183,16 @@ pub fn detect_stereo_candidates_with(
             Perceived::unchecked(mol, &computed)
         }
     };
+    super::symmetry::filter(mol, local_candidates(mol), options)
+}
+
+/// The candidates of `mol` by the local rules alone, in the order
+/// [`detect_stereo_candidates`] lists them, before its symmetry analysis.
+fn local_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
     let mut candidates = tetrahedral_candidates(mol);
     candidates.extend(double_bond_candidates(mol));
     candidates.extend(cumulene_candidates(mol));
-    super::symmetry::filter(mol, candidates, options)
+    candidates
 }
 
 /// Stereo assertions removed by explicit chemical cleanup.
@@ -279,7 +285,52 @@ pub fn plan_stereo_cleanup(
     molecule: &Topology,
     options: &StereoSearchOptions,
 ) -> Result<StereoCleanupReport, ChemistryError> {
-    let options = *options;
+    plan(molecule, None, *options, false)
+}
+
+/// What identity outputs leave out of `molecule`: the elements
+/// [`plan_stereo_cleanup`] removes under the default bounds, as its report
+/// lists them, or nothing where its search cannot remove anything.
+///
+/// The plan removes a stated element whose focus the local rules refuse, or
+/// whose symmetry site the search proves reversible, with the sites of its
+/// cage ([`super::symmetry::filter`]). The search starts only from a site
+/// whose carriers refining the constitution leaves tied, so when every
+/// stated element has a local candidate whose site refining tells apart,
+/// caged with no tied site, nothing is removed and no search runs. Then
+/// the report lists no removals, even where the search would have exceeded
+/// its bounds; an error of the plan likewise removes nothing.
+///
+/// `perception` is read when [`Perception::of`] computed it for `molecule`,
+/// the profile the plan perceives; otherwise the plan perceives.
+pub(crate) fn plan_for_identity(
+    molecule: &Topology,
+    perception: Option<&Perception>,
+) -> Result<StereoCleanupReport, ChemistryError> {
+    plan(molecule, perception, StereoSearchOptions::default(), true)
+}
+
+/// The identity plan of `molecule` ([`plan_for_identity`]) with its
+/// default perception, and whether it settled without the symmetry search.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn identity_plan(molecule: &Topology) -> Result<(StereoCleanupReport, bool), ChemistryError> {
+    let perception = Perception::of(molecule).map_err(crate::stereo::cleanup::error::perception)?;
+    let report = plan_for_identity(molecule, Some(&perception))?;
+    let analysed = Perceived::unchecked(molecule, &perception);
+    let settled = settled_without_search(analysed, StereoSearchOptions::default())?.is_some();
+    Ok((report, settled))
+}
+
+/// [`plan_stereo_cleanup`], reading `given` when it is the default profile
+/// of `molecule`, and with `settle_without_search`, as
+/// [`plan_for_identity`].
+fn plan(
+    molecule: &Topology,
+    given: Option<&Perception>,
+    options: StereoSearchOptions,
+    settle_without_search: bool,
+) -> Result<StereoCleanupReport, ChemistryError> {
     options.check()?;
     let atom = |atom| atom;
     let snapshot_bond = |bond| bond;
@@ -292,15 +343,41 @@ pub fn plan_stereo_cleanup(
     }
     kekule_core::topology::validate_represented_stereo(molecule)
         .map_err(crate::stereo::cleanup::error::invalid_stereo)?;
-    let perception = prepared(molecule)?;
-    let candidates = detect_stereo_candidates_with(
-        molecule,
-        &StereoDetectionOptions {
-            search: options,
-            perception: Some(&perception),
-        },
-    )?;
-    let perceived = Perceived::unchecked(molecule, &perception);
+    let computed;
+    let perception = match given.filter(|given| given.default_profile && given.fits(molecule)) {
+        Some(given) => given,
+        None => {
+            computed = prepared(molecule)?;
+            &computed
+        }
+    };
+    let candidates = if settle_without_search {
+        // Detection with the default profile as its perception, up to its
+        // symmetry analysis.
+        let complete = perception.valence().is_some()
+            && perception.aromaticity().is_some()
+            && crate::perception::complete_ring_set(perception).is_some();
+        let recomputed;
+        let analysed = if complete {
+            Perceived::unchecked(molecule, perception)
+        } else {
+            recomputed = prepared(molecule)?;
+            Perceived::unchecked(molecule, &recomputed)
+        };
+        match settled_without_search(analysed, options)? {
+            Some(candidates) => candidates,
+            None => super::symmetry::filter(analysed, local_candidates(analysed), options)?,
+        }
+    } else {
+        detect_stereo_candidates_with(
+            molecule,
+            &StereoDetectionOptions {
+                search: options,
+                perception: Some(perception),
+            },
+        )?
+    };
+    let perceived = Perceived::unchecked(molecule, perception);
     let mut unclassified_elements = Vec::new();
     let removed_elements: Vec<_> = molecule
         .stereo_elements()
@@ -336,4 +413,76 @@ pub fn plan_stereo_cleanup(
         removed_elements,
         unclassified_elements,
     })
+}
+
+/// Candidates that keep every stated element of `mol`, when the symmetry
+/// search provably removes none of them
+/// ([`super::symmetry::keeps_without_search`]): the local candidates of the
+/// stated centers, or of every atom when a stated center could lie in a
+/// cage, with every double-bond and cumulene candidate. `None` when the
+/// search must decide.
+fn settled_without_search(
+    mol: Perceived<'_>,
+    options: StereoSearchOptions,
+) -> Result<Option<Vec<StereoCandidate>>, ChemistryError> {
+    let centers: Vec<_> = (mol.stereo_elements())
+        .filter_map(|(_, element)| match &element.kind {
+            StereoElementKind::Tetrahedral(stereo) => Some(stereo.center),
+            _ => None,
+        })
+        .collect();
+    let candidates = if (centers.iter()).any(|&center| super::symmetry::may_be_caged(mol, center)) {
+        local_candidates(mol)
+    } else {
+        let mut candidates: Vec<_> = (centers.iter())
+            .filter_map(|&center| tetrahedral_candidate(mol, center))
+            .collect();
+        candidates.extend(double_bond_candidates(mol));
+        candidates.extend(cumulene_candidates(mol));
+        candidates
+    };
+    Ok(match stated_sites(mol, &candidates) {
+        Some(stated)
+            if super::symmetry::keeps_without_search(mol, &candidates, &stated, options)? =>
+        {
+            Some(candidates)
+        }
+        _ => None,
+    })
+}
+
+/// The candidates among `candidates` that the plan keeps the stated elements
+/// of `mol` by: for each element it judges by candidates, every candidate of
+/// its focus. `None` when some such element has no candidate, which the plan
+/// removes whatever the search finds.
+fn stated_sites(mol: Perceived<'_>, candidates: &[StereoCandidate]) -> Option<Vec<usize>> {
+    let mut sites = Vec::new();
+    for (_, element) in mol.stereo_elements() {
+        let matches = |candidate: &StereoCandidate| match (&element.kind, candidate) {
+            (
+                StereoElementKind::Tetrahedral(stereo),
+                StereoCandidate::Tetrahedral { center, .. },
+            ) => *center == stereo.center,
+            (StereoElementKind::DoubleBond(stereo), StereoCandidate::DoubleBond { bond, .. }) => {
+                *bond == stereo.bond
+            }
+            (StereoElementKind::Allene(stereo), StereoCandidate::Allene { center, .. }) => {
+                *center == stereo.center
+            }
+            _ => false,
+        };
+        match &element.kind {
+            StereoElementKind::Tetrahedral(stereo)
+                if unclassified_tetrahedral_geometry(mol, stereo.center) => {}
+            StereoElementKind::Axis(_) => {}
+            _ => {
+                let before = sites.len();
+                sites.extend((0..candidates.len()).filter(|&i| matches(&candidates[i])));
+                if sites.len() == before {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(sites)
 }
