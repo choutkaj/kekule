@@ -1,10 +1,10 @@
-//! XYZ reading, structure sets of frames, and writing.
+//! XYZ reading and writing of one structure, and the XYZ frame grammar.
 //!
 //! An XYZ file is a sequence of frames, each an atom count, a comment line,
 //! and one element and three coordinates per atom. It states no bonds, so
 //! reading infers connectivity from interatomic distances and
 //! covalent radii (Cordero et al. 2008), with the tolerances and fallback
-//! radius [`XyzInterpretationReport`] states.
+//! radius [`XyzRead`] states.
 //!
 //! Reading never guesses chemistry the file does not state. Every
 //! inferred bond is single, except that a bond between a metal and a
@@ -20,21 +20,24 @@
 //! coordinates, such as extended XYZ properties, are rejected unless
 //! [`XyzReadOptions::lenient`] reports them as omitted.
 //!
-//! [`read`] reads one frame as a [`Structure`](kekule_core::structure::Structure);
-//! [`parse_str`] and [`XyzDocument::interpret_structure_set`] read several
-//! frames of the same atoms as a
-//! [`StructureSet`](kekule_core::structure::StructureSet) without an order, and
-//! every frame must infer the same bonds. Atom lines keep their source
-//! order as dense atom order, so the XYZ trajectory reader of `kekule-traj`
-//! can stream the frames of the same file against the interpreted
-//! topology. Both read frames with one grammar, [`frame`], so the same text
-//! fails in both for the same reason.
+//! [`read`] reads one frame as a [`Structure`](kekule_core::structure::Structure):
+//! the only frame by default, or the one [`XyzReadOptions::frame`] selects
+//! from a multi-frame file. Atom lines keep their source order as dense atom
+//! order. Multi-frame XYZ is read only by `kekule-traj`, against a caller's
+//! topology: read one frame with [`read`] and
+//! [`XyzFrameSelection::First`] for the topology, then stream the file's
+//! frames against it with the XYZ trajectory readers of `kekule-traj`
+//! (`kekule_traj::io::read_structure_set`, `XyzReader`, or
+//! `IndexedXyzReader`). Both read frames with one grammar, [`frame`], so the
+//! same text fails in both for the same reason. A trajectory reader checks
+//! that each frame lists the topology's elements; it does not infer bonds
+//! again for every frame.
 //!
-//! [`write()`] writes a structure as one frame or a structure set as one
-//! frame per geometry, in dense atom order, so the file interprets back to
-//! the same atoms. A writer that streams frames, such as the XYZ trajectory
-//! writer, uses an [`XyzFrameWriter`], which checks each frame as
-//! [`write()`] checks a structure.
+//! [`write()`] writes a structure as one frame, in dense atom order, so the
+//! file interprets back to the same atoms. A writer that streams frames,
+//! such as the XYZ trajectory writer of `kekule-traj`, which writes the
+//! geometries of a structure set as frames, uses an [`XyzFrameWriter`],
+//! which checks each frame as [`write()`] checks a structure.
 //!
 //! ```
 //! use kekule::molecule::BondOrder;
@@ -51,25 +54,19 @@
 //!     .all(|bond| bond.order == BondOrder::Single));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-// XYZ: reading one frame with inferred bonds, multi-frame structure sets,
-// and writing.
+// XYZ: reading one frame with inferred bonds, writing one structure, and the
+// frame grammar that the trajectory codecs of `kekule-traj` share.
 mod document;
 pub(crate) mod entry_points;
 pub mod frame;
 pub(crate) mod interpret;
 pub(crate) mod write;
 
-pub(crate) use document::{parse_xyz_reader, parse_xyz_str};
-pub use document::{XyzAtom, XyzDocument, XyzFrame, XyzFrames, XyzParseOptions};
 pub use interpret::{
-    XyzFrameSelection, XyzInferredBond, XyzInterpretationReport, XyzRead, XyzReadOptions,
-    XyzStructureSetInterpretOptions, XyzStructureSetInterpretation, DEFAULT_XYZ_MAX_ATOM_CONTACTS,
+    XyzFrameSelection, XyzInferredBond, XyzRead, XyzReadOptions, DEFAULT_XYZ_MAX_ATOM_CONTACTS,
 };
 pub use write::{XyzFrameWriter, XyzSource, XyzWriteOptions};
 
-pub use entry_points::frames;
-pub use entry_points::parse_reader;
-pub use entry_points::parse_str;
 pub use entry_points::read;
 pub use entry_points::write;
 pub use entry_points::write_to;

@@ -163,7 +163,8 @@ impl<W: Write + Seek> CodecWriter<W> {
     ) -> Result<Self, TrajectoryIoError> {
         match format {
             TrajectoryFormat::Xyz => {
-                xyz::XyzWriter::open(writer, topology, options.xyz_options, label).map(Self::Xyz)
+                xyz::XyzWriter::open(writer, topology, None, options.xyz_options, label)
+                    .map(Self::Xyz)
             }
             TrajectoryFormat::Dcd => {
                 dcd::DcdWriter::open(writer, topology, options.dcd_options, label).map(Self::Dcd)
@@ -490,7 +491,9 @@ impl Drop for FileTrajectoryWriter {
 /// set without an order is written too; reading the file back gives a time
 /// order. Occupancies and B-factors, which no trajectory format stores,
 /// follow the codec's `geometry_metadata` policy like the other frame state
-/// it cannot store, such as [`dcd::DcdWriteOptions::geometry_metadata`]. Each
+/// it cannot store, such as [`dcd::DcdWriteOptions::geometry_metadata`],
+/// except in XYZ, which leaves them out and reports them under every
+/// policy, as [`kekule::xyz::write`](kekule_io::xyz::write) does. Each
 /// frame borrows its geometry; nothing is copied.
 ///
 /// The codec is the format of `options` or, by default, the one its
@@ -505,6 +508,11 @@ impl Drop for FileTrajectoryWriter {
 /// Returns the [`FileTrajectoryWriter::report`] of the content the file
 /// leaves out, such as the bonds of an XYZ file or the cells and frame state
 /// its options omit.
+/// An XYZ writer it makes takes no perception, so its report reads
+/// inferred hydrogen counts without one and counts every atom with an
+/// inferred count in
+/// [`WriteOmission::ImplicitHydrogens`](kekule_core::diagnostics::WriteOmission::ImplicitHydrogens);
+/// [`xyz::XyzWriter::new`] with a perception reports them as perceived.
 ///
 /// ```no_run
 /// # use kekule::structure::StructureSet;
@@ -553,6 +561,11 @@ pub fn write_structure_set(
 /// current position and the stream is left at its end. Wrap an unbuffered
 /// sink such as a `File` in a [`BufWriter`]. Returns the
 /// [`TrajectoryStreamWriter::report`] of the content the stream leaves out.
+/// An XYZ writer it makes takes no perception, so its report reads
+/// inferred hydrogen counts without one and counts every atom with an
+/// inferred count in
+/// [`WriteOmission::ImplicitHydrogens`](kekule_core::diagnostics::WriteOmission::ImplicitHydrogens);
+/// [`xyz::XyzWriter::new`] with a perception reports them as perceived.
 ///
 /// ```
 /// # use std::io::Cursor;
@@ -623,6 +636,12 @@ fn check_structure_set(set: &StructureSet) -> Result<(), TrajectoryIoError> {
 /// ([`TrajectoryWriteOptions::new`]); its overwrite policy does not apply.
 /// Wrap an unbuffered sink such as a `File` in a [`BufWriter`].
 ///
+/// The XYZ writer it creates takes no perception, so its report reads
+/// inferred hydrogen counts without one and counts every atom with an
+/// inferred count in
+/// [`WriteOmission::ImplicitHydrogens`](kekule_core::diagnostics::WriteOmission::ImplicitHydrogens);
+/// [`xyz::XyzWriter::new`] with a perception reports them as perceived.
+///
 /// # Errors
 ///
 /// Returns [`TrajectoryIoErrorKind::UnknownFormat`] when `options` names no
@@ -652,7 +671,8 @@ pub fn create_trajectory_stream_writer<W: Write + Seek>(
 /// A writer of `format` that appends to `writer`, positioned after the
 /// `frame_count` frames it holds, which a writer with `options` wrote. A DCD
 /// stream continues its header at the stream's start when it has one
-/// (`header`), and is given one otherwise.
+/// (`header`), and is given one otherwise. An XYZ writer takes no
+/// perception, as for [`create_trajectory_stream_writer`].
 pub(super) fn resumed_stream_writer<W: Write + Seek>(
     format: TrajectoryFormat,
     writer: W,
@@ -665,7 +685,7 @@ pub(super) fn resumed_stream_writer<W: Write + Seek>(
     let label = source_label.clone();
     let inner = match format {
         TrajectoryFormat::Xyz => CodecWriter::Xyz(
-            xyz::XyzWriter::open(writer, topology, options.xyz_options, label)?
+            xyz::XyzWriter::open(writer, topology, None, options.xyz_options, label)?
                 .resumed(frame_count),
         ),
         TrajectoryFormat::Dcd if header => CodecWriter::Dcd(dcd::DcdWriter::resume(
@@ -699,6 +719,8 @@ pub(super) fn resumed_stream_writer<W: Write + Seek>(
     })
 }
 
+/// A writer of `format` over `writer`; an XYZ writer takes no perception, as
+/// for [`create_trajectory_stream_writer`].
 fn stream_writer<W: Write + Seek>(
     format: TrajectoryFormat,
     writer: W,
@@ -740,6 +762,12 @@ pub(super) fn resolve_format(
 ///
 /// The codec is the format of `options` or, by default, the one the
 /// destination extension names, as for [`write_structure_set`].
+///
+/// The XYZ writer it creates takes no perception, so its report reads
+/// inferred hydrogen counts without one and counts every atom with an
+/// inferred count in
+/// [`WriteOmission::ImplicitHydrogens`](kekule_core::diagnostics::WriteOmission::ImplicitHydrogens);
+/// [`xyz::XyzWriter::new`] with a perception reports them as perceived.
 ///
 /// # Errors
 ///

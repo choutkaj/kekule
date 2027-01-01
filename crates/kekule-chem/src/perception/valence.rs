@@ -44,9 +44,9 @@ impl ValenceOptions {
 /// The default options apply strict validation. With
 /// [`ValenceValidation::Permissive`], RDKit's permissive property-cache rules
 /// assign zero additional hydrogens to excess occupancy. Success replaces
-/// installed valence and clears dependent aromaticity and CIP assignments
-/// while retaining ring perception. Failure preserves all previously installed
-/// perception. Neither outcome changes represented graph chemistry.
+/// the perception's valence and clears its dependent aromaticity and CIP
+/// assignments while keeping its rings. Failure leaves `perception`
+/// unchanged. Neither outcome changes the topology.
 ///
 /// # Errors
 ///

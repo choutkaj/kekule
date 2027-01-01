@@ -1,4 +1,4 @@
-//! CIP descriptor assignment and its installed perception state.
+//! CIP descriptor assignment and the descriptors a perception holds.
 //!
 //! CIP descriptors remain opt-in derived state. Assignment requires known
 //! implicit hydrogen counts: run valence perception first, or it reports

@@ -33,11 +33,11 @@ workspace = true
 parallel = ["kekule-core/parallel", "kekule-io/parallel"]
 
 [dependencies]
+kekule-chem.workspace = true
 kekule-core.workspace = true
 kekule-io.workspace = true
 
 [dev-dependencies]
-kekule-chem.workspace = true
 kekule.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

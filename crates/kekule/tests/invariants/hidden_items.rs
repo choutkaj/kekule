@@ -16,7 +16,7 @@ const HIDDEN_ITEMS: [(&str, usize); 12] = [
     ("kekule", 5),
     ("kekule-analysis", 4),
     ("kekule-chem", 78),
-    ("kekule-core", 273),
+    ("kekule-core", 221),
     ("kekule-io", 94),
     ("kekule-mm", 0),
     ("kekule-nagl", 0),

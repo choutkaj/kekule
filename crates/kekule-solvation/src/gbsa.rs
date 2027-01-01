@@ -9,8 +9,8 @@ use kekule_core::structure::StructureView;
 use kekule_core::topology::{AtomIndex, Topology};
 use kekule_core::units::{Length, MolarEnergy};
 use kekule_potentials::{
-    check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
-    Potential, Workspace,
+    check_structure, ComponentEvaluation, Energy, EnergyComponent, EvaluationError, Potential,
+    Workspace,
 };
 
 use crate::kernels::born::{self, BornParameters, BornState};
@@ -25,7 +25,7 @@ mod atoms;
 /// The number of terms: the generalized Born energy, then the surface.
 const TERMS: usize = 2;
 
-static KEYS: [ComponentKey; TERMS] = [GbsaPotential::GENERALIZED_BORN, GbsaPotential::SURFACE];
+static NAMES: [&str; TERMS] = [GbsaPotential::GENERALIZED_BORN, GbsaPotential::SURFACE];
 
 /// The relative permittivity of water.
 const DIELECTRIC: f64 = 78.5;
@@ -126,9 +126,9 @@ pub struct GbsaPotential {
 
 impl GbsaPotential {
     /// The generalized Born energy of the charges, `gbsa.generalized_born`.
-    pub const GENERALIZED_BORN: ComponentKey = ComponentKey::from_static("gbsa.generalized_born");
+    pub const GENERALIZED_BORN: &'static str = "gbsa.generalized_born";
     /// The energy of the solvent-accessible surface, `gbsa.surface`.
-    pub const SURFACE: ComponentKey = ComponentKey::from_static("gbsa.surface");
+    pub const SURFACE: &'static str = "gbsa.surface";
 
     /// Prepares the solvation model of the topology that `charges` belong to.
     /// The charges can come from any model.
@@ -228,13 +228,14 @@ impl GbsaPotential {
             &mut Scratch::default(),
             Gradients::Terms([polar, surface]),
         )?;
-        KEYS.iter()
+        NAMES
+            .iter()
             .zip(energies)
             .zip(gradients)
-            .map(|((key, energy), gradient)| {
+            .map(|((&name, energy), gradient)| {
                 ComponentEvaluation::new(
                     structure,
-                    key.clone(),
+                    name,
                     MolarEnergy::from_kj_per_mol(energy),
                     gradient,
                 )
@@ -327,9 +328,11 @@ struct Scratch {
 }
 
 fn energy_from(energies: [f64; TERMS]) -> Result<Energy, EvaluationError> {
-    Energy::from_components(KEYS.iter().zip(energies).map(|(key, energy)| {
-        EnergyComponent::new(key.clone(), MolarEnergy::from_kj_per_mol(energy))
-    }))
+    Energy::from_components(
+        NAMES.iter().zip(energies).map(|(&name, energy)| {
+            EnergyComponent::new(name, MolarEnergy::from_kj_per_mol(energy))
+        }),
+    )
 }
 
 impl Potential for GbsaPotential {
@@ -343,8 +346,8 @@ impl Potential for GbsaPotential {
     }
 
     /// The two components named by this type's constants, in their order.
-    fn component_keys(&self) -> &[ComponentKey] {
-        &KEYS
+    fn component_names(&self) -> &[&'static str] {
+        &NAMES
     }
 
     /// Accumulates the gradient in the workspace's buffer, and keeps the

@@ -1,13 +1,20 @@
 //! The public XYZ entry points that `crate::xyz` re-exports.
 
-use crate::xyz::{
-    XyzDocument, XyzFrames, XyzParseOptions, XyzRead, XyzReadOptions, XyzSource, XyzWriteOptions,
-};
+use crate::xyz::{XyzRead, XyzReadOptions, XyzSource, XyzWriteOptions};
 use kekule_core::diagnostics::{FormatError, WriteReport};
 
 /// Reads one frame of an XYZ input as a structure, with connectivity
 /// inferred from interatomic distances. By default the input must hold
 /// exactly one frame; [`XyzReadOptions::frame`] selects one of several.
+///
+/// Every frame of the input is parsed and must be well formed, and the
+/// limits of `options` count every frame, but only the selected frame is
+/// kept and interpreted. Blank lines may follow the last frame; any other
+/// content after them is a syntax error. To read every frame of a
+/// multi-frame file, read the first with
+/// [`XyzFrameSelection::First`](crate::xyz::XyzFrameSelection::First) for its
+/// topology and stream the frames against that topology with the XYZ
+/// trajectory readers of `kekule-traj`.
 ///
 /// ```
 /// use kekule::molecule::BondOrder;
@@ -25,93 +32,31 @@ use kekule_core::diagnostics::{FormatError, WriteReport};
 /// # Errors
 ///
 /// A [`FormatError`] of format
-/// [`Format::Xyz`](kekule_core::diagnostics::Format::Xyz): the errors of
-/// [`parse_str`] for the text; and `InvalidValue` for an unknown element, a
-/// frame without atoms, or a coordinate that is not finite or lies beyond
-/// 1e15 Å, `Unsupported` for further columns unless reading is
-/// [lenient](XyzReadOptions::lenient), `Inconsistent` when the frame
-/// selection does not match the input, `Limit` when an atom has more
-/// contacts than `options` allows, and `Chemistry` when the structure
-/// cannot be published.
-pub fn read(text: &str, options: &XyzReadOptions) -> Result<XyzRead, FormatError> {
-    let document = crate::xyz::parse_xyz_str(text, options.parse_options())?;
-    crate::xyz::interpret::interpret_xyz(&document, options)
-}
-
-/// Parses the frames of a multi-frame XYZ input without assigning molecular
-/// meaning, for [`XyzDocument::interpret_structure_set`]; [`read`] reads one
-/// frame. `options` sets the resource limits.
-///
-/// Blank lines may follow the last frame; any other content after them
-/// is a syntax error. Empty input has no frames.
-///
-/// # Errors
-///
-/// Returns a [`FormatError`] of format
-/// [`Format::Xyz`](kekule_core::diagnostics::Format::Xyz) and kind
+/// [`Format::Xyz`](kekule_core::diagnostics::Format::Xyz). Parsing any frame
+/// fails with kind
 /// [`DiagnosticKind::Limit`](kekule_core::diagnostics::DiagnosticKind::Limit)
-/// when the input exceeds `options`,
+/// when the input exceeds [`XyzReadOptions::max_input_bytes`] or
+/// [`XyzReadOptions::max_atom_records`],
 /// [`DiagnosticKind::Syntax`](kekule_core::diagnostics::DiagnosticKind::Syntax)
 /// for a malformed count line or a truncated frame, and
 /// [`DiagnosticKind::InvalidValue`](kekule_core::diagnostics::DiagnosticKind::InvalidValue)
 /// for a frame of zero atoms or a coordinate that is not a finite number.
-pub fn parse_str(input: &str, options: XyzParseOptions) -> Result<XyzDocument, FormatError> {
-    crate::xyz::parse_xyz_str(input, options)
+/// Interpreting the selected frame fails with `InvalidValue` for an unknown
+/// element or a coordinate beyond 1e15 Å, `Unsupported` for further columns
+/// unless reading is [lenient](XyzReadOptions::lenient), `Inconsistent` when
+/// the frame selection does not match the input, `Limit` when an atom has
+/// more contacts than `options` allows, and `Chemistry` when the structure
+/// cannot be published.
+pub fn read(text: &str, options: &XyzReadOptions) -> Result<XyzRead, FormatError> {
+    let parsed =
+        crate::xyz::document::parse_xyz_str(text, options.parse_limits(), options.kept_frame())?;
+    crate::xyz::interpret::interpret_xyz(&parsed, options)
 }
 
-/// Reads and parses XYZ frames from `reader`.
-///
-/// # Errors
-///
-/// As [`parse_str`]. The configured byte limit is enforced while reading,
-/// before the input is held in memory; a read failure or non-UTF-8 input
-/// fails with [`DiagnosticKind::Io`](kekule_core::diagnostics::DiagnosticKind::Io).
-pub fn parse_reader(
-    reader: impl std::io::Read,
-    options: XyzParseOptions,
-) -> Result<XyzDocument, FormatError> {
-    crate::xyz::parse_xyz_reader(reader, options)
-}
-
-/// Streams the frames of an XYZ input from `reader`, one at a time.
-///
-/// Each item is one frame or the error that ends the stream: a frame's
-/// atom-count line says where the next begins, so none follows a malformed
-/// frame. Memory is bounded by one frame, and the limits of `options` apply
-/// to the input read so far. Taking only the first frame reads little more
-/// of the input than that frame.
-///
-/// ```
-/// use kekule::xyz::{self, XyzDocument};
-///
-/// // A complete frame, then one cut short.
-/// let text = "1\nhelium\nHe 0 0 0\n2\n\nHe 0 0 0\n";
-/// let mut frames = xyz::frames(text.as_bytes(), Default::default());
-/// let first = frames.next().unwrap()?;
-/// assert_eq!(first.comment(), "helium");
-/// assert!(frames.next().unwrap().is_err());
-/// assert!(frames.next().is_none());
-/// let set = XyzDocument::new(vec![first])
-///     .interpret_structure_set(Default::default())?
-///     .into_structure_set();
-/// assert_eq!(set.topology().atom_count(), 1);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// An item is the [`FormatError`] [`parse_str`] gives for its frame, at the
-/// line in the input; a read failure or a line that is not UTF-8 is of kind
-/// [`DiagnosticKind::Io`](kekule_core::diagnostics::DiagnosticKind::Io).
-pub fn frames<R: std::io::Read>(reader: R, options: XyzParseOptions) -> XyzFrames<R> {
-    XyzFrames::new(reader, options)
-}
-
-/// Writes a structure as one frame, or a structure set as one frame per
-/// geometry, and reports what the text leaves out.
+/// Writes a structure as one frame and reports what the text leaves out.
 ///
 /// XYZ carries each atom's element and position only. The report holds the
-/// topology content every frame leaves out: bonds; atoms whose
+/// topology content the frame leaves out: bonds; atoms whose
 /// implicit-hydrogen count is nonzero, or inferred and not yet perceived,
 /// since XYZ readers fix every count at zero; atoms with a nonzero formal
 /// charge, an isotope, radical electrons, or an atom-map number; atoms with
@@ -119,7 +64,9 @@ pub fn frames<R: std::io::Read>(reader: R, options: XyzParseOptions) -> XyzFrame
 /// of the `UNL` residues of an interpreted XYZ file; and molecules with
 /// represented stereo. It also holds the state omitted under the policies of `options`,
 /// and the occupancies and B factors, which are always left out. The whole
-/// source is checked before the first byte is written.
+/// source is checked before the first byte is written. The XYZ trajectory
+/// writer of `kekule-traj` writes several geometries of one topology, such as
+/// those of a structure set, as one frame each.
 ///
 /// ```
 /// use kekule::xyz;
@@ -148,16 +95,15 @@ pub fn frames<R: std::io::Read>(reader: R, options: XyzParseOptions) -> XyzFrame
 /// for a comment of more than 1 MiB, and of kind
 /// [`DiagnosticKind::Unsupported`](kekule_core::diagnostics::DiagnosticKind::Unsupported)
 /// for a topology without atoms, a coordinate that is not finite in the
-/// output unit, and state `options` do not omit, such as a structure set's
-/// own properties, the last with
+/// output unit, and state `options` do not omit, such as a cell, the last
+/// with
 /// [`FormatErrorDetail::UnrepresentableState`](kekule_core::diagnostics::FormatErrorDetail::UnrepresentableState);
 /// and of kind
-/// [`DiagnosticKind::Inconsistent`](kekule_core::diagnostics::DiagnosticKind::Inconsistent)
-/// for a structure set without geometries, and, with
+/// [`DiagnosticKind::Inconsistent`](kekule_core::diagnostics::DiagnosticKind::Inconsistent),
+/// with
 /// [`TopologyMismatch::Perception`](kekule_core::diagnostics::TopologyMismatch::Perception)
 /// as its source, for an [`XyzSource::perception`] computed for another
-/// topology layout. An error about one geometry of a
-/// set names it as its 1-based [`record`](FormatError::record).
+/// topology layout.
 pub fn write<'a>(
     source: impl Into<XyzSource<'a>>,
     options: XyzWriteOptions,

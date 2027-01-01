@@ -1,20 +1,19 @@
 //! XYZ writing of unordered structure sets, one frame per geometry.
 
+use std::io::{Cursor, Seek, SeekFrom};
 use std::sync::Arc;
 
-use kekule::diagnostics::{
-    DiagnosticKind, FormatError, FormatErrorDetail, GeometryField, UnrepresentablePolicy,
-    WriteOmission, WriteReport,
-};
-use kekule::math::{PeriodicCell, Vector3};
-use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::{StructureSet, Velocities};
+use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission, WriteReport};
+use kekule::math::{PeriodicCell, Point3, Vector3};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule::structure::{Positions, Structure, StructureSet, Velocities};
 use kekule::units::Area;
 use kekule::units::Time;
-use kekule::xyz::XyzWriteOptions;
-use kekule_traj::io::xyz::XyzWriter;
+use kekule::xyz::{XyzFrameSelection, XyzReadOptions, XyzWriteOptions};
+use kekule_traj::io::write_structure_set_to;
+use kekule_traj::io::xyz::{XyzReader, XyzWriter};
 use kekule_traj::io::TrajectoryWriteOptions;
-use kekule_traj::TrajectoryWriter;
+use kekule_traj::{TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryWriter};
 
 use crate::support::{self, Frame, FrameExt as _};
 
@@ -35,13 +34,34 @@ H 0.957 0.0 0.2
 H -0.24 0.927 0.2
 ";
 
-/// The three unordered geometries `kekule::xyz` interprets from [`WATERS`].
+/// The frames of `text`, read against the topology `kekule::xyz` reads from
+/// its first frame, as an unordered set.
+fn read_set(text: &str) -> StructureSet {
+    let first = kekule::xyz::read(
+        text,
+        &XyzReadOptions {
+            frame: XyzFrameSelection::First,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let topology = first.structure.shared_topology();
+    let mut reader = XyzReader::new(
+        Cursor::new(text.as_bytes()),
+        Arc::clone(&topology),
+        kekule_traj::io::xyz::XyzReadOptions::default(),
+    )
+    .unwrap();
+    let mut set = StructureSet::new(topology);
+    for frame in support::read_all(&mut reader) {
+        set.push(frame).unwrap();
+    }
+    set
+}
+
+/// The three unordered geometries of [`WATERS`].
 fn waters() -> StructureSet {
-    kekule::xyz::parse_str(WATERS, Default::default())
-        .unwrap()
-        .interpret_structure_set(Default::default())
-        .unwrap()
-        .into_structure_set()
+    read_set(WATERS)
 }
 
 /// What any XYZ file of [`waters`] leaves out: the inferred bonds.
@@ -62,27 +82,35 @@ fn omit() -> XyzWriteOptions {
     }
 }
 
-/// Writes `set` and returns the text and report.
+/// Writes `set` as an XYZ stream and returns the text and report.
 fn write(
     set: &StructureSet,
     options: XyzWriteOptions,
-) -> Result<(String, WriteReport), FormatError> {
-    kekule::xyz::write(set, options)
+) -> Result<(String, WriteReport), TrajectoryIoError> {
+    let mut stream = Cursor::new(Vec::new());
+    let report = write_structure_set_to(&mut stream, set, TrajectoryWriteOptions::from(options))?;
+    Ok((String::from_utf8(stream.into_inner()).unwrap(), report))
 }
 
-/// Asserts that writing `set` with `options` fails before any byte for
-/// `field`, in the 1-based record of its geometry if it has one, and
-/// returns the error.
+/// Asserts that writing `set` with `options` fails for `field`, at the
+/// zero-based frame of its geometry if it has one, after writing the frames
+/// before it as [`plain`] holds them, and returns the error.
 fn assert_rejects(
     set: &StructureSet,
     options: XyzWriteOptions,
     field: GeometryField,
-    record: Option<usize>,
-) -> FormatError {
-    let mut written = Vec::new();
-    let error = kekule::xyz::write_to(&mut written, set, options).unwrap_err();
-    assert_eq!(failure(error.clone()), refused(field, record));
-    assert!(written.is_empty());
+    frame: Option<usize>,
+) -> TrajectoryIoError {
+    let mut stream = Cursor::new(Vec::new());
+    let error = write_structure_set_to(&mut stream, set, TrajectoryWriteOptions::from(options))
+        .unwrap_err();
+    assert_eq!(failure(&error), refused(field, frame));
+    let lines = frame.map_or(0, |frame| frame * (2 + set.topology().atom_count()));
+    let before = plain()
+        .split_inclusive('\n')
+        .take(lines)
+        .collect::<String>();
+    assert_eq!(String::from_utf8(stream.into_inner()).unwrap(), before);
     error
 }
 
@@ -108,11 +136,7 @@ fn a_set_writes_one_frame_per_geometry_and_reads_back() {
     );
 
     // Reading the file back gives the geometries without times or steps.
-    let read = kekule::xyz::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret_structure_set(Default::default())
-        .unwrap()
-        .into_structure_set();
+    let read = read_set(&text);
     assert_eq!(read.len(), set.len());
     assert!(read
         .geometries()
@@ -136,9 +160,9 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
     let mut set = waters();
     set.get_mut(1).unwrap().set_cell(Some(cell()));
     set.get_mut(2).unwrap().set_cell(Some(cell()));
-    assert_rejects(&set, options(), GeometryField::Cell, Some(2));
+    assert_rejects(&set, options(), GeometryField::Cell, Some(1));
     // A cell is not geometry metadata.
-    assert_rejects(&set, omit(), GeometryField::Cell, Some(2));
+    assert_rejects(&set, omit(), GeometryField::Cell, Some(1));
     let (text, report) = write(
         &set,
         XyzWriteOptions {
@@ -160,6 +184,7 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
     let mut writer = XyzWriter::new(
         Vec::new(),
         Arc::clone(&topology),
+        None,
         TrajectoryWriteOptions {
             source_label: Some("f.xyz".into()),
             ..TrajectoryWriteOptions::from(options())
@@ -171,6 +196,7 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
     let mut writer = XyzWriter::new(
         Vec::new(),
         Arc::clone(&topology),
+        None,
         TrajectoryWriteOptions {
             source_label: Some("f.xyz".into()),
             ..TrajectoryWriteOptions::from(XyzWriteOptions {
@@ -186,20 +212,22 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
         [BONDS, WriteOmission::Cell { structures: 1 }]
     );
     // A set written after the frames continues their stream.
-    let mut written = writer.finish().unwrap();
-    let report = kekule::xyz::write_to(
+    let mut written = Cursor::new(writer.finish().unwrap());
+    written.seek(SeekFrom::End(0)).unwrap();
+    let report = write_structure_set_to(
         &mut written,
         &set,
-        XyzWriteOptions {
+        TrajectoryWriteOptions::from(XyzWriteOptions {
             cell: UnrepresentablePolicy::Omit,
             ..options()
-        },
+        }),
     )
     .unwrap();
     assert_eq!(
         report.omissions,
         [BONDS, WriteOmission::Cell { structures: 2 }]
     );
+    let written = written.into_inner();
     assert_eq!(written.iter().filter(|&&b| b == b'\n').count(), 20);
 }
 
@@ -243,18 +271,13 @@ fn properties_are_rejected_or_omitted_at_every_level() {
         ..options()
     };
 
-    // The set's own properties fail once for the set, or are omitted from
-    // every geometry.
+    // The set's own properties, which no trajectory format stores, fail
+    // under every policy before anything is written.
     let mut set = waters();
     set.properties_mut().insert(key(), value()).unwrap();
     assert_rejects(&set, options(), GeometryField::SetProperties, None);
     assert_rejects(&set, omit(), GeometryField::SetProperties, None);
-    let (text, report) = write(&set, omit_properties()).unwrap();
-    assert_eq!(text, plain());
-    assert_eq!(
-        report.omissions,
-        [BONDS, state_omission(GeometryField::SetProperties, 3)]
-    );
+    assert_rejects(&set, omit_properties(), GeometryField::SetProperties, None);
 
     let mut set = waters();
     set.get_mut(1)
@@ -264,7 +287,7 @@ fn properties_are_rejected_or_omitted_at_every_level() {
         .insert(key(), value())
         .unwrap();
     // A geometry's own values are refused at the first geometry with them.
-    assert_rejects(&set, options(), GeometryField::Properties, Some(2));
+    assert_rejects(&set, options(), GeometryField::Properties, Some(1));
     let (text, report) = write(&set, omit_properties()).unwrap();
     assert_eq!(text, plain());
     assert_eq!(
@@ -273,17 +296,93 @@ fn properties_are_rejected_or_omitted_at_every_level() {
     );
 }
 
+/// Sets the own value `name` of each geometry of `set` to its row of
+/// `column`.
+fn insert_column(set: &mut StructureSet, name: &str, column: &PropertyColumn) {
+    let key = PropertyKey::new(name).unwrap();
+    for index in 0..set.len() {
+        if let Some(value) = column.value(index).unwrap() {
+            set.get_mut(index)
+                .unwrap()
+                .properties_mut()
+                .owner_mut()
+                .insert(key.clone(), value)
+                .unwrap();
+        }
+    }
+}
+
+#[test]
+fn own_geometry_properties_fail_at_their_frame_or_are_omitted_from_every_frame() {
+    let topology = Arc::new(
+        kekule::smiles::read("C", &Default::default())
+            .unwrap()
+            .topology,
+    );
+    let methane = |count: usize| {
+        StructureSet::from_structures((0..count).map(|index| {
+            let positions = Positions::from_angstrom([Point3::new(index as f64, 0.0, 0.0)]);
+            Structure::new(Arc::clone(&topology), positions.unwrap()).unwrap()
+        }))
+        .unwrap()
+    };
+    // Geometry 0 alone has an own value.
+    let properties = [state_omission(GeometryField::Properties, 1)];
+    let (bare, bare_report) = write(&methane(2), XyzWriteOptions::default()).unwrap();
+    let mut set = methane(2);
+    insert_column(
+        &mut set,
+        "bias",
+        &PropertyColumn::Real {
+            unit: PropertyUnit::KilojoulePerMole,
+            values: vec![Some(1.5), None],
+        },
+    );
+    let error = write(&set, XyzWriteOptions::default()).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Cannot write frame 0 of the XYZ trajectory \"xyz stream\". XYZ cannot store the \
+         geometry properties."
+    );
+    assert_eq!(failure(&error), refused(GeometryField::Properties, Some(0)));
+    let (text, report) = write(
+        &set,
+        XyzWriteOptions {
+            properties: UnrepresentablePolicy::Omit,
+            ..XyzWriteOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(text, bare);
+    assert_eq!(
+        report.omissions,
+        [bare_report.omissions.as_slice(), &properties[..]].concat()
+    );
+
+    // The writer names the last geometry when it alone has own values.
+    let mut last = methane(2);
+    insert_column(&mut last, "bias", &PropertyColumn::Int(vec![None, Some(2)]));
+    let error = write(&last, XyzWriteOptions::default()).unwrap_err();
+    assert_eq!(failure(&error), refused(GeometryField::Properties, Some(1)));
+}
+
 #[test]
 fn empty_sets_are_rejected() {
     let empty = StructureSet::new(waters().shared_topology());
-    let mut written = Vec::new();
-    let error = kekule::xyz::write_to(&mut written, &empty, options()).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
+    let mut written = Cursor::new(Vec::new());
+    let error = write_structure_set_to(
+        &mut written,
+        &empty,
+        TrajectoryWriteOptions::from(options()),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), TrajectoryIoErrorKind::InvalidFrame);
     assert_eq!(
         error.to_string(),
-        "Cannot write the XYZ output. The structure set has no geometries."
+        "Cannot finish the XYZ trajectory \"xyz stream\". The XYZ trajectory has no frame. It \
+         needs at least one."
     );
-    assert!(written.is_empty());
+    assert!(written.into_inner().is_empty());
 }
 
 /// `set` with zero velocities on its geometry `index`.
@@ -325,21 +424,19 @@ fn geometry_state_rules_match_the_pdb_writer() {
     assert_eq!(state(&xyz), [state_omission(GeometryField::Velocities, 1)]);
 }
 
-/// The error's kind, refused field, and record.
-fn failure(error: FormatError) -> (DiagnosticKind, Option<GeometryField>, Option<usize>) {
-    let field = match error.detail() {
-        Some(FormatErrorDetail::UnrepresentableState(field)) => Some(*field),
-        _ => None,
-    };
-    (error.kind(), field, error.record())
+/// The error's kind, refused field, and frame.
+fn failure(
+    error: &TrajectoryIoError,
+) -> (TrajectoryIoErrorKind, Option<GeometryField>, Option<usize>) {
+    (error.kind(), error.field(), error.frame())
 }
 
-/// The failure for `field`, in `record`.
+/// The failure for `field`, at `frame`.
 fn refused(
     field: GeometryField,
-    record: Option<usize>,
-) -> (DiagnosticKind, Option<GeometryField>, Option<usize>) {
-    (DiagnosticKind::Unsupported, Some(field), record)
+    frame: Option<usize>,
+) -> (TrajectoryIoErrorKind, Option<GeometryField>, Option<usize>) {
+    (TrajectoryIoErrorKind::UnsupportedField, Some(field), frame)
 }
 
 #[test]
@@ -387,16 +484,16 @@ fn a_policy_changes_only_whether_what_xyz_cannot_store_is_dropped() {
         // A geometry's own values are refused under either policy, at the
         // first geometry with them.
         assert_eq!(
-            failure(write(&labelled, options()).unwrap_err()),
-            refused(GeometryField::Properties, Some(2))
+            failure(&write(&labelled, options()).unwrap_err()),
+            refused(GeometryField::Properties, Some(1))
         );
 
         // A cell is refused or dropped by the cell policy.
         let written = write(&boxed, options());
         match policy {
             UnrepresentablePolicy::Fail => assert_eq!(
-                failure(written.unwrap_err()),
-                refused(GeometryField::Cell, Some(2))
+                failure(&written.unwrap_err()),
+                refused(GeometryField::Cell, Some(1))
             ),
             _ => {
                 let (text, report) = written.unwrap();
@@ -423,7 +520,7 @@ fn geometry_state_xyz_cannot_hold_is_rejected_or_omitted_with_a_report() {
             .set_time(Some(Time::from_ps(index as f64)))
             .unwrap();
     }
-    assert_rejects(&timed, options(), GeometryField::Time, Some(1));
+    assert_rejects(&timed, options(), GeometryField::Time, Some(0));
     let (text, report) = write(&timed, omit()).unwrap();
     assert_eq!(text, plain);
     assert_eq!(
@@ -433,7 +530,7 @@ fn geometry_state_xyz_cannot_hold_is_rejected_or_omitted_with_a_report() {
 
     // Velocities on one geometry.
     let moving = with_velocities(waters(), 1);
-    assert_rejects(&moving, options(), GeometryField::Velocities, Some(2));
+    assert_rejects(&moving, options(), GeometryField::Velocities, Some(1));
     let (text, report) = write(&moving, omit()).unwrap();
     assert_eq!(text, plain);
     assert_eq!(

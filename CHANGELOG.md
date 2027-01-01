@@ -14,7 +14,8 @@ This release rebuilds the structure layer around one word per concept: a
 of many, with optional log weights and a `Clustering` of its geometries
 beside it.
 The library is five crates under the `kekule` umbrella, and `kekule-traj`
-builds on the public API of `kekule-core` and `kekule-io` alone. Structure
+builds on the public API of `kekule-core`, `kekule-chem` and `kekule-io`
+alone. Structure
 sets read lazily from trajectory files, including files still being
 written. It adds a native binary format, a selection language, a PDB
 writer, XYZ interpretation, builder geometry, non-covalent interactions,
@@ -103,7 +104,7 @@ messages are sentences, and breaking changes run through the workspace.
   `PreparationError` naming every atom. NAGL, UFF, OpenFF, ALPB, GBSA and
   EEQ-graph use it instead of private copies.
 - `properties::NamespacedName` is the one validated name of open vocabularies:
-  `ChargeModelName` and the custom keys of `kekule-potentials` wrap it.
+  `ChargeModelName` wraps it.
 - **Breaking:** `diagnostics` names no format's own terms.
   `FormatError::format_detail::<T>()` returns the detail only one format
   has, by its type: `mmcif::MmcifWriteErrorKind`, `pdb::PdbWriteErrorKind`,
@@ -878,6 +879,13 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** `LengthUnit` and `LabelScheme` take their texts from the
+  shared `named_enum!`, so each gains `name`, `ALL` and `FromStr`;
+  `LengthUnit::symbol` is now `LengthUnit::name`, with the same texts.
+  kekule-traj uses kekule-core's `named_enum!` rather than a copy of its
+  own.
+- Fifty-two hidden helpers of kekule-core that no other crate calls are
+  crate-private, and its hidden-item cap drops from 273 to 221.
 - **Breaking:** `smiles::write` writes canonical SMILES by default
   (`SmilesWriteMode::Canonical` is the default mode); ask for the former
   default with `SmilesWriteOptions::ordinary()`. A source without a perception
@@ -989,9 +997,10 @@ messages are sentences, and breaking changes run through the workspace.
   `MolfileInterpretation`, `MolfileInterpretationReport`,
   `MolfileAtomMapping`, `MolfileBondMapping`, `SdfDocument`, `SdfRecord`,
   `SdfParseOptions`, `SdfRecordInterpretation` and
-  `SdfRecordInterpretationReport` are removed. Multi-frame XYZ keeps
+  `SdfRecordInterpretationReport` are removed. Multi-frame XYZ kept
   `xyz::parse_str`, `xyz::frames` and `XyzDocument::interpret_structure_set`
-  for now. Readings, texts and writers are unchanged; `sdf::read` fails on
+  until it moved to `kekule-traj` (see Removed). Readings, texts and writers
+  are unchanged; `sdf::read` fails on
   an input of no records or of more than one.
 
 - **Breaking:** Parallel work runs on rayon behind an optional `parallel`
@@ -2026,6 +2035,47 @@ messages are sentences, and breaking changes run through the workspace.
     decomposed energy must declare those keys, in order, in
     `Potential::component_keys`; `Sum` rejects a part whose energy has
     undeclared components.
+- **Breaking:** `kekule-potentials` names energy components, `Sum` part
+  labels, and singular terms with plain `&'static str` names that each
+  potential defines, as `SPEC.md` states. `ComponentKey`, `TermKey`,
+  `MAX_KEY_LEN`, and `PotentialErrorKind::InvalidKey` are removed, and nothing
+  validates a name. The well-known names are constants of the new
+  `names::components` (`BONDS`, `ANGLES`, `PROPER_TORSIONS`,
+  `IMPROPER_TORSIONS`, `VAN_DER_WAALS`, `ELECTROSTATICS`, `SOLVATION`) and
+  `names::terms` (`HARMONIC_BOND`, `HARMONIC_ANGLE`, `COSINE_ANGLE`,
+  `PROPER_TORSION`, `IMPROPER_TORSION`, `INVERSION`, `NONBONDED_PAIR`,
+  `SOLVATION`) modules, whose values are their former texts (`"bonds"`,
+  `"harmonic_bond"`). `Potential::component_keys` is `component_names`,
+  returning `&[&'static str]`; `EnergyComponent::key` is `name` and
+  `EnergyComponent` is `Copy` again; `ComponentEvaluation::key` is `name`;
+  `Energy::component` takes `&str`; `Sum::parts` yields `&'static str`
+  labels and `SumBuilder::with_part` takes one. The payloads of
+  `EvaluationErrorKind::InvalidGeometry::term`, `DuplicateComponent`,
+  `UndeclaredComponents::part`, and `PotentialErrorKind::DuplicateLabel`,
+  `PartTopologyMismatch::part`, and `DuplicateComponent` are `&'static str`;
+  `PotentialErrorKind::DuplicateComponent::key` is `name`, and the variant
+  gains `first`, the label of the earlier part that has the component.
+  `SumBuilder::with_prefixed_components` and `PotentialErrorKind::PrefixedKey`
+  are removed: a prefixed `<label>.<name>` cannot be a `&'static str`. The
+  component names of a sum's parts must stay distinct; a caller who needs
+  each part's own energy evaluates the parts of `Sum::parts`. `AlpbPotential`
+  and `GbsaPotential` keep their component names (`alpb.shift`,
+  `gbsa.surface`), now `&'static str` constants.
+  - Messages quote a name instead of showing a phrase: `The harmonic bond of
+    atom 0 and atom 1 has coincident atoms.` is `The "harmonic_bond" term of
+    atom 0 and atom 1 has coincident atoms.`, and `The solvation term of …`
+    is `The "solvation" term of …`; `Two parts of the sum are labeled
+    bonds.`, `The solvation part has a different topology layout.`, `The
+    energy decomposition repeats the van der Waals component.`, and `The
+    solvation part returned energy components other than the ones it
+    declares.` quote `"bonds"`, `"solvation"`, and `"van_der_waals"`.
+    Messages that named a custom name already quoted it and are otherwise
+    unchanged. A repeated component of a sum also names the part that has it
+    first: `The "alpb.model" part repeats the van der Waals component.` is
+    `The "alpb.model" part repeats the "van_der_waals" component of the
+    "test.vdw" part.` The messages `"…" is
+    not a valid component key.`, `"…" is not a valid term key.`, and `Cannot
+    prefix the components of the … part.` are gone with their errors.
 - **Breaking:** `ForceField::rosemary` compiles `openff-3.0.0-rc1.offxml`, not
   `openff_no_water-3.0.0-alpha2b.offxml`. It adds rigid OPC3 water and xenon,
   gives the nine monatomic ions their OPC3 parameters, and keeps every other
@@ -2035,6 +2085,33 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Removed
 
+- **Breaking:** Multi-frame XYZ is read only by `kekule-traj`, against a
+  caller's topology. `kekule::xyz` keeps `read` of one frame, which
+  `XyzReadOptions::frame` selects, `write` and `write_to` of one structure,
+  `XyzFrameWriter`, and the frame grammar in `xyz::frame`. `XyzDocument`,
+  `XyzFrame`, `XyzAtom`, `XyzFrames`, `XyzParseOptions`, `xyz::parse_str`,
+  `xyz::parse_reader`, `xyz::frames`, `XyzDocument::interpret_structure_set`,
+  `XyzStructureSetInterpretOptions`, `XyzStructureSetInterpretation`,
+  `XyzSource::structure_set`, and `From<&StructureSet>` for `XyzSource` are
+  removed. To read the frames of a file, read its first frame with
+  `xyz::read` and `XyzFrameSelection::First` for the topology, then the
+  frames against it with `kekule_traj::io::read_structure_set`, `XyzReader`,
+  or `IndexedXyzReader`. These check that each frame lists the topology's
+  elements but do not infer its bonds again, so frames whose distances give
+  other bonds no longer fail. Write the geometries of a set as frames with
+  `kekule_traj::io::write_structure_set` or `write_structure_set_to`, or an
+  `XyzWriter`: they write each frame once it is checked rather than checking
+  the whole set first, and refuse a set's own properties under every policy;
+  like `xyz::write`, they leave out and report occupancies and B factors
+  under every policy. The parse limits are
+  `XyzReadOptions::max_input_bytes` and `max_atom_records`, with defaults
+  `XyzReadOptions::DEFAULT_MAX_INPUT_BYTES` and `DEFAULT_MAX_ATOM_RECORDS`;
+  `xyz::read` still parses every frame against them, but keeps only the
+  selected one. `kekule_traj::io::xyz::XyzWriter::new` takes an optional
+  `Perception` after the topology, which its report reads inferred hydrogen
+  counts from, as `XyzSource::perception` does, and fails for one of another
+  topology; the format-agnostic writers take none. `kekule-traj` depends on
+  `kekule-chem` for it.
 - **Breaking:** `SmilesRecords::new`, `SdfRecords::new`, and
   `XyzFrames::new` are removed: `smiles::records`, `sdf::records`, and
   `xyz::frames` open a record stream.

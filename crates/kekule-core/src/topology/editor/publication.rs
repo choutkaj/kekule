@@ -215,7 +215,7 @@ fn unnormalized_oxohalogens(graph: &Graph) -> Vec<AtomIndex> {
 fn is_rdkit_oxohalogen(graph: &Graph, atom_id: AtomIndex, atom: &Atom) -> bool {
     // RDKit 2026.03.3 halogenCleanup: oxygen-only neighbors and represented
     // explicit valence 3, 5 or 7. Bridging ester oxygen is allowed. This reads
-    // represented bond/H contributions, never installed perception.
+    // represented bond/H contributions, never a perception.
     let explicit =
         explicit_valence_in(graph, atom_id) + usize::from(atom.hydrogens.represented_count());
     if !matches!(explicit, 3 | 5 | 7) {

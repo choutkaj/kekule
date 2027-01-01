@@ -7,11 +7,11 @@ use std::sync::Arc;
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::Vector3;
 use kekule_potentials::{
-    check_structure, ComponentKey, EvaluationError, EvaluationErrorKind, Potential, Sum, Workspace,
+    check_structure, EvaluationError, EvaluationErrorKind, Potential, Sum, Workspace,
 };
 
 use crate::support::{
-    assert_into_matches, key, moved, start, structure, Cached, Calls, Probe, Quadratic, Split,
+    assert_into_matches, moved, start, structure, Cached, Calls, Probe, Quadratic, Split,
 };
 
 #[test]
@@ -52,8 +52,8 @@ fn one_workspace_serves_other_potentials_and_structures() {
     let second = moved(&first, 0.3);
     let other = structure(&[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
     let sum = Sum::builder(first.shared_topology())
-        .with_part(key("test.cached"), Cached(Quadratic::new(&first, 1.5)))
-        .with_part(key("test.split"), Split::new(&first))
+        .with_part("test.cached", Cached(Quadratic::new(&first, 1.5)))
+        .with_part("test.split", Split::new(&first))
         .build()
         .unwrap();
     let potentials: [(&dyn Potential, &kekule::structure::Structure); 6] = [
@@ -167,10 +167,7 @@ fn arc_and_box_forward_every_method() {
         Box::new(probe()) as Box<dyn Potential>,
     ];
     for pointer in &pointers {
-        assert_eq!(
-            pointer.component_keys(),
-            [ComponentKey::new("test.a").unwrap(), key("test.b")]
-        );
+        assert_eq!(pointer.component_names(), ["test.a", "test.b"]);
         assert!(pointer.topology().shares_layout(structure.topology()));
         pointer.energy(view).unwrap();
         pointer.evaluate_into(view, &mut Workspace::new()).unwrap();

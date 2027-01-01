@@ -367,7 +367,7 @@ pub struct ResonanceGroup {
 
 impl ResonanceGroup {
     /// A group of `bonds` and their endpoints `atoms`, both in ascending ID
-    /// order, checked when its perception is installed on a molecule.
+    /// order, checked when a perception of a molecule takes it.
     pub const fn new(atoms: Vec<AtomIndex>, bonds: Vec<BondIndex>) -> Self {
         Self { atoms, bonds }
     }

@@ -1,7 +1,5 @@
 //! The length unit of a coordinate file: [`LengthUnit`].
 
-use std::fmt;
-
 use super::scalar::{Length, ANGSTROM, BOHR, METER, NANOMETER};
 
 /// The length unit a coordinate file writes its coordinates in, such as the
@@ -18,18 +16,17 @@ pub enum LengthUnit {
     Meter,
 }
 
-impl LengthUnit {
+named_enum! {
     /// The symbol of the unit: `A`, `nm`, `bohr` or `m`.
-    #[must_use]
-    pub const fn symbol(self) -> &'static str {
-        match self {
-            Self::Angstrom => "A",
-            Self::Nanometer => "nm",
-            Self::Bohr => "bohr",
-            Self::Meter => "m",
-        }
+    LengthUnit, "length unit", {
+        Angstrom => "A",
+        Nanometer => "nm",
+        Bohr => "bohr",
+        Meter => "m",
     }
+}
 
+impl LengthUnit {
     /// The unit in metres.
     const fn scale(self) -> f64 {
         match self {
@@ -83,11 +80,5 @@ impl Length {
     #[must_use]
     pub const fn in_unit(self, unit: LengthUnit) -> f64 {
         self.as_nm() * unit.unit_per_nm()
-    }
-}
-
-impl fmt::Display for LengthUnit {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.symbol())
     }
 }
