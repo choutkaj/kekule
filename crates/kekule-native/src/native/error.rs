@@ -5,7 +5,7 @@ use std::fmt;
 #[cfg(doc)]
 use kekule_core::{
     diagnostics::{DiagnosticKind, FormatError},
-    structure::{Structure, StructureSet},
+    structure::{MultiTopologySet, Structure, StructureSet},
     topology::Topology,
 };
 #[cfg(doc)]
@@ -26,6 +26,8 @@ pub enum NativeKind {
     /// A [`StructureSet`] with one provenance per geometry, a
     /// [`SourcedStructureSet`].
     SourcedStructureSet,
+    /// A [`MultiTopologySet`].
+    MultiTopologySet,
 }
 
 impl fmt::Display for NativeKind {
@@ -36,6 +38,7 @@ impl fmt::Display for NativeKind {
             Self::SourcedStructure => "structure with provenance",
             Self::StructureSet => "structure set",
             Self::SourcedStructureSet => "structure set with provenance",
+            Self::MultiTopologySet => "multi-topology set",
         })
     }
 }
@@ -58,8 +61,9 @@ pub enum NativeReadErrorKind {
         /// The chunk's four-letter tag.
         tag: [u8; 4],
     },
-    /// The input is in a native format version above the newest this reader
-    /// reads, so a newer Kekule wrote it; the kind is
+    /// The input is in a native format version this reader does not read:
+    /// above the newest, so a newer Kekule wrote it, or below the oldest; the
+    /// kind is
     /// [`DiagnosticKind::Unsupported`].
     Version {
         /// The version the input declares.

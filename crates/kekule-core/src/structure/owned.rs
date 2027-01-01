@@ -53,11 +53,17 @@ pub struct Structure {
     pub(super) geometry: Geometry,
 }
 
-/// Structures are equal when their topologies share a layout and their
-/// geometries are equal.
+/// Structures are equal when their topologies and their geometries are equal.
+///
+/// Topologies compare by content, without their properties and whatever their
+/// layouts: a structure read back from a file equals the one written. Ask
+/// [`Topology::shares_layout`] whether values bound to one structure by index
+/// apply to the other.
 impl PartialEq for Structure {
     fn eq(&self, other: &Self) -> bool {
-        self.topology.shares_layout(&other.topology) && self.geometry == other.geometry
+        // Topologies of one layout have the same content.
+        (self.topology.shares_layout(&other.topology) || self.topology == other.topology)
+            && self.geometry == other.geometry
     }
 }
 

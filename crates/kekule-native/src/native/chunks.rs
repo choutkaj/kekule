@@ -12,11 +12,17 @@ pub(super) const GEOM: Tag = *b"GEOM";
 pub(super) const SSET: Tag = *b"SSET";
 /// The provenance of one structure.
 pub(super) const PROV: Tag = *b"PROV";
+/// The head of a multi-topology set: its properties, its number of
+/// topologies, and the topology of each geometry.
+pub(super) const MSET: Tag = *b"MSET";
+/// The Kekule version that wrote the file, for inspection. Decoding ignores
+/// it.
+pub(super) const KVER: Tag = *b"kver";
 /// The end marker, followed by the checksum. It is no chunk.
 pub(super) const KEND: Tag = *b"KEND";
 
 /// Every chunk tag this Kekule reads, in no particular order.
-pub(super) const KNOWN: [Tag; 4] = [TOPO, GEOM, SSET, PROV];
+pub(super) const KNOWN: [Tag; 6] = [KVER, TOPO, GEOM, SSET, MSET, PROV];
 
 /// The payload bytes of every block of a chunk but its last.
 pub(super) const BLOCK_BYTES: usize = 65_536;

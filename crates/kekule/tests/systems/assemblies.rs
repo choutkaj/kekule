@@ -463,7 +463,7 @@ fn a_structure_without_the_chains_builds_nothing() {
 #[test]
 fn reports_keep_assemblies_through_the_native_format() {
     let interpretation = from_mmcif(INSULIN_RECEPTOR_KINASE_CIF);
-    let bytes = kekule::native::write(&interpretation).unwrap().0;
+    let bytes = kekule::native::write(&interpretation).unwrap();
     let decoded = kekule::native::read(bytes.as_slice())
         .unwrap()
         .into_sourced_structure()

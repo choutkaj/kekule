@@ -25,6 +25,16 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Added
 
+- The native format stores a `MultiTopologySet` exactly
+  (`NativeKind::MultiTopologySet`, `NativeObject::MultiTopologySet`,
+  `NativeObject::into_multi_topology_set`).
+- `native::objects` and `objects_with` iterate over the objects that follow
+  each other in one stream (`NativeObjects`). The end of the stream is no
+  error; input that ends inside an object is one, at its byte offset in the
+  stream.
+- A native file names the Kekule version that wrote it, which
+  `native::inspect` reports (`NativeInspection::writer_version`). Files of
+  different Kekule versions therefore differ in their bytes for equal values.
 - `structure::MultiTopologySet` holds geometries of the same atoms whose
   bonds differ, such as the path of a reaction: several topologies, the
   geometries, and the index of the topology each geometry belongs to.
@@ -885,6 +895,10 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** `Structure` equality compares the content of the topologies and
+  no longer requires a shared layout, so a structure read back from a file
+  equals the one written. `Topology::shares_layout` still tells whether
+  indices carry over.
 - **Breaking:** A property key is any string. `properties::PropertyKey`,
   `MAX_PROPERTY_KEY_LEN`, and `EditErrorKind::InvalidPropertyKey` are gone;
   tables, owner properties, and set columns are keyed by `String` in
@@ -1475,9 +1489,10 @@ messages are sentences, and breaking changes run through the workspace.
   names the failed step without a molecule too: `Cannot install perception
   because atom 3 is marked as a ring atom and is in no installed ring.`
   instead of only the second clause. `PerceptionError` is not `Eq`.
-- `native::write` returns `(Vec<u8>, WriteReport)` and `native::write_to`
-  returns `WriteReport`, as every other writer does. The report is always
-  empty.
+- `native::write` returns the bytes and `native::write_to` returns `()`, without
+  options or a report: the format holds everything its objects do.
+  `NativeWriteOptions`, `native::write_with`, and `native::write_to_with` are
+  gone.
 - The XYZ structure reader and trajectory codec word the faults of their
   shared frame grammar once. Messages change: both give the same text for
   each fault, coordinate faults quote the value and

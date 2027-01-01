@@ -19,7 +19,7 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use kekule::mmcif;
-use kekule::native::{self, NativeWriteOptions};
+use kekule::native;
 
 const ROUNDS: usize = 7;
 
@@ -48,7 +48,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     println!("| object | bytes | write min ms | write median ms | read min ms | read median ms |");
     println!("|---|---:|---:|---:|---:|---:|");
-    let options = NativeWriteOptions::default();
     let milliseconds = |time: Duration| time.as_secs_f64() * 1e3;
     for (name, with_provenance) in [("structure", false), ("structure with provenance", true)] {
         let (mut writes, mut reads) = (Vec::new(), Vec::new());
@@ -56,9 +55,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         for _ in 0..ROUNDS {
             let start = Instant::now();
             let bytes = if with_provenance {
-                native::write_with(&interpretation, &options)?.0
+                native::write(&interpretation)?
             } else {
-                native::write_with(interpretation.structure(), &options)?.0
+                native::write(interpretation.structure())?
             };
             writes.push(start.elapsed());
             size = bytes.len();

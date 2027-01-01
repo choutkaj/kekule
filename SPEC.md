@@ -232,7 +232,8 @@ and clones keep it. `shares_layout` compares tokens. Values that address atoms
 by index (selections, structures, perceptions, potentials, prepared analyses)
 accept any topology sharing their layout. `PartialEq` compares content: atoms,
 bonds, stereo, and hierarchy including atom names, in order, without
-properties.
+properties. A `Structure` equals another when topology and geometry are equal,
+whatever their layouts.
 
 ## Perception
 
@@ -495,13 +496,15 @@ describes one reading and is never stored.
 
 Writers are `write(source)` returning text and a `WriteReport`, and
 `write_to(sink, source)` returning the report. SMILES never leaves content
-out, so its writers return no report. Writers write atoms in topology order, state
+out, and the native format holds everything its objects do, so their writers
+return no report. Writers write atoms in topology order, state
 what their reader cannot derive and no more, and fail on content the format
 cannot carry unless the caller allows omitting that kind of content; the
 report names every omission.
 
-The native format (`kekule-native`) is exact persistence of topologies, structures, structure
-sets, and provenance. It stores represented state and properties; perception
+The native format (`kekule-native`) is exact persistence of topologies,
+structures, structure sets, multi-topology sets, and provenance. It stores
+represented state and properties; perception
 and other derived state are computed again after reading. Decoding is bounded before
 allocation, trusts no input, and builds owners through the same checked API
 as other readers. Before 1.0 the format changes freely; the

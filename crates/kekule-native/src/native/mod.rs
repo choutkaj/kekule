@@ -3,10 +3,10 @@
 //! Scientific formats exchange chemistry with other tools; they are not exact
 //! persistence. The native format stores one
 //! [`Topology`], [`Structure`],
-//! or [`StructureSet`] losslessly: represented
+//! [`StructureSet`], or [`MultiTopologySet`] losslessly: represented
 //! chemistry and stereo at their indices, the chain and residue hierarchy
 //! with every source label and both atom-name columns, properties at every
-//! scope with units, coordinates as exact bits, and every structure,
+//! scope, coordinates as exact bits, and every structure,
 //! geometry, and structure set field. A structure or structure
 //! set may carry its source's provenance: write a
 //! [`StructureInterpretation`]
@@ -25,6 +25,8 @@
 //! [`native::write_to`](crate::native::write_to) streams to a [`std::io::Write`] and [`native::read`](crate::native::read) reads exactly one
 //! object from a [`std::io::Read`]; neither buffers the caller's I/O, so wrap
 //! unbuffered files in [`std::io::BufWriter`] or [`std::io::BufReader`].
+//! Objects written one after another to a stream read back through
+//! [`native::objects`](crate::native::objects).
 //! Decoding validates untrusted input under the resource limits of
 //! [`NativeReadOptions`] and builds the topology through the same checked
 //! editor as every reader, failing with a
@@ -37,15 +39,15 @@
 //! A file in the native format ends in `.kekule`
 //! ([`NATIVE_FILE_EXTENSION`]). [`native::inspect`](crate::native::inspect)
 //! lists a file's header, chunks, and checksum without decoding its object,
-//! also for files this Kekule does not read; the `native_inspect` example
-//! prints it.
+//! also for files this Kekule does not read, and names the Kekule version
+//! that wrote it; the `native_inspect` example prints it.
 //!
 //! ```
-//! use kekule::native::{self, NativeReadOptions, NativeWriteOptions};
+//! use kekule::native;
 //! use kekule::smiles;
 //!
 //! let topology = smiles::read("c1ccccc1O.[Na+].[Cl-]")?;
-//! let bytes = native::write(&topology)?.0;
+//! let bytes = native::write(&topology)?;
 //! let decoded = native::read(bytes.as_slice())?.into_topology()?;
 //! assert_eq!(decoded, topology);
 //! assert_eq!(decoded.properties(), topology.properties());
@@ -55,8 +57,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 // Kekule's native binary serialization: exact, versioned persistence of one
-// topology, structure, or structure set, and of a structure or structure
-// set with its source's provenance.
+// topology, structure, structure set, or multi-topology set, and of a
+// structure or structure set with its source's provenance.
 //
 // The byte layout is specified in `docs/native-format.md`; the encoder and
 // decoder here implement that specification and nothing else.
@@ -66,10 +68,11 @@ mod encode;
 pub(crate) mod entry_points;
 mod error;
 mod inspect;
+mod objects;
 mod restore;
 
 use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError};
-use kekule_core::structure::{Structure, StructureSet};
+use kekule_core::structure::{MultiTopologySet, Structure, StructureSet};
 use kekule_core::topology::Topology;
 use kekule_io::formats::{StructureInterpretation, StructureSetInterpretation};
 use kekule_io::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
@@ -79,6 +82,7 @@ pub(crate) use encode::{write_native, write_native_to};
 pub use error::{NativeKind, NativeReadErrorKind};
 pub(crate) use inspect::inspect_native;
 pub use inspect::{NativeChunkSummary, NativeInspection, NativeInspectionEnd};
+pub use objects::NativeObjects;
 
 /// The file name extension of a file in the native format, without its dot.
 /// Readers identify the format by its first bytes, not by the name.
@@ -146,6 +150,7 @@ impl NativeKind {
             Self::Topology => 1,
             Self::Structure | Self::SourcedStructure => 2,
             Self::StructureSet | Self::SourcedStructureSet => 3,
+            Self::MultiTopologySet => 4,
         }
     }
 
@@ -156,12 +161,13 @@ impl NativeKind {
             1 => Self::Topology,
             2 => Self::Structure,
             3 => Self::StructureSet,
+            4 => Self::MultiTopologySet,
             _ => return None,
         })
     }
 
     /// The largest header code a reader knows.
-    pub(super) const NEWEST_CODE: u8 = 3;
+    pub(super) const NEWEST_CODE: u8 = 4;
 
     /// The kind as a noun phrase with an indefinite article, such as "a
     /// structure with provenance".
@@ -173,8 +179,9 @@ impl NativeKind {
 /// The object a native writer encodes, borrowed from its owner.
 ///
 /// Converts from a borrowed [`Topology`], [`Structure`],
-/// [`StructureSet`], [`SourcedStructure`], [`SourcedStructureSet`],
-/// [`StructureInterpretation`], or [`StructureSetInterpretation`]. The report
+/// [`StructureSet`], [`MultiTopologySet`], [`SourcedStructure`],
+/// [`SourcedStructureSet`], [`StructureInterpretation`], or
+/// [`StructureSetInterpretation`]. The report
 /// of an interpretation is not stored.
 /// [`Self::sourced_structure`] and [`Self::sourced_structure_set`]
 /// pair a structure or structure set with provenance held apart from it.
@@ -190,6 +197,7 @@ pub(super) enum NativeContent<'a> {
     SourcedStructure(&'a Structure, &'a StructureProvenance),
     StructureSet(&'a StructureSet),
     SourcedStructureSet(&'a StructureSet, &'a [StructureProvenance]),
+    MultiTopologySet(&'a MultiTopologySet),
 }
 
 impl<'a> NativeSource<'a> {
@@ -233,6 +241,7 @@ impl<'a> NativeSource<'a> {
             NativeContent::SourcedStructure(..) => NativeKind::SourcedStructure,
             NativeContent::StructureSet(_) => NativeKind::StructureSet,
             NativeContent::SourcedStructureSet(..) => NativeKind::SourcedStructureSet,
+            NativeContent::MultiTopologySet(_) => NativeKind::MultiTopologySet,
         }
     }
 }
@@ -249,7 +258,7 @@ macro_rules! native_source_from {
     )*};
 }
 
-native_source_from!(Topology, Structure, StructureSet);
+native_source_from!(Topology, Structure, StructureSet, MultiTopologySet);
 
 /// Stores the structure and its provenance; the report of its interpretation
 /// is not stored.
@@ -296,6 +305,9 @@ pub enum NativeObject {
     StructureSet(Box<StructureSet>),
     /// A structure set with its topology and one provenance per geometry.
     SourcedStructureSet(Box<SourcedStructureSet>),
+    /// A set of geometries under several topologies. Each topology has a
+    /// layout of its own, also those that shared one when written.
+    MultiTopologySet(Box<MultiTopologySet>),
 }
 
 impl NativeObject {
@@ -307,6 +319,7 @@ impl NativeObject {
             Self::SourcedStructure(_) => NativeKind::SourcedStructure,
             Self::StructureSet(_) => NativeKind::StructureSet,
             Self::SourcedStructureSet(_) => NativeKind::SourcedStructureSet,
+            Self::MultiTopologySet(_) => NativeKind::MultiTopologySet,
         }
     }
 
@@ -394,13 +407,21 @@ impl NativeObject {
             other => Err(other.kind_error(NativeKind::SourcedStructureSet)),
         }
     }
-}
 
-/// Options of the native writer. The format stores everything its objects
-/// hold, so there are none yet; the type keeps the writer's signature when
-/// one is added.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct NativeWriteOptions {}
+    /// The decoded multi-topology set.
+    ///
+    /// # Errors
+    ///
+    /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
+    /// [`NativeReadErrorKind::Kind`] when the object is of another kind, such
+    /// as a structure set, which converts into a [`MultiTopologySet`].
+    pub fn into_multi_topology_set(self) -> Result<MultiTopologySet, FormatError> {
+        match self {
+            Self::MultiTopologySet(value) => Ok(*value),
+            other => Err(other.kind_error(NativeKind::MultiTopologySet)),
+        }
+    }
+}
 
 /// Options and resource limits of the native reader.
 ///
@@ -416,8 +437,9 @@ pub struct NativeReadOptions {
     pub max_atoms: usize,
     /// Maximum bonds of one topology, at least 1; 200,000,000 by default.
     pub max_bonds: usize,
-    /// Maximum geometries of a structure set, including geometries a
-    /// record stores only the number of.
+    /// Maximum geometries of a structure set or multi-topology set, and
+    /// topologies of the latter, including those a record stores only the
+    /// number of.
     ///
     /// It also bounds every other stored list that atoms or bonds do not
     /// bound: property columns and owner values, and hierarchy chains
@@ -465,6 +487,6 @@ impl NativeReadOptions {
 mod tests;
 
 pub use entry_points::inspect;
+pub use entry_points::{objects, objects_with};
 pub use entry_points::{read, read_with};
-pub use entry_points::{write, write_with};
-pub use entry_points::{write_to, write_to_with};
+pub use entry_points::{write, write_to};

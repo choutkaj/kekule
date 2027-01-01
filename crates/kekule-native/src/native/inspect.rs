@@ -9,10 +9,13 @@
 use std::fmt;
 use std::io::{ErrorKind, Read};
 
-use super::chunks::{self, Tag, KEND, KNOWN, MAX_BLOCK_BYTES};
+use super::chunks::{self, Tag, KEND, KNOWN, KVER, MAX_BLOCK_BYTES};
 use super::{check_magic, NativeKind, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION};
 use crc32fast::Hasher as Crc32;
 use kekule_core::diagnostics::{Count, DiagnosticKind, Format, FormatError};
+
+/// The longest writer version inspection reports.
+const MAX_VERSION_BYTES: usize = 64;
 
 /// Bytes skipped per read of a block's payload.
 const SKIP_BYTES: usize = 64 * 1024;
@@ -27,6 +30,10 @@ pub struct NativeInspection {
     pub version: u32,
     /// The object kind code the header states.
     pub kind_code: u8,
+    /// The Kekule version that wrote the input, such as `1.2.0`, or `None`
+    /// when the input does not state one. It is informational: whether an
+    /// input is read depends on [`Self::version`] and the chunks alone.
+    pub writer_version: Option<String>,
     /// One summary per chunk tag, in the order the tags first appear.
     pub chunks: Vec<NativeChunkSummary>,
     /// How the input ends.
@@ -71,9 +78,9 @@ impl fmt::Display for NativeInspection {
             )?,
             None => write!(formatter, "an unknown kind {}", self.kind_code)?,
         }
-        writeln!(
+        write!(
             formatter,
-            ", {}.",
+            ", {}",
             format_args!(
                 "{} {}",
                 Count(to_usize(self.bytes)),
@@ -84,6 +91,10 @@ impl fmt::Display for NativeInspection {
                 }
             )
         )?;
+        if let Some(version) = &self.writer_version {
+            write!(formatter, ", written by Kekule {version}")?;
+        }
+        writeln!(formatter, ".")?;
         for chunk in &self.chunks {
             let class = match (chunk.is_critical(), chunk.is_known()) {
                 (true, true) => "critical",
@@ -250,7 +261,8 @@ pub(crate) fn inspect_native(reader: &mut impl Read) -> Result<NativeInspection,
     let version = u32::from_le_bytes(walker.array().map_err(|stop| header_error(stop, 8))?);
     let [kind_code] = walker.array().map_err(|stop| header_error(stop, 12))?;
     let mut chunks: Vec<NativeChunkSummary> = Vec::new();
-    let end = match walk(&mut walker, &mut chunks) {
+    let mut writer_version = None;
+    let end = match walk(&mut walker, &mut chunks, &mut writer_version) {
         Ok(end) => end,
         Err((Stop::Failed(error), offset)) => return Err(failed(error, offset)),
         Err((Stop::End, offset)) => NativeInspectionEnd::Damaged {
@@ -265,17 +277,20 @@ pub(crate) fn inspect_native(reader: &mut impl Read) -> Result<NativeInspection,
     Ok(NativeInspection {
         version,
         kind_code,
+        writer_version,
         chunks,
         end,
         bytes,
     })
 }
 
-/// Walks the chunks after the header up to the end marker and the checksum.
+/// Walks the chunks after the header up to the end marker and the checksum,
+/// and keeps the writer's version the first `kver` chunk states.
 /// A stop carries the offset of what was being read.
 fn walk<R: Read>(
     walker: &mut Walker<'_, R>,
     chunks: &mut Vec<NativeChunkSummary>,
+    writer_version: &mut Option<String>,
 ) -> Result<NativeInspectionEnd, (Stop, u64)> {
     loop {
         let start = walker.offset;
@@ -309,6 +324,9 @@ fn walk<R: Read>(
             }
         };
         chunks[index].count += 1;
+        let states_version = tag == KVER && chunks[index].count == 1;
+        // The payload's first bytes, kept only of the chunk that states it.
+        let mut head = Vec::new();
         loop {
             let at = walker.offset;
             let length = u32::from_le_bytes(walker.array().map_err(|stop| (stop, at))?);
@@ -326,12 +344,32 @@ fn walk<R: Read>(
                 });
             }
             let skipped = walker.offset;
-            walker
-                .skip(length as usize)
-                .map_err(|stop| (stop, skipped))?;
+            let mut rest = length as usize;
+            if states_version {
+                let kept = rest.min(4 + MAX_VERSION_BYTES - head.len());
+                let start = head.len();
+                head.resize(start + kept, 0);
+                walker
+                    .fill(&mut head[start..])
+                    .map_err(|stop| (stop, skipped))?;
+                rest -= kept;
+            }
+            walker.skip(rest).map_err(|stop| (stop, skipped))?;
             chunks[index].payload_bytes += u64::from(length);
         }
+        if states_version {
+            *writer_version = version_text(&head);
+        }
     }
+}
+
+/// The version a `kver` payload that starts with `head` states, or `None`
+/// unless it is a short text of visible ASCII characters.
+fn version_text(head: &[u8]) -> Option<String> {
+    let (length, text) = head.split_first_chunk::<4>()?;
+    let text = text.get(..usize::try_from(u32::from_le_bytes(*length)).ok()?)?;
+    let printable = !text.is_empty() && text.iter().all(u8::is_ascii_graphic);
+    printable.then(|| text.iter().map(|&byte| char::from(byte)).collect())
 }
 
 fn failed(error: std::io::Error, offset: u64) -> FormatError {

@@ -68,16 +68,14 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
         inspected_files += 1;
     }
     // Every readable fixture of the newest generation, at least.
-    assert!(inspected_files >= 14, "{inspected_files} files inspected");
+    assert!(inspected_files >= 15, "{inspected_files} files inspected");
 }
 
 #[test]
 fn a_sourced_set_of_no_geometries_is_a_structure_set_by_its_header() {
     let topology = smiles::read("O").unwrap();
     let set = StructureSet::from_geometries(topology, Vec::new()).unwrap();
-    let written = native::write(NativeSource::sourced_structure_set(&set, &[]))
-        .unwrap()
-        .0;
+    let written = native::write(NativeSource::sourced_structure_set(&set, &[])).unwrap();
     let read = native::read(written.as_slice()).unwrap();
     assert_eq!(read.kind(), NativeKind::SourcedStructureSet);
     let inspection = inspected(&written);
@@ -111,7 +109,8 @@ fn chunk_summaries_count_every_chunk_of_a_tag() {
             .unwrap()
             .first_offset
     };
-    assert_eq!(first("TOPO"), 13, "the first chunk follows the header");
+    assert_eq!(first("kver"), 13, "the first chunk follows the header");
+    assert!(first("kver") < first("TOPO"));
     assert!(first("TOPO") < first("SSET"));
 }
 
