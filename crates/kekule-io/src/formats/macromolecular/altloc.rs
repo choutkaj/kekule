@@ -45,8 +45,13 @@ pub(super) use select::{inventory, select_alt_locations};
 ///
 /// Supplied `_atom_sites_alt_gen` configurations constrain selection across the
 /// structure. Only declared combinations are considered, without enumeration or
-/// occupancy-derived ensemble weights. In their absence, residues are independent
-/// unless grouped explicitly. Source coordinate models are always separate scopes.
+/// occupancy-derived ensemble weights. In their absence, neighbouring polymer
+/// residues whose link atoms (`C` and `N`, or `O3'` and `P`) both carry
+/// alternate locations of the same labels take one label, ranked as a group
+/// is, so the chain is not broken between alternatives; other residues are
+/// independent unless grouped explicitly. A residue that an override or a
+/// group names is not joined to its neighbours. Source coordinate models are
+/// always separate scopes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum AltLocPolicy {
     #[default]
