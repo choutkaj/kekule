@@ -1,4 +1,5 @@
 use kekule_chem::perception::{Perceived, Perception};
+use kekule_core::diagnostics::omit_remedy;
 use kekule_core::diagnostics::Countable;
 use kekule_core::diagnostics::LengthMismatch;
 use kekule_core::topology::ResidueLabels;
@@ -1155,6 +1156,7 @@ fn write_structure(
             molfile::MolfileSource::structure(&view),
             &MolfileWriteOptions {
                 geometry_metadata: policy,
+                annotations: policy,
                 ..MolfileWriteOptions::default()
             },
         )
@@ -1163,6 +1165,7 @@ fn write_structure(
             [sdf::SdfRecordSource::structure(&view)],
             &SdfWriteOptions::from(MolfileWriteOptions {
                 geometry_metadata: policy,
+                annotations: policy,
                 ..MolfileWriteOptions::default()
             }),
         )
@@ -1171,6 +1174,7 @@ fn write_structure(
             [mmcif::MmcifBlockSource::structure(&view)],
             &MmcifWriteOptions {
                 geometry_metadata: policy,
+                annotations: policy,
                 ..MmcifWriteOptions::default()
             },
         )
@@ -1247,15 +1251,22 @@ fn structure_writers_fail_on_geometry_state_unless_told_to_omit_it() {
             }
         }
     }
+    // By default times and MD steps are left out and reported, and
+    // velocities and forces refused.
     let error = sdf::write(frames.iter().copied().map(sdf::SdfRecordSource::view)).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "Cannot write the SDF output in record 2. The time of the structure has no SDF representation."
+        "Cannot write the SDF output in record 4. The velocities of the structure have no SDF \
+         representation. Allow omitting them to write the rest."
     );
-    let error = molfile::write(molfile::MolfileSource::structure(&frames[2])).unwrap_err();
+    let (text, report) = molfile::write(molfile::MolfileSource::structure(&frames[2])).unwrap();
+    assert_eq!(text, molfile::write(&bare_structure(frames[2])).unwrap().0);
     assert_eq!(
-        error.to_string(),
-        "Cannot write the Molfile output. The MD step of the structure has no Molfile representation."
+        report.omissions,
+        [WriteOmission::GeometryState {
+            field: Step,
+            geometries: 1
+        }]
     );
 }
 
@@ -1380,7 +1391,7 @@ fn molfile_and_sdf_fail_on_a_periodic_cell_unless_told_to_omit_it() {
     let boxed = boxed_structure([true; 3]);
     let mut open = boxed.clone();
     open.geometry_mut().set_cell(None);
-    let message = "The periodic cell of the structure has no Molfile representation.";
+    let message = "The periodic cell of the structure has no Molfile representation. Allow omitting it to write the rest.";
     for version in [
         MolfileWriteVersion::Auto,
         MolfileWriteVersion::V2000,
@@ -1408,7 +1419,7 @@ fn molfile_and_sdf_fail_on_a_periodic_cell_unless_told_to_omit_it() {
     assert_eq!(
         error.to_string(),
         "Cannot write the SDF output in record 1. \
-         The periodic cell of the structure has no SDF representation."
+         The periodic cell of the structure has no SDF representation. Allow omitting it to write the rest."
     );
     let omitted = SdfWriteOptions::from(MolfileWriteOptions {
         cell: UnrepresentablePolicy::Omit,
@@ -2390,6 +2401,7 @@ fn view_outcomes(
             molfile::MolfileSource::structure(&view),
             &MolfileWriteOptions {
                 geometry_metadata: policy,
+                annotations: policy,
                 properties: policy,
                 ..MolfileWriteOptions::default()
             },
@@ -2398,6 +2410,7 @@ fn view_outcomes(
             [sdf::SdfRecordSource::structure(&view)],
             &SdfWriteOptions::from(MolfileWriteOptions {
                 geometry_metadata: policy,
+                annotations: policy,
                 properties: policy,
                 ..MolfileWriteOptions::default()
             }),
@@ -2406,6 +2419,7 @@ fn view_outcomes(
             [mmcif::MmcifBlockSource::structure(&view)],
             &MmcifWriteOptions {
                 geometry_metadata: policy,
+                annotations: policy,
                 properties: policy,
                 ..MmcifWriteOptions::default()
             },
@@ -2414,6 +2428,7 @@ fn view_outcomes(
             pdb::PdbSource::structure(&view),
             &PdbWriteOptions {
                 geometry_metadata: policy,
+                annotations: policy,
                 properties: policy,
                 ..PdbWriteOptions::default()
             },
@@ -2505,7 +2520,8 @@ fn geometry_views_write_their_state_or_fail_on_it() {
                             error.to_string(),
                             format!(
                                 "Cannot write the {format} output{record}. The {field} of the \
-                                 structure {verb} no {format} representation."
+                                 structure {verb} no {format} representation. {}",
+                                omit_remedy(field)
                             ),
                             "{context}"
                         );
@@ -2578,16 +2594,19 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
         let pdb_options = PdbWriteOptions {
             implicit_hydrogens: UnrepresentablePolicy::Omit,
             geometry_metadata: policy,
+            annotations: policy,
             properties: policy,
             ..PdbWriteOptions::default()
         };
         let mmcif_options = MmcifWriteOptions {
             geometry_metadata: policy,
+            annotations: policy,
             properties: policy,
             ..MmcifWriteOptions::default()
         };
         let sdf_options = SdfWriteOptions::from(MolfileWriteOptions {
             geometry_metadata: policy,
+            annotations: policy,
             properties: policy,
             ..MolfileWriteOptions::default()
         });
@@ -2651,7 +2670,7 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
                     error.to_string(),
                     format!(
                         "Cannot write the PDB output. The {field} of geometry 1 have no PDB \
-                         representation."
+                         representation. Allow omitting them to write the rest."
                     )
                 );
             } else {
@@ -2695,7 +2714,7 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
             assert_eq!(
                 error.to_string(),
                 "Cannot write the SDF output in record 1. The time of the structure has no SDF \
-                 representation."
+                 representation. Allow omitting it to write the rest."
             );
         } else {
             let (text, omissions) = outcome.unwrap();
@@ -2724,12 +2743,14 @@ fn structure_sets_report_or_refuse_the_state_pdb_and_mmcif_cannot_hold() {
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(
         error.to_string(),
-        "Cannot write the PDB output. The time of geometry 1 has no PDB representation."
+        "Cannot write the PDB output. The velocities of geometry 2 have no PDB representation. \
+         Allow omitting them to write the rest."
     );
     let (text, report) = pdb::write_with(
         &set,
         &PdbWriteOptions {
             geometry_metadata: UnrepresentablePolicy::Omit,
+            annotations: UnrepresentablePolicy::Omit,
             ..pdb_options.clone()
         },
     )
@@ -2949,6 +2970,7 @@ fn molfile_and_sdf_report_what_they_leave_out() {
     let frames = frames.views();
     let metadata = SdfWriteOptions::from(MolfileWriteOptions {
         geometry_metadata: omit,
+        annotations: omit,
         ..MolfileWriteOptions::default()
     });
     let (_, report) = sdf::write_with(
@@ -2973,6 +2995,7 @@ fn molfile_and_sdf_report_what_they_leave_out() {
     );
     let molfile_metadata = MolfileWriteOptions {
         geometry_metadata: omit,
+        annotations: omit,
         ..MolfileWriteOptions::default()
     };
     for (frame, field) in frames
@@ -3079,6 +3102,7 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
                 },
                 MolfileWriteOptions {
                     geometry_metadata: omit,
+                    annotations: omit,
                     ..MolfileWriteOptions::default()
                 },
             )
@@ -3086,14 +3110,27 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
             (
                 MolfileWriteOptions {
                     geometry_metadata: omit,
+                    annotations: omit,
                     ..MolfileWriteOptions::default()
                 },
                 MolfileWriteOptions {
                     properties: omit,
+                    annotations: UnrepresentablePolicy::Fail,
                     ..MolfileWriteOptions::default()
                 },
             )
         };
+        // Occupancies and B factors are left out by default; refusing them
+        // takes a policy.
+        let molfile_refusing = if properties {
+            MolfileWriteOptions::default()
+        } else {
+            MolfileWriteOptions {
+                annotations: UnrepresentablePolicy::Fail,
+                ..MolfileWriteOptions::default()
+            }
+        };
+        let sdf_refusing = SdfWriteOptions::from(molfile_refusing);
         let (sdf_omit, sdf_other) = if properties {
             (
                 SdfWriteOptions::from(MolfileWriteOptions {
@@ -3102,6 +3139,7 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
                 }),
                 SdfWriteOptions::from(MolfileWriteOptions {
                     geometry_metadata: omit,
+                    annotations: omit,
                     ..MolfileWriteOptions::default()
                 }),
             )
@@ -3109,22 +3147,33 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
             (
                 SdfWriteOptions::from(MolfileWriteOptions {
                     geometry_metadata: omit,
+                    annotations: omit,
                     ..MolfileWriteOptions::default()
                 }),
                 SdfWriteOptions::from(MolfileWriteOptions {
                     properties: omit,
+                    annotations: UnrepresentablePolicy::Fail,
                     ..MolfileWriteOptions::default()
                 }),
             )
         };
         let verb = "have";
-        for options in [MolfileWriteOptions::default(), molfile_other] {
+        if !properties {
+            assert_eq!(
+                molfile::write(&structure).unwrap(),
+                molfile::write_with(&structure, &molfile_omit).unwrap()
+            );
+        }
+        for options in [molfile_refusing, molfile_other] {
             assert_eq!(
                 described(molfile::write_with(&structure, &options).unwrap_err()),
                 (
                     DiagnosticKind::Unsupported,
                     Some(FormatErrorDetail::UnrepresentableState(field)),
-                    format!("The {field} of the structure {verb} no Molfile representation."),
+                    format!(
+                        "The {field} of the structure {verb} no Molfile representation. {}",
+                        omit_remedy(field)
+                    ),
                 ),
                 "{field:?}"
             );
@@ -3155,13 +3204,14 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
             }
             continue;
         }
-        for options in [SdfWriteOptions::default(), sdf_other] {
+        for options in [sdf_refusing, sdf_other] {
             let error = sdf::write_with([&plain, &structure], &options).unwrap_err();
             assert_eq!(
                 error.to_string(),
                 format!(
                     "Cannot write the SDF output in record 2. The {field} of the structure {verb} \
-                     no SDF representation."
+                     no SDF representation. {}",
+                    omit_remedy(field)
                 ),
                 "{field:?}"
             );
@@ -3179,9 +3229,17 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
     let (structure, _, _) = structures_with_unwritable_state().remove(0);
     let set = StructureSet::from_structures([structure]).unwrap();
     assert_eq!(
-        sdf::write(&set).unwrap_err().to_string(),
+        sdf::write(&set).unwrap().1.omissions,
+        [WriteOmission::Occupancies { structures: 1 }]
+    );
+    let refusing = SdfWriteOptions::from(MolfileWriteOptions {
+        annotations: UnrepresentablePolicy::Fail,
+        ..MolfileWriteOptions::default()
+    });
+    assert_eq!(
+        sdf::write_with(&set, &refusing).unwrap_err().to_string(),
         "Cannot write the SDF output in record 1. The occupancies of the structure have no SDF \
-         representation."
+         representation. Allow omitting them to write the rest."
     );
 }
 
@@ -3202,7 +3260,7 @@ fn sdf_and_molfile_refuse_or_report_set_properties() {
     assert_eq!(
         error.to_string(),
         "Cannot write the SDF output in record 1. The structure set properties have no SDF \
-         representation."
+         representation. Allow omitting them to write the rest."
     );
     assert_eq!(
         error.detail(),
@@ -3305,7 +3363,7 @@ fn writers_refuse_or_report_own_geometry_properties() {
             .unwrap_err()
             .to_string(),
         "Cannot write the Molfile output. The geometry properties of the structure have no \
-         Molfile representation."
+         Molfile representation. Allow omitting them to write the rest."
     );
 
     // A multi-model format checks the set once, naming the first geometry
@@ -3314,7 +3372,7 @@ fn writers_refuse_or_report_own_geometry_properties() {
     assert_eq!(
         error.to_string(),
         "Cannot write the PDB output. The geometry properties of geometry 1 have no PDB \
-         representation."
+         representation. Allow omitting them to write the rest."
     );
     let (text, report) = pdb::write_with(
         &set,
@@ -3355,7 +3413,7 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
     assert_eq!(
         pdb::write(&noted).unwrap_err().to_string(),
         "Cannot write the PDB output. The geometry properties of the structure have no PDB \
-         representation."
+         representation. Allow omitting them to write the rest."
     );
     let (text, report) = pdb::write_with(
         &noted,
@@ -3373,7 +3431,7 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
             .unwrap_err()
             .to_string(),
         "Cannot write the mmCIF output. The geometry properties of the structure have no mmCIF \
-         representation."
+         representation. Allow omitting them to write the rest."
     );
     let (text, report) = mmcif::write_with(
         [&noted],
@@ -3414,7 +3472,7 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
     );
     assert_eq!(
         error.to_string(),
-        "Cannot write the PDB output. The structure set properties have no PDB representation."
+        "Cannot write the PDB output. The structure set properties have no PDB representation. Allow omitting them to write the rest."
     );
     let expected = [
         state(GeometryField::SetProperties, 2),
@@ -3520,4 +3578,93 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
             );
         }
     }
+}
+
+#[test]
+fn writers_refuse_or_report_topology_properties() {
+    use kekule_core::properties::PropertyValue;
+    use kekule_core::topology::AtomIndex;
+    let omit = UnrepresentablePolicy::Omit;
+    let plain = structure("CO", &[[0.0; 3], [1.4, 0.0, 0.0]]);
+    let mut charged = plain.clone();
+    charged
+        .topology_properties_mut()
+        .atoms_mut()
+        .set_value(
+            String::from("partial_charge"),
+            AtomIndex::new(0),
+            Some(PropertyValue::Real(-0.4)),
+        )
+        .unwrap();
+    let omitted = [WriteOmission::GeometryState {
+        field: GeometryField::TopologyProperties,
+        geometries: 1,
+    }];
+    // PDB and mmCIF errors carry their own details.
+    let refused = |error: FormatError, format: &str| {
+        if error.detail().is_some() {
+            assert_eq!(
+                error.detail(),
+                Some(&FormatErrorDetail::UnrepresentableState(
+                    GeometryField::TopologyProperties
+                ))
+            );
+        }
+        assert!(
+            error.to_string().ends_with(&format!(
+                "The topology properties have no {format} representation. Allow omitting them \
+                 to write the rest."
+            )),
+            "{error}"
+        );
+    };
+
+    refused(molfile::write(&charged).unwrap_err(), "Molfile");
+    refused(molfile::write(charged.topology()).unwrap_err(), "Molfile");
+    let molfile_omit = MolfileWriteOptions {
+        properties: omit,
+        ..MolfileWriteOptions::default()
+    };
+    let (text, report) = molfile::write_with(&charged, &molfile_omit).unwrap();
+    assert_eq!(text, molfile::write(&plain).unwrap().0);
+    assert_eq!(report.omissions, omitted);
+
+    refused(sdf::write([&charged]).unwrap_err(), "SDF");
+    let (text, report) = sdf::write_with([&charged], &SdfWriteOptions::from(molfile_omit)).unwrap();
+    assert_eq!(text, sdf::write([&plain]).unwrap().0);
+    assert_eq!(report.omissions, omitted);
+
+    refused(pdb::write(&charged).unwrap_err(), "PDB");
+    let pdb_omit = PdbWriteOptions {
+        properties: omit,
+        ..PdbWriteOptions::default()
+    };
+    let (text, report) = pdb::write_with(&charged, &pdb_omit).unwrap();
+    assert_eq!(text, pdb::write(&plain).unwrap().0);
+    assert!(report.omissions.contains(&omitted[0]));
+    // A set's topology is checked once.
+    let set = StructureSet::from_structures([charged.clone(), charged.clone()]).unwrap();
+    refused(pdb::write(&set).unwrap_err(), "PDB");
+    let (_, report) = pdb::write_with(&set, &pdb_omit).unwrap();
+    assert!(report.omissions.contains(&omitted[0]));
+
+    refused(
+        mmcif::write_with([&charged], &MmcifWriteOptions::default()).unwrap_err(),
+        "mmCIF",
+    );
+    let (text, report) = mmcif::write_with(
+        [&charged],
+        &MmcifWriteOptions {
+            properties: omit,
+            ..MmcifWriteOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        text,
+        mmcif::write_with([&plain], &MmcifWriteOptions::default())
+            .unwrap()
+            .0
+    );
+    assert!(report.omissions.contains(&omitted[0]));
 }

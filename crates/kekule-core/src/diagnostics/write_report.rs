@@ -304,7 +304,7 @@ impl Carries {
 /// let view = structure.as_structure_view();
 /// assert_eq!(policies.check(view), Err(GeometryField::Time));
 /// let omitting = StatePolicies {
-///     geometry_metadata: UnrepresentablePolicy::Omit,
+///     annotations: UnrepresentablePolicy::Omit,
 ///     ..policies
 /// };
 /// assert_eq!(omitting.check(view).unwrap().len(), 1);
@@ -320,9 +320,12 @@ impl Carries {
 pub struct StatePolicies {
     /// The geometry state the format carries.
     pub carries: Carries,
-    /// The policy for times, MD steps, velocities, forces, occupancies, and
-    /// B factors.
+    /// The policy for velocities and forces.
     pub geometry_metadata: UnrepresentablePolicy,
+    /// The policy for times, MD steps, occupancies, and B factors: records
+    /// of where a geometry comes from that do not change its atoms or their
+    /// positions.
+    pub annotations: UnrepresentablePolicy,
     /// The policy for per-atom, own, and set properties.
     pub properties: UnrepresentablePolicy,
     /// The policy for a periodic cell.
@@ -337,6 +340,7 @@ impl StatePolicies {
         Self {
             carries,
             geometry_metadata: UnrepresentablePolicy::Fail,
+            annotations: UnrepresentablePolicy::Fail,
             properties: UnrepresentablePolicy::Fail,
             cell: UnrepresentablePolicy::Fail,
         }
@@ -351,8 +355,13 @@ impl StatePolicies {
             GeometryField::CellOrigin => UnrepresentablePolicy::Omit,
             GeometryField::AtomProperties
             | GeometryField::Properties
-            | GeometryField::SetProperties => self.properties,
-            _ => self.geometry_metadata,
+            | GeometryField::SetProperties
+            | GeometryField::TopologyProperties => self.properties,
+            GeometryField::Time
+            | GeometryField::Step
+            | GeometryField::Occupancies
+            | GeometryField::BFactors => self.annotations,
+            GeometryField::Velocities | GeometryField::Forces => self.geometry_metadata,
         }
     }
 

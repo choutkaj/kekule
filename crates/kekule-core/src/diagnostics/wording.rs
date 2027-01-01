@@ -14,14 +14,27 @@ pub fn unrepresentable_state(
     geometry: Option<usize>,
 ) -> String {
     let verb = field.verb();
+    let remedy = omit_remedy(field);
     match (field, geometry) {
-        (GeometryField::SetProperties, _) => {
-            format!("The {field} {verb} no {format} representation.")
+        (GeometryField::SetProperties | GeometryField::TopologyProperties, _) => {
+            format!("The {field} {verb} no {format} representation. {remedy}")
         }
-        (_, Some(geometry)) => {
-            format!("The {field} of geometry {geometry} {verb} no {format} representation.")
+        (_, Some(geometry)) => format!(
+            "The {field} of geometry {geometry} {verb} no {format} representation. {remedy}"
+        ),
+        (_, None) => {
+            format!("The {field} of the geometry {verb} no {format} representation. {remedy}")
         }
-        (_, None) => format!("The {field} of the geometry {verb} no {format} representation."),
+    }
+}
+
+/// The action that writes the rest of a geometry whose `field` a format
+/// cannot carry.
+pub fn omit_remedy(field: GeometryField) -> &'static str {
+    if field.verb() == "have" {
+        "Allow omitting them to write the rest."
+    } else {
+        "Allow omitting it to write the rest."
     }
 }
 

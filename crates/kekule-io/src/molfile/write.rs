@@ -4,7 +4,9 @@ use std::io::Write;
 use kekule_core::structure::{AsStructureView, Structure, StructureView};
 use kekule_core::topology::Topology;
 
-use crate::formats::write_policy::{check_geometry_state, MOLFILE_WRITE};
+use crate::formats::write_policy::{
+    check_geometry_state, check_topology_properties, MOLFILE_WRITE,
+};
 use crate::molfile::MolfileVersion;
 use kekule_core::diagnostics::{Carries, StatePolicies};
 use kekule_core::diagnostics::{
@@ -33,24 +35,41 @@ pub enum MolfileWriteVersion {
 }
 
 /// Options of Molfile writing; the default writes
-/// [`MolfileWriteVersion::Auto`] and fails on content a Molfile cannot
-/// carry.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// [`MolfileWriteVersion::Auto`], leaves out occupancies, B factors, times,
+/// and MD steps, and fails on other content a Molfile cannot carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MolfileWriteOptions {
     /// Connection-table version to emit.
     pub version: MolfileWriteVersion,
     /// A structure's periodic cell, which a Molfile cannot carry; by default a
     /// structure with a cell fails to write.
     pub cell: UnrepresentablePolicy,
-    /// The state that a Molfile cannot carry: a geometry's place in its set's
-    /// order (a frame's time and MD step among them), and the velocities,
-    /// forces, occupancies, and B factors of a geometry or structure. By
-    /// default writing a structure with any of them fails.
+    /// The velocities and forces of a geometry or structure, which a Molfile
+    /// cannot carry. By default writing a structure with either fails.
     pub geometry_metadata: UnrepresentablePolicy,
-    /// A structure's per-atom and own properties and the properties and
-    /// columns of a geometry's set, which a Molfile cannot carry; by default
-    /// a structure with any fails to write.
+    /// Occupancies, B factors, and a geometry's time and MD step, which a Molfile
+    /// cannot carry: records of where a geometry comes from that leave its
+    /// atoms and positions as they are. By default the writer leaves them out
+    /// and the report names each; [`UnrepresentablePolicy::Fail`] refuses
+    /// them.
+    pub annotations: UnrepresentablePolicy,
+    /// A structure's per-atom and own properties, its topology's
+    /// properties, and the properties and columns of a geometry's set, which
+    /// a Molfile cannot carry; by default a structure with any fails to
+    /// write.
     pub properties: UnrepresentablePolicy,
+}
+
+impl Default for MolfileWriteOptions {
+    fn default() -> Self {
+        Self {
+            version: MolfileWriteVersion::Auto,
+            cell: UnrepresentablePolicy::Fail,
+            geometry_metadata: UnrepresentablePolicy::Fail,
+            annotations: UnrepresentablePolicy::Omit,
+            properties: UnrepresentablePolicy::Fail,
+        }
+    }
 }
 
 impl MolfileWriteOptions {
@@ -59,6 +78,7 @@ impl MolfileWriteOptions {
         StatePolicies {
             carries,
             geometry_metadata: self.geometry_metadata,
+            annotations: self.annotations,
             properties: self.properties,
             cell: self.cell,
         }
@@ -158,12 +178,13 @@ pub(crate) fn write_molfile<'a>(
     }
     match source.content {
         MolfileContent::Topology(topology) => {
+            let omitted = check_topology_properties(Format::Molfile, topology, options.properties)?;
             let text = render_topology(
                 &MolfileRecord::topology(topology)?,
                 source.title,
                 options.version,
             )?;
-            Ok((text, WriteReport::empty()))
+            Ok((text, omitted.into_iter().collect()))
         }
         MolfileContent::Structure(structure) => {
             let omitted = check_geometry_state(

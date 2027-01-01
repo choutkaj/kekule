@@ -898,6 +898,22 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** Structure writers (Molfile, SDF, PDB, mmCIF, XYZ) leave
+  out occupancies, B factors, times, and MD steps they cannot carry by
+  default and report each, so a ligand cut from a PDB entry writes as SDF and
+  a trajectory frame writes as PDB. The new `annotations` option of
+  `MolfileWriteOptions`, `PdbWriteOptions`, `MmcifWriteOptions` and
+  `XyzWriteOptions` (and `StatePolicies::annotations`) refuses them again;
+  `geometry_metadata` now covers velocities and forces alone. Trajectory
+  writers are unchanged.
+- **Breaking:** The properties of a written topology follow the writers'
+  `properties` policy instead of being dropped silently: by default Molfile,
+  SDF, PDB, mmCIF and XYZ fail on them, and omitting them reports
+  `GeometryField::TopologyProperties`.
+- Write failures for content a format cannot carry end with "Allow omitting
+  it to write the rest." (or "them"), and `Topology::chain_by_author_id`
+  explains, when several chains match, that a protein and the ligands and
+  waters beside it can share an author ID, and points to the label ID.
 - **Breaking:** The selection language refuses text that other tools read
   differently instead of picking one reading. A bare value with a comma
   (`resname ALA, GLY`) is a parse error, since values are separated by

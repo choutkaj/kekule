@@ -224,6 +224,7 @@ impl<W: Write> TrajectoryWriter for XyzWriter<W> {
                     ..FIELDS.carries()
                 },
                 geometry_metadata: self.options.geometry_metadata,
+                annotations: self.options.geometry_metadata,
                 properties: self.options.properties,
                 cell: self.options.cell,
             },

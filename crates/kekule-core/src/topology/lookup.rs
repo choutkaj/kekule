@@ -96,13 +96,25 @@ impl Topology {
     }
 
     /// Finds exactly one chain by its author identifier, without label fallback.
+    ///
+    /// An mmCIF entry gives a protein and the ligands and waters beside it
+    /// one author identifier and separate label identifiers, so several
+    /// chains can match: that is an ambiguity error, and
+    /// [`Self::chain_by_label_id`] finds one of them.
     pub fn chain_by_author_id(&self, author: &str) -> Result<ChainView<'_>, EditError> {
-        unique(
-            self.chains()
-                .filter(|chain| chain.author_id() == Some(author)),
-            HierarchyIdKind::Chain,
-            || format!("author ID \"{author}\""),
-        )
+        let mut chains = self
+            .chains()
+            .filter(|chain| chain.author_id() == Some(author));
+        let Some(first) = chains.next() else {
+            return Err(EditError::hierarchy_not_found(
+                HierarchyIdKind::Chain,
+                &format!("author ID \"{author}\""),
+            ));
+        };
+        match chains.count() {
+            0 => Ok(first),
+            others => Err(EditError::chain_author_ambiguous(author, others + 1)),
+        }
     }
 }
 

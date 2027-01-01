@@ -266,6 +266,9 @@ pub enum GeometryField {
     Properties,
     /// A structure set's own properties.
     SetProperties,
+    /// The properties of a written topology: its own, and those of its
+    /// atoms, bonds, residues, and chains.
+    TopologyProperties,
     /// A structure's crystallographic occupancies.
     Occupancies,
     /// A structure's crystallographic B factors.
@@ -283,6 +286,7 @@ impl GeometryField {
             | GeometryField::AtomProperties
             | GeometryField::Properties
             | GeometryField::SetProperties
+            | GeometryField::TopologyProperties
             | GeometryField::Occupancies
             | GeometryField::BFactors => "have",
             _ => "has",
@@ -302,6 +306,7 @@ impl fmt::Display for GeometryField {
             Self::AtomProperties => "per-atom geometry properties",
             Self::Properties => "geometry properties",
             Self::SetProperties => "structure set properties",
+            Self::TopologyProperties => "topology properties",
             Self::Occupancies => "occupancies",
             Self::BFactors => "B factors",
         })

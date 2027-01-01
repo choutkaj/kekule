@@ -14,7 +14,12 @@ each atom's highest-occupancy row.
 The score is the arithmetic mean of labelled-atom occupancies. Shared atoms do not
 contribute. Missing occupancies contribute zero and produce a report issue; the
 stored occupancy remains missing. Explicitly linked residue groups use the mean
-of their residue scores. Equal scores choose the lexically smallest alternative
+of their residue scores. Without declared combinations, neighbouring polymer
+residues whose link atoms (`C` and `N`, or `O3'` and `P`) both have
+alternatives of the same labels are linked the same way, so one label is chosen
+along the run and the chain stays bonded; in 7LPM, residues chosen apart took
+B, A and C and broke the chain. A residue an override or a group names is not
+linked. Equal scores choose the lexically smallest alternative
 identifier. This avoids favouring alternatives merely
 because they have more atoms.
 

@@ -59,17 +59,18 @@ pub struct MmcifWriteOptions {
     /// at most 15. Writing fails with
     /// [`MmcifWriteErrorKind::CoordinatePrecisionTooLarge`] above 15 digits.
     pub coordinate_precision: usize,
-    /// The state of geometries that mmCIF cannot carry, whether of a structure,
-    /// a structure set, or a trajectory frame. An mmCIF reader gives geometries
-    /// without an order, so by default a set fails to write when a geometry has
-    /// a place in its order (a frame's time and MD step among them),
-    /// velocities, or forces, or when its time order has neither times nor
-    /// steps; so does a structure block of a geometry with a place, or of a
-    /// geometry or structure with velocities or forces.
+    /// The velocities and forces of geometries, which mmCIF cannot carry,
+    /// whether of a structure, a structure set, or a trajectory frame. By
+    /// default a structure or set with either fails to write;
     /// [`UnrepresentablePolicy::Omit`] writes the models without them and
     /// reports a [`WriteOmission::GeometryState`] for each field.
     pub geometry_metadata: UnrepresentablePolicy,
-    /// A structure's per-atom and own properties and the
+    /// A geometry's time and MD step, which mmCIF cannot carry: an mmCIF
+    /// reader gives geometries without an order. By default the writer
+    /// leaves them out and reports a [`WriteOmission::GeometryState`] for
+    /// each field; [`UnrepresentablePolicy::Fail`] refuses them.
+    pub annotations: UnrepresentablePolicy,
+    /// The topology's properties, a structure's per-atom and own properties, and the
     /// properties and columns of a structure set or of a geometry's set,
     /// which mmCIF cannot carry: by default a structure or set with any fails to write, and
     /// under [`UnrepresentablePolicy::Omit`] the report names each
@@ -131,6 +132,7 @@ impl MmcifWriteOptions {
         StatePolicies {
             carries: MMCIF_CARRIES,
             geometry_metadata: self.geometry_metadata,
+            annotations: self.annotations,
             properties: self.properties,
             cell: self.cell,
         }
@@ -154,6 +156,7 @@ impl Default for MmcifWriteOptions {
             block_name: "model".to_owned(),
             coordinate_precision: 3,
             geometry_metadata: UnrepresentablePolicy::Fail,
+            annotations: UnrepresentablePolicy::Omit,
             properties: UnrepresentablePolicy::Fail,
             cell: UnrepresentablePolicy::Fail,
             implicit_hydrogens: UnrepresentablePolicy::Fail,
@@ -366,7 +369,8 @@ impl<'a> MmcifBlockSource<'a> {
 
     /// One multi-model block with one model per geometry of a structure set, in
     /// geometry order. The state mmCIF cannot carry follows
-    /// [`MmcifWriteOptions::geometry_metadata`].
+    /// [`MmcifWriteOptions::geometry_metadata`] and
+    /// [`MmcifWriteOptions::annotations`].
     pub fn structure_set(set: &'a StructureSet) -> Self {
         Self {
             content: BlockContent::StructureSet(set),
@@ -669,8 +673,13 @@ fn write_multi_model_block_to(
     let mut state = Omissions::default();
     let unrepresentable =
         |(geometry, field)| fail(MmcifWriteErrorKind::UnrepresentableGeometry { geometry, field });
-    record_multi_model_structure_set(set, options.geometry_metadata, &mut state)
-        .map_err(unrepresentable)?;
+    record_multi_model_structure_set(
+        set,
+        options.geometry_metadata,
+        options.annotations,
+        &mut state,
+    )
+    .map_err(unrepresentable)?;
     record_structure_set_properties(set, options.properties, &mut state)
         .map_err(unrepresentable)?;
     let cell = block_cell(views.iter().map(|view| view.cell()), options.cell)?;

@@ -467,7 +467,7 @@ fn a_structure_writes_as_one_frame_under_the_set_rules() {
     ));
     assert_eq!(
         error.to_string(),
-        "Cannot write the XYZ output. The periodic cell of the structure has no XYZ representation."
+        "Cannot write the XYZ output. The periodic cell of the structure has no XYZ representation. Allow omitting it to write the rest."
     );
     let (text, report) = xyz::write_with(
         &structure,

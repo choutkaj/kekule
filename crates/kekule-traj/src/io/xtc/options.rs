@@ -98,6 +98,7 @@ impl XtcWriteOptions {
         StatePolicies {
             carries: FIELDS.carries(),
             geometry_metadata: self.geometry_metadata,
+            annotations: self.geometry_metadata,
             properties: self.properties,
             cell: UnrepresentablePolicy::Fail,
         }

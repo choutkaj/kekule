@@ -55,10 +55,10 @@ pub fn read_record_with(
 /// Writes one CTAB from a molecule (zero coordinates) or a structure, with
 /// the [`WriteReport`](kekule_core::diagnostics::WriteReport) of what it left
 /// out under [`UnrepresentablePolicy::Omit`](kekule_core::diagnostics::UnrepresentablePolicy::Omit):
-/// a structure's cell, a geometry's state, occupancies, B factors, and
-/// properties ([`MolfileWriteOptions::cell`],
-/// [`MolfileWriteOptions::geometry_metadata`],
-/// [`MolfileWriteOptions::properties`]).
+/// a structure's cell, velocities and forces, occupancies, B factors, times
+/// and MD steps (left out by default), and properties
+/// ([`MolfileWriteOptions::cell`], [`MolfileWriteOptions::geometry_metadata`],
+/// [`MolfileWriteOptions::annotations`], [`MolfileWriteOptions::properties`]).
 ///
 /// Uses the default options; [`write_with()`] takes others.
 ///

@@ -52,7 +52,9 @@ beside their implementations, linked below.
 
 The PDB, mmCIF, Molfile, SDF, XYZ, and `kekule-traj` writers return a
 `WriteReport` naming every omission an `UnrepresentablePolicy::Omit` made; the
-XYZ writers also name content XYZ can never carry.
+structure writers leave out occupancies, B factors, times and MD steps they
+cannot carry by default and name them too, and the XYZ writers also name
+content XYZ can never carry.
 
 The DSSP investigation and force-field scalability/periodicity extensions remain
 deferred. Raw reference disagreements are not automatically defects, but
