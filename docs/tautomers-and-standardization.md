@@ -12,7 +12,7 @@ one way. This page says what each does, how both were validated against RDKit's
 | The forms a ligand may bind in | `enumerate_tautomers` |
 | One way to write a record, with every component kept | `standardize` |
 | The neutral parent of a salt | `neutral_parent` |
-| One form per compound, to find duplicates | `neutral_parent`, then `canonical_tautomer` |
+| One form per compound, to find duplicates | `neutral_parent`, then `canonical_tautomer`; see the warning below |
 | One step alone, such as charges only | `standardize_with` and `StandardizationOptions::steps` |
 
 ```rust
@@ -34,6 +34,30 @@ for tautomer in set.tautomers() {
     // `edit_map` carries the ligand's coordinates to the tautomer.
     let coordinates_follow = &tautomer.edit_map;
 }
+```
+
+**Duplicates and stereo.** The canonical tautomer clears a configuration
+that tautomerism destroys, such as the centre alpha to a carbonyl of alanine
+or ibuprofen, so the two enantiomers of such a compound have one canonical
+tautomer. RDKit does the same by default. When enantiomers must stay apart,
+fix the specified stereocentres, which keeps their configurations and lets
+every other site tautomerize:
+
+```rust
+use kekule::stereo::StereoElementKind;
+use kekule::tautomers::{canonical_tautomer_with, TautomerOptions};
+
+let parent = neutral_parent(&record)?.topology;
+let fixed_atoms = parent
+    .stereo_elements()
+    .filter(|(_, element)| element.is_specified())
+    .filter_map(|(_, element)| match &element.kind {
+        StereoElementKind::Tetrahedral(stereo) => Some(stereo.center),
+        _ => None,
+    })
+    .collect();
+let options = TautomerOptions { fixed_atoms, ..TautomerOptions::default() };
+let key = canonical_tautomer_with(&parent, &options)?.tautomer.canonical_smiles;
 ```
 
 Neither function guesses. Enumeration does not say which tautomer is stable,

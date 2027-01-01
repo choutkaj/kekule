@@ -1,6 +1,7 @@
 //! Interpretation of Molfile and SDF records: the represented graph, stereo
 //! from bond marks, atom parities, and 3D coordinates, and one structure per
 //! record, with a source-line report.
+use crate::components::parse_structure_element_symbol;
 use crate::sdf::SdfDataField;
 use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule_core::diagnostics::{
@@ -70,19 +71,31 @@ fn chemistry(source: impl std::error::Error + Send + Sync + 'static) -> FormatEr
     .with_source(source)
 }
 
-fn molfile_atom(atom: &MolfileAtom) -> Result<Atom, FormatError> {
+/// The staged atom of a document's atom line, and the symbol as the line
+/// writes it when its case or isotope letter differs from the IUPAC symbol.
+fn molfile_atom(atom: &MolfileAtom) -> Result<(Atom, Option<String>), FormatError> {
     let invalid =
         |message: String| interpret_error_at(DiagnosticKind::InvalidValue, atom.location, message);
-    let element = Element::from_symbol(&atom.symbol)
+    // CTfile writers state symbols in any case, as `CL` or `FE`, and name
+    // deuterium and tritium `D` and `T`, as the macromolecular formats do.
+    let exact = Element::from_symbol(&atom.symbol).map(|element| (element, None));
+    let (element, isotope) = exact
+        .or_else(|| parse_structure_element_symbol(&atom.symbol))
         .ok_or_else(|| invalid(format!("Element symbol {:?} is unknown.", atom.symbol)))?;
+    let restated = (atom.symbol != element.symbol()).then(|| atom.symbol.clone());
     let mut value = Atom::new(element);
+    if let Some(isotope) = isotope.and_then(std::num::NonZeroU16::new) {
+        value = value.with_isotope(Some(isotope));
+    }
     value = value.with_formal_charge(i8::try_from(atom.formal_charge).map_err(|_| {
         invalid(format!(
             "Formal charge {} is outside the range of -128 to 127.",
             atom.formal_charge
         ))
     })?);
-    value = value.with_isotope(atom.isotope.and_then(NonZeroU16::new));
+    if let Some(stated) = atom.isotope.and_then(NonZeroU16::new) {
+        value = value.with_isotope(Some(stated));
+    }
     if let Some(difference) = atom.mass_difference {
         // A legacy mass difference counts from the most abundant natural
         // isotope, as RDKit reads it.
@@ -121,7 +134,7 @@ fn molfile_atom(atom: &MolfileAtom) -> Result<Atom, FormatError> {
         ImplicitHydrogens::Inferred
     });
     value = value.with_atom_map(atom.atom_map.and_then(NonZeroU32::new));
-    Ok(value)
+    Ok((value, restated))
 }
 
 fn apply_molfile_declared_valence(
@@ -198,6 +211,9 @@ struct StagedMolfile {
     editor: TopologyEditor,
     geometry: StagedCoordinates,
     source_stereo: Vec<BondMark>,
+    /// Staged atoms whose line states their element in another case, or as
+    /// `D` or `T`, with the symbol as written.
+    restated_symbols: Vec<(AtomIndex, SourceLocation, String)>,
     /// Staged atoms whose drawing leaves their charge implicit.
     implicit_charges: BTreeMap<AtomIndex, Vec<ImplicitCharge>>,
 }
@@ -322,8 +338,10 @@ fn stage_molfile(document: &MolfileDocument) -> Result<StagedMolfile, FormatErro
         StagedCoordinates::with_atom_capacity(document.atoms().len(), LengthUnit::Angstrom)
             .map_err(chemistry)?;
     let mut atom_ids = Vec::with_capacity(document.atoms().len());
+    let mut restated_symbols = Vec::new();
     for atom in document.atoms() {
-        let id = editor.add_atom(molfile_atom(atom)?).map_err(|error| {
+        let (staged, restated) = molfile_atom(atom)?;
+        let id = editor.add_atom(staged).map_err(|error| {
             interpret_error_at(
                 DiagnosticKind::Chemistry,
                 atom.location,
@@ -339,6 +357,9 @@ fn stage_molfile(document: &MolfileDocument) -> Result<StagedMolfile, FormatErro
             )
             .with_source(error)
         })?;
+        if let Some(symbol) = restated {
+            restated_symbols.push((id, atom.location, symbol));
+        }
         atom_ids.push(id);
     }
     let mut source_aromatic_bonds = BTreeSet::new();
@@ -404,6 +425,7 @@ fn stage_molfile(document: &MolfileDocument) -> Result<StagedMolfile, FormatErro
         editor,
         geometry,
         source_stereo,
+        restated_symbols,
         implicit_charges,
     })
 }
@@ -534,6 +556,19 @@ enum MolfileFinding {
         /// The source line of the bond.
         location: SourceLocation,
     },
+    /// An atom line states its element in another case, as `CL` for
+    /// chlorine, or as `D` or `T` for a hydrogen isotope. The element is
+    /// read from the symbol as written.
+    RestatedElementSymbol {
+        /// The atom.
+        atom: AtomIndex,
+        /// Its source line.
+        location: SourceLocation,
+        /// The symbol as the line writes it.
+        symbol: String,
+        /// The IUPAC symbol of the element it is read as.
+        read_as: &'static str,
+    },
     /// A flat drawing's chiral flag on the counts line is unset, which by the
     /// CTfile convention makes its drawn configurations relative: the record
     /// stands for a racemate of the drawing and its mirror image. Writers
@@ -557,6 +592,7 @@ impl MolfileFinding {
             | Self::ChargesSeparated { .. }
             | Self::MetalDonor { .. }
             | Self::AtomParityContradictsCoordinates { .. }
+            | Self::RestatedElementSymbol { .. }
             | Self::AbsoluteStereoWithoutChiralFlag { .. } => Severity::Note,
             _ => Severity::Warning,
         };
@@ -592,6 +628,7 @@ impl MolfileFinding {
                 (Some(*location), vec![*center])
             }
             Self::ChargeFromBonds { atom, location, .. }
+            | Self::RestatedElementSymbol { atom, location, .. }
             | Self::MetalDonor { atom, location }
             | Self::MetalValenceIncomplete { atom, location, .. } => (Some(*location), vec![*atom]),
             Self::ChargesSeparated {
@@ -623,6 +660,15 @@ impl MolfileFinding {
 impl fmt::Display for MolfileFinding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::RestatedElementSymbol {
+                location,
+                symbol,
+                read_as,
+                ..
+            } => write!(
+                formatter,
+                "The atom at {location} states the element symbol {symbol:?}, which is read as {read_as:?}."
+            ),
             Self::ConflictingAtropisomericWedgeMarks {
                 location,
                 mark_count,
@@ -846,6 +892,7 @@ pub(crate) fn interpret_molfile_document(
         mut editor,
         geometry,
         mut source_stereo,
+        restated_symbols,
         implicit_charges,
     } = stage_molfile(document)?;
     let atom_lines = document
@@ -1051,6 +1098,19 @@ pub(crate) fn interpret_molfile_document(
         })
         .collect::<Vec<_>>();
     warnings.extend(valence_issue);
+    warnings.extend(
+        restated_symbols
+            .into_iter()
+            .filter_map(|(atom, location, symbol)| {
+                let read_as = topology.atom(atom)?.element().symbol();
+                Some(MolfileFinding::RestatedElementSymbol {
+                    atom,
+                    location,
+                    symbol,
+                    read_as,
+                })
+            }),
+    );
     warnings.extend(contradicted_parities.into_iter().map(|(center, location)| {
         MolfileFinding::AtomParityContradictsCoordinates { center, location }
     }));

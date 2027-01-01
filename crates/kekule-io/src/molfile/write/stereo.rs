@@ -41,6 +41,20 @@ pub(super) fn project_molfile_stereo_bond_marks(
     let mut projected = BTreeMap::new();
     let mut added_unknown = BTreeSet::new();
     let mut staged = molecule.edit();
+    // A Molfile states no hydrogen count, so a reader infers the fourth
+    // substituent of a three-connected center from its valence. Planning
+    // fixes those hydrogens as the reader does, or a center whose hydrogens
+    // the source leaves inferred would carry no stereo when read back.
+    crate::molfile::interpret::materialize_molfile_stereo_hydrogens(
+        &mut staged,
+        molecule
+            .stereo_elements()
+            .filter_map(|(_, element)| match &element.kind {
+                StereoElementKind::Tetrahedral(stereo) => Some(stereo.center),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+    );
     // Decoding only adds stereo elements, so one draft serves every attempt
     // with its stereo cleared.
     let decode_with = |staged: &mut TopologyEditor,

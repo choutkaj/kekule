@@ -205,8 +205,9 @@ fn mmcif_writer_entity_types_follow_inference_reports_and_explicit_classes() {
             Source::Provenance(NonPolymer),
             "non-polymer",
         ),
-        // A neutral oxygen atom is not inferred to be water.
-        ("bare oxygen", &oxygen, Source::Inferred, "non-polymer"),
+        // A neutral oxygen atom outside any residue states its two hydrogens
+        // by valence, as `O` in SMILES does, so it is inferred to be water.
+        ("bare oxygen", &oxygen, Source::Inferred, "water"),
         (
             "bare oxygen",
             &oxygen,
