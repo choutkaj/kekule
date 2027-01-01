@@ -1,7 +1,7 @@
 //! The newest fixture generation covers every header kind.
 
-use super::provenance::newest_generation;
 use crate::native::NativeKind;
+use crate::test_fixtures::provenance::newest_generation;
 
 #[test]
 fn the_newest_generation_has_files_of_every_kind() {

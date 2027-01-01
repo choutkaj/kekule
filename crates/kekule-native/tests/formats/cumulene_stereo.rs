@@ -11,8 +11,8 @@ use kekule_io::molfile;
 use kekule_native::native;
 
 use crate::support::{
-    cip_descriptors as descriptors, issue_messages, positions as test_positions, read_smiles,
-    read_smiles_with_report,
+    chain_text, cip_descriptors as descriptors, issue_messages, positions as test_positions,
+    read_smiles, read_smiles_with_report,
 };
 
 fn molecule(source: &str) -> Topology {
@@ -59,18 +59,6 @@ fn read_molfile_with_report(
         "one molecule"
     );
     Ok((read.structure.topology().clone(), read))
-}
-
-/// An error with its chain of causes.
-fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
 }
 
 #[test]
