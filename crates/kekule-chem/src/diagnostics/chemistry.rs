@@ -9,7 +9,9 @@ use crate::stereo::cip::CipAssignmentFailure;
 use crate::stereo::marks::MarkIssue;
 use crate::substructure::{QueryPerception, SubstructureMatchWork};
 use kekule_core::diagnostics::error_type;
-use kekule_core::diagnostics::{IndexOutOfRange, LengthMismatch, LimitExceeded, TopologyMismatch};
+use kekule_core::diagnostics::{
+    GeometryError, IndexOutOfRange, LengthMismatch, LimitExceeded, TopologyMismatch,
+};
 use kekule_core::molecule::valence_model::ValenceViolation;
 use kekule_core::topology::{AtomIndex, BondIndex};
 use kekule_core::units::Charge;
@@ -108,6 +110,9 @@ pub enum ChemistryErrorKind {
     Radicals(Box<[AtomIndex]>),
     /// The represented stereo is invalid; the source lists the violations.
     InvalidStereo,
+    /// A structure's coordinates were rejected: an atom has none, or a
+    /// measurement of them is undefined. The payload is that error.
+    Geometry(GeometryError),
     /// CIP ranking cannot order the ligands.
     UnresolvedPriority,
     /// CIP assignment failed; every failure, the first in the message.
@@ -230,6 +235,12 @@ impl ChemistryError {
             ChemistryErrorKind::TopologyMismatch(mismatch),
             mismatch.to_string(),
         )
+    }
+
+    /// A rejected geometry, with the payload's text and cause.
+    pub(crate) fn geometry(error: GeometryError) -> Self {
+        let message = error.to_string();
+        Self::new(ChemistryErrorKind::Geometry(error.clone()), message).with_source(error)
     }
 
     /// A length mismatch, with the payload's text.

@@ -10,6 +10,7 @@ mod cumulated_chains;
 mod editors;
 mod fragment_edits;
 mod geometry_builder;
+mod mass_geometry;
 mod ownership;
 mod periodic;
 mod properties;
