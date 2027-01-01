@@ -25,6 +25,10 @@
 //!   across the set. A [`GeometryBuilder`] validates a
 //!   decoded frame and refills a geometry in place. Trajectory codecs,
 //!   streaming, and out-of-core access live in the `kekule-traj` crate.
+//! - [`MultiTopologySet`]: geometries of the same atoms whose bonds differ,
+//!   such as the path of a reaction: several topologies, and the one each
+//!   geometry belongs to. It converts to a [`StructureSet`] for the
+//!   operations that take one.
 //! - Weighted reductions: a set's RMSF
 //!   (`kekule::alignment::RmsfAccumulator`), contact occupancy
 //!   (`kekule::interactions::ContactOccupancyAccumulator`), and clustering
@@ -142,5 +146,5 @@ pub use observation::MergeMismatch;
 pub use owned::Structure;
 pub use positions::Positions;
 pub use properties::{GeometryProperties, GeometryPropertiesMut, OwnerPropertiesMut};
-pub use structure_set::{GeometryIter, StructureSet};
+pub use structure_set::{GeometryIter, MultiTopologyIter, MultiTopologySet, StructureSet};
 pub use view::{AsStructureView, StructureView};

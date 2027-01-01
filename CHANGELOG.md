@@ -25,6 +25,13 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Added
 
+- `structure::MultiTopologySet` holds geometries of the same atoms whose
+  bonds differ, such as the path of a reaction: several topologies, the
+  geometries, and the index of the topology each geometry belongs to.
+  `filter_topology` and `unify_topology` give a `StructureSet` of one
+  topology without copying coordinates. The caller provides the topologies;
+  nothing detects bonds. `EditErrorKind` gains `AtomMismatch`, and
+  `Countable` gains `Topology` and `TopologyIndex`.
 - The operations the higher crates of the workspace need from the lower ones
   are public and checked: `molecule::valence_model` reads the RDKit valence
   model of a topology (`explicit_valence`, `explicit_valence_of` for a draft,

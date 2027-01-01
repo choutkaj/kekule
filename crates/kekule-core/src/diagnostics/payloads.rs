@@ -28,6 +28,10 @@ pub enum Countable {
     Position,
     /// Geometries of a structure set.
     Geometry,
+    /// Topologies of a multi-topology set.
+    Topology,
+    /// Topology indices, one per geometry of a multi-topology set.
+    TopologyIndex,
     /// Structures of a collection.
     Structure,
     /// Clusters of a clustering.
@@ -73,6 +77,8 @@ impl Countable {
             Self::Row => "row",
             Self::Position => "position",
             Self::Geometry => "geometry",
+            Self::Topology => "topology",
+            Self::TopologyIndex => "topology index",
             Self::Structure => "structure",
             Self::Cluster => "cluster",
             Self::Weight => "weight",
@@ -103,6 +109,8 @@ impl Countable {
             Self::Row => "rows",
             Self::Position => "positions",
             Self::Geometry => "geometries",
+            Self::Topology => "topologies",
+            Self::TopologyIndex => "topology indices",
             Self::Structure => "structures",
             Self::Cluster => "clusters",
             Self::Weight => "weights",

@@ -10,6 +10,9 @@ use super::properties::ScalarKinds;
 use super::{Geometry, GeometryData, GeometryMut, Positions, Structure, StructureView};
 
 mod error;
+mod multi_topology;
+
+pub use multi_topology::{MultiTopologyIter, MultiTopologySet};
 
 /// Geometries of one shared topology in a stable order: a trajectory, a
 /// scan, the conformers of a search.
@@ -20,7 +23,8 @@ mod error;
 /// of each geometry, and [`Self::column`] reads one scalar across the set.
 /// Weights and clusterings are values beside the set, indexed by its
 /// geometries. Out-of-core access is the
-/// indexed trajectory of the `kekule-traj` crate.
+/// indexed trajectory of the `kekule-traj` crate. Geometries whose bonds
+/// differ, as along a reaction, form a [`MultiTopologySet`].
 ///
 /// Geometries are checked against the shared topology on insertion, so they
 /// read as [`StructureView`]s without further checks. Editing them never reorders
