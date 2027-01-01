@@ -68,7 +68,7 @@ fn pair(
 
 /// The van der Waals and electrostatics energies.
 fn energies(potential: &MmPotential, structure: &Structure) -> [f64; 2] {
-    let energy = potential.energy(structure.as_structure_view()).unwrap();
+    let energy = potential.energy(structure).unwrap();
     [components::VAN_DER_WAALS, components::ELECTROSTATICS].map(|name| {
         energy
             .component(name)
@@ -142,7 +142,7 @@ fn coincident_atoms_fail_only_when_they_interact() {
     let interacting = MmPotential::new(builder.clone().build().unwrap());
     assert_eq!(
         interacting
-            .energy(structure.as_structure_view())
+            .energy(&structure)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::InvalidGeometry {
             term: terms::NONBONDED_PAIR,
@@ -223,7 +223,7 @@ fn place_points(r: f64) -> Vec<Point3> {
 
 /// The gradient along the pair's axis, on the second atom.
 fn pull(potential: &MmPotential, structure: &Structure) -> f64 {
-    let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
+    let evaluation = potential.evaluate(structure).unwrap();
     let g = evaluation.gradient();
     assert_eq!((g[0].x, g[0].z), (-g[1].x, -g[1].z));
     0.6 * g[1].x + 0.8 * g[1].z
@@ -412,7 +412,7 @@ impl Potential for Plain {
         structure: StructureView<'_>,
         workspace: &mut Workspace,
     ) -> Result<Energy, EvaluationError> {
-        let bonded = self.bonded.evaluate(structure)?;
+        let bonded = self.bonded.evaluate(&structure)?;
         let mut gradient = bonded.gradient().to_vec();
         let x = structure.positions().values();
         let system = &self.system;
@@ -581,13 +581,13 @@ fn lists_and_threads_reproduce_the_plain_sum_bit_for_bit() {
     ];
     let view = structure.as_structure_view();
     for (what, system) in systems {
-        let expected = Plain::new(&system).evaluate(view).unwrap();
+        let expected = Plain::new(&system).evaluate(&view).unwrap();
         let potential = MmPotential::new(system);
-        let evaluation = potential.evaluate(view).unwrap();
+        let evaluation = potential.evaluate(&view).unwrap();
         let gradient = evaluation.gradient();
         assert_same((evaluation.energy(), gradient), &expected, what);
         assert_eq!(
-            &potential.energy(view).unwrap(),
+            &potential.energy(&view).unwrap(),
             expected.energy(),
             "{what}"
         );
@@ -595,7 +595,7 @@ fn lists_and_threads_reproduce_the_plain_sum_bit_for_bit() {
             on_threads(count, || {
                 let mut workspace = Workspace::new();
                 for turn in ["a new workspace", "a used workspace"] {
-                    let energy = potential.evaluate_into(view, &mut workspace).unwrap();
+                    let energy = potential.evaluate_into(&view, &mut workspace).unwrap();
                     let what = format!("{what}, {count} threads, {turn}");
                     assert_same((&energy, workspace.gradient()), &expected, &what);
                 }
@@ -609,7 +609,7 @@ fn components_have_the_sums_of_the_total() {
     let structure = deposited("1IRO.cif");
     let potential = MmPotential::new(with_cutoffs(parameterized(&structure), 1.0));
     let view = structure.as_structure_view();
-    let total = potential.evaluate(view).unwrap();
+    let total = potential.evaluate(&view).unwrap();
     let components = potential.evaluate_components(view).unwrap();
     assert_eq!(components.len(), 6);
     let mut sum = vec![Vector3::zero(); structure.atom_count()];
@@ -641,8 +641,8 @@ fn a_cutoff_beyond_every_pair_changes_nothing() {
         })
         .unwrap();
     let view = structure.as_structure_view();
-    let all = MmPotential::new(system).evaluate(view).unwrap();
-    assert_eq!(MmPotential::new(cut).evaluate(view).unwrap(), all);
+    let all = MmPotential::new(system).evaluate(&view).unwrap();
+    assert_eq!(MmPotential::new(cut).evaluate(&view).unwrap(), all);
 }
 
 #[test]
@@ -667,10 +667,10 @@ fn a_kept_list_follows_moving_atoms() {
         };
         let structure = moved(&structure, points.clone());
         let view = structure.as_structure_view();
-        let expected = plain.evaluate(view).unwrap();
+        let expected = plain.evaluate(&view).unwrap();
         let count = if step % 3 == 2 { 2 } else { 1 };
         for (skin, potential, workspace) in &mut kept {
-            let energy = on_threads(count, || potential.evaluate_into(view, workspace)).unwrap();
+            let energy = on_threads(count, || potential.evaluate_into(&view, workspace)).unwrap();
             let what = format!("a skin of {skin} nm at step {step}");
             assert_same((&energy, workspace.gradient()), &expected, &what);
         }
@@ -694,8 +694,8 @@ fn a_workspace_serves_different_potentials_in_turn() {
     let mut workspace = Workspace::new();
     for _ in 0..2 {
         for potential in &potentials {
-            let energy = potential.evaluate_into(view, &mut workspace).unwrap();
-            let expected = potential.evaluate(view).unwrap();
+            let energy = potential.evaluate_into(&view, &mut workspace).unwrap();
+            let expected = potential.evaluate(&view).unwrap();
             let gradient = workspace.gradient();
             assert_same((&energy, gradient), &expected, "a shared workspace");
         }
@@ -715,7 +715,7 @@ fn a_gradient_differentiates_the_energy_across_list_rebuilds() {
         let points = start.iter().zip(&end).map(|(a, b)| *a + (*b - *a) * t);
         let structure = moved(&structure, points.collect());
         let view = structure.as_structure_view();
-        let energy = potential.evaluate_into(view, &mut workspace).unwrap();
+        let energy = potential.evaluate_into(&view, &mut workspace).unwrap();
         let gradient = workspace.gradient().iter();
         let slope = gradient
             .zip(start.iter().zip(&end))
@@ -782,11 +782,11 @@ fn fixed_atoms_leave_out_a_constant() {
             let structure = moved(&structure, points);
             let view = structure.as_structure_view();
             let mut workspace = Workspace::new();
-            let energy = on_threads(2, || partial.evaluate_into(view, &mut workspace)).unwrap();
-            let expected = on_threads(1, || partial.evaluate(view)).unwrap();
+            let energy = on_threads(2, || partial.evaluate_into(&view, &mut workspace)).unwrap();
+            let expected = on_threads(1, || partial.evaluate(&view)).unwrap();
             let gradient = workspace.gradient();
             assert_same((&energy, gradient), &expected, "fixed atoms on two threads");
-            (whole.evaluate(view).unwrap(), expected)
+            (whole.evaluate(&view).unwrap(), expected)
         };
         let start = structure.positions().values().to_vec();
         let mut end = jittered(&start, 0.01, 3);
@@ -807,8 +807,8 @@ fn fixed_atoms_leave_out_a_constant() {
         // An empty selection leaves out nothing again.
         let none = AtomSelection::from_atoms(Arc::clone(&topology), []).unwrap();
         let view = structure.as_structure_view();
-        let again = partial.with_fixed_atoms(&none).unwrap().evaluate(view);
-        assert_eq!(again, whole.evaluate(view));
+        let again = partial.with_fixed_atoms(&none).unwrap().evaluate(&view);
+        assert_eq!(again, whole.evaluate(&view));
     }
     let other = AtomSelection::all(kekule::smiles::read("O").unwrap());
     let error = MmPotential::new(parameterized(&structure)).with_fixed_atoms(&other);
@@ -831,7 +831,7 @@ fn threads_name_the_first_coincident_pair() {
     for system in [with_cutoffs(system.clone(), 0.8), system] {
         let potential = MmPotential::new(system);
         let view = broken.as_structure_view();
-        let expected = on_threads(1, || potential.evaluate(view)).unwrap_err();
+        let expected = on_threads(1, || potential.evaluate(&view)).unwrap_err();
         let atoms = [40, n - 1].map(|i| AtomIndex::new(u32::try_from(i).unwrap()));
         assert_eq!(
             expected,
@@ -842,12 +842,12 @@ fn threads_name_the_first_coincident_pair() {
             )
         );
         let mut workspace = Workspace::new();
-        let found = on_threads(4, || potential.evaluate_into(view, &mut workspace));
+        let found = on_threads(4, || potential.evaluate_into(&view, &mut workspace));
         assert_eq!(found, Err(expected));
         // The workspace serves the next evaluation all the same.
         let view = structure.as_structure_view();
-        let energy = on_threads(4, || potential.evaluate_into(view, &mut workspace)).unwrap();
-        let expected = on_threads(1, || potential.evaluate(view)).unwrap();
+        let energy = on_threads(4, || potential.evaluate_into(&view, &mut workspace)).unwrap();
+        let expected = on_threads(1, || potential.evaluate(&view)).unwrap();
         assert_same((&energy, workspace.gradient()), &expected, "after an error");
     }
 }
@@ -899,8 +899,8 @@ fn scattered_atoms_are_listed_too() {
         .build()
         .unwrap();
     let system = with_cutoffs(system, 0.9);
-    let expected = Plain::new(&system).evaluate(structure.as_structure_view());
-    let found = MmPotential::new(system).evaluate(structure.as_structure_view());
+    let expected = Plain::new(&system).evaluate(&structure);
+    let found = MmPotential::new(system).evaluate(&structure);
     assert_eq!(found, expected);
 }
 

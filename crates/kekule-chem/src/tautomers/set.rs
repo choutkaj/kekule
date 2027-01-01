@@ -264,7 +264,7 @@ impl<'a> Publisher<'a> {
     fn new(input: &'a Topology, closure: &'a Closure) -> Self {
         // Publication keeps order, so frame atom `k` is the `k`th kept input
         // atom.
-        let map = &closure.removal.edit_map;
+        let map = &closure.frame_map;
         let mut hydrogens = BTreeMap::<_, Vec<_>>::new();
         for removed in &closure.removal.removed {
             hydrogens
@@ -313,7 +313,7 @@ impl<'a> Publisher<'a> {
     fn cleared_ids(&self) -> impl Iterator<Item = kekule_core::stereo::StereoElementId> + '_ {
         mapped_stereo_elements(
             self.input.stereo_elements(),
-            &self.closure.removal.edit_map,
+            &self.closure.frame_map,
             self.closure.frame.molecule(),
         )
         .into_iter()

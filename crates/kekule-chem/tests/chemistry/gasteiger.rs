@@ -23,7 +23,9 @@ fn perceived(text: &str) -> (Topology, Perception) {
 /// A perceived molecule whose hydrogens are all atoms, after the heavy atoms.
 fn explicit(text: &str) -> (Topology, Perception) {
     let (mut molecule, perception) = perceived(text);
-    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
+    molecule = kekule_chem::hydrogens::add_hydrogens(&molecule, &perception)
+        .unwrap()
+        .topology;
     let perception = Perception::perceive(&molecule).unwrap();
     (molecule, perception)
 }

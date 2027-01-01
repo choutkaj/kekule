@@ -187,7 +187,11 @@ impl<'a> ResidueView<'a> {
         self.labels().label_seq_id
     }
 
-    /// The author sequence identifier as written by the source, or `None`.
+    /// The residue number the structure's authors gave, as written by the
+    /// source (mmCIF `auth_seq_id`), or `None`. Papers and viewers use this
+    /// number, such as 57 for the catalytic histidine of trypsin;
+    /// [`Self::label_seq_id`] counts along the sequence instead.
+    /// [`Topology::residue_by_author_id`] finds a residue by it.
     pub fn author_seq_id(self) -> Option<&'a str> {
         self.labels().author_seq_id.as_deref()
     }

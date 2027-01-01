@@ -89,7 +89,7 @@
 //! let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 //! let potential = Tether(structure.shared_topology());
 //!
-//! let energy = potential.energy(structure.as_structure_view())?;
+//! let energy = potential.energy(&structure)?;
 //! assert!((energy.total().as_kj_per_mol() - 0.125).abs() < 1e-12);
 //!
 //! let result = minimize(&potential, &structure)?;

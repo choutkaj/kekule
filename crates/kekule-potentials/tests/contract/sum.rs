@@ -30,19 +30,19 @@ fn an_undecomposed_part_collapses_to_its_label() {
     let structure = start();
     let view = structure.as_structure_view();
     let bowl = Quadratic::new(&structure, 2.0);
-    let expected = bowl.evaluate(view).unwrap();
+    let expected = bowl.evaluate(&view).unwrap();
     let sum = Sum::builder(structure.shared_topology())
         .with_part("test.bowl", Quadratic::new(&structure, 2.0))
         .build()
         .unwrap();
     assert_eq!(sum.component_names(), ["test.bowl"]);
-    let energy = sum.energy(view).unwrap();
+    let energy = sum.energy(&view).unwrap();
     assert_eq!(
         energies(energy.components()),
         [("test.bowl", expected.energy().total().as_kj_per_mol())]
     );
     assert_eq!(energy.total(), expected.energy().total());
-    let evaluation = sum.evaluate(view).unwrap();
+    let evaluation = sum.evaluate(&view).unwrap();
     assert_eq!(evaluation.energy(), &energy);
     assert_eq!(evaluation.gradient(), expected.gradient());
 }
@@ -51,15 +51,15 @@ fn an_undecomposed_part_collapses_to_its_label() {
 fn decomposed_parts_pass_their_components_through() {
     let structure = start();
     let view = structure.as_structure_view();
-    let split = Split::new(&structure).evaluate(view).unwrap();
-    let bowl = Quadratic::new(&structure, 2.0).evaluate(view).unwrap();
+    let split = Split::new(&structure).evaluate(&view).unwrap();
+    let bowl = Quadratic::new(&structure, 2.0).evaluate(&view).unwrap();
     let sum = Sum::builder(structure.shared_topology())
         .with_part("test.split", Split::new(&structure))
         .with_part("test.bowl", Quadratic::new(&structure, 2.0))
         .build()
         .unwrap();
     assert_eq!(sum.component_names(), ["test.a", "test.b", "test.bowl"]);
-    let energy = sum.energy(view).unwrap();
+    let energy = sum.energy(&view).unwrap();
     let mut expected = energies(split.energy().components());
     expected.push(("test.bowl", bowl.energy().total().as_kj_per_mol()));
     assert_eq!(energies(energy.components()), expected);
@@ -69,7 +69,7 @@ fn decomposed_parts_pass_their_components_through() {
         .map(|c| c.energy.as_kj_per_mol())
         .sum();
     assert_eq!(energy.total().as_kj_per_mol(), total);
-    assert_eq!(sum.evaluate(view).unwrap().energy(), &energy);
+    assert_eq!(sum.evaluate(&view).unwrap().energy(), &energy);
 
     let labels = sum.parts().map(|(label, _)| label).collect::<Vec<_>>();
     assert_eq!(labels, ["test.split", "test.bowl"]);
@@ -252,10 +252,11 @@ fn undeclared_components_fail_at_evaluation() {
             .with_part(label, potential)
             .build()
             .unwrap();
-        assert_eq!(sum.energy(view).map_err(kind), Err(expected(label)));
-        assert_eq!(sum.evaluate(view).map_err(kind), Err(expected(label)));
+        assert_eq!(sum.energy(&view).map_err(kind), Err(expected(label)));
+        assert_eq!(sum.evaluate(&view).map_err(kind), Err(expected(label)));
         assert_eq!(
-            sum.evaluate_into(view, &mut Workspace::new()).map_err(kind),
+            sum.evaluate_into(&view, &mut Workspace::new())
+                .map_err(kind),
             Err(expected(label))
         );
     }
@@ -283,7 +284,7 @@ fn energy_asks_parts_only_for_energies() {
         )
         .build()
         .unwrap();
-    let energy = sum.energy(view).unwrap();
+    let energy = sum.energy(&view).unwrap();
     assert_eq!(
         energy.component("test.constant").unwrap().as_kj_per_mol(),
         3.0
@@ -315,14 +316,14 @@ fn gradients_add_and_evaluate_into_reaches_each_part() {
     let sum = builder.build().unwrap();
     let mut expected = vec![Vector3::zero(); 3];
     for potential in &parts {
-        let evaluation = potential.evaluate(view).unwrap();
+        let evaluation = potential.evaluate(&view).unwrap();
         for (total, g) in expected.iter_mut().zip(evaluation.gradient()) {
             *total += *g;
         }
     }
     calls.compute.store(0, Ordering::Relaxed);
     let mut workspace = Workspace::new();
-    let energy = sum.evaluate_into(view, &mut workspace).unwrap();
+    let energy = sum.evaluate_into(&view, &mut workspace).unwrap();
     assert_eq!(workspace.gradient(), expected);
     assert_eq!(calls.compute.load(Ordering::Relaxed), 1);
     assert_eq!(calls.compute_energy.load(Ordering::Relaxed), 0);
@@ -336,7 +337,7 @@ fn gradients_add_and_evaluate_into_reaches_each_part() {
             .map(|c| c.energy.as_kj_per_mol())
             .sum::<f64>()
     );
-    let again = sum.evaluate_into(view, &mut workspace).unwrap();
+    let again = sum.evaluate_into(&view, &mut workspace).unwrap();
     assert_eq!(again, energy);
     assert_eq!(workspace.gradient(), expected);
     assert_into_matches(&sum, view, &mut workspace);
@@ -370,10 +371,10 @@ fn the_first_failing_part_fails_the_sum() {
         )
         .build()
         .unwrap();
-    assert_eq!(sum.energy(view), Err(singular.clone()));
-    assert_eq!(sum.evaluate(view), Err(singular.clone()));
+    assert_eq!(sum.energy(&view), Err(singular.clone()));
+    assert_eq!(sum.evaluate(&view), Err(singular.clone()));
     assert_eq!(
-        sum.evaluate_into(view, &mut Workspace::new()),
+        sum.evaluate_into(&view, &mut Workspace::new()),
         Err(singular)
     );
     // A view of another topology is rejected by the sum itself.
@@ -385,12 +386,9 @@ fn the_first_failing_part_fails_the_sum() {
         TopologyMismatch::Structure,
     ));
     let kind = |error: EvaluationError| error.kind().clone();
+    assert_eq!(sum.energy(&other).map_err(kind), mismatch.clone());
     assert_eq!(
-        sum.energy(other.as_structure_view()).map_err(kind),
-        mismatch.clone()
-    );
-    assert_eq!(
-        sum.evaluate_into(other.as_structure_view(), &mut Workspace::new())
+        sum.evaluate_into(&other, &mut Workspace::new())
             .map_err(kind),
         mismatch
     );
@@ -420,13 +418,13 @@ fn sums_nest_and_minimize() {
     let final_energy = result.final_evaluation.energy();
     assert_eq!(final_energy.components().len(), 4);
     assert!(
-        final_energy.total().as_kj_per_mol() < outer.energy(view).unwrap().total().as_kj_per_mol()
+        final_energy.total().as_kj_per_mol() < outer.energy(&view).unwrap().total().as_kj_per_mol()
     );
     assert_eq!(
         result.initial_energy.component("test.cached"),
         Some(
             Cached(Quadratic::new(&structure, 3.0))
-                .energy(view)
+                .energy(&view)
                 .unwrap()
                 .total()
         )

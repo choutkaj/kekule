@@ -35,7 +35,7 @@ use kekule_core::molecule::valence_model::{
 };
 use kekule_core::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule_core::stereo::StereoElementId;
-use kekule_core::topology::{AtomIndex, BondIndex};
+use kekule_core::topology::{AtomIndex, BondIndex, Rewrite};
 use kekule_core::topology::{EditMap, Topology, TopologyEditor};
 
 /// Most branches one kekulization may take. Fused systems of ligands need a
@@ -99,12 +99,11 @@ pub(super) struct State {
 }
 
 impl Frame {
-    /// The frame of `molecule`, its state, and what became of its hydrogen
-    /// atoms.
+    /// The frame of `molecule`, its state, where its atoms went, and what
+    /// became of its hydrogen atoms.
     pub(super) fn new(
         molecule: &Topology,
-    ) -> Result<(Self, State, RemoveHydrogensReport), ChemistryError> {
-        let mut heavy = molecule.clone();
+    ) -> Result<(Self, State, EditMap, RemoveHydrogensReport), ChemistryError> {
         let permissive = ValenceOptions {
             validation: ValenceValidation::Permissive,
             ..ValenceOptions::default()
@@ -120,8 +119,12 @@ impl Frame {
             }
             Ok::<_, ChemistryError>(counts)
         };
-        let before = counts(&heavy)?;
-        let removal = remove_hydrogens_keeping(&mut heavy, &before, &BTreeSet::new())
+        let before = counts(molecule)?;
+        let Rewrite {
+            topology: heavy,
+            edit_map,
+            report: removal,
+        } = remove_hydrogens_keeping(molecule, &before, &BTreeSet::new())
             .map_err(error::hydrogens)?;
         let after = counts(&heavy)?;
         let hydrogens = heavy
@@ -153,7 +156,7 @@ impl Frame {
         };
         frame.state_bases(&state)?;
         state.canonicalize(&frame)?;
-        Ok((frame, state, removal))
+        Ok((frame, state, edit_map, removal))
     }
 
     fn of_heavy(molecule: Topology, perception: Perception) -> Result<Self, ChemistryError> {

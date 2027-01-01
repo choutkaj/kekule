@@ -13,7 +13,7 @@ use kekule_nagl::{NaglModel, NaglSource};
 
 let mut topology = smiles::read("CCO")?;
 let perception = kekule::perception::Perception::perceive(&topology)?;
-kekule::hydrogens::add_hydrogens(&mut topology, &perception)?;
+topology = kekule::hydrogens::add_hydrogens(&topology, &perception)?.topology;
 let model = NaglModel::ash()?;
 let assigned = model.assign_charges(topology.molecule(0).unwrap())?;
 assert!(matches!(assigned.source, NaglSource::Lookup { .. }));

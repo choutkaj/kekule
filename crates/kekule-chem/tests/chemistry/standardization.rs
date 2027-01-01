@@ -3,8 +3,8 @@
 use kekule_chem::perception::Perception;
 use kekule_chem::smiles::{self, SmilesWriteOptions};
 use kekule_chem::standardization::{
-    standardize, standardize_with, NormalizationRule, Standardization, StandardizationChange,
-    StandardizationOptions, StandardizationStep,
+    neutral_parent, standardize, standardize_with, NormalizationRule, Standardization,
+    StandardizationChange, StandardizationOptions, StandardizationStep,
 };
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
@@ -251,15 +251,27 @@ fn salts_solvents_and_smaller_components_are_removed() {
 }
 
 #[test]
-fn the_default_gives_one_form_for_every_salt_of_an_acid() {
-    let options = StandardizationOptions::default();
+fn the_neutral_parent_is_one_form_for_every_salt_of_an_acid() {
     for source in [
         "CC(C)c1ccccc1C(=O)O",
         "CC(C)c1ccccc1C(=O)[O-].[Na+]",
         "[K].CC(C)c1ccccc1C(=O)O",
         "CC(C)c1ccccc1C(=O)O.CS(C)=O.O",
     ] {
-        expect(source, &options, "CC(C)c1ccccc1C(=O)O");
+        let parent = neutral_parent(&smiles::read(source).unwrap()).unwrap();
+        assert_eq!(written(&parent), "CC(C)c1ccccc1C(=O)O", "{source}");
+    }
+}
+
+#[test]
+fn the_default_keeps_every_component_and_its_charge() {
+    for (source, expected) in [
+        ("[Na+].CC(=O)[O-]", "[Na+].CC(=O)[O-]"),
+        ("[K].CC(=O)O.O", "[K+].CC(=O)[O-].O"),
+        ("C[NH3+].[Cl-].CN(=O)=O", "C[NH3+].[Cl-].C[N+](=O)[O-]"),
+    ] {
+        let result = standardize(&smiles::read(source).unwrap()).unwrap();
+        assert_eq!(written(&result), text(expected), "{source}");
     }
 }
 
@@ -270,7 +282,7 @@ fn dimethyl_sulfoxide_is_a_solvent_in_either_form() {
     for solvent in ["CS(C)=O", "C[S+](C)[O-]"] {
         let source = format!("CCF.{solvent}");
         expect(&source, &salts, "CCF");
-        expect(&source, &StandardizationOptions::default(), "CCF");
+        expect(&source, &StandardizationOptions::neutral_parent(), "CCF");
     }
     expect("CCF.CS(C)(=O)=O", &salts, "CCF.CS(C)(=O)=O");
 }

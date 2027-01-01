@@ -330,7 +330,9 @@ pub(crate) fn coordinate_case(name: &str) -> CoordinateCase {
 pub(crate) fn stated_hydrogen_smiles(molecule: &Topology) -> String {
     let mut molecule = molecule.clone();
     let perception = Perception::perceive(&molecule).unwrap();
-    kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception).unwrap();
+    molecule = kekule_chem::hydrogens::remove_hydrogens(&molecule, &perception)
+        .unwrap()
+        .topology;
     let perception = Perception::perceive(&molecule).unwrap();
     let counts = molecule
         .atoms()

@@ -78,9 +78,8 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
         .to_mm_system()
         .map_err(|e| Failure::new("uff", error_chain(&e)))?;
     let potential = MmPotential::new(system);
-    let evaluation =
-        kekule_potentials::Potential::evaluate(&potential, structure.as_structure_view())
-            .map_err(|e| Failure::new("uff", error_chain(&e)))?;
+    let evaluation = kekule_potentials::Potential::evaluate(&potential, &structure)
+        .map_err(|e| Failure::new("uff", error_chain(&e)))?;
     let energy = evaluation.energy();
     // Summed by component: a total dominated by a huge van der Waals energy
     // would leave no precision for the bonded energy in a difference.

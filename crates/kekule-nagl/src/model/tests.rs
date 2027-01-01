@@ -6,7 +6,9 @@ fn lookup_preparation_drops_isotopes_without_mutating_input() {
     // Toolkit's charge representation retains no isotopic masses.
     let mut input = kekule_chem::smiles::read("[2H]C([2H])([2H])C([2H])([2H])SCC").unwrap();
     let perception = kekule_chem::perception::Perception::perceive(&input).unwrap();
-    kekule_chem::hydrogens::add_hydrogens(&mut input, &perception).unwrap();
+    input = kekule_chem::hydrogens::add_hydrogens(&input, &perception)
+        .unwrap()
+        .topology;
     let before = input.clone();
     let prepared = lookup_molecule(input.molecule(0).unwrap()).unwrap();
     assert!(prepared

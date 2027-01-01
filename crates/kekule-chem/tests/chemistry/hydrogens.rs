@@ -133,23 +133,21 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
         let c = carbon(&molecule);
         let formula = molecular_formula(&molecule, &p).unwrap();
         let original_implicit = p.implicit_hydrogens(c).unwrap();
-        assert_eq!(
-            kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p)
-                .unwrap()
-                .added
-                .len(),
-            original_implicit
-        );
+        let rewrite = kekule_chem::hydrogens::add_hydrogens(&molecule, &p).unwrap();
+        molecule = rewrite.topology;
+        assert_eq!(rewrite.report.added.len(), original_implicit);
         let p = Perception::perceive(&molecule).unwrap();
         assert_eq!(molecule.explicit_hydrogens(c).unwrap(), 4);
         assert_eq!(p.implicit_hydrogens(c), Some(0));
-        let report = kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &p).unwrap();
+        let rewrite = kekule_chem::hydrogens::remove_hydrogens(&molecule, &p).unwrap();
+        molecule = rewrite.topology;
+        let report = rewrite.report;
         let retained = usize::from(source.contains("2H") || source.contains(":7"));
         assert_eq!(report.retained.len(), retained);
         assert_eq!(report.adjustments[0].explicit_hydrogens, retained);
         assert_eq!(report.adjustments[0].implicit_hydrogens, 4 - retained);
         // Removal renumbers atoms that followed a removed hydrogen.
-        let c = report.edit_map.atom(c).unwrap();
+        let c = rewrite.edit_map.atom(c).unwrap();
         let p = Perception::perceive(&molecule).unwrap();
         assert_eq!(p.total_hydrogens(c), Some(4));
         assert_eq!(molecular_formula(&molecule, &p).unwrap(), formula);
@@ -157,27 +155,18 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
 }
 
 #[test]
-fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail_atomically() {
-    let mut fixed = parse("[CH4]");
+fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail() {
+    let fixed = parse("[CH4]");
     let unperceived = Perception::empty(&fixed);
-    assert_eq!(
-        kekule_chem::hydrogens::add_hydrogens(&mut fixed, &unperceived)
-            .unwrap()
-            .added
-            .len(),
-        4
-    );
-    let mut inferred = parse("C");
-    let before = smiles::write_with(&inferred, &smiles::SmilesWriteOptions::isomeric()).unwrap();
+    let rewrite = kekule_chem::hydrogens::add_hydrogens(&fixed, &unperceived).unwrap();
+    assert_eq!(rewrite.report.added.len(), 4);
+    let inferred = parse("C");
     let unperceived = Perception::empty(&inferred);
     assert_eq!(
-        kekule_chem::hydrogens::add_hydrogens(&mut inferred, &unperceived)
+        kekule_chem::hydrogens::add_hydrogens(&inferred, &unperceived)
+            .map(|rewrite| rewrite.report)
             .map_err(|error| (error.kind().clone(), error.to_string())),
         Err(missing_valence())
-    );
-    assert_eq!(
-        smiles::write_with(&inferred, &smiles::SmilesWriteOptions::isomeric()).unwrap(),
-        before
     );
 }
 
@@ -191,9 +180,13 @@ fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
             .unwrap()
             .assigned
             .to_vec();
-        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p).unwrap();
+        molecule = kekule_chem::hydrogens::add_hydrogens(&molecule, &p)
+            .unwrap()
+            .topology;
         let p = Perception::perceive(&molecule).unwrap();
-        kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &p).unwrap();
+        molecule = kekule_chem::hydrogens::remove_hydrogens(&molecule, &p)
+            .unwrap()
+            .topology;
         let mut p = Perception::perceive(&molecule).unwrap();
         assert_eq!(
             kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut p)
@@ -309,10 +302,12 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
     let p = Perception::perceive(&molecule).unwrap();
     let carbon = carbon(&molecule);
 
-    let removed = kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &p)
-        .expect("collapse graph methane");
+    let rewrite =
+        kekule_chem::hydrogens::remove_hydrogens(&molecule, &p).expect("collapse graph methane");
+    molecule = rewrite.topology;
+    let removed = rewrite.report;
     assert_eq!(removed.removed.len(), 4);
-    let carbon = removed.edit_map.atom(carbon).expect("carbon survives");
+    let carbon = rewrite.edit_map.atom(carbon).expect("carbon survives");
     assert_eq!(carbon, AtomIndex::new(0));
     assert_eq!(
         molecule.atom(carbon).expect("carbon").hydrogens(),
@@ -320,8 +315,10 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
     );
 
     let p = Perception::perceive(&molecule).expect("collapsed methane perceives");
-    let added =
-        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p).expect("methane materializes");
+    let rewrite =
+        kekule_chem::hydrogens::add_hydrogens(&molecule, &p).expect("methane materializes");
+    molecule = rewrite.topology;
+    let added = rewrite.report;
     assert_eq!(added.added.len(), 4);
     assert_eq!(added.hydrogens_of(carbon).len(), 4);
     assert_eq!(added.hydrogens_of(AtomIndex::new(1)).len(), 0);
@@ -337,30 +334,27 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
 fn hydrogen_collapse_requires_only_the_affected_parent_counts() {
     let mut fixed = unperceived("[H][CH2]C");
     let perception = Perception::empty(&fixed);
-    let report = kekule_chem::hydrogens::remove_hydrogens(&mut fixed, &perception).unwrap();
+    let rewrite = kekule_chem::hydrogens::remove_hydrogens(&fixed, &perception).unwrap();
+    fixed = rewrite.topology;
+    let report = rewrite.report;
     assert_eq!(report.removed.len(), 1);
-    let parent = report.edit_map.atom(report.removed[0].parent).unwrap();
+    let parent = rewrite.edit_map.atom(report.removed[0].parent).unwrap();
     assert_eq!(
         fixed.atom(parent).unwrap().hydrogens(),
         ImplicitHydrogens::Fixed(3)
     );
-    let mut unknown = unperceived("[H]C");
-    let before = unknown.clone();
+    let unknown = unperceived("[H]C");
     let perception = Perception::empty(&unknown);
     assert_eq!(
-        kekule_chem::hydrogens::remove_hydrogens(&mut unknown, &perception)
+        kekule_chem::hydrogens::remove_hydrogens(&unknown, &perception)
+            .map(|rewrite| rewrite.report)
             .map_err(|error| (error.kind().clone(), error.to_string())),
         Err(missing_valence())
     );
-    assert_eq!(unknown, before);
-    let mut unchanged = unperceived("[H][H]");
-    let before = unchanged.clone();
-    let perception = Perception::empty(&unchanged);
-    assert!(
-        kekule_chem::hydrogens::remove_hydrogens(&mut unchanged, &perception)
-            .unwrap()
-            .removed
-            .is_empty()
-    );
-    assert_eq!(unchanged, before);
+    let input = unperceived("[H][H]");
+    let perception = Perception::empty(&input);
+    let rewrite = kekule_chem::hydrogens::remove_hydrogens(&input, &perception).unwrap();
+    assert!(rewrite.report.removed.is_empty());
+    assert_eq!(rewrite.topology, input);
+    assert!(rewrite.topology.shares_layout(&input));
 }

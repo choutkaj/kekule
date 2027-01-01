@@ -90,9 +90,11 @@ getters instead.
 
 `add_hydrogens` materializes resolved implicit hydrogens as graph atoms and bonds.
 Fixed counts need no perception and become `Fixed(0)`. Inferred atoms require an
-installed assignment; an absent or incomplete assignment fails before mutation.
+installed assignment; an absent or incomplete assignment fails.
 `AddHydrogensScope::FixedOnly` materializes only fixed counts without
 requiring inference. Origins in the report are `Fixed` or `Inferred`.
+Both conversions return a new topology with its `EditMap` and report, as
+`topology::Rewrite`, and leave their input alone.
 
 `remove_hydrogens` suppresses eligible explicit hydrogens while preserving the
 total count and stereo relationships. A parent keeps `Inferred` only when

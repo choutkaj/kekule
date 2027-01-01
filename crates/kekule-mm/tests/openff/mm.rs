@@ -153,7 +153,7 @@ fn energy_components_match_an_independent_smirnoff_reference() {
     assert!(!p.improper_torsions().is_empty() && !p.pair_exceptions().is_empty());
     let structure = structure(&topology);
     let potential = MmPotential::new(p.to_mm_system().unwrap());
-    let energy = potential.energy(structure.as_structure_view()).unwrap();
+    let energy = potential.energy(&structure).unwrap();
     let expected = reference_energy(&p, &structure);
     let keys = [
         components::BONDS,
@@ -182,7 +182,7 @@ fn energy_components_match_an_independent_smirnoff_reference() {
     let sum: f64 = expected.iter().sum();
     assert!((energy.total().as_kj_per_mol() - sum).abs() <= 1e-10 * (1.0 + sum.abs()));
 
-    let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
+    let evaluation = potential.evaluate(&structure).unwrap();
     assert_eq!(evaluation.energy(), &energy);
     assert!(Arc::ptr_eq(&evaluation.shared_topology(), &topology));
 }
@@ -192,17 +192,13 @@ fn gradient_differentiates_energy_and_components_add_up() {
     let topology = topology(2);
     let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let structure = structure(&topology);
-    let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
+    let evaluation = potential.evaluate(&structure).unwrap();
     let gradient = evaluation.gradient();
     let points = structure.positions().values().to_vec();
     let energy_at = |points: &[Point3]| {
         let mut moved = structure.clone();
         moved.geometry_mut().set_positions(points).unwrap();
-        potential
-            .energy(moved.as_structure_view())
-            .unwrap()
-            .total()
-            .as_kj_per_mol()
+        potential.energy(&moved).unwrap().total().as_kj_per_mol()
     };
     for atom in 0..points.len() {
         for axis in 0..3 {
@@ -250,7 +246,7 @@ fn energy_is_rigid_motion_invariant_and_gradient_has_no_net_force() {
     let topology = topology(2);
     let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let structure = structure(&topology);
-    let reference = potential.evaluate(structure.as_structure_view()).unwrap();
+    let reference = potential.evaluate(&structure).unwrap();
     let net = reference
         .gradient()
         .iter()
@@ -266,13 +262,7 @@ fn energy_is_rigid_motion_invariant_and_gradient_has_no_net_force() {
         .collect::<Vec<_>>();
     let mut transformed = structure.clone();
     transformed.geometry_mut().set_positions(&moved).unwrap();
-    let total = |m: &Structure| {
-        potential
-            .energy(m.as_structure_view())
-            .unwrap()
-            .total()
-            .as_kj_per_mol()
-    };
+    let total = |m: &Structure| potential.energy(m).unwrap().total().as_kj_per_mol();
     assert!(
         (total(&transformed) - total(&structure)).abs() < 1e-10 * total(&structure).abs().max(1.0)
     );
@@ -288,7 +278,7 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
     let other = self::structure(&self::topology(1));
     assert_eq!(
         potential
-            .energy(other.as_structure_view())
+            .energy(&other)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::TopologyMismatch(
             TopologyMismatch::Structure
@@ -300,14 +290,14 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
     periodic.geometry_mut().set_cell(Some(cell));
     assert_eq!(
         potential
-            .energy(periodic.as_structure_view())
+            .energy(&periodic)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
     let set = StructureSet::from_structures([periodic]).unwrap();
     assert_eq!(
         potential
-            .evaluate(set.get(0).unwrap())
+            .evaluate(&set.get(0).unwrap())
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
@@ -318,20 +308,20 @@ fn set_members_and_trajectory_frames_evaluate_like_structures() {
     let topology = topology(1);
     let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let structure = structure(&topology);
-    let expected = potential.evaluate(structure.as_structure_view()).unwrap();
+    let expected = potential.evaluate(&structure).unwrap();
 
     let set = StructureSet::from_structures([structure.clone()]).unwrap();
-    assert_eq!(potential.evaluate(set.get(0).unwrap()).unwrap(), expected);
+    assert_eq!(potential.evaluate(&set.get(0).unwrap()).unwrap(), expected);
     let mut frame = Geometry::new(structure.positions().clone());
     frame.set_time(Some(Time::from_ps(0.0))).unwrap();
     let trajectory = StructureSet::from_geometries(Arc::clone(&topology), [frame.clone()]).unwrap();
     assert_eq!(
-        potential.evaluate(trajectory.get(0).unwrap()).unwrap(),
+        potential.evaluate(&trajectory.get(0).unwrap()).unwrap(),
         expected
     );
     // A streamed frame, bound to its topology as a reader binds it.
     let view = StructureView::new(&topology, &frame).unwrap();
-    assert_eq!(potential.evaluate(view).unwrap(), expected);
+    assert_eq!(potential.evaluate(&view).unwrap(), expected);
 }
 
 #[test]
@@ -348,16 +338,10 @@ fn singular_coordinates_name_the_qualified_atoms() {
         vec![ids[1], ids[13]],
         SingularGeometry::CoincidentAtoms,
     );
+    assert_eq!(potential.energy(&structure), Err(expected.clone()));
+    assert_eq!(potential.evaluate(&structure), Err(expected.clone()));
     assert_eq!(
-        potential.energy(structure.as_structure_view()),
-        Err(expected.clone())
-    );
-    assert_eq!(
-        potential.evaluate(structure.as_structure_view()),
-        Err(expected.clone())
-    );
-    assert_eq!(
-        potential.evaluate_into(structure.as_structure_view(), &mut Workspace::new()),
+        potential.evaluate_into(&structure, &mut Workspace::new()),
         Err(expected)
     );
 }
@@ -376,8 +360,8 @@ fn replacement_charges_change_only_electrostatics() {
     );
     assert_eq!(neutral.system().charges().unwrap(), &[0.0; 7]);
     let (a, n) = (
-        assigned.energy(structure.as_structure_view()).unwrap(),
-        neutral.energy(structure.as_structure_view()).unwrap(),
+        assigned.energy(&structure).unwrap(),
+        neutral.energy(&structure).unwrap(),
     );
     for c in a.components() {
         let other = n.component(c.name).unwrap();
@@ -446,7 +430,7 @@ fn minimization_reaches_a_stationary_point_without_changing_its_input() {
     assert!(Arc::ptr_eq(&minimized.shared_topology(), &topology));
     assert_eq!(minimized.positions(), &result.positions);
     assert_eq!(
-        potential.evaluate(minimized.as_structure_view()).unwrap(),
+        potential.evaluate(&minimized).unwrap(),
         result.final_evaluation
     );
     // Bonds relax to their 0.11 nm equilibrium within a small strain.
@@ -556,11 +540,11 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
         (&potential, &structure),
     ] {
         let view = structure.as_structure_view();
-        let evaluation = potential.evaluate(view).unwrap();
-        let energy = potential.evaluate_into(view, &mut workspace).unwrap();
+        let evaluation = potential.evaluate(&view).unwrap();
+        let energy = potential.evaluate_into(&view, &mut workspace).unwrap();
         assert_eq!(&energy, evaluation.energy());
         assert_eq!(workspace.gradient(), evaluation.gradient());
-        assert_eq!(energy, potential.energy(view).unwrap());
+        assert_eq!(energy, potential.energy(&view).unwrap());
     }
     // Failures are those of `evaluate`.
     let mut periodic = structure.clone();
@@ -569,13 +553,13 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     ));
     assert_eq!(
         potential
-            .evaluate_into(periodic.as_structure_view(), &mut workspace)
+            .evaluate_into(&periodic, &mut workspace)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
     assert_eq!(
         potential
-            .evaluate_into(other.as_structure_view(), &mut workspace)
+            .evaluate_into(&other, &mut workspace)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::TopologyMismatch(
             TopologyMismatch::Structure
@@ -655,12 +639,12 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
         assert_eq!(target.charges()[dense], source.charges()[original]);
     }
     let expected = MmPotential::new(source.to_mm_system().unwrap())
-        .energy(reference.as_structure_view())
+        .energy(&reference)
         .unwrap()
         .total()
         .as_kj_per_mol();
     let actual = MmPotential::new(target.to_mm_system().unwrap())
-        .energy(moved.as_structure_view())
+        .energy(&moved)
         .unwrap()
         .total()
         .as_kj_per_mol();

@@ -12,7 +12,7 @@ use kekule_nagl::NaglModel;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut topology = smiles::read("CCO")?;
     let perception = Perception::perceive(&topology)?;
-    kekule::hydrogens::add_hydrogens(&mut topology, &perception)?;
+    topology = kekule::hydrogens::add_hydrogens(&topology, &perception)?.topology;
     let model = NaglModel::ash()?;
     let molecule = topology.molecule(0).ok_or("no molecule")?;
     println!("{:?}", model.assign_charges(molecule)?.charges);

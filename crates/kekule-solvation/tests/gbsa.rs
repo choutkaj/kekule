@@ -53,7 +53,7 @@ fn energies_and_gradients_match_openmm() {
         let id = &golden.id;
         assert_eq!(reference["id"], **id);
         let (potential, structure) = prepare(golden);
-        let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
+        let evaluation = potential.evaluate(&structure).unwrap();
         for (component, name) in [
             (GbsaPotential::GENERALIZED_BORN, "generalized_born"),
             (GbsaPotential::SURFACE, "surface"),
@@ -101,7 +101,7 @@ fn charges_of_every_model_are_accepted() {
     ]
     .map(|charges| {
         let potential = GbsaPotential::new(&charges).unwrap();
-        potential.energy(structure.as_structure_view()).unwrap()
+        potential.energy(&structure).unwrap()
     });
     let part = |i: usize, name: &str| energies[i].component(name).unwrap().as_kj_per_mol();
     for i in 0..3 {
@@ -154,7 +154,7 @@ fn a_lone_ion_has_the_born_energy() {
         &potential.shared_topology(),
         vec![Point3::new(0.1, 0.2, 0.3)],
     );
-    let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
+    let evaluation = potential.evaluate(&structure).unwrap();
     let polar = evaluation
         .energy()
         .component(GbsaPotential::GENERALIZED_BORN);
@@ -204,11 +204,11 @@ fn elements_without_a_radius() {
 fn components_sum_to_the_total_on_every_route() {
     let (potential, structure) = prepare(largest());
     let view = structure.as_structure_view();
-    let evaluation = potential.evaluate(view).unwrap();
-    assert_eq!(&potential.energy(view).unwrap(), evaluation.energy());
+    let evaluation = potential.evaluate(&view).unwrap();
+    assert_eq!(&potential.energy(&view).unwrap(), evaluation.energy());
     let mut workspace = Workspace::new();
     for _ in 0..2 {
-        let energy = potential.evaluate_into(view, &mut workspace).unwrap();
+        let energy = potential.evaluate_into(&view, &mut workspace).unwrap();
         assert_eq!(&energy, evaluation.energy());
         assert_eq!(workspace.gradient(), evaluation.gradient());
     }
@@ -243,14 +243,14 @@ fn gradients_match_finite_differences_with_a_metal() {
     ]
     .map(|[x, y, z]| Point3::new(x, y, z));
     let start = structure(&topology, points.to_vec());
-    let evaluation = potential.evaluate(start.as_structure_view()).unwrap();
+    let evaluation = potential.evaluate(&start).unwrap();
     for (i, gradient) in evaluation.gradient().iter().enumerate() {
         let direction = Vector3::new(0.6, -0.64, 0.48);
         let moved = |step: f64| {
             let mut points = points.to_vec();
             points[i] = points[i] + direction * step;
             let moved = structure(&topology, points);
-            let energy = potential.energy(moved.as_structure_view()).unwrap();
+            let energy = potential.energy(&moved).unwrap();
             energy.total().as_kj_per_mol()
         };
         let numerical = (moved(STEP) - moved(-STEP)) / (2.0 * STEP);
@@ -266,7 +266,7 @@ fn unsupported_structures_are_rejected() {
     points[3] = points[1];
     let coincident = structure(&potential.shared_topology(), points);
     match potential
-        .evaluate(coincident.as_structure_view())
+        .evaluate(&coincident)
         .map_err(|error| error.kind().clone())
     {
         Err(EvaluationErrorKind::InvalidGeometry { term, atoms, kind }) => {
@@ -279,7 +279,7 @@ fn unsupported_structures_are_rejected() {
     let (_, other) = prepare(largest());
     assert!(matches!(
         potential
-            .energy(other.as_structure_view())
+            .energy(&other)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::TopologyMismatch(_))
     ));
@@ -288,7 +288,7 @@ fn unsupported_structures_are_rejected() {
     periodic.geometry_mut().set_cell(Some(cell));
     assert!(matches!(
         potential
-            .energy(periodic.as_structure_view())
+            .energy(&periodic)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     ));

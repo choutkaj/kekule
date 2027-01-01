@@ -35,7 +35,7 @@ fn structure(topology: &Arc<Topology>, points: &[[f64; 3]]) -> Structure {
 
 fn energy(potential: &MmPotential, structure: &Structure, name: &str) -> f64 {
     potential
-        .energy(structure.as_structure_view())
+        .energy(structure)
         .unwrap()
         .component(name)
         .unwrap()
@@ -430,7 +430,7 @@ fn a_hand_built_system_evaluates_every_term() {
     assert!((e - expected).abs() < 1e-12, "{e} {expected}");
 
     // The gradient differentiates the energy.
-    let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
+    let evaluation = potential.evaluate(&structure).unwrap();
     let h = 1e-6;
     for (atom, g) in evaluation.gradient().iter().enumerate() {
         for axis in 0..3 {
@@ -438,7 +438,7 @@ fn a_hand_built_system_evaluates_every_term() {
                 let mut moved = points;
                 moved[atom][axis] += sign * h;
                 potential
-                    .energy(self::structure(&topology, &moved).as_structure_view())
+                    .energy(&self::structure(&topology, &moved))
                     .unwrap()
                     .total()
                     .as_kj_per_mol()
@@ -498,7 +498,7 @@ fn components_follow_the_charges() {
         [0.3, 0.0, 0.0],
     ];
     let structure = structure(&topology, &points);
-    let energy = neutral.energy(structure.as_structure_view()).unwrap();
+    let energy = neutral.energy(&structure).unwrap();
     assert_eq!(energy.components().len(), 5);
     let mut periodic = structure.clone();
     periodic.geometry_mut().set_cell(Some(
@@ -506,7 +506,7 @@ fn components_follow_the_charges() {
     ));
     assert_eq!(
         neutral
-            .evaluate(periodic.as_structure_view())
+            .evaluate(&periodic)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
@@ -595,14 +595,14 @@ fn a_sum_flattens_the_system_components_and_adds_its_parts() {
         .build()
         .unwrap();
 
-    let own = mm.evaluate(structure.as_structure_view()).unwrap();
-    let alone = tether.evaluate(structure.as_structure_view()).unwrap();
+    let own = mm.evaluate(&structure).unwrap();
+    let alone = tether.evaluate(&structure).unwrap();
     let mut expected = mm.component_names().to_vec();
     assert_eq!(expected.len(), 6);
     expected.push(tether_label);
     assert_eq!(sum.component_names(), expected.as_slice());
 
-    let evaluation = sum.evaluate(structure.as_structure_view()).unwrap();
+    let evaluation = sum.evaluate(&structure).unwrap();
     let energy = evaluation.energy();
     for name in mm.component_names() {
         assert_eq!(

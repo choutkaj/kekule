@@ -10,9 +10,10 @@ one way. This page says what each does, how both were validated against RDKit's
 | You want | Call |
 | --- | --- |
 | The forms a ligand may bind in | `enumerate_tautomers` |
-| One form per compound, to find duplicates | `standardize`, then `canonical_tautomer` |
-| The neutral parent of a salt | `standardize` |
-| One step alone, such as charges only | `standardize` with `StandardizationOptions::steps` |
+| One way to write a record, with every component kept | `standardize` |
+| The neutral parent of a salt | `neutral_parent` |
+| One form per compound, to find duplicates | `neutral_parent`, then `canonical_tautomer` |
+| One step alone, such as charges only | `standardize_with` and `StandardizationOptions::steps` |
 
 ```rust
 use std::collections::BTreeSet;
@@ -71,8 +72,11 @@ members.
 
 ## Standard forms
 
-By default `standardize` runs normalize, reionize, remove salts and solvents,
-keep the largest fragment, neutralize, normalize, reionize.
+`standardize` runs normalize and reionize, and keeps every component, so sodium
+acetate stays sodium acetate. `neutral_parent` runs normalize, reionize, remove
+salts and solvents, keep the largest fragment, neutralize, normalize, reionize,
+so sodium acetate gives acetic acid. `standardize_with` runs the steps of its
+options.
 
 | Step | Rules |
 | --- | --- |

@@ -309,7 +309,7 @@ impl MmSystem {
     ///     .build()?
     ///     .with_electrostatics(vec![1.0, -1.0])?;
     /// let potential = MmPotential::new(system);
-    /// let energy = potential.energy(structure.as_structure_view())?;
+    /// let energy = potential.energy(&structure)?;
     /// let coulomb = energy.component(components::ELECTROSTATICS).unwrap();
     /// // -k_e e^2 / (1 nm), with k_e = 138.935... kJ nm / (mol e^2).
     /// assert!((coulomb.as_kj_per_mol() + 138.935).abs() < 1e-3);

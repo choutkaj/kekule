@@ -69,8 +69,8 @@ fn one_workspace_serves_other_potentials_and_structures() {
         let view = structure.as_structure_view();
         assert_into_matches(potential, view, &mut shared);
         let mut fresh = Workspace::new();
-        let energy = potential.evaluate_into(view, &mut fresh).unwrap();
-        assert_eq!(energy, potential.evaluate_into(view, &mut shared).unwrap());
+        let energy = potential.evaluate_into(&view, &mut fresh).unwrap();
+        assert_eq!(energy, potential.evaluate_into(&view, &mut shared).unwrap());
         assert_eq!(fresh.gradient(), shared.gradient());
     }
 }
@@ -119,11 +119,11 @@ fn entry_points_check_the_layout_and_the_cell_before_the_potential_computes() {
     );
     let view = other.as_structure_view();
     let mismatch = EvaluationErrorKind::TopologyMismatch(TopologyMismatch::Structure);
-    assert_eq!(probe.evaluate(view).unwrap_err().kind(), &mismatch);
-    assert_eq!(probe.energy(view).unwrap_err().kind(), &mismatch);
+    assert_eq!(probe.evaluate(&view).unwrap_err().kind(), &mismatch);
+    assert_eq!(probe.energy(&view).unwrap_err().kind(), &mismatch);
     assert_eq!(
         probe
-            .evaluate_into(view, &mut Workspace::new())
+            .evaluate_into(&view, &mut Workspace::new())
             .unwrap_err()
             .kind(),
         &mismatch
@@ -138,11 +138,11 @@ fn entry_points_check_the_layout_and_the_cell_before_the_potential_computes() {
     boxed.geometry_mut().set_cell(Some(cell));
     let view = boxed.as_structure_view();
     assert_eq!(
-        probe.evaluate(view).unwrap_err().kind(),
+        probe.evaluate(&view).unwrap_err().kind(),
         &EvaluationErrorKind::UnsupportedPeriodicCell
     );
     assert_eq!(
-        probe.energy(view).unwrap_err().kind(),
+        probe.energy(&view).unwrap_err().kind(),
         &EvaluationErrorKind::UnsupportedPeriodicCell
     );
     assert_eq!(calls.compute.load(Ordering::Relaxed), 0);
@@ -167,9 +167,9 @@ fn arc_and_box_forward_every_method() {
     for pointer in &pointers {
         assert_eq!(pointer.component_names(), ["test.a", "test.b"]);
         assert!(pointer.topology().shares_layout(structure.topology()));
-        pointer.energy(view).unwrap();
-        pointer.evaluate_into(view, &mut Workspace::new()).unwrap();
-        pointer.evaluate(view).unwrap();
+        pointer.energy(&view).unwrap();
+        pointer.evaluate_into(&view, &mut Workspace::new()).unwrap();
+        pointer.evaluate(&view).unwrap();
         pointer.compute(view, &mut Workspace::new()).unwrap();
     }
     assert_eq!(calls.compute_energy.load(Ordering::Relaxed), 4);
@@ -237,7 +237,7 @@ fn entry_points_reject_a_gradient_of_another_count() {
         other,
     };
     let error = potential
-        .evaluate_into(structure.as_structure_view(), &mut Workspace::new())
+        .evaluate_into(&structure, &mut Workspace::new())
         .unwrap_err();
     match error.kind() {
         EvaluationErrorKind::LengthMismatch(mismatch) => {

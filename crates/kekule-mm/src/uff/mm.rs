@@ -62,7 +62,7 @@ impl UffParameters {
     /// let potential = MmPotential::new(system);
     /// assert_eq!(potential.component_names().len(), 6);
     /// // The one pair is bonded, so excluded: no Coulomb energy.
-    /// let energy = potential.energy(structure.as_structure_view())?;
+    /// let energy = potential.energy(&structure)?;
     /// assert_eq!(energy.component(components::ELECTROSTATICS).unwrap().as_kj_per_mol(), 0.0);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -88,7 +88,7 @@ impl UffParameters {
     ///
     /// let parameters = kekule_mm::uff::parameterize(&structure)?;
     /// let potential = MmPotential::new(parameters.to_mm_system()?);
-    /// let energy = potential.energy(structure.as_structure_view())?;
+    /// let energy = potential.energy(&structure)?;
     ///
     /// let bond = &parameters.bonds()[0];
     /// let stretch = 0.1 - bond.length().as_nm();

@@ -112,7 +112,7 @@ const SURFACE_TENSION: f64 = 2.259_36;
 ///
 /// let water = GbsaPotential::new(&assign(&EeqGraph, topology)?)?;
 /// assert_eq!(water.approximated_atoms().len(), 1); // selenium
-/// let energy = water.energy(structure.as_structure_view())?;
+/// let energy = water.energy(&structure)?;
 /// assert!(energy.total().as_kj_per_mol().abs() < 20.0); // kJ/mol
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

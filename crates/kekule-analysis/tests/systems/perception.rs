@@ -362,22 +362,20 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
     );
     assert_eq!(stale, perception);
 
-    let mut edited = foreign.clone();
     assert!(matches!(
-        kekule_chem::hydrogens::add_hydrogens(&mut edited, &perception)
+        kekule_chem::hydrogens::add_hydrogens(&foreign, &perception)
             .map_err(|error| error.kind().clone()),
         Err(ChemistryErrorKind::TopologyMismatch(
             TopologyMismatch::Perception
         ))
     ));
     assert!(matches!(
-        kekule_chem::hydrogens::remove_hydrogens(&mut edited, &perception)
+        kekule_chem::hydrogens::remove_hydrogens(&foreign, &perception)
             .map_err(|error| error.kind().clone()),
         Err(ChemistryErrorKind::TopologyMismatch(
             TopologyMismatch::Perception
         ))
     ));
-    assert_eq!(edited, foreign);
 
     assert!(matches!(
         kekule_chem::stereo::cip::assign_cip_descriptors(&foreign, &mut stale)

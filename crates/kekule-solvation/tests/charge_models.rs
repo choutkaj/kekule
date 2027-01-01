@@ -23,7 +23,9 @@ fn topology(smiles: &str, hydrogens: bool) -> Arc<Topology> {
             let (mut molecule, _) = molecule.to_topology();
             if hydrogens {
                 let perception = kekule::perception::Perception::perceive(&molecule).unwrap();
-                kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
+                molecule = kekule::hydrogens::add_hydrogens(&molecule, &perception)
+                    .unwrap()
+                    .topology;
             }
             molecule
         })
@@ -165,7 +167,7 @@ fn charges_from_the_model_reproduce_the_reference() {
         let charges = assign(&ash, Arc::clone(&topology)).unwrap();
         let potential = prepare(&charges, &AlpbParameters::ash()).unwrap();
         let structure = structure(&topology, golden.points.clone());
-        let energy = potential.energy(structure.as_structure_view()).unwrap();
+        let energy = potential.energy(&structure).unwrap();
         let expected: f64 = golden.energies.iter().sum();
         let found = energy.total().as_kj_per_mol();
         // Inference is single precision.
@@ -185,7 +187,7 @@ fn eeq_graph_charges_reproduce_the_reference() {
         let charges = assign(&EeqGraph, Arc::clone(&topology)).unwrap();
         let potential = prepare(&charges, &AlpbParameters::eeq_graph()).unwrap();
         let structure = structure(&topology, golden.points.clone());
-        let energy = potential.energy(structure.as_structure_view()).unwrap();
+        let energy = potential.energy(&structure).unwrap();
         let expected: f64 = golden.energies.iter().sum();
         assert_close(energy.total().as_kj_per_mol(), expected, 1e-10, &golden.id);
     }

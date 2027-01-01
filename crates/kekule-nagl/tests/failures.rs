@@ -163,7 +163,9 @@ mod ash {
         let explicit = |text: &str| {
             let mut molecule = molecule(text);
             let perception = kekule::perception::Perception::perceive(&molecule).unwrap();
-            kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
+            molecule = kekule::hydrogens::add_hydrogens(&molecule, &perception)
+                .unwrap()
+                .topology;
             molecule
         };
         let water = explicit("O");

@@ -105,7 +105,7 @@ use kekule::{smarts, smiles, substructure::*};
 use kekule::perception::{aromaticity::{self, AromaticityModel, AromaticityOptions}, Perception};
 let mut molecule = smiles::read("CO")?;
 let perception = Perception::perceive(&molecule)?;
-kekule::hydrogens::add_hydrogens(&mut molecule, &perception)?;
+molecule = kekule::hydrogens::add_hydrogens(&molecule, &perception)?.topology;
 let mut perception = Perception::perceive(&molecule)?;
 let mdl = AromaticityOptions { model: AromaticityModel::Mdl, ..AromaticityOptions::default() };
 aromaticity::perceive_aromaticity(&molecule, &mut perception, &mdl)?;

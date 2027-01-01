@@ -349,7 +349,9 @@ fn hydrogen_storage_does_not_change_heteroatom_stereogenicity() {
     ] {
         let mut molecule = smiles(source);
         let perception = Perception::perceive(&molecule).unwrap();
-        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
+        molecule = kekule_chem::hydrogens::add_hydrogens(&molecule, &perception)
+            .unwrap()
+            .topology;
         Perception::perceive(&molecule).unwrap();
         let count = candidates(&molecule)
             .iter()
@@ -779,8 +781,10 @@ fn strained_centers_read_from_3d_with_and_without_hydrogens() {
         assert!(!expected.is_empty(), "{name} {variant} {hydrogens}");
         assert_eq!(labels(&read), expected, "{name} {variant} {hydrogens}");
         let mut heavy = read.clone();
-        kekule_chem::hydrogens::remove_hydrogens(&mut heavy, &Perception::perceive(&read).unwrap())
-            .unwrap();
+        heavy =
+            kekule_chem::hydrogens::remove_hydrogens(&heavy, &Perception::perceive(&read).unwrap())
+                .unwrap()
+                .topology;
         forms
             .entry((name, variant))
             .or_default()
@@ -854,7 +858,9 @@ fn candidate_counts(source: &str) -> [(usize, usize, usize); 2] {
     [false, true].map(|expanded| {
         if expanded {
             let perception = Perception::perceive(&molecule).unwrap();
-            kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
+            molecule = kekule_chem::hydrogens::add_hydrogens(&molecule, &perception)
+                .unwrap()
+                .topology;
         }
         let before = molecule.clone();
         let found = detect_stereo_candidates(&molecule).unwrap();
@@ -1074,11 +1080,12 @@ const CAGE_FAMILIES: &str = include_str!("../../../kekule/tests/fixtures/stereo/
 fn cage_stereoisomers_have_one_canonical_smiles_by_every_route() {
     let canonical = |molecule: &Topology| {
         let mut heavy = molecule.clone();
-        kekule_chem::hydrogens::remove_hydrogens(
-            &mut heavy,
+        heavy = kekule_chem::hydrogens::remove_hydrogens(
+            &heavy,
             &Perception::perceive(molecule).unwrap(),
         )
-        .unwrap();
+        .unwrap()
+        .topology;
         canonical_smiles(&heavy)
     };
     let mut forms: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();

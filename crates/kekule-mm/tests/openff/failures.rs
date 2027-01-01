@@ -161,7 +161,9 @@ fn failures_without_particular_atoms_name_none() {
     assert!(error.atoms().is_empty());
     let mut water = molecule("O");
     let perception = kekule::perception::Perception::perceive(&water).unwrap();
-    kekule::hydrogens::add_hydrogens(&mut water, &perception).unwrap();
+    water = kekule::hydrogens::add_hydrogens(&water, &perception)
+        .unwrap()
+        .topology;
     let error = ForceField::from_offxml(WATER)
         .unwrap()
         .parameterize(water, ChargeMethod::LibraryOnly)

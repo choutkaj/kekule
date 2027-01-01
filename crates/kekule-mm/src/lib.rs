@@ -109,7 +109,7 @@
 //!     .build()?;
 //! let potential = MmPotential::new(system);
 //!
-//! let energy = potential.energy(structure.as_structure_view())?;
+//! let energy = potential.energy(&structure)?;
 //! let expected = 0.5 * 2.0e5 * (0.1_f64 - 0.074).powi(2);
 //! assert!((energy.total().as_kj_per_mol() - expected).abs() < 1e-9);
 //! assert_eq!(potential.component_names().len(), 5); // no charges, no electrostatics

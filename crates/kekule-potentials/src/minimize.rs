@@ -433,7 +433,7 @@ pub fn minimize_with<'v, P: Potential + ?Sized>(
     report(options, 0);
     poll(cancellation)?;
     let mut workspace = Workspace::new();
-    let initial = potential.evaluate_into(structure, &mut workspace)?;
+    let initial = potential.evaluate_into(&structure, &mut workspace)?;
     let mut current = objective.point(structure.positions().clone(), initial, &workspace)?;
     let mut search = Search {
         potential,
@@ -791,7 +791,7 @@ impl<P: Potential + ?Sized> Search<'_, P> {
         self.evaluations += 1;
         match self
             .potential
-            .evaluate_into(view, &mut self.workspace)
+            .evaluate_into(&view, &mut self.workspace)
             .and_then(|energy| self.objective.point(positions, energy, &self.workspace))
         {
             Ok(point) => Ok(Some(Sample {

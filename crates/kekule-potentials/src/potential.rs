@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use kekule_core::diagnostics::{LengthMismatch, TopologyMismatch};
 use kekule_core::math::Vector3;
-use kekule_core::structure::StructureView;
+use kekule_core::structure::{AsStructureView, StructureView};
 use kekule_core::topology::{AtomIndex, Topology};
 use kekule_core::units::MolarEnergy;
 
@@ -32,7 +32,8 @@ use kekule_core::error_type;
 /// [`Self::energy`] and [`Self::evaluate_into`].
 /// Each checks the preconditions of [`check_structure`] first, so a
 /// potential never sees a view of another topology layout or one with a
-/// periodic cell, and checks the gradient after.
+/// periodic cell, and checks the gradient after. They take a structure or a
+/// view of one by reference, as in `potential.energy(&structure)`.
 ///
 /// Potentials compose: [`Sum`](crate::Sum) adds the energies and gradients of
 /// several potentials of one topology, and `Arc<P>` and `Box<P>` are
@@ -152,9 +153,10 @@ pub trait Potential: Send + Sync {
     /// # Errors
     ///
     /// As [`Self::evaluate_into`].
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+    fn evaluate(&self, structure: &dyn AsStructureView) -> Result<Evaluation, EvaluationError> {
+        let structure = structure.as_structure_view();
         let mut workspace = Workspace::new();
-        let energy = self.evaluate_into(structure, &mut workspace)?;
+        let energy = self.evaluate_into(&structure, &mut workspace)?;
         Ok(Evaluation {
             topology: structure.shared_topology(),
             energy,
@@ -167,7 +169,8 @@ pub trait Potential: Send + Sync {
     /// # Errors
     ///
     /// As [`check_structure`], then as [`Self::compute_energy`].
-    fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
+    fn energy(&self, structure: &dyn AsStructureView) -> Result<Energy, EvaluationError> {
+        let structure = structure.as_structure_view();
         check_structure(self.topology(), structure)?;
         self.compute_energy(structure)
     }
@@ -185,9 +188,10 @@ pub trait Potential: Send + Sync {
     ///   finite gradient of one vector per atom.
     fn evaluate_into(
         &self,
-        structure: StructureView<'_>,
+        structure: &dyn AsStructureView,
         workspace: &mut Workspace,
     ) -> Result<Energy, EvaluationError> {
+        let structure = structure.as_structure_view();
         check_structure(self.topology(), structure)?;
         let energy = self.compute(structure, workspace)?;
         check_gradient(structure, workspace.gradient())?;

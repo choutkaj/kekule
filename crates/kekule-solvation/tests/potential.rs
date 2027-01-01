@@ -28,7 +28,7 @@ fn ion() -> &'static Golden {
 
 fn total(potential: &AlpbPotential, topology: &Arc<Topology>, points: Vec<Point3>) -> f64 {
     let structure = structure(topology, points);
-    let energy = potential.energy(structure.as_structure_view()).unwrap();
+    let energy = potential.energy(&structure).unwrap();
     energy.total().as_kj_per_mol()
 }
 
@@ -44,7 +44,7 @@ fn components_have_their_keys_and_sum_to_the_total() {
         "alpb.shift",
     ];
     assert_eq!(potential.component_names(), names);
-    let evaluation = potential.evaluate(view).unwrap();
+    let evaluation = potential.evaluate(&view).unwrap();
     let components = potential.evaluate_components(view).unwrap();
     let mut sum = vec![Vector3::zero(); structure.atom_count()];
     for (component, expected) in components.iter().zip(evaluation.energy().components()) {
@@ -65,15 +65,15 @@ fn components_have_their_keys_and_sum_to_the_total() {
 fn energies_do_not_depend_on_the_route() {
     let (potential, structure) = ion().prepare();
     let view = structure.as_structure_view();
-    let evaluation = potential.evaluate(view).unwrap();
-    assert_eq!(&potential.energy(view).unwrap(), evaluation.energy());
+    let evaluation = potential.evaluate(&view).unwrap();
+    assert_eq!(&potential.energy(&view).unwrap(), evaluation.energy());
     let mut workspace = Workspace::new();
     let (other, other_structure) = golden()[0].prepare();
     other
-        .evaluate_into(other_structure.as_structure_view(), &mut workspace)
+        .evaluate_into(&other_structure, &mut workspace)
         .unwrap();
     for _ in 0..2 {
-        let energy = potential.evaluate_into(view, &mut workspace).unwrap();
+        let energy = potential.evaluate_into(&view, &mut workspace).unwrap();
         assert_eq!(&energy, evaluation.energy());
         assert_eq!(workspace.gradient(), evaluation.gradient());
     }
@@ -85,7 +85,7 @@ fn gradients_match_finite_differences() {
     let golden = ion();
     let (potential, structure) = golden.prepare();
     let topology = potential.shared_topology();
-    let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
+    let evaluation = potential.evaluate(&structure).unwrap();
     let gradient = evaluation.gradient();
     for (i, &analytic) in gradient.iter().enumerate() {
         let direction = Vector3::new(0.6, -0.64, 0.48);
@@ -140,7 +140,7 @@ fn copies_form_one_solute() {
             .map(|&p| p + Vector3::new(1e4, 0.0, 0.0)),
     );
     let structure = structure(&topology, points);
-    let energy = potential.energy(structure.as_structure_view()).unwrap();
+    let energy = potential.energy(&structure).unwrap();
     for (component, &single) in energy.components().iter().zip(&golden.energies) {
         let copies = if component.name == AlpbPotential::SHIFT {
             1.0
@@ -176,7 +176,7 @@ fn large_solutes_agree_with_their_parts() {
     };
     let potential = AlpbPotential::new_with(&charges, &AlpbParameters::ash(), &options).unwrap();
     let structure = structure(&topology, points.collect());
-    let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
+    let evaluation = potential.evaluate(&structure).unwrap();
     let surface = |name: &str| evaluation.energy().component(name).unwrap().as_kj_per_mol();
     for (name, single) in [
         (AlpbPotential::GENERALIZED_BORN, golden.energies[0]),
@@ -186,7 +186,7 @@ fn large_solutes_agree_with_their_parts() {
         assert_close(surface(name), copies as f64 * single, 1e-7, name);
     }
     let (single, alone) = golden.prepare();
-    let expected = single.evaluate(alone.as_structure_view()).unwrap();
+    let expected = single.evaluate(&alone).unwrap();
     let expected = expected.gradient();
     for chunk in evaluation.gradient().chunks(n) {
         let difference: Vec<_> = chunk.iter().zip(expected).map(|(&a, &b)| a - b).collect();
@@ -198,12 +198,12 @@ fn large_solutes_agree_with_their_parts() {
 fn sums_with_another_potential_keep_the_components() {
     let golden = ion();
     let (potential, structure) = golden.prepare();
-    let expected = potential.energy(structure.as_structure_view()).unwrap();
+    let expected = potential.energy(&structure).unwrap();
     let sum = Sum::builder(potential.shared_topology())
         .with_part("test.solvent", potential)
         .build()
         .unwrap();
-    let found = sum.energy(structure.as_structure_view()).unwrap();
+    let found = sum.energy(&structure).unwrap();
     assert_eq!(found, expected);
 }
 
@@ -242,7 +242,7 @@ fn force_field_and_solvent_sums_concatenate_the_parts_components() {
             .copied()
             .collect();
         assert_eq!(sum.component_names(), expected);
-        let energy = sum.energy(view).unwrap();
+        let energy = sum.energy(&view).unwrap();
         let names: Vec<&str> = energy.components().iter().map(|c| c.name).collect();
         assert_eq!(names, expected);
     }
@@ -256,7 +256,7 @@ fn unsupported_structures_are_rejected() {
     let (_, other) = ion().prepare();
     assert!(matches!(
         potential
-            .energy(other.as_structure_view())
+            .energy(&other)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::TopologyMismatch(
             TopologyMismatch::Structure
@@ -268,7 +268,7 @@ fn unsupported_structures_are_rejected() {
     let coincident = common::structure(&potential.shared_topology(), points);
     let atom = AtomIndex::new;
     match potential
-        .evaluate(coincident.as_structure_view())
+        .evaluate(&coincident)
         .map_err(|error| error.kind().clone())
     {
         Err(EvaluationErrorKind::InvalidGeometry { term, atoms, kind }) => {

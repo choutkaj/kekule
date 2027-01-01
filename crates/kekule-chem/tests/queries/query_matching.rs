@@ -329,7 +329,9 @@ fn smarts_hydrogen_primitive_disambiguation_matches_rdkit() {
     }
 
     let mut methane = perceived("C");
-    kekule_chem::hydrogens::add_hydrogens(&mut methane.0, &methane.1).unwrap();
+    methane.0 = kekule_chem::hydrogens::add_hydrogens(&methane.0, &methane.1)
+        .unwrap()
+        .topology;
     methane.1 = perceive(&methane.0).unwrap();
     let elemental_hydrogen = smarts::parse("[H]").unwrap();
     assert_eq!(
@@ -567,7 +569,9 @@ fn connectivity_and_hydrogen_queries_survive_hydrogen_materialization() {
             matches.iter().map(|found| found.atoms().to_vec()).collect()
         };
         let before = queries.map(|smarts| matched(&molecule, smarts));
-        kekule_chem::hydrogens::add_hydrogens(&mut molecule.0, &molecule.1).unwrap();
+        molecule.0 = kekule_chem::hydrogens::add_hydrogens(&molecule.0, &molecule.1)
+            .unwrap()
+            .topology;
         molecule.1 = perceive(&molecule.0).unwrap();
         for (smarts, expected) in queries.into_iter().zip(before) {
             assert_eq!(matched(&molecule, smarts), expected, "{target} / {smarts}");

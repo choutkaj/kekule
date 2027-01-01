@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::fixed_counts::ValenceChanges;
 use super::{AtomIndex, BondIndex, TopologyEditor};
-use crate::fixed_u32_id::FixedId;
 use crate::hydrogens::collapse::{
     removable_hydrogen_in, stereo_hydrogen_bindings, stereo_hydrogen_is_collapsible_in,
     stereo_hydrogen_parents_in,
@@ -20,7 +19,6 @@ use crate::hydrogens::collapse::{
 use crate::molecule::valence_model::{
     rdkit_inferred_hydrogen_count_in, rdkit_valence_violation_in,
 };
-use crate::topology::EditMap;
 use crate::{
     molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
     stereo::{DoubleBondOrientation, StereoCarrier, StereoElementKind, TetrahedralOrientation},
@@ -519,8 +517,8 @@ impl TopologyEditor {
     /// reports one entry per parent in input order, leaving out selected
     /// hydrogens that the collapse deletes. `annotated` tells, from a
     /// hydrogen and its bond, whether the caller holds annotations on either
-    /// that the draft does not see; such hydrogens are kept. The report's
-    /// map is from draft indices to draft indices. Nothing changes on error.
+    /// that the draft does not see; such hydrogens are kept. Nothing changes on
+    /// error.
     ///
     /// [`hydrogens::remove_hydrogens`]: crate::topology::hydrogens::remove_hydrogens
     #[doc(hidden)]
@@ -613,31 +611,12 @@ impl TopologyEditor {
         let fixed = stereo_hydrogen_parents_in(&self.graph, &removable);
         let bindings = stereo_hydrogen_bindings(&self.graph, &removable);
 
-        let mut atoms = (0..self.atom_rows())
-            .map(|slot| {
-                let atom = AtomIndex::from_index(slot);
-                self.atom(atom).map(|_| atom)
-            })
-            .collect::<Vec<_>>();
-        let mut bonds = (0..self.bond_rows())
-            .map(|slot| {
-                let bond = BondIndex::from_index(slot);
-                self.bond(bond).map(|_| bond)
-            })
-            .collect::<Vec<_>>();
         for &hydrogen in &removable {
             self.collapse_stereo_hydrogen_carrier(
                 hydrogen,
                 bindings.get(&hydrogen).map(Vec::as_slice).unwrap_or(&[]),
             )
             .map_err(|_| DraftHydrogenError::Stereo(hydrogen))?;
-            for (bond, _) in self
-                .require_incident_bonds(hydrogen)
-                .map_err(DraftHydrogenError::Topology)?
-            {
-                bonds[bond.index()] = None;
-            }
-            atoms[hydrogen.index()] = None;
             self.take_atom(hydrogen)
                 .map_err(DraftHydrogenError::Topology)?;
         }
@@ -651,7 +630,6 @@ impl TopologyEditor {
             removed: Vec::new(),
             retained: Vec::new(),
             adjustments: Vec::new(),
-            edit_map: EditMap::new(atoms, bonds, self.atom_rows(), self.atom_rows()),
         };
         // A selected hydrogen collapsed into its selected parent is reported
         // under that parent only.
