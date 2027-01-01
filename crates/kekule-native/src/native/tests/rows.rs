@@ -3,8 +3,6 @@
 //! truncation or corruption of a stored hierarchy panics.
 
 use kekule_core::topology::ResidueLabels;
-use std::collections::HashSet;
-use std::sync::Arc;
 
 use super::provenance::{read, resealed};
 use crate::native::{self};
@@ -52,44 +50,6 @@ fn waters(count: usize) -> Topology {
         }
     }
     editor.finish().unwrap().0
-}
-
-#[test]
-fn decoded_residues_share_rows_of_equal_labels() {
-    let source = waters(12);
-    let bytes = native::write(&source).unwrap().0;
-    let decoded = native::read(bytes.as_slice())
-        .unwrap()
-        .into_topology()
-        .unwrap();
-    assert!(
-        native::write(&decoded).unwrap().0 == bytes,
-        "re-encoding the decoded topology changed its bytes"
-    );
-    assert_eq!(decoded, source);
-    assert_eq!(decoded.residue_count(), source.residue_count());
-    for (decoded, written) in decoded.residues().zip(source.residues()) {
-        assert_eq!(decoded.labels(), written.labels(), "{written:?}");
-        assert_eq!(decoded.chain().index(), written.chain().index());
-        assert_eq!(decoded.atoms(), written.atoms());
-    }
-    for atom in source.atom_indices() {
-        assert_eq!(decoded.label_atom_name(atom), source.label_atom_name(atom));
-        assert_eq!(
-            decoded.author_atom_name(atom),
-            source.author_atom_name(atom)
-        );
-    }
-    let distinct = source
-        .residues()
-        .map(|residue| format!("{:?}", residue.labels()))
-        .collect::<HashSet<_>>();
-    let rows = decoded
-        .residues()
-        .map(|residue| Arc::as_ptr(&residue.labels().name).cast::<u8>() as usize)
-        .collect::<HashSet<_>>();
-    assert_eq!(rows.len(), distinct.len());
-    assert!(distinct.len() < source.residue_count());
 }
 
 /// Four [`waters`] with integer and real values on some residues and atoms,

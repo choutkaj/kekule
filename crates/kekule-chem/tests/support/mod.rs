@@ -1,6 +1,10 @@
 //! Fixture access shared by the integration test binaries.
 #![allow(dead_code)]
 
+use kekule_core::molecule::AtomRadical;
+use kekule_core::molecule::ImplicitHydrogens;
+use kekule_core::stereo::StereoGroupId;
+use kekule_core::topology::BondIndex;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -494,4 +498,238 @@ pub(crate) fn selection_failure(
         other => panic!("{other:?} is not a selection failure"),
     };
     (kind, message)
+}
+
+pub(crate) fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
+    Ok(Perception::of(molecule)?)
+}
+
+pub(crate) fn ring_molecule(
+    symbols: &[&str],
+    orders: &[BondOrder],
+) -> (Topology, Vec<AtomIndex>, Vec<BondIndex>) {
+    assert_eq!(symbols.len(), orders.len());
+    let mut mol = TopologyEditor::new();
+    let atoms = symbols
+        .iter()
+        .map(|symbol| {
+            mol.add_atom(Atom::new(
+                Element::from_symbol(symbol).expect("test element should be available"),
+            ))
+            .expect("atom identifier capacity")
+        })
+        .collect::<Vec<_>>();
+    let mut bonds = Vec::new();
+    for index in 0..atoms.len() {
+        let next = (index + 1) % atoms.len();
+        bonds.push(
+            mol.add_bond(atoms[index], atoms[next], orders[index])
+                .expect("ring bond should be valid"),
+        );
+    }
+    (mol.finish().expect("ring molecule").0, atoms, bonds)
+}
+
+pub(crate) fn tetrahedral_marked_graph() -> (TopologyEditor, AtomIndex, Vec<AtomIndex>, BondIndex) {
+    let mut mol = TopologyEditor::new();
+    let center = mol.add_atom(carbon()).expect("atom identifier capacity");
+    let carriers = ["F", "Cl", "Br", "I"]
+        .into_iter()
+        .map(element_atom)
+        .map(|atom| mol.add_atom(atom).expect("atom identifier capacity"))
+        .collect::<Vec<_>>();
+    let mut bonds = Vec::new();
+    for carrier in &carriers {
+        bonds.push(
+            mol.add_bond(center, *carrier, BondOrder::Single)
+                .expect("tetrahedral carrier bond"),
+        );
+    }
+    (mol, center, carriers, bonds[0])
+}
+
+pub(crate) fn test_positions(points: Vec<Point3>) -> Positions {
+    Positions::from_angstrom(points).expect("finite test positions")
+}
+
+pub(crate) fn element_atom(symbol: &str) -> Atom {
+    Atom::new(Element::from_symbol(symbol).expect("test element should be available"))
+}
+
+pub(crate) fn carbon() -> Atom {
+    Atom::new(Element::from_symbol("C").expect("carbon should be available"))
+}
+
+pub(crate) fn represented_molecule_snapshot(molecule: &Topology) -> RepresentedMoleculeSnapshot {
+    RepresentedMoleculeSnapshot {
+        atoms: molecule
+            .atoms()
+            .map(|(_, atom)| {
+                Some(RepresentedAtomSnapshot {
+                    element: atom.element(),
+                    isotope: atom.isotope().map(std::num::NonZero::get),
+                    formal_charge: atom.formal_charge(),
+                    radical: atom.radical(),
+                    hydrogens: atom.hydrogens(),
+                    atom_map: atom.atom_map().map(std::num::NonZero::get),
+                })
+            })
+            .collect(),
+        bonds: molecule
+            .bonds()
+            .map(|(_, bond)| {
+                Some(RepresentedBondSnapshot {
+                    a: bond.a(),
+                    b: bond.b(),
+                    order: bond.order(),
+                })
+            })
+            .collect(),
+        adjacency: molecule
+            .atom_indices()
+            .map(|atom| {
+                molecule
+                    .incident_bonds(atom)
+                    .expect("live atom")
+                    .map(|(id, _)| id)
+                    .collect()
+            })
+            .collect(),
+        stereo_elements: molecule
+            .stereo_elements()
+            .map(|(_, element)| {
+                Some(RepresentedStereoElementSnapshot {
+                    kind: element.kind.clone(),
+                    group: element.group(),
+                })
+            })
+            .collect(),
+        stereo_groups: molecule
+            .stereo_groups()
+            .map(|(_, group)| Some(group.clone()))
+            .collect(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct RepresentedBondSnapshot {
+    a: AtomIndex,
+    b: AtomIndex,
+    order: BondOrder,
+}
+
+/// Complete represented chemistry, excluding only `Perception`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RepresentedMoleculeSnapshot {
+    atoms: Vec<Option<RepresentedAtomSnapshot>>,
+    bonds: Vec<Option<RepresentedBondSnapshot>>,
+    adjacency: Vec<Vec<BondIndex>>,
+    stereo_elements: Vec<Option<RepresentedStereoElementSnapshot>>,
+    stereo_groups: Vec<Option<StereoGroup>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct RepresentedAtomSnapshot {
+    element: Element,
+    isotope: Option<u16>,
+    formal_charge: i8,
+    radical: Option<AtomRadical>,
+    hydrogens: ImplicitHydrogens,
+    atom_map: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RepresentedStereoElementSnapshot {
+    kind: StereoElementKind,
+    group: Option<StereoGroupId>,
+}
+
+/// The 0-based byte offset of a SMILES or SMARTS failure within its record.
+pub(crate) fn byte_offset(error: &kekule_core::diagnostics::FormatError) -> usize {
+    error
+        .location()
+        .and_then(|location| location.column())
+        .expect("SMILES and SMARTS failures carry a byte column")
+        - 1
+}
+
+pub(crate) fn deterministic_text_mutations(seed: &str) -> Vec<String> {
+    let mut mutations = vec![String::new(), seed.to_owned()];
+    for index in 0..=seed.len().min(128) {
+        for inserted in ["\0", "\n", "%", "[", "]", "é"] {
+            let mut value = seed.to_owned();
+            value.insert_str(index, inserted);
+            mutations.push(value);
+        }
+        if index < seed.len() {
+            let mut removed = seed.to_owned();
+            removed.remove(index);
+            mutations.push(removed);
+
+            let mut replaced = seed.to_owned();
+            replaced.replace_range(index..index + 1, "\u{7f}");
+            mutations.push(replaced);
+        }
+    }
+    mutations
+}
+
+pub(crate) fn coordinate_axis_graph(three_dimensional: bool) -> (Topology, Positions, BondIndex) {
+    // Explicit sp2 endpoints: Br-C(=O)-C(=S)-Cl. This tests the opted-in
+    // coordinate axis geometry without inventing aromatic perception flags.
+    let mut mol = TopologyEditor::new();
+    let left = mol
+        .add_atom(aromatic_carbon_no_hydrogens())
+        .expect("atom identifier capacity");
+    let right = mol
+        .add_atom(aromatic_carbon_no_hydrogens())
+        .expect("atom identifier capacity");
+    let left_reference = mol
+        .add_atom(element_atom("Br"))
+        .expect("atom identifier capacity");
+    let left_other = mol
+        .add_atom(element_atom("O"))
+        .expect("atom identifier capacity");
+    let right_reference = mol
+        .add_atom(element_atom("Cl"))
+        .expect("atom identifier capacity");
+    let right_other = mol
+        .add_atom(element_atom("S"))
+        .expect("atom identifier capacity");
+    let axis = mol.add_bond(left, right, BondOrder::Single).expect("axis");
+    mol.add_bond(left, left_reference, BondOrder::Single)
+        .expect("left reference");
+    mol.add_bond(left, left_other, BondOrder::Double)
+        .expect("left other");
+    mol.add_bond(right, right_reference, BondOrder::Single)
+        .expect("right reference");
+    mol.add_bond(right, right_other, BondOrder::Double)
+        .expect("right other");
+    let right_reference_point = if three_dimensional {
+        Point3::new(1.0, 0.0, 1.0)
+    } else {
+        Point3::new(1.0, 1.0, 0.0)
+    };
+    let right_other_point = if three_dimensional {
+        Point3::new(1.0, 0.0, -1.0)
+    } else {
+        Point3::new(1.0, -1.0, 0.0)
+    };
+    let positions = Positions::from_angstrom(vec![
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(1.0, 0.0, 0.0),
+        Point3::new(0.0, 1.0, 0.0),
+        Point3::new(0.0, -1.0, 0.0),
+        right_reference_point,
+        right_other_point,
+    ])
+    .unwrap();
+    let (mol, _) = mol.finish().expect("axis molecule");
+    (mol, positions, axis)
+}
+
+pub(crate) fn aromatic_carbon_no_hydrogens() -> Atom {
+    let mut atom = carbon();
+    atom = atom.with_hydrogens(ImplicitHydrogens::Fixed(0));
+    atom
 }

@@ -10,5 +10,7 @@ mod detection;
 mod native;
 mod native_codes;
 mod native_inspect;
+mod native_provenance;
+mod native_rows;
 mod native_structure_sets;
 mod native_versions;

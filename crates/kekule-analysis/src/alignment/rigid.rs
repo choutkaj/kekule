@@ -847,6 +847,3 @@ fn norm_squared(value: Vector3) -> f64 {
 fn matrix_is_finite(matrix: Matrix) -> bool {
     matrix.into_iter().flatten().all(f64::is_finite)
 }
-
-#[cfg(test)]
-mod tests;

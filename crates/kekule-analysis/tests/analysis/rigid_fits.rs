@@ -1,11 +1,14 @@
-use super::*;
-use kekule_core::math::PeriodicCell;
+//! Rigid fits of selected atoms: weights, rank checks, and cells.
+
+use std::sync::Arc;
+
+use kekule_analysis::alignment::{AlignmentGeometry, AlignmentOptions, PeriodicPolicy, Weighting};
+use kekule_analysis::diagnostics::{AnalysisError, AnalysisErrorKind};
+use kekule_core::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
+use kekule_core::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule_core::molecule::{Atom, BondOrder, Element};
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomSelection, Topology, TopologyEditor};
-use std::sync::Arc;
-
-use crate::diagnostics::AnalysisErrorKind;
 
 /// The kind of a failed result, for comparison.
 fn kind(error: AnalysisError) -> AnalysisErrorKind {
@@ -129,7 +132,7 @@ fn identity_fit_reports_canonical_units_and_preserves_inputs() {
     let reference_before = reference.positions().values().to_vec();
     let selection_before = selection.clone();
 
-    let result = crate::alignment::fit(&moving, &reference, &selection).unwrap();
+    let result = kekule_analysis::alignment::fit(&moving, &reference, &selection).unwrap();
 
     assert_transform_close(result.transform, RigidTransform::identity(), 1.0e-12);
     assert_close(result.rmsd.as_nm(), 0.0, 1.0e-14);
@@ -147,7 +150,8 @@ fn translation_fit_maps_moving_to_reference_not_the_inverse() {
     let (topology, moving_structure, reference_structure) = structures(&moving, &reference);
 
     let result =
-        crate::alignment::fit(&moving_structure, &reference_structure, &all(&topology)).unwrap();
+        kekule_analysis::alignment::fit(&moving_structure, &reference_structure, &all(&topology))
+            .unwrap();
 
     assert_transform_close(result.transform, expected, 1.0e-12);
     for (moving, reference) in moving.into_iter().zip(reference) {
@@ -163,7 +167,8 @@ fn asymmetric_non_axis_rotation_and_translation_are_recovered() {
     let reference = transform_points(&moving, expected);
     let (topology, moving, reference_structure) = structures(&moving, &reference);
 
-    let result = crate::alignment::fit(&moving, &reference_structure, &all(&topology)).unwrap();
+    let result =
+        kekule_analysis::alignment::fit(&moving, &reference_structure, &all(&topology)).unwrap();
 
     assert_transform_close(result.transform, expected, 2.0e-12);
     assert!(result.rmsd.as_nm() < 2.0e-12);
@@ -181,7 +186,8 @@ fn subset_fit_ignores_unselected_atoms() {
         AtomSelection::from_atoms(topology.clone(), topology.atom_indices().take(3)).unwrap();
 
     let result =
-        crate::alignment::fit(&moving_structure, &reference_structure, &selection).unwrap();
+        kekule_analysis::alignment::fit(&moving_structure, &reference_structure, &selection)
+            .unwrap();
 
     assert_eq!(result.selected_atom_count, 3);
     for index in 0..3 {
@@ -204,7 +210,8 @@ fn noisy_fit_has_expected_nonzero_improved_rmsd() {
     let (topology, moving_structure, reference_structure) = structures(&moving, &reference);
     let selection = all(&topology);
     let result =
-        crate::alignment::fit(&moving_structure, &reference_structure, &selection).unwrap();
+        kekule_analysis::alignment::fit(&moving_structure, &reference_structure, &selection)
+            .unwrap();
     let unaligned = moving
         .iter()
         .zip(&reference)
@@ -228,10 +235,11 @@ fn explicit_weights_change_fit_and_common_scale_does_not() {
     let (topology, moving_structure, reference_structure) = structures(&moving, &reference);
     let selection = all(&topology);
     let uniform =
-        crate::alignment::fit(&moving_structure, &reference_structure, &selection).unwrap();
+        kekule_analysis::alignment::fit(&moving_structure, &reference_structure, &selection)
+            .unwrap();
     let weights = [10.0, 10.0, 10.0, 10.0, 0.1];
     let scaled_weights = [30.0, 30.0, 30.0, 30.0, 0.3];
-    let weighted = crate::alignment::fit_with(
+    let weighted = kekule_analysis::alignment::fit_with(
         &moving_structure,
         &reference_structure,
         &selection,
@@ -241,7 +249,7 @@ fn explicit_weights_change_fit_and_common_scale_does_not() {
         },
     )
     .unwrap();
-    let scaled = crate::alignment::fit_with(
+    let scaled = kekule_analysis::alignment::fit_with(
         &moving_structure,
         &reference_structure,
         &selection,
@@ -288,7 +296,7 @@ fn explicit_weights_follow_selection_indices_order_not_semantic_id_insertion_ord
     // inserted semantic ID (dense index 4) dominant.
     let selection_order_weights = [100.0, 1.0, 1.0, 0.1];
     let insertion_order_interpretation = [0.1, 1.0, 1.0, 100.0];
-    let selection_order_fit = crate::alignment::fit_with(
+    let selection_order_fit = kekule_analysis::alignment::fit_with(
         &moving_structure,
         &reference_structure,
         &selection,
@@ -298,7 +306,7 @@ fn explicit_weights_follow_selection_indices_order_not_semantic_id_insertion_ord
         },
     )
     .unwrap();
-    let insertion_order_fit = crate::alignment::fit_with(
+    let insertion_order_fit = kekule_analysis::alignment::fit_with(
         &moving_structure,
         &reference_structure,
         &selection,
@@ -365,7 +373,7 @@ fn weighted_noisy_fit_matches_high_precision_svd_golden() {
     .unwrap();
     let expected_rmsd = 0.029397741136029633_f64;
 
-    let result = crate::alignment::fit_with(
+    let result = kekule_analysis::alignment::fit_with(
         &moving_structure,
         &reference_structure,
         &all(&topology),
@@ -387,7 +395,7 @@ fn mirrored_coordinates_keep_a_proper_nonzero_residual() {
     let reference = moving.map(|point| Point3::new(-point.x, point.y, point.z));
     let (topology, moving, reference) = structures(&moving, &reference);
 
-    let result = crate::alignment::fit(&moving, &reference, &all(&topology)).unwrap();
+    let result = kekule_analysis::alignment::fit(&moving, &reference, &all(&topology)).unwrap();
 
     assert_close(result.transform.rotation().determinant(), 1.0, 1.0e-12);
     assert!(result.rmsd.as_nm() > 0.1);
@@ -406,7 +414,7 @@ fn planar_non_collinear_selection_succeeds() {
     let reference = transform_points(&moving, expected);
     let (topology, moving, reference) = structures(&moving, &reference);
 
-    let result = crate::alignment::fit(&moving, &reference, &all(&topology)).unwrap();
+    let result = kekule_analysis::alignment::fit(&moving, &reference, &all(&topology)).unwrap();
 
     assert_transform_close(result.transform, expected, 3.0e-12);
     assert!(result.rmsd.as_nm() < 2.0e-12);
@@ -429,7 +437,7 @@ fn rank_two_point_sets_with_rank_one_cross_covariance_are_rejected() {
     let (topology, moving, reference) = structures(&moving, &reference);
 
     assert_eq!(
-        crate::alignment::fit(&moving, &reference, &all(&topology)).map_err(kind),
+        kekule_analysis::alignment::fit(&moving, &reference, &all(&topology)).map_err(kind),
         Err(AnalysisErrorKind::DegenerateGeometry {
             geometry: AlignmentGeometry::CrossCovariance,
         })
@@ -445,7 +453,7 @@ fn fewer_than_three_selected_atoms_are_structured_failures() {
             AtomSelection::from_atoms(topology.clone(), topology.atom_indices().take(count))
                 .unwrap();
         assert_eq!(
-            crate::alignment::fit(&moving, &reference, &selection).map_err(kind),
+            kekule_analysis::alignment::fit(&moving, &reference, &selection).map_err(kind),
             Err(AnalysisErrorKind::InsufficientSelectedAtoms {
                 selected: count,
                 minimum: 3,
@@ -471,14 +479,14 @@ fn coincident_and_collinear_geometry_are_rejected() {
     ];
     let (topology, moving, reference) = structures(&coincident, &valid);
     assert_eq!(
-        crate::alignment::fit(&moving, &reference, &all(&topology)).map_err(kind),
+        kekule_analysis::alignment::fit(&moving, &reference, &all(&topology)).map_err(kind),
         Err(AnalysisErrorKind::DegenerateGeometry {
             geometry: AlignmentGeometry::Moving,
         })
     );
     let (topology, moving, reference) = structures(&valid, &collinear);
     assert_eq!(
-        crate::alignment::fit(&moving, &reference, &all(&topology)).map_err(kind),
+        kekule_analysis::alignment::fit(&moving, &reference, &all(&topology)).map_err(kind),
         Err(AnalysisErrorKind::DegenerateGeometry {
             geometry: AlignmentGeometry::Reference,
         })
@@ -498,12 +506,12 @@ fn near_collinear_rank_test_is_scale_relative_and_thresholded() {
     for scale in [1.0, 1.0e8] {
         let accepted = points(1.0e-5, scale);
         let (topology, moving, reference) = structures(&accepted, &accepted);
-        assert!(crate::alignment::fit(&moving, &reference, &all(&topology)).is_ok());
+        assert!(kekule_analysis::alignment::fit(&moving, &reference, &all(&topology)).is_ok());
 
         let rejected = points(1.0e-7, scale);
         let (topology, moving, reference) = structures(&rejected, &rejected);
         assert!(matches!(
-            crate::alignment::fit(&moving, &reference, &all(&topology)).map_err(kind),
+            kekule_analysis::alignment::fit(&moving, &reference, &all(&topology)).map_err(kind),
             Err(AnalysisErrorKind::DegenerateGeometry {
                 geometry: AlignmentGeometry::Moving
             })
@@ -523,13 +531,13 @@ fn exact_shared_topology_is_required_for_views_and_selection() {
     let reference_a = structure(&topology_a, &points);
     let reference_b = structure(&topology_b, &points);
     assert_eq!(
-        crate::alignment::fit(&moving_a, &reference_b, &all(&topology_a)).map_err(kind),
+        kekule_analysis::alignment::fit(&moving_a, &reference_b, &all(&topology_a)).map_err(kind),
         Err(AnalysisErrorKind::TopologyMismatch(
             TopologyMismatch::Reference
         ))
     );
     assert_eq!(
-        crate::alignment::fit(&moving_a, &reference_a, &all(&topology_b)).map_err(kind),
+        kekule_analysis::alignment::fit(&moving_a, &reference_a, &all(&topology_b)).map_err(kind),
         Err(AnalysisErrorKind::TopologyMismatch(
             TopologyMismatch::Selection
         ))
@@ -542,7 +550,7 @@ fn invalid_explicit_weights_are_structured_failures() {
     let (topology, moving, reference) = structures(&points, &points);
     let selection = all(&topology);
     let fit = |weights: &[f64]| {
-        crate::alignment::fit_with(
+        kekule_analysis::alignment::fit_with(
             &moving,
             &reference,
             &selection,
@@ -596,7 +604,7 @@ fn periodic_policy_fits_stored_coordinates_by_default_and_can_reject() {
     let moving_before = moving.positions().values().to_vec();
 
     assert_eq!(
-        crate::alignment::fit_with(
+        kekule_analysis::alignment::fit_with(
             &moving,
             &reference,
             &selection,
@@ -611,7 +619,7 @@ fn periodic_policy_fits_stored_coordinates_by_default_and_can_reject() {
             reference: true,
         })
     );
-    let result = crate::alignment::fit(&moving, &reference, &selection).unwrap();
+    let result = kekule_analysis::alignment::fit(&moving, &reference, &selection).unwrap();
     assert_transform_close(result.transform, expected, 3.0e-12);
     assert_eq!(moving.cell(), Some(&cell));
     assert_eq!(reference.cell(), Some(&cell));
@@ -627,7 +635,8 @@ fn large_coordinate_offsets_retain_small_internal_geometry() {
     let reference = transform_points(&moving, expected);
     let (topology, moving, reference_structure) = structures(&moving, &reference);
 
-    let result = crate::alignment::fit(&moving, &reference_structure, &all(&topology)).unwrap();
+    let result =
+        kekule_analysis::alignment::fit(&moving, &reference_structure, &all(&topology)).unwrap();
 
     assert_close(result.transform.rotation().determinant(), 1.0, 1.0e-12);
     for (moving, reference) in moving.positions().values().iter().zip(reference) {
