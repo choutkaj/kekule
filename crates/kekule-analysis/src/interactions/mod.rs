@@ -76,9 +76,6 @@ mod occupancy;
 mod records;
 mod search;
 
-#[cfg(test)]
-mod tests;
-
 pub use contacts::{
     contact_occupancy, group_contact_occupancy, ContactOccupancyAccumulator,
     ContactOccupancyResult, GroupContactOccupancyAccumulator, GroupContactOccupancyResult,

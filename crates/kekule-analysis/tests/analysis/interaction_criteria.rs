@@ -1,6 +1,7 @@
 //! Interaction criteria that disable or refuse a search, hydrogen bond
-//! occupancy, and hydrophobic contacts beside stacked rings, on toy molecules
-//! placed by hand.
+//! occupancy, hydrophobic contacts beside stacked rings, and every
+//! interaction type at the edges of its criteria, on toy molecules placed by
+//! hand.
 
 use std::sync::Arc;
 
@@ -8,9 +9,10 @@ use kekule_analysis::diagnostics::AnalysisErrorKind;
 
 use kekule_analysis::interactions::{
     find_interactions_within, find_interactions_within_with, HydrogenBondCriteria,
-    HydrogenBondOccupancyAccumulator, HydrophobicCriteria, InteractionCriteria,
-    InteractionCriterion, InteractionFeatures, InteractionKind, InteractionRole, Interactions,
-    MetalCoordinationCriteria, PiStackingCriteria, SaltBridgeCriteria,
+    HydrogenBondOccupancy, HydrogenBondOccupancyAccumulator, HydrophobicCriteria, InteractionAngle,
+    InteractionCriteria, InteractionCriterion, InteractionFeatures, InteractionKind,
+    InteractionRole, Interactions, MetalCoordinationCriteria, PiStackingCriteria,
+    SaltBridgeCriteria,
 };
 use kekule_core::diagnostics::{GeometryErrorKind, TopologyMismatch};
 use kekule_core::math::{Point3, Vector3};
@@ -23,6 +25,8 @@ use crate::errors::{analysis_kind, geometry_input_kind};
 /// Just inside and just outside a threshold.
 const INSIDE: f64 = 1.0 - 1e-9;
 const OUTSIDE: f64 = 1.0 + 1e-9;
+/// Angles just inside and outside a threshold, in degrees.
+const NUDGE: f64 = 1e-6;
 
 fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
     let topology = Arc::new(kekule_chem::smiles::read(smiles).expect("valid SMILES"));
@@ -58,8 +62,27 @@ fn find_with(
     find_interactions_within_with(&features, &structure, &first, &second, criteria).expect("search")
 }
 
+fn count(smiles: &str, points: &[Point3], split: usize, kind: InteractionKind) -> usize {
+    let all = points.len();
+    find_with(
+        smiles,
+        points,
+        0..split,
+        split..all,
+        &InteractionCriteria::default(),
+    )
+    .of_kind(kind)
+    .count()
+}
+
 fn p(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(x, y, z)
+}
+
+/// `length` from `from` in the xy plane at `degrees` from +x.
+fn polar(from: Point3, length: f64, degrees: f64) -> Point3 {
+    let radians = degrees.to_radians();
+    from + Vector3::new(length * radians.cos(), length * radians.sin(), 0.0)
 }
 
 /// A regular hexagon of radius 1.39 Å around `center`, in the plane spanned
@@ -71,6 +94,14 @@ fn hexagon(center: Point3, u: Vector3, v: Vector3) -> Vec<Point3> {
             center + u * (1.39 * angle.cos()) + v * (1.39 * angle.sin())
         })
         .collect()
+}
+
+fn degrees(value: Angle) -> f64 {
+    value.as_degrees()
+}
+
+fn angstrom(value: Length) -> f64 {
+    value.as_angstrom()
 }
 
 fn two_benzenes(second: Vec<Point3>) -> Vec<Point3> {
@@ -386,6 +417,366 @@ fn salt_bridge_distance() {
                 .center
                 .scaled(Length::from_nm(1.0).as_angstrom());
             assert!((center - p(0.6, 0.0, 0.0)).norm() < 1e-9);
+        }
+    }
+}
+
+#[test]
+fn hydrogen_bond_distance_without_hydrogens() {
+    for (scale, expected) in [(INSIDE, 1), (OUTSIDE, 0)] {
+        let points = [p(0.0, 0.0, 0.0), p(3.5 * scale, 0.0, 0.0)];
+        let found = find_with("O.O", &points, [0], [1], &InteractionCriteria::default());
+        assert_eq!(
+            found.of_kind(InteractionKind::HydrogenBond).count(),
+            expected
+        );
+    }
+    // Each water could donate to the other: the bond is reported once, the
+    // first end donating.
+    let points = [p(0.0, 0.0, 0.0), p(2.9, 0.0, 0.0)];
+    let found = find_with(
+        "O.O",
+        &points,
+        [0, 1],
+        [0, 1],
+        &InteractionCriteria::default(),
+    );
+    let bonds = found
+        .of_kind(InteractionKind::HydrogenBond)
+        .collect::<Vec<_>>();
+    assert_eq!(bonds.len(), 1);
+    assert_eq!(bonds[0].first.role, InteractionRole::Donor);
+    assert_eq!(bonds[0].first.atoms, [AtomIndex::new(0)]);
+    assert!((angstrom(bonds[0].distance) - 2.9).abs() < 1e-12);
+    assert!(bonds[0].hydrogen_distance.is_none());
+}
+
+#[test]
+fn hydrogen_bond_donor_and_acceptor_angles() {
+    // Methanol donates to formaldehyde, which cannot donate back. The
+    // X–D…A angle is set at the methanol oxygen, the D…A–Y angle at the
+    // formaldehyde oxygen.
+    for (degrees_at_donor, expected) in [(90.0 + NUDGE, 1), (90.0 - NUDGE, 0)] {
+        let donor = p(0.0, 0.0, 0.0);
+        let carbon = polar(donor, 1.43, degrees_at_donor);
+        let acceptor = p(3.0, 0.0, 0.0);
+        // Atom order: C, O (methanol), C, O (formaldehyde).
+        let points = [carbon, donor, p(4.2, 0.0, 0.0), acceptor];
+        assert_eq!(
+            count("CO.C=O", &points, 2, InteractionKind::HydrogenBond),
+            expected
+        );
+    }
+    for (degrees_at_acceptor, expected) in [(90.0 + NUDGE, 1), (90.0 - NUDGE, 0)] {
+        let donor = p(0.0, 0.0, 0.0);
+        let acceptor = p(3.0, 0.0, 0.0);
+        let carbon = polar(acceptor, 1.2, 180.0 - degrees_at_acceptor);
+        let points = [p(-1.43, 0.0, 0.0), donor, carbon, acceptor];
+        let found = find_with(
+            "CO.C=O",
+            &points,
+            [0, 1],
+            [2, 3],
+            &InteractionCriteria::default(),
+        );
+        let bonds = found
+            .of_kind(InteractionKind::HydrogenBond)
+            .collect::<Vec<_>>();
+        assert_eq!(bonds.len(), expected);
+        if let Some(bond) = bonds.first() {
+            let angles = bond.angles.clone();
+            assert_eq!(angles[0].0, InteractionAngle::NeighborDonorAcceptor);
+            assert!((degrees(angles[0].1) - 180.0).abs() < 1e-9);
+            assert_eq!(angles[1].0, InteractionAngle::DonorAcceptorNeighbor);
+            assert!((degrees(angles[1].1) - degrees_at_acceptor).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn hydrogen_bond_with_explicit_hydrogens() {
+    // Water with explicit hydrogens donates to formaldehyde along +x.
+    // Atom order: H, O, H, C, O.
+    let place = |hydrogen_reach: f64, hydrogen_degrees: f64| {
+        let hydrogen = p(0.0, 0.0, 0.0);
+        let acceptor = p(hydrogen_reach, 0.0, 0.0);
+        let donor = polar(hydrogen, 0.96, hydrogen_degrees);
+        let other = polar(donor, 0.96, hydrogen_degrees + 75.0);
+        [
+            hydrogen,
+            donor,
+            other,
+            acceptor + Vector3::new(1.2, 0.0, 0.0),
+            acceptor,
+        ]
+    };
+    // The hydrogen–acceptor distance at 2.5 Å, the D–H…A angle 180°.
+    for (scale, expected) in [(INSIDE, 1), (OUTSIDE, 0)] {
+        let points = place(2.5 * scale, 180.0);
+        assert_eq!(
+            count("[H]O[H].C=O", &points, 3, InteractionKind::HydrogenBond),
+            expected
+        );
+    }
+    // The D–H…A angle at 120°, the hydrogen 1.8 Å from the acceptor.
+    for (angle, expected) in [(120.0 + NUDGE, 1), (120.0 - NUDGE, 0)] {
+        let points = place(1.8, angle);
+        let found = find_with(
+            "[H]O[H].C=O",
+            &points,
+            0..3,
+            3..5,
+            &InteractionCriteria::default(),
+        );
+        let bonds = found
+            .of_kind(InteractionKind::HydrogenBond)
+            .collect::<Vec<_>>();
+        assert_eq!(bonds.len(), expected);
+        if let Some(bond) = bonds.first() {
+            assert_eq!(bond.first.hydrogen, Some(AtomIndex::new(0)));
+            assert!((angstrom(bond.hydrogen_distance.unwrap()) - 1.8).abs() < 1e-9);
+            let (kind, value) = bond.angles[0];
+            assert_eq!(kind, InteractionAngle::DonorHydrogenAcceptor);
+            assert!((degrees(value) - angle).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn pi_stacking_edges() {
+    let benzenes = "c1ccccc1.c1ccccc1";
+    let stacking = |points: &[Point3]| {
+        let found = find_with(
+            benzenes,
+            points,
+            0..6,
+            6..12,
+            &InteractionCriteria::default(),
+        );
+        found
+            .interactions()
+            .iter()
+            .filter(|interaction| {
+                matches!(
+                    interaction.kind,
+                    InteractionKind::PiStackingParallel | InteractionKind::PiStackingTShaped
+                )
+            })
+            .map(|interaction| (interaction.kind, interaction.clone()))
+            .collect::<Vec<_>>()
+    };
+    use InteractionKind::{PiStackingParallel as Parallel, PiStackingTShaped as TShaped};
+    // Distance, face to face.
+    for (scale, expected) in [(INSIDE, 1), (OUTSIDE, 0)] {
+        let points = two_benzenes(tilted(p(0.0, 0.0, 5.5 * scale), 0.0));
+        assert_eq!(stacking(&points).len(), expected);
+    }
+    // Offset, 3.5 Å apart.
+    for (scale, expected) in [(INSIDE, 1), (OUTSIDE, 0)] {
+        let points = two_benzenes(tilted(p(2.0 * scale, 0.0, 3.5), 0.0));
+        let found = stacking(&points);
+        assert_eq!(found.len(), expected);
+        if let Some((kind, interaction)) = found.first() {
+            assert_eq!(*kind, Parallel);
+            assert!((angstrom(interaction.offset.unwrap()) - 2.0 * scale).abs() < 1e-9);
+            assert!(interaction.first.normal.is_some());
+        }
+    }
+    // Angles: parallel up to 30°, T-shaped from 60°, nothing between.
+    let at = |tilt: f64| stacking(&two_benzenes(tilted(p(0.0, 0.0, 3.8), tilt)));
+    assert_eq!(
+        at(30.0 - NUDGE).first().map(|found| found.0),
+        Some(Parallel)
+    );
+    assert!(at(30.0 + NUDGE).is_empty());
+    assert!(at(60.0 - NUDGE).is_empty());
+    assert_eq!(at(60.0 + NUDGE).first().map(|found| found.0), Some(TShaped));
+    let edge = at(90.0);
+    assert_eq!(edge[0].0, TShaped);
+    let (kind, value) = edge[0].1.angles[0];
+    assert_eq!(kind, InteractionAngle::RingPlanes);
+    assert!((degrees(value) - 90.0).abs() < 1e-9);
+}
+
+#[test]
+fn cation_pi_edges() {
+    // Benzene in the xy plane; methylammonium's nitrogen over it. Atom
+    // order: six ring carbons, C, N.
+    let place = |offset: f64, height: f64| {
+        let mut points = hexagon(
+            p(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+        );
+        points.push(p(offset, 0.0, height + 1.47));
+        points.push(p(offset, 0.0, height));
+        points
+    };
+    let found = |points: &[Point3]| count("c1ccccc1.C[NH3+]", points, 6, InteractionKind::CationPi);
+    for (scale, expected) in [(INSIDE, 1), (OUTSIDE, 0)] {
+        assert_eq!(found(&place(0.0, 6.0 * scale)), expected);
+        assert_eq!(found(&place(2.0 * scale, 3.0)), expected);
+    }
+    let points = place(1.0, 3.0);
+    let result = find_with(
+        "c1ccccc1.C[NH3+]",
+        &points,
+        0..6,
+        6..8,
+        &InteractionCriteria::default(),
+    );
+    let interaction = result.of_kind(InteractionKind::CationPi).next().unwrap();
+    // The cation comes before the ring when either could be first; here
+    // the ring is in the first set.
+    assert_eq!(interaction.first.role, InteractionRole::Ring);
+    let (kind, value) = interaction.angles[0];
+    assert_eq!(kind, InteractionAngle::RingNormalCation);
+    assert!((degrees(value) - (1.0f64 / 3.0).atan().to_degrees()).abs() < 1e-9);
+}
+
+#[test]
+fn halogen_bond_edges() {
+    // Bromomethane's bromine at the origin, its carbon along -x;
+    // formaldehyde's oxygen accepts. Atom order: C, Br, C, O.
+    let place = |reach: f64, donor_angle: f64, acceptor_angle: f64| {
+        let halogen = p(0.0, 0.0, 0.0);
+        let acceptor = polar(halogen, reach, 180.0 - donor_angle);
+        // The acceptor's carbon at `acceptor_angle` from the line back to
+        // the bromine.
+        let back = 180.0 + (180.0 - donor_angle);
+        let carbon = polar(acceptor, 1.2, back + acceptor_angle);
+        [p(-1.94, 0.0, 0.0), halogen, carbon, acceptor]
+    };
+    let found = |points: &[Point3]| count("CBr.C=O", points, 2, InteractionKind::HalogenBond);
+    for (scale, expected) in [(INSIDE, 1), (OUTSIDE, 0)] {
+        assert_eq!(found(&place(4.0 * scale, 180.0, 120.0)), expected);
+    }
+    assert_eq!(found(&place(3.2, 135.0 + NUDGE, 120.0)), 1);
+    assert_eq!(found(&place(3.2, 135.0 - NUDGE, 120.0)), 0);
+    assert_eq!(found(&place(3.2, 180.0, 90.0 + NUDGE)), 1);
+    assert_eq!(found(&place(3.2, 180.0, 90.0 - NUDGE)), 0);
+    assert_eq!(found(&place(3.2, 180.0, 150.0 - NUDGE)), 1);
+    assert_eq!(found(&place(3.2, 180.0, 150.0 + NUDGE)), 0);
+
+    let points = place(3.2, 170.0, 120.0);
+    let result = find_with(
+        "CBr.C=O",
+        &points,
+        0..2,
+        2..4,
+        &InteractionCriteria::default(),
+    );
+    let bond = result.of_kind(InteractionKind::HalogenBond).next().unwrap();
+    let angles = bond
+        .angles
+        .iter()
+        .map(|&(kind, value)| (kind, degrees(value)))
+        .collect::<Vec<_>>();
+    assert_eq!(angles[0].0, InteractionAngle::CarbonHalogenAcceptor);
+    assert!((angles[0].1 - 170.0).abs() < 1e-6);
+    assert_eq!(angles[1].0, InteractionAngle::HalogenAcceptorNeighbor);
+    assert!((angles[1].1 - 120.0).abs() < 1e-6);
+}
+
+#[test]
+fn metal_coordination_and_hydrophobic_edges() {
+    for (scale, expected) in [(INSIDE, 1), (OUTSIDE, 0)] {
+        let points = [p(0.0, 0.0, 0.0), p(3.0 * scale, 0.0, 0.0)];
+        assert_eq!(
+            count("[Zn+2].O", &points, 1, InteractionKind::MetalCoordination),
+            expected
+        );
+        // Ethane's second carbon is far from the other ethane.
+        let points = [
+            p(-1.5, 0.0, 0.0),
+            p(0.0, 0.0, 0.0),
+            p(4.0 * scale, 0.0, 0.0),
+            p(4.0 * scale + 1.5, 0.0, 0.0),
+        ];
+        assert_eq!(
+            count("CC.CC", &points, 2, InteractionKind::HydrophobicContact),
+            expected
+        );
+    }
+    // A metal bonded to its ligand still coordinates it.
+    let points = [p(-2.0, 0.0, 0.0), p(0.0, 0.0, 0.0), p(2.0, 0.0, 0.0)];
+    let found = find_with(
+        "O[Zn]O",
+        &points,
+        [1],
+        [0, 2],
+        &InteractionCriteria::default(),
+    );
+    assert_eq!(found.of_kind(InteractionKind::MetalCoordination).count(), 2);
+}
+
+#[test]
+fn overlapping_sets_report_each_interaction_once() {
+    // Two ethanes side by side, all atoms in both sets: each contact once,
+    // the lower atom first; the diagonals are 4.09 Å long.
+    let points = [
+        p(0.0, 0.0, 0.0),
+        p(1.5, 0.0, 0.0),
+        p(0.0, 3.8, 0.0),
+        p(1.5, 3.8, 0.0),
+    ];
+    let found = find_with(
+        "CC.CC",
+        &points,
+        0..4,
+        0..4,
+        &InteractionCriteria::default(),
+    );
+    let pairs = found
+        .of_kind(InteractionKind::HydrophobicContact)
+        .map(|contact| {
+            (
+                contact.first.atoms[0].index(),
+                contact.second.atoms[0].index(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(pairs, [(0, 2), (1, 3)]);
+}
+
+#[test]
+fn shared_across_threads() {
+    fn shared<T: Send + Sync + Clone + std::fmt::Debug>() {}
+    shared::<InteractionFeatures>();
+    shared::<InteractionCriteria>();
+    shared::<Interactions>();
+    shared::<HydrogenBondOccupancyAccumulator>();
+    shared::<HydrogenBondOccupancy>();
+}
+
+#[test]
+fn hydrophobic_reduction_ignores_atom_order_and_end_order() {
+    // A methane 3.6 Å from one ethane carbon and 3.5 Å from the other keeps
+    // only the closer contact, whether the sets overlap or not and whatever
+    // the atom order. Atom order: ethane A, methane, ethane B; then ethane
+    // A, ethane B, methane.
+    for (smiles, methane, closer) in [("C1.C.C1", 1, 2), ("CC.C", 2, 1)] {
+        let mut points = vec![p(3.6, 0.0, 0.0), p(0.0, 3.5, 0.0)];
+        points.insert(methane, p(0.0, 0.0, 0.0));
+        let all = || 0..3;
+        let expected = [(methane.min(closer), methane.max(closer))];
+        for (first, second) in [
+            (all().collect::<Vec<_>>(), all().collect::<Vec<_>>()),
+            (vec![methane], all().collect()),
+            (all().collect(), vec![methane]),
+        ] {
+            let found = find_with(
+                smiles,
+                &points,
+                first,
+                second,
+                &InteractionCriteria::default(),
+            );
+            let unordered = contacts(&found)
+                .into_iter()
+                .map(|(a, b)| (a.min(b), a.max(b)))
+                .collect::<Vec<_>>();
+            assert_eq!(unordered, expected, "{smiles}");
         }
     }
 }
