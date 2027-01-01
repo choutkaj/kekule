@@ -220,6 +220,11 @@ roles such as receptor.
 
 ### Layout
 
+The chemistry and hierarchy of a topology are immutable: only its properties
+change in place. Every other edit goes through an editor and gives a new
+topology, and a function that takes `&mut Topology` replaces the value whole.
+What is bound to a topology by index therefore never goes stale.
+
 Every topology carries a layout token. `finish` mints a new one unless the
 edit changed only properties, and decoding a file mints one; property edits
 and clones keep it. `shares_layout` compares tokens. Values that address atoms
@@ -245,7 +250,16 @@ Perception runs once per unique molecule and is copied to the others. It
 never rewrites represented chemistry: it adds no atoms, changes no bond
 orders or charges, and materializes no stereo. Operations that need perception
 take one or compute the default profile themselves; nothing reads a
-perception from a topology, because a topology holds none.
+perception from a topology, because a topology holds none. None is remembered
+on it as a default either: a caller that forgot to pass another model's
+perception would silently get the default's.
+
+Integer bond orders and formal charges are represented chemistry, which
+perception reads. Continuous ones, such as a machine-learning model predicts,
+are a result of their own beside the topology, as `PartialCharges` is, one per
+geometry when they depend on coordinates; they are never a `Perception`. An
+operation that needs integer chemistry from them takes a new topology, which
+an explicit conversion makes and which is perceived as any other.
 
 Task-specific results (hybridization, descriptors, force-field types,
 resonance contributors) are separate result objects. `prepare` is the one
