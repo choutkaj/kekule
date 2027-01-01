@@ -87,6 +87,3 @@ pub fn checked_id<T: FixedId>(index: usize, kind: Countable) -> Result<T, Capaci
         .map(T::new)
         .map_err(|_| CapacityExceeded::new(kind))
 }
-
-#[cfg(all(test, target_pointer_width = "64"))]
-mod tests;

@@ -1,4 +1,6 @@
-use super::DisjointSets;
+//! Disjoint sets: unions named by a root, and members added after them.
+
+use kekule_core::math::DisjointSets;
 
 fn roots(sets: &mut DisjointSets, members: usize) -> Vec<usize> {
     (0..members).map(|member| sets.find(member)).collect()

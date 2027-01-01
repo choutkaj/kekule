@@ -49,6 +49,3 @@ impl DisjointSets {
         self.union_into(a.min(b), a.max(b))
     }
 }
-
-#[cfg(test)]
-mod tests;

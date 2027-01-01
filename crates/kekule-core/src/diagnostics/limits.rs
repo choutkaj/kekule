@@ -332,6 +332,3 @@ impl fmt::Display for LimitExceeded {
 }
 
 impl std::error::Error for LimitExceeded {}
-
-#[cfg(test)]
-mod tests;

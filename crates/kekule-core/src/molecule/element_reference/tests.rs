@@ -31,12 +31,3 @@ fn charry_tkatchenko_conversion_is_unchanged_for_solvation() {
         VanDerWaalsRadiusSource::FreeAtom
     );
 }
-
-#[test]
-fn missing_both_vdw_sources_is_explicit() {
-    let livermorium = Element::from_atomic_number(116).unwrap();
-    assert_eq!(
-        livermorium.van_der_waals_radius(VanDerWaalsRadiusSource::FreeAtom),
-        None
-    );
-}

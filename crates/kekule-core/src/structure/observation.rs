@@ -147,6 +147,3 @@ pub fn observe_each<E>(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;
