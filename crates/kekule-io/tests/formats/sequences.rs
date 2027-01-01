@@ -11,9 +11,9 @@ const GFP: &str = include_str!("../../../kekule/tests/fixtures/mmcif/1EMA.cif");
 const KRAS: &str = include_str!("../../../kekule/tests/fixtures/mmcif/9UOH.cif");
 
 fn interpret(text: &str) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
+    mmcif::parse(text)
         .expect("parses")
-        .interpret(Default::default())
+        .interpret()
         .expect("interprets")
 }
 
@@ -57,7 +57,7 @@ fn modified_nucleotides_take_their_parents_codes() {
         .iter()
         .all(|position| position.residue().is_some()));
     let topology = interpretation.topology();
-    let chains = kekule_io::sequence::chain_sequences(topology, &SequenceOptions::default());
+    let chains = kekule_io::sequence::chain_sequences(topology);
     assert_eq!(chains.len(), 1);
     assert_eq!(Some(chains[0].chain()), instance.chain());
     assert_eq!(chains[0].sequence(), trna.sequence());
@@ -66,18 +66,14 @@ fn modified_nucleotides_take_their_parents_codes() {
         .residue(instance.positions()[9].residue().expect("observed"))
         .expect("residue");
     assert_eq!(residue.name(), "2MG");
-    let code =
-        kekule_io::sequence::residue_code(residue, &SequenceOptions::default()).expect("code");
+    let code = kekule_io::sequence::residue_code(residue).expect("code");
     assert_eq!(code.as_str(), "G");
     assert_eq!(code.parents().collect::<Vec<_>>(), ["G"]);
     // Magnesium ions and water have no code.
     assert!(topology
         .residues()
         .filter(|residue| matches!(residue.name(), "MG" | "HOH"))
-        .all(
-            |residue| kekule_io::sequence::residue_code(residue, &SequenceOptions::default())
-                .is_none()
-        ));
+        .all(|residue| kekule_io::sequence::residue_code(residue).is_none()));
 }
 
 #[test]
@@ -129,7 +125,7 @@ fn stated_sequences_place_the_observed_residues() {
     assert_eq!((second.name(), second.label_seq_id()), ("SER", Some(2)));
 
     // The chain lists observed residues, the chromophore with its own code.
-    let chains = kekule_io::sequence::chain_sequences(topology, &SequenceOptions::default());
+    let chains = kekule_io::sequence::chain_sequences(topology);
     let chain = &chains[0];
     assert!(chain.sequence().starts_with("SKGEELFTG"));
     assert!(chain.sequence().contains("TFTYGVQCF"));
@@ -163,33 +159,33 @@ fn a_free_nucleotide_has_no_code() {
     assert!(protein.starts_with("MTEYKLVVVGACGVGKS"));
     // GDP links into polynucleotides, but here it is a lone ligand.
     assert_eq!(
-        kekule_io::sequence::component_code("GDP", &options).map(|code| code.to_string()),
+        kekule_io::sequence::component_code_with("GDP", &options).map(|code| code.to_string()),
         Some("G".to_owned())
     );
 
     // The same entry as PDB records, which number no residue in a sequence
     // and name residues with three characters.
     let short = interpret(&KRAS.replace("A1L9E", "L9E"));
-    let (written, _) = pdb::write(short.structure(), Default::default()).expect("writes");
-    let reread = pdb::parse_str(&written, Default::default())
+    let (written, _) = pdb::write(short.structure()).expect("writes");
+    let reread = pdb::parse(&written)
         .expect("parses")
-        .interpret(Default::default())
+        .interpret()
         .expect("interprets");
     for topology in [interpretation.topology(), reread.topology()] {
-        let chains = kekule_io::sequence::chain_sequences(topology, &options);
+        let chains = kekule_io::sequence::chain_sequences_with(topology, &options);
         assert_eq!(chains.len(), 1);
         assert_eq!(chains[0].sequence(), protein);
         let gdp = topology
             .residues()
             .find(|residue| residue.name() == "GDP")
             .expect("GDP");
-        assert!(kekule_io::sequence::residue_code(gdp, &options).is_none());
+        assert!(kekule_io::sequence::residue_code_with(gdp, &options).is_none());
         let glycine = topology
             .residues()
             .find(|residue| residue.name() == "GLY")
             .expect("glycine");
         assert_eq!(
-            kekule_io::sequence::residue_code(glycine, &options).map(|code| code.to_string()),
+            kekule_io::sequence::residue_code_with(glycine, &options).map(|code| code.to_string()),
             Some("G".to_owned())
         );
     }
@@ -238,12 +234,12 @@ fn a_lone_amino_acid_is_a_monomer_only_in_a_polymer() {
     let codes = topology
         .residues()
         .map(|residue| {
-            kekule_io::sequence::residue_code(residue, &options)
+            kekule_io::sequence::residue_code_with(residue, &options)
                 .map(|code| code.as_str().to_owned())
         })
         .collect::<Vec<_>>();
     assert_eq!(codes, [Some("A".to_owned()), None]);
-    let chains = kekule_io::sequence::chain_sequences(topology, &options);
+    let chains = kekule_io::sequence::chain_sequences_with(topology, &options);
     assert_eq!(chains.len(), 1);
     assert_eq!(chains[0].sequence(), "A");
 }
@@ -397,16 +393,13 @@ HETATM   10  CB  ALA A 103       0.601  26.143  14.574  1.00  0.00           C
 HETATM   11  OXT ALA A 103       0.523  29.194  13.997  1.00  0.00           O
 END
 ";
-    let interpretation = pdb::parse_str(text, Default::default())
+    let interpretation = pdb::parse(text)
         .expect("parses")
-        .interpret(Default::default())
+        .interpret()
         .expect("interprets");
     assert!(interpretation.provenance().polymer_entities().is_empty());
     // The Cα trace has codes; the free alanine has none.
-    let chains = kekule_io::sequence::chain_sequences(
-        interpretation.topology(),
-        &SequenceOptions::default(),
-    );
+    let chains = kekule_io::sequence::chain_sequences(interpretation.topology());
     assert_eq!(chains.len(), 1);
     assert_eq!(chains[0].sequence(), "GMT");
     let parents = chains[0]
@@ -429,8 +422,8 @@ fn caller_libraries_name_force_field_residues() {
         ("NALA", "A"),
         ("DA5", "A"),
     ] {
-        let found = kekule_io::sequence::component_code(residue, &amber).expect(residue);
+        let found = kekule_io::sequence::component_code_with(residue, &amber).expect(residue);
         assert_eq!(found.as_str(), code, "{residue}");
     }
-    assert!(kekule_io::sequence::component_code("WAT", &amber).is_none());
+    assert!(kekule_io::sequence::component_code_with("WAT", &amber).is_none());
 }

@@ -292,7 +292,7 @@ impl NaglModel {
             .forbidden_patterns
             .iter()
             .map(|p| {
-                smarts::parse_str(p, Default::default()).map_err(|e| {
+                smarts::parse(p).map_err(|e| {
                     Error::caused(
                         NaglErrorKind::Model,
                         format!("Cannot parse the forbidden domain pattern {p:?}."),
@@ -306,9 +306,7 @@ impl NaglModel {
         // Entries input preparation rejects can never be selected. Ash's ten
         // pairs of entries sharing one molecule carry identical charges.
         let graphs = lookup.iter().enumerate().filter_map(|(position, entry)| {
-            let topology = kekule_chem::smiles::read(&entry.mapped_smiles, &Default::default())
-                .map(|read| read.topology)
-                .ok()?;
+            let topology = kekule_chem::smiles::read(&entry.mapped_smiles).ok()?;
             let molecule = topology.molecule(0).filter(|_| topology.is_connected())?;
             let prepared = prepare_molecule(molecule).ok()?;
             Some((prepared.topology, prepared.perception, position))
@@ -404,18 +402,16 @@ impl NaglModel {
         }
         if let Some(position) = self.index.select(prepared.perceived())? {
             let entry = &self.lookup[position];
-            let components = kekule_chem::smiles::read(&entry.mapped_smiles, &Default::default())
-                .map(|read| read.topology)
-                .map_err(|e| {
-                    Error::caused(
-                        NaglErrorKind::Model,
-                        format!(
-                            "Cannot read the SMILES {:?} of a lookup entry.",
-                            entry.mapped_smiles
-                        ),
-                        e,
-                    )
-                })?;
+            let components = kekule_chem::smiles::read(&entry.mapped_smiles).map_err(|e| {
+                Error::caused(
+                    NaglErrorKind::Model,
+                    format!(
+                        "Cannot read the SMILES {:?} of a lookup entry.",
+                        entry.mapped_smiles
+                    ),
+                    e,
+                )
+            })?;
             let Some(component) = components.molecule(0).filter(|_| components.is_connected())
             else {
                 return Err(model_error(format!(
@@ -509,13 +505,14 @@ impl NaglModel {
         let target = PreparedTarget::new(prepared.perceived());
         for pattern in &self.forbidden {
             let Some(first) = target
-                .first(pattern, Default::default())
+                .first(pattern)
                 .map_err(|e| Error::chemistry("Cannot match a forbidden domain pattern.", e))?
             else {
                 continue;
             };
             // Name every matched atom when the search stays within bounds.
-            let atoms: BTreeSet<_> = match target.all(pattern, options(molecule.atom_count())) {
+            let atoms: BTreeSet<_> = match target.all_with(pattern, &options(molecule.atom_count()))
+            {
                 Ok(matches) => matches
                     .iter()
                     .flat_map(|matched| matched.atoms().iter().copied())

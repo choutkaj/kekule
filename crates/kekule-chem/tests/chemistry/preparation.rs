@@ -17,7 +17,7 @@ fn prepare_molecule(
 }
 
 fn molecule(text: &str) -> Topology {
-    smiles::read(text, &Default::default()).unwrap().topology
+    smiles::read(text).unwrap()
 }
 
 fn formal_charges(molecule: &Topology) -> Vec<i8> {
@@ -196,11 +196,10 @@ fn same_graph(prepared: &Topology, expected: &str) -> bool {
         }
         let (unmapped, _) = editor.finish().unwrap();
         let perception = Perception::of(&unmapped).unwrap();
-        smiles::write(
+        smiles::write_with(
             Perceived::new(&unmapped, &perception).unwrap(),
-            smiles::SmilesWriteOptions::canonical(),
+            &smiles::SmilesWriteOptions::canonical(),
         )
-        .map(|(text, _)| text)
         .unwrap()
     };
     canonical(prepared) == canonical(&molecule(expected))

@@ -35,7 +35,7 @@
 //! use kekule::structure::{Geometry, Positions, StructureView};
 //! use kekule_traj::{TrajectoryReader, TrajectoryWriter};
 //!
-//! let topology = Arc::new(smiles::read("[He]", &Default::default())?.topology);
+//! let topology = Arc::new(smiles::read("[He]")?);
 //! let mut frame = Geometry::new(Positions::zeros(topology.atom_count()));
 //! let points = vec![Point3::new(0.25, 0.5, 0.0)];
 //! frame.set_positions(&points)?;
@@ -49,7 +49,7 @@
 //!     lambda_policy: TrrLambdaPolicy::RequireZero,
 //!     ..TrrWriteOptions::default()
 //! };
-//! let mut writer = TrrWriter::new(Vec::new(), Arc::clone(&topology), options)?;
+//! let mut writer = TrrWriter::new_with(Vec::new(), Arc::clone(&topology), &options.into())?;
 //! writer.write_frame(StructureView::new(&topology, &frame)?)?;
 //! let bytes = writer.finish()?;
 //!
@@ -57,7 +57,7 @@
 //!     lambda_policy: TrrLambdaPolicy::RequireZero,
 //!     ..TrrReadOptions::default()
 //! };
-//! let mut reader = TrrReader::new(Cursor::new(bytes), topology, read_options)?;
+//! let mut reader = TrrReader::new_with(Cursor::new(bytes), topology, &read_options.into())?;
 //! let mut buffer = Geometry::default();
 //! assert!(reader.read_next(&mut buffer)?);
 //! assert_eq!(buffer.step(), Some(500));

@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::native::{self, NativeReadOptions, NativeWriteOptions};
+use crate::native;
 use kekule_core::molecule::{Atom, BondOrder, Element};
 use kekule_core::topology::{Topology, TopologyEditor};
 
@@ -48,18 +48,13 @@ fn waters(count: usize) -> Topology {
 #[test]
 fn decoded_residues_share_rows_of_equal_labels() {
     let source = waters(12);
-    let bytes = native::write(&source, NativeWriteOptions::default())
-        .unwrap()
-        .0;
-    let decoded = native::read(bytes.as_slice(), NativeReadOptions::default())
+    let bytes = native::write(&source).unwrap().0;
+    let decoded = native::read(bytes.as_slice())
         .unwrap()
         .into_topology()
         .unwrap();
     assert!(
-        native::write(&decoded, NativeWriteOptions::default())
-            .unwrap()
-            .0
-            == bytes,
+        native::write(&decoded).unwrap().0 == bytes,
         "re-encoding the decoded topology changed its bytes"
     );
     assert_eq!(decoded, source);

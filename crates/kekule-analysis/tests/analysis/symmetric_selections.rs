@@ -13,7 +13,7 @@ use kekule_core::topology::Topology;
 use crate::errors::assert_analysis_error;
 
 fn topology(smiles: &str) -> Arc<Topology> {
-    Arc::new(smiles::read(smiles, &Default::default()).unwrap().topology)
+    Arc::new(smiles::read(smiles).unwrap())
 }
 
 fn symmetric(topology: &Arc<Topology>, indices: &[usize]) -> SymmetricSelection {

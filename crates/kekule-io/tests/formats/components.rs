@@ -223,10 +223,7 @@ fn common_ions_take_their_bundled_charges_without_a_charge_column() {
         let text = format!(
             "HETATM    1 {name:<4} {name:>3} A   1       0.000   0.000   0.000  1.00  0.00          {symbol:>2}\nEND\n"
         );
-        let interpretation = kekule_io::pdb::parse_str(&text, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
+        let interpretation = kekule_io::pdb::parse(&text).unwrap().interpret().unwrap();
         assert!(!crate::support::has_issue(
             &interpretation.report().issues,
             "is a metal atom with valence"
@@ -336,7 +333,7 @@ XYZ C1 O1 DOUB
 
 #[test]
 fn component_libraries_read_dictionary_blocks_and_replace_by_identifier() {
-    let document = mmcif::parse_str(TOY_COMPONENT, Default::default()).unwrap();
+    let document = mmcif::parse(TOY_COMPONENT).unwrap();
     let library = ComponentLibrary::from_mmcif(&document).unwrap();
     let toy = library.get("xyz").unwrap();
     assert_eq!(
@@ -391,7 +388,7 @@ fn component_definitions_fail_with_structured_kinds_and_lines() {
             Some(11),
         ),
     ] {
-        let document = mmcif::parse_str(&source, Default::default()).unwrap();
+        let document = mmcif::parse(&source).unwrap();
         let error = ComponentLibrary::from_mmcif(&document).unwrap_err();
         assert_eq!(
             (error.kind(), error.location()),

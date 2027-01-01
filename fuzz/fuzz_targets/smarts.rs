@@ -6,9 +6,9 @@ fuzz_target!(|data: &[u8]| {
     let Ok(input) = std::str::from_utf8(data) else {
         return;
     };
-    let result = smarts::parse_str(
+    let result = smarts::parse_with(
         input,
-        SmartsParseOptions {
+        &SmartsParseOptions {
             max_input_bytes: 4096,
             max_atoms: 64,
             max_bonds: 128,

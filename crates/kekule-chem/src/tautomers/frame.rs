@@ -116,7 +116,7 @@ impl Frame {
                 .atom_ids()
                 .any(|atom| counts.implicit_hydrogens(atom).is_none())
             {
-                perceive_valence(heavy, &mut counts, permissive).map_err(perception)?;
+                perceive_valence(heavy, &mut counts, &permissive).map_err(perception)?;
             }
             Ok::<_, ChemistryError>(counts)
         };
@@ -137,7 +137,7 @@ impl Frame {
             ..RingPerceptionOptions::for_molecule(&heavy)
         };
         let mut rings = Perception::empty(&heavy);
-        perceive_rings(&heavy, &mut rings, options).map_err(perception)?;
+        perceive_rings(&heavy, &mut rings, &options).map_err(perception)?;
 
         let mut frame = Self::of_heavy(heavy, rings)?;
         let mut state = State {

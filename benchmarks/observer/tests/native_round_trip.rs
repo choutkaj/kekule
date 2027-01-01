@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use kekule::diagnostics::FormatStage;
 use kekule::math::Point3;
-use kekule::native::{self, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions};
+use kekule::native::{self, NativeObject, NativeSource};
 use kekule::perception::Perception;
 use kekule::structure::{Structure, StructureSet};
 use kekule::topology::Topology;
@@ -46,20 +46,12 @@ fn files(root: &Path) -> Vec<PathBuf> {
 /// Encodes, decodes, and checks that the decoded object encodes to the same
 /// bytes.
 fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
-    let bytes = native::write(source, NativeWriteOptions::default())
-        .expect("encodes")
-        .0;
-    let decoded = native::read(bytes.as_slice(), NativeReadOptions::default()).expect("decodes");
+    let bytes = native::write(source).expect("encodes").0;
+    let decoded = native::read(bytes.as_slice()).expect("decodes");
     let again = match &decoded {
-        NativeObject::Topology(value) => {
-            native::write(value.as_ref(), NativeWriteOptions::default())
-        }
-        NativeObject::Structure(value) => {
-            native::write(value.as_ref(), NativeWriteOptions::default())
-        }
-        NativeObject::StructureSet(value) => {
-            native::write(value.as_ref(), NativeWriteOptions::default())
-        }
+        NativeObject::Topology(value) => native::write(value.as_ref()),
+        NativeObject::Structure(value) => native::write(value.as_ref()),
+        NativeObject::StructureSet(value) => native::write(value.as_ref()),
         other => panic!("unexpected {:?}", other.kind()),
     }
     .expect("re-encodes")
@@ -160,8 +152,7 @@ $$$$
 ",
                     );
                 }
-                let records =
-                    sdf::records(record_text.as_bytes(), &Default::default()).collect::<Vec<_>>();
+                let records = sdf::records(record_text.as_bytes()).collect::<Vec<_>>();
                 // Every record must parse; one that parses but does not read
                 // is skipped.
                 let parsed = records.iter().all(|record| {
@@ -174,18 +165,15 @@ $$$$
                         check_structure(read.molfile.structure);
                         checked += 1;
                     }
-                } else if let Ok(read) = molfile::read(&text, &Default::default()) {
+                } else if let Ok(read) = molfile::read_record(&text) {
                     check_structure(read.structure);
                     checked += 1;
                 }
             }
             "smi" => {
                 let line = text.lines().next().unwrap_or_default();
-                let Ok(topology) = smiles::read(
-                    line.split_whitespace().next().unwrap_or(""),
-                    &Default::default(),
-                )
-                .map(|read| read.topology) else {
+                let Ok(topology) = smiles::read(line.split_whitespace().next().unwrap_or(""))
+                else {
                     continue;
                 };
                 let decoded = round_trip(&topology).into_topology().expect("a topology");
@@ -212,14 +200,14 @@ fn curated_biomolecules_round_trip_exactly() {
         flate2::read::GzDecoder::new(std::fs::File::open(&path).expect("dataset file"))
             .read_to_string(&mut text)
             .expect("gzip mmCIF");
-        let Ok(document) = mmcif::parse_str(&text, Default::default()) else {
+        let Ok(document) = mmcif::parse(&text) else {
             continue;
         };
-        if let Ok(interpretation) = document.interpret(Default::default()) {
+        if let Ok(interpretation) = document.interpret() {
             check_structure(interpretation.into_structure());
             checked += 1;
         }
-        if let Ok(interpretation) = document.interpret_structure_set(Default::default()) {
+        if let Ok(interpretation) = document.interpret_structure_set() {
             let set = interpretation.into_structure_set();
             if set.len() > 1 {
                 let decoded = round_trip(&set)

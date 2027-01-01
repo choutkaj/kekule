@@ -28,10 +28,7 @@ fn read(atoms: &[(&str, [f64; 3])], bonds: &[(usize, usize, u8)]) -> Draft {
         text.push_str(&format!("{a:3}{b:3}{order:3}  0\n"));
     }
     text.push_str("M  END\n$$$$\n");
-    let structure = kekule_io::sdf::read(&text, &Default::default())
-        .unwrap()
-        .molfile
-        .structure;
+    let structure = kekule_io::sdf::read(&text).unwrap();
     Draft::of(&structure)
 }
 
@@ -46,7 +43,7 @@ fn molecule(structure: &Structure) -> (Topology, Perception) {
 /// The CIP descriptor of the one stereo element of `structure`.
 fn descriptor(structure: &Structure) -> StereoDescriptor {
     let (molecule, mut perception) = molecule(structure);
-    let report = assign_cip_descriptors(&molecule, &mut perception, Default::default()).unwrap();
+    let report = assign_cip_descriptors(&molecule, &mut perception).unwrap();
     assert_eq!(report.assigned.len(), 1);
     report.assigned[0].descriptor
 }

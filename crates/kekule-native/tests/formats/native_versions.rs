@@ -29,8 +29,7 @@ use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule_core::units::{Area, Time};
 use kekule_io::pdb;
 use kekule_native::native::{
-    self, NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
-    NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
+    self, NativeKind, NativeObject, NativeSource, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 
 use super::support::fixture;
@@ -100,16 +99,14 @@ const FIXTURES: &[Fixture] = &[
     }),
     stable("structure", NativeKind::Structure, || write(&structure())),
     recorded("sourced_structure", NativeKind::SourcedStructure, || {
-        let interpretation = pdb_entry(false).interpret(Default::default()).unwrap();
+        let interpretation = pdb_entry(false).interpret().unwrap();
         write(&interpretation)
     }),
     recorded(
         "sourced_structure_assemblies",
         NativeKind::SourcedStructure,
         || {
-            let interpretation = pdb_assemblies_and_alternates()
-                .interpret(Default::default())
-                .unwrap();
+            let interpretation = pdb_assemblies_and_alternates().interpret().unwrap();
             assert!(!interpretation.provenance().assemblies().is_empty());
             assert!(!interpretation.report().alternate_locations.is_empty());
             write(&interpretation)
@@ -133,9 +130,7 @@ const FIXTURES: &[Fixture] = &[
         "sourced_structure_set",
         NativeKind::SourcedStructureSet,
         || {
-            let interpretation = pdb_entry(true)
-                .interpret_structure_set(Default::default())
-                .unwrap();
+            let interpretation = pdb_entry(true).interpret_structure_set().unwrap();
             write(&interpretation)
         },
     ),
@@ -162,9 +157,7 @@ const FIXTURES: &[Fixture] = &[
 ];
 
 fn write<'a>(source: impl Into<NativeSource<'a>>) -> Vec<u8> {
-    native::write(source, NativeWriteOptions::default())
-        .unwrap()
-        .0
+    native::write(source).unwrap().0
 }
 
 /// Encodes a decoded object again with the current writer.
@@ -247,8 +240,7 @@ fn named(name: &str) -> &'static Fixture {
 
 /// Decodes `bytes` of `fixture`, checking the header's version and kind.
 fn decode(bytes: &[u8], fixture: &Fixture, label: &str) -> NativeObject {
-    let decoded = native::read(bytes, NativeReadOptions::default())
-        .unwrap_or_else(|error| panic!("{label}: {error}"));
+    let decoded = native::read(bytes).unwrap_or_else(|error| panic!("{label}: {error}"));
     assert_eq!(decoded.kind(), fixture.kind, "{label}");
     decoded
 }
@@ -302,8 +294,7 @@ fn files_of_every_generation_read_as_the_newest_files() {
                 Reads::Itself => fixture,
                 Reads::Same(other) => named(other),
                 Reads::Refused(message) => {
-                    let error = native::read(bytes.as_slice(), NativeReadOptions::default())
-                        .expect_err(&label);
+                    let error = native::read(bytes.as_slice()).expect_err(&label);
                     assert_eq!(error.kind(), DiagnosticKind::Unsupported, "{label}");
                     assert!(error.to_string().contains(message), "{label}: {error}");
                     continue;
@@ -586,7 +577,7 @@ fn pre_release() -> Vec<u8> {
 #[test]
 fn hand_built_files_read_as_stated() {
     let structure = write(&structure());
-    let read = |bytes: &[u8]| native::read(bytes, NativeReadOptions::default());
+    let read = |bytes: &[u8]| native::read(bytes);
     for tag in [*b"xtra", *b"xTRA", *b"xxxx"] {
         let decoded = read(&with_unknown_chunks(tag)).unwrap();
         assert!(encode(&decoded) == structure);
@@ -621,10 +612,8 @@ fn hand_built_files_read_as_stated() {
 /// Two waters and an acetate, in an interleaved atom order, with chains,
 /// residues, both atom names, and properties at every topology scope.
 fn topology() -> Topology {
-    let water = smiles::read("O", &Default::default()).unwrap().topology;
-    let acetate = smiles::read("CC(=O)[O-]", &Default::default())
-        .unwrap()
-        .topology;
+    let water = smiles::read("O").unwrap();
+    let acetate = smiles::read("CC(=O)[O-]").unwrap();
     let oxygen = AtomIndex::new(0);
     let mut editor = TopologyEditor::new();
     let first = editor.append(&water).unwrap().atom(oxygen).unwrap();
@@ -700,7 +689,7 @@ fn topology() -> Topology {
 }
 
 fn water_topology() -> Arc<Topology> {
-    Arc::new(smiles::read("O.O", &Default::default()).unwrap().topology)
+    Arc::new(smiles::read("O.O").unwrap())
 }
 
 fn positions(seed: f64) -> Positions {
@@ -861,7 +850,7 @@ fn pdb_entry(two_models: bool) -> pdb::PdbDocument {
         }
     }
     text.push_str("END\n");
-    pdb::parse_str(&text, Default::default()).unwrap()
+    pdb::parse(&text).unwrap()
 }
 
 /// Two glycines in chains A and B, one with two locations of its alpha
@@ -901,7 +890,7 @@ REMARK 350   BIOMT3   2  0.000000  0.000000  1.000000        0.00000
         ));
     }
     text.push_str("END\n");
-    pdb::parse_str(&text, Default::default()).unwrap()
+    pdb::parse(&text).unwrap()
 }
 
 /// A topology with every code of represented chemistry: every bond order,
@@ -911,10 +900,8 @@ REMARK 350   BIOMT3   2  0.000000  0.000000  1.000000        0.00000
 fn coded_topology() -> Topology {
     let skeleton = smiles::read(
         "F/C=C/C=C\\C[C@H](Cl)[C@@H](Br)[C@](F)(I)C[S@@](=O)C/C=C/C/C=C\\[13CH2:4]CCCCC#N",
-        &Default::default(),
     )
-    .unwrap()
-    .topology;
+    .unwrap();
     let carbon = Element::from_symbol("C").unwrap();
     let other_neighbor = |atom: AtomIndex, except: AtomIndex| {
         skeleton
@@ -1075,10 +1062,7 @@ fn coded_topology() -> Topology {
 /// Butane with its first bond moved to the third carbon, so its bonds are
 /// not in atom order, and real properties in bohr and picometres.
 fn rewired_topology() -> Topology {
-    let mut editor = smiles::read("CCCC", &Default::default())
-        .unwrap()
-        .topology
-        .into_editor();
+    let mut editor = smiles::read("CCCC").unwrap().into_editor();
     editor
         .set_bond_endpoints(BondIndex::new(0), AtomIndex::new(0), AtomIndex::new(2))
         .unwrap();
@@ -1104,9 +1088,8 @@ fn rewired_topology() -> Topology {
 /// Two allenes, one with an unknown configuration, and a hexatriene's
 /// cis/trans on its middle bond.
 fn cumulene_topology() -> Topology {
-    let mut editor = smiles::read("CC=[C@]=CC/C=C=C=C/CC=[C@@]=C(F)C", &Default::default())
+    let mut editor = smiles::read("CC=[C@]=CC/C=C=C=C/CC=[C@@]=C(F)C")
         .unwrap()
-        .topology
         .into_editor();
     let (id, mut element) = editor
         .stereo_elements()
@@ -1126,7 +1109,7 @@ fn cumulene_topology() -> Topology {
 
 /// Methane with a string property longer than a block.
 fn long_string_topology() -> Topology {
-    let mut topology = smiles::read("C", &Default::default()).unwrap().topology;
+    let mut topology = smiles::read("C").unwrap();
     let text = "0123456789abcdef".repeat(4_200);
     topology
         .properties_mut()

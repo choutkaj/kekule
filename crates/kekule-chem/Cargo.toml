@@ -36,6 +36,9 @@ workspace = true
 # Runs independent work on rayon. Every result equals the single-threaded one,
 # for every thread count.
 parallel = ["kekule-core/parallel"]
+# Exists for the tests of this workspace's crates and is not API: it makes
+# the hidden hooks they compare stereo cleanup's shortcuts with public.
+test-support = []
 
 [dependencies]
 kekule-core.workspace = true

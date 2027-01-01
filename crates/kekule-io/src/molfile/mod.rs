@@ -9,9 +9,9 @@
 //! ```
 //! use kekule::{molfile, smiles};
 //!
-//! let ethanol = smiles::read("CCO", &Default::default())?.topology;
-//! let (text, _) = molfile::write(&ethanol, Default::default())?;
-//! let read = molfile::read(&text, &Default::default())?;
+//! let ethanol = smiles::read("CCO")?;
+//! let (text, _) = molfile::write(&ethanol)?;
+//! let read = molfile::read_record(&text)?;
 //! assert_eq!(read.structure.atom_count(), 3);
 //! assert_eq!(read.structure.topology().molecule_count(), 1);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -36,6 +36,6 @@ pub use interpret::MolfileRead;
 pub(crate) use write::{write_molfile, write_molfile_to};
 pub use write::{MolfileSource, MolfileWriteOptions, MolfileWriteVersion};
 
-pub use entry_points::read;
-pub use entry_points::write;
-pub use entry_points::write_to;
+pub use entry_points::{read, read_record, read_record_with};
+pub use entry_points::{write, write_with};
+pub use entry_points::{write_to, write_to_with};

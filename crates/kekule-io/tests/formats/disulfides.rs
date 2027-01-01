@@ -99,17 +99,11 @@ fn conect() -> Vec<String> {
 }
 
 fn read_pdb(text: &str, options: StructureInterpretOptions) -> StructureInterpretation {
-    pdb::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(options)
-        .unwrap()
+    pdb::parse(text).unwrap().interpret_with(&options).unwrap()
 }
 
 fn read_mmcif(text: &str) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    mmcif::parse(text).unwrap().interpret().unwrap()
 }
 
 /// The evidence of each bond between two `SG` atoms.
@@ -310,8 +304,8 @@ fn cysteines_without_a_disulfide_or_their_hg_stay_neutral() {
 fn writers_treat_cyx_as_its_template_and_state_the_disulfide() {
     let written = |residue: &str| {
         let read = read_pdb(&cystine_pdb(residue, true, 0.0, &[]), Default::default());
-        let (pdb, _) = pdb::write(read.structure(), Default::default()).unwrap();
-        let (mmcif, _) = mmcif::write([read.structure()], Default::default()).unwrap();
+        let (pdb, _) = pdb::write(read.structure()).unwrap();
+        let (mmcif, _) = mmcif::write([read.structure()]).unwrap();
         (pdb, mmcif)
     };
     let listings = |text: &str| {

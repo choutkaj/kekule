@@ -11,12 +11,7 @@ use kekule_potentials::{Energy, EnergyComponent, EvaluationError, Potential, Wor
 
 /// Ethanol's heavy atoms at `points`.
 pub(crate) fn structure(points: &[[f64; 3]]) -> Structure {
-    structure_of(
-        kekule::smiles::read("CCO", &Default::default())
-            .unwrap()
-            .topology,
-        points,
-    )
+    structure_of(kekule::smiles::read("CCO").unwrap(), points)
 }
 
 pub(crate) fn structure_of(topology: impl Into<Arc<Topology>>, points: &[[f64; 3]]) -> Structure {

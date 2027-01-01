@@ -15,7 +15,7 @@ fn canonical_localized_dye_assigns_nitrogen_hydrogens_before_aromaticity() {
     let input = "N2c1c(Nc3c2c6c(OS(=O)(=O)[O-])c7c(cccc7)c(OS(=O)(=O)[O-])c6cc3Cl)c4c(OS(=O)(=O)[O-])c5c(cccc5)c(OS(=O)(=O)[O-])c4cc1Cl";
     let molecule = read_smiles(input).expect("dye parses");
     let mut perception = Perception::empty(&molecule);
-    let valence = perceive_valence(&molecule, &mut perception, Default::default());
+    let valence = perceive_valence(&molecule, &mut perception, &Default::default());
     assert!(valence.is_ok(), "{valence:#?}");
     let valence_nitrogens = molecule
         .atoms()
@@ -24,7 +24,7 @@ fn canonical_localized_dye_assigns_nitrogen_hydrogens_before_aromaticity() {
         .collect::<Vec<_>>();
     assert_eq!(valence_nitrogens, vec![Some(1), Some(1)]);
     assert!(perception.aromaticity().is_none());
-    perceive_aromaticity(&molecule, &mut perception, AromaticityOptions::default())
+    perceive_aromaticity(&molecule, &mut perception, &AromaticityOptions::default())
         .expect("aromaticity");
 
     let nitrogens = molecule
@@ -86,14 +86,14 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
     assert!(molecule.stereo_elements().next().is_some());
     assert_eq!(positions.len(), molecule.atom_count());
     let mut perception = Perception::empty(&molecule);
-    valence_api::perceive_valence(&molecule, &mut perception, Default::default())
+    valence_api::perceive_valence(&molecule, &mut perception, &Default::default())
         .expect("valence perception");
 
     let represented_before = molecule.clone();
     aromaticity_api::perceive_aromaticity(
         &molecule,
         &mut perception,
-        AromaticityOptions::default(),
+        &AromaticityOptions::default(),
     )
     .expect("aromaticity perception");
     let represented_after = molecule.clone();

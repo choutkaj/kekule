@@ -13,10 +13,9 @@ use crate::support::on_threads;
 const CRAMBIN_MMCIF: &str = include_str!("../../../kekule/tests/fixtures/mmcif/1CRN.cif");
 
 fn crambin_structure() -> kekule_core::structure::Structure {
-    let document = mmcif::parse_str(CRAMBIN_MMCIF, Default::default())
-        .expect("checked-in RCSB 1CRN fixture parses");
+    let document = mmcif::parse(CRAMBIN_MMCIF).expect("checked-in RCSB 1CRN fixture parses");
     document
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         })
@@ -27,8 +26,7 @@ fn crambin_structure() -> kekule_core::structure::Structure {
 #[test]
 fn dssp_matches_biopython_mkdssp_4_6_1_for_crambin() {
     let structure = crambin_structure();
-    let result = dssp::assign(&structure, DsspOptions::default())
-        .expect("crambin has an analyzable protein backbone");
+    let result = dssp::assign(&structure).expect("crambin has an analyzable protein backbone");
     let residues = result.residues().collect::<Vec<_>>();
     let codes = residues
         .iter()
@@ -74,7 +72,7 @@ fn dssp_matches_biopython_mkdssp_4_6_1_for_crambin() {
 fn dssp_is_a_coordinate_snapshot_and_does_not_mutate_the_structure() {
     let mut structure = crambin_structure();
     let before = structure.clone();
-    let assigned = dssp::assign(&structure, DsspOptions::default()).expect("initial assignment");
+    let assigned = dssp::assign(&structure).expect("initial assignment");
     assert_eq!(structure, before);
 
     let first_atom = AtomIndex::new(0);
@@ -92,9 +90,9 @@ fn dssp_is_a_coordinate_snapshot_and_does_not_mutate_the_structure() {
 fn dssp_rejects_invalid_options_and_residue_limits() {
     let structure = crambin_structure();
     assert_analysis_error(
-        dssp::assign(
+        dssp::assign_with(
             &structure,
-            DsspOptions {
+            &DsspOptions {
                 min_polyproline_stretch: 4,
                 ..DsspOptions::default()
             },
@@ -112,7 +110,7 @@ fn dssp_rejects_invalid_options_and_residue_limits() {
     };
     let limit = LimitExceeded::first_beyond(Resource::Residues, 2);
     assert_analysis_error(
-        dssp::assign(&structure, options),
+        dssp::assign_with(&structure, &options),
         AnalysisErrorKind::Limit(limit),
         &format!("DSSP exceeded its {}.", limit.describe()),
     );
@@ -126,7 +124,7 @@ fn dssp_rejects_invalid_options_and_residue_limits() {
     };
     let limit = LimitExceeded::first_beyond(Resource::CandidatePairs, 0);
     assert_analysis_error(
-        dssp::assign(&structure, options),
+        dssp::assign_with(&structure, &options),
         AnalysisErrorKind::Limit(limit),
         &format!("DSSP exceeded its {}.", limit.describe()),
     );
@@ -140,7 +138,7 @@ fn dssp_rejects_invalid_options_and_residue_limits() {
     };
     let limit = LimitExceeded::first_beyond(Resource::Ladders, 0);
     assert_analysis_error(
-        dssp::assign(&structure, options),
+        dssp::assign_with(&structure, &options),
         AnalysisErrorKind::Limit(limit),
         &format!("DSSP exceeded its {}.", limit.describe()),
     );
@@ -157,7 +155,7 @@ fn dssp_rejects_coordinates_outside_its_spatial_index_range_without_panicking() 
         .expect("coordinate remains finite in the structure");
 
     assert!(matches!(
-        analysis_kind(dssp::assign(&structure, DsspOptions::default())),
+        analysis_kind(dssp::assign(&structure)),
         AnalysisErrorKind::CoordinateOutOfRange { .. }
     ));
 }
@@ -181,11 +179,11 @@ fn dssp_codes_cover_the_complete_dssp4_alphabet() {
 
 #[test]
 fn dssp_analyzes_canonical_amino_acids_without_label_sequence_numbers() {
-    let reference = dssp::assign(&crambin_structure(), DsspOptions::default()).unwrap();
+    let reference = dssp::assign(&crambin_structure()).unwrap();
     let source = CRAMBIN_MMCIF.replace("_atom_site.label_seq_id", "_atom_site.audit_sequence");
-    let document = mmcif::parse_str(&source, Default::default()).unwrap();
+    let document = mmcif::parse(&source).unwrap();
     let structure = document
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         })
@@ -195,7 +193,7 @@ fn dssp_analyzes_canonical_amino_acids_without_label_sequence_numbers() {
         .topology()
         .residues()
         .all(|residue| residue.label_seq_id().is_none()));
-    let assigned = dssp::assign(&structure, DsspOptions::default()).unwrap();
+    let assigned = dssp::assign(&structure).unwrap();
     assert_eq!(assigned.statistics(), reference.statistics());
     for (actual, expected) in assigned.residues().zip(reference.residues()) {
         assert_eq!(
@@ -215,9 +213,7 @@ fn dssp_molecule_membership_handles_many_solvent_molecules() {
 
     let crambin = crambin_structure();
     let count = 10_000;
-    let waters = kekule_chem::smiles::read(&vec!["O"; count].join("."), &Default::default())
-        .unwrap()
-        .topology;
+    let waters = kekule_chem::smiles::read(&vec!["O"; count].join(".")).unwrap();
     let mut editor = crambin.topology().edit();
     let appended = editor.append(&waters).unwrap();
     let chain = editor.add_chain("water", None).unwrap();
@@ -244,7 +240,7 @@ fn dssp_molecule_membership_handles_many_solvent_molecules() {
     let structure = crambin
         .edited(topology, &map, &vec![Point3::new(10., 10., 10.); count])
         .unwrap();
-    let result = dssp::assign(&structure, DsspOptions::default()).unwrap();
+    let result = dssp::assign(&structure).unwrap();
     assert_eq!(result.report().molecules_without_residues, ignored);
     assert_eq!(result.statistics().analyzed_residues, 46);
     assert_eq!(result.report().non_peptide_residues, count - ignored.len());
@@ -257,9 +253,7 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
 
     for (labels, authors) in [(true, false), (false, true), (false, false)] {
         // Two glycine backbones, then a water, all in chain A.
-        let source = kekule_chem::smiles::read("NCC=O.NCC=O.O", &Default::default())
-            .unwrap()
-            .topology;
+        let source = kekule_chem::smiles::read("NCC=O.NCC=O.O").unwrap();
         let mut editor = source.edit();
         let chain = editor.add_chain("A", None).unwrap();
         let mut points = Vec::new();
@@ -304,7 +298,7 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
             .collect::<Vec<_>>();
         let structure =
             Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
-        let result = dssp::assign(&structure, DsspOptions::default()).unwrap();
+        let result = dssp::assign(&structure).unwrap();
         if labels || authors {
             keys.reverse();
         }
@@ -322,9 +316,9 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
 const ADENYLATE_KINASE_MMCIF: &str = include_str!("../../../kekule/tests/fixtures/mmcif/1AKE.cif");
 
 fn adenylate_kinase_structure() -> kekule_core::structure::Structure {
-    mmcif::parse_str(ADENYLATE_KINASE_MMCIF, Default::default())
+    mmcif::parse(ADENYLATE_KINASE_MMCIF)
         .expect("checked-in RCSB 1AKE fixture parses")
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         })
@@ -387,7 +381,7 @@ fn assign_on_threads(
     options: DsspOptions,
     threads: usize,
 ) -> Result<kekule_analysis::dssp::DsspResult, AnalysisError> {
-    on_threads(threads, || dssp::assign(structure, options))
+    on_threads(threads, || dssp::assign_with(structure, &options))
 }
 
 /// One backbone atom of the analyzed residue at `index`.
@@ -396,7 +390,7 @@ fn backbone_atom(
     index: usize,
     atom: &str,
 ) -> kekule_core::topology::AtomIndex {
-    let residue = dssp::assign(structure, DsspOptions::default())
+    let residue = dssp::assign(structure)
         .expect("unmodified structure is analyzable")
         .residues()
         .nth(index)
@@ -431,7 +425,7 @@ fn dssp_threads_return_the_serial_result() {
 #[test]
 fn dssp_threads_report_the_serial_error() {
     let structure = tiled(&adenylate_kinase_structure(), 8);
-    let serial = dssp::assign(&structure, DsspOptions::default()).unwrap();
+    let serial = dssp::assign(&structure).unwrap();
     let pairs = serial.report().candidate_hydrogen_bond_pairs;
     let ladders = serial.report().generated_ladders;
     let residues = serial.statistics().analyzed_residues;
@@ -525,7 +519,7 @@ fn dssp_plan_assigns_every_structure_of_its_layout_as_assign_does() {
     use kekule_analysis::dssp::DsspPlan;
 
     let structure = tiled(&adenylate_kinase_structure(), 8);
-    let serial = dssp::assign(&structure, DsspOptions::default()).unwrap();
+    let serial = dssp::assign(&structure).unwrap();
     let mut carbonyl = structure.clone();
     carbonyl
         .set_position(
@@ -566,15 +560,19 @@ fn dssp_plan_assigns_every_structure_of_its_layout_as_assign_does() {
         },
     ];
     for options in options {
-        let plan = on_threads(1, || DsspPlan::new(structure.shared_topology(), options));
+        let plan = on_threads(1, || {
+            DsspPlan::new_with(structure.shared_topology(), &options)
+        });
         assert_eq!(plan.options(), options);
         assert!(plan.topology().shares_layout(structure.topology()));
         // A plan prepared on several threads assigns as the serial plan does.
-        let parallel = on_threads(4, || DsspPlan::new(structure.shared_topology(), options));
+        let parallel = on_threads(4, || {
+            DsspPlan::new_with(structure.shared_topology(), &options)
+        });
         assert_eq!(parallel.options(), options);
         assert!(parallel.topology().shares_layout(structure.topology()));
         for (index, frame) in frames.iter().enumerate() {
-            let expected = on_threads(1, || dssp::assign(frame, options));
+            let expected = on_threads(1, || dssp::assign_with(frame, &options));
             assert_eq!(
                 on_threads(1, || plan.assign(frame)),
                 expected,
@@ -592,7 +590,7 @@ fn dssp_plan_assigns_every_structure_of_its_layout_as_assign_does() {
             );
         }
     }
-    assert_ne!(dssp::assign(&frames[1], DsspOptions::default()), Ok(serial));
+    assert_ne!(dssp::assign(&frames[1]), Ok(serial));
 }
 
 #[test]
@@ -600,7 +598,7 @@ fn dssp_plan_rejects_structures_of_another_layout() {
     use kekule_analysis::dssp::DsspPlan;
 
     let structure = adenylate_kinase_structure();
-    let plan = DsspPlan::new(structure.shared_topology(), DsspOptions::default());
+    let plan = DsspPlan::new(structure.shared_topology());
     // An independently read copy has equal contents but not the same layout.
     let copy = adenylate_kinase_structure();
     assert_eq!(copy.topology(), structure.topology());
@@ -621,7 +619,7 @@ fn dssp_threads_timing_on_a_hundred_thousand_and_a_million_atoms() {
     let available = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
     for (atoms, runs) in [(100_000_usize, 30), (1_000_000, 5)] {
         let structure = tiled(&base, atoms.div_ceil(base.atom_count()));
-        let serial = dssp::assign(&structure, DsspOptions::default()).unwrap();
+        let serial = dssp::assign(&structure).unwrap();
         let mut report = format!(
             "{} atoms, {} residues:",
             structure.atom_count(),
@@ -630,12 +628,12 @@ fn dssp_threads_timing_on_a_hundred_thousand_and_a_million_atoms() {
         for threads in [1, 2, 4, 6, 8, available] {
             let options = DsspOptions::default();
             let plan = on_threads(threads, || {
-                kekule_analysis::dssp::DsspPlan::new(structure.shared_topology(), options)
+                kekule_analysis::dssp::DsspPlan::new_with(structure.shared_topology(), &options)
             });
             for (name, assign) in [
                 (
                     "",
-                    &(|| dssp::assign(&structure, options)) as &(dyn Fn() -> _ + Sync),
+                    &(|| dssp::assign_with(&structure, &options)) as &(dyn Fn() -> _ + Sync),
                 ),
                 (" plan", &|| plan.assign(&structure)),
             ] {

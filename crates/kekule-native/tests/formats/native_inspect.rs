@@ -7,8 +7,8 @@ use kekule_chem::smiles;
 use kekule_core::diagnostics::DiagnosticKind;
 use kekule_core::structure::StructureSet;
 use kekule_native::native::{
-    self, NativeInspection, NativeInspectionEnd, NativeKind, NativeReadOptions, NativeSource,
-    NativeWriteOptions, NATIVE_FILE_EXTENSION, NATIVE_FORMAT_VERSION,
+    self, NativeInspection, NativeInspectionEnd, NativeKind, NativeSource, NATIVE_FILE_EXTENSION,
+    NATIVE_FORMAT_VERSION,
 };
 
 use super::native_versions::{directory, generations, newest, resealed};
@@ -45,7 +45,7 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
             continue;
         }
         let bytes = std::fs::read(&path).unwrap();
-        let Ok(object) = native::read(bytes.as_slice(), NativeReadOptions::default()) else {
+        let Ok(object) = native::read(bytes.as_slice()) else {
             continue;
         };
         let inspection = inspected(&bytes);
@@ -73,15 +73,12 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
 
 #[test]
 fn a_sourced_set_of_no_geometries_is_a_structure_set_by_its_header() {
-    let topology = smiles::read("O", &Default::default()).unwrap().topology;
+    let topology = smiles::read("O").unwrap();
     let set = StructureSet::from_geometries(topology, Vec::new()).unwrap();
-    let written = native::write(
-        NativeSource::sourced_structure_set(&set, &[]),
-        NativeWriteOptions::default(),
-    )
-    .unwrap()
-    .0;
-    let read = native::read(written.as_slice(), NativeReadOptions::default()).unwrap();
+    let written = native::write(NativeSource::sourced_structure_set(&set, &[]))
+        .unwrap()
+        .0;
+    let read = native::read(written.as_slice()).unwrap();
     assert_eq!(read.kind(), NativeKind::SourcedStructureSet);
     let inspection = inspected(&written);
     assert_eq!(inspection.kind(), Some(NativeKind::StructureSet));
@@ -92,7 +89,7 @@ fn a_sourced_set_of_no_geometries_is_a_structure_set_by_its_header() {
 fn chunk_summaries_count_every_chunk_of_a_tag() {
     let bytes = bytes("structure_set");
     let inspection = inspected(&bytes);
-    let set = native::read(bytes.as_slice(), NativeReadOptions::default())
+    let set = native::read(bytes.as_slice())
         .unwrap()
         .into_structure_set()
         .unwrap();
@@ -147,7 +144,7 @@ fn a_newer_version_and_an_unknown_kind_are_inspected() {
     newer[8..12].copy_from_slice(&(NATIVE_FORMAT_VERSION + 1).to_le_bytes());
     newer[12] = 200;
     let newer = resealed(newer);
-    assert!(native::read(newer.as_slice(), NativeReadOptions::default()).is_err());
+    assert!(native::read(newer.as_slice()).is_err());
     let inspection = inspected(&newer);
     assert!(inspection.is_intact());
     assert_eq!(inspection.version, NATIVE_FORMAT_VERSION + 1);

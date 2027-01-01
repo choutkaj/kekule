@@ -18,9 +18,7 @@ use kekule_core::units::Length;
 use std::num::NonZeroU16;
 
 fn topology(text: &str) -> Topology {
-    kekule_chem::smiles::read(text, &Default::default())
-        .unwrap()
-        .topology
+    kekule_chem::smiles::read(text).unwrap()
 }
 fn atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).unwrap())
@@ -1405,7 +1403,7 @@ fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
     let positions = Positions::from_angstrom(points.clone()).unwrap();
     // The molecule alone, restated.
     let (stated, _, statement) =
-        state_coordinate_stereo(&molecule, &positions, Default::default()).unwrap();
+        state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
     let groups = groups_of(&stated);
     let [(kind, members)] = &groups[..] else {
         panic!("expected the AND group, got {groups:?}");
@@ -1413,7 +1411,7 @@ fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
     assert_eq!(*kind, StereoGroupKind::And);
     assert_eq!(members.len(), 2);
     // Only a reported group's members may disagree with the coordinates.
-    for id in infer_coordinate_stereo(&stated, &positions, Default::default())
+    for id in infer_coordinate_stereo(&stated, &positions, &Default::default())
         .unwrap()
         .disagreements
     {
@@ -1430,12 +1428,12 @@ fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
     let (once, first, _) = state_coordinate_stereo(
         original.topology(),
         original.positions(),
-        Default::default(),
+        &Default::default(),
     )
     .unwrap();
     // Restating again changes nothing.
     let (twice, second, _) =
-        state_coordinate_stereo(&once, original.positions(), Default::default()).unwrap();
+        state_coordinate_stereo(&once, original.positions(), &Default::default()).unwrap();
     assert!(first.is_identity());
     assert!(second.is_identity());
     let (result, map) = edited(&original, twice.into_editor(), &[]);

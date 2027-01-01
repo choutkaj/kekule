@@ -464,7 +464,7 @@ impl<'a> Superpose<'a> for Structure {
         options: AlignmentOptions<'_>,
         _: Token,
     ) -> Result<RigidAlignment, AnalysisError> {
-        let alignment = super::fit(self.as_structure_view(), reference, atoms, options)?;
+        let alignment = super::fit_with(self.as_structure_view(), reference, atoms, &options)?;
         self.geometry_mut()
             .apply_rigid_transform(&alignment.transform)
             .map_err(transform_error)?;

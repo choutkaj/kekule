@@ -78,12 +78,12 @@ fn check(read: &StructureInterpretation, line: usize) {
 
 #[test]
 fn atoms_of_unknown_elements_are_left_out_on_request() {
-    let pdb = kekule_io::pdb::parse_str(PDB, Default::default()).unwrap();
+    let pdb = kekule_io::pdb::parse(PDB).unwrap();
     assert_eq!(
-        pdb.interpret(Default::default()).unwrap_err().message(),
+        pdb.interpret().unwrap_err().message(),
         "The element symbol \"X\" is unknown."
     );
-    let read = pdb.interpret(omit()).unwrap();
+    let read = pdb.interpret_with(&omit()).unwrap();
     check(&read, 3);
     // The bond that named the atom is reported, not dropped.
     assert!(read
@@ -93,19 +93,19 @@ fn atoms_of_unknown_elements_are_left_out_on_request() {
         .any(|issue| issue.message().starts_with("Partner ")
             && issue.message().contains(" is not found.")));
 
-    let mmcif = kekule_io::mmcif::parse_str(MMCIF, Default::default()).unwrap();
-    assert!(mmcif.interpret(Default::default()).is_err());
-    check(&mmcif.interpret(omit()).unwrap(), 19);
+    let mmcif = kekule_io::mmcif::parse(MMCIF).unwrap();
+    assert!(mmcif.interpret().is_err());
+    check(&mmcif.interpret_with(&omit()).unwrap(), 19);
 
     let set = StructureSetInterpretOptions::default();
-    assert!(mmcif.interpret_structure_set(set.clone()).is_err());
+    assert!(mmcif.interpret_structure_set_with(&set).is_err());
     let set = StructureSetInterpretOptions {
         unknown_elements: UnknownElementPolicy::Omit,
         ..set
     };
     for read in [
-        mmcif.interpret_structure_set(set.clone()).unwrap(),
-        pdb.interpret_structure_set(set).unwrap(),
+        mmcif.interpret_structure_set_with(&set).unwrap(),
+        pdb.interpret_structure_set_with(&set).unwrap(),
     ] {
         assert_eq!(read.structure_set().topology().atom_count(), 3);
     }
@@ -114,9 +114,9 @@ fn atoms_of_unknown_elements_are_left_out_on_request() {
 #[test]
 fn only_the_unknown_symbol_is_left_out() {
     let garbled = PDB.replace("           X", "          Xx");
-    let error = kekule_io::pdb::parse_str(&garbled, Default::default())
+    let error = kekule_io::pdb::parse(&garbled)
         .unwrap()
-        .interpret(omit())
+        .interpret_with(&omit())
         .unwrap_err();
     assert_eq!(error.message(), "The element symbol \"Xx\" is unknown.");
 
@@ -125,9 +125,9 @@ fn only_the_unknown_symbol_is_left_out() {
         .filter(|line| line.contains("UNX"))
         .collect::<Vec<_>>()
         .join("\n");
-    let error = kekule_io::pdb::parse_str(&alone, Default::default())
+    let error = kekule_io::pdb::parse(&alone)
         .unwrap()
-        .interpret(omit())
+        .interpret_with(&omit())
         .unwrap_err();
     assert_eq!(error.message(), "No atom has a known element.");
 }

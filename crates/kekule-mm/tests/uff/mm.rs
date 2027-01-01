@@ -12,8 +12,8 @@ use kekule_mm::uff::UffParameters;
 use kekule_mm::MmPotential;
 use kekule_potentials::names::{components, terms};
 use kekule_potentials::{
-    minimize, EvaluationError, EvaluationErrorKind, MinimizationStatus, MinimizeOptions, Potential,
-    SingularGeometry, Workspace,
+    minimize, minimize_with, EvaluationError, EvaluationErrorKind, MinimizationStatus,
+    MinimizeOptions, Potential, SingularGeometry, Workspace,
 };
 
 /// Acetaldehyde with explicit hydrogens: H0 C1 H2 H3 C4 H5 O6. It has every
@@ -31,9 +31,7 @@ const GEOMETRY: [[f64; 3]; 7] = [
 ];
 
 fn topology(copies: usize) -> Arc<Topology> {
-    let molecule = kekule::smiles::read(ACETALDEHYDE, &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = kekule::smiles::read(ACETALDEHYDE).unwrap();
     Arc::new(crate::combined_all(std::iter::repeat_n(
         Arc::new(molecule),
         copies,
@@ -370,7 +368,7 @@ fn minimization_relaxes_bonds_toward_their_rest_lengths() {
         max_iterations: 5_000,
         ..MinimizeOptions::default()
     };
-    let result = minimize(&potential, structure.as_structure_view(), &options).unwrap();
+    let result = minimize_with(&potential, structure.as_structure_view(), &options).unwrap();
     assert_eq!(result.status, MinimizationStatus::Converged);
     assert!(
         result.final_evaluation.energy().total().as_kj_per_mol()
@@ -455,7 +453,7 @@ fn potentials_are_shareable_trait_objects() {
         parameterize(&structure).to_mm_system().unwrap(),
     ));
     let view: StructureView<'_> = structure.as_structure_view();
-    let result = minimize(potential.as_ref(), view, &MinimizeOptions::default()).unwrap();
+    let result = minimize(potential.as_ref(), view).unwrap();
     assert!(result.iterations > 0);
 }
 
@@ -464,11 +462,7 @@ fn potentials_are_shareable_trait_objects() {
 fn eeq_graph_charges_add_electrostatics_where_gasteiger_has_no_parameters() {
     use kekule::charges::{self, EeqGraph, Gasteiger};
 
-    let topology = Arc::new(
-        kekule::smiles::read("Cl[Zn]Cl.Cl[Zn]Cl", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(kekule::smiles::read("Cl[Zn]Cl.Cl[Zn]Cl").unwrap());
     assert!(charges::assign(&Gasteiger::default(), Arc::clone(&topology)).is_err());
     let points = [0.0, 0.4]
         .iter()
@@ -551,9 +545,7 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
 fn van_der_waals_pairs_end_at_ten_minimum_distances() {
     // Two hydrogen molecules side by side; UFF's H_ minimum distance is
     // 0.2886 nm, so pairs interact up to 2.886 nm.
-    let molecule = kekule::smiles::read("[H][H]", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = kekule::smiles::read("[H][H]").unwrap();
     let topology = Arc::new(crate::combined_all(std::iter::repeat_n(
         Arc::new(molecule),
         2,
@@ -601,11 +593,9 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
     let mut molecules_read = Vec::new();
     let mut coordinates = Vec::new();
     for &(text, heavy) in molecules {
-        let mut molecule = kekule::smiles::read(text, &Default::default())
-            .unwrap()
-            .topology;
+        let mut molecule = kekule::smiles::read(text).unwrap();
         let perception = kekule::perception::Perception::of(&molecule).unwrap();
-        kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
+        kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
         let mut points: Vec<[f64; 3]> = heavy.to_vec();
         let mut placed = vec![0; molecule.atom_count()];
         for atom in molecule.atom_ids().skip(heavy.len()) {
@@ -656,7 +646,7 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
         max_iterations: 5_000,
         ..MinimizeOptions::default()
     };
-    let result = minimize(&potential, structure.as_structure_view(), &options).unwrap();
+    let result = minimize_with(&potential, structure.as_structure_view(), &options).unwrap();
     assert_eq!(result.status, MinimizationStatus::Converged);
     assert!(
         result.final_evaluation.energy().total().as_kj_per_mol()

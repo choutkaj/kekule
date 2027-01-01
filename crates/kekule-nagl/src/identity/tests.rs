@@ -1,9 +1,7 @@
 use super::*;
 
 fn prepared(smiles: &str) -> crate::model::Prepared {
-    let topology = kekule_chem::smiles::read(smiles, &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule_chem::smiles::read(smiles).unwrap();
     crate::model::prepare_molecule(topology.molecule(0).unwrap()).unwrap()
 }
 

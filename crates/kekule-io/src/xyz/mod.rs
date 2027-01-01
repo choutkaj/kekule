@@ -21,10 +21,10 @@
 //! [`XyzReadOptions::lenient`] reports them as omitted.
 //!
 //! [`read`] reads one frame as a [`Structure`](kekule_core::structure::Structure):
-//! the only frame by default, or the one [`XyzReadOptions::frame`] selects
-//! from a multi-frame file. Atom lines keep their source order as dense atom
+//! the only frame of the text. [`read_record_with`] takes options, among
+//! them [`XyzReadOptions::frame`], which selects one of several frames. Atom lines keep their source order as dense atom
 //! order. Multi-frame XYZ is read only by `kekule-traj`, against a caller's
-//! topology: read one frame with [`read`] and
+//! topology: read one frame with [`read_record_with`] and
 //! [`XyzFrameSelection::First`] for the topology, then stream the file's
 //! frames against it with the XYZ trajectory readers of `kekule-traj`
 //! (`kekule_traj::io::read_structure_set`, `XyzReader`, or
@@ -44,7 +44,7 @@
 //! use kekule::xyz;
 //!
 //! let text = "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n";
-//! let read = xyz::read(text, &Default::default())?;
+//! let read = xyz::read_record(text)?;
 //! assert_eq!(read.structure.topology().molecule_count(), 1);
 //! assert_eq!(read.comment, "water");
 //! assert_eq!(read.inferred_bonds.len(), 2);
@@ -67,6 +67,6 @@ pub use interpret::{
 };
 pub use write::{XyzFrameWriter, XyzSource, XyzWriteOptions};
 
-pub use entry_points::read;
-pub use entry_points::write;
-pub use entry_points::write_to;
+pub use entry_points::{read, read_record, read_record_with};
+pub use entry_points::{write, write_with};
+pub use entry_points::{write_to, write_to_with};

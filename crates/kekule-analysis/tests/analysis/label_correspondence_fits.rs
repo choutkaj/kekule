@@ -1,8 +1,6 @@
 //! Superposition through atom correspondences paired by residue labels.
 
-use kekule_analysis::alignment::{
-    fit, AlignmentOptions, AtomCorrespondence, LabelCorrespondence, LabelScheme,
-};
+use kekule_analysis::alignment::{fit, AtomCorrespondence, LabelCorrespondence, LabelScheme};
 use kekule_core::math::Point3;
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::AtomSelection;
@@ -33,9 +31,9 @@ fn read_pdb(records: &[(&str, &str, char, i32, char)]) -> Structure {
         })
         .collect();
     text.push_str("END\n");
-    pdb::parse_str(&text, Default::default())
+    pdb::parse(&text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
@@ -88,7 +86,6 @@ fn a_label_correspondence_feeds_the_fits() {
         moving.as_structure_view(),
         reference.as_structure_view(),
         &paired,
-        AlignmentOptions::default(),
     )
     .unwrap();
     assert!(result.rmsd.as_angstrom() < 1e-9);

@@ -13,4 +13,5 @@ mod molfile;
 mod perception;
 mod smiles;
 mod smiles_contract;
+mod stereo_identity;
 mod structures;

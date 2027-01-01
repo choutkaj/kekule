@@ -3,39 +3,31 @@
 use kekule_chem::perception::{Perceived, Perception};
 use kekule_chem::smiles::{self, SmilesWriteOptions};
 use kekule_chem::standardization::{
-    standardize, NormalizationRule, Standardization, StandardizationChange, StandardizationOptions,
-    StandardizationStep,
+    standardize, standardize_with, NormalizationRule, Standardization, StandardizationChange,
+    StandardizationOptions, StandardizationStep,
 };
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
 
 fn canonical(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
-    smiles::write(
+    smiles::write_with(
         Perceived::new(molecule, &perception).unwrap(),
-        SmilesWriteOptions::canonical(),
+        &SmilesWriteOptions::canonical(),
     )
-    .map(|(text, _)| text)
     .unwrap()
 }
 
 fn text(source: &str) -> String {
-    let mut parts = (smiles::read(source, &Default::default())
-        .unwrap()
-        .topology
-        .molecules())
-    .map(|part| canonical(&part.to_topology().0))
-    .collect::<Vec<_>>();
+    let mut parts = (smiles::read(source).unwrap().molecules())
+        .map(|part| canonical(&part.to_topology().0))
+        .collect::<Vec<_>>();
     parts.sort();
     parts.join(".")
 }
 
 fn run(source: &str, options: &StandardizationOptions) -> Standardization {
-    standardize(
-        &smiles::read(source, &Default::default()).unwrap().topology,
-        options,
-    )
-    .unwrap()
+    standardize_with(&smiles::read(source).unwrap(), options).unwrap()
 }
 
 fn written(result: &Standardization) -> String {
@@ -117,10 +109,8 @@ fn a_change_names_the_input_atoms_it_touched() {
 
 #[test]
 fn a_standard_record_comes_back_unchanged() {
-    let input = smiles::read("CC(=O)Nc1ccc(O)cc1", &Default::default())
-        .unwrap()
-        .topology;
-    let result = standardize(&input, &StandardizationOptions::default()).unwrap();
+    let input = smiles::read("CC(=O)Nc1ccc(O)cc1").unwrap();
+    let result = standardize(&input).unwrap();
     assert!(result.changes.is_empty());
     assert_eq!(&result.topology, &input);
     assert!(result.topology.shares_layout(&input));
@@ -226,9 +216,7 @@ fn salts_solvents_and_smaller_components_are_removed() {
     let result = run("CCCCCCN.Cl.O.c1ccncc1", &salts);
     assert_eq!(written(&result), text("CCCCCCN"));
     // The kept molecule's atoms are the first input molecule's.
-    let input = smiles::read("CCCCCCN.Cl.O.c1ccncc1", &Default::default())
-        .unwrap()
-        .topology;
+    let input = smiles::read("CCCCCCN.Cl.O.c1ccncc1").unwrap();
     assert!(result.source_atoms.iter().all(|atom| input
         .molecule_of(atom.unwrap())
         .unwrap()

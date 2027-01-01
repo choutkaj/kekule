@@ -186,7 +186,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn topology(atoms: usize) -> Result<Arc<Topology>, Box<dyn Error>> {
-    let methane = smiles::read("C", &Default::default())?.topology;
+    let methane = smiles::read("C")?;
     let carbon = methane
         .atom(AtomIndex::new(0))
         .ok_or("methane has a carbon")?;

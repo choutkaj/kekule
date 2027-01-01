@@ -10,7 +10,7 @@ use kekule_core::topology::{
     polymer, AtomIndex, ChainIndex, EditMap, MoleculeClass, Topology, TopologyEditor,
 };
 use kekule_io::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
-use kekule_io::mmcif::{self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteOptions};
+use kekule_io::mmcif::{self, MmcifBlockSource, MmcifEntityClassifications};
 use kekule_io::pdb;
 use kekule_io::provenance::EntityKind;
 use std::collections::{BTreeMap, BTreeSet};
@@ -142,16 +142,16 @@ fn read(sites: &[Site<'_>]) -> StructureInterpretation {
         .map(|(serial, site)| site.line(serial))
         .collect::<Vec<_>>();
     lines.push("END".to_owned());
-    pdb::parse_str(&(lines.join("\n") + "\n"), Default::default())
+    pdb::parse(&(lines.join("\n") + "\n"))
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
 }
 
 fn read_back(text: &str) -> Structure {
-    mmcif::parse_str(text, Default::default())
+    mmcif::parse(text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
@@ -179,7 +179,7 @@ fn author_chains(structure: &Structure) -> Vec<(String, Vec<(String, String)>)> 
 
 /// The `_struct_asym` rows of a written block: each asym with its entity.
 fn asym_entities(text: &str) -> Vec<(String, String)> {
-    let document = mmcif::parse_str(text, Default::default()).unwrap();
+    let document = mmcif::parse(text).unwrap();
     let table = document.blocks()[0]
         .loop_with_tag("_struct_asym.id")
         .unwrap();
@@ -252,10 +252,7 @@ fn chains_without_author_ids_read_back_under_their_own_names() {
     );
     // With the source report and without it, each ion is an asym of its
     // own, written under the name of the chain that holds it.
-    for written in [
-        mmcif::write([&source], MmcifWriteOptions::default()),
-        mmcif::write([source.structure()], MmcifWriteOptions::default()),
-    ] {
+    for written in [mmcif::write([&source]), mmcif::write([source.structure()])] {
         let (text, report) = written.unwrap();
         assert!(report.omissions.is_empty(), "{:?}", report.omissions);
         assert_eq!(
@@ -275,14 +272,8 @@ fn instances_of_one_component_are_one_entity() {
     // The peptide is entity 1; every sodium is entity 2, every chloride 3,
     // and every water 4.
     for (written, entities) in [
-        (
-            mmcif::write([&source], MmcifWriteOptions::default()),
-            ["K1", "K2", "K3", "K4"],
-        ),
-        (
-            mmcif::write([source.structure()], MmcifWriteOptions::default()),
-            ["1", "2", "3", "4"],
-        ),
+        (mmcif::write([&source]), ["K1", "K2", "K3", "K4"]),
+        (mmcif::write([source.structure()]), ["1", "2", "3", "4"]),
     ] {
         let (text, _) = written.unwrap();
         let [peptide, sodium, chloride, water] = entities;
@@ -293,7 +284,7 @@ fn instances_of_one_component_are_one_entity() {
                 .collect::<Vec<_>>(),
             [peptide, sodium, sodium, sodium, chloride, chloride, chloride, water, water]
         );
-        let document = mmcif::parse_str(&text, Default::default()).unwrap();
+        let document = mmcif::parse(&text).unwrap();
         let table = document.blocks()[0].loop_with_tag("_entity.id").unwrap();
         assert_eq!(
             (0..table.row_count())
@@ -339,7 +330,7 @@ fn a_chain_without_an_author_id_takes_a_name_no_other_chain_states() {
             .set_chain_identifiers(chain, "B", Some("ION1".to_owned()))
             .unwrap();
     });
-    let (text, _) = mmcif::write([&edited], MmcifWriteOptions::default()).unwrap();
+    let (text, _) = mmcif::write([&edited]).unwrap();
     let sodium =
         [("NA", "1"), ("NA", "2")].map(|(name, sequence)| (name.to_owned(), sequence.to_owned()));
     assert_eq!(
@@ -373,7 +364,7 @@ fn a_molecule_outside_the_hierarchy_takes_a_name_no_chain_states() {
         .unwrap();
     draft.append(&sodium.finish().unwrap().0, &Positions::zeros(1));
     let (edited, _) = draft.finish(&source);
-    let (text, _) = mmcif::write([&edited], MmcifWriteOptions::default()).unwrap();
+    let (text, _) = mmcif::write([&edited]).unwrap();
     let names = read_back(&text)
         .topology()
         .chains()
@@ -399,9 +390,9 @@ fn mmcif_fixture(name: &str) -> StructureInterpretation {
         "{}/../kekule/tests/fixtures/mmcif/{name}",
         env!("CARGO_MANIFEST_DIR")
     );
-    mmcif::parse_str(&std::fs::read_to_string(path).unwrap(), Default::default())
+    mmcif::parse(&std::fs::read_to_string(path).unwrap())
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
 }
 
@@ -445,13 +436,13 @@ fn write_edit(source: &StructureInterpretation, draft: Draft, with_report: bool)
     } else {
         mmcif::MmcifBlockSource::structure(&edited)
     };
-    let (text, _) = mmcif::write([block], MmcifWriteOptions::default()).unwrap();
+    let (text, _) = mmcif::write([block]).unwrap();
     text
 }
 
 /// The asym and entity of each atom-site row of component `component`.
 fn component_rows(text: &str, component: &str) -> Vec<(String, String)> {
-    let document = mmcif::parse_str(text, Default::default()).unwrap();
+    let document = mmcif::parse(text).unwrap();
     let table = document.blocks()[0].loop_with_tag("_atom_site.id").unwrap();
     (0..table.row_count())
         .filter(|&row| table.value(row, "_atom_site.label_comp_id").unwrap().text() == component)
@@ -487,10 +478,7 @@ fn one_component_name_of_other_chemistry_is_another_entity() {
             ..ligand('C', "N")
         },
     ]);
-    for written in [
-        mmcif::write([&source], MmcifWriteOptions::default()),
-        mmcif::write([source.structure()], MmcifWriteOptions::default()),
-    ] {
+    for written in [mmcif::write([&source]), mmcif::write([source.structure()])] {
         let (text, _) = written.unwrap();
         let entities = asym_entities(&text);
         assert_eq!(entities[0].1, entities[1].1, "{text}");
@@ -602,9 +590,9 @@ fn curated(name: &str) -> StructureInterpretation {
     flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap())
         .read_to_string(&mut text)
         .unwrap();
-    mmcif::parse_str(&text, Default::default())
+    mmcif::parse(&text)
         .unwrap()
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         })
@@ -613,7 +601,7 @@ fn curated(name: &str) -> StructureInterpretation {
 
 /// The `_entity.type` of each entity of a written block.
 fn entity_types(text: &str) -> Vec<String> {
-    let document = mmcif::parse_str(text, Default::default()).unwrap();
+    let document = mmcif::parse(text).unwrap();
     let table = document.blocks()[0].loop_with_tag("_entity.id").unwrap();
     (0..table.row_count())
         .map(|row| table.value(row, "_entity.type").unwrap().text().to_owned())
@@ -643,8 +631,7 @@ fn entries_write_without_their_reports() {
         ),
     ] {
         let source = curated(name);
-        let (text, report) =
-            mmcif::write([source.structure()], MmcifWriteOptions::default()).unwrap();
+        let (text, report) = mmcif::write([source.structure()]).unwrap();
         assert!(report.omissions.is_empty(), "{:?}", report.omissions);
         assert_eq!(entity_types(&text), types, "{name}");
         let reread = read_back(&text);
@@ -664,10 +651,7 @@ fn waters_whose_numbers_wrap_are_written_as_two_asyms() {
         ..ion("HOH", "", sequence, [x, 0.0, 0.0])
     };
     let source = read(&[water(1, 0.0), water(2, 5.0), water(1, 10.0)]);
-    for written in [
-        mmcif::write([&source], MmcifWriteOptions::default()),
-        mmcif::write([source.structure()], MmcifWriteOptions::default()),
-    ] {
+    for written in [mmcif::write([&source]), mmcif::write([source.structure()])] {
         let (text, _) = written.unwrap();
         let asyms = asym_entities(&text);
         assert_eq!(asyms.len(), 2, "{text}");
@@ -737,7 +721,7 @@ fn add_dipeptide(draft: &mut Draft, chain: &str) {
 
 /// Each polymer entity's `_entity_poly_seq` monomers, in entity order.
 fn polymer_sequences(text: &str) -> Vec<Vec<String>> {
-    let document = mmcif::parse_str(text, Default::default()).unwrap();
+    let document = mmcif::parse(text).unwrap();
     let table = document.blocks()[0]
         .loop_with_tag("_entity_poly_seq.entity_id")
         .unwrap();
@@ -840,7 +824,7 @@ fn saccharides_of_several_residues_are_branched_entities() {
     let graph_branched =
         carbohydrate_structure(&["GLC", "GAL", "GLC", "MAN"], &[(0, 1), (0, 2), (0, 3)]);
     for structure in [&linear, &graph_branched] {
-        let (written, _) = mmcif::write([structure], MmcifWriteOptions::default()).unwrap();
+        let (written, _) = mmcif::write([structure]).unwrap();
         assert_eq!(entity_types(&written), ["branched"]);
     }
 }
@@ -886,9 +870,9 @@ link-2 covale A C1 2 A C1 3
 
 #[test]
 fn a_source_branched_saccharide_stays_branched() {
-    let interpreted = mmcif::parse_str(BRANCHED_CARBOHYDRATE, Default::default())
+    let interpreted = mmcif::parse(BRANCHED_CARBOHYDRATE)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap();
     let structure = interpreted.structure();
     let topology = structure.topology();
@@ -900,10 +884,7 @@ fn a_source_branched_saccharide_stays_branched() {
         .filter_map(|&atom| Some(topology.residue_of(atom)?.index()))
         .collect::<BTreeSet<_>>();
     assert_eq!(residues.len(), 3);
-    for written in [
-        mmcif::write([structure], MmcifWriteOptions::default()),
-        mmcif::write([&interpreted], MmcifWriteOptions::default()),
-    ] {
+    for written in [mmcif::write([structure]), mmcif::write([&interpreted])] {
         let (text, _) = written.unwrap();
         assert_eq!(entity_types(&text), ["branched"]);
     }
@@ -913,30 +894,27 @@ fn a_source_branched_saccharide_stays_branched() {
 /// the PDB entry written from `source`.
 fn via_pdb(source: &StructureInterpretation) -> String {
     let read = pdb_round_trip(source);
-    let (text, _) = mmcif::write([read.structure()], MmcifWriteOptions::default()).unwrap();
+    let (text, _) = mmcif::write([read.structure()]).unwrap();
     text
 }
 
 /// The block written with its report from the interpretation of the PDB
 /// entry written from `source`.
 fn via_pdb_with_report(source: &StructureInterpretation) -> String {
-    let (text, _) = mmcif::write([&pdb_round_trip(source)], MmcifWriteOptions::default()).unwrap();
+    let (text, _) = mmcif::write([&pdb_round_trip(source)]).unwrap();
     text
 }
 
 /// The interpretation of the PDB entry written from `source`.
 fn pdb_round_trip(source: &StructureInterpretation) -> StructureInterpretation {
-    let (text, _) = pdb::write(source, Default::default()).unwrap();
-    pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    let (text, _) = pdb::write(source).unwrap();
+    pdb::parse(&text).unwrap().interpret().unwrap()
 }
 
 /// The values of `tags` in each atom-site row, with the row's entity type
 /// last.
 fn site_values<const N: usize>(text: &str, tags: [&str; N]) -> Vec<Vec<String>> {
-    let document = mmcif::parse_str(text, Default::default()).unwrap();
+    let document = mmcif::parse(text).unwrap();
     let block = &document.blocks()[0];
     let entities = block.loop_with_tag("_entity.id").unwrap();
     let types = (0..entities.row_count())
@@ -1040,7 +1018,7 @@ fn glycans_bound_to_a_protein_are_branched_entities() {
         ("pdb_00007x9l_xyz_v1-1.cif.gz", &["GLC", "FRU"][..]),
     ] {
         let source = curated(name);
-        let (direct, _) = mmcif::write([&source], MmcifWriteOptions::default()).unwrap();
+        let (direct, _) = mmcif::write([&source]).unwrap();
         let expected = glycans(&direct, saccharides);
         assert!(expected.iter().any(|(kind, _)| kind == "branched"));
         assert_eq!(glycans(&via_pdb(&source), saccharides), expected, "{name}");
@@ -1149,7 +1127,7 @@ fn every_bond_survives_a_write_without_the_report() {
         entries.push((mmcif_fixture(name), name.to_owned()));
     }
     for (source, name) in entries {
-        let (text, _) = mmcif::write([source.structure()], MmcifWriteOptions::default()).unwrap();
+        let (text, _) = mmcif::write([source.structure()]).unwrap();
         let (before, after) = (
             site_bonds(source.structure()),
             site_bonds(&read_back(&text)),
@@ -1191,7 +1169,7 @@ fn chains_of_monomers_no_residue_class_names_are_polymers() {
         ("1K1H.cif", &["DC", "CMR", "RMP", "SMP"][..]),
     ] {
         let source = mmcif_fixture(name);
-        let (text, _) = mmcif::write([source.structure()], MmcifWriteOptions::default()).unwrap();
+        let (text, _) = mmcif::write([source.structure()]).unwrap();
         let kinds = site_values(&text, ["_atom_site.label_comp_id"])
             .into_iter()
             .filter(|row| monomers.contains(&row[0].as_str()))
@@ -1213,7 +1191,7 @@ fn a_chain_the_caller_classifies_as_non_polymer_keeps_its_links() {
     }
     let mut block = MmcifBlockSource::structure(structure);
     block.entities = mmcif::MmcifEntities::Classifications(&classifications);
-    let (text, _) = mmcif::write([block], MmcifWriteOptions::default()).unwrap();
+    let (text, _) = mmcif::write([block]).unwrap();
     assert_eq!(site_bonds(&read_back(&text)), site_bonds(structure));
     let places = site_values(&text, ["_atom_site.label_seq_id"])
         .into_iter()

@@ -122,7 +122,6 @@ fn shape_angles(shape: AtomShape) -> &'static [f64] {
 fn components() -> Vec<(String, Structure)> {
     kekule_io::sdf::records(
         include_str!("../../../kekule/tests/fixtures/placement/ccd-ideal.sdf").as_bytes(),
-        &Default::default(),
     )
     .map(|record| {
         let record = record.unwrap();
@@ -148,10 +147,7 @@ fn completed_hydrogens_agree_with_valence_and_collapse_back() {
         assert!(removed.retained.is_empty());
         let stripped = signature(&editor.clone().finish());
 
-        let placed = editor
-            .placement()
-            .add_hydrogens(heavy.clone(), AddHydrogensOptions::default())
-            .unwrap();
+        let placed = editor.placement().add_hydrogens(heavy.clone()).unwrap();
         assert_eq!(placed.added.len(), total, "{name}");
         for (&atom, &count) in &expected {
             let hydrogens = placed.hydrogens_of(atom).collect::<Vec<_>>();
@@ -220,10 +216,7 @@ fn completed(symbol: &str, charge: i8) -> (Draft, AtomIndex, Vec<AtomIndex>) {
             Point3::origin(),
         )
         .unwrap();
-    let report = editor
-        .placement()
-        .add_hydrogens([atom], AddHydrogensOptions::default())
-        .unwrap();
+    let report = editor.placement().add_hydrogens([atom]).unwrap();
     let hydrogens = report.hydrogens_of(atom).collect();
     (editor, atom, hydrogens)
 }
@@ -241,10 +234,7 @@ fn selections_with_hydrogens_and_no_changes_are_safe() {
         .unwrap();
     let mut editor = Draft::of(&methane);
     // Completing a complete atom, or removing nothing, keeps annotations.
-    let none = editor
-        .placement()
-        .add_hydrogens([carbon], AddHydrogensOptions::default())
-        .unwrap();
+    let none = editor.placement().add_hydrogens([carbon]).unwrap();
     assert!(none.added.is_empty());
     assert!(editor
         .placement()
@@ -344,10 +334,7 @@ fn carbenes_and_nitrenes_are_bent() {
                 Point3::origin(),
             )
             .unwrap();
-        let report = editor
-            .placement()
-            .add_hydrogens([atom], AddHydrogensOptions::default())
-            .unwrap();
+        let report = editor.placement().add_hydrogens([atom]).unwrap();
         let hydrogens = report.hydrogens_of(atom).collect::<Vec<_>>();
         assert_eq!(hydrogens.len(), count, "{symbol} {radical:?}");
         assert_eq!(
@@ -420,10 +407,7 @@ fn chains_grow_anti_and_multiple_bonds_set_the_shape() {
         m.dot(n2).atan2(n1.dot(n2)).to_degrees()
     };
     assert!((dihedral.abs() - 180.0).abs() < 1e-6, "{dihedral}");
-    editor
-        .placement()
-        .add_hydrogens([c1, c2, c3, c4], AddHydrogensOptions::default())
-        .unwrap();
+    editor.placement().add_hydrogens([c1, c2, c3, c4]).unwrap();
     assert_eq!(editor.topology().atom_count(), 14);
 
     // Ethylene: a double bond leaves three trigonal sites in one plane.
@@ -442,10 +426,7 @@ fn chains_grow_anti_and_multiple_bonds_set_the_shape() {
         )
         .unwrap()
         .atom;
-    let report = editor
-        .placement()
-        .add_hydrogens([a, b], AddHydrogensOptions::default())
-        .unwrap();
+    let report = editor.placement().add_hydrogens([a, b]).unwrap();
     assert_eq!(report.added.len(), 4);
     assert!(
         (distance(&editor, a, b) - ideal(element("C"), element("C"), BondOrder::Double)).abs()
@@ -488,10 +469,7 @@ fn chains_grow_anti_and_multiple_bonds_set_the_shape() {
         )
         .unwrap()
         .atom;
-    let report = editor
-        .placement()
-        .add_hydrogens([a, b], AddHydrogensOptions::default())
-        .unwrap();
+    let report = editor.placement().add_hydrogens([a, b]).unwrap();
     for atom in [a, b] {
         let other = if atom == a { b } else { a };
         let hydrogen = report.hydrogens_of(atom).next().unwrap();
@@ -502,9 +480,7 @@ fn chains_grow_anti_and_multiple_bonds_set_the_shape() {
 /// Positions of a molecule from SMILES with the center at the origin and the
 /// given neighbor directions, in atom order after the center.
 fn star(smiles_text: &str, directions: &[Vector3]) -> Draft {
-    let topology = smiles::read(smiles_text, &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read(smiles_text).unwrap();
     let mut points = vec![Point3::origin()];
     for direction in directions {
         points.push(Point3::origin() + *direction * 0.16);
@@ -524,10 +500,7 @@ fn hypervalent_atoms_take_bipyramidal_and_octahedral_sites() {
         editor.placement().atom_domains(sulfur).unwrap().shape,
         Some(AtomShape::Octahedral)
     );
-    let report = editor
-        .placement()
-        .add_hydrogens([sulfur], AddHydrogensOptions::default())
-        .unwrap();
+    let report = editor.placement().add_hydrogens([sulfur]).unwrap();
     let hydrogen = report.hydrogens_of(sulfur).next().unwrap();
     let direction = point(&editor, hydrogen) - point(&editor, sulfur);
     assert!((direction / direction.norm() - (-z)).norm() < 1e-9);
@@ -542,10 +515,7 @@ fn hypervalent_atoms_take_bipyramidal_and_octahedral_sites() {
         editor.placement().atom_domains(phosphorus).unwrap().shape,
         Some(AtomShape::TrigonalBipyramidal)
     );
-    let report = editor
-        .placement()
-        .add_hydrogens([phosphorus], AddHydrogensOptions::default())
-        .unwrap();
+    let report = editor.placement().add_hydrogens([phosphorus]).unwrap();
     let hydrogen = report.hydrogens_of(phosphorus).next().unwrap();
     let direction = point(&editor, hydrogen) - point(&editor, phosphorus);
     let expected = Vector3::new(cos, -sin, 0.0);
@@ -569,7 +539,7 @@ fn atoms_over_their_valence_are_named() {
     assert_eq!(
         editor
             .placement()
-            .add_hydrogens(atoms.clone(), AddHydrogensOptions::default())
+            .add_hydrogens(atoms.clone())
             .map_err(|error| error.kind().clone()),
         Err(AnalysisErrorKind::InvalidValence { atom: atoms[0] })
     );
@@ -579,9 +549,7 @@ fn atoms_over_their_valence_are_named() {
 #[test]
 fn attaching_replaces_hydrogens_and_keeps_stereo() {
     // L-alanine with explicit hydrogens, completed in a draft.
-    let topology = smiles::read("C[C@@H](C(=O)O)N", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read("C[C@@H](C(=O)O)N").unwrap();
     let atoms = topology.atom_count();
     let ideal_positions = [
         Point3::new(-0.1, 0.13, 0.0),
@@ -601,10 +569,7 @@ fn attaching_replaces_hydrogens_and_keeps_stereo() {
     );
     let ids = editor.topology().atom_ids().collect::<Vec<_>>();
     let center = ids[1];
-    let report = editor
-        .placement()
-        .add_hydrogens(ids.clone(), AddHydrogensOptions::default())
-        .unwrap();
+    let report = editor.placement().add_hydrogens(ids.clone()).unwrap();
     let alpha_hydrogen = report.hydrogens_of(ids[1]).next().unwrap();
     let stereo_before = editor.clone().finish();
     // Replace the alpha hydrogen by fluorine; stereo follows it.
@@ -670,9 +635,7 @@ fn attaching_replaces_hydrogens_and_keeps_stereo() {
 
 #[test]
 fn fixed_counts_are_materialized_and_restored() {
-    let topology = smiles::read("[CH3][NH2]", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read("[CH3][NH2]").unwrap();
     let mut editor = Draft::of(
         &Structure::new(
             topology,
@@ -683,9 +646,9 @@ fn fixed_counts_are_materialized_and_restored() {
     let ids = editor.topology().atom_ids().collect::<Vec<_>>();
     let none = editor
         .placement()
-        .add_hydrogens(
+        .add_hydrogens_with(
             ids.clone(),
-            AddHydrogensOptions {
+            &AddHydrogensOptions {
                 scope: AddHydrogensScope::FixedOnly,
                 ..AddHydrogensOptions::default()
             },
@@ -748,12 +711,11 @@ fn assert_unique_names(structure: &Structure) {
 }
 
 fn adenylate_kinase() -> Structure {
-    kekule_io::mmcif::parse_str(
-        include_str!("../../../kekule/tests/fixtures/mmcif/1AKE.cif"),
-        Default::default(),
-    )
+    kekule_io::mmcif::parse(include_str!(
+        "../../../kekule/tests/fixtures/mmcif/1AKE.cif"
+    ))
     .unwrap()
-    .interpret(Default::default())
+    .interpret()
     .unwrap()
     .into_structure()
 }
@@ -787,10 +749,7 @@ fn residue_atoms(editor: &Draft, name: &str) -> (ResidueIndex, Vec<AtomIndex>) {
 fn new_atoms_are_named_uniquely_in_their_residues() {
     let mut editor = Draft::of(&adenylate_kinase());
     let (residue, ligand) = residue_atoms(&editor, "AP5");
-    let report = editor
-        .placement()
-        .add_hydrogens(ligand.clone(), AddHydrogensOptions::default())
-        .unwrap();
+    let report = editor.placement().add_hydrogens(ligand.clone()).unwrap();
     assert!(!report.added.is_empty());
     let names = report
         .added
@@ -836,15 +795,9 @@ fn new_atoms_are_named_uniquely_in_their_residues() {
         )
         .unwrap()
         .atom;
-    editor
-        .placement()
-        .add_hydrogens([methyl], AddHydrogensOptions::default())
-        .unwrap();
+    editor.placement().add_hydrogens([methyl]).unwrap();
     editor.placement().remove_hydrogens(ligand.clone()).unwrap();
-    editor
-        .placement()
-        .add_hydrogens(ligand.clone(), AddHydrogensOptions::default())
-        .unwrap();
+    editor.placement().add_hydrogens(ligand.clone()).unwrap();
     let nitrogen = ligand
         .iter()
         .copied()
@@ -853,10 +806,7 @@ fn new_atoms_are_named_uniquely_in_their_residues() {
     let renamed = editor.placement().rename_atom(nitrogen).unwrap().unwrap();
     assert!(renamed.starts_with('C'));
     let (_, protein) = residue_atoms(&editor, "LYS");
-    editor
-        .placement()
-        .add_hydrogens(protein, AddHydrogensOptions::default())
-        .unwrap();
+    editor.placement().add_hydrogens(protein).unwrap();
     let structure = editor.finish();
     assert_unique_names(&structure);
 }
@@ -870,10 +820,7 @@ fn placing_on_a_ligand_scales_with_the_ligand() {
         let mut editor = Draft::of(structure);
         let (_, ligand) = residue_atoms(&editor, "AP5");
         let start = std::time::Instant::now();
-        let report = editor
-            .placement()
-            .add_hydrogens(ligand.clone(), AddHydrogensOptions::default())
-            .unwrap();
+        let report = editor.placement().add_hydrogens(ligand.clone()).unwrap();
         editor.placement().remove_hydrogens(ligand).unwrap();
         (start.elapsed(), report.added.len())
     };
@@ -1064,10 +1011,7 @@ fn fragments_attach_toward_directions_and_through_other_atoms() {
     assert!(attached.replaced_hydrogens.is_empty());
     let direction = point(&editor, attached.attachment) - point(&editor, carbon);
     assert!((direction.norm() - ideal(element("C"), element("C"), BondOrder::Single)).abs() < 1e-9);
-    editor
-        .placement()
-        .add_hydrogens([carbon], AddHydrogensOptions::default())
-        .unwrap();
+    editor.placement().add_hydrogens([carbon]).unwrap();
     let structure = editor.finish();
     Perception::of(structure.topology()).unwrap();
     assert_eq!(structure.atom_count(), 15);
@@ -1161,10 +1105,7 @@ fn attaching_a_fragment_to_a_ligand_scales_with_the_ligand() {
     let time = |structure: &Structure| {
         let mut editor = Draft::of(structure);
         let (_, ligand) = residue_atoms(&editor, "AP5");
-        editor
-            .placement()
-            .add_hydrogens(ligand.clone(), AddHydrogensOptions::default())
-            .unwrap();
+        editor.placement().add_hydrogens(ligand.clone()).unwrap();
         let carbon = ligand
             .iter()
             .copied()
@@ -1518,7 +1459,7 @@ fn topology_atoms_have_the_domains_of_draft_atoms() {
         "[Zn+2].N",
     ]
     .map(|smiles| {
-        let topology = smiles::read(smiles, &Default::default()).unwrap().topology;
+        let topology = smiles::read(smiles).unwrap();
         let positions = Positions::zeros(topology.atom_count());
         Structure::new(topology, positions).unwrap()
     })
@@ -1529,14 +1470,11 @@ fn topology_atoms_have_the_domains_of_draft_atoms() {
             env!("CARGO_MANIFEST_DIR")
         );
         structures.push(
-            kekule_io::mmcif::parse_str(
-                &std::fs::read_to_string(path).unwrap(),
-                Default::default(),
-            )
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap()
-            .into_structure(),
+            kekule_io::mmcif::parse(&std::fs::read_to_string(path).unwrap())
+                .unwrap()
+                .interpret()
+                .unwrap()
+                .into_structure(),
         );
     }
     let mut unsupported = 0;
@@ -1592,10 +1530,7 @@ pub(crate) fn flat_chfclbr(wedge: u8, hydrogen: bool) -> Structure {
 $$$$
 "
     );
-    kekule_io::sdf::read(&text, &Default::default())
-        .unwrap()
-        .molfile
-        .structure
+    kekule_io::sdf::read(&text).unwrap()
 }
 
 /// How many stored stereo elements of `structure`'s one molecule its
@@ -1608,7 +1543,7 @@ pub(crate) fn coordinate_disagreements(structure: &Structure) -> usize {
     infer_coordinate_stereo(
         molecule,
         structure.positions(),
-        CoordinateStereoOptions::default(),
+        &CoordinateStereoOptions::default(),
     )
     .unwrap()
     .disagreements
@@ -1620,10 +1555,7 @@ fn a_hydrogen_added_to_a_flat_center_stands_where_its_stereo_puts_it() {
     for (wedge, side) in [(1, -1.0), (6, 1.0)] {
         let mut editor = Draft::of(&flat_chfclbr(wedge, false));
         let center = editor.topology().atom_ids().next().unwrap();
-        let report = editor
-            .placement()
-            .add_hydrogens([center], AddHydrogensOptions::default())
-            .unwrap();
+        let report = editor.placement().add_hydrogens([center]).unwrap();
         let hydrogen = report.hydrogens_of(center).next().unwrap();
         let height = point(&editor, hydrogen).z - point(&editor, center).z;
         assert!(height * side > 1.0, "wedge {wedge}: {height:.2} Å");
@@ -1657,10 +1589,9 @@ fn an_atom_attached_to_a_flat_center_takes_the_side_its_stereo_requires() {
 #[test]
 fn added_hydrogens_take_the_names_of_a_supplied_template() {
     // TRS is not among the bundled templates.
-    let document = kekule_io::mmcif::parse_str(
-        include_str!("../../../kekule/tests/fixtures/components/components.cif"),
-        Default::default(),
-    )
+    let document = kekule_io::mmcif::parse(include_str!(
+        "../../../kekule/tests/fixtures/components/components.cif"
+    ))
     .unwrap();
     let library = ComponentLibrary::from_mmcif(&document).unwrap();
     let protonate = |components: Option<&ComponentLibrary>| {
@@ -1687,9 +1618,7 @@ fn added_hydrogens_take_the_names_of_a_supplied_template() {
         if let Some(components) = components {
             placement = placement.with_components(components);
         }
-        placement
-            .add_hydrogens([carbon, nitrogen], AddHydrogensOptions::default())
-            .unwrap();
+        placement.add_hydrogens([carbon, nitrogen]).unwrap();
         let edited = editor.finish();
         let topology = edited.topology();
         topology

@@ -86,10 +86,10 @@ fn benchmark_xyz(profile: Profile) -> Result<(), Box<dyn Error>> {
         &bytes,
         writer_elapsed,
         || {
-            XyzReader::new(
+            XyzReader::new_with(
                 Cursor::new(bytes.as_slice()),
                 Arc::clone(&topology),
-                TrajectoryOpenOptions {
+                &TrajectoryOpenOptions {
                     limits: TrajectoryIoLimits::default(),
                     source_label: Some("bench.xyz".into()),
                     ..Default::default()
@@ -98,10 +98,10 @@ fn benchmark_xyz(profile: Profile) -> Result<(), Box<dyn Error>> {
             .expect("benchmark XYZ reader")
         },
         || {
-            IndexedXyzReader::new(
+            IndexedXyzReader::new_with(
                 Cursor::new(bytes.as_slice()),
                 Arc::clone(&topology),
-                TrajectoryOpenOptions {
+                &TrajectoryOpenOptions {
                     limits: TrajectoryIoLimits::default(),
                     source_label: Some("bench.xyz".into()),
                     ..Default::default()
@@ -126,10 +126,10 @@ fn benchmark_dcd(profile: Profile) -> Result<(), Box<dyn Error>> {
         &bytes,
         writer_elapsed,
         || {
-            DcdReader::new(
+            DcdReader::new_with(
                 Cursor::new(bytes.as_slice()),
                 Arc::clone(&topology),
-                TrajectoryOpenOptions {
+                &TrajectoryOpenOptions {
                     limits: TrajectoryIoLimits::default(),
                     source_label: Some("bench.dcd".into()),
                     ..Default::default()
@@ -138,10 +138,10 @@ fn benchmark_dcd(profile: Profile) -> Result<(), Box<dyn Error>> {
             .expect("benchmark DCD reader")
         },
         || {
-            IndexedDcdReader::new(
+            IndexedDcdReader::new_with(
                 Cursor::new(bytes.as_slice()),
                 Arc::clone(&topology),
-                TrajectoryOpenOptions {
+                &TrajectoryOpenOptions {
                     limits: TrajectoryIoLimits::default(),
                     source_label: Some("bench.dcd".into()),
                     ..Default::default()
@@ -166,10 +166,10 @@ fn benchmark_trr(profile: Profile) -> Result<(), Box<dyn Error>> {
         &bytes,
         writer_elapsed,
         || {
-            TrrReader::new(
+            TrrReader::new_with(
                 Cursor::new(bytes.as_slice()),
                 Arc::clone(&topology),
-                TrajectoryOpenOptions {
+                &TrajectoryOpenOptions {
                     limits: TrajectoryIoLimits::default(),
                     source_label: Some("bench.trr".into()),
                     ..TrajectoryOpenOptions::from(TrrReadOptions {
@@ -181,10 +181,10 @@ fn benchmark_trr(profile: Profile) -> Result<(), Box<dyn Error>> {
             .expect("benchmark TRR reader")
         },
         || {
-            IndexedTrrReader::new(
+            IndexedTrrReader::new_with(
                 Cursor::new(bytes.as_slice()),
                 Arc::clone(&topology),
-                TrajectoryOpenOptions {
+                &TrajectoryOpenOptions {
                     limits: TrajectoryIoLimits::default(),
                     source_label: Some("bench.trr".into()),
                     ..TrajectoryOpenOptions::from(TrrReadOptions {
@@ -212,10 +212,10 @@ fn benchmark_xtc(profile: Profile) -> Result<(), Box<dyn Error>> {
         &bytes,
         writer_elapsed,
         || {
-            XtcReader::new(
+            XtcReader::new_with(
                 Cursor::new(bytes.as_slice()),
                 Arc::clone(&topology),
-                TrajectoryOpenOptions {
+                &TrajectoryOpenOptions {
                     limits: TrajectoryIoLimits::default(),
                     source_label: Some("bench.xtc".into()),
                     ..Default::default()
@@ -224,10 +224,10 @@ fn benchmark_xtc(profile: Profile) -> Result<(), Box<dyn Error>> {
             .expect("benchmark XTC reader")
         },
         || {
-            IndexedXtcReader::new(
+            IndexedXtcReader::new_with(
                 Cursor::new(bytes.as_slice()),
                 Arc::clone(&topology),
-                TrajectoryOpenOptions {
+                &TrajectoryOpenOptions {
                     limits: TrajectoryIoLimits::default(),
                     source_label: Some("bench.xtc".into()),
                     ..Default::default()
@@ -351,11 +351,11 @@ fn dynamic_frame(topology: &Arc<Topology>) -> Result<Geometry, Box<dyn Error>> {
 }
 
 fn encode_xyz(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dyn Error>> {
-    let mut writer = XyzWriter::new(
+    let mut writer = XyzWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(topology),
         None,
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("bench.xyz".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
         },
@@ -368,10 +368,10 @@ fn encode_xyz(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dy
 }
 
 fn encode_dcd(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dyn Error>> {
-    let mut writer = DcdWriter::new(
+    let mut writer = DcdWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("bench.dcd".into()),
             ..TrajectoryWriteOptions::from(DcdWriteOptions {
                 start_step: 0,
@@ -389,10 +389,10 @@ fn encode_dcd(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dy
 }
 
 fn encode_trr(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dyn Error>> {
-    let mut writer = TrrWriter::new(
+    let mut writer = TrrWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("bench.trr".into()),
             ..TrajectoryWriteOptions::from(TrrWriteOptions {
                 lambda_policy: TrrLambdaPolicy::RequireZero,
@@ -410,10 +410,10 @@ fn encode_trr(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dy
 }
 
 fn encode_xtc(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dyn Error>> {
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("bench.xtc".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
         },

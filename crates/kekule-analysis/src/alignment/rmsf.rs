@@ -447,7 +447,7 @@ impl RmsfResult {
 /// use kekule::structure::{Geometry, Positions, StructureSet};
 /// use kekule::topology::AtomSelection;
 ///
-/// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("CC")?;
 /// let mut set = StructureSet::new(topology.clone());
 /// // The first atom sits at x = 0 with weight 3 and at x = 1 with weight 1.
 /// for x in [0.0, 1.0] {

@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 
 use kekule_chem::perception::{Perceived, Perception};
 use kekule_chem::stereo::cip::assign_cip_descriptors;
-use kekule_chem::stereo::cleanup::{cleanup_stereo, detect_stereo_candidates, StereoCandidate};
+use kekule_chem::stereo::cleanup::{
+    cleanup_stereo, detect_stereo_candidates, detect_stereo_candidates_with, StereoCandidate,
+};
 use kekule_chem::stereo::coordinates::{
     infer_coordinate_stereo, materialize_coordinate_stereo, CoordinateStereoOptions,
 };
@@ -51,9 +53,8 @@ fn unit(a: V) -> V {
 }
 
 fn smiles(text: &str) -> Topology {
-    let molecule = kekule_chem::smiles::read(text, &Default::default())
-        .map(|read| read.topology)
-        .unwrap_or_else(|error| panic!("{text}: {error}"));
+    let molecule =
+        kekule_chem::smiles::read(text).unwrap_or_else(|error| panic!("{text}: {error}"));
     Perception::of(&molecule).unwrap();
     molecule
 }
@@ -61,11 +62,10 @@ fn smiles(text: &str) -> Topology {
 /// Canonical SMILES of `molecule` under its default perception.
 fn canonical_smiles(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
-    kekule_chem::smiles::write(
+    kekule_chem::smiles::write_with(
         Perceived::new(molecule, &perception).unwrap(),
-        kekule_chem::smiles::SmilesWriteOptions::canonical(),
+        &kekule_chem::smiles::SmilesWriteOptions::canonical(),
     )
-    .map(|(text, _)| text)
     .unwrap()
 }
 
@@ -89,7 +89,8 @@ fn from_coordinates_with(
     points: &[V],
     options: CoordinateStereoOptions,
 ) -> Topology {
-    let (out, _, _) = materialize_coordinate_stereo(molecule, &positions(points), options).unwrap();
+    let (out, _, _) =
+        materialize_coordinate_stereo(molecule, &positions(points), &options).unwrap();
     Perception::of(&out).unwrap();
     out
 }
@@ -113,7 +114,7 @@ fn focus(molecule: &Topology, kind: &StereoElementKind) -> String {
 fn labels(molecule: &Topology) -> BTreeMap<String, String> {
     let ranked = molecule.clone();
     let mut perception = Perception::of(&ranked).unwrap();
-    let report = assign_cip_descriptors(&ranked, &mut perception, Default::default()).unwrap();
+    let report = assign_cip_descriptors(&ranked, &mut perception).unwrap();
     ranked
         .stereo_elements()
         .map(|(id, element)| {
@@ -136,7 +137,7 @@ fn candidates(molecule: &Topology) -> Vec<String> {
             atom.index()
         )
     };
-    detect_stereo_candidates(molecule, Default::default())
+    detect_stereo_candidates(molecule)
         .unwrap()
         .into_iter()
         .map(|candidate| match candidate {
@@ -229,7 +230,7 @@ fn component(id: &str) -> (Topology, Vec<V>) {
     let interpretation = ComponentLibrary::bundled()
         .get(id)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap();
     let structure = interpretation.structure();
     first_molecule(structure)
@@ -263,7 +264,7 @@ fn without_stereo(molecule: &Topology) -> Topology {
 }
 
 fn sdf(text: &str) -> (Topology, Vec<V>) {
-    let structure = kekule_io::sdf::records(text.as_bytes(), &Default::default())
+    let structure = kekule_io::sdf::records(text.as_bytes())
         .next()
         .expect("one record")
         .unwrap()
@@ -346,8 +347,7 @@ fn hydrogen_storage_does_not_change_heteroatom_stereogenicity() {
     ] {
         let mut molecule = smiles(source);
         let perception = Perception::of(&molecule).unwrap();
-        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
-            .unwrap();
+        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
         Perception::of(&molecule).unwrap();
         let count = candidates(&molecule)
             .iter()
@@ -501,7 +501,7 @@ fn a_nearly_flat_center_leaves_an_asserted_configuration_standing() {
         let molecule = smiles(source);
         let (_, flat) = alanine_at(1e-4);
         let inferred =
-            infer_coordinate_stereo(&molecule, &positions(&flat), Default::default()).unwrap();
+            infer_coordinate_stereo(&molecule, &positions(&flat), &Default::default()).unwrap();
         assert!(inferred.disagreements.is_empty(), "{source}");
         assert!(inferred.elements.is_empty(), "{source}");
     }
@@ -635,7 +635,7 @@ fn an_axis_needs_distinct_substituents_at_each_end() {
         infer_coordinate_stereo(
             molecule,
             &positions(points),
-            CoordinateStereoOptions { infer_axes: true },
+            &CoordinateStereoOptions { infer_axes: true },
         )
         .unwrap()
         .elements
@@ -842,9 +842,7 @@ fn quinine_keeps_its_five_configurations_from_3d() {
 }
 
 fn read(source: &str) -> Topology {
-    kekule_chem::smiles::read(source, &Default::default())
-        .map(|read| read.topology)
-        .unwrap_or_else(|error| panic!("{source}: {error}"))
+    kekule_chem::smiles::read(source).unwrap_or_else(|error| panic!("{source}: {error}"))
 }
 
 /// Tetrahedral, nitrogen and double-bond candidate counts, with hydrogens
@@ -854,11 +852,10 @@ fn candidate_counts(source: &str) -> [(usize, usize, usize); 2] {
     [false, true].map(|expanded| {
         if expanded {
             let perception = Perception::of(&molecule).unwrap();
-            kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
-                .unwrap();
+            kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
         }
         let before = molecule.clone();
-        let found = detect_stereo_candidates(&molecule, Default::default()).unwrap();
+        let found = detect_stereo_candidates(&molecule).unwrap();
         assert_eq!(molecule, before, "read-only analysis: {source}");
         let nitrogen =
             |center: &AtomIndex| molecule.atom(*center).unwrap().element().symbol() == "N";
@@ -943,13 +940,13 @@ fn nitrogen_cleanup_removes_inverting_centers_and_keeps_unclassified_radicals() 
             )))
             .unwrap();
         let (asserted, _) = editor.finish().unwrap();
-        let (cleaned, _, report) = cleanup_stereo(&asserted, Default::default()).unwrap();
+        let (cleaned, _, report) = cleanup_stereo(&asserted).unwrap();
         assert_eq!(report.removed_elements.len(), removed, "{source}");
         assert!(report.unclassified_elements.is_empty(), "{source}");
         assert_eq!(cleaned.stereo_elements().count(), 1 - removed);
     }
     let molecule = read("C[N@+]1CC1C");
-    let (_, _, report) = cleanup_stereo(&molecule, Default::default()).unwrap();
+    let (_, _, report) = cleanup_stereo(&molecule).unwrap();
     assert!(report.removed_elements.is_empty());
     assert_eq!(report.unclassified_elements.len(), 1);
 }
@@ -990,9 +987,9 @@ fn stereo_symmetry_does_not_enumerate_unconstrained_hydrogen_permutations() {
     // every permutation of the tails' hydrogens.
     for tail in ["CCC", "CCCCCC", "CCCCCCCCC"] {
         let source = format!("{tail}[N+]12CC[N+](CC1)(CC2){tail}");
-        let found = detect_stereo_candidates(
+        let found = detect_stereo_candidates_with(
             &read(&source),
-            kekule_chem::stereo::cleanup::StereoDetectionOptions {
+            &kekule_chem::stereo::cleanup::StereoDetectionOptions {
                 search: kekule_chem::stereo::StereoSearchOptions {
                     max_search_states: 20_000,
                     ..kekule_chem::stereo::StereoSearchOptions::default()
@@ -1125,8 +1122,7 @@ fn interpretation_owns_source_stereo_before_default_perception() {
 
 #[test]
 fn interpretation_canonicalizes_source_stereo_before_perception() {
-    let read =
-        kekule_chem::smiles::read("F/C=C/c1ccccc1", &Default::default()).expect("SMILES reads");
+    let read = kekule_chem::smiles::read_record("F/C=C/c1ccccc1").expect("SMILES reads");
 
     assert_eq!(read.created_stereo_elements.len(), 1);
     let molecule = read.topology;

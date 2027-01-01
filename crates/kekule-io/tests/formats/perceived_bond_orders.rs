@@ -56,9 +56,9 @@ fn perceiving() -> StructureInterpretOptions {
 }
 
 fn interpret(text: &str, options: StructureInterpretOptions) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
+    mmcif::parse(text)
         .unwrap()
-        .interpret(options)
+        .interpret_with(&options)
         .unwrap()
 }
 

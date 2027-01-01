@@ -14,7 +14,9 @@ use kekule_core::diagnostics::FormatError;
 impl MmcifDocument {
     /// Interprets the exactly one structural block as one selected coordinate
     /// model under the model, alternate-location, and connectivity policy of
-    /// `options`.
+    /// the options.
+    ///
+    /// Uses the default options; [`Self::interpret_with`] takes others.
     ///
     /// # Errors
     ///
@@ -33,18 +35,30 @@ impl MmcifDocument {
     /// [`Limit`](DiagnosticKind::Limit) for coordinates outside the supported
     /// range; and [`Chemistry`](DiagnosticKind::Chemistry) when the molecules
     /// cannot be published.
-    pub fn interpret(
+    pub fn interpret(&self) -> Result<StructureInterpretation, FormatError> {
+        self.interpret_with(&Default::default())
+    }
+
+    /// [`Self::interpret`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::interpret`].
+    pub fn interpret_with(
         &self,
-        options: StructureInterpretOptions,
+        options: &StructureInterpretOptions,
     ) -> Result<StructureInterpretation, FormatError> {
+        let options = options.clone();
         interpret_mmcif(self, options)
     }
 
-    /// Interprets the coordinate models that `options` selects, by default
+    /// Interprets the coordinate models that the options select, by default
     /// all of them, in the exactly one structural block as an unordered
     /// structure set with one provenance and one report per geometry. The set has no weights or
     /// clusters; without log weights, a set reduction weighs its models the
     /// same.
+    ///
+    /// Uses the default options; [`Self::interpret_structure_set_with`] takes others.
     ///
     /// # Errors
     ///
@@ -58,17 +72,27 @@ impl MmcifDocument {
     /// [`EmptyModelSelection`](kekule_core::diagnostics::FormatErrorDetail::EmptyModelSelection)
     /// or
     /// [`EmptyConformationSelection`](kekule_core::diagnostics::FormatErrorDetail::EmptyConformationSelection)
-    /// when `options` selects an empty list,
+    /// when the options select an empty list,
     /// [`UnknownRequestedModel`](kekule_core::diagnostics::FormatErrorDetail::UnknownRequestedModel),
     /// [`DuplicateRequestedModel`](kekule_core::diagnostics::FormatErrorDetail::DuplicateRequestedModel),
     /// or, when geometries disagree,
     /// [`InconsistentAtomSet`](kekule_core::diagnostics::FormatErrorDetail::InconsistentAtomSet),
     /// [`InconsistentDenseAtomOrder`](kekule_core::diagnostics::FormatErrorDetail::InconsistentDenseAtomOrder),
     /// or [`InconsistentTopology`](kekule_core::diagnostics::FormatErrorDetail::InconsistentTopology).
-    pub fn interpret_structure_set(
+    pub fn interpret_structure_set(&self) -> Result<StructureSetInterpretation, FormatError> {
+        self.interpret_structure_set_with(&Default::default())
+    }
+
+    /// [`Self::interpret_structure_set`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::interpret_structure_set`].
+    pub fn interpret_structure_set_with(
         &self,
-        options: StructureSetInterpretOptions,
+        options: &StructureSetInterpretOptions,
     ) -> Result<StructureSetInterpretation, FormatError> {
+        let options = options.clone();
         interpret_mmcif_structure_set(self, options)
     }
 }
@@ -89,31 +113,55 @@ impl MmcifBlock {
     }
 
     /// Interprets one selected coordinate model of this block under the
-    /// policy of `options`.
+    /// policy of the options.
+    ///
+    /// Uses the default options; [`Self::interpret_with`] takes others.
     ///
     /// # Errors
     ///
     /// As [`MmcifDocument::interpret`], except that this block is
     /// interpreted whatever the other blocks contain.
-    pub fn interpret(
+    pub fn interpret(&self) -> Result<StructureInterpretation, FormatError> {
+        self.interpret_with(&Default::default())
+    }
+
+    /// [`Self::interpret`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::interpret`].
+    pub fn interpret_with(
         &self,
-        options: StructureInterpretOptions,
+        options: &StructureInterpretOptions,
     ) -> Result<StructureInterpretation, FormatError> {
+        let options = options.clone();
         interpret_mmcif_block(self, options)
     }
 
-    /// Interprets the coordinate models that `options` selects, by default
+    /// Interprets the coordinate models that the options select, by default
     /// all of them, in this block as a structure set, as
     /// [`MmcifDocument::interpret_structure_set`] does.
+    ///
+    /// Uses the default options; [`Self::interpret_structure_set_with`] takes others.
     ///
     /// # Errors
     ///
     /// As [`MmcifDocument::interpret_structure_set`], except that this block is
     /// interpreted whatever the other blocks contain.
-    pub fn interpret_structure_set(
+    pub fn interpret_structure_set(&self) -> Result<StructureSetInterpretation, FormatError> {
+        self.interpret_structure_set_with(&Default::default())
+    }
+
+    /// [`Self::interpret_structure_set`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::interpret_structure_set`].
+    pub fn interpret_structure_set_with(
         &self,
-        options: StructureSetInterpretOptions,
+        options: &StructureSetInterpretOptions,
     ) -> Result<StructureSetInterpretation, FormatError> {
+        let options = options.clone();
         interpret_mmcif_structure_set_block(self, options)
     }
 }

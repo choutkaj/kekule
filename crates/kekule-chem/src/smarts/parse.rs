@@ -22,7 +22,7 @@ use stereo::{AtomStereo, BondSyntax, StereoSyntax};
 ///
 /// The defaults accept ordinary small-molecule queries while bounding input,
 /// graph, branch, ring-closure, and expression complexity before allocation.
-/// Every bound must be positive; [`parse_str`] checks them when it runs.
+/// Every bound must be positive; [`parse`] checks them when it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmartsParseOptions {
     /// Maximum UTF-8 byte length; the bounded grammar itself is ASCII.
@@ -135,7 +135,9 @@ fn limit_error(
 
 /// Parses one SMARTS pattern into a syntax-independent [`QueryGraph`].
 ///
-/// `options` bounds the input and the parsed query;
+/// Uses the default options; [`parse_with()`] takes others.
+///
+/// The options bound the input and the parsed query;
 /// [`SmartsParseOptions::default`] suits ordinary patterns. Parsing does not
 /// match a target or run chemical perception.
 /// `X` counts all connections, including declared and inferred hydrogens, and
@@ -161,10 +163,20 @@ fn limit_error(
 ///
 /// # Errors
 ///
-/// [`DiagnosticKind::Limit`] when a bound of `options` is zero or the pattern
+/// [`DiagnosticKind::Limit`] when a bound of the options is zero or the pattern
 /// exceeds one; [`DiagnosticKind::Syntax`] or [`DiagnosticKind::Unsupported`]
 /// when the pattern is malformed or outside the dialect.
-pub fn parse_str(input: &str, options: SmartsParseOptions) -> Result<QueryGraph, FormatError> {
+pub fn parse(input: &str) -> Result<QueryGraph, FormatError> {
+    parse_with(input, &Default::default())
+}
+
+/// [`parse()`] under `options`.
+///
+/// # Errors
+///
+/// As [`parse()`].
+pub fn parse_with(input: &str, options: &SmartsParseOptions) -> Result<QueryGraph, FormatError> {
+    let options = *options;
     options.check()?;
     if input.is_empty() {
         return Err(smarts_error(

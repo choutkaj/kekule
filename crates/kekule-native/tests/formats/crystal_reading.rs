@@ -5,7 +5,7 @@ use kekule_core::crystal::{symmetry_mates, Crystal};
 use kekule_core::diagnostics::{Issue, Severity};
 use kekule_core::math::Point3;
 use kekule_core::units::Length;
-use kekule_io::formats::{StructureInterpretOptions, StructureInterpretation};
+use kekule_io::formats::StructureInterpretation;
 
 fn cryst1(lengths: [f64; 3], angles: [f64; 3], group: &str) -> String {
     let ([a, b, c], [alpha, beta, gamma]) = (lengths, angles);
@@ -41,9 +41,9 @@ fn link(symmetry: [&str; 2], distance: f64) -> String {
 }
 
 fn interpret(entry: &str) -> StructureInterpretation {
-    kekule_io::pdb::parse_str(&format!("{entry}END\n"), Default::default())
+    kekule_io::pdb::parse(&format!("{entry}END\n"))
         .unwrap()
-        .interpret(StructureInterpretOptions::default())
+        .interpret()
         .unwrap()
 }
 
@@ -591,10 +591,7 @@ HETATM 2 ZN ZN ZN Z 2 . 8.5 2.5 13.0 1
 "#;
 
 fn interpret_mmcif(text: &str) -> StructureInterpretation {
-    kekule_io::mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(StructureInterpretOptions::default())
-        .unwrap()
+    kekule_io::mmcif::parse(text).unwrap().interpret().unwrap()
 }
 
 #[test]
@@ -965,11 +962,9 @@ fn the_native_format_keeps_the_crystal_and_its_links() {
     assert!(provenance.crystal().is_some());
     assert_eq!(provenance.symmetry_links().len(), 1);
     let sourced = interpretation.clone().into_sourced();
-    let bytes = kekule_native::native::write(&sourced, Default::default())
-        .unwrap()
-        .0;
+    let bytes = kekule_native::native::write(&sourced).unwrap().0;
     let kekule_native::native::NativeObject::SourcedStructure(restored) =
-        kekule_native::native::read(bytes.as_slice(), Default::default()).unwrap()
+        kekule_native::native::read(bytes.as_slice()).unwrap()
     else {
         panic!("a sourced structure");
     };

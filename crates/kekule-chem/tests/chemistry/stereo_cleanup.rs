@@ -25,9 +25,7 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
         "O=CN1CC1C",
     ] {
         let original = read_smiles(source).unwrap();
-        let expected =
-            kekule_chem::stereo::cleanup::detect_stereo_candidates(&original, Default::default())
-                .unwrap();
+        let expected = kekule_chem::stereo::cleanup::detect_stereo_candidates(&original).unwrap();
         for shift in [1, 3] {
             let mut order: Vec<_> = original.atoms().collect();
             order.reverse();
@@ -88,18 +86,16 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
                     StereoCandidate::Allene { center, .. } => (2, atoms[center].raw()),
                 })
                 .collect();
-            let actual: BTreeSet<_> = kekule_chem::stereo::cleanup::detect_stereo_candidates(
-                &reordered,
-                Default::default(),
-            )
-            .unwrap()
-            .iter()
-            .map(|candidate| match candidate {
-                StereoCandidate::Tetrahedral { center, .. } => (0, center.raw()),
-                StereoCandidate::DoubleBond { bond, .. } => (1, bond.raw()),
-                StereoCandidate::Allene { center, .. } => (2, center.raw()),
-            })
-            .collect();
+            let actual: BTreeSet<_> =
+                kekule_chem::stereo::cleanup::detect_stereo_candidates(&reordered)
+                    .unwrap()
+                    .iter()
+                    .map(|candidate| match candidate {
+                        StereoCandidate::Tetrahedral { center, .. } => (0, center.raw()),
+                        StereoCandidate::DoubleBond { bond, .. } => (1, bond.raw()),
+                        StereoCandidate::Allene { center, .. } => (2, center.raw()),
+                    })
+                    .collect();
             assert_eq!(actual, expected, "{source}, shift={shift}");
         }
     }
@@ -159,7 +155,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
             ..Default::default()
         },
     ] {
-        let error = kekule_chem::stereo::cleanup::cleanup_stereo(&molecule, options)
+        let error = kekule_chem::stereo::cleanup::cleanup_stereo_with(&molecule, &options)
             .expect_err("a search past its limit fails");
         assert!(
             matches!(
@@ -176,8 +172,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
         );
         assert_eq!(&molecule, &before);
     }
-    let (cleaned, _, report) =
-        kekule_chem::stereo::cleanup::cleanup_stereo(&molecule, Default::default()).unwrap();
+    let (cleaned, _, report) = kekule_chem::stereo::cleanup::cleanup_stereo(&molecule).unwrap();
     assert_eq!(report.removed_elements, vec![elements[0].0]);
     assert_eq!(cleaned.stereo_elements().count(), 1);
     // The removed element's slot is dropped; the survivor is renumbered.
@@ -221,8 +216,7 @@ fn stereo_cleanup_removes_assertions_on_perceived_aromatic_bonds() {
         .unwrap();
     let molecule = editor.finish().unwrap().0;
     assert!(molecule.stereo_element(id).is_some());
-    let (cleaned, _, report) =
-        kekule_chem::stereo::cleanup::cleanup_stereo(&molecule, Default::default()).unwrap();
+    let (cleaned, _, report) = kekule_chem::stereo::cleanup::cleanup_stereo(&molecule).unwrap();
     assert_eq!(report.removed_elements, vec![id]);
     assert_eq!(cleaned.stereo_elements().count(), 0);
     assert_eq!(molecule.stereo_elements().count(), 1);
@@ -232,14 +226,11 @@ fn stereo_cleanup_removes_assertions_on_perceived_aromatic_bonds() {
 fn stereo_cleanup_preserves_and_reports_unclassified_geometry() {
     let molecule = read_smiles("C([Sb@](F)Cl)([Sb@@](F)Cl)(Br)I").unwrap();
     let before = molecule.clone();
-    let (cleaned, _, result) =
-        kekule_chem::stereo::cleanup::cleanup_stereo(&molecule, Default::default()).unwrap();
+    let (cleaned, _, result) = kekule_chem::stereo::cleanup::cleanup_stereo(&molecule).unwrap();
     assert!(result.removed_elements.is_empty());
     assert_eq!(result.unclassified_elements.len(), 2);
     assert_eq!(cleaned, before);
-    let candidates =
-        kekule_chem::stereo::cleanup::detect_stereo_candidates(&molecule, Default::default())
-            .unwrap();
+    let candidates = kekule_chem::stereo::cleanup::detect_stereo_candidates(&molecule).unwrap();
     assert!(candidates.iter().any(|candidate| matches!(candidate,
         StereoCandidate::Tetrahedral { center, .. } if *center == AtomIndex::new(0))));
 }

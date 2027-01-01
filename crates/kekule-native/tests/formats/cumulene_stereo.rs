@@ -22,9 +22,7 @@ fn molecule(source: &str) -> Topology {
 /// Writes `molecule` with its default perception.
 fn write(molecule: &Topology, options: smiles_api::SmilesWriteOptions) -> String {
     let perception = Perception::of(molecule).unwrap();
-    smiles_api::write(Perceived::new(molecule, &perception).unwrap(), options)
-        .map(|(text, _)| text)
-        .unwrap()
+    smiles_api::write_with(Perceived::new(molecule, &perception).unwrap(), &options).unwrap()
 }
 
 fn canonical(molecule: &Topology) -> String {
@@ -46,9 +44,7 @@ fn allenes(molecule: &Topology) -> Vec<AlleneStereo> {
 }
 
 fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    let topology = molfile::read(input, &Default::default())?
-        .structure
-        .shared_topology();
+    let topology = molfile::read(input)?.shared_topology();
     assert_eq!(topology.molecule_count(), 1, "one molecule");
     Ok(std::sync::Arc::unwrap_or_clone(topology))
 }
@@ -56,7 +52,7 @@ fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
 fn read_molfile_with_report(
     input: &str,
 ) -> Result<(Topology, molfile::MolfileRead), Box<dyn std::error::Error>> {
-    let read = molfile::read(input, &Default::default())?;
+    let read = molfile::read_record(input)?;
     assert_eq!(
         read.structure.topology().molecule_count(),
         1,
@@ -80,14 +76,14 @@ fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
 #[test]
 fn allene_class_marks_must_name_an_allene() {
     for source in ["C[C@AL1](F)(Cl)Br", "CC=C=[C@AL1]=CC", "C=C[C@AL2]C=C"] {
-        let error = smiles_api::read(source, &Default::default()).err();
+        let error = smiles_api::read_record(source).err();
         assert_eq!(
             error.map(|error| error.stage()),
             Some(FormatStage::Interpret),
             "{source}"
         );
     }
-    let error = smiles_api::read("CC=[C@TH1]=CC", &Default::default()).err();
+    let error = smiles_api::read_record("CC=[C@TH1]=CC").err();
     assert_eq!(
         error.map(|error| error.stage()),
         Some(FormatStage::Interpret)
@@ -97,7 +93,7 @@ fn allene_class_marks_must_name_an_allene() {
 #[test]
 fn chirality_inside_a_cumulated_chain_names_the_allene_rule() {
     for source in ["CC=[C@]=C=O", "CC=[C@]=C=[C@]=CC", "CC=C=[C@]=C=C=CC"] {
-        let error = smiles_api::read(source, &Default::default())
+        let error = smiles_api::read_record(source)
             .err()
             .unwrap_or_else(|| panic!("{source} reads"));
         assert_eq!(error.stage(), FormatStage::Interpret, "{source}: {error}");
@@ -202,9 +198,9 @@ fn molfiles(structure: &Structure) -> [String; 2] {
         molfile::MolfileWriteVersion::V3000,
     ]
     .map(|version| {
-        molfile::write(
+        molfile::write_with(
             structure,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version,
                 ..molfile::MolfileWriteOptions::default()
             },
@@ -248,11 +244,7 @@ fn molfiles_round_trip_allenes_drawn_flat_and_in_3d() {
     for written in molfiles(&structure("CC=[C@@]=CC", spatial.clone())) {
         assert_eq!(canonical(&read_molfile(&written).unwrap()), expected);
     }
-    assert!(molfile::write(
-        &structure("CC=[C@]=CC", spatial),
-        molfile::MolfileWriteOptions::default()
-    )
-    .is_err());
+    assert!(molfile::write(&structure("CC=[C@]=CC", spatial)).is_err());
     // An odd cumulene is read from its drawing.
     let triene = vec![
         Point3::new(-2.0, 1.0, 0.0),
@@ -302,10 +294,8 @@ fn native_files_keep_allenes_and_cumulenes() {
         "CC=C=[C@@]=C=CC",
     ] {
         let original = molecule(source);
-        let bytes = native::write(&original, native::NativeWriteOptions::default())
-            .unwrap()
-            .0;
-        let decoded = native::read(bytes.as_slice(), native::NativeReadOptions::default())
+        let bytes = native::write(&original).unwrap().0;
+        let decoded = native::read(bytes.as_slice())
             .unwrap()
             .into_topology()
             .unwrap();

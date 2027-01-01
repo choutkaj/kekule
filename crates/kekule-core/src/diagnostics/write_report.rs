@@ -296,7 +296,7 @@ impl Carries {
 /// use kekule::units::Time;
 ///
 /// let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0)])?;
-/// let mut structure = Structure::new(smiles::read("O", &Default::default())?.topology, positions)?;
+/// let mut structure = Structure::new(smiles::read("O")?, positions)?;
 /// structure.geometry_mut().set_time(Some(Time::from_ps(1.0)))?;
 ///
 /// // A format of positions alone fails on the time, or omits it.

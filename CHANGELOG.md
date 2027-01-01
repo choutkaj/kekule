@@ -898,6 +898,31 @@ messages are sentences, and breaking changes run through the workspace.
   quotes every key that is no identifier. A unit after a property value,
   such as `property q < -0.5 e`, is a parse error: a property number is in
   the property's own unit. `within` keeps its length units.
+- **Breaking:** Functions with options have a short form. `name(..)` runs
+  with the default options and `name_with(.., &options)` takes them, last and
+  by reference: `mmcif::parse(text)?.interpret()?`,
+  `alignment::fit(moving, reference, &atoms)`, `sdf::write(records)`,
+  `smiles::write_with(&topology, &SmilesWriteOptions::isomeric())`. This
+  covers the formats, trajectories, selections, alignment, clustering,
+  interactions, DSSP, hydrogens, stereo, tautomers, standardization, charges,
+  matching and minimization, and constructors such as `XtcReader::new` and
+  `new_with`. Drop a `Default::default()` argument; otherwise add `_with` and
+  a `&`. Steps of a larger operation, such as
+  `perception::rings::perceive_rings`, and stream writers that must be told
+  their format keep one form that takes `&options`. `Perception::new` is
+  `Perception::of_with`. The trajectory codecs take
+  `&TrajectoryOpenOptions` and `&TrajectoryWriteOptions`; pass a codec's own
+  options as `&options.into()`.
+- **Breaking:** `read(text)` returns the topology or structure itself in every
+  format. `read_record` and `read_record_with` of `smiles`, `molfile`, `sdf`
+  and `xyz` return what `read` did: the name, the issues and the rest of the
+  record. `mmcif::read` and `pdb::read` are new and parse and interpret with
+  the default options.
+- **Breaking:** `parse_str` is `parse` in `mmcif`, `pdb` and `smarts`.
+- **Breaking:** `smiles::write` returns the text alone and `smiles::write_to`
+  returns nothing; their reports were always empty.
+- Every `write_to` takes any `impl Write`, by value or by `&mut`, so
+  `write_to(File::create(path)?, ..)` and a `&mut dyn Write` both work.
 - **Breaking:** `LengthUnit` and `LabelScheme` take their texts from the
   shared `named_enum!`, so each gains `name`, `ALL` and `FromStr`;
   `LengthUnit::symbol` is now `LengthUnit::name`, with the same texts.
@@ -1042,7 +1067,7 @@ messages are sentences, and breaking changes run through the workspace.
   option. Cancelling fails with the operation's error for
   `diagnostics::Cancelled` and leaves its receiver unchanged.
   `diagnostics::Progress` is plain data (`completed`, `total`, `items`).
-  Removed: `Perception::of_with` (now `Perception::new(&topology,
+  Removed: `Perception::of_with` (now `Perception::of_with(&topology,
   &options)`), `tautomers::enumerate_tautomers_with`, `rmsd_with`,
   `fitted_rmsd_with`, `aligned_rmsd_with`,
   `StructureSet::cluster_by_radius_with`, `dssp::assign_with`,
@@ -1132,7 +1157,7 @@ messages are sentences, and breaking changes run through the workspace.
   `MmSystem`, prepared potentials, documents, readers and writers) keep
   private fields and checked constructors.
 - **Breaking:** Perception is a value beside the topology, never stored on
-  it. `Perception::of(&topology)` and `Perception::new(&topology,
+  it. `Perception::of(&topology)` and `Perception::of_with(&topology,
   &PerceptionOptions)` compute it, and every analysis that reads
   derived chemistry takes it: `perceive_valence`, `perceive_rings`,
   `perceive_aromaticity`, `perceive_conjugation` and `perceive_resonance`
@@ -2109,7 +2134,7 @@ messages are sentences, and breaking changes run through the workspace.
 ### Removed
 
 - **Breaking:** Multi-frame XYZ is read only by `kekule-traj`, against a
-  caller's topology. `kekule::xyz` keeps `read` of one frame, which
+  caller's topology. `kekule::xyz` keeps the readers of one frame, which
   `XyzReadOptions::frame` selects, `write` and `write_to` of one structure,
   `XyzFrameWriter`, and the frame grammar in `xyz::frame`. `XyzDocument`,
   `XyzFrame`, `XyzAtom`, `XyzFrames`, `XyzParseOptions`, `xyz::parse_str`,
@@ -2117,7 +2142,7 @@ messages are sentences, and breaking changes run through the workspace.
   `XyzStructureSetInterpretOptions`, `XyzStructureSetInterpretation`,
   `XyzSource::structure_set`, and `From<&StructureSet>` for `XyzSource` are
   removed. To read the frames of a file, read its first frame with
-  `xyz::read` and `XyzFrameSelection::First` for the topology, then the
+  `xyz::read_record_with` and `XyzFrameSelection::First` for the topology, then the
   frames against it with `kekule_traj::io::read_structure_set`, `XyzReader`,
   or `IndexedXyzReader`. These check that each frame lists the topology's
   elements but do not infer its bonds again, so frames whose distances give
@@ -2129,8 +2154,8 @@ messages are sentences, and breaking changes run through the workspace.
   under every policy. The parse limits are
   `XyzReadOptions::max_input_bytes` and `max_atom_records`, with defaults
   `XyzReadOptions::DEFAULT_MAX_INPUT_BYTES` and `DEFAULT_MAX_ATOM_RECORDS`;
-  `xyz::read` still parses every frame against them, but keeps only the
-  selected one. `kekule_traj::io::xyz::XyzWriter::new` takes an optional
+  reading still parses every frame against them, but keeps only the
+  selected one. `kekule_traj::io::xyz::XyzWriter::new_with` takes an optional
   `Perception` after the topology, which its report reads inferred hydrogen
   counts from, as `XyzSource::perception` does, and fails for one of another
   topology; the format-agnostic writers take none. `kekule-traj` depends on
@@ -2199,6 +2224,15 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Fixed
 
+- Canonical SMILES and canonical tautomers (`tautomers::canonical_tautomer`,
+  `enumerate_tautomers`) no longer depend on whether the caller ran
+  `stereo::cleanup::cleanup_stereo`. They read stereo without what cleanup
+  removes, so a subset that leaves a center with two equal substituents
+  writes no configuration there and no tautomer carries it;
+  `TautomerSet::cleared_stereo` names it. A topology cleanup does not change
+  gives the same output as before. Canonical SMILES of molecules with stereo
+  costs more, since it runs the cleanup analysis. CIP descriptors already
+  agreed for every element cleanup keeps and are unchanged.
 - Canonical SMILES of one molecule no longer depends on whether the caller
   passed a perception: L-alanine was `C[C@H](N)C(O)=O` without one and
   `C[C@H](N)C(=O)O` with one. Both now give the second.

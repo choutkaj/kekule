@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kekule::interactions::{
-    find_interactions_between, find_interactions_within, InteractionCriteria, InteractionFeatures,
-    InteractionKind, InteractionSide, Interactions,
+    find_interactions_between_with, find_interactions_within_with, InteractionCriteria,
+    InteractionFeatures, InteractionKind, InteractionSide, Interactions,
 };
 use kekule::math::Vector3;
 use kekule::structure::{Positions, Structure};
@@ -25,8 +25,8 @@ const PASSES: usize = 21;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mmcif/9UOH.cif");
-    let kras = kekule::mmcif::parse_str(&std::fs::read_to_string(path)?, Default::default())?
-        .interpret(Default::default())?
+    let kras = kekule::mmcif::parse(&std::fs::read_to_string(path)?)?
+        .interpret()?
         .into_structure();
     let mut editor = kras.topology().edit();
     let mut points = kras.positions().values().to_vec();
@@ -82,7 +82,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut found = None;
         let time = median(|| {
             found = Some(
-                find_interactions_within(&features, &structure, first, &all, criteria)
+                find_interactions_within_with(&features, &structure, first, &all, criteria)
                     .expect("valid search"),
             );
         });
@@ -152,7 +152,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut found = None;
     let time = median(|| {
         found = Some(
-            find_interactions_between(
+            find_interactions_between_with(
                 &InteractionSide::new(&alone_features, &alone, &alone_atoms).expect("bound"),
                 &InteractionSide::new(&features, &structure, &rest).expect("bound"),
                 &criteria,

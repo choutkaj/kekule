@@ -114,7 +114,7 @@ fn disabling_inferred_hydrogens_skips_radical_occupancy_checks() {
     ] {
         let represented = represented_molecule_snapshot(&molecule);
         let mut perception = Perception::empty(&molecule);
-        let result = valence_api::perceive_valence(&molecule, &mut perception, Default::default());
+        let result = valence_api::perceive_valence(&molecule, &mut perception, &Default::default());
         assert_eq!(result.is_ok(), succeeds);
         assert_eq!(represented_molecule_snapshot(&molecule), represented);
         if succeeds {
@@ -155,7 +155,7 @@ fn strict_valence_rejects_excess_occupancy_even_without_bonds_or_declared_hydrog
     ] {
         let (molecule, atom) = isolated_valence_state(symbol, charge, radical, hydrogens);
         let mut perception = Perception::empty(&molecule);
-        let error = valence_api::perceive_valence(&molecule, &mut perception, Default::default())
+        let error = valence_api::perceive_valence(&molecule, &mut perception, &Default::default())
             .expect_err("RDKit rejects the occupancy even when represented valence is zero");
         assert_eq!(
             violations(&error),
@@ -171,7 +171,7 @@ fn strict_valence_rejects_excess_occupancy_even_without_bonds_or_declared_hydrog
         valence_api::perceive_valence(
             &molecule,
             &mut perception,
-            ValenceOptions {
+            &ValenceOptions {
                 validation: ValenceValidation::Permissive,
                 ..ValenceOptions::default()
             },
@@ -188,7 +188,7 @@ fn isolated_hydrogen_charge_validation_is_specific_to_hydrogen_inference() {
         let (molecule, atom) =
             isolated_valence_state("H", charge, None, ImplicitHydrogens::Inferred);
         let mut perception = Perception::empty(&molecule);
-        let error = valence_api::perceive_valence(&molecule, &mut perception, Default::default())
+        let error = valence_api::perceive_valence(&molecule, &mut perception, &Default::default())
             .unwrap_err();
         assert_eq!(
             violations(&error),
@@ -200,7 +200,7 @@ fn isolated_hydrogen_charge_validation_is_specific_to_hydrogen_inference() {
         valence_api::perceive_valence(
             &molecule,
             &mut perception,
-            ValenceOptions {
+            &ValenceOptions {
                 validation: ValenceValidation::Permissive,
                 ..ValenceOptions::default()
             },
@@ -215,7 +215,7 @@ fn isolated_hydrogen_charge_validation_is_specific_to_hydrogen_inference() {
 
         let (fixed, atom) = isolated_valence_state("H", charge, None, ImplicitHydrogens::Fixed(0));
         let mut perception = Perception::empty(&fixed);
-        valence_api::perceive_valence(&fixed, &mut perception, Default::default()).unwrap();
+        valence_api::perceive_valence(&fixed, &mut perception, &Default::default()).unwrap();
         assert_eq!(
             perception
                 .valence()

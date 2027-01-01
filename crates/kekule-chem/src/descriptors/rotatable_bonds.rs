@@ -133,19 +133,19 @@ impl RotatableBondSet {
 /// perception.
 ///
 /// ```
-/// use kekule::descriptors::{rotatable_bonds, RotatableBondOptions};
+/// use kekule::descriptors::{rotatable_bonds, rotatable_bonds_with, RotatableBondOptions};
 /// use kekule::perception::Perception;
 ///
 /// // Ethyl acetate: the ester C-O bond is resonance restricted.
-/// let topology = kekule::smiles::read("CC(=O)OCC", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("CC(=O)OCC")?;
 /// let perception = Perception::of(&topology)?;
 /// let options = RotatableBondOptions {
 ///     perception: Some(&perception),
 ///     ..RotatableBondOptions::default()
 /// };
 /// assert_eq!(
-///     rotatable_bonds(&topology, options)?,
-///     rotatable_bonds(&topology, RotatableBondOptions::default())?,
+///     rotatable_bonds_with(&topology, &options)?,
+///     rotatable_bonds(&topology)?,
 /// );
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -157,10 +157,20 @@ impl RotatableBondSet {
 /// and, when resonance exclusions apply without a complete perception, the
 /// [`ChemistryError`](crate::diagnostics::ChemistryError) of strict valence validation or of the default
 /// perception profile.
-pub fn rotatable_bonds(
+pub fn rotatable_bonds(topology: &Topology) -> Result<RotatableBondSet, ChemistryError> {
+    rotatable_bonds_with(topology, &Default::default())
+}
+
+/// [`rotatable_bonds()`] under `options`.
+///
+/// # Errors
+///
+/// As [`rotatable_bonds()`].
+pub fn rotatable_bonds_with(
     topology: &Topology,
-    options: RotatableBondOptions<'_>,
+    options: &RotatableBondOptions<'_>,
 ) -> Result<RotatableBondSet, ChemistryError> {
+    let options = *options;
     if let Some(perception) = options.perception {
         perception.check_fits(topology, PerceptionStep::Valence)?;
     }

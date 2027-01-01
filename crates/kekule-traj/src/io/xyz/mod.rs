@@ -45,7 +45,7 @@
 //! use kekule::structure::{Geometry, Positions, StructureView};
 //! use kekule_traj::{TrajectoryReader, TrajectoryWriter};
 //!
-//! let topology = Arc::new(smiles::read("[He]", &Default::default())?.topology);
+//! let topology = Arc::new(smiles::read("[He]")?);
 //! let mut frame = Geometry::new(Positions::zeros(topology.atom_count()));
 //! frame.set_positions(&[Point3::new(0.15, 0.0, 0.0)])?;
 //!
@@ -54,12 +54,12 @@
 //!     comment: "helium".into(),
 //!     ..XyzWriteOptions::default()
 //! };
-//! let mut writer = XyzWriter::new(Vec::new(), Arc::clone(&topology), None, options)?;
+//! let mut writer = XyzWriter::new_with(Vec::new(), Arc::clone(&topology), None, &options.into())?;
 //! writer.write_frame(StructureView::new(&topology, &frame)?)?;
 //! let bytes = writer.finish()?;
 //! assert_eq!(String::from_utf8(bytes.clone())?, "1\nhelium\nHe 1.500 0.000 0.000\n");
 //!
-//! let mut reader = XyzReader::new(Cursor::new(bytes), topology, XyzReadOptions::default())?;
+//! let mut reader = XyzReader::new(Cursor::new(bytes), topology)?;
 //! let mut frame = Geometry::default();
 //! assert!(reader.read_next(&mut frame)?);
 //! let position = frame.positions().get(0).unwrap().scaled(Length::from_nm(1.0).as_angstrom());

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kekule::alignment::{aligned_rmsd, Geometries};
 use kekule::diagnostics::AnalysisErrorKind;
-use kekule::dssp::{self, DsspHydrogenBond, DsspOptions};
+use kekule::dssp::{self, DsspHydrogenBond};
 use kekule::formats::{self, ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifDocument, MmcifEntry, MmcifValue};
 use kekule::molecule::BondOrder;
@@ -27,8 +27,7 @@ pub(crate) fn observe(
             format!("bio tasks read mmCIF, not {format:?}"),
         ));
     }
-    let document =
-        mmcif::parse_str(text, Default::default()).map_err(|e| Failure::new("parse", e))?;
+    let document = mmcif::parse(text).map_err(|e| Failure::new("parse", e))?;
     match task {
         "cif.syntax" => syntax(&document),
         "hierarchy" => hierarchy(&document),
@@ -96,7 +95,7 @@ fn syntax(document: &MmcifDocument) -> Result<Facts, Failure> {
 
 fn first_model(document: &MmcifDocument) -> Result<formats::StructureInterpretation, Failure> {
     document
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         })
@@ -267,7 +266,7 @@ fn partner(
 /// label chain and sequence number as mkdssp reports them.
 fn secondary_structure(document: &MmcifDocument) -> Result<Facts, Failure> {
     let interpretation = first_model(document)?;
-    let result = match dssp::assign(interpretation.structure(), DsspOptions::default()) {
+    let result = match dssp::assign(interpretation.structure()) {
         Ok(result) => result,
         Err(error) if matches!(error.kind(), AnalysisErrorKind::NoAnalyzableProteinResidues) => {
             return Ok(Facts::new())
@@ -316,7 +315,7 @@ fn secondary_structure(document: &MmcifDocument) -> Result<Facts, Failure> {
 /// Cα RMSD of every coordinate model after fitting it onto the first.
 fn superposition(document: &MmcifDocument) -> Result<Facts, Failure> {
     let interpretation = document
-        .interpret_structure_set(Default::default())
+        .interpret_structure_set()
         .map_err(|e| Failure::new("interpret", e))?;
     let structures = interpretation.structure_set();
     let topology: Arc<_> = structures.shared_topology();
@@ -333,16 +332,11 @@ fn superposition(document: &MmcifDocument) -> Result<Facts, Failure> {
     let count = alpha.len();
     let selection = AtomSelection::from_atoms(Arc::clone(&topology), alpha)
         .map_err(|e| Failure::new("selection", e))?;
-    let rmsd = aligned_rmsd(
-        Geometries::new(structures, 0usize),
-        &selection,
-        &selection,
-        Default::default(),
-    )
-    .map_err(|e| Failure::new("superposition", e))?
-    .into_iter()
-    .map(|value| value.as_angstrom())
-    .collect::<Vec<_>>();
+    let rmsd = aligned_rmsd(Geometries::new(structures, 0usize), &selection, &selection)
+        .map_err(|e| Failure::new("superposition", e))?
+        .into_iter()
+        .map(|value| value.as_angstrom())
+        .collect::<Vec<_>>();
     let mut facts = vec![json!(["alpha", "count", count])];
     for (provenance, value) in interpretation.provenance().iter().zip(rmsd) {
         // compare.py matches facts by their full keys and keys the RMSD

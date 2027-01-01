@@ -3,7 +3,6 @@
 //! difference from the template or the source is reported.
 
 use kekule_analysis::build::placement::{self, Placement};
-use kekule_chem::hydrogens::AddHydrogensOptions;
 use kekule_chem::perception::{Perceived, Perception};
 use kekule_core::molecule::BondOrder;
 use kekule_core::structure::Structure;
@@ -167,9 +166,9 @@ pub(super) fn block(sites: &[Site], extra: &str) -> String {
 }
 
 pub(super) fn read(sites: &[Site], extra: &str) -> StructureInterpretation {
-    mmcif::parse_str(&block(sites, extra), Default::default())
+    mmcif::parse(&block(sites, extra))
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
 }
 
@@ -454,7 +453,7 @@ fn terminal_hydrogen_names_keep_the_fixed_counts_a_reader_gives() {
         perceived.total_hydrogens(atom).unwrap()
     };
     assert_eq!(carbon(&result), 0);
-    let (text, report) = mmcif::write([&result], Default::default()).unwrap();
+    let (text, report) = mmcif::write([&result]).unwrap();
     assert!(report.omissions.is_empty(), "{report:?}");
     let reread = read_mmcif(&text);
     assert_eq!(carbon(&reread), 0);
@@ -622,15 +621,12 @@ fn metal_coordination_replaces_a_hydrogen() {
     // PDB states the coordination as LINK records, from which readers give
     // the histidine the same tautomer. Without them it would read as the
     // NE2-protonated tautomer, so PDB cannot carry its bonds.
-    let (text, _) = kekule_io::pdb::write(&result, Default::default()).unwrap();
-    let reread = kekule_io::pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let (text, _) = kekule_io::pdb::write(&result).unwrap();
+    let reread = kekule_io::pdb::parse(&text).unwrap().interpret().unwrap();
     assert_eq!(bond(&reread, "B", "ND1", "CE1").0, BondOrder::Single);
     assert_eq!(bond(&reread, "B", "CE1", "NE2").0, BondOrder::Double);
     assert_eq!(charges(&reread), charges(&result));
-    let error = kekule_io::pdb::write(result.structure(), Default::default()).unwrap_err();
+    let error = kekule_io::pdb::write(result.structure()).unwrap_err();
     assert!(matches!(
         error.format_detail::<kekule_io::pdb::PdbWriteErrorKind>(),
         Some(kekule_io::pdb::PdbWriteErrorKind::DictionaryBondConflict { .. })
@@ -960,10 +956,7 @@ fn entity_sequence(monomers: &[&str]) -> String {
 /// The rows as entity `1`, whose sequence is `monomers`.
 pub(super) fn read_sequenced(rows: &[Site], monomers: &[&str]) -> StructureInterpretation {
     let text = with_entity(&block(rows, &entity_sequence(monomers)));
-    mmcif::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    mmcif::parse(&text).unwrap().interpret().unwrap()
 }
 
 #[test]
@@ -1007,9 +1000,9 @@ fn inner_alanines() -> StructureInterpretation {
     ));
     let sequence = "loop_\n_entity_poly_seq.entity_id\n_entity_poly_seq.num\n\
                     _entity_poly_seq.mon_id\n1 1 MET\n1 2 ALA\n1 3 ALA\n1 4 GLY\n";
-    mmcif::parse_str(&with_entity(&block(&rows, sequence)), Default::default())
+    mmcif::parse(&with_entity(&block(&rows, sequence)))
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
 }
 
@@ -1032,15 +1025,12 @@ fn a_sequence_that_continues_past_the_model_opens_its_ends() {
     );
 
     // mmCIF states the sequence in `_entity_poly_seq`, PDB in `SEQRES`.
-    let (text, _) = mmcif::write([&result], Default::default()).unwrap();
+    let (text, _) = mmcif::write([&result]).unwrap();
     assert!(
         text.contains("1 1 MET\n1 2 ALA\n1 3 ALA\n1 4 GLY\n"),
         "{text}"
     );
-    let reread = mmcif::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let reread = mmcif::parse(&text).unwrap().interpret().unwrap();
     assert_eq!(state_at(&reread, "A", 2, "N"), (0, 1));
     assert_eq!(state_at(&reread, "A", 3, "C"), (0, 0));
     let links = reread
@@ -1050,15 +1040,12 @@ fn a_sequence_that_continues_past_the_model_opens_its_ends() {
         .filter(|issue| is_unmodelled(issue.message()))
         .count();
     assert_eq!(links, 2);
-    let (text, _) = kekule_io::pdb::write(&result, Default::default()).unwrap();
+    let (text, _) = kekule_io::pdb::write(&result).unwrap();
     assert!(
         text.starts_with("SEQRES   1 A    4  MET ALA ALA GLY\n"),
         "{text}"
     );
-    let reread = kekule_io::pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let reread = kekule_io::pdb::parse(&text).unwrap().interpret().unwrap();
     let links = reread
         .report()
         .issues
@@ -1067,18 +1054,10 @@ fn a_sequence_that_continues_past_the_model_opens_its_ends() {
         .count();
     assert_eq!(links, 2);
     assert_eq!(state_at(&reread, "A", 3, "C"), (0, 0));
-    assert_eq!(
-        kekule_io::pdb::write(&reread, Default::default())
-            .unwrap()
-            .0,
-        text
-    );
+    assert_eq!(kekule_io::pdb::write(&reread).unwrap().0, text);
     // mmCIF written from PDB numbers the chain from 2, after the gap.
-    let (text, _) = mmcif::write([&reread], Default::default()).unwrap();
-    let reread = mmcif::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let (text, _) = mmcif::write([&reread]).unwrap();
+    let reread = mmcif::parse(&text).unwrap().interpret().unwrap();
     assert_eq!(state_at(&reread, "A", 2, "N"), (0, 1));
 }
 
@@ -1251,12 +1230,9 @@ fn stated_charges_of_another_resonance_form_move_its_double_bond() {
     assert!(!has_issue(&result, is_stated_charge_rejected));
     // Writers state the moved bonds' charges, from which readers move them
     // again.
-    let (text, _) = mmcif::write([&result], Default::default()).unwrap();
+    let (text, _) = mmcif::write([&result]).unwrap();
     assert!(!text.contains("CG OD2"), "{text}");
-    let reread = mmcif::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let reread = mmcif::parse(&text).unwrap().interpret().unwrap();
     assert_eq!(bond(&reread, "A", "CG", "OD2").0, BondOrder::Double);
 }
 
@@ -1276,7 +1252,7 @@ fn a_carboxylate_bound_through_either_oxygen_keeps_its_template() {
     );
     // Without the coordination, the template's bonds are still the ones
     // readers give it.
-    kekule_io::pdb::write(result.structure(), Default::default()).unwrap();
+    kekule_io::pdb::write(result.structure()).unwrap();
 }
 
 #[test]
@@ -1399,10 +1375,7 @@ fn a_hydrogen_and_a_deuterium_at_other_alternate_locations_are_one_site() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let result = mmcif::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let result = mmcif::parse(&text).unwrap().interpret().unwrap();
     assert_eq!(charges(&result), charged(&[("A", "NZ", 1)]));
     assert_eq!(state_at(&result, "A", 1, "NZ"), (1, 3));
     // No alternative is incomplete, and the one row left out is the
@@ -1438,10 +1411,7 @@ fn writers_take_the_component_library_readers_use() {
         .replace("data_ALA", "data_XAL")
         .replace("ALA ", "XAL ");
     let library = std::sync::Arc::new(
-        kekule_io::components::ComponentLibrary::from_mmcif(
-            &mmcif::parse_str(&text, Default::default()).unwrap(),
-        )
-        .unwrap(),
+        kekule_io::components::ComponentLibrary::from_mmcif(&mmcif::parse(&text).unwrap()).unwrap(),
     );
     let mut rows = without(heavy(sites("ALA")), &["OXT"]);
     for row in &mut rows {
@@ -1454,24 +1424,24 @@ fn writers_take_the_component_library_readers_use() {
         },
         ..kekule_io::formats::StructureInterpretOptions::default()
     };
-    let result = mmcif::parse_str(&block(&rows, ""), Default::default())
+    let result = mmcif::parse(&block(&rows, ""))
         .unwrap()
-        .interpret(options)
+        .interpret_with(&options)
         .unwrap();
     assert_eq!(hydrogens(&result, "A", "C"), 0);
-    assert!(mmcif::write([&result], Default::default()).is_err());
-    assert!(kekule_io::pdb::write(&result, Default::default()).is_err());
-    mmcif::write(
+    assert!(mmcif::write([&result]).is_err());
+    assert!(kekule_io::pdb::write(&result).is_err());
+    mmcif::write_with(
         [&result],
-        mmcif::MmcifWriteOptions {
+        &mmcif::MmcifWriteOptions {
             components: Some(library.clone()),
             ..mmcif::MmcifWriteOptions::default()
         },
     )
     .unwrap();
-    kekule_io::pdb::write(
+    kekule_io::pdb::write_with(
         &result,
-        kekule_io::pdb::PdbWriteOptions {
+        &kekule_io::pdb::PdbWriteOptions {
             components: Some(library),
             ..kekule_io::pdb::PdbWriteOptions::default()
         },
@@ -1559,10 +1529,7 @@ fn modelled_residues_elsewhere_make_no_gap() {
             rows.extend(residue_sites("GLY", "A", 3, [12.0, 0.0, 0.0]));
             rows.retain(|site| with_hydrogens || site.element != "H");
             let text = pdb_text(&rows, chain, ter_after);
-            let result = kekule_io::pdb::parse_str(&text, Default::default())
-                .unwrap()
-                .interpret(Default::default())
-                .unwrap();
+            let result = kekule_io::pdb::parse(&text).unwrap().interpret().unwrap();
             let found = crate::support::issue_messages(&result.report().issues);
             assert!(
                 !found.iter().any(|message| open_link(message)),
@@ -1583,11 +1550,8 @@ fn modelled_residues_elsewhere_make_no_gap() {
             );
             // mmCIF gives each molecule a sequence of its own, and a blank
             // chain a label.
-            let (written, _) = mmcif::write([&result], Default::default()).unwrap();
-            let reread = mmcif::parse_str(&written, Default::default())
-                .unwrap()
-                .interpret(Default::default())
-                .unwrap();
+            let (written, _) = mmcif::write([&result]).unwrap();
+            let reread = mmcif::parse(&written).unwrap().interpret().unwrap();
             assert!(
                 !reread
                     .report()
@@ -1733,10 +1697,7 @@ fn a_base_whose_neutral_form_has_no_hydrogen_there_is_neutral_without_it() {
         .replace("data_HIS", "data_XHS")
         .replace("HIS ", "XHS ");
     let library = std::sync::Arc::new(
-        kekule_io::components::ComponentLibrary::from_mmcif(
-            &mmcif::parse_str(&text, Default::default()).unwrap(),
-        )
-        .unwrap(),
+        kekule_io::components::ComponentLibrary::from_mmcif(&mmcif::parse(&text).unwrap()).unwrap(),
     );
     let mut rows = without(sites("HIS"), &["HD1"]);
     for row in &mut rows {
@@ -1749,9 +1710,9 @@ fn a_base_whose_neutral_form_has_no_hydrogen_there_is_neutral_without_it() {
         },
         ..kekule_io::formats::StructureInterpretOptions::default()
     };
-    let result = mmcif::parse_str(&block(&rows, ""), Default::default())
+    let result = mmcif::parse(&block(&rows, ""))
         .unwrap()
-        .interpret(options)
+        .interpret_with(&options)
         .unwrap();
     assert_eq!(charges(&result), []);
     assert_eq!(hydrogens(&result, "A", "ND1"), 0);
@@ -1781,10 +1742,7 @@ fn a_lone_first_residue_takes_its_last_place_before_the_next_segment() {
         ));
     }
     text.push_str(&pdb_text(&rows, 'A', &[21]));
-    let result = kekule_io::pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let result = kekule_io::pdb::parse(&text).unwrap().interpret().unwrap();
     let places = sourced(&result)
         .map(|(_, atom)| atom)
         .filter(|atom| atom.atom_name() == "CA")
@@ -1995,7 +1953,7 @@ fn lower_numbers_and_other_linkages_start_a_molecule() {
     rows.extend(without(heavy(residue_sites("DA", "A", 4, shift)), &["OP3"]));
     let read = read_pdb(&pdb_text(&rows, ' ', &[]));
     // A writer finds the same molecules.
-    let (text, _) = kekule_io::pdb::write(&read, Default::default()).unwrap();
+    let (text, _) = kekule_io::pdb::write(&read).unwrap();
     for result in [read, read_pdb(&text)] {
         assert_eq!(result.structure().topology().molecule_count(), 3);
         let structure = result.structure();
@@ -2056,11 +2014,8 @@ _atom_site.auth_asym_id"
             "
 ",
         );
-    let result = mmcif::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
-    let (text, _) = kekule_io::pdb::write(&result, Default::default()).unwrap();
+    let result = mmcif::parse(&text).unwrap().interpret().unwrap();
+    let (text, _) = kekule_io::pdb::write(&result).unwrap();
     assert!(
         text.contains("GLY A   5") && text.contains("GLY A   1"),
         "{text}"
@@ -2113,14 +2068,14 @@ fn chains_sharing_a_letter_get_no_merged_sequence() {
         .join("\n");
     let result = read_mmcif(&text);
     assert_eq!(state_at(&result, "A", 2, "N"), (0, 1));
-    assert!(kekule_io::pdb::write(&result, Default::default()).is_err());
+    assert!(kekule_io::pdb::write(&result).is_err());
     let omit = kekule_core::diagnostics::UnrepresentablePolicy::Omit;
     let options = kekule_io::pdb::PdbWriteOptions {
         implicit_hydrogens: omit,
         chemistry: omit,
         ..kekule_io::pdb::PdbWriteOptions::default()
     };
-    let (written, report) = kekule_io::pdb::write(&result, options).unwrap();
+    let (written, report) = kekule_io::pdb::write_with(&result, &options).unwrap();
     assert!(!written.contains("SEQRES"), "{written}");
     assert!(
         report
@@ -2136,17 +2091,11 @@ const TRNA: &str = include_str!("../../../kekule/tests/fixtures/mmcif/1EHZ.cif")
 const CRAMBIN: &str = include_str!("../../../kekule/tests/fixtures/pdb/1CRN.pdb");
 
 pub(super) fn read_pdb(text: &str) -> StructureInterpretation {
-    kekule_io::pdb::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    kekule_io::pdb::parse(text).unwrap().interpret().unwrap()
 }
 
 pub(super) fn read_mmcif(text: &str) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    mmcif::parse(text).unwrap().interpret().unwrap()
 }
 
 /// The messages of linking atoms without their link, each residue named by
@@ -2179,13 +2128,13 @@ fn a_three_prime_gap_round_trips() {
     assert_eq!(links_missing(&source), open);
     assert_eq!(state_at(&source, "A", 75, "O3'"), (0, 0));
     // mmCIF states the sequence, from which readers find the gap again.
-    let (text, _) = mmcif::write([&source], Default::default()).unwrap();
+    let (text, _) = mmcif::write([&source]).unwrap();
     assert!(text.contains("_entity_poly_seq.mon_id"), "{text}");
     let reread = read_mmcif(&text);
     assert_eq!(links_missing(&reread), open);
     assert_eq!(state_at(&reread, "A", 75, "O3'"), (0, 0));
     // So does PDB, with `SEQRES`.
-    let (text, _) = kekule_io::pdb::write(&source, Default::default()).unwrap();
+    let (text, _) = kekule_io::pdb::write(&source).unwrap();
     assert!(
         text.starts_with("SEQRES   1 A   76    G   C   G   G"),
         "{text}"
@@ -2193,12 +2142,7 @@ fn a_three_prime_gap_round_trips() {
     let reread = read_pdb(&text);
     assert_eq!(links_missing(&reread), open);
     assert_eq!(state_at(&reread, "A", 75, "O3'"), (0, 0));
-    assert_eq!(
-        kekule_io::pdb::write(&reread, Default::default())
-            .unwrap()
-            .0,
-        text
-    );
+    assert_eq!(kekule_io::pdb::write(&reread).unwrap().0, text);
 }
 
 #[test]
@@ -2215,7 +2159,7 @@ fn a_chain_break_inside_a_sequenced_chain_round_trips_through_pdb() {
     assert_eq!(links_missing(&source), open);
     assert_eq!(state_at(&source, "A", 2, "N"), (0, 1));
     // Only `SEQRES` tells a PDB reader that the chain continues.
-    let (text, _) = kekule_io::pdb::write(&source, Default::default()).unwrap();
+    let (text, _) = kekule_io::pdb::write(&source).unwrap();
     assert!(
         text.starts_with(
             "SEQRES   1 A    2  ALA ALA
@@ -2227,12 +2171,7 @@ fn a_chain_break_inside_a_sequenced_chain_round_trips_through_pdb() {
     assert_eq!(links_missing(&reread), open);
     assert_eq!(state_at(&reread, "A", 1, "C"), (0, 0));
     assert_eq!(state_at(&reread, "A", 2, "N"), (0, 1));
-    assert_eq!(
-        kekule_io::pdb::write(&reread, Default::default())
-            .unwrap()
-            .0,
-        text
-    );
+    assert_eq!(kekule_io::pdb::write(&reread).unwrap().0, text);
 }
 
 #[test]
@@ -2248,7 +2187,7 @@ fn a_sequenced_heterogen_a_reader_cannot_place_follows_the_ter() {
     rows.extend(heavy(residue_sites("ALA", "A", 2, shift)));
     rows.extend(heavy(residue_sites("EDO", "A", 3, [0.0, 10.0, 0.0])));
     let source = read_sequenced(&rows, &["ALA", "ALA", "EDO"]);
-    let (text, _) = kekule_io::pdb::write(&source, Default::default()).unwrap();
+    let (text, _) = kekule_io::pdb::write(&source).unwrap();
     let ter = text
         .lines()
         .position(|line| line.starts_with("TER"))
@@ -2266,12 +2205,7 @@ fn a_sequenced_heterogen_a_reader_cannot_place_follows_the_ter() {
         "{text}"
     );
     let reread = read_pdb(&text);
-    assert_eq!(
-        kekule_io::pdb::write(&reread, Default::default())
-            .unwrap()
-            .0,
-        text
-    );
+    assert_eq!(kekule_io::pdb::write(&reread).unwrap().0, text);
 }
 
 /// Whether a write report lists charges readers do not give back.
@@ -2288,9 +2222,9 @@ fn omits_charges(report: &kekule_core::diagnostics::WriteReport) -> bool {
 fn written_charges_read_back_as_they_are() {
     // Entries as RCSB writes them, without hydrogens.
     for source in [read_pdb(CRAMBIN), read_mmcif(TRNA)] {
-        let (text, report) = kekule_io::pdb::write(&source, Default::default()).unwrap();
+        let (text, report) = kekule_io::pdb::write(&source).unwrap();
         assert!(!omits_charges(&report), "{report:?}");
-        let (_, report) = mmcif::write([&source], Default::default()).unwrap();
+        let (_, report) = mmcif::write([&source]).unwrap();
         assert!(!omits_charges(&report), "{report:?}");
         assert_eq!(sorted_charges(&read_pdb(&text)), sorted_charges(&source));
     }
@@ -2304,10 +2238,10 @@ fn written_charges_read_back_as_they_are() {
     let source = read(&rows, "");
     assert_eq!(state_at(&source, "A", 1, "NZ").0, 1);
     assert_eq!(state_at(&source, "B", 1, "NZ").0, 0);
-    let (text, report) = kekule_io::pdb::write(&source, Default::default()).unwrap();
+    let (text, report) = kekule_io::pdb::write(&source).unwrap();
     assert!(!omits_charges(&report), "{report:?}");
     assert_eq!(sorted_charges(&read_pdb(&text)), sorted_charges(&source));
-    let (text, report) = mmcif::write([&source], Default::default()).unwrap();
+    let (text, report) = mmcif::write([&source]).unwrap();
     assert!(!omits_charges(&report), "{report:?}");
     assert_eq!(sorted_charges(&read_mmcif(&text)), sorted_charges(&source));
 }
@@ -2395,7 +2329,7 @@ fn a_capped_chain_ends_after_its_cap() {
             }),
             "{cap}"
         );
-        let (text, _) = kekule_io::pdb::write(&source, Default::default()).unwrap();
+        let (text, _) = kekule_io::pdb::write(&source).unwrap();
         // `TER` follows the cap, which stays part of the chain.
         let lines = text.lines().collect::<Vec<_>>();
         let ter = lines
@@ -2404,13 +2338,7 @@ fn a_capped_chain_ends_after_its_cap() {
             .unwrap();
         assert!(lines[ter - 1].contains(cap), "{cap}: {}", lines[ter - 1]);
         let reread = read_pdb(&text);
-        assert_eq!(
-            kekule_io::pdb::write(&reread, Default::default())
-                .unwrap()
-                .0,
-            text,
-            "{cap}"
-        );
+        assert_eq!(kekule_io::pdb::write(&reread).unwrap().0, text, "{cap}");
     }
 }
 
@@ -2440,20 +2368,15 @@ fn a_chain_without_its_first_residues_keeps_its_places() {
     let expected = (4..=46).map(Some).collect::<Vec<_>>();
     let source = read_pdb(&text);
     assert_eq!(places(&source), expected);
-    let (written, _) = kekule_io::pdb::write(&source, Default::default()).unwrap();
+    let (written, _) = kekule_io::pdb::write(&source).unwrap();
     assert!(
         written.starts_with("SEQRES   1 A   46  THR THR CYS CYS PRO SER"),
         "{written}"
     );
     let reread = read_pdb(&written);
     assert_eq!(places(&reread), expected);
-    assert_eq!(
-        kekule_io::pdb::write(&reread, Default::default())
-            .unwrap()
-            .0,
-        written
-    );
-    let (written, _) = mmcif::write([&source], Default::default()).unwrap();
+    assert_eq!(kekule_io::pdb::write(&reread).unwrap().0, written);
+    let (written, _) = mmcif::write([&source]).unwrap();
     assert_eq!(places(&read_mmcif(&written)), expected);
 }
 
@@ -2554,14 +2477,11 @@ fn stripping_hydrogens_from_a_read_protein_keeps_its_ph_7_states() {
     let atoms = source.topology().atom_ids().collect::<Vec<_>>();
     Placement::new(&mut editor, &mut positions)
         .unwrap()
-        .add_hydrogens(atoms, AddHydrogensOptions::default())
+        .add_hydrogens(atoms)
         .unwrap();
     let (protonated, _) = placement::finish(source, editor, &positions).unwrap();
-    let (text, _) = mmcif::write([&protonated], Default::default()).unwrap();
-    let protein = mmcif::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let (text, _) = mmcif::write([&protonated]).unwrap();
+    let protein = mmcif::parse(&text).unwrap().interpret().unwrap();
     let protein = protein.structure();
     assert_eq!(heavy_states(protein), expected);
 
@@ -2695,10 +2615,8 @@ fn an_amidine_with_one_hydrogen_more_is_the_cation() {
         .collect::<String>()
         .replace("data_ARG", "data_XRG")
         .replace("ARG ", "XRG ");
-    let library = kekule_io::components::ComponentLibrary::from_mmcif(
-        &mmcif::parse_str(&text, Default::default()).unwrap(),
-    )
-    .unwrap();
+    let library =
+        kekule_io::components::ComponentLibrary::from_mmcif(&mmcif::parse(&text).unwrap()).unwrap();
     let mut rows = sites("ARG");
     for row in &mut rows {
         row.component = "XRG".to_owned();
@@ -2710,9 +2628,9 @@ fn an_amidine_with_one_hydrogen_more_is_the_cation() {
         },
         ..kekule_io::formats::StructureInterpretOptions::default()
     };
-    let result = mmcif::parse_str(&block(&rows, ""), Default::default())
+    let result = mmcif::parse(&block(&rows, ""))
         .unwrap()
-        .interpret(options)
+        .interpret_with(&options)
         .unwrap();
     assert_eq!(charges(&result), charged(&[("A", "NH2", 1)]));
     assert_eq!(hydrogens(&result, "A", "NH2"), 2);

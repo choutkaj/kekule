@@ -62,7 +62,7 @@ fn fallback_work_limit_preserves_installed_perception() {
     perceive_rings(
         &molecule,
         &mut perception,
-        RingPerceptionOptions::membership_only(),
+        &RingPerceptionOptions::membership_only(),
     )
     .expect("membership perception cannot fail");
     let before = perception.clone();
@@ -71,7 +71,7 @@ fn fallback_work_limit_preserves_installed_perception() {
         ..RingPerceptionOptions::default()
     };
     assert!(matches!(
-        perceive_rings(&molecule, &mut perception, options).map_err(|error| error.kind().clone()),
+        perceive_rings(&molecule, &mut perception, &options).map_err(|error| error.kind().clone()),
         Err(ChemistryErrorKind::Limit(limit)) if limit.resource() == Resource::Work
     ));
     assert_eq!(perception, before);
@@ -86,7 +86,7 @@ fn cycle_size_limit_returns_structured_error() {
     let error = rings_api::perceive_rings(
         &mol,
         &mut Perception::empty(&mol),
-        RingPerceptionOptions {
+        &RingPerceptionOptions {
             max_cycle_size: 5,
             ..RingPerceptionOptions::default()
         },
@@ -103,14 +103,14 @@ fn cycle_size_limit_returns_structured_error() {
 fn ring_rich_polymers_perceive_with_default_bounds() {
     // Polystyrene with 1,000 phenyl rings exceeded the fixed default bounds
     // when every ring search scanned the molecule; searches now stay local.
-    let molecule = smiles::read(
-        &format!("C{}", "C(c1ccccc1)".repeat(1000)),
-        &Default::default(),
-    )
-    .unwrap()
-    .topology;
+    let molecule = smiles::read(&format!("C{}", "C(c1ccccc1)".repeat(1000))).unwrap();
     let mut perception = Perception::empty(&molecule);
-    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
+    perceive_rings(
+        &molecule,
+        &mut perception,
+        &RingPerceptionOptions::default(),
+    )
+    .unwrap();
     let rings = perception
         .rings()
         .and_then(|rings| rings.ring_set())
@@ -125,11 +125,14 @@ fn ring_rich_polymers_perceive_with_default_bounds() {
 // molecule size. Every 1,4-cyclohexylene ring here has two such roots.
 #[test]
 fn rings_found_from_two_roots_recover_locally() {
-    let molecule = smiles::read(&"C1CCC(CC1)".repeat(1000), &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = smiles::read(&"C1CCC(CC1)".repeat(1000)).unwrap();
     let mut perception = Perception::empty(&molecule);
-    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
+    perceive_rings(
+        &molecule,
+        &mut perception,
+        &RingPerceptionOptions::default(),
+    )
+    .unwrap();
     let rings = perception
         .rings()
         .and_then(|rings| rings.ring_set())

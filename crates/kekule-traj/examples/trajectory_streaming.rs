@@ -12,7 +12,7 @@ use kekule::structure::{Geometry, StructureView};
 use kekule::{mmcif, topology::AtomSelection};
 use kekule_traj::{
     io::{
-        create_trajectory_writer, open_trajectory,
+        create_trajectory_writer_with, open_trajectory,
         trr::{TrrScalarPrecision, TrrWriteOptions},
         TrajectoryWriteOptions,
     },
@@ -29,10 +29,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err(usage.into());
     }
 
-    let topology = mmcif::parse_str(&fs::read_to_string(topology_path)?, Default::default())?
-        .interpret(Default::default())?
+    let topology = mmcif::parse(&fs::read_to_string(topology_path)?)?
+        .interpret()?
         .into_topology();
-    let mut reader = open_trajectory(input, topology.clone(), Default::default())?;
+    let mut reader = open_trajectory(input, topology.clone())?;
     let mut buffer = Geometry::default();
     if !reader.read_next(&mut buffer)? {
         return Err("input has no frames".into());
@@ -48,14 +48,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         },
         ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
     };
-    let mut writer = create_trajectory_writer(output, topology.clone(), options)?;
+    let mut writer = create_trajectory_writer_with(output, topology.clone(), &options)?;
     let mut index = 0;
     loop {
         let alignment = fit(
             StructureView::new(&topology, &buffer)?,
             StructureView::new(&topology, &reference)?,
             &atoms,
-            Default::default(),
         )?;
         buffer.apply_rigid_transform(&alignment.transform)?;
         writer.write_frame(StructureView::new(&topology, &buffer)?)?;

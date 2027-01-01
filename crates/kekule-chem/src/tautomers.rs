@@ -9,8 +9,8 @@
 //! use kekule::smiles;
 //! use kekule::tautomers::{enumerate_tautomers, TautomerOptions};
 //!
-//! let input = smiles::read("Cc1cc[nH]n1", &Default::default())?.topology;
-//! let set = enumerate_tautomers(&input, &TautomerOptions::default())?;
+//! let input = smiles::read("Cc1cc[nH]n1")?;
+//! let set = enumerate_tautomers(&input)?;
 //! let [_, other] = set.tautomers() else { panic!("two tautomers") };
 //!
 //! assert_eq!(other.canonical_smiles.as_deref(), Some("Cc1ccn[nH]1"));
@@ -59,7 +59,7 @@ mod transforms;
 
 pub use options::TautomerOptions;
 pub use set::{
-    canonical_tautomer, enumerate_tautomers, CanonicalTautomer, MovedHydrogen, Tautomer,
-    TautomerCompletion, TautomerSet, TautomerStep,
+    canonical_tautomer, canonical_tautomer_with, enumerate_tautomers, enumerate_tautomers_with,
+    CanonicalTautomer, MovedHydrogen, Tautomer, TautomerCompletion, TautomerSet, TautomerStep,
 };
 pub use transforms::TautomerTransform;

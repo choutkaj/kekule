@@ -9,7 +9,7 @@ use kekule_core::{
 };
 
 fn molecule(text: &str) -> Topology {
-    let mol = smiles::read(text, &Default::default()).unwrap().topology;
+    let mol = smiles::read(text).unwrap();
     Perception::of(&mol).unwrap();
     mol
 }
@@ -17,7 +17,7 @@ fn molecule(text: &str) -> Topology {
 /// `molecule` written as SMILES under its default perception.
 fn write(molecule: &Topology, options: smiles::SmilesWriteOptions) -> Result<String, FormatError> {
     let perception = Perception::of(molecule).unwrap();
-    smiles::write(Perceived::new(molecule, &perception).unwrap(), options).map(|(text, _)| text)
+    smiles::write_with(Perceived::new(molecule, &perception).unwrap(), &options)
 }
 
 /// One topology holding `parts` in order.
@@ -70,11 +70,9 @@ fn topology_export_has_one_extension_and_record_global_indices() {
         smiles::SmilesWriteMode::Canonical,
     ] {
         let topology = combined(&[&first, &second]);
-        let text = smiles::write(&topology, smiles::SmilesWriteOptions { mode })
-            .map(|(text, _)| text)
-            .unwrap();
+        let text = smiles::write_with(&topology, &smiles::SmilesWriteOptions { mode }).unwrap();
         assert_eq!(text.matches('|').count(), 2, "{text}");
-        let restored = smiles::read(&text, &Default::default()).unwrap().topology;
+        let restored = smiles::read(&text).unwrap();
         assert_eq!(restored.molecule_count(), 2);
         let mut kinds = restored
             .stereo_groups()
@@ -120,13 +118,13 @@ fn relative_flag_does_not_weaken_ungrouped_absolute_centers() {
 
 fn matches(target: &str, query: &str) -> bool {
     use kekule_chem::substructure::{PreparedTarget, SubstructureMatchOptions};
-    let query = kekule_chem::smarts::parse_str(query, Default::default()).unwrap();
+    let query = kekule_chem::smarts::parse(query).unwrap();
     let target = molecule(target);
     let perception = Perception::of(&target).unwrap();
     !PreparedTarget::new(Perceived::new(&target, &perception).unwrap())
-        .all(
+        .all_with(
             &query,
-            SubstructureMatchOptions {
+            &SubstructureMatchOptions {
                 use_enhanced_stereo: true,
                 ..SubstructureMatchOptions::default()
             },
@@ -168,8 +166,8 @@ fn matching_preserves_group_correlation_and_sample_semantics() {
 #[test]
 fn cxsmarts_groups_validate_indices_and_syntax_without_panicking() {
     assert_eq!(
-        kekule_chem::smarts::parse_str("C ||", Default::default()).unwrap(),
-        kekule_chem::smarts::parse_str("C", Default::default()).unwrap()
+        kekule_chem::smarts::parse("C ||").unwrap(),
+        kekule_chem::smarts::parse("C").unwrap()
     );
     for query in [
         "C |",
@@ -181,13 +179,9 @@ fn cxsmarts_groups_validate_indices_and_syntax_without_panicking() {
         "F[C@H](Cl)Br |o1:1,|",
         "F[C@H](Cl)Br |r,r|",
     ] {
-        assert!(
-            kekule_chem::smarts::parse_str(query, Default::default()).is_err(),
-            "{query}"
-        );
+        assert!(kekule_chem::smarts::parse(query).is_err(), "{query}");
     }
-    let query = kekule_chem::smarts::parse_str("F[C@H](Cl)[C@@H](Br)I |a:1,r|", Default::default())
-        .unwrap();
+    let query = kekule_chem::smarts::parse("F[C@H](Cl)[C@@H](Br)I |a:1,r|").unwrap();
     assert_eq!(query.stereo_groups().len(), 2);
     assert_eq!(query.to_builder().build().unwrap(), query);
 }
@@ -240,8 +234,7 @@ fn group_aware_symmetry_cleanup_compares_whole_relationships() {
         // the arms' relationship makes it redundant, and cleanup agrees.
         let source = molecule(&format!("[C@]([C@H](F)Cl)([C@@H](F)Cl)(Br)I |{fields}|"));
         assert_eq!(source.stereo_elements().count(), count, "{fields}");
-        let (cleaned, _, report) =
-            kekule_chem::stereo::cleanup::cleanup_stereo(&source, Default::default()).unwrap();
+        let (cleaned, _, report) = kekule_chem::stereo::cleanup::cleanup_stereo(&source).unwrap();
         assert!(report.removed_elements.is_empty(), "{fields}");
         assert_eq!(cleaned.stereo_elements().count(), count);
         assert_eq!(
@@ -263,7 +256,7 @@ fn hydrogen_transforms_preserve_membership_and_configuration() {
             .map(|(id, g)| (id, g.clone()))
             .collect::<Vec<_>>();
         let perception = Perception::of(&mol).unwrap();
-        kekule_chem::hydrogens::add_hydrogens(&mut mol, &perception, Default::default()).unwrap();
+        kekule_chem::hydrogens::add_hydrogens(&mut mol, &perception).unwrap();
         assert_eq!(
             write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap(),
             expected
@@ -293,12 +286,12 @@ fn topology_matching_does_not_correlate_equal_molecules() {
     // Each molecule can choose its own orientation even though the two are
     // one unique molecule with equal groups.
     assert_eq!(topology.unique_molecules().len(), 1);
-    let query = smarts::parse_str("F[C@H](Cl)Br.F[C@@H](Cl)Br", Default::default()).unwrap();
+    let query = smarts::parse("F[C@H](Cl)Br.F[C@@H](Cl)Br").unwrap();
     let matches = PreparedTopologyTarget::new(&topology, &perception)
         .unwrap()
-        .all(
+        .all_with(
             &query,
-            SubstructureMatchOptions {
+            &SubstructureMatchOptions {
                 use_enhanced_stereo: true,
                 ..SubstructureMatchOptions::default()
             },
@@ -453,13 +446,13 @@ fn enhanced_matching_respects_boolean_and_partial_carrier_queries() {
     }
     assert!(!matches("NC(F)(Cl)Br", "N[C!@](F)(Cl)Br |o1:1|"));
     assert!(!matches(target, "N[C@,C@@](F)(Cl)Br |&1:1|"));
-    let query = kekule_chem::smarts::parse_str("N[C@@](F)(Cl)Br", Default::default()).unwrap();
+    let query = kekule_chem::smarts::parse("N[C@@](F)(Cl)Br").unwrap();
     let target = molecule(target);
     let perception = Perception::of(&target).unwrap();
     assert!(kekule_chem::substructure::PreparedTarget::new(
         Perceived::new(&target, &perception).unwrap()
     )
-    .first(&query, Default::default())
+    .first(&query)
     .unwrap()
     .is_none());
 }

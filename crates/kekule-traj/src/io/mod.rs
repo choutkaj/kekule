@@ -33,7 +33,7 @@
 //! use kekule::smiles;
 //! use kekule_traj::io::{read_structure_set, write_structure_set};
 //!
-//! let topology = Arc::new(smiles::read("[He]", &Default::default())?.topology);
+//! let topology = Arc::new(smiles::read("[He]")?);
 //! let points = vec![Point3::new(1.5, 0.0, 0.0)];
 //! let geometry = Geometry::new(Positions::from_angstrom(points)?);
 //! let frames = StructureSet::from_geometries(Arc::clone(&topology), [geometry])?;
@@ -41,8 +41,8 @@
 //! let path = std::env::temp_dir().join(format!("kekule-traj-io-{}.xyz", std::process::id()));
 //! # let _ = std::fs::remove_file(&path);
 //! // The `.xyz` extension selects the codec; an existing file is never replaced.
-//! write_structure_set(&path, &frames, Default::default())?;
-//! let loaded = read_structure_set(&path, Arc::clone(&topology), Default::default());
+//! write_structure_set(&path, &frames)?;
+//! let loaded = read_structure_set(&path, Arc::clone(&topology));
 //! std::fs::remove_file(&path)?;
 //! let loaded = loaded?;
 //!
@@ -191,20 +191,23 @@ mod util;
 pub mod xtc;
 pub mod xyz;
 
-pub use append::{append_trajectory, AppendOptions, KeepFrames, TrajectoryAppendReport};
+pub use append::{
+    append_trajectory, append_trajectory_with, AppendOptions, KeepFrames, TrajectoryAppendReport,
+};
 pub use cell::ZeroBoxPolicy;
 pub use detect::{
     detect_trajectory_format, FormatDetectionEvidence, TrajectoryFormatDetection,
     TrajectoryFormatHint,
 };
 pub use file_reader::{
-    open_indexed_trajectory, open_trajectory, read_structure_set, IndexedFileTrajectoryReader,
+    open_indexed_trajectory, open_indexed_trajectory_with, open_trajectory, open_trajectory_with,
+    read_structure_set, read_structure_set_with, IndexedFileTrajectoryReader,
     SequentialFileTrajectoryReader,
 };
 pub use file_writer::{
-    create_trajectory_stream_writer, create_trajectory_writer, write_structure_set,
-    write_structure_set_to, FileTrajectoryWriter, OverwritePolicy, TrajectoryStreamWriter,
-    TrajectoryWriteOptions,
+    create_trajectory_stream_writer, create_trajectory_writer, create_trajectory_writer_with,
+    write_structure_set, write_structure_set_to, write_structure_set_with, FileTrajectoryWriter,
+    OverwritePolicy, TrajectoryStreamWriter, TrajectoryWriteOptions,
 };
 pub use frame_index::{TrajectoryFileFingerprint, TrajectoryFrameIndex};
 pub use frame_state::FrameTimingPolicy;

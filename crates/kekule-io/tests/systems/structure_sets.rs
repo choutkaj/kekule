@@ -137,9 +137,9 @@ fn geometry_views_write_the_sdf_records_they_always_wrote() {
     // and no data fields.
     let set = set_at(&[0.0, 0.1]);
     let views = set.iter().collect::<Vec<_>>();
-    let written = kekule_io::sdf::write(
+    let written = kekule_io::sdf::write_with(
         views.iter().map(kekule_io::sdf::SdfRecordSource::structure),
-        options,
+        &options,
     )
     .unwrap()
     .0;
@@ -158,9 +158,9 @@ fn geometry_views_write_the_sdf_records_they_always_wrote() {
         .insert("angle", PropertyValue::Real(30.0))
         .unwrap();
     let views = scan.iter().collect::<Vec<_>>();
-    let written = kekule_io::sdf::write(
+    let written = kekule_io::sdf::write_with(
         views.iter().map(kekule_io::sdf::SdfRecordSource::structure),
-        options,
+        &options,
     )
     .unwrap()
     .0;
@@ -518,11 +518,7 @@ fn editing_one_geometry_of_a_shared_set_copies_that_geometry_alone() {
 
 #[test]
 fn a_rigid_move_carries_the_cell_so_atoms_keep_their_fractional_coordinates() {
-    let topology = Arc::new(
-        kekule_chem::smiles::read("O.O.O.O.O.O", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(kekule_chem::smiles::read("O.O.O.O.O.O").unwrap());
     let points = vec![
         Point3::new(0.3, 0.4, 0.5),
         Point3::new(1.7, -0.2, 2.1),
@@ -910,9 +906,7 @@ fn failed_and_empty_geometry_edits_keep_the_storage_shared() {
 #[test]
 fn structures_reject_rows_of_other_dimensions() {
     let structure = Structure::new(
-        kekule_chem::smiles::read("CO", &Default::default())
-            .unwrap()
-            .topology,
+        kekule_chem::smiles::read("CO").unwrap(),
         Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();

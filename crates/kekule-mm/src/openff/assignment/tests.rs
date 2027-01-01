@@ -4,13 +4,13 @@ use kekule_core::diagnostics::{LimitExceeded, Resource};
 
 #[test]
 fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
-    let molecule = smiles::read("CCCC", &Default::default()).unwrap().topology;
-    let query = kekule_chem::smarts::parse_str("[#6:1]~[#6:2]", Default::default()).unwrap();
+    let molecule = smiles::read("CCCC").unwrap();
+    let query = kekule_chem::smarts::parse("[#6:1]~[#6:2]").unwrap();
     let cause = TaggedQuery::new(&query)
         .unwrap()
         .find_matches(
             &PreparedTarget::new(Perceived::new(&molecule, &Perception::empty(&molecule)).unwrap()),
-            SubstructureMatchOptions {
+            &SubstructureMatchOptions {
                 max_search_states: 1,
                 ..SubstructureMatchOptions::default()
             },
@@ -32,7 +32,7 @@ fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
         Some(ChemistryErrorKind::SubstructureLimit { .. })
     ));
 
-    let zero = kekule_chem::smarts::parse_str("[C:0]", Default::default()).unwrap();
+    let zero = kekule_chem::smarts::parse("[C:0]").unwrap();
     let cause = TaggedQuery::new(&zero).unwrap_err();
     let error = matching("parameter \"b1\"", cause);
     assert_eq!(*error.kind(), ForceFieldErrorKind::ForceField);
@@ -67,7 +67,7 @@ impl ChargeModel for Unreachable {
 #[test]
 fn complete_library_charges_precede_the_model_partial_coverage_falls_back() {
     let ff = ForceField::rosemary().unwrap();
-    let ion = smiles::read("[Na+]", &Default::default()).unwrap().topology;
+    let ion = smiles::read("[Na+]").unwrap();
     let ion = ion.molecule(0).unwrap();
     let assigned = ff.assign(ion).unwrap();
     let charges = ff
@@ -76,9 +76,7 @@ fn complete_library_charges_precede_the_model_partial_coverage_falls_back() {
         .unwrap();
     assert_eq!(charges.charges, [1.0]);
     assert_eq!(charges.origin.model().as_str(), "openff.library");
-    let methanol = smiles::read("[H]C([H])([H])O[H]", &Default::default())
-        .unwrap()
-        .topology;
+    let methanol = smiles::read("[H]C([H])([H])O[H]").unwrap();
     let methanol = methanol.molecule(0).unwrap();
     let mut modified = ff;
     let h = crate::openff::offxml::LibraryCharge {
@@ -89,7 +87,7 @@ fn complete_library_charges_precede_the_model_partial_coverage_falls_back() {
         charges: vec![0.0],
     };
     modified.library.push(Rule {
-        query: kekule_chem::smarts::parse_str(&h.source.smirks, Default::default()).unwrap(),
+        query: kekule_chem::smarts::parse(&h.source.smirks).unwrap(),
         parameter: h,
     });
     let assigned = modified.assign(methanol).unwrap();

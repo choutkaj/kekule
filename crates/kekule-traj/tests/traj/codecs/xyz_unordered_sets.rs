@@ -37,7 +37,7 @@ H -0.24 0.927 0.2
 /// The frames of `text`, read against the topology `kekule::xyz` reads from
 /// its first frame, as an unordered set.
 fn read_set(text: &str) -> StructureSet {
-    let first = kekule::xyz::read(
+    let first = kekule::xyz::read_record_with(
         text,
         &XyzReadOptions {
             frame: XyzFrameSelection::First,
@@ -46,12 +46,7 @@ fn read_set(text: &str) -> StructureSet {
     )
     .unwrap();
     let topology = first.structure.shared_topology();
-    let mut reader = XyzReader::new(
-        Cursor::new(text.as_bytes()),
-        Arc::clone(&topology),
-        kekule_traj::io::xyz::XyzReadOptions::default(),
-    )
-    .unwrap();
+    let mut reader = XyzReader::new(Cursor::new(text.as_bytes()), Arc::clone(&topology)).unwrap();
     let mut set = StructureSet::new(topology);
     for frame in support::read_all(&mut reader) {
         set.push(frame).unwrap();
@@ -88,7 +83,7 @@ fn write(
     options: XyzWriteOptions,
 ) -> Result<(String, WriteReport), TrajectoryIoError> {
     let mut stream = Cursor::new(Vec::new());
-    let report = write_structure_set_to(&mut stream, set, TrajectoryWriteOptions::from(options))?;
+    let report = write_structure_set_to(&mut stream, set, &TrajectoryWriteOptions::from(options))?;
     Ok((String::from_utf8(stream.into_inner()).unwrap(), report))
 }
 
@@ -102,7 +97,7 @@ fn assert_rejects(
     frame: Option<usize>,
 ) -> TrajectoryIoError {
     let mut stream = Cursor::new(Vec::new());
-    let error = write_structure_set_to(&mut stream, set, TrajectoryWriteOptions::from(options))
+    let error = write_structure_set_to(&mut stream, set, &TrajectoryWriteOptions::from(options))
         .unwrap_err();
     assert_eq!(failure(&error), refused(field, frame));
     let lines = frame.map_or(0, |frame| frame * (2 + set.topology().atom_count()));
@@ -181,11 +176,11 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
     // geometry written.
     let topology = set.shared_topology();
     let frame = Frame::new(set.get(0).unwrap().positions().clone()).with_cell(cell());
-    let mut writer = XyzWriter::new(
+    let mut writer = XyzWriter::new_with(
         Vec::new(),
         Arc::clone(&topology),
         None,
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("f.xyz".into()),
             ..TrajectoryWriteOptions::from(options())
         },
@@ -193,11 +188,11 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
     .unwrap();
     let error = writer.write_frame(frame.view(&topology)).unwrap_err();
     assert_eq!(error.field(), Some(GeometryField::Cell));
-    let mut writer = XyzWriter::new(
+    let mut writer = XyzWriter::new_with(
         Vec::new(),
         Arc::clone(&topology),
         None,
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("f.xyz".into()),
             ..TrajectoryWriteOptions::from(XyzWriteOptions {
                 cell: UnrepresentablePolicy::Omit,
@@ -217,7 +212,7 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
     let report = write_structure_set_to(
         &mut written,
         &set,
-        TrajectoryWriteOptions::from(XyzWriteOptions {
+        &TrajectoryWriteOptions::from(XyzWriteOptions {
             cell: UnrepresentablePolicy::Omit,
             ..options()
         }),
@@ -313,11 +308,7 @@ fn insert_column(set: &mut StructureSet, name: &str, column: &PropertyColumn) {
 
 #[test]
 fn own_geometry_properties_fail_at_their_frame_or_are_omitted_from_every_frame() {
-    let topology = Arc::new(
-        kekule::smiles::read("C", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(kekule::smiles::read_record("C").unwrap().topology);
     let methane = |count: usize| {
         StructureSet::from_structures((0..count).map(|index| {
             let positions = Positions::from_angstrom([Point3::new(index as f64, 0.0, 0.0)]);
@@ -369,7 +360,7 @@ fn empty_sets_are_rejected() {
     let error = write_structure_set_to(
         &mut written,
         &empty,
-        TrajectoryWriteOptions::from(options()),
+        &TrajectoryWriteOptions::from(options()),
     )
     .unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::InvalidFrame);
@@ -397,9 +388,9 @@ fn geometry_state_rules_match_the_pdb_writer() {
     // The XYZ writer's geometry-state rules are kekule's PDB and mmCIF ones.
     // PDB omits the fixed implicit-hydrogen counts XYZ interpretation gives.
     let set = with_velocities(waters(), 1);
-    let pdb = kekule::pdb::write(
+    let pdb = kekule::pdb::write_with(
         &set,
-        kekule::pdb::PdbWriteOptions {
+        &kekule::pdb::PdbWriteOptions {
             geometry_metadata: UnrepresentablePolicy::Omit,
             implicit_hydrogens: UnrepresentablePolicy::Omit,
             ..Default::default()
@@ -540,10 +531,10 @@ fn path_writers_report_the_cells_their_frames_omit() {
         .map(|geometry| Frame::new(geometry.positions().clone()).with_cell(cell()));
     let frames = support::time_ordered(set.shared_topology(), frames);
     let path = std::env::temp_dir().join(format!("kekule-traj-{}-cells.xyz", std::process::id()));
-    let saved = kekule_traj::io::write_structure_set(
+    let saved = kekule_traj::io::write_structure_set_with(
         &path,
         &frames,
-        kekule_traj::io::TrajectoryWriteOptions {
+        &kekule_traj::io::TrajectoryWriteOptions {
             xyz_options: XyzWriteOptions {
                 cell: UnrepresentablePolicy::Omit,
                 ..options()

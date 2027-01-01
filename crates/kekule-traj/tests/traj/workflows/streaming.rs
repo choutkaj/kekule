@@ -9,7 +9,7 @@ use kekule::properties::PropertyValue;
 use kekule::structure::{Geometry, Positions, StructureView, Velocities};
 use kekule::topology::Topology;
 use kekule::units::Time;
-use kekule_traj::io::xyz::{XyzReadOptions, XyzReader};
+use kekule_traj::io::xyz::XyzReader;
 use kekule_traj::{
     SeekableTrajectoryReader, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryReader,
     TrajectoryWriter,
@@ -132,12 +132,7 @@ H 4.0 5.0 6.0
 ";
 
 fn two_frames(topology: &Arc<Topology>) -> XyzReader<Cursor<&'static [u8]>> {
-    XyzReader::new(
-        Cursor::new(TWO_FRAMES.as_bytes()),
-        Arc::clone(topology),
-        XyzReadOptions::default(),
-    )
-    .unwrap()
+    XyzReader::new(Cursor::new(TWO_FRAMES.as_bytes()), Arc::clone(topology)).unwrap()
 }
 
 /// A reader decodes into the geometry's own storage,

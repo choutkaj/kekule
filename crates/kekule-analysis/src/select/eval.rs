@@ -682,15 +682,14 @@ impl<'a> Evaluator<'a> {
             )
             .with_source(source)
         };
-        let query =
-            kekule_chem::smarts::parse_str(pattern, Default::default()).map_err(|source| {
-                let (term, span) = self.term(node);
-                AnalysisError::new(
-                    AnalysisErrorKind::InvalidSmarts { span },
-                    format!("The term {term:?} is not valid SMARTS."),
-                )
-                .with_source(source)
-            })?;
+        let query = kekule_chem::smarts::parse(pattern).map_err(|source| {
+            let (term, span) = self.term(node);
+            AnalysisError::new(
+                AnalysisErrorKind::InvalidSmarts { span },
+                format!("The term {term:?} is not valid SMARTS."),
+            )
+            .with_source(source)
+        })?;
         let empty;
         let perception = match self.perception {
             Some(perception) => perception,
@@ -706,7 +705,7 @@ impl<'a> Evaluator<'a> {
                 .expect("the perception fits the topology");
         let mut bits = Bits::empty(self.len());
         target
-            .visit(&query, self.options.smarts, |matched| {
+            .visit(&query, &self.options.smarts, |matched| {
                 for &atom in matched.atoms() {
                     bits.set(atom.index());
                 }

@@ -345,7 +345,7 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
     let coordinate_result = crate::stereo::coordinates::infer_coordinate_stereo(
         &marked.snapshot().0,
         &positions,
-        Default::default(),
+        &Default::default(),
     )
     .expect("coordinate inference is independent of detached source marks");
     assert!(coordinate_result.elements.is_empty());
@@ -438,9 +438,8 @@ fn source_stereo_canonicalization_drops_and_reports_the_unpaired_mark() {
         from: molecule.bond(marked_bond).expect("marked bond").a(),
         kind: BondMarkKind::DirectionalUp,
     }];
-    let cip =
-        crate::stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
-            .expect("CIP assignment should succeed");
+    let cip = crate::stereo::cip::assign_cip_descriptors(&molecule, &mut perception)
+        .expect("CIP assignment should succeed");
     assert_eq!(cip.assigned.len(), 1);
     kekule_core::topology::validate_represented_stereo(&molecule)
         .expect("stored-state validation should succeed");

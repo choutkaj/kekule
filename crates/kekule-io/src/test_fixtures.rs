@@ -38,7 +38,7 @@ pub(crate) fn carbon() -> Atom {
 }
 
 pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    Ok(smiles_api::read(input, &Default::default())?.topology)
+    Ok(smiles_api::read(input)?)
 }
 
 pub(crate) fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
@@ -55,9 +55,7 @@ pub(crate) fn edit<R>(molecule: &mut Topology, edit: impl FnOnce(&mut TopologyEd
 }
 
 pub(crate) fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    let topology = molfile::read(input, &Default::default())?
-        .structure
-        .shared_topology();
+    let topology = molfile::read(input)?.shared_topology();
     exactly_one(Arc::unwrap_or_clone(topology), "molfile")
 }
 
@@ -70,7 +68,7 @@ pub(crate) enum FailureStage {
 
 /// Where a malformed Molfile fails: its stage, diagnostic kind, and line.
 pub(crate) fn molfile_failure(input: &str) -> (FailureStage, DiagnosticKind, Option<usize>) {
-    let error = molfile::read(input, &Default::default()).expect_err("malformed Molfile must fail");
+    let error = molfile::read_record(input).expect_err("malformed Molfile must fail");
     match error.stage() {
         FormatStage::Parse => (
             FailureStage::Parse,
@@ -89,7 +87,7 @@ pub(crate) fn molfile_failure(input: &str) -> (FailureStage, DiagnosticKind, Opt
 pub(crate) fn read_molfile_with_report(
     input: &str,
 ) -> Result<(Topology, MolfileRead), Box<dyn std::error::Error>> {
-    let read = molfile::read(input, &Default::default())?;
+    let read = molfile::read_record(input)?;
     let topology = exactly_one(read.structure.topology().clone(), "molfile")?;
     Ok((topology, read))
 }
@@ -102,7 +100,7 @@ pub(crate) fn read_sdf_records_with_options(
     input: &str,
     options: SdfReadOptions,
 ) -> Result<Vec<SdfRead>, Box<dyn std::error::Error>> {
-    Ok(sdf::records(input.as_bytes(), &options).collect::<Result<_, _>>()?)
+    Ok(sdf::records_with(input.as_bytes(), &options).collect::<Result<_, _>>()?)
 }
 
 pub(crate) fn read_sdf_molecules(input: &str) -> Result<Vec<Topology>, Box<dyn std::error::Error>> {
@@ -188,7 +186,7 @@ pub(crate) fn token(value: crate::mmcif::MmcifValue<'_>) -> String {
 }
 
 pub(crate) fn singleton_loops_as_scalars(input: &str) -> String {
-    let doc = crate::mmcif::parse_str(input, Default::default()).unwrap();
+    let doc = crate::mmcif::parse(input).unwrap();
     let mut output = String::new();
     for block in doc.blocks() {
         output.push_str(&format!("data_{}\n", block.name()));

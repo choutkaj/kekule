@@ -1,7 +1,8 @@
 //! Every RMSD measure over every scope gives the values of its pairs.
 
 use kekule_analysis::alignment::{
-    aligned_rmsd, fit, fitted_rmsd, rmsd, AlignedRmsdOptions, AtomCorrespondence, Geometries, Pair,
+    aligned_rmsd, aligned_rmsd_with, fit_with, fitted_rmsd_with, rmsd_with, AlignedRmsdOptions,
+    AtomCorrespondence, Geometries, Pair,
 };
 use kekule_analysis::clustering::AllPairs;
 use kekule_analysis::diagnostics::AnalysisErrorKind;
@@ -13,9 +14,7 @@ use kekule_core::topology::{AtomIndex, AtomSelection};
 /// Five geometries of one pentanol backbone, each turned, moved and bent
 /// differently, so no two are related by a rigid motion.
 fn set() -> StructureSet {
-    let topology = kekule_chem::smiles::read("CCCCO", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule_chem::smiles::read("CCCCO").unwrap();
     let base = [
         Point3::new(0.0, 0.0, 0.0),
         Point3::new(1.5, 0.1, 0.0),
@@ -72,27 +71,28 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
     let pair = |moving: usize, reference: usize| Pair::new(&views[moving], &views[reference]);
 
     // One value per geometry against geometry 2.
-    let direct = rmsd(Geometries::new(&set, 2), &all, options).unwrap();
-    let fitted = fitted_rmsd(Geometries::new(&set, 2), &backbone, options).unwrap();
-    let moved = aligned_rmsd(Geometries::new(&set, 2), &backbone, &hydroxyl, aligned).unwrap();
+    let direct = rmsd_with(Geometries::new(&set, 2), &all, &options).unwrap();
+    let fitted = fitted_rmsd_with(Geometries::new(&set, 2), &backbone, &options).unwrap();
+    let moved =
+        aligned_rmsd_with(Geometries::new(&set, 2), &backbone, &hydroxyl, &aligned).unwrap();
     for index in 0..set.len() {
         let moving = views[index];
         let reference = views[2];
         let pair = Pair::new(&views[index], &views[2]);
         assert_eq!(
             direct[index].as_nm(),
-            rmsd(pair, &all, options).unwrap().as_nm()
+            rmsd_with(pair, &all, &options).unwrap().as_nm()
         );
         // The fitted RMSD is the post-fit RMSD of the fit, bit for bit.
-        let expected = fit(moving, reference, &backbone, options).unwrap();
+        let expected = fit_with(moving, reference, &backbone, &options).unwrap();
         assert_eq!(fitted[index].as_nm(), expected.rmsd.as_nm());
         assert_eq!(
             fitted[index].as_nm(),
-            fitted_rmsd(pair, &backbone, options).unwrap().as_nm()
+            fitted_rmsd_with(pair, &backbone, &options).unwrap().as_nm()
         );
         assert_eq!(
             moved[index].as_nm(),
-            aligned_rmsd(pair, &backbone, &hydroxyl, aligned)
+            aligned_rmsd_with(pair, &backbone, &hydroxyl, &aligned)
                 .unwrap()
                 .as_nm()
         );
@@ -103,9 +103,9 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
     // Every pair of listed geometries, lower member moving.
     let listed = [4, 0, 3];
     let pairs = AllPairs::new(&set).indices(listed);
-    let direct = rmsd(pairs.clone(), &all, options).unwrap();
-    let fitted = fitted_rmsd(pairs.clone(), &backbone, options).unwrap();
-    let moved = aligned_rmsd(pairs, &backbone, &hydroxyl, aligned).unwrap();
+    let direct = rmsd_with(pairs.clone(), &all, &options).unwrap();
+    let fitted = fitted_rmsd_with(pairs.clone(), &backbone, &options).unwrap();
+    let moved = aligned_rmsd_with(pairs, &backbone, &hydroxyl, &aligned).unwrap();
     for matrix in [&direct, &fitted, &moved] {
         assert_eq!(matrix.member_count(), 3);
     }
@@ -117,19 +117,19 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
             };
             assert_eq!(
                 value(&direct),
-                rmsd(pair(moving, reference), &all, options)
+                rmsd_with(pair(moving, reference), &all, &options)
                     .unwrap()
                     .as_nm()
             );
             assert_eq!(
                 value(&fitted),
-                fitted_rmsd(pair(moving, reference), &backbone, options)
+                fitted_rmsd_with(pair(moving, reference), &backbone, &options)
                     .unwrap()
                     .as_nm()
             );
             assert_eq!(
                 value(&moved),
-                aligned_rmsd(pair(moving, reference), &backbone, &hydroxyl, aligned)
+                aligned_rmsd_with(pair(moving, reference), &backbone, &hydroxyl, &aligned)
                     .unwrap()
                     .as_nm()
             );
@@ -153,9 +153,9 @@ fn scopes_refuse_what_they_cannot_measure() {
     )
     .unwrap();
     for error in [
-        rmsd(AllPairs::new(&set), &reversed, options).unwrap_err(),
-        fitted_rmsd(AllPairs::new(&set), &reversed, options).unwrap_err(),
-        aligned_rmsd(AllPairs::new(&set), &atoms, &reversed, Default::default()).unwrap_err(),
+        rmsd_with(AllPairs::new(&set), &reversed, &options).unwrap_err(),
+        fitted_rmsd_with(AllPairs::new(&set), &reversed, &options).unwrap_err(),
+        aligned_rmsd(AllPairs::new(&set), &atoms, &reversed).unwrap_err(),
     ] {
         assert!(
             matches!(error.kind(), AnalysisErrorKind::DirectedCorrespondence),
@@ -165,8 +165,8 @@ fn scopes_refuse_what_they_cannot_measure() {
 
     // The fitted measure needs three pairs; the direct one does not.
     let two = selection(&set, &[0, 1]);
-    assert!(rmsd(Geometries::new(&set, 0), &two, options).is_ok());
-    let error = fitted_rmsd(Geometries::new(&set, 0), &two, options).unwrap_err();
+    assert!(rmsd_with(Geometries::new(&set, 0), &two, &options).is_ok());
+    let error = fitted_rmsd_with(Geometries::new(&set, 0), &two, &options).unwrap_err();
     assert!(
         matches!(
             error.kind(),
@@ -174,21 +174,21 @@ fn scopes_refuse_what_they_cannot_measure() {
         ),
         "{error}"
     );
-    let error = fitted_rmsd(AllPairs::new(&set), &two, options).unwrap_err();
+    let error = fitted_rmsd_with(AllPairs::new(&set), &two, &options).unwrap_err();
     assert!(
         matches!(error.kind(), AnalysisErrorKind::Alignment),
         "{error}"
     );
-    assert!(rmsd(AllPairs::new(&set), &two, options).is_ok());
+    assert!(rmsd_with(AllPairs::new(&set), &two, &options).is_ok());
 
     // A reference past the set, and an empty list of pairs.
-    let error = rmsd(Geometries::new(&set, 5), &atoms, options).unwrap_err();
+    let error = rmsd_with(Geometries::new(&set, 5), &atoms, &options).unwrap_err();
     // The reference, not a listed geometry, is out of range.
     assert_eq!(
         error.kind(),
         &AnalysisErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Structure, 5, 5)),
         "{error}"
     );
-    let empty = fitted_rmsd(AllPairs::new(&set).indices([]), &atoms, options).unwrap();
+    let empty = fitted_rmsd_with(AllPairs::new(&set).indices([]), &atoms, &options).unwrap();
     assert!(empty.is_empty());
 }

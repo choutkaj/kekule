@@ -123,11 +123,7 @@ fn bits_set_ranges_a_word_at_a_time() {
 
 #[test]
 fn host_selections_become_their_bits() {
-    let topology = Arc::new(
-        kekule_chem::smiles::read(&["C"; 300].join("."), &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(kekule_chem::smiles::read(&["C"; 300].join(".")).unwrap());
     let runs: [&[std::ops::Range<usize>]; 6] = [
         &[],
         &[0..150, 150..300],

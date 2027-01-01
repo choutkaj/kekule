@@ -1,16 +1,16 @@
 #![no_main]
 
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
-use kekule::mmcif::{parse_str, MmcifEntry, MmcifParseOptions};
+use kekule::mmcif::{parse_with, MmcifEntry, MmcifParseOptions};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
     let Ok(input) = std::str::from_utf8(data) else {
         return;
     };
-    if let Ok(document) = parse_str(
+    if let Ok(document) = parse_with(
         input,
-        MmcifParseOptions {
+        &MmcifParseOptions {
             max_input_bytes: 64 * 1024,
             max_tokens: 16 * 1024,
             max_token_bytes: 16 * 1024,
@@ -41,13 +41,13 @@ fuzz_target!(|data: &[u8]| {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         };
-        if let Ok(interpreted) = document.interpret(options) {
+        if let Ok(interpreted) = document.interpret_with(&options) {
             for atom in interpreted.structure().topology().atom_ids() {
                 let _ = interpreted.structure().topology().atom(atom);
                 let _ = interpreted.structure().position(atom);
             }
         }
-        if let Ok(interpreted) = document.interpret_structure_set(Default::default()) {
+        if let Ok(interpreted) = document.interpret_structure_set() {
             for view in interpreted.structure_set().iter() {
                 for atom in view.topology().atom_ids() {
                     let _ = view.topology().atom(atom);

@@ -36,11 +36,13 @@ impl<'a> PreparedTarget<'a> {
     }
     /// The first match in search order, if any.
     ///
+    /// Uses the default options; [`Self::first_with`] takes others.
+    ///
     /// Stops at the first embedding, so the match cap never applies.
     ///
     /// # Errors
     ///
-    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of `options` is
+    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of the options is
     /// zero or above its ceiling,
     /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception) or
     /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception) when the query needs
@@ -48,11 +50,20 @@ impl<'a> PreparedTarget<'a> {
     /// depth-first fallback, and
     /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit) when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
-    /// bound of `options`.
-    pub fn first(
+    /// bound of the options.
+    pub fn first(&self, query: &QueryGraph) -> Result<Option<QueryMatch>, ChemistryError> {
+        self.first_with(query, &Default::default())
+    }
+
+    /// [`Self::first`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::first`].
+    pub fn first_with(
         &self,
         query: &QueryGraph,
-        options: SubstructureMatchOptions,
+        options: &SubstructureMatchOptions,
     ) -> Result<Option<QueryMatch>, ChemistryError> {
         let mut first = None;
         self.visit(query, options, |matched| {
@@ -64,12 +75,14 @@ impl<'a> PreparedTarget<'a> {
 
     /// Every match, retaining every embedding unless `uniquify` is requested.
     ///
+    /// Uses the default options; [`Self::all_with`] takes others.
+    ///
     /// The match cap is a resource bound: exceeding it returns an error, never
     /// a partial list. To stop early, use [`Self::visit`].
     ///
     /// # Errors
     ///
-    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of `options` is
+    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of the options is
     /// zero or above its ceiling,
     /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception) or
     /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception) when the query needs
@@ -77,13 +90,23 @@ impl<'a> PreparedTarget<'a> {
     /// depth-first fallback, and
     /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit) when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
-    /// bound of `options`, including
+    /// bound of the options, including
     /// [`SubstructureMatchOptions::max_matches`].
-    pub fn all(
+    pub fn all(&self, query: &QueryGraph) -> Result<Vec<QueryMatch>, ChemistryError> {
+        self.all_with(query, &Default::default())
+    }
+
+    /// [`Self::all`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::all`].
+    pub fn all_with(
         &self,
         query: &QueryGraph,
-        options: SubstructureMatchOptions,
+        options: &SubstructureMatchOptions,
     ) -> Result<Vec<QueryMatch>, ChemistryError> {
+        let options = *options;
         let mut matches = Vec::new();
         self.visit_atoms(query, options, true, &mut |atoms| {
             matches.push(QueryMatch {
@@ -113,9 +136,10 @@ impl<'a> PreparedTarget<'a> {
     pub fn visit(
         &self,
         query: &QueryGraph,
-        options: SubstructureMatchOptions,
+        options: &SubstructureMatchOptions,
         mut visitor: impl FnMut(&QueryMatch) -> ControlFlow<()>,
     ) -> Result<MatchCompletion, ChemistryError> {
+        let options = *options;
         self.visit_atoms(query, options, true, &mut |atoms| {
             visitor(&QueryMatch {
                 atoms: atoms.to_vec(),
@@ -222,9 +246,10 @@ impl<'a> TaggedQuery<'a> {
     pub fn find_matches(
         &self,
         target: &PreparedTarget<'_>,
-        mut options: SubstructureMatchOptions,
+        options: &SubstructureMatchOptions,
         tuples: TupleMode,
     ) -> Result<Vec<Vec<AtomIndex>>, ChemistryError> {
+        let mut options = *options;
         options.uniquify = false;
         let mut result = Vec::new();
         let mut seen = BTreeSet::new();

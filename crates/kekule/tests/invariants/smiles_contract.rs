@@ -4,7 +4,7 @@ use kekule::perception::{Perceived, Perception};
 use kekule::{smiles, topology::Topology};
 
 fn molecule(input: &str) -> (Topology, Perception) {
-    let result = smiles::read(input, &Default::default()).unwrap().topology;
+    let result = smiles::read(input).unwrap();
     let perception = Perception::of(&result).unwrap();
     (result, perception)
 }
@@ -45,9 +45,8 @@ fn fuzz_contract_detects_invalid_output_composition_connectivity_and_stereo_loss
     ] {
         let (original, perception) = molecule(source);
         let original = Perceived::new(&original, &perception).unwrap();
-        let canonical = smiles::write(original, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap();
+        let canonical =
+            smiles::write_with(original, &smiles::SmilesWriteOptions::canonical()).unwrap();
         assert!(
             std::panic::catch_unwind(|| contract::assert_output(
                 original,

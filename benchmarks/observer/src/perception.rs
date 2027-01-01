@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use kekule::bond_orders::{assign_bond_orders, BondOrderIssue, BondOrderOptions};
+use kekule::bond_orders::{assign_bond_orders_with, BondOrderIssue, BondOrderOptions};
 use kekule::diagnostics::ChemistryErrorKind;
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifBlock};
@@ -437,7 +437,7 @@ fn assign(
     };
     let (molecule, _) = editor.finish().map_err(|error| format!("build: {error}"))?;
     let started = Instant::now();
-    let assigned = assign_bond_orders(&molecule, &positions, &options);
+    let assigned = assign_bond_orders_with(&molecule, &positions, &options);
     let seconds = (started.elapsed().as_secs_f64() * 1.0e6).round() / 1.0e6;
     let (assigned, assignment) = match assigned {
         Ok((assigned, _, assignment)) => (assigned, assignment),
@@ -519,7 +519,7 @@ fn lines(text: &str, modes: &[&str], inputs: bool, cache: &mut ValenceCache) -> 
             json!({"kind": "skipped", "id": name, "reason": reason})
         )
     };
-    let document = match mmcif::parse_str(text, Default::default()) {
+    let document = match mmcif::parse(text) {
         Ok(document) => document,
         Err(error) => return skipped(&format!("parse: {error}")),
     };

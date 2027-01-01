@@ -132,9 +132,7 @@ fn entry(lines: &[String]) -> String {
 }
 
 fn interpret(text: &str) -> StructureInterpretation {
-    (pdb::parse_str(text, Default::default()).unwrap())
-        .interpret(Default::default())
-        .unwrap()
+    (pdb::parse(text).unwrap()).interpret().unwrap()
 }
 
 /// Glycine dipeptide of chain A, in records 1-8.
@@ -416,7 +414,7 @@ fn cryst1_is_the_structure_cell_only_for_a_whole_unit_cell() {
         cryst1([Some(30.0); 3], "P 1"),
         cryst1([Some(30.0); 3], "P 1"),
     ]);
-    let error = pdb::parse_str(&duplicate, Default::default()).unwrap_err();
+    let error = pdb::parse(&duplicate).unwrap_err();
     assert_eq!(
         (error.kind(), error.location(), error.message()),
         (
@@ -788,7 +786,7 @@ fn dative_bonds_between_residues_write_as_coordination() {
 
     // CONECT states the bond, which readers record as coordination, and the
     // report says so.
-    let (text, report) = pdb::write(&bonded, Default::default()).unwrap();
+    let (text, report) = pdb::write(&bonded).unwrap();
     assert_eq!(
         report.omissions,
         [kekule_core::diagnostics::WriteOmission::CoordinationBonds { bonds: 1 }]
@@ -810,12 +808,12 @@ fn coordinate_models_become_geometries() {
         ]
         .concat(),
     );
-    let document = pdb::parse_str(&text, Default::default()).unwrap();
-    let error = document.interpret(Default::default()).unwrap_err();
+    let document = pdb::parse(&text).unwrap();
+    let error = document.interpret().unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
 
     let second = document
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::Select("2".to_owned()),
             ..StructureInterpretOptions::default()
         })
@@ -825,9 +823,7 @@ fn coordinate_models_become_geometries() {
     assert_eq!(second.topology().atom_count(), 3);
     assert_eq!(second.topology().bond_count(), 2);
 
-    let set = document
-        .interpret_structure_set(Default::default())
-        .unwrap();
+    let set = document.interpret_structure_set().unwrap();
     assert_eq!(set.structure_set().len(), 2);
     assert!(set
         .structure_set()
@@ -889,7 +885,7 @@ fn recurring_numbers_and_alternate_locations_identify_residues() {
         alternative("4", 'B', 0.6, 12.0),
         "CONECT    3    1".to_owned(),
     ]);
-    let document = pdb::parse_str(&text, Default::default()).unwrap();
+    let document = pdb::parse(&text).unwrap();
     let repeated = residue(
         "W",
         SourceResiduePosition::RepeatedAuthor {
@@ -913,7 +909,7 @@ fn recurring_numbers_and_alternate_locations_identify_residues() {
     ];
     for (policy, label, bonds) in cases {
         let interpreted = document
-            .interpret(StructureInterpretOptions {
+            .interpret_with(&StructureInterpretOptions {
                 altloc_policy: policy,
                 ..StructureInterpretOptions::default()
             })
@@ -1075,8 +1071,8 @@ fn a_ter_record_ends_the_residue_it_follows() {
         ]
         .concat(),
     );
-    let set = (pdb::parse_str(&models, Default::default()).unwrap())
-        .interpret_structure_set(Default::default())
+    let set = (pdb::parse(&models).unwrap())
+        .interpret_structure_set()
         .unwrap();
     assert_eq!(set.structure_set().len(), 2);
     // Both models hold the two separate alpha carbons at x = 0 and 10 A.
@@ -1219,21 +1215,18 @@ fn hydrogen_isotope_symbols_read_as_isotopes_and_write_back() {
         ]
     );
 
-    let written = kekule_io::mmcif::write(
-        [&interpreted],
-        kekule_io::mmcif::MmcifWriteOptions::default(),
-    )
-    .map(|(text, _)| text)
-    .unwrap();
+    let written = kekule_io::mmcif::write([&interpreted])
+        .map(|(text, _)| text)
+        .unwrap();
     let type_symbols = written
         .lines()
         .filter(|line| line.starts_with("HETATM"))
         .map(|line| line.split_whitespace().nth(2).unwrap())
         .collect::<Vec<_>>();
     assert_eq!(type_symbols, ["O", "D", "D"]);
-    let reread = kekule_io::mmcif::parse_str(&written, Default::default())
+    let reread = kekule_io::mmcif::parse(&written)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap();
     assert_eq!(isotopes(&reread), expected);
 }
@@ -1343,27 +1336,19 @@ fn author_chains_holding_ligands_and_water_write_as_separate_mmcif_asyms() {
     // Only the report carries the coordination, written as `metalc`.
     for (written, entities, coordinated) in [
         (
-            kekule_io::mmcif::write(
-                [&interpreted],
-                kekule_io::mmcif::MmcifWriteOptions::default(),
-            )
-            .map(|(text, _)| text),
+            kekule_io::mmcif::write([&interpreted]).map(|(text, _)| text),
             ["K1", "K2", "K3", "K4"],
             vec![("O", "ZN")],
         ),
         (
-            kekule_io::mmcif::write(
-                [interpreted.structure()],
-                kekule_io::mmcif::MmcifWriteOptions::default(),
-            )
-            .map(|(text, _)| text),
+            kekule_io::mmcif::write([interpreted.structure()]).map(|(text, _)| text),
             ["1", "2", "3", "4"],
             vec![],
         ),
     ] {
-        let reread = kekule_io::mmcif::parse_str(&written.unwrap(), Default::default())
+        let reread = kekule_io::mmcif::parse(&written.unwrap())
             .unwrap()
-            .interpret(Default::default())
+            .interpret()
             .unwrap();
         assert_eq!(residues(&reread), expected(entities));
         let reread_bonds = bonds(&reread)
@@ -1434,7 +1419,7 @@ fn pdb_parse_errors_locate_the_record() {
         ),
     ];
     for (text, kind, location) in cases {
-        let error = pdb::parse_str(&text, Default::default()).unwrap_err();
+        let error = pdb::parse(&text).unwrap_err();
         assert_eq!(
             (error.kind(), error.location()),
             (kind, Some(location)),
@@ -1442,9 +1427,9 @@ fn pdb_parse_errors_locate_the_record() {
         );
     }
 
-    let limited = pdb::parse_str(
+    let limited = pdb::parse_with(
         &format!("{water}\n{water}"),
-        PdbParseOptions {
+        &PdbParseOptions {
             max_atom_records: 1,
             ..PdbParseOptions::default()
         },
@@ -1490,8 +1475,8 @@ fn pdb_interpretation_rejects_contradictory_records() {
         ),
     ];
     for (text, options, kind, line) in cases {
-        let document = pdb::parse_str(&text, Default::default()).unwrap();
-        let error = document.interpret(options).unwrap_err();
+        let document = pdb::parse(&text).unwrap();
+        let error = document.interpret_with(&options).unwrap_err();
         assert_eq!(
             (
                 error.kind(),
@@ -1649,8 +1634,10 @@ fn force_field_libraries_interpret_their_residue_names() {
         ]
         .concat(),
     );
-    let document = pdb::parse_str(&amber, Default::default()).unwrap();
-    let templated = document.interpret(with(ComponentLibrary::amber())).unwrap();
+    let document = pdb::parse(&amber).unwrap();
+    let templated = document
+        .interpret_with(&with(ComponentLibrary::amber()))
+        .unwrap();
     assert_eq!(templated.topology().bond_count(), 30);
     assert_eq!(
         charges(&templated),
@@ -1664,7 +1651,7 @@ fn force_field_libraries_interpret_their_residue_names() {
     // take the AMBER templates of their names; the dictionary's aspartic
     // acid, without hydrogens and alone in its chain, is the zwitterion of
     // a free amino acid, and Na+ is not a dictionary name.
-    let untemplated = document.interpret(Default::default()).unwrap();
+    let untemplated = document.interpret().unwrap();
     assert_eq!(inferred_components(&untemplated), Vec::<String>::new());
     let force_field = force_field_templates(&untemplated);
     assert_eq!(
@@ -1715,9 +1702,9 @@ fn force_field_libraries_interpret_their_residue_names() {
         ]
         .concat(),
     );
-    let document = pdb::parse_str(&charmm, Default::default()).unwrap();
+    let document = pdb::parse(&charmm).unwrap();
     let templated = document
-        .interpret(with(ComponentLibrary::charmm()))
+        .interpret_with(&with(ComponentLibrary::charmm()))
         .unwrap();
     assert_eq!(templated.topology().bond_count(), 23);
     assert_eq!(
@@ -1738,7 +1725,7 @@ fn force_field_libraries_interpret_their_residue_names() {
     // Without the library, each residue fits no dictionary template of its
     // name, such as chlorophyll a for CHARMM chloride, and reads with the
     // CHARMM one, which the report names.
-    let untemplated = document.interpret(Default::default()).unwrap();
+    let untemplated = document.interpret().unwrap();
     assert_eq!(untemplated.topology().bond_count(), 23);
     assert_eq!(charges(&untemplated), charges(&templated));
     let force_field = force_field_templates(&untemplated);
@@ -1848,9 +1835,9 @@ fn force_field_termini_carry_their_charges() {
         ),
     ];
     for (library, lines, expected_charges, expected_attached) in cases {
-        let document = pdb::parse_str(&entry(&lines), Default::default()).unwrap();
+        let document = pdb::parse(&entry(&lines)).unwrap();
         let interpreted = document
-            .interpret(StructureInterpretOptions {
+            .interpret_with(&StructureInterpretOptions {
                 connectivity: ConnectivityOptions {
                     components: Some(Arc::new(library)),
                     ..ConnectivityOptions::default()
@@ -1964,12 +1951,13 @@ fn pdb_connectivity_matches_an_independent_reference() {
         // from canonical classification, and reads back whole.
         let options = kekule_io::mmcif::MmcifWriteOptions::default;
         for written in [
-            kekule_io::mmcif::write([&interpreted], options()).map(|(text, _)| text),
-            kekule_io::mmcif::write([interpreted.structure()], options()).map(|(text, _)| text),
+            kekule_io::mmcif::write_with([&interpreted], &options()).map(|(text, _)| text),
+            kekule_io::mmcif::write_with([interpreted.structure()], &options())
+                .map(|(text, _)| text),
         ] {
-            let reread = kekule_io::mmcif::parse_str(&written.unwrap(), Default::default())
+            let reread = kekule_io::mmcif::parse(&written.unwrap())
                 .unwrap()
-                .interpret(Default::default())
+                .interpret()
                 .unwrap();
             let topology = reread.topology();
             assert_eq!(
@@ -2178,10 +2166,7 @@ fn residues_with_unstated_bond_orders_keep_onium_centres_neutral() {
     ) in cases
     {
         let text = format!("{}\nEND\n", lines.join("\n"));
-        let interpretation = pdb::parse_str(&text, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
+        let interpretation = pdb::parse(&text).unwrap().interpret().unwrap();
         let messages = crate::support::issue_messages(&interpretation.report().issues);
         let containing = |needles: &[&str]| {
             messages

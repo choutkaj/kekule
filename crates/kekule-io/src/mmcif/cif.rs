@@ -138,7 +138,7 @@ impl MmcifDocument {
 ///
 /// let cif = "data_demo\n_cell.length_a 10.5\nloop_\n_atom_site.id\n_atom_site.type_symbol\n\
 ///            1 C\n2 'O'\n";
-/// let document = mmcif::parse_str(cif, MmcifParseOptions::default())?;
+/// let document = mmcif::parse(cif)?;
 /// let block = document.block("DEMO").unwrap();
 /// assert_eq!(block.name(), "demo");
 /// assert_eq!(block.item("_cell.length_a").unwrap().text(), "10.5");

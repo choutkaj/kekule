@@ -709,9 +709,7 @@ fn topology_deletions_prune_referencing_stereo_state() {
 
 #[test]
 fn bond_stereo_focus_rejects_duplicate_or_conflicting_axis_assertions() {
-    let molecule = kekule::smiles::read("F/C=C/Cl", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = kekule::smiles::read("F/C=C/Cl").unwrap();
     let mut editor = molecule.into_editor();
     let element = editor.stereo_elements().next().unwrap().1.clone();
     assert!(matches!(
@@ -804,7 +802,7 @@ fn perception_owned_chemistry_edits_invalidate_dependent_state() {
     let mut perception = Perception::of(&methane).expect("test topology perceives");
     assert_perceived(&perception);
 
-    let report = perceive_valence(&methane, &mut perception, Default::default());
+    let report = perceive_valence(&methane, &mut perception, &Default::default());
 
     assert!(report.is_ok());
     assert!(perception.valence().is_some());
@@ -826,7 +824,7 @@ fn perception_owned_chemistry_edits_invalidate_dependent_state() {
     let mut perception = Perception::of(&benzene).expect("benzene perceives");
     assert_perceived(&perception);
 
-    perceive_aromaticity(&benzene, &mut perception, AromaticityOptions::default())
+    perceive_aromaticity(&benzene, &mut perception, &AromaticityOptions::default())
         .expect("benzene should be supported");
 
     assert!(perception.valence().is_some());

@@ -40,8 +40,8 @@ fn charges(structure: &Structure) -> Vec<i8> {
 /// The structure written with default options and read back, through PDB and
 /// through mmCIF.
 fn round_trips(structure: &Structure) -> [Structure; 2] {
-    let (pdb, _) = pdb::write(structure, Default::default()).unwrap();
-    let (mmcif, _) = mmcif::write([structure], Default::default()).unwrap();
+    let (pdb, _) = pdb::write(structure).unwrap();
+    let (mmcif, _) = mmcif::write([structure]).unwrap();
     [
         read_pdb(&pdb).into_structure(),
         read_mmcif(&mmcif).into_structure(),
@@ -51,12 +51,12 @@ fn round_trips(structure: &Structure) -> [Structure; 2] {
 /// The one charge both writers say a reader gives differently, as the
 /// written and the read charge.
 fn unread_charge(structure: &Structure) -> [(i8, i8); 2] {
-    let error = pdb::write(structure, Default::default()).unwrap_err();
+    let error = pdb::write(structure).unwrap_err();
     let pdb = match error.format_detail::<PdbWriteErrorKind>() {
         Some(&PdbWriteErrorKind::ChargeNotReadBack { charge, read, .. }) => (charge, read),
         _ => panic!("{error:?}"),
     };
-    let error = mmcif::write([structure], Default::default()).unwrap_err();
+    let error = mmcif::write([structure]).unwrap_err();
     let mmcif = match error.format_detail::<MmcifWriteErrorKind>() {
         Some(&MmcifWriteErrorKind::ChargeNotReadBack { charge, read, .. }) => (charge, read),
         _ => panic!("{error:?}"),
@@ -103,7 +103,7 @@ fn a_bond_across_a_sequence_gap_is_stated() {
             ),
         )
         .into_structure();
-        let (text, _) = pdb::write(&source, Default::default()).unwrap();
+        let (text, _) = pdb::write(&source).unwrap();
         assert_eq!(
             text.lines()
                 .filter(|line| line.starts_with("CONECT"))
@@ -138,7 +138,7 @@ fn a_link_of_another_order_than_a_reader_makes_is_refused() {
     let (topology, map) = editor.finish().unwrap();
     let double = source.edited(topology, &map, &[]).unwrap();
     assert!(matches!(
-        pdb::write(&double, Default::default())
+        pdb::write(&double)
             .unwrap_err()
             .format_detail::<PdbWriteErrorKind>(),
         Some(PdbWriteErrorKind::UnsupportedBondOrder {
@@ -147,7 +147,7 @@ fn a_link_of_another_order_than_a_reader_makes_is_refused() {
         })
     ));
     assert!(matches!(
-        mmcif::write([&double], Default::default())
+        mmcif::write([&double])
             .unwrap_err()
             .format_detail::<MmcifWriteErrorKind>(),
         Some(MmcifWriteErrorKind::UnsupportedBondOrder {
@@ -158,9 +158,9 @@ fn a_link_of_another_order_than_a_reader_makes_is_refused() {
 
     // Left out, the link reads back as the single bond a reader makes.
     let omit = UnrepresentablePolicy::Omit;
-    let (pdb, report) = pdb::write(
+    let (pdb, report) = pdb::write_with(
         &double,
-        pdb::PdbWriteOptions {
+        &pdb::PdbWriteOptions {
             chemistry: omit,
             implicit_hydrogens: omit,
             ..pdb::PdbWriteOptions::default()
@@ -169,9 +169,9 @@ fn a_link_of_another_order_than_a_reader_makes_is_refused() {
     .unwrap();
     let bond = WriteOmission::Bonds { bonds: 1 };
     assert!(report.omissions.contains(&bond), "{report:?}");
-    let (mmcif, report) = mmcif::write(
+    let (mmcif, report) = mmcif::write_with(
         [&double],
-        mmcif::MmcifWriteOptions {
+        &mmcif::MmcifWriteOptions {
             chemistry: omit,
             implicit_hydrogens: omit,
             ..mmcif::MmcifWriteOptions::default()
@@ -215,7 +215,7 @@ fn a_dative_bond_between_residues_counts_as_coordination() {
     for reread in round_trips(&thiolate) {
         assert_eq!(charges(&reread), charges(&thiolate));
     }
-    let (_, report) = pdb::write(&thiolate, Default::default()).unwrap();
+    let (_, report) = pdb::write(&thiolate).unwrap();
     assert!(report
         .omissions
         .contains(&WriteOmission::CoordinationBonds { bonds: 1 }));
@@ -254,7 +254,7 @@ fn an_open_end_beside_terminal_hydrogens_is_written() {
     rows.extend(heavy(residue_sites("ALA", "A", 2, [12.0, 0.0, 0.0])));
     let source = read_sequenced(&rows, &["ALA", "ALA"]);
     assert_eq!(state_at(&source, "A", 1, "C"), (0, 0));
-    let (text, _) = mmcif::write([&source], Default::default()).unwrap();
+    let (text, _) = mmcif::write([&source]).unwrap();
     let reread = read_mmcif(&text);
     assert_eq!(state_at(&reread, "A", 1, "C"), (0, 0));
     assert_eq!(state_at(&reread, "A", 1, "N"), (1, 3));
@@ -294,7 +294,7 @@ fn a_gap_after_residue_9999_is_a_sequence_gap() {
         text.push('\n');
     }
     let source = read_pdb(&text);
-    let (written, _) = pdb::write(&source, Default::default()).unwrap();
+    let (written, _) = pdb::write(&source).unwrap();
     assert!(
         written.starts_with("SEQRES   1 A    4  ALA GLY SER VAL\n"),
         "{written}"

@@ -776,7 +776,7 @@ impl Parser<'_> {
 
     fn smarts(&mut self, start: usize) -> Result<Node, FormatError> {
         let (text, _, span) = self.word("a SMARTS pattern")?;
-        if let Err(error) = kekule_chem::smarts::parse_str(&text, Default::default()) {
+        if let Err(error) = kekule_chem::smarts::parse(&text) {
             return Err(invalid(
                 self.input,
                 span.clone(),

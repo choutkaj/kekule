@@ -30,7 +30,7 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
     ] {
         for base in ["C".to_owned(), format!("[CH{}]", 4 - electrons)] {
             let source = format!("{base} |^{code}:0| radical");
-            let interpretation = smiles::read(&source, &Default::default()).unwrap();
+            let interpretation = smiles::read_record(&source).unwrap();
             assert!(interpretation.omitted_cx_fields.is_empty());
             let molecule = interpretation.topology;
             let atom = molecule.atom(AtomIndex::new(0)).unwrap();
@@ -55,7 +55,7 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
         }
     }
     let source = "C(.O)N |^1:2,^2:1|";
-    let interpreted = smiles::read(source, &Default::default()).unwrap();
+    let interpreted = smiles::read_record(source).unwrap();
     let topology = &interpreted.topology;
     assert_eq!(
         topology.atom(AtomIndex::new(2)).unwrap().radical(),
@@ -97,7 +97,7 @@ fn cxsmiles_rejects_ambiguous_invalid_and_unsupported_chemical_fields() {
         ("(0,0,0)", Interpret, Unsupported, 14),
     ] {
         let source = format!("F[C@H](Cl)Br |{fields}|");
-        let error = smiles::read(&source, &Default::default()).unwrap_err();
+        let error = smiles::read_record(&source).unwrap_err();
         assert_eq!(
             (error.stage(), error.kind(), byte_offset(&error)),
             (stage, kind, offset),
@@ -132,7 +132,7 @@ fn malformed_smiles_grammar_is_rejected_by_the_document_parser() {
         ("[si]1ccccc1", DiagnosticKind::Unsupported, 2),
         ("Cé", DiagnosticKind::Syntax, 1),
     ] {
-        let parsed = std::panic::catch_unwind(|| smiles::read(input, &Default::default()))
+        let parsed = std::panic::catch_unwind(|| smiles::read_record(input))
             .unwrap_or_else(|_| panic!("`{input}` panicked"));
         let error = parsed.expect_err("malformed SMILES must fail document parsing");
         assert_eq!(error.stage(), FormatStage::Parse, "{input}: {error}");
@@ -147,9 +147,7 @@ fn malformed_smiles_grammar_is_rejected_by_the_document_parser() {
         );
     }
     assert_eq!(
-        smiles::read("C(", &Default::default())
-            .unwrap_err()
-            .to_string(),
+        smiles::read_record("C(").unwrap_err().to_string(),
         "Cannot parse the SMILES input at line 1, column 3. A branch is not closed."
     );
 }
@@ -179,7 +177,7 @@ fn smiles_interpretation_rejects_inconsistent_source_aromaticity() {
     ];
 
     for (source, offset, message) in cases {
-        let error = match smiles::read(source, &Default::default()) {
+        let error = match smiles::read_record(source) {
             Ok(_) => panic!("inconsistent source aromaticity should fail: {source}"),
             Err(error) => error,
         };
@@ -236,7 +234,7 @@ fn bracket_atoms_interpret_radical_electrons_without_asserting_spin() {
         );
     }
 
-    let error = smiles::read("[Xx]", &Default::default())
+    let error = smiles::read_record("[Xx]")
         .expect_err("unsupported core element belongs to interpretation");
     assert_eq!(
         error.stage(),

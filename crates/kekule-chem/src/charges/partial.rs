@@ -62,7 +62,7 @@ impl PartialCharges {
     /// ```
     /// use kekule::charges::{ChargeModelName, ChargeOrigin, PartialCharges};
     ///
-    /// let ions = kekule::smiles::read("[Na+].[Cl-]", &Default::default())?.topology;
+    /// let ions = kekule::smiles::read("[Na+].[Cl-]")?;
     /// let origins = vec![
     ///     ChargeOrigin::new(ChargeModelName::from_static("example.library")),
     ///     ChargeOrigin::new(ChargeModelName::from_static("example.model")),
@@ -168,7 +168,7 @@ impl PartialCharges {
 /// ```
 /// use kekule::charges::{self, FormalCharges};
 ///
-/// let topology = kekule::smiles::read("O.[Na+]", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("O.[Na+]")?;
 /// let sodium = topology.molecule(1).unwrap();
 /// let charged = charges::assign_molecule(&FormalCharges, sodium)?;
 /// assert_eq!(charged.charges(), &[1.0]);
@@ -220,7 +220,7 @@ pub fn assign_molecule(
 /// ```
 /// use kekule::charges::{self, FormalCharges};
 ///
-/// let topology = kekule::smiles::read("[Na+].O.[Cl-].O", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("[Na+].O.[Cl-].O")?;
 /// let charges = charges::assign(&FormalCharges, topology)?;
 /// assert_eq!(charges.charges(), &[1.0, 0.0, -1.0, 0.0]);
 /// assert_eq!(charges.origins().len(), 4);

@@ -7,6 +7,8 @@ use kekule_core::diagnostics::{FormatError, WriteReport};
 
 /// Encodes one object into a new byte vector, with its report.
 ///
+/// Uses the default options; [`write_with()`] takes others.
+///
 /// The format holds everything its objects hold, so the report is always
 /// empty; it is returned so that every writer answers what it left out.
 ///
@@ -15,8 +17,20 @@ use kekule_core::diagnostics::{FormatError, WriteReport};
 /// As [`write_to`], except that a vector never fails as a sink.
 pub fn write<'a>(
     source: impl Into<NativeSource<'a>>,
-    options: NativeWriteOptions,
 ) -> Result<(Vec<u8>, WriteReport), FormatError> {
+    write_with(source, &Default::default())
+}
+
+/// [`write()`] under `options`.
+///
+/// # Errors
+///
+/// As [`write()`].
+pub fn write_with<'a>(
+    source: impl Into<NativeSource<'a>>,
+    options: &NativeWriteOptions,
+) -> Result<(Vec<u8>, WriteReport), FormatError> {
+    let options = *options;
     Ok((
         crate::native::write_native(source, options)?,
         WriteReport::empty(),
@@ -28,6 +42,8 @@ pub fn write<'a>(
 /// issue, alternate-location decision, polymer entity, or assembly, rather
 /// than holding the whole encoding. Returns the report [`write()`] returns.
 ///
+/// Uses the default options; [`write_to_with()`] takes others.
+///
 /// # Errors
 ///
 /// A [`FormatError`] of kind
@@ -36,16 +52,31 @@ pub fn write<'a>(
 /// [`DiagnosticKind::Unsupported`](kekule_core::diagnostics::DiagnosticKind::Unsupported)
 /// when a list or string is too long for its 32-bit length field.
 pub fn write_to<'a>(
-    writer: &mut impl std::io::Write,
+    writer: impl std::io::Write,
     source: impl Into<NativeSource<'a>>,
-    options: NativeWriteOptions,
 ) -> Result<WriteReport, FormatError> {
-    crate::native::write_native_to(writer, source, options)?;
+    write_to_with(writer, source, &Default::default())
+}
+
+/// [`write_to()`] under `options`.
+///
+/// # Errors
+///
+/// As [`write_to()`].
+pub fn write_to_with<'a>(
+    mut writer: impl std::io::Write,
+    source: impl Into<NativeSource<'a>>,
+    options: &NativeWriteOptions,
+) -> Result<WriteReport, FormatError> {
+    let options = *options;
+    crate::native::write_native_to(&mut writer, source, options)?;
     Ok(WriteReport::empty())
 }
 
 /// Decodes one object from `reader`, reading exactly its bytes, so
 /// further objects may follow in the same stream.
+///
+/// Uses the default options; [`read_with()`] takes others.
 ///
 /// # Errors
 ///
@@ -65,14 +96,24 @@ pub fn write_to<'a>(
 /// or an unknown object kind, and for the pre-release format
 /// ([`NativeReadErrorKind::PreRelease`](super::NativeReadErrorKind::PreRelease)),
 /// [`DiagnosticKind::Limit`](kekule_core::diagnostics::DiagnosticKind::Limit)
-/// when a bound of `options` is zero or exceeded, and `InvalidValue`, `InvalidReference`,
+/// when a bound of the options is zero or exceeded, and `InvalidValue`, `InvalidReference`,
 /// `Inconsistent`, or `Chemistry` when stored values do not reconstruct
 /// a valid owner or the checksum does not match. The decoded topology has
 /// no perception: the format stores none.
-pub fn read(
+pub fn read(reader: impl std::io::Read) -> Result<NativeObject, FormatError> {
+    read_with(reader, &Default::default())
+}
+
+/// [`read()`] under `options`.
+///
+/// # Errors
+///
+/// As [`read()`].
+pub fn read_with(
     mut reader: impl std::io::Read,
-    options: NativeReadOptions,
+    options: &NativeReadOptions,
 ) -> Result<NativeObject, FormatError> {
+    let options = *options;
     crate::native::read_native(&mut reader, options)
 }
 

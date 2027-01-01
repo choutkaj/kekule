@@ -7,7 +7,7 @@ fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
         source.to_owned(),
         crate::test_fixtures::singleton_loops_as_scalars(source),
     ] {
-        let doc = crate::mmcif::parse_str(&input, Default::default()).unwrap();
+        let doc = crate::mmcif::parse(&input).unwrap();
         let catalog = ConnectivityCatalog::from_block(
             &doc.blocks()[0],
             &raw::ConnectivityOptions::default(),
@@ -67,10 +67,7 @@ fn records(group: &str, rows: &str, extra: &str) -> String {
 }
 
 fn interpret(text: &str) -> StructureInterpretation {
-    crate::mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    crate::mmcif::parse(text).unwrap().interpret().unwrap()
 }
 
 /// The messages of report issues other than the entity kinds these minimal
@@ -344,15 +341,12 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     // Written with its provenance, the coordination is a `metalc` row again;
     // a record naming an atom the structure lacks is left out and reported.
     let written = |provenance: &crate::provenance::StructureProvenance| {
-        crate::mmcif::write(
-            [{
-                let mut block = crate::mmcif::MmcifBlockSource::structure(zinc.structure());
-                block.entities =
-                    crate::mmcif::MmcifEntities::Provenance(std::slice::from_ref(provenance));
-                block
-            }],
-            Default::default(),
-        )
+        crate::mmcif::write([{
+            let mut block = crate::mmcif::MmcifBlockSource::structure(zinc.structure());
+            block.entities =
+                crate::mmcif::MmcifEntities::Provenance(std::slice::from_ref(provenance));
+            block
+        }])
         .unwrap()
     };
     let (text, write_report) = written(zinc.provenance());
@@ -378,7 +372,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     let (topology, map) = editor.finish().unwrap();
     let bonded = zinc.structure().edited(topology, &map, &[]).unwrap();
     assert_eq!(bonded.topology().molecule_count(), 1);
-    let (text, write_report) = crate::mmcif::write([&bonded], Default::default()).unwrap();
+    let (text, write_report) = crate::mmcif::write([&bonded]).unwrap();
     assert_eq!(text.matches(" metalc ").count(), 1);
     assert_eq!(
         write_report.omissions,
@@ -650,9 +644,9 @@ fn residues_without_templates_infer_bonds_unless_disabled() {
         },
         ..StructureInterpretOptions::default()
     };
-    let error = crate::mmcif::parse_str(&text, Default::default())
+    let error = crate::mmcif::parse(&text)
         .unwrap()
-        .interpret(strict.clone())
+        .interpret_with(&strict)
         .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(
@@ -662,18 +656,16 @@ fn residues_without_templates_infer_bonds_unless_disabled() {
 
     // A caller template takes precedence and supplies the bond order.
     let library = ComponentLibrary::from_mmcif(
-            &crate::mmcif::parse_str(
-                "data_XYZ\n_chem_comp.id XYZ\n_chem_comp.type NON-POLYMER\nloop_\n_chem_comp_atom.comp_id\n_chem_comp_atom.atom_id\n_chem_comp_atom.type_symbol\n_chem_comp_atom.charge\nXYZ C1 C 0\nXYZ C2 C 0\nXYZ O1 O 0\nloop_\n_chem_comp_bond.comp_id\n_chem_comp_bond.atom_id_1\n_chem_comp_bond.atom_id_2\n_chem_comp_bond.value_order\nXYZ C1 C2 SING\nXYZ C2 O1 DOUB\n",
-                Default::default(),
-            )
+            &crate::mmcif::parse(
+                "data_XYZ\n_chem_comp.id XYZ\n_chem_comp.type NON-POLYMER\nloop_\n_chem_comp_atom.comp_id\n_chem_comp_atom.atom_id\n_chem_comp_atom.type_symbol\n_chem_comp_atom.charge\nXYZ C1 C 0\nXYZ C2 C 0\nXYZ O1 O 0\nloop_\n_chem_comp_bond.comp_id\n_chem_comp_bond.atom_id_1\n_chem_comp_bond.atom_id_2\n_chem_comp_bond.value_order\nXYZ C1 C2 SING\nXYZ C2 O1 DOUB\n")
             .unwrap(),
         )
         .unwrap();
     let mut with_library = strict.clone();
     with_library.connectivity.components = Some(std::sync::Arc::new(library));
-    let templated = crate::mmcif::parse_str(&text, Default::default())
+    let templated = crate::mmcif::parse(&text)
         .unwrap()
-        .interpret(with_library)
+        .interpret_with(&with_library)
         .unwrap();
     assert_eq!(
         bonds(&templated),
@@ -712,9 +704,9 @@ fn coordination_read_as_a_dative_bond_leaves_a_backbone_atom_free_to_link() {
         },
         ..StructureInterpretOptions::default()
     };
-    let dative = crate::mmcif::parse_str(&text, Default::default())
+    let dative = crate::mmcif::parse(&text)
         .unwrap()
-        .interpret(options)
+        .interpret_with(&options)
         .unwrap();
     assert!(dative.provenance().coordination().is_empty());
     assert_eq!(dative.topology().molecule_count(), 1);
@@ -855,9 +847,9 @@ fn template_mismatches_fail_and_split_residues_are_reported() {
              C CX GLY A 1 2.0 1.4 0.0",
         "",
     );
-    let error = crate::mmcif::parse_str(&unknown_atom, Default::default())
+    let error = crate::mmcif::parse(&unknown_atom)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(

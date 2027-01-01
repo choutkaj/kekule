@@ -3,7 +3,7 @@
 use kekule_analysis::sequence::SequenceScoring;
 use kekule_core::topology::polymer::PolymerKind;
 use kekule_io::pdb;
-use kekule_io::sequence::{ChainSequence, SequenceOptions};
+use kekule_io::sequence::ChainSequence;
 
 /// The chain sequences of a trace: one atom per residue, `atom` named, 3.8 Å
 /// apart, in chain A numbered from 1.
@@ -19,13 +19,12 @@ fn trace(atom: &str, residues: &[&str]) -> ChainSequence {
         ));
     }
     text.push_str("END\n");
-    let structure = pdb::parse_str(&text, Default::default())
+    let structure = pdb::parse(&text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure();
-    let mut chains =
-        kekule_io::sequence::chain_sequences(structure.topology(), &SequenceOptions::default());
+    let mut chains = kekule_io::sequence::chain_sequences(structure.topology());
     assert_eq!(chains.len(), 1);
     chains.remove(0)
 }

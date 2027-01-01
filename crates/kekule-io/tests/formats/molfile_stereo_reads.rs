@@ -66,7 +66,7 @@ fn rdkit_rp6306_atrop_molblock() -> &'static str {
 fn read_molfile_with_report(
     input: &str,
 ) -> Result<(Topology, MolfileRead), Box<dyn std::error::Error>> {
-    let read = molfile::read(input, &Default::default())?;
+    let read = molfile::read_record(input)?;
     let topology = exactly_one(read.structure.topology().clone(), "molfile")?;
     Ok((topology, read))
 }
@@ -86,11 +86,11 @@ fn read_sdf_records_with_options(
     input: &str,
     options: SdfReadOptions,
 ) -> Result<Vec<SdfRead>, Box<dyn std::error::Error>> {
-    Ok(sdf::records(input.as_bytes(), &options).collect::<Result<_, _>>()?)
+    Ok(sdf::records_with(input.as_bytes(), &options).collect::<Result<_, _>>()?)
 }
 
 fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    Ok(smiles_api::read(input, &Default::default())?.topology)
+    Ok(smiles_api::read(input)?)
 }
 
 fn test_positions(points: Vec<Point3>) -> Positions {
@@ -388,18 +388,18 @@ fn molfile_writers_preserve_unasserted_3d_tetrahedra_as_unknown() {
         let structure = Structure::new(molecule.clone(), positions).unwrap();
         let before = structure.clone();
         for source in [
-            molfile::write(
+            molfile::write_with(
                 &structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V2000,
                     ..molfile::MolfileWriteOptions::default()
                 },
             )
             .unwrap()
             .0,
-            molfile::write(
+            molfile::write_with(
                 &structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V3000,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -456,16 +456,16 @@ fn molfile_ambiguous_wedge_geometry_never_invents_a_configuration() {
 fn molfile_specified_tetrahedral_export_requires_a_drawing() {
     let molecule = read_smiles("F[C@](Cl)(Br)I").unwrap();
     for result in [
-        molfile::write(
+        molfile::write_with(
             &molecule,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V2000,
                 ..molfile::MolfileWriteOptions::default()
             },
         ),
-        molfile::write(
+        molfile::write_with(
             &molecule,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V3000,
                 ..molfile::MolfileWriteOptions::default()
             },
@@ -478,16 +478,16 @@ fn molfile_specified_tetrahedral_export_requires_a_drawing() {
     }
     let structure = test_structure(&molecule);
     for result in [
-        molfile::write(
+        molfile::write_with(
             &structure,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V2000,
                 ..molfile::MolfileWriteOptions::default()
             },
         ),
-        molfile::write(
+        molfile::write_with(
             &structure,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V3000,
                 ..molfile::MolfileWriteOptions::default()
             },

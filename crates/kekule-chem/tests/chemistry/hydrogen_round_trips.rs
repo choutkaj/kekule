@@ -48,14 +48,10 @@ fn perceived_smiles(input: &str) -> (Topology, Perception) {
 #[test]
 fn hydrogen_collapse_keeps_all_tetrahedral_centers_complete_during_remapping() {
     let (mut molecule, mut perception) = perceived_smiles("F[C@H](Cl)[C@H](F)Cl");
-    let expected = kekule_chem::stereo::cip::assign_cip_descriptors(
-        &molecule,
-        &mut perception,
-        Default::default(),
-    )
-    .unwrap()
-    .assigned;
-    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
+    let expected = kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception)
+        .unwrap()
+        .assigned;
+    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
     let ids = molecule.stereo_element_ids().collect::<Vec<_>>();
     assert_eq!(ids.len(), 2);
     let mut editor = molecule.into_editor();
@@ -84,13 +80,9 @@ fn hydrogen_collapse_keeps_all_tetrahedral_centers_complete_during_remapping() {
     }
     let mut perception = perceive(&molecule).unwrap();
     assert_eq!(
-        kekule_chem::stereo::cip::assign_cip_descriptors(
-            &molecule,
-            &mut perception,
-            Default::default()
-        )
-        .unwrap()
-        .assigned,
+        kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception)
+            .unwrap()
+            .assigned,
         expected
     );
 }
@@ -100,12 +92,8 @@ fn add_hydrogens_is_transactional_for_missing_perception_and_resource_limits() {
     let mut unperceived = read_smiles("C").expect("methane");
     let unperceived_perception = Perception::empty(&unperceived);
     let original = unperceived.clone();
-    let error = kekule_chem::hydrogens::add_hydrogens(
-        &mut unperceived,
-        &unperceived_perception,
-        Default::default(),
-    )
-    .expect_err("inferred counts need valence");
+    let error = kekule_chem::hydrogens::add_hydrogens(&mut unperceived, &unperceived_perception)
+        .expect_err("inferred counts need valence");
     assert_eq!(
         error.kind(),
         &ChemistryErrorKind::MissingPerception(PerceptionStep::Valence)
@@ -123,7 +111,7 @@ fn add_hydrogens_is_transactional_for_missing_perception_and_resource_limits() {
         ..AddHydrogensOptions::default()
     };
     let error =
-        kekule_chem::hydrogens::add_hydrogens(&mut perceived, &perceived_perception, options)
+        kekule_chem::hydrogens::add_hydrogens_with(&mut perceived, &perceived_perception, &options)
             .expect_err("four hydrogens exceed a limit of three");
     let limit = kekule_core::diagnostics::LimitExceeded::new(
         kekule_core::diagnostics::Resource::Hydrogens,
@@ -143,8 +131,7 @@ fn add_and_remove_hydrogens_round_trip_methane_semantics() {
     let (mut molecule, perception) = perceived_smiles("C");
     let carbon = molecule.atom_ids().next().expect("carbon");
     let added =
-        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
-            .expect("add hydrogens");
+        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).expect("add hydrogens");
     let perception = perceive(&molecule).expect("re-perceive explicit methane");
 
     let removed = kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception)
@@ -167,11 +154,10 @@ fn add_and_remove_hydrogens_round_trip_methane_semantics() {
         .all(|entry| molecule.atom(entry.hydrogen).is_none()));
     let perception = perceive(&molecule).expect("re-perceive collapsed methane");
     assert_eq!(
-        smiles_api::write(
+        smiles_api::write_with(
             Perceived::new(&molecule, &perception).expect("perception fits"),
-            smiles_api::SmilesWriteOptions::canonical(),
+            &smiles_api::SmilesWriteOptions::canonical(),
         )
-        .map(|(text, _)| text)
         .expect("canonical"),
         "C"
     );
@@ -190,9 +176,8 @@ fn hydrogen_materialization_and_collapse_preserve_tetrahedral_stereo_carriers() 
         _ => panic!("expected tetrahedral stereo"),
     };
 
-    let added =
-        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
-            .expect("materialize hydrogen");
+    let added = kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception)
+        .expect("materialize hydrogen");
     let hydrogen = added
         .added
         .iter()
@@ -283,11 +268,7 @@ fn hydrogen_collapse_retains_a_double_bond_reference_beside_another_hydrogen() {
             unranked: Vec::new(),
         });
         assert_eq!(
-            kekule_chem::stereo::cip::assign_cip_descriptors(
-                &molecule,
-                &mut perception,
-                Default::default()
-            ),
+            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception),
             nonstereogenic
         );
 
@@ -323,15 +304,11 @@ fn hydrogen_collapse_retains_a_double_bond_reference_beside_another_hydrogen() {
             Some(1)
         );
         assert_eq!(
-            kekule_chem::stereo::cip::assign_cip_descriptors(
-                &molecule,
-                &mut perception,
-                Default::default()
-            ),
+            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception),
             nonstereogenic
         );
         assert_eq!(
-            kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
+            kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception)
                 .unwrap()
                 .added
                 .len(),
@@ -379,7 +356,7 @@ fn hydrogen_collapse_preserves_a_double_bond_with_only_hydrogen_references() {
     assert_eq!(molecule.stereo_group(group).unwrap().members, vec![id]);
 
     let perception = perceive(&molecule).unwrap();
-    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
+    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
     let restored = molecule.stereo_elements().next().unwrap().1;
     let StereoElementKind::DoubleBond(stereo) = &restored.kind else {
         unreachable!()
@@ -395,9 +372,8 @@ fn add_hydrogens_materializes_perceived_counts() {
     let carbon = molecule.atom_ids().next().expect("carbon");
     assert_eq!(perception.implicit_hydrogens(carbon), Some(4));
 
-    let report =
-        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
-            .expect("materialize hydrogens");
+    let report = kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception)
+        .expect("materialize hydrogens");
 
     assert_eq!(report.added.len(), 4);
     assert!(report
@@ -442,7 +418,8 @@ fn added_hydrogens_use_ordinary_atom_defaults_and_do_not_expand_again() {
                 ..AddHydrogensOptions::default()
             };
             let added =
-                kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, options).unwrap();
+                kekule_chem::hydrogens::add_hydrogens_with(&mut molecule, &perception, &options)
+                    .unwrap();
             for entry in &added.added {
                 let atom = molecule.atom(entry.hydrogen).unwrap();
                 assert_eq!(atom.hydrogens(), ImplicitHydrogens::default(), "{source}");
@@ -461,12 +438,14 @@ fn added_hydrogens_use_ordinary_atom_defaults_and_do_not_expand_again() {
             }
             let atom_count = molecule.atom_count();
             let bond_count = molecule.bond_count();
-            assert!(
-                kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, options)
-                    .unwrap()
-                    .added
-                    .is_empty()
-            );
+            assert!(kekule_chem::hydrogens::add_hydrogens_with(
+                &mut molecule,
+                &perception,
+                &options
+            )
+            .unwrap()
+            .added
+            .is_empty());
             assert_eq!(molecule.atom_count(), atom_count);
             assert_eq!(molecule.bond_count(), bond_count);
         }
@@ -477,10 +456,10 @@ fn added_hydrogens_use_ordinary_atom_defaults_and_do_not_expand_again() {
 fn fixed_only_materializes_bracket_counts_without_inferred_hydrogens() {
     let (mut molecule, perception) = perceived_smiles("[CH3]");
     let carbon = molecule.atom_ids().next().expect("carbon");
-    let report = kekule_chem::hydrogens::add_hydrogens(
+    let report = kekule_chem::hydrogens::add_hydrogens_with(
         &mut molecule,
         &perception,
-        AddHydrogensOptions {
+        &AddHydrogensOptions {
             scope: kekule_chem::hydrogens::AddHydrogensScope::FixedOnly,
             ..AddHydrogensOptions::default()
         },
@@ -512,10 +491,10 @@ fn fixed_only_leaves_inferred_counts_implicit_without_perception() {
     let (fixed, inferred) = (AtomIndex::new(0), AtomIndex::new(1));
     let perception = Perception::empty(&molecule);
 
-    let report = kekule_chem::hydrogens::add_hydrogens(
+    let report = kekule_chem::hydrogens::add_hydrogens_with(
         &mut molecule,
         &perception,
-        AddHydrogensOptions {
+        &AddHydrogensOptions {
             scope: kekule_chem::hydrogens::AddHydrogensScope::FixedOnly,
             ..AddHydrogensOptions::default()
         },
@@ -552,10 +531,10 @@ fn remove_hydrogens_preserves_aromatic_bracket_hydrogen_counts() {
         .atoms()
         .find_map(|(id, atom)| (atom.element().symbol() == "N").then_some(id))
         .expect("nitrogen");
-    let added = kekule_chem::hydrogens::add_hydrogens(
+    let added = kekule_chem::hydrogens::add_hydrogens_with(
         &mut molecule,
         &perception,
-        AddHydrogensOptions {
+        &AddHydrogensOptions {
             scope: kekule_chem::hydrogens::AddHydrogensScope::FixedOnly,
             ..AddHydrogensOptions::default()
         },
@@ -613,7 +592,7 @@ fn hydrogen_collapse_fixes_counts_that_inference_cannot_reproduce() {
         let perception = perceive(&molecule).unwrap();
         assert_eq!(perception.implicit_hydrogens(parent), Some(count));
         assert_eq!(
-            kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
+            kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception)
                 .unwrap()
                 .added
                 .len(),
@@ -669,7 +648,7 @@ fn remove_hydrogens_reports_lossy_hydrogens_as_retained() {
 
     let mut molecule = graph.into_unchecked();
     let mut perception = Perception::empty(&molecule);
-    let _ = valence_api::perceive_valence(&molecule, &mut perception, Default::default());
+    let _ = valence_api::perceive_valence(&molecule, &mut perception, &Default::default());
     let report = kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception)
         .expect("conservative removal");
 

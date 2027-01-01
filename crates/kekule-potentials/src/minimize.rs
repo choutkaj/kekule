@@ -184,7 +184,7 @@ impl std::panic::RefUnwindSafe for MinimizationObserver {}
 /// use kekule::topology::{AtomIndex, AtomSelection};
 /// use kekule_potentials::{MinimizationScope, PositionRestraint};
 ///
-/// let topology = smiles::read("CCO", &Default::default())?.topology;
+/// let topology = smiles::read("CCO")?;
 /// let oxygen = AtomIndex::new(2);
 /// let scope = MinimizationScope {
 ///     moving: AtomSelection::from_atoms(topology, [oxygen])?,
@@ -360,6 +360,8 @@ impl Minimization {
 /// Minimizes the energy of `structure` under `potential`, plus the position
 /// restraints of the options' scope, moving only the scope's atoms.
 ///
+/// Uses the default options; [`minimize_with()`] takes others.
+///
 /// Fixed atoms keep their input coordinates bit for bit and still contribute
 /// to every evaluation. A run that stops without converging is still `Ok`;
 /// check [`Minimization::status`]. The steps are taken on the calling
@@ -372,7 +374,7 @@ impl Minimization {
 ///
 /// # Errors
 ///
-/// - [`MinimizationErrorKind::InvalidOption`] if `options` are unusable: a
+/// - [`MinimizationErrorKind::InvalidOption`] if the options are unusable: a
 ///   gradient tolerance or maximum step that is not finite and positive, or a
 ///   zero memory or line-search evaluation limit.
 /// - [`MinimizationErrorKind::TopologyMismatch`] if their scope does not share
@@ -389,6 +391,18 @@ impl Minimization {
 /// - [`MinimizationErrorKind::Cancelled`] once the options' cancellation is
 ///   requested.
 pub fn minimize<P: Potential + ?Sized>(
+    potential: &P,
+    structure: StructureView<'_>,
+) -> Result<Minimization, MinimizationError> {
+    minimize_with(potential, structure, &Default::default())
+}
+
+/// [`minimize()`] under `options`.
+///
+/// # Errors
+///
+/// As [`minimize()`].
+pub fn minimize_with<P: Potential + ?Sized>(
     potential: &P,
     structure: StructureView<'_>,
     options: &MinimizeOptions,

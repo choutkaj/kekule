@@ -16,9 +16,9 @@ use kekule_traj::io::trr::{
 };
 use kekule_traj::io::TrajectoryWriteOptions;
 use kekule_traj::io::{
-    open_indexed_trajectory, open_trajectory, CoordinateEncoding, IndexedFileTrajectoryReader,
-    IndexedOpenOptions, ScalarPrecision, TrajectoryFormatHint, TrajectoryIoLimits,
-    TrajectoryOpenNote, TrajectoryOpenOptions, ZeroBoxPolicy,
+    open_indexed_trajectory_with, open_trajectory_with, CoordinateEncoding,
+    IndexedFileTrajectoryReader, IndexedOpenOptions, ScalarPrecision, TrajectoryFormatHint,
+    TrajectoryIoLimits, TrajectoryOpenNote, TrajectoryOpenOptions, ZeroBoxPolicy,
 };
 use kekule_traj::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryIoOperation,
@@ -124,10 +124,10 @@ fn trr_cell_validation_uses_the_encoded_precision_before_appending_bytes() {
     )
     .unwrap();
     for precision in [TrrScalarPrecision::Float32, TrrScalarPrecision::Float64] {
-        let mut writer = TrrWriter::new(
+        let mut writer = TrrWriter::new_with(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("box-rounding.trr".into()),
                 ..TrajectoryWriteOptions::from(TrrWriteOptions {
                     precision,
@@ -162,7 +162,6 @@ fn trr_cell_validation_uses_the_encoded_precision_before_appending_bytes() {
         let mut reader = TrrReader::new(
             Cursor::new(writer.finish().unwrap().into_inner()),
             Arc::clone(&topology),
-            TrrReadOptions::default(),
         )
         .unwrap();
         let mut destination = Geometry::default();
@@ -186,10 +185,10 @@ fn trr_aggregate_scratch_limits_cover_raw_growth_and_indexed_reuse() {
         (TrrScalarPrecision::Float64, 1),
         (TrrScalarPrecision::Float32, 2),
     ] {
-        let mut writer = TrrWriter::new(
+        let mut writer = TrrWriter::new_with(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("scratch.trr".into()),
                 ..TrajectoryWriteOptions::from(TrrWriteOptions {
                     precision,
@@ -213,10 +212,10 @@ fn trr_aggregate_scratch_limits_cover_raw_growth_and_indexed_reuse() {
         combined.extend(writer.finish().unwrap().into_inner());
     }
     let open = |limit| {
-        TrrReader::new(
+        TrrReader::new_with(
             Cursor::new(combined.clone()),
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 limits: TrajectoryIoLimits {
                     max_scratch_bytes: limit,
                     ..Default::default()
@@ -226,10 +225,10 @@ fn trr_aggregate_scratch_limits_cover_raw_growth_and_indexed_reuse() {
         )
     };
     let open_indexed = |limit| {
-        IndexedTrrReader::new(
+        IndexedTrrReader::new_with(
             Cursor::new(combined.clone()),
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 limits: TrajectoryIoLimits {
                     max_scratch_bytes: limit,
                     ..Default::default()
@@ -299,10 +298,10 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
             precision,
             ..Default::default()
         };
-        let mut writer = TrrWriter::new(
+        let mut writer = TrrWriter::new_with(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("memory.trr".into()),
                 ..TrajectoryWriteOptions::from(options)
             },
@@ -329,10 +328,10 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
         writer.write_frame(third.view(&topology)).unwrap();
         let bytes = writer.finish().unwrap().into_inner();
 
-        let mut reader = TrrReader::new(
+        let mut reader = TrrReader::new_with(
             Cursor::new(bytes.clone()),
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 limits: TrajectoryIoLimits::default(),
                 source_label: Some("memory.trr".into()),
                 ..Default::default()
@@ -372,10 +371,10 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
         );
         assert!(!reader.read_next(&mut destination).unwrap());
 
-        let mut indexed = IndexedTrrReader::new(
+        let mut indexed = IndexedTrrReader::new_with(
             Cursor::new(bytes),
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 limits: TrajectoryIoLimits::default(),
                 source_label: Some("memory.trr".into()),
                 ..Default::default()
@@ -393,10 +392,10 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
 #[test]
 fn trr_exact_frame_and_index_limits_still_allow_clean_eof() {
     let topology = topology();
-    let mut writer = TrrWriter::new(
+    let mut writer = TrrWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("exact-limit.trr".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
         },
@@ -415,10 +414,10 @@ fn trr_exact_frame_and_index_limits_still_allow_clean_eof() {
         max_index_bytes: 2 * std::mem::size_of::<u64>(),
         ..Default::default()
     };
-    let mut reader = TrrReader::new(
+    let mut reader = TrrReader::new_with(
         Cursor::new(bytes.clone()),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: limits.clone(),
             source_label: Some("exact-limit.trr".into()),
             ..Default::default()
@@ -430,10 +429,10 @@ fn trr_exact_frame_and_index_limits_still_allow_clean_eof() {
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(!reader.read_next(&mut buffer).unwrap());
 
-    let indexed = IndexedTrrReader::new(
+    let indexed = IndexedTrrReader::new_with(
         Cursor::new(bytes),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits,
             source_label: Some("exact-index-limit.trr".into()),
             ..Default::default()
@@ -446,10 +445,10 @@ fn trr_exact_frame_and_index_limits_still_allow_clean_eof() {
 #[test]
 fn indexed_trr_restoration_failure_does_not_publish_or_change_destination() {
     let topology = topology();
-    let mut writer = TrrWriter::new(
+    let mut writer = TrrWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("restore-failure.trr".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
         },
@@ -462,10 +461,10 @@ fn indexed_trr_restoration_failure_does_not_publish_or_change_destination() {
         .write_frame(populated_frame(&topology, 1.0, 1).view(&topology))
         .unwrap();
     let (stream, control) = RestoreSeekFailure::new(writer.finish().unwrap().into_inner());
-    let mut indexed = IndexedTrrReader::new(
+    let mut indexed = IndexedTrrReader::new_with(
         stream,
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("restore-failure.trr".into()),
             ..Default::default()
@@ -488,10 +487,10 @@ fn indexed_trr_restoration_failure_does_not_publish_or_change_destination() {
 #[test]
 fn trr_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
     let topology = topology();
-    let mut writer = TrrWriter::new(
+    let mut writer = TrrWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("guarded.trr".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
         },
@@ -507,10 +506,10 @@ fn trr_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
     let bytes = writer.finish().unwrap().into_inner();
 
     let (stream, control) = GuardedCursor::new(bytes.clone(), second_offset);
-    let mut reader = TrrReader::new(
+    let mut reader = TrrReader::new_with(
         stream,
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits {
                 max_frames: 1,
                 ..Default::default()
@@ -544,10 +543,10 @@ fn trr_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
         },
     ] {
         let (stream, control) = GuardedCursor::new(bytes.clone(), second_offset);
-        let error = IndexedTrrReader::new(
+        let error = IndexedTrrReader::new_with(
             stream,
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 limits,
                 source_label: Some("guarded-index.trr".into()),
                 ..Default::default()
@@ -568,10 +567,10 @@ fn trr_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
 fn trr_lambda_policy_and_writer_contract_are_explicit() {
     let topology = topology();
     let mut frame = populated_frame(&topology, 0.0, 0);
-    let mut writer = TrrWriter::new(
+    let mut writer = TrrWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("zero.trr".into()),
             ..TrajectoryWriteOptions::from(TrrWriteOptions {
                 lambda_policy: TrrLambdaPolicy::RequireZero,
@@ -595,10 +594,10 @@ fn trr_lambda_policy_and_writer_contract_are_explicit() {
     frame.properties_mut().owner_mut().clear();
     writer.write_frame(frame.view(&topology)).unwrap();
     let bytes = writer.finish().unwrap().into_inner();
-    let mut reader = TrrReader::new(
+    let mut reader = TrrReader::new_with(
         Cursor::new(bytes),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("zero.trr".into()),
             ..TrajectoryOpenOptions::from(TrrReadOptions {
@@ -616,10 +615,10 @@ fn trr_lambda_policy_and_writer_contract_are_explicit() {
 #[test]
 fn trr_malformed_sizes_truncation_limits_and_eof_are_transactional() {
     let topology = topology();
-    let mut writer = TrrWriter::new(
+    let mut writer = TrrWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("memory.trr".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
         },
@@ -633,10 +632,10 @@ fn trr_malformed_sizes_truncation_limits_and_eof_are_transactional() {
 
     let mut invalid_size = valid.clone();
     invalid_size[52..56].copy_from_slice(&5_i32.to_be_bytes());
-    let error = TrrReader::new(
+    let error = TrrReader::new_with(
         Cursor::new(invalid_size),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("size.trr".into()),
             ..Default::default()
@@ -651,10 +650,10 @@ fn trr_malformed_sizes_truncation_limits_and_eof_are_transactional() {
 
     let mut truncated = valid.clone();
     truncated.pop();
-    let mut reader = TrrReader::new(
+    let mut reader = TrrReader::new_with(
         Cursor::new(truncated),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("truncated.trr".into()),
             ..Default::default()
@@ -678,10 +677,10 @@ fn trr_malformed_sizes_truncation_limits_and_eof_are_transactional() {
         max_frame_bytes: 128,
         ..Default::default()
     };
-    let mut reader = TrrReader::new(
+    let mut reader = TrrReader::new_with(
         Cursor::new(valid),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits,
             source_label: Some("limited.trr".into()),
             ..Default::default()
@@ -703,10 +702,10 @@ fn trr_triplet_fields_reject_nonfinite_input_without_publishing_partial_frames()
         (TrrScalarPrecision::Float64, 8),
     ] {
         let first = populated_frame(&topology, 0.0, 0);
-        let mut writer = TrrWriter::new(
+        let mut writer = TrrWriter::new_with(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("triplets.trr".into()),
                 ..TrajectoryWriteOptions::from(TrrWriteOptions {
                     precision,
@@ -727,10 +726,10 @@ fn trr_triplet_fields_reject_nonfinite_input_without_publishing_partial_frames()
                 TrrScalarPrecision::Float64 => f64::NAN.to_be_bytes().to_vec(),
             };
             invalid[offset..offset + width].copy_from_slice(&nan);
-            let mut reader = TrrReader::new(
+            let mut reader = TrrReader::new_with(
                 Cursor::new(invalid),
                 Arc::clone(&topology),
-                TrajectoryOpenOptions {
+                &TrajectoryOpenOptions {
                     source_label: Some("triplets.trr".into()),
                     ..Default::default()
                 },
@@ -761,10 +760,10 @@ fn trr_triplet_fields_reject_nonfinite_input_without_publishing_partial_frames()
                 .unwrap(),
             _ => unreachable!(),
         }
-        let mut writer = TrrWriter::new(
+        let mut writer = TrrWriter::new_with(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("triplets.trr".into()),
                 ..TrajectoryWriteOptions::from(TrrWriteOptions {
                     precision: TrrScalarPrecision::Float32,
@@ -791,10 +790,10 @@ fn trr_triplet_fields_reject_nonfinite_input_without_publishing_partial_frames()
 #[test]
 fn trr_writer_validates_the_complete_frame_before_writing_its_header() {
     let topology = topology();
-    let mut writer = TrrWriter::new(
+    let mut writer = TrrWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("late-invalid.trr".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
         },
@@ -830,10 +829,10 @@ fn indexed_trr_accepts_per_frame_precision_and_verifies_both_payloads() {
         (TrrScalarPrecision::Float32, 0.0, 0),
         (TrrScalarPrecision::Float64, 1.0, 1),
     ] {
-        let mut writer = TrrWriter::new(
+        let mut writer = TrrWriter::new_with(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("mixed.trr".into()),
                 ..TrajectoryWriteOptions::from(TrrWriteOptions {
                     precision,
@@ -846,10 +845,10 @@ fn indexed_trr_accepts_per_frame_precision_and_verifies_both_payloads() {
         writer.write_frame(frame.view(&topology)).unwrap();
         combined.extend(writer.finish().unwrap().into_inner());
     }
-    let mut reader = IndexedTrrReader::new(
+    let mut reader = IndexedTrrReader::new_with(
         Cursor::new(combined),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("mixed.trr".into()),
             ..Default::default()
@@ -865,10 +864,10 @@ fn indexed_trr_accepts_per_frame_precision_and_verifies_both_payloads() {
 #[test]
 fn indexed_trr_addresses_frames_from_the_stream_position_it_was_opened_at() {
     let topology = topology();
-    let mut writer = TrrWriter::new(
+    let mut writer = TrrWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("memory.trr".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
         },
@@ -881,12 +880,7 @@ fn indexed_trr_addresses_frames_from_the_stream_position_it_was_opened_at() {
     }
     let bytes = writer.finish().unwrap().into_inner();
     let expected = support::read_all(
-        &mut TrrReader::new(
-            Cursor::new(bytes.clone()),
-            Arc::clone(&topology),
-            TrrReadOptions::default(),
-        )
-        .unwrap(),
+        &mut TrrReader::new(Cursor::new(bytes.clone()), Arc::clone(&topology)).unwrap(),
     );
     assert_eq!(
         expected
@@ -895,12 +889,8 @@ fn indexed_trr_addresses_frames_from_the_stream_position_it_was_opened_at() {
             .collect::<Vec<_>>(),
         [Some(0), Some(1), Some(2)]
     );
-    let mut indexed = IndexedTrrReader::new(
-        support::cursor_after_leading_bytes(&bytes),
-        topology,
-        TrrReadOptions::default(),
-    )
-    .unwrap();
+    let mut indexed =
+        IndexedTrrReader::new(support::cursor_after_leading_bytes(&bytes), topology).unwrap();
     support::assert_indexes_every_frame_from_its_start(&mut indexed, &expected);
 }
 
@@ -912,10 +902,10 @@ fn format_agnostic_trr_metadata_tracks_mixed_precision_sequentially_and_indexed(
         (TrrScalarPrecision::Float32, 0.0, 0),
         (TrrScalarPrecision::Float64, 1.0, 1),
     ] {
-        let mut writer = TrrWriter::new(
+        let mut writer = TrrWriter::new_with(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("mixed-metadata.trr".into()),
                 ..TrajectoryWriteOptions::from(TrrWriteOptions {
                     precision,
@@ -943,7 +933,7 @@ fn format_agnostic_trr_metadata_tracks_mixed_precision_sequentially_and_indexed(
         ..Default::default()
     };
 
-    let mut sequential = open_trajectory(&path, Arc::clone(&topology), options.clone()).unwrap();
+    let mut sequential = open_trajectory_with(&path, Arc::clone(&topology), &options).unwrap();
     assert_eq!(
         sequential.metadata().coordinate_encoding,
         CoordinateEncoding::Lossless {
@@ -966,7 +956,8 @@ fn format_agnostic_trr_metadata_tracks_mixed_precision_sequentially_and_indexed(
         }
     );
 
-    let indexed = open_indexed_trajectory(&path, Arc::clone(&topology), options.into()).unwrap();
+    let indexed =
+        open_indexed_trajectory_with(&path, Arc::clone(&topology), &options.into()).unwrap();
     assert_eq!(
         indexed.metadata().coordinate_encoding,
         CoordinateEncoding::Lossless {
@@ -989,10 +980,10 @@ fn independently_generated_mdanalysis_trr_preserves_all_supported_fields() {
         actual_digest,
         "ff960f93b192e71f9b8962a7f8fe70c0aae23fd842e15aa65f3d3fd26a6b07c0"
     );
-    let mut reader = TrrReader::new(
+    let mut reader = TrrReader::new_with(
         Cursor::new(fixture),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("mdanalysis-2.9.0-three-atoms.trr".into()),
             ..Default::default()
@@ -1074,10 +1065,10 @@ fn trr_zero_box_reads_as_a_frame_without_a_cell_under_the_no_cell_policy() {
     let mut bytes = raw_frame(0, Some([0.0; 9]), true, false);
     bytes.extend(raw_frame(1, None, true, false));
 
-    let mut strict = TrrReader::new(
+    let mut strict = TrrReader::new_with(
         Cursor::new(bytes.clone()),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             source_label: Some("zero-box.trr".into()),
             ..Default::default()
         },
@@ -1095,10 +1086,10 @@ fn trr_zero_box_reads_as_a_frame_without_a_cell_under_the_no_cell_policy() {
         zero_box: ZeroBoxPolicy::NoCell,
         ..Default::default()
     });
-    let mut reader = TrrReader::new(
+    let mut reader = TrrReader::new_with(
         Cursor::new(bytes.clone()),
         Arc::clone(&topology),
-        options.clone(),
+        &options.clone(),
     )
     .unwrap();
     let mut buffer = Geometry::default();
@@ -1107,7 +1098,7 @@ fn trr_zero_box_reads_as_a_frame_without_a_cell_under_the_no_cell_policy() {
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(!reader.read_next(&mut buffer).unwrap());
 
-    let mut indexed = IndexedTrrReader::new(Cursor::new(bytes), topology, options).unwrap();
+    let mut indexed = IndexedTrrReader::new_with(Cursor::new(bytes), topology, &options).unwrap();
     assert_eq!(indexed.frame_count(), Some(2));
     indexed.read_frame(0, &mut buffer).unwrap();
     assert!(buffer.cell().is_none());
@@ -1125,10 +1116,10 @@ fn trr_frames_without_positions_are_skipped_when_the_options_report_them() {
     bytes.extend(raw_frame(15, None, true, true));
     bytes.extend(raw_frame(20, None, false, true));
 
-    let mut strict = TrrReader::new(
+    let mut strict = TrrReader::new_with(
         Cursor::new(bytes.clone()),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             source_label: Some("velocities.trr".into()),
             ..Default::default()
         },
@@ -1145,14 +1136,7 @@ fn trr_frames_without_positions_are_skipped_when_the_options_report_them() {
     assert!(error.to_string().contains("The frame has no positions."));
     let leading = raw_frame(5, None, false, true);
     assert_eq!(
-        codec_kind(
-            &TrrReader::new(
-                Cursor::new(leading),
-                Arc::clone(&topology),
-                TrajectoryOpenOptions::default()
-            )
-            .unwrap_err()
-        ),
+        codec_kind(&TrrReader::new(Cursor::new(leading), Arc::clone(&topology)).unwrap_err()),
         Some(TrajectoryIoErrorKind::UnsupportedVariant)
     );
 
@@ -1160,10 +1144,10 @@ fn trr_frames_without_positions_are_skipped_when_the_options_report_them() {
         frames_without_positions: UnsupportedContent::Report,
         ..Default::default()
     });
-    let mut reader = TrrReader::new(
+    let mut reader = TrrReader::new_with(
         Cursor::new(bytes.clone()),
         Arc::clone(&topology),
-        options.clone(),
+        &options.clone(),
     )
     .unwrap();
     let mut steps = Vec::new();
@@ -1177,10 +1161,10 @@ fn trr_frames_without_positions_are_skipped_when_the_options_report_them() {
     // Each frame keeps its own velocities: component 1 is the step plus 1.
     assert!((velocities[1] / velocities[0] - 16.0).abs() < 1e-9);
 
-    let mut indexed = IndexedTrrReader::new(
+    let mut indexed = IndexedTrrReader::new_with(
         Cursor::new(bytes.clone()),
         Arc::clone(&topology),
-        options.clone(),
+        &options.clone(),
     )
     .unwrap();
     assert_eq!(indexed.frame_count(), Some(2));
@@ -1196,7 +1180,7 @@ fn trr_frames_without_positions_are_skipped_when_the_options_report_them() {
         std::process::id()
     ));
     fs::write(&path, &bytes).unwrap();
-    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options.into());
+    let reader = open_indexed_trajectory_with(&path, Arc::clone(&topology), &options.into());
     fs::remove_file(&path).unwrap();
     let reader = reader.unwrap();
     assert_eq!(reader.frame_count(), Some(2));
@@ -1227,19 +1211,19 @@ fn trr_frames_without_positions_count_against_the_frame_limit() {
     };
 
     // Four frames in the file fit a limit of four.
-    let mut reader = TrrReader::new(
+    let mut reader = TrrReader::new_with(
         Cursor::new(bytes.clone()),
         Arc::clone(&topology),
-        options(4),
+        &options(4),
     )
     .unwrap();
     let mut buffer = Geometry::default();
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(!reader.read_next(&mut buffer).unwrap());
-    let mut indexed = IndexedTrrReader::new(
+    let mut indexed = IndexedTrrReader::new_with(
         Cursor::new(bytes.clone()),
         Arc::clone(&topology),
-        options(4),
+        &options(4),
     )
     .unwrap();
     assert_eq!(indexed.frame_count(), Some(1));
@@ -1248,14 +1232,14 @@ fn trr_frames_without_positions_count_against_the_frame_limit() {
 
     // With a limit of two, both readers stop before the third frame.
     let (stream, control) = GuardedCursor::new(bytes.clone(), third_offset);
-    let mut reader = TrrReader::new(stream, Arc::clone(&topology), options(2)).unwrap();
+    let mut reader = TrrReader::new_with(stream, Arc::clone(&topology), &options(2)).unwrap();
     assert_eq!(
         codec_kind(&reader.read_next(&mut buffer).unwrap_err()),
         Some(TrajectoryIoErrorKind::LimitExceeded)
     );
     assert!(!control.violated());
     let (stream, control) = GuardedCursor::new(bytes, third_offset);
-    let error = IndexedTrrReader::new(stream, Arc::clone(&topology), options(2))
+    let error = IndexedTrrReader::new_with(stream, Arc::clone(&topology), &options(2))
         .err()
         .unwrap();
     assert_eq!(
@@ -1287,7 +1271,8 @@ fn trr_frames_without_positions_after_a_full_index_need_no_entry() {
     let path =
         std::env::temp_dir().join(format!("kekule-trr-full-index-{}.trr", std::process::id()));
     fs::write(&path, &bytes).unwrap();
-    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options.clone().into());
+    let reader =
+        open_indexed_trajectory_with(&path, Arc::clone(&topology), &options.clone().into());
     fs::remove_file(&path).unwrap();
     let reader = reader.unwrap();
     assert_eq!(reader.frame_count(), Some(1));
@@ -1298,7 +1283,7 @@ fn trr_frames_without_positions_after_a_full_index_need_no_entry() {
 
     // A further frame with positions needs the entry the index lacks.
     bytes.extend(raw_frame(10, None, true, true));
-    let error = IndexedTrrReader::new(Cursor::new(bytes), Arc::clone(&topology), options)
+    let error = IndexedTrrReader::new_with(Cursor::new(bytes), Arc::clone(&topology), &options)
         .err()
         .unwrap();
     assert_eq!(
@@ -1324,20 +1309,20 @@ fn a_cancelled_trr_scan_stops_in_frames_without_positions() {
     let polls = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&polls);
     let cancellation = Cancellation::new(move || counted.fetch_add(1, Ordering::Relaxed) >= 2);
-    let cancelled = open_indexed_trajectory(
+    let cancelled = open_indexed_trajectory_with(
         &path,
         Arc::clone(&topology),
-        IndexedOpenOptions {
+        &IndexedOpenOptions {
             open: skipping_options(),
             cancellation: Some(cancellation),
             ..Default::default()
         },
     );
     let never = Cancellation::new(|| false);
-    let finished = open_indexed_trajectory(
+    let finished = open_indexed_trajectory_with(
         &path,
         Arc::clone(&topology),
-        IndexedOpenOptions {
+        &IndexedOpenOptions {
             open: skipping_options(),
             cancellation: Some(never),
             ..Default::default()
@@ -1374,7 +1359,8 @@ fn a_growing_trr_with_a_full_index_keeps_an_unfinished_tail_pending() {
         let mut bytes = complete.clone();
         bytes.extend(&tail[..cut]);
         fs::write(&path, &bytes).unwrap();
-        let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options.clone().into());
+        let reader =
+            open_indexed_trajectory_with(&path, Arc::clone(&topology), &options.clone().into());
         opened.push((
             cut,
             reader.map(|reader| (reader.frame_count(), reader.pending_byte_count())),
@@ -1401,15 +1387,15 @@ fn a_trr_reopened_from_its_index_keeps_the_frames_without_positions_it_covers() 
     };
     let path = std::env::temp_dir().join(format!("kekule-trr-reopened-{}.trr", std::process::id()));
     fs::write(&path, &bytes).unwrap();
-    let index = open_indexed_trajectory(&path, Arc::clone(&topology), limited(3).into())
+    let index = open_indexed_trajectory_with(&path, Arc::clone(&topology), &limited(3).into())
         .unwrap()
         .to_frame_index()
         .to_bytes();
     let reopen = |options: TrajectoryOpenOptions| {
-        open_indexed_trajectory(
+        open_indexed_trajectory_with(
             &path,
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 frame_index: Some(index.as_slice().into()),
                 ..options
             }
@@ -1430,13 +1416,14 @@ fn a_trr_reopened_from_its_index_keeps_the_frames_without_positions_it_covers() 
     // limit below the three frames it covers refuses it as it fails a scan.
     let strict = reopen(TrajectoryOpenOptions::default()).err();
     let covered = [
-        open_indexed_trajectory(&path, Arc::clone(&topology), limited(2).into()).err(),
+        open_indexed_trajectory_with(&path, Arc::clone(&topology), &limited(2).into()).err(),
         reopen(limited(2)).err(),
     ];
     // A frame appended past the limit fails the reopen as it fails a scan.
     bytes.extend(raw_frame(15, None, true, true));
     fs::write(&path, &bytes).unwrap();
-    let scanned = open_indexed_trajectory(&path, Arc::clone(&topology), limited(3).into()).err();
+    let scanned =
+        open_indexed_trajectory_with(&path, Arc::clone(&topology), &limited(3).into()).err();
     let grown = reopen(limited(3)).err();
     fs::remove_file(&path).unwrap();
     assert_eq!(reopened.unwrap(), (true, Some(10)));
@@ -1470,9 +1457,10 @@ fn a_shared_indexed_trr_trajectory_refreshes_with_the_frames_its_index_skipped()
         },
         ..skipping_options()
     };
-    let mut trajectory = open_indexed_trajectory(&path, Arc::clone(&topology), options.into())
-        .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
-        .unwrap();
+    let mut trajectory =
+        open_indexed_trajectory_with(&path, Arc::clone(&topology), &options.into())
+            .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
+            .unwrap();
     let shared = trajectory.clone();
     bytes.extend(raw_frame(10, None, true, true));
     fs::write(&path, &bytes).unwrap();
@@ -1491,12 +1479,7 @@ fn trr_steps_read_as_the_unsigned_low_32_bits_gromacs_writes() {
     let mut bytes = raw_frame(i32::MAX, None, true, false);
     bytes.extend(raw_frame(i32::MIN, None, true, false));
     bytes.extend(raw_frame(-1, None, true, false));
-    let mut reader = TrrReader::new(
-        Cursor::new(bytes),
-        Arc::clone(&topology),
-        TrajectoryOpenOptions::default(),
-    )
-    .unwrap();
+    let mut reader = TrrReader::new(Cursor::new(bytes), Arc::clone(&topology)).unwrap();
     let mut buffer = Geometry::default();
     let mut steps = Vec::new();
     while reader.read_next(&mut buffer).unwrap() {
@@ -1506,10 +1489,10 @@ fn trr_steps_read_as_the_unsigned_low_32_bits_gromacs_writes() {
 
     for (step, written) in [(u64::from(u32::MAX), Some(-1_i32)), (1 << 32, None)] {
         let frame = populated_frame(&topology, 0.0, step);
-        let mut writer = TrrWriter::new(
+        let mut writer = TrrWriter::new_with(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions::from(TrrWriteOptions::default()),
+            &TrajectoryWriteOptions::from(TrrWriteOptions::default()),
         )
         .unwrap();
         match written {
@@ -1547,10 +1530,10 @@ fn trr_writer_refuses_cells_outside_the_gromacs_orientation() {
         )
         .unwrap(),
     ));
-    let mut writer = TrrWriter::new(
+    let mut writer = TrrWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("rotated.trr".into()),
             ..TrajectoryWriteOptions::from(TrrWriteOptions::default())
         },

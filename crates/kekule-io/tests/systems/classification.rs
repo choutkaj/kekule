@@ -79,9 +79,7 @@ fn first_class(topology: &Topology) -> MoleculeClass {
 
 #[test]
 fn ordinary_connected_molecule_defaults_to_small_molecule() {
-    let molecule = kekule_chem::smiles::read("CCO", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = kekule_chem::smiles::read("CCO").unwrap();
     let (topology, residue) = one_residue_topology(&molecule, "UNL");
     let molecule = topology.molecules().next().unwrap();
     assert_eq!(molecule.class(), MoleculeClass::SmallMolecule);
@@ -204,9 +202,7 @@ fn append_preserves_class_and_structural_subset_reinfers() {
         .map(|residue| residue.class())
         .collect::<Vec<_>>();
     let mut editor = Arc::try_unwrap(source).unwrap().into_editor();
-    let ligand = kekule_chem::smiles::read("CCO", &Default::default())
-        .unwrap()
-        .topology;
+    let ligand = kekule_chem::smiles::read("CCO").unwrap();
     editor.append(&ligand).unwrap();
     let (appended, _) = editor.finish().unwrap();
     assert_eq!(first_class(&appended), existing_class);
@@ -337,26 +333,24 @@ fn typed_class_selections_select_molecules_and_residues() {
 
 #[test]
 fn generic_mmcif_writing_maps_canonical_protein_water_and_small_molecule_classes() {
-    let molecule = kekule_chem::smiles::read("CC", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = kekule_chem::smiles::read("CC").unwrap();
     let count = molecule.atom_count();
     let structure = Structure::new(molecule, Positions::zeros(count)).unwrap();
-    let written = kekule_io::mmcif::write([&structure], Default::default())
+    let written = kekule_io::mmcif::write([&structure])
         .map(|(text, _)| text)
         .unwrap();
     assert!(written.contains("1 non-polymer"));
 
     let (protein, _) = linear_residue_topology(&["ALA", "GLY"], ("N", "C"));
     let protein = Structure::new(protein, Positions::zeros(4)).unwrap();
-    let written = kekule_io::mmcif::write([&protein], Default::default())
+    let written = kekule_io::mmcif::write([&protein])
         .map(|(text, _)| text)
         .unwrap();
     assert!(written.contains("1 polymer"));
 
     let (water, _) = one_residue_topology(&single_atom(atom("O")), "HOH");
     let water = Structure::new(water, Positions::zeros(1)).unwrap();
-    let written = kekule_io::mmcif::write([&water], Default::default())
+    let written = kekule_io::mmcif::write([&water])
         .map(|(text, _)| text)
         .unwrap();
     assert!(written.contains("1 water"));
@@ -364,12 +358,8 @@ fn generic_mmcif_writing_maps_canonical_protein_water_and_small_molecule_classes
 
 #[test]
 fn readme_combined_structure_workflow_needs_no_mmcif_classification_sidecar() {
-    let first = kekule_chem::smiles::read("CC", &Default::default())
-        .unwrap()
-        .topology;
-    let second = kekule_chem::smiles::read("CO", &Default::default())
-        .unwrap()
-        .topology;
+    let first = kekule_chem::smiles::read("CC").unwrap();
+    let second = kekule_chem::smiles::read("CO").unwrap();
     let mut editor = TopologyEditor::new();
     let first_map = editor.append(&first).unwrap();
     let second_map = editor.append(&second).unwrap();
@@ -389,7 +379,7 @@ fn readme_combined_structure_workflow_needs_no_mmcif_classification_sidecar() {
     let count = topology.atom_count();
     let combined = Structure::new(topology, Positions::zeros(count)).unwrap();
     let mut output = Vec::new();
-    kekule_io::mmcif::write_to(&mut output, [&combined], Default::default()).unwrap();
+    kekule_io::mmcif::write_to(&mut output, [&combined]).unwrap();
     // Two non-polymer entities, whose `MOL` component shares one table.
     let output = String::from_utf8(output).unwrap();
     let entities = output

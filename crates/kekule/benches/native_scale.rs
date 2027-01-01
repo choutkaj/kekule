@@ -113,7 +113,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let structure = merged_copies(&path, copies)?;
     let built = start.elapsed();
     let topology = structure.topology();
-    let bytes = native::write(&structure, NativeWriteOptions::default())?.0;
+    let bytes = native::write(&structure)?.0;
     println!(
         "informational only; target={}-{}; {copies} copies built in {:.1} s: atoms={}; \
          residues={}; chains={}; molecules={}; unique molecules={}; bytes={}; \
@@ -145,9 +145,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// takes fresh chain identifiers.
 fn merged_copies(path: &str, copies: usize) -> Result<Structure, Box<dyn Error>> {
     let text = std::fs::read_to_string(path)?;
-    let copy = mmcif::parse_str(&text, Default::default())?
-        .interpret(Default::default())?
-        .into_structure();
+    let copy = mmcif::parse(&text)?.interpret()?.into_structure();
     let source = copy.topology();
     let mut editor = TopologyEditor::new();
     let mut appended = Vec::with_capacity(copies);
@@ -312,14 +310,16 @@ fn round(
 ) -> Result<(), Box<dyn Error>> {
     let write = NativeWriteOptions::default();
     let read = NativeReadOptions::default();
-    let bytes = rows[0].measure(mode, || Ok(native::write(structure.topology(), write)?.0))?;
-    let decoded = rows[1].measure(mode, || Ok(native::read(bytes.as_slice(), read)?))?;
+    let bytes = rows[0].measure(mode, || {
+        Ok(native::write_with(structure.topology(), &write)?.0)
+    })?;
+    let decoded = rows[1].measure(mode, || Ok(native::read_with(bytes.as_slice(), &read)?))?;
     drop(black_box(decoded));
     drop(bytes);
-    let bytes = rows[2].measure(mode, || Ok(native::write(structure, write)?.0))?;
-    let decoded = rows[3].measure(mode, || Ok(native::read(bytes.as_slice(), read)?))?;
+    let bytes = rows[2].measure(mode, || Ok(native::write_with(structure, &write)?.0))?;
+    let decoded = rows[3].measure(mode, || Ok(native::read_with(bytes.as_slice(), &read)?))?;
     let decoded = check(decoded, structure)?;
-    let again = rows[4].measure(mode, || Ok(native::write(&decoded, write)?.0))?;
+    let again = rows[4].measure(mode, || Ok(native::write_with(&decoded, &write)?.0))?;
     if again != bytes {
         return Err("writing the read structure changed its bytes".into());
     }
@@ -327,7 +327,7 @@ fn round(
     drop((bytes, again));
     rows[5].measure(mode, || write_file(file, structure.into()))?;
     let decoded = rows[6].measure(mode, || {
-        Ok(native::read(BufReader::new(File::open(file)?), read)?)
+        Ok(native::read_with(BufReader::new(File::open(file)?), &read)?)
     })?;
     drop(black_box(decoded));
     Ok(())
@@ -335,7 +335,7 @@ fn round(
 
 fn write_file(file: &Path, source: NativeSource<'_>) -> Result<(), Box<dyn Error>> {
     let mut writer = BufWriter::new(File::create(file)?);
-    native::write_to(&mut writer, source, NativeWriteOptions::default())?;
+    native::write_to(&mut writer, source)?;
     writer.flush()?;
     Ok(())
 }

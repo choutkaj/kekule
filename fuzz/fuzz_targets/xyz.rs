@@ -4,7 +4,7 @@ use std::io::Cursor;
 
 use kekule::diagnostics::{FormatErrorDetail, UnsupportedContent};
 use kekule::structure::Geometry;
-use kekule::xyz::{read, XyzFrameSelection, XyzReadOptions};
+use kekule::xyz::{read_record_with, XyzFrameSelection, XyzReadOptions};
 use kekule_traj::io::xyz::{XyzReadOptions as XyzStreamOptions, XyzReader};
 use kekule_traj::TrajectoryReader;
 use libfuzzer_sys::fuzz_target;
@@ -23,7 +23,7 @@ fuzz_target!(|data: &[u8]| {
         max_atom_records: 4 * 1024,
         ..XyzReadOptions::default()
     };
-    let Ok(first) = read(input, &options(XyzFrameSelection::First)) else {
+    let Ok(first) = read_record_with(input, &options(XyzFrameSelection::First)) else {
         return;
     };
     let topology = first.structure.shared_topology();
@@ -32,12 +32,12 @@ fuzz_target!(|data: &[u8]| {
 
     // The input parsed, so frame selection alone decides what else reads:
     // the only frame reads as the first does.
-    let second = read(input, &options(XyzFrameSelection::Index(1)));
+    let second = read_record_with(input, &options(XyzFrameSelection::Index(1)));
     let single = matches!(
         &second,
         Err(error) if matches!(error.detail(), Some(FormatErrorDetail::UnknownRequestedModel { .. }))
     );
-    let required = read(input, &options(XyzFrameSelection::RequireSingle));
+    let required = read_record_with(input, &options(XyzFrameSelection::RequireSingle));
     assert_eq!(required.is_ok(), single);
     if let Ok(required) = required {
         // Each read builds its own topology, and structures of two
@@ -56,13 +56,14 @@ fuzz_target!(|data: &[u8]| {
 
     // The frames stream against the first frame's topology with the same
     // grammar.
-    let Ok(mut reader) = XyzReader::new(
+    let Ok(mut reader) = XyzReader::new_with(
         Cursor::new(data),
         topology,
-        XyzStreamOptions {
+        &XyzStreamOptions {
             extra_columns: UnsupportedContent::Report,
             ..XyzStreamOptions::default()
-        },
+        }
+        .into(),
     ) else {
         return;
     };
@@ -71,7 +72,8 @@ fuzz_target!(|data: &[u8]| {
         match reader.read_next(&mut frame) {
             Ok(true) => {
                 assert_eq!(frame.positions().len(), first.structure.positions().len());
-                if let Ok(read) = read(input, &options(XyzFrameSelection::Index(index))) {
+                if let Ok(read) = read_record_with(input, &options(XyzFrameSelection::Index(index)))
+                {
                     assert_eq!(read.frame, index);
                     assert_eq!(read.structure.positions().len(), frame.positions().len());
                 }

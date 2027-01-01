@@ -202,14 +202,14 @@ impl GasteigerCharges {
 ///   can change a charge in its last bits.
 ///
 /// ```
-/// use kekule::charges::{gasteiger_charges, GasteigerOptions};
+/// use kekule::charges::{gasteiger_charges_with, GasteigerOptions};
 ///
 /// // One iteration of methane by hand: carbon's 7.98 V against hydrogen's
 /// // 7.17 V, over hydrogen's ionization term of 20.02 V, damped by half.
-/// let methane = kekule::smiles::read("C", &Default::default())?.topology;
+/// let methane = kekule::smiles::read("C")?;
 /// let perception = kekule::perception::Perception::of(&methane)?;
 /// let methane = kekule::perception::Perceived::new(&methane, &perception)?;
-/// let charges = gasteiger_charges(methane, GasteigerOptions { iterations: 1 })?;
+/// let charges = gasteiger_charges_with(methane, &GasteigerOptions { iterations: 1 })?;
 /// let carbon = -4.0 * 0.81 / 20.02 * 0.5;
 /// assert!((charges.atom_charges[0] - carbon).abs() < 1e-12);
 /// assert!((charges.implicit_hydrogen_charges[0] + carbon).abs() < 1e-12);
@@ -224,9 +224,18 @@ impl GasteigerCharges {
 ///   one metal endpoint.
 /// - [`Unparameterized`](crate::diagnostics::ChemistryErrorKind::Unparameterized)
 ///   for atoms without a row, as above.
-pub fn gasteiger_charges(
+pub fn gasteiger_charges(molecule: Perceived<'_>) -> Result<GasteigerCharges, ChemistryError> {
+    gasteiger_charges_with(molecule, &Default::default())
+}
+
+/// [`gasteiger_charges()`] under `options`.
+///
+/// # Errors
+///
+/// As [`gasteiger_charges()`].
+pub fn gasteiger_charges_with(
     molecule: Perceived<'_>,
-    options: GasteigerOptions,
+    options: &GasteigerOptions,
 ) -> Result<GasteigerCharges, ChemistryError> {
     let hybridizations = atom_hybridizations(molecule)?;
     let conjugation = molecule
@@ -451,7 +460,7 @@ impl Gasteiger {
         if !implicit.is_empty() {
             return Err(implicit_hydrogens(implicit.into_boxed_slice()));
         }
-        gasteiger_charges(copy, self.options)
+        gasteiger_charges_with(copy, &self.options)
             .map(|charges| charges.atom_charges)
             .map_err(|error| error.mapped(atoms, molecule.bonds()))
     }

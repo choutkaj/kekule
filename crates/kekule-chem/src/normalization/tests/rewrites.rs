@@ -262,12 +262,12 @@ fn aromatic_smiles_is_localized_during_interpretation_then_perceived() {
     );
 
     let mut perception = Perception::empty(&molecule);
-    valence_api::perceive_valence(&molecule, &mut perception, Default::default())
+    valence_api::perceive_valence(&molecule, &mut perception, &Default::default())
         .expect("localized valence should be perceived");
     aromaticity_api::perceive_aromaticity(
         &molecule,
         &mut perception,
-        AromaticityOptions::default(),
+        &AromaticityOptions::default(),
     )
     .expect("localized aromaticity should be perceived");
 
@@ -326,7 +326,7 @@ fn normalization_does_not_invent_large_oxohalogen_charges() {
         assert!(valence_api::perceive_valence(
             &molecule,
             &mut Perception::empty(&molecule),
-            Default::default(),
+            &Default::default(),
         )
         .is_err());
     }

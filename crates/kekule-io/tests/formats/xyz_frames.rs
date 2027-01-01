@@ -258,9 +258,7 @@ fn xyz_detection_needs_a_count_a_comment_and_a_known_element() {
 
 #[test]
 fn frames_streamed_one_by_one_read_back_through_the_grammar() {
-    let topology = smiles::read("[H]O[H]", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read("[H]O[H]").unwrap();
     let points = [
         Point3::new(0.1, 0.0, 0.0),
         Point3::new(0.0, 0.0, 0.0),
@@ -273,7 +271,7 @@ fn frames_streamed_one_by_one_read_back_through_the_grammar() {
         ..XyzWriteOptions::default()
     };
     // A stream writes each frame with one frame writer.
-    let frames = XyzFrameWriter::new(structure.shared_topology(), options, None).unwrap();
+    let frames = XyzFrameWriter::new(structure.shared_topology(), &options, None).unwrap();
     let mut text = Vec::new();
     for _ in 0..2 {
         frames
@@ -295,7 +293,7 @@ fn frames_streamed_one_by_one_read_back_through_the_grammar() {
 
 #[test]
 fn a_streamed_frame_fails_or_reports_what_the_options_refuse() {
-    let topology = smiles::read("[He]", &Default::default()).unwrap().topology;
+    let topology = smiles::read("[He]").unwrap();
     let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0)]).unwrap();
     let mut structure = Structure::new(topology, positions).unwrap();
     structure.geometry_mut().set_cell(Some(
@@ -303,7 +301,7 @@ fn a_streamed_frame_fails_or_reports_what_the_options_refuse() {
     ));
     // The default options fail on every cell, and nothing is written.
     let mut text = Vec::new();
-    let error = xyz::write_to(&mut text, &structure, XyzWriteOptions::default()).unwrap_err();
+    let error = xyz::write_to(&mut text, &structure).unwrap_err();
     assert_eq!(
         error.detail(),
         Some(
@@ -315,7 +313,7 @@ fn a_streamed_frame_fails_or_reports_what_the_options_refuse() {
         cell: UnrepresentablePolicy::Omit,
         ..XyzWriteOptions::default()
     };
-    let report = xyz::write_to(&mut text, &structure, omit).unwrap();
+    let report = xyz::write_to_with(&mut text, &structure, &omit).unwrap();
     assert!(
         report
             .omissions
@@ -327,7 +325,7 @@ fn a_streamed_frame_fails_or_reports_what_the_options_refuse() {
     let huge = Positions::from_nm([Point3::new(f64::MAX, 0.0, 0.0)]).unwrap();
     let structure = Structure::new(structure.shared_topology(), huge).unwrap();
     let mut text = Vec::new();
-    let error = xyz::write_to(&mut text, &structure, XyzWriteOptions::default()).unwrap_err();
+    let error = xyz::write_to(&mut text, &structure).unwrap_err();
     assert!(
         error.to_string().contains("not finite in the output unit"),
         "{error}"
@@ -338,16 +336,14 @@ fn a_streamed_frame_fails_or_reports_what_the_options_refuse() {
 #[test]
 fn a_frame_writer_reports_the_topology_once_and_each_frame_on_its_own() {
     for smiles_text in ["[He]", "CC(=O)[O-]", "C[C@H](N)O"] {
-        let topology = smiles::read(smiles_text, &Default::default())
-            .unwrap()
-            .topology;
+        let topology = smiles::read(smiles_text).unwrap();
         let positions =
             Positions::from_nm(vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()]).unwrap();
         let structure = Structure::new(topology, positions).unwrap();
-        let (text, report) = xyz::write(&structure, XyzWriteOptions::default()).unwrap();
+        let (text, report) = xyz::write(&structure).unwrap();
         let frames = XyzFrameWriter::new(
             structure.shared_topology(),
-            XyzWriteOptions::default(),
+            &XyzWriteOptions::default(),
             None,
         )
         .unwrap();
@@ -364,13 +360,13 @@ fn a_frame_writer_reports_the_topology_once_and_each_frame_on_its_own() {
         assert!(frame.is_empty(), "{frame:?}");
         assert_eq!(String::from_utf8(written).unwrap(), text);
     }
-    let bonded = smiles::read("CC", &Default::default()).unwrap().topology;
-    let frames = XyzFrameWriter::new(bonded, XyzWriteOptions::default(), None).unwrap();
+    let bonded = smiles::read("CC").unwrap();
+    let frames = XyzFrameWriter::new(bonded, &XyzWriteOptions::default(), None).unwrap();
     assert!(!frames.topology_omissions().is_empty());
 
     // A frame of another topology, or a topology without atoms, is refused.
     let other = Structure::new(
-        smiles::read("[He]", &Default::default()).unwrap().topology,
+        smiles::read("[He]").unwrap(),
         Positions::from_nm([Point3::new(0.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
@@ -393,11 +389,11 @@ fn a_frame_writer_reports_the_topology_once_and_each_frame_on_its_own() {
         Structure::new(empty, Positions::from_nm(Vec::<Point3>::new()).unwrap()).unwrap();
     let refused = XyzFrameWriter::new(
         structure.shared_topology(),
-        XyzWriteOptions::default(),
+        &XyzWriteOptions::default(),
         None,
     )
     .unwrap_err();
-    let written = xyz::write(&structure, XyzWriteOptions::default()).unwrap_err();
+    let written = xyz::write(&structure).unwrap_err();
     assert_eq!(
         refused.kind(),
         kekule_core::diagnostics::DiagnosticKind::Unsupported
@@ -410,7 +406,7 @@ fn a_frame_writer_reports_the_topology_once_and_each_frame_on_its_own() {
 
 #[test]
 fn state_policies_fail_or_omit_what_a_format_cannot_carry() {
-    let topology = smiles::read("[He]", &Default::default()).unwrap().topology;
+    let topology = smiles::read("[He]").unwrap();
     let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0)]).unwrap();
     let mut structure = Structure::new(topology, positions).unwrap();
     let view = structure.as_structure_view();
@@ -515,9 +511,7 @@ fn a_supplied_perception_makes_inferred_hydrogen_omissions_exact() {
     use kekule_io::xyz::XyzSource;
 
     // Acetate labeled with carbon-13.
-    let topology = smiles::read("[13CH3]C(=O)[O-]", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read("[13CH3]C(=O)[O-]").unwrap();
     let points = [Point3::new(0.0, 0.0, 0.0); 4];
     let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
     let omissions = |hydrogens| {
@@ -533,7 +527,7 @@ fn a_supplied_perception_makes_inferred_hydrogen_omissions_exact() {
     };
     // Without a perception the inferred counts of the carbonyl carbon and the
     // oxygens are unknown, and the methyl carbon has three fixed hydrogens.
-    let (text, report) = xyz::write(&structure, XyzWriteOptions::default()).unwrap();
+    let (text, report) = xyz::write(&structure).unwrap();
     assert_eq!(report.omissions, omissions(3));
 
     // Perceived counts are known: only the methyl carbon has hydrogens, and
@@ -541,23 +535,21 @@ fn a_supplied_perception_makes_inferred_hydrogen_omissions_exact() {
     let perception = Perception::of(structure.topology()).unwrap();
     let mut source = XyzSource::structure(&structure);
     source.perception = Some(&perception);
-    let (perceived_text, perceived) = xyz::write(source, XyzWriteOptions::default()).unwrap();
+    let (perceived_text, perceived) = xyz::write(source).unwrap();
     assert_eq!(perceived.omissions, omissions(1));
     assert_eq!(perceived_text, text);
 
     // A frame writer reads the same counts.
     let frames = XyzFrameWriter::new(
         structure.shared_topology(),
-        XyzWriteOptions::default(),
+        &XyzWriteOptions::default(),
         Some(&perception),
     )
     .unwrap();
     assert_eq!(frames.topology_omissions().omissions, omissions(1));
 
     // The perception of an equal topology built again does not fit.
-    let rebuilt = smiles::read("[13CH3]C(=O)[O-]", &Default::default())
-        .unwrap()
-        .topology;
+    let rebuilt = smiles::read("[13CH3]C(=O)[O-]").unwrap();
     let foreign = Perception::of(&rebuilt).unwrap();
     let mismatch = |error: &kekule_core::diagnostics::FormatError| {
         assert_eq!(
@@ -571,14 +563,14 @@ fn a_supplied_perception_makes_inferred_hydrogen_omissions_exact() {
     let mut source = XyzSource::structure(&structure);
     source.perception = Some(&foreign);
     assert_eq!(
-        mismatch(&xyz::write(source, XyzWriteOptions::default()).unwrap_err()),
+        mismatch(&xyz::write(source).unwrap_err()),
         Some(TopologyMismatch::Perception)
     );
     assert_eq!(
         mismatch(
             &XyzFrameWriter::new(
                 structure.shared_topology(),
-                XyzWriteOptions::default(),
+                &XyzWriteOptions::default(),
                 Some(&foreign),
             )
             .unwrap_err()

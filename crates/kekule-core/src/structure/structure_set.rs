@@ -32,7 +32,7 @@ mod error;
 /// use kekule::structure::{Geometry, Positions, StructureSet};
 /// use kekule::units::Time;
 ///
-/// let topology = kekule::smiles::read("O", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("O")?;
 /// let mut set = StructureSet::new(topology.clone());
 /// for picoseconds in [0.0, 2.0, 4.0] {
 ///     let mut geometry = Geometry::new(Positions::zeros(topology.atom_count()));
@@ -190,7 +190,7 @@ impl StructureSet {
     /// use kekule::properties::{PropertyColumn, PropertyValue};
     /// use kekule::structure::{Geometry, Positions, StructureSet};
     ///
-    /// let topology = kekule::smiles::read("O", &Default::default())?.topology;
+    /// let topology = kekule::smiles::read("O")?;
     /// // The energy of each geometry, in kJ/mol.
     /// let mut first = Geometry::new(Positions::zeros(topology.atom_count()));
     /// let value = PropertyValue::real(-1.5)?;

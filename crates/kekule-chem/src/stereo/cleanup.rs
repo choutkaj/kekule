@@ -16,7 +16,9 @@ use kekule_core::topology::BondIndex;
 use kekule_core::topology::{EditMap, Topology};
 
 mod axis_geometry;
+mod chemical;
 pub(crate) use axis_geometry::atom_is_atropisomeric_sp2_endpoint;
+pub(crate) use chemical::{chemical_stereo, ChemicalStereo};
 mod edits;
 mod eligibility;
 pub(crate) mod error;
@@ -38,11 +40,14 @@ pub(crate) use geometry::{
 };
 #[doc(hidden)]
 pub use geometry::{coordinates_contradict, tetrahedral_orientation_at};
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use perception::identity_plan;
 pub(crate) use perception::prepared as perceived_for_stereo;
 use perception::prepared;
 pub use perception::{
-    cleanup_stereo, detect_stereo_candidates, plan_stereo_cleanup, StereoCleanupReport,
-    StereoDetectionOptions,
+    cleanup_stereo, cleanup_stereo_with, detect_stereo_candidates, detect_stereo_candidates_with,
+    plan_stereo_cleanup, StereoCleanupReport, StereoDetectionOptions,
 };
 
 /// A stereogenic site found by [`detect_stereo_candidates`], with the
@@ -88,22 +93,24 @@ pub enum StereoCandidate {
 }
 
 fn tetrahedral_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
-    let mut candidates = Vec::new();
-    for center in mol.atom_ids() {
-        let Some(atom_carriers) = tetrahedral_carriers(mol, center) else {
-            continue;
-        };
-        if has_repeated_terminal_ligands(mol, center, &atom_carriers)
-            || nitrogen::exchanges_hydrogen(mol, center, &atom_carriers)
-        {
-            continue;
-        }
-        candidates.push(StereoCandidate::Tetrahedral {
-            center,
-            carriers: atom_carriers,
-        });
+    (mol.atom_ids())
+        .filter_map(|center| tetrahedral_candidate(mol, center))
+        .collect()
+}
+
+/// The tetrahedral candidate at `center` before symmetry analysis, as
+/// [`tetrahedral_candidates`] lists it.
+fn tetrahedral_candidate(mol: Perceived<'_>, center: AtomIndex) -> Option<StereoCandidate> {
+    let atom_carriers = tetrahedral_carriers(mol, center)?;
+    if has_repeated_terminal_ligands(mol, center, &atom_carriers)
+        || nitrogen::exchanges_hydrogen(mol, center, &atom_carriers)
+    {
+        return None;
     }
-    candidates
+    Some(StereoCandidate::Tetrahedral {
+        center,
+        carriers: atom_carriers,
+    })
 }
 
 /// The cumulenes with stereo before symmetry analysis: odd ones as

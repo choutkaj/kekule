@@ -14,6 +14,8 @@ use kekule_core::units::{Angle, MolarEnergy};
 
 /// Assigns DSSP secondary structure to the protein residues in `structure`.
 ///
+/// Uses the default options; [`assign_with()`] takes others.
+///
 /// Amino-acid residues, and unclassified residues with a complete backbone,
 /// are eligible without source sequence labels. Each chain uses label
 /// numbering when complete, otherwise numeric author numbering when complete,
@@ -40,10 +42,20 @@ use kekule_core::units::{Angle, MolarEnergy};
 /// With the `parallel` feature, each stage splits its atoms or residues into
 /// contiguous ranges on rayon; the result equals the single-threaded one,
 /// including the order of tied hydrogen bonds and every identifier.
-pub fn assign(
+pub fn assign(structure: &(impl AsStructureView + ?Sized)) -> Result<DsspResult, AnalysisError> {
+    assign_with(structure, &Default::default())
+}
+
+/// [`assign()`] under `options`.
+///
+/// # Errors
+///
+/// As [`assign()`].
+pub fn assign_with(
     structure: &(impl AsStructureView + ?Sized),
-    options: DsspOptions,
+    options: &DsspOptions,
 ) -> Result<DsspResult, AnalysisError> {
+    let options = *options;
     options.check()?;
     let structure = structure.as_structure_view();
     let prepared = super::kernel::Prepared::new(structure.topology());
@@ -67,11 +79,11 @@ pub fn assign(
 ///     env!("CARGO_MANIFEST_DIR"),
 ///     "/../kekule/tests/fixtures/mmcif/1AKE.cif"
 /// ))?;
-/// let structure = kekule::mmcif::parse_str(&text, Default::default())?
-///     .interpret(Default::default())?
+/// let structure = kekule::mmcif::parse(&text)?
+///     .interpret()?
 ///     .into_structure();
-/// let plan = DsspPlan::new(structure.shared_topology(), DsspOptions::default());
-/// assert_eq!(plan.assign(&structure), dssp::assign(&structure, DsspOptions::default()));
+/// let plan = DsspPlan::new(structure.shared_topology());
+/// assert_eq!(plan.assign(&structure), dssp::assign(&structure));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone)]
@@ -93,11 +105,19 @@ impl fmt::Debug for DsspPlan {
 }
 
 impl DsspPlan {
-    /// Prepares assignment of `topology`'s structures with `options`.
+    /// Prepares assignment of `topology`'s structures.
+    ///
+    /// Uses the default options; [`Self::new_with`] takes others.
     ///
     /// With the `parallel` feature, chains are prepared on rayon in ranges of
     /// near-equal atom counts; the plan equals the single-threaded one.
-    pub fn new(topology: impl Into<Arc<Topology>>, options: DsspOptions) -> Self {
+    pub fn new(topology: impl Into<Arc<Topology>>) -> Self {
+        Self::new_with(topology, &Default::default())
+    }
+
+    /// [`Self::new`] under `options`.
+    pub fn new_with(topology: impl Into<Arc<Topology>>, options: &DsspOptions) -> Self {
+        let options = *options;
         let topology = topology.into();
         let prepared = super::kernel::Prepared::new(&topology);
         Self {

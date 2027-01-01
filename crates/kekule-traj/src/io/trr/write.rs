@@ -32,6 +32,8 @@ impl<W> fmt::Debug for TrrWriter<W> {
 impl<W: Write> TrrWriter<W> {
     /// A writer of `topology` frames to `writer`. Nothing is written until the first frame.
     ///
+    /// Uses the default options; [`Self::new_with`] takes others.
+    ///
     /// # Errors
     ///
     /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when
@@ -39,12 +41,20 @@ impl<W: Write> TrrWriter<W> {
     /// [`TrajectoryIoErrorKind::Unsupported`] when the topology has no
     /// atoms, and [`TrajectoryIoErrorKind::LimitExceeded`] when it has more
     /// than `i32::MAX / 3`.
-    pub fn new(
+    pub fn new(writer: W, topology: impl Into<Arc<Topology>>) -> Result<Self, TrajectoryIoError> {
+        Self::new_with(writer, topology, &Default::default())
+    }
+
+    /// [`Self::new`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn new_with(
         writer: W,
         topology: impl Into<Arc<Topology>>,
-        options: impl Into<TrajectoryWriteOptions>,
+        options: &TrajectoryWriteOptions,
     ) -> Result<Self, TrajectoryIoError> {
-        let options = options.into();
         let source_label = options.stream_label(FORMAT);
         Self::open(writer, topology.into(), options.trr_options, source_label)
     }

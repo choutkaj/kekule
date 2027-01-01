@@ -6,12 +6,12 @@ use kekule_core::molecule::{Atom, BondOrder, Element};
 use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomIndex, ResidueIndex, Topology, TopologyEditor};
-use kekule_native::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
+use kekule_native::native::{self, NativeObject};
 
 use super::native_versions::resealed;
 
 fn read(bytes: &[u8]) -> Result<NativeObject, FormatError> {
-    native::read(bytes, NativeReadOptions::default())
+    native::read(bytes)
 }
 
 /// `count` waters in two chains whose residues and atoms repeat labels, with
@@ -91,9 +91,7 @@ fn waters_structure() -> Structure {
 
 #[test]
 fn every_truncation_and_resealed_corruption_of_a_hierarchy_fails_cleanly() {
-    let bytes = native::write(&waters_structure(), NativeWriteOptions::default())
-        .unwrap()
-        .0;
+    let bytes = native::write(&waters_structure()).unwrap().0;
     for len in 0..bytes.len() {
         let error = read(&bytes[..len]).unwrap_err();
         assert_eq!(error.format(), Format::Native);

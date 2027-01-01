@@ -25,14 +25,12 @@ fn exactly_one(topology: Topology, source: &str) -> Result<Topology, Box<dyn std
 
 /// The one molecule of a Molfile.
 fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    let topology = molfile::read(input, &Default::default())?
-        .structure
-        .shared_topology();
+    let topology = molfile::read(input)?.shared_topology();
     exactly_one(Arc::unwrap_or_clone(topology), "molfile")
 }
 
 fn read_sdf_records(input: &str) -> Result<Vec<SdfRead>, Box<dyn std::error::Error>> {
-    Ok(sdf::records(input.as_bytes(), &Default::default()).collect::<Result<_, _>>()?)
+    Ok(sdf::records(input.as_bytes()).collect::<Result<_, _>>()?)
 }
 
 trait SdfRecordTestExt {
@@ -84,15 +82,15 @@ fn v2000_ctab(atoms: &[&str], bonds: &[&str], properties: &[&str]) -> String {
 fn molfile_document_parser_validates_declared_atom_and_bond_records() {
     let invalid_atom =
         "Bad\nprogram\ncomment\n  1  0  0  0  0  0            999 V2000\natom record\nM  END\n";
-    let error = molfile::read(invalid_atom, &Default::default())
-        .expect_err("invalid atom syntax must fail parsing");
+    let error =
+        molfile::read_record(invalid_atom).expect_err("invalid atom syntax must fail parsing");
     assert_eq!(error.kind(), DiagnosticKind::Syntax);
     assert_eq!(error.location(), Some(SourceLocation::at_line(5)));
     assert_eq!(error.message(), "The line of atom 1 is malformed.");
 
     let invalid_bond = "Bad\nprogram\ncomment\n  2  1  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n    1.0000    0.0000    0.0000 C   0  0  0  0  0  0\nbond record\nM  END\n";
-    let error = molfile::read(invalid_bond, &Default::default())
-        .expect_err("invalid bond syntax must fail parsing");
+    let error =
+        molfile::read_record(invalid_bond).expect_err("invalid bond syntax must fail parsing");
     assert_eq!(error.kind(), DiagnosticKind::Syntax);
     assert_eq!(error.location(), Some(SourceLocation::at_line(7)));
     assert_eq!(error.message(), "The line of bond 1 is malformed.");
@@ -132,7 +130,7 @@ fn v2000_present_numeric_fields_must_be_numbers() {
             "The stereo field of bond 1 is not a number.",
         ),
     ] {
-        let error = molfile::read(&v2000_ctab(atoms, bonds, &[]), &Default::default()).unwrap_err();
+        let error = molfile::read_record(&v2000_ctab(atoms, bonds, &[])).unwrap_err();
         assert_eq!(
             (error.kind(), error.location(), error.message()),
             (
@@ -152,7 +150,7 @@ fn v2000_touching_coordinates_preserve_precision_and_atom_fields() {
         let source = format!(
             "coordinates\nkekule\n\n  1  0  0  0  0  0            999 V2000\n   -1.1945   -2.2790{z:10.4} F   0  5  0  0  0 15  0  0  0 17  0  0\nM  END\n"
         );
-        let interpreted = molfile::read(&source, &Default::default()).unwrap();
+        let interpreted = molfile::read_record(&source).unwrap();
         let point = interpreted
             .structure
             .positions()
@@ -186,9 +184,9 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
                 .formal_charge(),
             expected_charge
         );
-        let written = molfile::write(
+        let written = molfile::write_with(
             &parsed,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V2000,
                 ..molfile::MolfileWriteOptions::default()
             },
@@ -259,9 +257,9 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
             PropertyValue::String("line one\nline two".to_owned()),
         )
         .unwrap();
-    let mol_text = molfile::write(
+    let mol_text = molfile::write_with(
         &molecule,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V2000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -280,9 +278,9 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         data_fields: &fields,
         ..SdfRecordSource::structure(&structure)
     };
-    let sdf_text = sdf::write(
+    let sdf_text = sdf::write_with(
         [record, record],
-        sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+        &sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V2000,
             ..molfile::MolfileWriteOptions::default()
         }),

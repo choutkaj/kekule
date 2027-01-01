@@ -192,7 +192,7 @@ impl ForceField {
     ///
     /// let mut force_field = ForceField::rosemary()?;
     /// force_field.append(&ForceField::divalent_ions_opc3()?)?;
-    /// let zinc = smiles::read("[Zn+2]", &Default::default())?.topology;
+    /// let zinc = smiles::read("[Zn+2]")?;
     /// let parameters = force_field.parameterize(zinc, ChargeMethod::LibraryOnly)?;
     /// assert_eq!(parameters.charges(), &[2.0]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -986,7 +986,7 @@ fn rule<P>(n: Node<'_, '_>, size: usize, parameter: P) -> Result<Rule<P>> {
     Ok(Rule { query, parameter })
 }
 fn smirks(n: Node<'_, '_>) -> Result<QueryGraph> {
-    smarts::parse_str(attr(n, "smirks")?, Default::default()).map_err(|e| {
+    smarts::parse(attr(n, "smirks")?).map_err(|e| {
         invalid(
             format!("Cannot parse the SMIRKS pattern of {}.", describe(n)),
             e,

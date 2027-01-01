@@ -42,8 +42,8 @@
 //! HETATM    3  H2  HOH A   1      -0.240   0.930   0.000  1.00  0.00           H
 //! END
 //! ";
-//! let document = pdb::parse_str(text, Default::default())?;
-//! let interpretation = document.interpret(Default::default())?;
+//! let document = pdb::parse(text)?;
+//! let interpretation = document.interpret()?;
 //! assert_eq!(interpretation.structure().atom_count(), 3);
 //! assert_eq!(interpretation.topology().molecule_count(), 1);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -61,7 +61,7 @@ pub use document::{PdbDocument, PdbParseOptions};
 pub(crate) use write::{write_pdb, write_pdb_to};
 pub use write::{PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
 
-pub use entry_points::parse_reader;
-pub use entry_points::parse_str;
-pub use entry_points::write;
-pub use entry_points::write_to;
+pub use entry_points::{
+    parse, parse_reader, parse_reader_with, parse_with, read, write, write_to, write_to_with,
+    write_with,
+};

@@ -25,11 +25,10 @@ fn molecule(source: &str) -> Topology {
 /// Canonical SMILES of `molecule` under its default perception.
 fn canonical(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
-    smiles_api::write(
+    smiles_api::write_with(
         Perceived::new(molecule, &perception).unwrap(),
-        smiles_api::SmilesWriteOptions::canonical(),
+        &smiles_api::SmilesWriteOptions::canonical(),
     )
-    .map(|(text, _)| text)
     .unwrap()
 }
 
@@ -171,7 +170,7 @@ fn an_end_with_two_equal_substituents_has_no_axis() {
         let molecule = molecule(source);
         assert_eq!(labels(source), "", "{source}");
         assert!(
-            kekule_chem::stereo::cleanup::detect_stereo_candidates(&molecule, Default::default())
+            kekule_chem::stereo::cleanup::detect_stereo_candidates(&molecule)
                 .unwrap()
                 .is_empty(),
             "{source}"
@@ -226,7 +225,7 @@ fn ring_butatrienes_have_e_z_only_in_large_rings() {
         );
         let plain = self::molecule(&format!("C1=C=C=C{bridge}1"));
         assert_eq!(
-            kekule_chem::stereo::cleanup::detect_stereo_candidates(&plain, Default::default())
+            kekule_chem::stereo::cleanup::detect_stereo_candidates(&plain)
                 .unwrap()
                 .len(),
             usize::from(stereo),
@@ -276,7 +275,7 @@ fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
         let (stated, _, statement) = state_coordinate_stereo(
             &read_smiles("CC=C=CC").unwrap(),
             &pentadiene_positions(c5),
-            Default::default(),
+            &Default::default(),
         )
         .unwrap();
         match expected {
@@ -291,7 +290,7 @@ fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
     let (stated, _, statement) = state_coordinate_stereo(
         &read_smiles("CC=[C@]=CC").unwrap(),
         &pentadiene_positions(Point3::new(2.0, 0.0, 1.1)),
-        Default::default(),
+        &Default::default(),
     )
     .unwrap();
     assert_eq!(statement.inverted_elements.len(), 1);
@@ -314,7 +313,7 @@ fn coordinates_read_odd_cumulenes_and_skip_near_linear_ends() {
         let (stated, _, _) = state_coordinate_stereo(
             &read_smiles("CC=C=C=CC").unwrap(),
             &positions(c6_y),
-            Default::default(),
+            &Default::default(),
         )
         .unwrap();
         assert_eq!(
@@ -330,7 +329,7 @@ fn coordinates_read_odd_cumulenes_and_skip_near_linear_ends() {
         .collect::<Vec<_>>();
     points[5] = Point3::new(7.8, 1.0e-4, 0.0);
     let (stated, _, _) =
-        state_coordinate_stereo(&molecule, &test_positions(points), Default::default()).unwrap();
+        state_coordinate_stereo(&molecule, &test_positions(points), &Default::default()).unwrap();
     assert_eq!(stated.stereo_elements().count(), 0);
 }
 
@@ -402,7 +401,7 @@ fn a_structure_takes_allene_stereo_stated_from_its_coordinates() {
     let positions = pentadiene_positions(Point3::new(2.0, 0.0, 1.1));
     let structure = Structure::new(read_smiles("CC=C=CC").unwrap(), positions.clone()).unwrap();
     let (stated, map, _) =
-        state_coordinate_stereo(structure.topology(), &positions, Default::default()).unwrap();
+        state_coordinate_stereo(structure.topology(), &positions, &Default::default()).unwrap();
     let edited = structure.edited(stated, &map, &[]).unwrap();
     assert_eq!(edited.positions(), structure.positions());
     let molecule = edited.topology();

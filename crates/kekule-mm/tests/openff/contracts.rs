@@ -5,7 +5,7 @@ use kekule::{smiles, topology::Topology};
 use kekule_mm::openff::{ChargeMethod, ForceField};
 
 fn molecule(s: &str) -> Topology {
-    smiles::read(s, &Default::default()).unwrap().topology
+    smiles::read(s).unwrap()
 }
 #[test]
 fn rosemary_compiles_and_last_rule_wins() {

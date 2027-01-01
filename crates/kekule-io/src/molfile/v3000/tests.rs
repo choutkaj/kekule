@@ -31,9 +31,9 @@ fn v3000_fixed_hydrogens_use_molecular_valence_not_query_constraints() {
                 ]),
             )
             .unwrap();
-            molfile::write(
+            molfile::write_with(
                 &structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V3000,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -41,9 +41,9 @@ fn v3000_fixed_hydrogens_use_molecular_valence_not_query_constraints() {
             .unwrap()
             .0
         } else {
-            molfile::write(
+            molfile::write_with(
                 &original,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V3000,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -102,12 +102,9 @@ fn v3000_atom_cfg_preserves_parity_unknown_and_atom_block_order() {
                 cfg == 3
             );
             let mut perception = perceive(&molecule).unwrap();
-            let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
-                &molecule,
-                &mut perception,
-                Default::default(),
-            )
-            .unwrap();
+            let assigned =
+                kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception)
+                    .unwrap();
             if cfg == 3 {
                 assert!(assigned.assigned.is_empty());
             } else {
@@ -120,20 +117,20 @@ fn v3000_atom_cfg_preserves_parity_unknown_and_atom_block_order() {
                 };
                 assert_eq!(assigned.assigned[0].descriptor, expected);
             }
-            let interpreted = molfile::read(&source, &Default::default()).unwrap();
+            let interpreted = molfile::read_record(&source).unwrap();
             for output in [
-                molfile::write(
+                molfile::write_with(
                     &interpreted.structure,
-                    molfile::MolfileWriteOptions {
+                    &molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V2000,
                         ..molfile::MolfileWriteOptions::default()
                     },
                 )
                 .unwrap()
                 .0,
-                molfile::write(
+                molfile::write_with(
                     &interpreted.structure,
-                    molfile::MolfileWriteOptions {
+                    &molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V3000,
                         ..molfile::MolfileWriteOptions::default()
                     },
@@ -146,8 +143,7 @@ fn v3000_atom_cfg_preserves_parity_unknown_and_atom_block_order() {
                 assert_eq!(
                     kekule_chem::stereo::cip::assign_cip_descriptors(
                         &reread,
-                        &mut reread_perception,
-                        Default::default()
+                        &mut reread_perception
                     )
                     .unwrap()
                     .assigned,
@@ -196,12 +192,8 @@ fn v3000_atom_cfg_yields_to_contradicting_3d_coordinates() {
             issues => panic!("CFG={cfg}: {issues:?}"),
         }
         let mut perception = perceive(&molecule).unwrap();
-        let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
-            &molecule,
-            &mut perception,
-            Default::default(),
-        )
-        .unwrap();
+        let assigned =
+            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception).unwrap();
         assert_eq!(
             assigned
                 .assigned
@@ -233,13 +225,9 @@ fn v3000_atom_cfg_numbers_explicit_hydrogen_last_regardless_of_atom_row() {
         let molecule = read_molfile(&reordered).unwrap();
         let mut perception = perceive(&molecule).unwrap();
         assert_eq!(
-            kekule_chem::stereo::cip::assign_cip_descriptors(
-                &molecule,
-                &mut perception,
-                Default::default()
-            )
-            .unwrap()
-            .assigned[0]
+            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception)
+                .unwrap()
+                .assigned[0]
                 .descriptor,
             StereoDescriptor::S
         );
@@ -262,18 +250,18 @@ fn molfile_structure_preserves_drawn_e_z_and_rejects_inconsistent_or_degenerate_
         let structure = Structure::new(molecule.clone(), test_positions(points.clone())).unwrap();
         let original = structure.clone();
         for output in [
-            molfile::write(
+            molfile::write_with(
                 &structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V2000,
                     ..molfile::MolfileWriteOptions::default()
                 },
             )
             .unwrap()
             .0,
-            molfile::write(
+            molfile::write_with(
                 &structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V3000,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -285,29 +273,25 @@ fn molfile_structure_preserves_drawn_e_z_and_rejects_inconsistent_or_degenerate_
             assert_eq!(reread.stereo_elements().count(), 1);
             let mut reread_perception = perceive(&reread).unwrap();
             assert_eq!(
-                kekule_chem::stereo::cip::assign_cip_descriptors(
-                    &reread,
-                    &mut reread_perception,
-                    Default::default()
-                )
-                .unwrap()
-                .assigned[0]
+                kekule_chem::stereo::cip::assign_cip_descriptors(&reread, &mut reread_perception)
+                    .unwrap()
+                    .assigned[0]
                     .descriptor,
                 expected
             );
         }
         assert_eq!(structure, original);
         for output in [
-            molfile::write(
+            molfile::write_with(
                 &molecule,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V2000,
                     ..molfile::MolfileWriteOptions::default()
                 },
             ),
-            molfile::write(
+            molfile::write_with(
                 &molecule,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V3000,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -324,16 +308,16 @@ fn molfile_structure_preserves_drawn_e_z_and_rejects_inconsistent_or_degenerate_
             let structure =
                 Structure::new(molecule.clone(), test_positions(invalid_points)).unwrap();
             for output in [
-                molfile::write(
+                molfile::write_with(
                     &structure,
-                    molfile::MolfileWriteOptions {
+                    &molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V2000,
                         ..molfile::MolfileWriteOptions::default()
                     },
                 ),
-                molfile::write(
+                molfile::write_with(
                     &structure,
-                    molfile::MolfileWriteOptions {
+                    &molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V3000,
                         ..molfile::MolfileWriteOptions::default()
                     },
@@ -359,18 +343,18 @@ fn molfile_structure_preserves_drawn_stereo_on_large_ring_imines() {
         .collect();
     let structure = Structure::new(molecule.clone(), test_positions(points)).unwrap();
     for output in [
-        molfile::write(
+        molfile::write_with(
             &structure,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V2000,
                 ..molfile::MolfileWriteOptions::default()
             },
         )
         .unwrap()
         .0,
-        molfile::write(
+        molfile::write_with(
             &structure,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V3000,
                 ..molfile::MolfileWriteOptions::default()
             },
@@ -424,9 +408,9 @@ fn molfile_drawn_double_bond_unknown_annotations_override_coordinates() {
         ]),
     )
     .unwrap();
-    let source = molfile::write(
+    let source = molfile::write_with(
         &structure,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -470,18 +454,18 @@ fn molfile_structure_does_not_promote_unasserted_alkene_geometry_to_specified_st
     )
     .unwrap();
     for output in [
-        molfile::write(
+        molfile::write_with(
             &structure,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V2000,
                 ..molfile::MolfileWriteOptions::default()
             },
         )
         .unwrap()
         .0,
-        molfile::write(
+        molfile::write_with(
             &structure,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V3000,
                 ..molfile::MolfileWriteOptions::default()
             },
@@ -498,14 +482,12 @@ fn molfile_structure_does_not_promote_unasserted_alkene_geometry_to_specified_st
             .1
             .is_explicitly_unknown());
         let mut reread_perception = perceive(&reread).unwrap();
-        assert!(kekule_chem::stereo::cip::assign_cip_descriptors(
-            &reread,
-            &mut reread_perception,
-            Default::default()
-        )
-        .unwrap()
-        .assigned
-        .is_empty());
+        assert!(
+            kekule_chem::stereo::cip::assign_cip_descriptors(&reread, &mut reread_perception)
+                .unwrap()
+                .assigned
+                .is_empty()
+        );
     }
     assert_eq!(molecule.stereo_elements().count(), 0);
 }
@@ -573,16 +555,14 @@ fn molfile_drawings_of_double_bonds_without_e_z_round_trip_unmarked() {
     // 2-methylbut-2-ene: the drawn C(CH3)2=CH bond has no configuration to
     // assert, so it reads without E/Z and writes without a crossed bond.
     let drawing = "\n  kekule\n\n  5  4  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n    1.3300    0.0000    0.0000 C   0  0  0  0  0  0\n   -0.7000    1.2000    0.0000 C   0  0  0  0  0  0\n   -0.7000   -1.2000    0.0000 C   0  0  0  0  0  0\n    2.0000    1.2000    0.0000 C   0  0  0  0  0  0\n  1  2  2  0\n  1  3  1  0\n  1  4  1  0\n  2  5  1  0\nM  END\n";
-    let interpretation = molfile::read(drawing, &Default::default()).unwrap();
+    let interpretation = molfile::read_record(drawing).unwrap();
     assert!(interpretation
         .structure
         .topology()
         .stereo_elements()
         .next()
         .is_none());
-    let written = molfile::write(&interpretation.structure, Default::default())
-        .unwrap()
-        .0;
+    let written = molfile::write(&interpretation.structure).unwrap().0;
     let document = parse_molfile_document(&written, Default::default()).unwrap();
     assert!(
         document.bonds().iter().all(|bond| bond.stereo.is_none()),
@@ -595,13 +575,9 @@ fn molfile_structure_e_z_preserves_explicit_carrier_pairs_and_explicit_hydrogen(
     for smiles in ["F/C(Cl)=C(Br)/I", "[H]/C(F)=C(Cl)/Br"] {
         let molecule = read_smiles(smiles).unwrap();
         let mut perception = perceive(&molecule).unwrap();
-        let expected = kekule_chem::stereo::cip::assign_cip_descriptors(
-            &molecule,
-            &mut perception,
-            Default::default(),
-        )
-        .unwrap()
-        .assigned;
+        let expected = kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception)
+            .unwrap()
+            .assigned;
         let structure = Structure::new(
             molecule.clone(),
             test_positions(vec![
@@ -615,18 +591,18 @@ fn molfile_structure_e_z_preserves_explicit_carrier_pairs_and_explicit_hydrogen(
         )
         .unwrap();
         for output in [
-            molfile::write(
+            molfile::write_with(
                 &structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V2000,
                     ..molfile::MolfileWriteOptions::default()
                 },
             )
             .unwrap()
             .0,
-            molfile::write(
+            molfile::write_with(
                 &structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V3000,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -637,13 +613,9 @@ fn molfile_structure_e_z_preserves_explicit_carrier_pairs_and_explicit_hydrogen(
             let reread = read_molfile(&output).unwrap();
             let mut reread_perception = perceive(&reread).unwrap();
             assert_eq!(
-                kekule_chem::stereo::cip::assign_cip_descriptors(
-                    &reread,
-                    &mut reread_perception,
-                    Default::default()
-                )
-                .unwrap()
-                .assigned,
+                kekule_chem::stereo::cip::assign_cip_descriptors(&reread, &mut reread_perception)
+                    .unwrap()
+                    .assigned,
                 expected
             );
         }
@@ -686,9 +658,9 @@ M  END
         StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_none()
     ));
 
-    let written = molfile::write(
+    let written = molfile::write_with(
         &molecule,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -952,16 +924,16 @@ fn mol_writers_reject_radical_states_that_require_guessing_or_losing_spin() {
         editor.add_atom(atom).unwrap();
         let molecule = editor.finish().unwrap().0;
         for result in [
-            molfile::write(
+            molfile::write_with(
                 &molecule,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V2000,
                     ..molfile::MolfileWriteOptions::default()
                 },
             ),
-            molfile::write(
+            molfile::write_with(
                 &molecule,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V3000,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -979,9 +951,9 @@ fn mol_writers_reject_radical_states_that_require_guessing_or_losing_spin() {
 #[test]
 fn v3000_explicit_zero_radical_matches_the_default() {
     let molecule = read_smiles("CC").unwrap();
-    let source = molfile::write(
+    let source = molfile::write_with(
         &molecule,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -993,9 +965,9 @@ fn v3000_explicit_zero_radical_matches_the_default() {
     let parsed = read_molfile(&explicit).expect("RAD=0 is a supported nonradical atom");
     assert!(parsed.atoms().all(|(_, atom)| atom.radical().is_none()));
     assert_eq!(
-        molfile::write(
+        molfile::write_with(
             &parsed,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V3000,
                 ..molfile::MolfileWriteOptions::default()
             }
@@ -1020,9 +992,9 @@ fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
         },
     )));
     let molecule = molecule.into_unchecked();
-    assert!(molfile::write(
+    assert!(molfile::write_with(
         &molecule,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         }
@@ -1063,9 +1035,9 @@ fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
             },
         )))
         .expect("double-bond stereo");
-    assert!(molfile::write(
+    assert!(molfile::write_with(
         &molecule.snapshot().0,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         }
@@ -1084,9 +1056,9 @@ fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
     molecule
         .set_order_unsettled(bond, BondOrder::Quadruple)
         .expect("bond");
-    assert!(molfile::write(
+    assert!(molfile::write_with(
         &molecule.snapshot().0,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         }

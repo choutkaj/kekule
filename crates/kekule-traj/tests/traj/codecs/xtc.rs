@@ -75,10 +75,10 @@ fn encoded(atom_count: usize, magic: XtcMagic) -> (Arc<Topology>, Vec<u8>) {
         precision: 1000.0,
         ..Default::default()
     };
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("memory.xtc".into()),
             ..TrajectoryWriteOptions::from(options)
         },
@@ -103,10 +103,10 @@ fn encoded_frame(
         precision,
         ..Default::default()
     };
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("one-frame.xtc".into()),
             ..TrajectoryWriteOptions::from(options)
         },
@@ -121,10 +121,10 @@ fn encoded_frame(
 #[test]
 fn xtc_rejects_cells_degenerate_after_f32_rounding_before_appending_bytes() {
     let topology = topology(4);
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("box-rounding.xtc".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
         },
@@ -163,12 +163,8 @@ fn xtc_rejects_cells_degenerate_after_f32_rounding_before_appending_bytes() {
     frame.set_cell(valid_cell);
     frame.set_step(Some(1));
     writer.write_frame(frame.view(&topology)).unwrap();
-    let mut reader = XtcReader::new(
-        Cursor::new(writer.finish().unwrap().into_inner()),
-        topology,
-        XtcReadOptions::default(),
-    )
-    .unwrap();
+    let mut reader =
+        XtcReader::new(Cursor::new(writer.finish().unwrap().into_inner()), topology).unwrap();
     let mut destination = Geometry::default();
     for step in [0, 1] {
         assert!(reader.read_next(&mut destination).unwrap());
@@ -202,10 +198,10 @@ fn xtc_aggregate_scratch_is_bounded_for_small_compressed_and_indexed_reads() {
                         )
                         .unwrap();
                 }
-                let mut writer = XtcWriter::new(
+                let mut writer = XtcWriter::new_with(
                     Cursor::new(Vec::new()),
                     Arc::clone(&topology),
-                    TrajectoryWriteOptions {
+                    &TrajectoryWriteOptions {
                         source_label: Some("scratch.xtc".into()),
                         ..TrajectoryWriteOptions::from(XtcWriteOptions {
                             magic,
@@ -244,17 +240,17 @@ fn xtc_aggregate_scratch_is_bounded_for_small_compressed_and_indexed_reads() {
                 ..Default::default()
             };
             let open = |limit| {
-                XtcReader::new(
+                XtcReader::new_with(
                     Cursor::new(combined.clone()),
                     Arc::clone(&topology),
-                    options(limit),
+                    &options(limit),
                 )
             };
             let open_indexed = |limit| {
-                IndexedXtcReader::new(
+                IndexedXtcReader::new_with(
                     Cursor::new(combined.clone()),
                     Arc::clone(&topology),
-                    options(limit),
+                    &options(limit),
                 )
             };
             let payload_start = if atom_count <= 9 {
@@ -265,9 +261,10 @@ fn xtc_aggregate_scratch_is_bounded_for_small_compressed_and_indexed_reads() {
                 96
             };
             let (stream, control) = GuardedCursor::new(combined.clone(), payload_start);
-            let error = XtcReader::new(stream, Arc::clone(&topology), options(first_total - 1))
-                .err()
-                .unwrap();
+            let error =
+                XtcReader::new_with(stream, Arc::clone(&topology), &options(first_total - 1))
+                    .err()
+                    .unwrap();
             assert_eq!(
                 codec_kind(&error),
                 Some(TrajectoryIoErrorKind::LimitExceeded)
@@ -318,8 +315,7 @@ fn xtc_aggregate_scratch_is_bounded_for_small_compressed_and_indexed_reads() {
 fn indexed_xtc_rejects_changed_metadata_when_refreshing_a_pending_frame() {
     let (topology, bytes) = encoded(4, XtcMagic::Xtc1995);
     let stream = support::SharedCursor::new(bytes);
-    let mut reader =
-        IndexedXtcReader::new(stream.clone(), topology, XtcReadOptions::default()).unwrap();
+    let mut reader = IndexedXtcReader::new(stream.clone(), topology).unwrap();
     let mut destination = Geometry::default();
     // Indexing cached the first frame's original box. Random access replaces
     // its coordinate cache; the pending sequential frame must be revalidated.
@@ -334,10 +330,10 @@ fn indexed_xtc_rejects_changed_metadata_when_refreshing_a_pending_frame() {
 fn indexed_xtc_addresses_frames_from_the_stream_position_it_was_opened_at() {
     // Ten atoms take the compressed path, whose frames vary in length.
     let topology = topology(10);
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("memory.xtc".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
         },
@@ -350,12 +346,7 @@ fn indexed_xtc_addresses_frames_from_the_stream_position_it_was_opened_at() {
     }
     let bytes = writer.finish().unwrap().into_inner();
     let expected = support::read_all(
-        &mut XtcReader::new(
-            Cursor::new(bytes.clone()),
-            Arc::clone(&topology),
-            XtcReadOptions::default(),
-        )
-        .unwrap(),
+        &mut XtcReader::new(Cursor::new(bytes.clone()), Arc::clone(&topology)).unwrap(),
     );
     assert_eq!(
         expected
@@ -364,12 +355,8 @@ fn indexed_xtc_addresses_frames_from_the_stream_position_it_was_opened_at() {
             .collect::<Vec<_>>(),
         [Some(0), Some(1), Some(2)]
     );
-    let mut indexed = IndexedXtcReader::new(
-        support::cursor_after_leading_bytes(&bytes),
-        topology,
-        XtcReadOptions::default(),
-    )
-    .unwrap();
+    let mut indexed =
+        IndexedXtcReader::new(support::cursor_after_leading_bytes(&bytes), topology).unwrap();
     support::assert_indexes_every_frame_from_its_start(&mut indexed, &expected);
 }
 
@@ -381,10 +368,10 @@ fn xtc_round_trips_small_and_compressed_frames_with_both_magic_variants() {
         (12, XtcMagic::Xtc2023),
     ] {
         let (topology, bytes) = encoded(atom_count, magic);
-        let mut reader = XtcReader::new(
+        let mut reader = XtcReader::new_with(
             Cursor::new(bytes.clone()),
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 limits: TrajectoryIoLimits::default(),
                 source_label: Some("memory.xtc".into()),
                 ..Default::default()
@@ -409,10 +396,10 @@ fn xtc_round_trips_small_and_compressed_frames_with_both_magic_variants() {
         assert_eq!(destination.positions().values().as_ptr(), pointer);
         assert!(!reader.read_next(&mut destination).unwrap());
 
-        let mut indexed = IndexedXtcReader::new(
+        let mut indexed = IndexedXtcReader::new_with(
             Cursor::new(bytes),
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 limits: TrajectoryIoLimits::default(),
                 source_label: Some("memory.xtc".into()),
                 ..Default::default()
@@ -451,10 +438,10 @@ fn xtc_round_trips_frames_whose_packed_integers_exceed_64_bits() {
             precision: 16384.0,
             ..Default::default()
         };
-        let mut writer = XtcWriter::new(
+        let mut writer = XtcWriter::new_with(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("wide.xtc".into()),
                 ..TrajectoryWriteOptions::from(options)
             },
@@ -464,7 +451,6 @@ fn xtc_round_trips_frames_whose_packed_integers_exceed_64_bits() {
         let mut reader = XtcReader::new(
             Cursor::new(writer.finish().unwrap().into_inner()),
             Arc::clone(&topology),
-            XtcReadOptions::default(),
         )
         .unwrap();
         let mut destination = Geometry::default();
@@ -487,10 +473,10 @@ fn xtc_exact_frame_and_index_limits_still_allow_clean_eof() {
         max_index_bytes: 2 * std::mem::size_of::<u64>(),
         ..Default::default()
     };
-    let mut reader = XtcReader::new(
+    let mut reader = XtcReader::new_with(
         Cursor::new(bytes.clone()),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: limits.clone(),
             source_label: Some("exact-limit.xtc".into()),
             ..Default::default()
@@ -502,10 +488,10 @@ fn xtc_exact_frame_and_index_limits_still_allow_clean_eof() {
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(!reader.read_next(&mut buffer).unwrap());
 
-    let indexed = IndexedXtcReader::new(
+    let indexed = IndexedXtcReader::new_with(
         Cursor::new(bytes),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits,
             source_label: Some("exact-index-limit.xtc".into()),
             ..Default::default()
@@ -526,10 +512,10 @@ fn xtc_signed_xdr_counts_and_unsigned_steps_are_validated_before_private_adaptat
     ] {
         let mut negative = valid.clone();
         negative[range].copy_from_slice(&(-1_i32).to_be_bytes());
-        let error = XtcReader::new(
+        let error = XtcReader::new_with(
             Cursor::new(negative),
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 limits: TrajectoryIoLimits::default(),
                 source_label: Some(label.into()),
                 ..Default::default()
@@ -550,10 +536,10 @@ fn xtc_signed_xdr_counts_and_unsigned_steps_are_validated_before_private_adaptat
     // a negative signed field.
     let mut wrapped_step = valid.clone();
     wrapped_step[8..12].copy_from_slice(&i32::MIN.to_be_bytes());
-    let mut reader = XtcReader::new(
+    let mut reader = XtcReader::new_with(
         Cursor::new(wrapped_step),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("wrapped-step.xtc".into()),
             ..Default::default()
@@ -566,10 +552,10 @@ fn xtc_signed_xdr_counts_and_unsigned_steps_are_validated_before_private_adaptat
 
     let mut maximum_step = valid.clone();
     maximum_step[8..12].copy_from_slice(&(-1_i32).to_be_bytes());
-    let mut reader = XtcReader::new(
+    let mut reader = XtcReader::new_with(
         Cursor::new(maximum_step),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("maximum-step.xtc".into()),
             ..Default::default()
@@ -583,10 +569,10 @@ fn xtc_signed_xdr_counts_and_unsigned_steps_are_validated_before_private_adaptat
     let mut maximum_count = valid.clone();
     maximum_count[4..8].copy_from_slice(&i32::MAX.to_be_bytes());
     maximum_count[52..56].copy_from_slice(&i32::MAX.to_be_bytes());
-    let error = XtcReader::new(
+    let error = XtcReader::new_with(
         Cursor::new(maximum_count),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits {
                 max_atoms: i32::MAX as usize,
                 ..Default::default()
@@ -602,10 +588,10 @@ fn xtc_signed_xdr_counts_and_unsigned_steps_are_validated_before_private_adaptat
         Some(TrajectoryIoErrorKind::InconsistentAtomCount)
     );
 
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("signed-writer.xtc".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
         },
@@ -619,10 +605,10 @@ fn xtc_signed_xdr_counts_and_unsigned_steps_are_validated_before_private_adaptat
         u32::MAX
     );
 
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("overflow-writer.xtc".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
         },
@@ -647,10 +633,10 @@ fn xtc_signed_xdr_counts_and_unsigned_steps_are_validated_before_private_adaptat
 fn indexed_xtc_restoration_failure_does_not_publish_or_change_destination() {
     let (topology, bytes) = encoded(12, XtcMagic::Xtc1995);
     let (stream, control) = RestoreSeekFailure::new(bytes);
-    let mut indexed = IndexedXtcReader::new(
+    let mut indexed = IndexedXtcReader::new_with(
         stream,
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("restore-failure.xtc".into()),
             ..Default::default()
@@ -677,10 +663,10 @@ fn xtc_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
         precision: 1000.0,
         ..Default::default()
     };
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("guarded.xtc".into()),
             ..TrajectoryWriteOptions::from(options)
         },
@@ -696,10 +682,10 @@ fn xtc_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
     let bytes = writer.finish().unwrap().into_inner();
 
     let (stream, control) = GuardedCursor::new(bytes.clone(), second_offset);
-    let mut reader = XtcReader::new(
+    let mut reader = XtcReader::new_with(
         stream,
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits {
                 max_frames: 1,
                 ..Default::default()
@@ -733,10 +719,10 @@ fn xtc_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
         },
     ] {
         let (stream, control) = GuardedCursor::new(bytes.clone(), second_offset);
-        let error = IndexedXtcReader::new(
+        let error = IndexedXtcReader::new_with(
             stream,
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 limits,
                 source_label: Some("guarded-index.xtc".into()),
                 ..Default::default()
@@ -769,10 +755,10 @@ fn xtc_fuzz_regression_rejects_compressed_bitstream_underflow_without_panic() {
         0x74, 0xba, 0x48, 0xad, 0xe0, 0xbd, 0x96, 0xb2, 0x29, 0x66, 0xbe, 0x1a, 0x55, 0x7a, 0xaa,
         0x40,
     ];
-    let error = XtcReader::new(
+    let error = XtcReader::new_with(
         Cursor::new(fuzz_artifact),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("fuzz-underflow.xtc".into()),
             ..Default::default()
@@ -791,10 +777,10 @@ fn xtc_preflight_rejects_header_precision_truncation_corruption_and_limits() {
 
     let mut repeated = valid.clone();
     repeated[52..56].copy_from_slice(&11_u32.to_be_bytes());
-    let error = XtcReader::new(
+    let error = XtcReader::new_with(
         Cursor::new(repeated),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("count.xtc".into()),
             ..Default::default()
@@ -809,10 +795,10 @@ fn xtc_preflight_rejects_header_precision_truncation_corruption_and_limits() {
 
     let mut precision = valid.clone();
     precision[56..60].copy_from_slice(&0_f32.to_be_bytes());
-    let error = XtcReader::new(
+    let error = XtcReader::new_with(
         Cursor::new(precision),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("precision.xtc".into()),
             ..Default::default()
@@ -827,10 +813,10 @@ fn xtc_preflight_rejects_header_precision_truncation_corruption_and_limits() {
 
     let mut small_index = valid.clone();
     small_index[84..88].copy_from_slice(&73_u32.to_be_bytes());
-    let error = XtcReader::new(
+    let error = XtcReader::new_with(
         Cursor::new(small_index),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("corrupt.xtc".into()),
             ..Default::default()
@@ -845,10 +831,10 @@ fn xtc_preflight_rejects_header_precision_truncation_corruption_and_limits() {
 
     let mut truncated = valid.clone();
     truncated.pop();
-    let error = IndexedXtcReader::new(
+    let error = IndexedXtcReader::new_with(
         Cursor::new(truncated),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("truncated.xtc".into()),
             ..Default::default()
@@ -865,10 +851,10 @@ fn xtc_preflight_rejects_header_precision_truncation_corruption_and_limits() {
         max_frame_bytes: 100,
         ..Default::default()
     };
-    let error = XtcReader::new(
+    let error = XtcReader::new_with(
         Cursor::new(valid),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits,
             source_label: Some("limited.xtc".into()),
             ..Default::default()
@@ -894,10 +880,10 @@ fn xtc_rejects_trailing_compressed_data_and_mixed_file_profiles() {
         [0_u8; 4],
     );
     trailing[88..92].copy_from_slice(&u32::try_from(payload_bytes + 4).unwrap().to_be_bytes());
-    let error = XtcReader::new(
+    let error = XtcReader::new_with(
         Cursor::new(trailing),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("trailing.xtc".into()),
             ..Default::default()
@@ -919,10 +905,10 @@ fn xtc_rejects_trailing_compressed_data_and_mixed_file_profiles() {
     ] {
         let mut mixed = encoded_frame(&topology, XtcMagic::Xtc1995, 1000.0, 0.0, 0);
         mixed.extend(second);
-        let mut reader = XtcReader::new(
+        let mut reader = XtcReader::new_with(
             Cursor::new(mixed),
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 limits: TrajectoryIoLimits::default(),
                 source_label: Some("mixed-profile.xtc".into()),
                 ..Default::default()
@@ -950,7 +936,7 @@ fn xtc_writer_rejects_unrepresentable_or_unpreserved_state() {
             ..Default::default()
         });
         assert_eq!(
-            XtcWriter::new(Cursor::new(Vec::new()), Arc::clone(&topology), options)
+            XtcWriter::new_with(Cursor::new(Vec::new()), Arc::clone(&topology), &options)
                 .map(|_| ())
                 .map_err(seen),
             Err(codec_error(
@@ -964,10 +950,10 @@ fn xtc_writer_rejects_unrepresentable_or_unpreserved_state() {
             "{precision}"
         );
     }
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("strict.xtc".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
         },
@@ -1033,10 +1019,10 @@ fn xtc_writer_bounds_scaled_coordinates_and_axis_spans_like_gromacs() {
         (-2147.0, -2147.0, None),
         (-1000.0, 1000.0, None),
     ] {
-        let mut writer = XtcWriter::new(
+        let mut writer = XtcWriter::new_with(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("span.xtc".into()),
                 ..TrajectoryWriteOptions::from(options)
             },
@@ -1048,7 +1034,6 @@ fn xtc_writer_bounds_scaled_coordinates_and_axis_spans_like_gromacs() {
             let mut reader = XtcReader::new(
                 Cursor::new(writer.finish().unwrap().into_inner()),
                 Arc::clone(&topology),
-                XtcReadOptions::default(),
             )
             .unwrap();
             let mut destination = Geometry::default();
@@ -1091,10 +1076,10 @@ fn xtc_zero_box_policy_round_trips_frames_without_a_cell() {
         frame.set_cell(None);
         (shift, step, frame)
     });
-    let mut strict = XtcWriter::new(
+    let mut strict = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("vacuum.xtc".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
         },
@@ -1114,10 +1099,10 @@ fn xtc_zero_box_policy_round_trips_frames_without_a_cell() {
         ))
     );
 
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("vacuum.xtc".into()),
             ..TrajectoryWriteOptions::from(XtcWriteOptions {
                 zero_box: ZeroBoxPolicy::NoCell,
@@ -1130,12 +1115,13 @@ fn xtc_zero_box_policy_round_trips_frames_without_a_cell() {
         writer.write_frame(frame.view(&topology)).unwrap();
     }
     let bytes = writer.finish().unwrap().into_inner();
-    let mut reader = XtcReader::new(
+    let mut reader = XtcReader::new_with(
         Cursor::new(bytes),
         Arc::clone(&topology),
-        XtcReadOptions {
+        &XtcReadOptions {
             zero_box: ZeroBoxPolicy::NoCell,
-        },
+        }
+        .into(),
     )
     .unwrap();
     let mut destination = Geometry::default();
@@ -1169,10 +1155,10 @@ fn independently_generated_mdanalysis_xtc_matches_lossy_profile() {
         actual_digest,
         "4983aea35f003d170bca0933942559a6d1968d6ec7030f7def0cc0fdfc757fec"
     );
-    let mut reader = XtcReader::new(
+    let mut reader = XtcReader::new_with(
         Cursor::new(fixture),
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits: TrajectoryIoLimits::default(),
             source_label: Some("mdanalysis-2.9.0-twelve-atoms.xtc".into()),
             ..Default::default()
@@ -1211,10 +1197,10 @@ fn xtc_writer_refuses_cells_outside_the_gromacs_orientation() {
         )
         .unwrap(),
     ));
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("rotated.xtc".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
         },
@@ -1231,10 +1217,10 @@ fn xtc_writer_refuses_cells_outside_the_gromacs_orientation() {
 #[test]
 fn a_header_without_atoms_is_unsupported_not_a_limit() {
     let topology = topology(3);
-    let mut writer = XtcWriter::new(
+    let mut writer = XtcWriter::new_with(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("empty.xtc".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
         },
@@ -1246,7 +1232,7 @@ fn a_header_without_atoms_is_unsupported_not_a_limit() {
     let mut bytes = writer.finish().unwrap().into_inner();
     // The frame header's atom count follows its 4-byte magic.
     bytes[4..8].copy_from_slice(&0_i32.to_be_bytes());
-    let error = XtcReader::new(Cursor::new(bytes), topology, XtcReadOptions::default())
+    let error = XtcReader::new(Cursor::new(bytes), topology)
         .and_then(|mut reader| reader.read_next(&mut Geometry::default()).map(|_| ()))
         .unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::Unsupported);

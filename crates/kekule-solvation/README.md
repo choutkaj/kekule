@@ -17,7 +17,7 @@ use kekule_potentials::Potential;
 
 fn solvation(structure: StructureView<'_>) -> Result<f64, Box<dyn std::error::Error>> {
     let charges = assign(&NaglModel::ash()?, structure.shared_topology())?;
-    let water = AlpbPotential::new(&charges, &AlpbParameters::ash(), Default::default())?;
+    let water = AlpbPotential::new(&charges, &AlpbParameters::ash())?;
     Ok(water.energy(structure)?.total().into_value()) // kJ/mol
 }
 ```

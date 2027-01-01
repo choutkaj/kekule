@@ -313,6 +313,8 @@ impl Placement<'_> {
     /// atom by atom in request order, each atom's in the order of its free
     /// sites.
     ///
+    /// Uses the default options; [`Self::add_hydrogens_with`] takes others.
+    ///
     /// # Errors
     ///
     /// Nothing changes on error: [`AnalysisErrorKind::Edit`] for an invalid
@@ -326,7 +328,19 @@ impl Placement<'_> {
     pub fn add_hydrogens(
         &mut self,
         atoms: impl IntoIterator<Item = AtomIndex>,
-        options: AddHydrogensOptions,
+    ) -> Result<AddHydrogensReport, AnalysisError> {
+        self.add_hydrogens_with(atoms, &Default::default())
+    }
+
+    /// [`Self::add_hydrogens`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::add_hydrogens`].
+    pub fn add_hydrogens_with(
+        &mut self,
+        atoms: impl IntoIterator<Item = AtomIndex>,
+        options: &AddHydrogensOptions,
     ) -> Result<AddHydrogensReport, AnalysisError> {
         let hydrogen = Element::from_atomic_number(1).expect("hydrogen is an element");
         let mut seen = BTreeSet::new();

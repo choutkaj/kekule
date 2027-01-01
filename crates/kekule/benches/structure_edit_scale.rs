@@ -52,9 +52,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .unwrap_or_else(|| "A1L9E".to_owned());
 
     let text = std::fs::read_to_string(&path)?;
-    let copy = mmcif::parse_str(&text, Default::default())?
-        .interpret(Default::default())?
-        .into_structure();
+    let copy = mmcif::parse(&text)?.interpret()?.into_structure();
     let structure = merged_copies(&copy, COPIES)?;
     let topology = structure.topology();
 
