@@ -252,7 +252,7 @@ impl<'a> Evaluator<'a> {
     }
 
     fn residue_atoms(residue: ResidueView<'_>, bits: &mut Bits) {
-        for atom in residue.atoms() {
+        for atom in residue.atom_indices() {
             bits.set(atom.index());
         }
     }
@@ -537,7 +537,7 @@ impl<'a> Evaluator<'a> {
         let mut bits = Bits::empty(self.len());
         for molecule in self.topology.molecules() {
             if classes.contains(&molecule.class()) {
-                for atom in molecule.atoms() {
+                for atom in molecule.atom_indices() {
                     bits.set(atom.index());
                 }
             }
@@ -615,7 +615,7 @@ impl<'a> Evaluator<'a> {
                 let mut roles = HashMap::<&str, Roles>::new();
                 for residue in topology.residues() {
                     let kind = residue.polymer_kind();
-                    for &atom in residue.atoms() {
+                    for &atom in residue.atom_indices() {
                         let index = atom.index();
                         // Backbone names are the label name, else the
                         // author name.
@@ -839,7 +839,7 @@ impl<'a> Evaluator<'a> {
                         _ => Value::Integer(index_value(molecule.index())),
                     };
                     if decide(&test, Some(value)) {
-                        for atom in molecule.atoms() {
+                        for atom in molecule.atom_indices() {
                             bits.set(atom.index());
                         }
                     }

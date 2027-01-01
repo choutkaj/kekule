@@ -482,14 +482,9 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
             .set_distance(b, c, Length::from_nm(1.75 * scale))
             .unwrap();
         close(
-            kekule_core::structure::measure::distance(
-                &structure,
-                b,
-                c,
-                kekule_core::structure::measure::ConnectivityCheck::Unrestricted,
-            )
-            .unwrap()
-            .as_nm()
+            kekule_core::structure::measure::distance(&structure, b, c)
+                .unwrap()
+                .as_nm()
                 / scale,
             1.75,
         );
@@ -497,31 +492,18 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
             .set_angle(a, b, c, Angle::from_degrees(47.0))
             .unwrap();
         close(
-            kekule_core::structure::measure::angle(
-                &structure,
-                a,
-                b,
-                c,
-                kekule_core::structure::measure::ConnectivityCheck::Unrestricted,
-            )
-            .unwrap()
-            .as_degrees(),
+            kekule_core::structure::measure::angle(&structure, a, b, c)
+                .unwrap()
+                .as_degrees(),
             47.0,
         );
         structure
             .set_dihedral(a, b, c, d, Angle::from_degrees(-139.0))
             .unwrap();
         close(
-            kekule_core::structure::measure::dihedral(
-                &structure,
-                a,
-                b,
-                c,
-                d,
-                kekule_core::structure::measure::ConnectivityCheck::Unrestricted,
-            )
-            .unwrap()
-            .as_degrees(),
+            kekule_core::structure::measure::dihedral(&structure, a, b, c, d)
+                .unwrap()
+                .as_degrees(),
             -139.0,
         );
         assert_eq!(point(&structure, a), point(&before, a));

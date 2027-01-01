@@ -149,7 +149,7 @@ fn component_templates_and_polymer_links_complete_peptide_graph() {
     assert_eq!(graph.bond_count(), 7);
     let order_count = |order| {
         graph
-            .bonds()
+            .bond_indices()
             .iter()
             .filter(|&&bond| topology.bond(bond).unwrap().order() == order)
             .count()
@@ -182,7 +182,7 @@ fn branch_link_connects_branched_macromolecule() {
     let graph = topology.molecule(0).expect("branch molecule");
     assert_eq!(graph.bond_count(), 3);
     assert!(graph
-        .bonds()
+        .bond_indices()
         .iter()
         .all(|&bond| topology.bond(bond).unwrap().order() == BondOrder::Single));
 }

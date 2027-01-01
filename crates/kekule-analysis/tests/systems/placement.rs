@@ -703,7 +703,7 @@ fn fixed_counts_are_materialized_and_restored() {
 fn assert_unique_names(structure: &Structure) {
     for residue in structure.topology().residues() {
         let mut seen = BTreeSet::new();
-        for &atom in residue.atoms() {
+        for &atom in residue.atom_indices() {
             let name = structure.topology().label_atom_name(atom).unwrap();
             assert!(seen.insert(name), "duplicate {name} in {}", residue.name());
         }
@@ -1632,4 +1632,49 @@ fn added_hydrogens_take_the_names_of_a_supplied_template() {
         protonate(None)[..],
         ["C1", "N", "H1", "H2", "H3", "H4", "H5", "H6"]
     );
+}
+
+#[test]
+fn a_structure_gains_its_placed_hydrogens_in_one_call() {
+    // Ethanol's heavy atoms, in nm.
+    let structure = Structure::new(
+        smiles::read("CCO").unwrap(),
+        Positions::from_nm([
+            Point3::origin(),
+            Point3::new(0.153, 0.0, 0.0),
+            Point3::new(0.2, 0.135, 0.0),
+        ])
+        .unwrap(),
+    )
+    .unwrap();
+    let (ethanol, report) = kekule_analysis::build::add_hydrogens(&structure).unwrap();
+    assert_eq!(ethanol.atom_count(), 9);
+    assert_eq!(report.added.len(), 6);
+    // Existing atoms keep their indices and positions.
+    for atom in structure.topology().atom_indices() {
+        assert_eq!(ethanol.position(atom), structure.position(atom));
+    }
+    // The report names atoms of the result, each hydrogen bonded to its
+    // parent at a C-H or O-H length.
+    for added in &report.added {
+        let hydrogen = ethanol.topology().atom(added.hydrogen).unwrap();
+        assert_eq!(hydrogen.element(), Element::H);
+        assert!(ethanol
+            .topology()
+            .neighbors(added.parent)
+            .unwrap()
+            .any(|neighbor| neighbor == added.hydrogen));
+        let length = (ethanol.position(added.hydrogen).unwrap()
+            - ethanol.position(added.parent).unwrap())
+        .norm();
+        assert!((0.09..0.115).contains(&length), "{length}");
+    }
+    // Only fixed counts, under options.
+    let options = AddHydrogensOptions {
+        scope: AddHydrogensScope::FixedOnly,
+        ..AddHydrogensOptions::default()
+    };
+    let (same, report) = kekule_analysis::build::add_hydrogens_with(&structure, &options).unwrap();
+    assert!(report.added.is_empty());
+    assert_eq!(same.atom_count(), 3);
 }

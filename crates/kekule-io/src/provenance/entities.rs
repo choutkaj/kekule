@@ -283,7 +283,7 @@ pub(super) fn follow_polymer_entities(
     let followed_residue = |id: ResidueIndex| {
         source
             .residue(id)?
-            .atoms()
+            .atom_indices()
             .iter()
             .find_map(|&atom| edited.residue_of(published(atom)?))
     };

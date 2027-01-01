@@ -145,7 +145,7 @@ impl StructureProvenance {
     /// The entity kinds of `molecule`'s atoms, sorted and distinct.
     pub fn entity_kinds(&self, molecule: Molecule<'_>) -> Vec<EntityKind> {
         let mut kinds = molecule
-            .atoms()
+            .atom_indices()
             .iter()
             .filter_map(|&atom| Some(self.atom(atom)?.entity_kind.clone()))
             .collect::<Vec<_>>();
@@ -158,7 +158,7 @@ impl StructureProvenance {
     /// empty for PDB entries.
     pub fn entity_ids(&self, molecule: Molecule<'_>) -> Vec<&str> {
         let mut ids = molecule
-            .atoms()
+            .atom_indices()
             .iter()
             .filter_map(|&atom| self.atom(atom)?.entity_id.as_deref())
             .collect::<Vec<_>>();
@@ -220,7 +220,7 @@ impl StructureProvenance {
             .collect::<HashMap<_, _>>();
         let residues = residue_occurrences(topology);
         for residue in topology.residues() {
-            for &atom in residue.atoms() {
+            for &atom in residue.atom_indices() {
                 let identity =
                     SiteIdentity::of_atom(topology, atom, residue, residues[&residue.index()]);
                 if let Some(atoms) = found.get_mut(&identity) {

@@ -85,7 +85,7 @@ impl Prepared {
             molecule,
             perception,
             acceptors,
-            atoms: source.atoms().to_vec(),
+            atoms: source.atom_indices().to_vec(),
             index: source.index(),
         })
     }
@@ -104,7 +104,7 @@ fn dative_acceptors(source: Molecule<'_>) -> Result<Vec<Option<AtomIndex>>, Forc
         AtomIndex::new(u32::try_from(index).expect("molecule atoms fit the atom index width"))
     };
     let mut acceptors = vec![None; source.bond_count()];
-    for (k, &id) in source.bonds().iter().enumerate() {
+    for (k, &id) in source.bond_indices().iter().enumerate() {
         let bond = topology
             .bond(id)
             .expect("molecule bonds belong to its topology");

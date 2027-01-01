@@ -106,7 +106,7 @@ pub(crate) fn prepare_molecule(molecule: Molecule<'_>) -> Result<Prepared> {
     Ok(Prepared {
         topology,
         perception,
-        atoms: molecule.atoms().to_vec(),
+        atoms: molecule.atom_indices().to_vec(),
     })
 }
 
@@ -135,12 +135,12 @@ pub(crate) fn lookup_molecule(input: Molecule<'_>) -> Result<Prepared> {
             .isotope()
             .is_some()
     };
-    if !input.atoms().iter().any(|&atom| isotope(atom)) {
+    if !input.atom_indices().iter().any(|&atom| isotope(atom)) {
         return prepare_molecule(input);
     }
     let (copy, _) = input.to_topology();
     let mut editor = copy.into_editor();
-    for (local, &atom) in input.atoms().iter().enumerate() {
+    for (local, &atom) in input.atom_indices().iter().enumerate() {
         if isotope(atom) {
             editor
                 .atom_mut(AtomIndex::new(
@@ -157,12 +157,13 @@ pub(crate) fn lookup_molecule(input: Molecule<'_>) -> Result<Prepared> {
         .molecule(0)
         .expect("a copy of one molecule is one molecule");
     // The copy's atoms are numbered from 0; failures name the input's.
-    let (topology, perception) = prepare(molecule, policy())
-        .map_err(|error| preparation_error(error.mapped(input.atoms(), input.bonds())))?;
+    let (topology, perception) = prepare(molecule, policy()).map_err(|error| {
+        preparation_error(error.mapped(input.atom_indices(), input.bond_indices()))
+    })?;
     Ok(Prepared {
         topology,
         perception,
-        atoms: input.atoms().to_vec(),
+        atoms: input.atom_indices().to_vec(),
     })
 }
 
@@ -377,7 +378,7 @@ impl NaglModel {
     /// Charges for one explicit-hydrogen molecule: the model's lookup table
     /// first, otherwise neural inference, corrected to conserve the formal
     /// charge. Charges follow the molecule's atom order
-    /// ([`Molecule::atoms`]), and failures name atoms by their indices in the
+    /// ([`Molecule::atom_indices`]), and failures name atoms by their indices in the
     /// molecule's topology. A force field's library charges are not
     /// consulted; OpenFF parameterization applies them first. There is no
     /// molecule size limit.

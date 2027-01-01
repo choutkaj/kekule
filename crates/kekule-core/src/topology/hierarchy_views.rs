@@ -202,7 +202,7 @@ impl<'a> ResidueView<'a> {
     }
 
     /// This residue's atoms in atom order.
-    pub fn atoms(self) -> &'a [AtomIndex] {
+    pub fn atom_indices(self) -> &'a [AtomIndex] {
         self.topology.hierarchy.residue_atoms(self.index)
     }
 

@@ -54,7 +54,7 @@ pub(super) mod write;
 pub use write::MmcifEntities;
 pub use write::{
     MmcifBlockSource, MmcifEntityClassifications, MmcifSharedCategory, MmcifWriteErrorKind,
-    MmcifWriteOptions,
+    MmcifWriteInput, MmcifWriteOptions,
 };
 
 #[cfg(test)]

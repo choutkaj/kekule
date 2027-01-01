@@ -192,10 +192,12 @@ pub mod diagnostics {
 pub use kekule_analysis::dssp;
 
 pub mod formats {
-    //! What the mmCIF and PDB readers share, and detection of a file's format.
+    //! What the mmCIF and PDB readers share, detection of a file's format, and
+    //! reading or writing a structure file in one call.
     //!
     //! [`detect_structure_format`] names the format of a file from its name and
-    //! content. [`StructureInterpretOptions`] choose the coordinate model, the
+    //! content, and [`read_structure`] and [`write_structure`] use it to read or
+    //! write a structure file by its name. [`StructureInterpretOptions`] choose the coordinate model, the
     //! alternate locations and the source of bonds, and a
     //! [`StructureInterpretation`] holds the structure with its provenance and a
     //! report of what was decided.
@@ -215,7 +217,10 @@ pub mod formats {
         StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
         UnknownElementPolicy,
     };
-    pub use kekule_native::formats::{detect_structure_format, StructureFormat};
+    pub use kekule_native::formats::{
+        detect_structure_format, read_structure, write_structure, StructureFileError,
+        StructureFileErrorKind, StructureFormat,
+    };
 }
 
 pub mod hydrogens {
@@ -298,7 +303,8 @@ pub mod stereo {
     //! axis with a configuration; a [`StereoGroup`] relates several, as enhanced
     //! stereo does. [`cip`] assigns R, S, E and Z, [`coordinates`] reads stereo from
     //! a 3D structure, and [`cleanup`] finds stereocenters and removes stereo from
-    //! atoms and bonds that cannot carry it.
+    //! atoms and bonds that cannot carry it. [`stereocenters`] lists every
+    //! tetrahedral center, stated or not, with its descriptor.
     //!
     //! ```
     //! use kekule::stereo::{cip, StereoDescriptor};
@@ -317,6 +323,7 @@ pub mod stereo {
     pub use kekule_chem::stereo::marks;
 
     pub use kekule_chem::stereo::StereoSearchOptions;
+    pub use kekule_chem::stereo::{stereocenters, Stereocenter};
     pub use kekule_core::stereo::{
         has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,
         AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter,
@@ -354,20 +361,21 @@ pub mod structure {
         //! structure first with [`periodic`](super::periodic).
         //!
         //! ```
-        //! use kekule::structure::{measure::{self, ConnectivityCheck}, Positions, Structure};
+        //! use kekule::structure::{measure, Positions, Structure};
         //! use kekule::{math::Point3, smiles, topology::AtomIndex};
         //!
         //! let positions = Positions::from_angstrom([Point3::origin(), Point3::new(1.43, 0.0, 0.0)])?;
         //! let methanol = Structure::new(smiles::read("CO")?, positions)?;
         //! let (carbon, oxygen) = (AtomIndex::new(0), AtomIndex::new(1));
-        //! let length = measure::distance(&methanol, carbon, oxygen, ConnectivityCheck::ConsecutiveBonds)?;
+        //! let length = measure::distance(&methanol, carbon, oxygen)?;
         //! assert!((length.as_angstrom() - 1.43).abs() < 1.0e-12);
         //! # Ok::<(), Box<dyn std::error::Error>>(())
         //! ```
 
         pub use kekule_chem::structure::measure::{bond_dihedral, bond_dihedrals, BondDihedral};
         pub use kekule_core::structure::measure::{
-            angle, dihedral, distance, within, ConnectivityCheck, NeighborSearch,
+            angle, angle_with, dihedral, dihedral_with, distance, distance_with, within,
+            ConnectivityCheck, NeighborSearch,
         };
     }
     pub use kekule_analysis::structure::validation;

@@ -77,12 +77,14 @@ to implement every Daylight, RDKit, or CXSMARTS extension.
 
 ### Enumeration and errors
 
-Existing `find_substructure_matches` convenience behavior remains bounded:
-1,000 results and target-atom-set deduplication by default. Use
-`find_substructure_matches_complete` for complete enumeration; its match limit
-is a hard bound and exceeding it discards the collected result with an error.
-Set `uniquify: false` to retain automorphisms. Streaming callbacks report
-`Complete` or `Stopped`; callbacks delivered before an error are provisional.
+`PreparedTarget::first` stops at the first match. `PreparedTarget::all`
+enumerates every match under `SubstructureMatchOptions`: at most 1,000 by
+default, deduplicated by target atom set. The match limit is a hard bound;
+exceeding it discards the collected matches with an error, never a partial
+list. Raise `max_matches` for larger enumerations, set `uniquify: false` to
+retain automorphisms, and use `PreparedTarget::visit` to stream matches and
+stop early. Streaming reports `Complete` or `Stopped`; callbacks delivered
+before an error are provisional.
 
 `TaggedQuery` validates positive unique outer tags and returns tuples in ascending
 tag order. Tags on recursive subqueries are local metadata. Tagged search always
@@ -93,7 +95,8 @@ Parsing bounds aggregate atoms, bonds, and expression nodes across recursive
 queries. Matching shares candidate and search budgets across recursion and
 topology definitions. A failed recursive search is an error, including underneath
 negation. Results are deterministic for one graph; traversal order is not a
-canonical chemical ordering. Topology matches retain their exact `Arc<Topology>`.
+canonical chemical ordering. A match records the layout of the topology it was
+found in, so it cannot be applied to another.
 
 ### SMIRNOFF preparation
 

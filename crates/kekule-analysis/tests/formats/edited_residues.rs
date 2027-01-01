@@ -432,7 +432,9 @@ fn a_residue_whose_atoms_another_residue_interleaves_fails_in_pdb_until_ordered(
     let topology = read.structure().topology();
     assert_eq!(topology.atom_count(), edited.topology().atom_count());
     assert_eq!(topology.bonds().len(), edited.topology().bonds().len());
-    let names = topology.residues().map(|residue| residue.atoms().len());
+    let names = topology
+        .residues()
+        .map(|residue| residue.atom_indices().len());
     assert_eq!(names.collect::<Vec<_>>(), [6, 5, 5], "{text}");
 }
 

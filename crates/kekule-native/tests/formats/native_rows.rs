@@ -74,7 +74,7 @@ fn decoded_residues_share_rows_of_equal_labels() {
     for (decoded, written) in decoded.residues().zip(source.residues()) {
         assert_eq!(decoded.labels(), written.labels(), "{written:?}");
         assert_eq!(decoded.chain().index(), written.chain().index());
-        assert_eq!(decoded.atoms(), written.atoms());
+        assert_eq!(decoded.atom_indices(), written.atom_indices());
     }
     for atom in source.atom_indices() {
         assert_eq!(decoded.label_atom_name(atom), source.label_atom_name(atom));

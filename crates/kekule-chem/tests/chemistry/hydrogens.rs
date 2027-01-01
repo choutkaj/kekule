@@ -115,7 +115,7 @@ fn topology_counts_follow_each_equal_molecule_and_reject_foreign_atoms() {
     let p = Perception::perceive(&topology).unwrap();
     assert_eq!(topology.unique_molecules().len(), 1);
     for member in topology.molecules() {
-        let atom = member.atoms()[local];
+        let atom = member.atom_indices()[local];
         assert_eq!(topology.explicit_hydrogens(atom), Some(1));
         assert_eq!(p.implicit_hydrogens(atom), Some(3));
         assert_eq!(p.total_hydrogens(atom), Some(4));

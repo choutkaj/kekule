@@ -45,50 +45,27 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
             <[AtomIndex; 4]>::try_from(structure.topology().atom_indices().collect::<Vec<_>>())
                 .unwrap();
         close(
-            kekule_core::structure::measure::distance(
-                &structure,
-                a,
-                b,
-                ConnectivityCheck::Unrestricted,
-            )
-            .unwrap()
-            .as_angstrom(),
+            kekule_core::structure::measure::distance(&structure, a, b)
+                .unwrap()
+                .as_angstrom(),
             1.0,
         );
         close(
-            kekule_core::structure::measure::angle(
-                &structure,
-                a,
-                b,
-                c,
-                ConnectivityCheck::Unrestricted,
-            )
-            .unwrap()
-            .as_degrees(),
+            kekule_core::structure::measure::angle(&structure, a, b, c)
+                .unwrap()
+                .as_degrees(),
             90.0,
         );
         close(
-            kekule_core::structure::measure::dihedral(
-                &structure,
-                a,
-                b,
-                c,
-                d,
-                ConnectivityCheck::Unrestricted,
-            )
-            .unwrap()
-            .as_degrees(),
+            kekule_core::structure::measure::dihedral(&structure, a, b, c, d)
+                .unwrap()
+                .as_degrees(),
             -90.0,
         );
         close(
-            kekule_core::structure::measure::distance(
-                &structure,
-                a,
-                a,
-                ConnectivityCheck::Unrestricted,
-            )
-            .unwrap()
-            .as_nm(),
+            kekule_core::structure::measure::distance(&structure, a, a)
+                .unwrap()
+                .as_nm(),
             0.0,
         );
     }
@@ -98,16 +75,9 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
     );
     let a = reflected.topology().atom_indices().collect::<Vec<_>>();
     close(
-        kekule_core::structure::measure::dihedral(
-            &reflected,
-            a[0],
-            a[1],
-            a[2],
-            a[3],
-            ConnectivityCheck::Unrestricted,
-        )
-        .unwrap()
-        .as_degrees(),
+        kekule_core::structure::measure::dihedral(&reflected, a[0], a[1], a[2], a[3])
+            .unwrap()
+            .as_degrees(),
         90.0,
     );
 }
@@ -126,37 +96,26 @@ fn consecutive_bonds_preserve_measurements_in_both_directions() {
     reversed.reverse();
     for [a, b, c, d] in [ids, reversed] {
         assert_eq!(
-            kekule_core::structure::measure::distance(
+            kekule_core::structure::measure::distance_with(
                 &structure,
                 a,
                 b,
                 ConnectivityCheck::ConsecutiveBonds
             ),
-            kekule_core::structure::measure::distance(
-                &structure,
-                a,
-                b,
-                ConnectivityCheck::Unrestricted
-            )
+            kekule_core::structure::measure::distance(&structure, a, b)
         );
         assert_eq!(
-            kekule_core::structure::measure::angle(
+            kekule_core::structure::measure::angle_with(
                 &structure,
                 a,
                 b,
                 c,
                 ConnectivityCheck::ConsecutiveBonds
             ),
-            kekule_core::structure::measure::angle(
-                &structure,
-                a,
-                b,
-                c,
-                ConnectivityCheck::Unrestricted
-            )
+            kekule_core::structure::measure::angle(&structure, a, b, c)
         );
         assert_eq!(
-            kekule_core::structure::measure::dihedral(
+            kekule_core::structure::measure::dihedral_with(
                 &structure,
                 a,
                 b,
@@ -164,14 +123,7 @@ fn consecutive_bonds_preserve_measurements_in_both_directions() {
                 d,
                 ConnectivityCheck::ConsecutiveBonds
             ),
-            kekule_core::structure::measure::dihedral(
-                &structure,
-                a,
-                b,
-                c,
-                d,
-                ConnectivityCheck::Unrestricted
-            )
+            kekule_core::structure::measure::dihedral(&structure, a, b, c, d)
         );
     }
 }
@@ -188,7 +140,7 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
     );
     for [x, y] in [[a, c], [a, a]] {
         assert_eq!(
-            geometry_kind(kekule_core::structure::measure::distance(
+            geometry_kind(kekule_core::structure::measure::distance_with(
                 &structure,
                 x,
                 y,
@@ -196,15 +148,9 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
             )),
             GeometryErrorKind::NotBonded { a: x, b: y }
         );
-        let unrestricted = kekule_core::structure::measure::distance(
-            &structure,
-            x,
-            y,
-            ConnectivityCheck::Unrestricted,
-        )
-        .unwrap();
+        let unrestricted = kekule_core::structure::measure::distance(&structure, x, y).unwrap();
         assert_eq!(
-            kekule_core::structure::measure::distance(
+            kekule_core::structure::measure::distance_with(
                 &structure,
                 x,
                 y,
@@ -217,7 +163,7 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
     for (atoms, missing) in [([a, c, d], [a, c]), ([a, b, d], [b, d])] {
         let [x, y, z] = atoms;
         assert_eq!(
-            geometry_kind(kekule_core::structure::measure::angle(
+            geometry_kind(kekule_core::structure::measure::angle_with(
                 &structure,
                 x,
                 y,
@@ -229,16 +175,9 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
                 b: missing[1]
             }
         );
-        let unrestricted = kekule_core::structure::measure::angle(
-            &structure,
-            x,
-            y,
-            z,
-            ConnectivityCheck::Unrestricted,
-        )
-        .unwrap();
+        let unrestricted = kekule_core::structure::measure::angle(&structure, x, y, z).unwrap();
         assert_eq!(
-            kekule_core::structure::measure::angle(
+            kekule_core::structure::measure::angle_with(
                 &structure,
                 x,
                 y,
@@ -256,7 +195,7 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
     ] {
         let [w, x, y, z] = atoms;
         assert_eq!(
-            geometry_kind(kekule_core::structure::measure::dihedral(
+            geometry_kind(kekule_core::structure::measure::dihedral_with(
                 &structure,
                 w,
                 x,
@@ -269,17 +208,10 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
                 b: missing[1]
             }
         );
-        let unrestricted = kekule_core::structure::measure::dihedral(
-            &structure,
-            w,
-            x,
-            y,
-            z,
-            ConnectivityCheck::Unrestricted,
-        )
-        .unwrap();
+        let unrestricted =
+            kekule_core::structure::measure::dihedral(&structure, w, x, y, z).unwrap();
         assert_eq!(
-            kekule_core::structure::measure::dihedral(
+            kekule_core::structure::measure::dihedral_with(
                 &structure,
                 w,
                 x,
@@ -304,7 +236,7 @@ fn identical_molecules_do_not_create_bonds_between_each_other() {
             .unwrap();
     let missing = GeometryErrorKind::NotBonded { a: b, b: c };
     assert_eq!(
-        geometry_kind(kekule_core::structure::measure::distance(
+        geometry_kind(kekule_core::structure::measure::distance_with(
             &structure,
             b,
             c,
@@ -313,7 +245,7 @@ fn identical_molecules_do_not_create_bonds_between_each_other() {
         missing.clone()
     );
     assert_eq!(
-        geometry_kind(kekule_core::structure::measure::angle(
+        geometry_kind(kekule_core::structure::measure::angle_with(
             &structure,
             a,
             b,
@@ -323,7 +255,7 @@ fn identical_molecules_do_not_create_bonds_between_each_other() {
         missing.clone()
     );
     assert_eq!(
-        geometry_kind(kekule_core::structure::measure::dihedral(
+        geometry_kind(kekule_core::structure::measure::dihedral_with(
             &structure,
             a,
             b,
@@ -333,30 +265,9 @@ fn identical_molecules_do_not_create_bonds_between_each_other() {
         )),
         missing.clone()
     );
-    assert!(kekule_core::structure::measure::distance(
-        &structure,
-        b,
-        c,
-        ConnectivityCheck::Unrestricted
-    )
-    .is_ok());
-    assert!(kekule_core::structure::measure::angle(
-        &structure,
-        a,
-        b,
-        c,
-        ConnectivityCheck::Unrestricted
-    )
-    .is_ok());
-    assert!(kekule_core::structure::measure::dihedral(
-        &structure,
-        a,
-        b,
-        c,
-        d,
-        ConnectivityCheck::Unrestricted
-    )
-    .is_ok());
+    assert!(kekule_core::structure::measure::distance(&structure, b, c).is_ok());
+    assert!(kekule_core::structure::measure::angle(&structure, a, b, c).is_ok());
+    assert!(kekule_core::structure::measure::dihedral(&structure, a, b, c, d).is_ok());
 }
 
 #[test]
@@ -369,7 +280,7 @@ fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
         let invalid = AtomIndex::new(99);
         let error = GeometryErrorKind::MissingAtom(invalid);
         assert_eq!(
-            geometry_kind(kekule_core::structure::measure::distance(
+            geometry_kind(kekule_core::structure::measure::distance_with(
                 &structure,
                 a,
                 invalid,
@@ -378,7 +289,7 @@ fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
             error.clone()
         );
         assert_eq!(
-            geometry_kind(kekule_core::structure::measure::angle(
+            geometry_kind(kekule_core::structure::measure::angle_with(
                 &structure,
                 a,
                 c,
@@ -388,7 +299,7 @@ fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
             error.clone()
         );
         assert_eq!(
-            geometry_kind(kekule_core::structure::measure::dihedral(
+            geometry_kind(kekule_core::structure::measure::dihedral_with(
                 &structure,
                 a,
                 c,
@@ -415,13 +326,19 @@ fn bonded_geometry_is_still_checked_independently() {
     let [a, b, c, d] =
         <[AtomIndex; 4]>::try_from(line.topology().atom_indices().collect::<Vec<_>>()).unwrap();
     close(
-        kekule_core::structure::measure::angle(&line, a, b, c, ConnectivityCheck::ConsecutiveBonds)
-            .unwrap()
-            .as_degrees(),
+        kekule_core::structure::measure::angle_with(
+            &line,
+            a,
+            b,
+            c,
+            ConnectivityCheck::ConsecutiveBonds,
+        )
+        .unwrap()
+        .as_degrees(),
         180.0,
     );
     assert_eq!(
-        geometry_kind(kekule_core::structure::measure::dihedral(
+        geometry_kind(kekule_core::structure::measure::dihedral_with(
             &line,
             a,
             b,
@@ -433,9 +350,15 @@ fn bonded_geometry_is_still_checked_independently() {
     );
     // Nonconsecutive repeats are allowed when the geometry remains defined.
     close(
-        kekule_core::structure::measure::angle(&line, a, b, a, ConnectivityCheck::ConsecutiveBonds)
-            .unwrap()
-            .as_degrees(),
+        kekule_core::structure::measure::angle_with(
+            &line,
+            a,
+            b,
+            a,
+            ConnectivityCheck::ConsecutiveBonds,
+        )
+        .unwrap()
+        .as_degrees(),
         0.0,
     );
     let coincident = structure([Point3::origin(); 4], Positions::from_nm);
@@ -443,7 +366,7 @@ fn bonded_geometry_is_still_checked_independently() {
         <[AtomIndex; 4]>::try_from(coincident.topology().atom_indices().collect::<Vec<_>>())
             .unwrap();
     assert_eq!(
-        kekule_core::structure::measure::distance(
+        kekule_core::structure::measure::distance_with(
             &coincident,
             a,
             b,
@@ -454,7 +377,7 @@ fn bonded_geometry_is_still_checked_independently() {
         0.0
     );
     assert_eq!(
-        geometry_kind(kekule_core::structure::measure::angle(
+        geometry_kind(kekule_core::structure::measure::angle_with(
             &coincident,
             a,
             b,
@@ -464,7 +387,7 @@ fn bonded_geometry_is_still_checked_independently() {
         GeometryErrorKind::DegenerateGeometry
     );
     assert_eq!(
-        geometry_kind(kekule_core::structure::measure::dihedral(
+        geometry_kind(kekule_core::structure::measure::dihedral_with(
             &coincident,
             a,
             b,
@@ -484,28 +407,15 @@ fn tiny_finite_geometry_normalizes_without_reciprocal_overflow() {
     );
     let a = tiny.topology().atom_indices().collect::<Vec<_>>();
     close(
-        kekule_core::structure::measure::angle(
-            &tiny,
-            a[0],
-            a[1],
-            a[2],
-            ConnectivityCheck::Unrestricted,
-        )
-        .unwrap()
-        .as_degrees(),
+        kekule_core::structure::measure::angle(&tiny, a[0], a[1], a[2])
+            .unwrap()
+            .as_degrees(),
         90.0,
     );
     close(
-        kekule_core::structure::measure::dihedral(
-            &tiny,
-            a[0],
-            a[1],
-            a[2],
-            a[3],
-            ConnectivityCheck::Unrestricted,
-        )
-        .unwrap()
-        .as_degrees(),
+        kekule_core::structure::measure::dihedral(&tiny, a[0], a[1], a[2], a[3])
+            .unwrap()
+            .as_degrees(),
         -90.0,
     );
 }
@@ -523,45 +433,27 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
     );
     let a = line.topology().atom_indices().collect::<Vec<_>>();
     close(
-        kekule_core::structure::measure::angle(
-            &line,
-            a[0],
-            a[1],
-            a[2],
-            ConnectivityCheck::Unrestricted,
-        )
-        .unwrap()
-        .as_degrees(),
+        kekule_core::structure::measure::angle(&line, a[0], a[1], a[2])
+            .unwrap()
+            .as_degrees(),
         180.0,
     );
     assert_eq!(
         geometry_kind(kekule_core::structure::measure::angle(
-            &line,
-            a[0],
-            a[0],
-            a[1],
-            ConnectivityCheck::Unrestricted
+            &line, a[0], a[0], a[1]
         )),
         GeometryErrorKind::DegenerateGeometry
     );
     assert_eq!(
         geometry_kind(kekule_core::structure::measure::dihedral(
-            &line,
-            a[0],
-            a[1],
-            a[2],
-            a[3],
-            ConnectivityCheck::Unrestricted
+            &line, a[0], a[1], a[2], a[3]
         )),
         GeometryErrorKind::DegenerateGeometry
     );
     let invalid = AtomIndex::new(99);
     assert!(matches!(
         geometry_kind(kekule_core::structure::measure::distance(
-            &line,
-            invalid,
-            a[0],
-            ConnectivityCheck::Unrestricted
+            &line, invalid, a[0]
         )),
         GeometryErrorKind::MissingAtom(_)
     ));
@@ -576,12 +468,7 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
     );
     let a = huge.topology().atom_indices().collect::<Vec<_>>();
     assert_geometry_error(
-        kekule_core::structure::measure::distance(
-            &huge,
-            a[0],
-            a[1],
-            ConnectivityCheck::Unrestricted,
-        ),
+        kekule_core::structure::measure::distance(&huge, a[0], a[1]),
         GeometryErrorKind::NumericalFailure,
         "The coordinates exceed the numerical range or precision.",
     );
@@ -596,15 +483,9 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
     );
     let a = large.topology().atom_indices().collect::<Vec<_>>();
     close(
-        kekule_core::structure::measure::angle(
-            &large,
-            a[0],
-            a[1],
-            a[2],
-            ConnectivityCheck::Unrestricted,
-        )
-        .unwrap()
-        .as_degrees(),
+        kekule_core::structure::measure::angle(&large, a[0], a[1], a[2])
+            .unwrap()
+            .as_degrees(),
         90.0,
     );
 }
@@ -707,14 +588,9 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
         PeriodicCell::orthorhombic(Vector3::new(10.0, 10.0, 10.0), [true; 3]).unwrap(),
     ));
     close(
-        kekule_core::structure::measure::distance(
-            &structure,
-            ids[0],
-            ids[1],
-            ConnectivityCheck::Unrestricted,
-        )
-        .unwrap()
-        .as_nm(),
+        kekule_core::structure::measure::distance(&structure, ids[0], ids[1])
+            .unwrap()
+            .as_nm(),
         10.0,
     );
 }

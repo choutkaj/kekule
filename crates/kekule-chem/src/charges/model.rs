@@ -25,7 +25,7 @@ use kekule_core::topology::Molecule;
 ///   model whose name covers several, such as every NAGL model, also gives
 ///   its origins a [model ID](ChargeOrigin::with_model_id).
 /// - [`Self::charge`] returns one charge per atom of the molecule, in e and
-///   in the molecule's atom order ([`Molecule::atoms`]), and the
+///   in the molecule's atom order ([`Molecule::atom_indices`]), and the
 ///   [`ChargeOrigin`] of them. It reads the molecule's graph and never
 ///   changes it; a model that needs a perceived or prepared copy makes one,
 ///   as [`perception::prepare`](crate::perception::prepare) does.

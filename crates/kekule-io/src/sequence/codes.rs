@@ -157,9 +157,13 @@ fn candidate_code(sources: &CodeSources<'_>, residue: ResidueView<'_>) -> Option
 /// residues into one molecule, but no polymer chains through it.
 fn links_to_monomer(sources: &CodeSources<'_>, residue: ResidueView<'_>) -> bool {
     let topology = residue.topology();
-    let mut seen = residue.atoms().iter().copied().collect::<HashSet<_>>();
+    let mut seen = residue
+        .atom_indices()
+        .iter()
+        .copied()
+        .collect::<HashSet<_>>();
     let mut checked = HashSet::from([residue.index()]);
-    let mut pending = residue.atoms().to_vec();
+    let mut pending = residue.atom_indices().to_vec();
     while let Some(atom) = pending.pop() {
         for neighbour in covalent_neighbours(topology, atom) {
             if !seen.insert(neighbour) {
@@ -205,7 +209,7 @@ pub(super) fn covalent_components(topology: &Topology) -> (Vec<usize>, usize) {
 /// atoms belong to, usually one.
 pub(super) fn residue_components(residue: ResidueView<'_>, components: &[usize]) -> Vec<usize> {
     let mut found = Vec::<usize>::new();
-    for &atom in residue.atoms() {
+    for &atom in residue.atom_indices() {
         let component = components[atom.index()];
         if !found.contains(&component) {
             found.push(component);
@@ -229,7 +233,7 @@ fn covalent_neighbours(
 /// cannot show its linkage.
 pub(super) fn is_trace(residue: ResidueView<'_>) -> bool {
     let topology = residue.topology();
-    residue.atoms().iter().all(|&atom| {
+    residue.atom_indices().iter().all(|&atom| {
         topology
             .incident_bonds(atom)
             .is_none_or(|mut bonds| bonds.next().is_none())

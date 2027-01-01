@@ -7,7 +7,7 @@ use kekule_core::structure::StructureView;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
 use kekule_core::units::Angle;
 
-use kekule_core::structure::measure::{dihedral, ConnectivityCheck};
+use kekule_core::structure::measure::dihedral;
 
 /// A deterministic reference quartet for a bond, bound to one topology layout.
 ///
@@ -130,7 +130,7 @@ impl BondDihedral {
         let Some([a, b, c, d]) = self.atoms else {
             return Ok(None);
         };
-        match dihedral(view, a, b, c, d, ConnectivityCheck::Unrestricted) {
+        match dihedral(view, a, b, c, d) {
             Ok(angle) => Ok(Some(angle)),
             Err(error) if *error.kind() == GeometryErrorKind::DegenerateGeometry => Ok(None),
             Err(error) => Err(error),

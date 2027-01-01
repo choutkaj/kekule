@@ -1017,7 +1017,7 @@ fn a_ter_record_ends_the_residue_it_follows() {
                     std::slice::from_ref(&kind)
                 );
                 let mut residues: Residues = Vec::new();
-                for &atom in molecule.atoms() {
+                for &atom in molecule.atom_indices() {
                     let atom = provenance.atom(atom).unwrap();
                     let sequence = atom.author_seq_id().unwrap();
                     match residues.last_mut() {
@@ -1040,7 +1040,7 @@ fn a_ter_record_ends_the_residue_it_follows() {
                 (
                     residue.name().to_owned(),
                     residue.author_seq_id().map(str::to_owned),
-                    residue.atoms().len(),
+                    residue.atom_indices().len(),
                 )
             })
             .collect::<Vec<_>>();

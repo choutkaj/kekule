@@ -200,7 +200,7 @@ impl ForceField {
             unassigned: UnassignedInteractions::default(),
             molecule,
             perception,
-            atoms: input.atoms().to_vec(),
+            atoms: input.atom_indices().to_vec(),
         };
         let m = &assigned.molecule;
         let names = assigned.atoms.as_slice();
@@ -550,7 +550,7 @@ impl ForceField {
         for member in members {
             let (class, member) = member.expect("every molecule is a member of one class");
             let (a, charges) = &classes[class];
-            let qualify = |atom: AtomIndex| member.atoms()[atom.index()];
+            let qualify = |atom: AtomIndex| member.atom_indices()[atom.index()];
             unassigned.extend(&a.unassigned, qualify);
             for (atoms, &i) in &a.bonds {
                 result.bonds.push(ParameterAssignment {

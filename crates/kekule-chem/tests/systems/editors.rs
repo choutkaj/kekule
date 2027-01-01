@@ -91,7 +91,16 @@ fn split_then_merge_keeps_indices_geometry_and_hierarchy() {
     assert_eq!(split.topology().molecule_count(), 2);
     assert_eq!(split.topology().chain_count(), 1);
     assert_eq!(split.topology().residue_count(), 1);
-    assert_eq!(split.topology().residues().next().unwrap().atoms().len(), 3);
+    assert_eq!(
+        split
+            .topology()
+            .residues()
+            .next()
+            .unwrap()
+            .atom_indices()
+            .len(),
+        3
+    );
     assert_eq!(split.positions(), source.positions());
     for &before in &atoms {
         let after = map.atom(before).unwrap();
@@ -148,13 +157,13 @@ fn merging_fragments_of_two_split_molecules_keeps_their_annotations() {
         .molecules()
         .map(|molecule| {
             let mut tags = molecule
-                .atoms()
+                .atom_indices()
                 .iter()
                 .map(|&atom| properties.atoms().value("tag", atom).unwrap())
                 .collect::<Vec<_>>();
             tags.sort_by_key(|tag| format!("{tag:?}"));
             let bond_tags = molecule
-                .bonds()
+                .bond_indices()
                 .iter()
                 .map(|&bond| properties.bonds().value("bond_tag", bond).unwrap())
                 .collect::<Vec<_>>();
@@ -311,7 +320,7 @@ fn deletion_prunes_hierarchy_and_carries_properties_and_coordinates() {
     assert_eq!(result.topology().chain_count(), 1);
     assert_eq!(result.topology().residue_count(), 1);
     assert_eq!(
-        result.topology().residues().next().unwrap().atoms(),
+        result.topology().residues().next().unwrap().atom_indices(),
         [retained]
     );
     // The geometry's owner properties are kept through the edit.
@@ -1166,7 +1175,7 @@ fn stereo_of(topology: &Topology, molecule: usize) -> Vec<(StereoElementId, Ster
         .stereo_elements()
         .filter(|(_, element)| {
             molecule
-                .atoms()
+                .atom_indices()
                 .iter()
                 .any(|&atom| element.references_atom(atom))
         })

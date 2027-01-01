@@ -162,7 +162,7 @@ fn connectivity(document: &MmcifDocument) -> Result<Facts, Failure> {
     let mut facts = Facts::new();
     let id = |atom: AtomIndex| ids[&atom].clone();
     for molecule in topology.molecules() {
-        for &bond in molecule.bonds() {
+        for &bond in molecule.bond_indices() {
             let bond = topology.bond(bond).expect("molecule bonds are live");
             // Biotite's coordination bonds have no direction, so every pair
             // is keyed in site order, dative ones included.
@@ -179,7 +179,7 @@ fn connectivity(document: &MmcifDocument) -> Result<Facts, Failure> {
             facts.push(json!(["bond", ends[0], ends[1], "order", order]));
         }
         let mut sites = molecule
-            .atoms()
+            .atom_indices()
             .iter()
             .map(|&atom| id(atom))
             .collect::<Vec<_>>();

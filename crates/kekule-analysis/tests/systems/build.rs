@@ -164,7 +164,7 @@ fn waters_are_whole_shared_classified_and_periodically_nonclashing() {
             assert_eq!(water.class(), MoleculeClass::Water);
             assert_eq!(water.atom_count(), 3);
             assert_eq!(water.bond_count(), 2);
-            let atoms = water.atoms();
+            let atoms = water.atom_indices();
             assert_eq!(m.topology().atom(atoms[0]).unwrap().element().symbol(), "O");
             let p: Vec<_> = atoms
                 .iter()
@@ -197,7 +197,7 @@ fn waters_are_whole_shared_classified_and_periodically_nonclashing() {
         let in_residues = m
             .topology()
             .residues()
-            .map(|residue| residue.atoms().len())
+            .map(|residue| residue.atom_indices().len())
             .sum::<usize>();
         assert_eq!(in_residues, 3 * report.waters_added);
     }
@@ -243,7 +243,7 @@ fn charge_salt_rounding_and_seeded_ion_placement() {
             .topology()
             .molecules()
             .filter(|m| m.class() == MoleculeClass::Ion)
-            .map(|m| a.position(m.atoms()[0]).unwrap())
+            .map(|m| a.position(m.atom_indices()[0]).unwrap())
             .collect();
         for i in 0..ions.len() {
             for j in i + 1..ions.len() {
@@ -483,7 +483,7 @@ fn rotated_skewed_and_left_handed_cells_fill_without_moving_solute() {
         assert_eq!(m.position(atom).unwrap(), position);
         let geometry = Lattice::new(cell).unwrap();
         for water in m.topology().molecules().skip(1) {
-            let oxygen = water.atoms()[0];
+            let oxygen = water.atom_indices()[0];
             let f = geometry
                 .fractional(m.position(oxygen).unwrap() - position)
                 .unwrap();

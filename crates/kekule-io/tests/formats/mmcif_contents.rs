@@ -622,7 +622,7 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
         .unwrap();
     let mut chain_a_molecules = chain_a
         .residues()
-        .flat_map(|residue| residue.atoms().iter().copied())
+        .flat_map(|residue| residue.atom_indices().iter().copied())
         .map(|atom| topology.molecule_of(atom).unwrap().index())
         .collect::<Vec<_>>();
     chain_a_molecules.sort_unstable();
@@ -662,14 +662,20 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
     let first = molecule(0);
 
     let mut asym_ids = first
-        .atoms()
+        .atom_indices()
         .iter()
         .map(|&atom| provenance.atom(atom).unwrap().asym_id())
         .collect::<Vec<_>>();
     asym_ids.dedup();
     assert_eq!(asym_ids, vec!["A"]);
     assert_eq!(provenance.entity_ids(first), vec!["1"]);
-    assert_eq!(provenance.atom(first.atoms()[0]).unwrap().atom_name(), "N");
+    assert_eq!(
+        provenance
+            .atom(first.atom_indices()[0])
+            .unwrap()
+            .atom_name(),
+        "N"
+    );
 
     // The glycine template bonds N-CA; nothing is left as a bare candidate.
     assert_eq!(structure.topology().bonds().count(), 1);
@@ -725,7 +731,7 @@ ATOM 1 C CA CAX GLY GLC A X 1 7 100 B 0.0 0.0 0.0
     assert_eq!(residue.author_seq_id(), Some("100"));
     assert_eq!(residue.insertion_code(), Some("B"));
     let topology = result.topology();
-    let atom = residue.atoms()[0];
+    let atom = residue.atom_indices()[0];
     assert_eq!(topology.label_atom_name(atom), Some("CA"));
     assert_eq!(topology.author_atom_name(atom), Some("CAX"));
     let provenance = result.provenance().atom(atom).unwrap();
@@ -778,7 +784,7 @@ ATOM 1 C . CAX . GLC . X 1 . 100 0.0 0.0 0.0
     let residue = chain.residues().next().unwrap();
     assert_eq!(residue.label_comp_id(), None);
     assert_eq!(residue.author_comp_id(), Some("GLC"));
-    assert_eq!(residue.atoms(), [first]);
+    assert_eq!(residue.atom_indices(), [first]);
 
     let block = mmcif::MmcifBlockSource::structure(interpreted.structure()).with_entities(
         mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance())),
@@ -1214,7 +1220,7 @@ fn structure_set_preparation_preserves_selected_order_reports_and_shared_connect
         let topology = interpreted.topology();
         let molecule = topology.molecules().next().unwrap();
         assert_eq!(
-            topology.bond(molecule.bonds()[0]).unwrap().order(),
+            topology.bond(molecule.bond_indices()[0]).unwrap().order(),
             BondOrder::Double
         );
         for ((member, report), model_id) in interpreted
@@ -1840,7 +1846,7 @@ hydrog A N 1 W O .
             kinds.contains(&EntityKind::Polymer) && kinds.contains(&EntityKind::NonPolymer)
         })
         .expect("covalently linked entities should share one molecule");
-    assert!(!merged.atoms().is_empty());
+    assert!(!merged.atom_indices().is_empty());
     assert_eq!(result.report().applied_connections, 1);
 
     let block = mmcif::MmcifBlockSource::structure(result.structure()).with_entities(
@@ -1912,7 +1918,7 @@ covale A N 1 A CA 1 doub
     let result = (parse(&input)).interpret().unwrap();
     let topology = result.structure().topology();
     let first = topology.molecule(0).unwrap();
-    let bond = *first.bonds().first().expect("declared bond");
+    let bond = *first.bond_indices().first().expect("declared bond");
     assert_eq!(topology.bond(bond).unwrap().order(), BondOrder::Double);
 
     let error = (parse(&input.replace("doub", "arom")))
@@ -2012,7 +2018,7 @@ covale A N 1 A CA 1 doub
         .provenance()
         .entity_kinds(first)
         .contains(&EntityKind::Polymer));
-    let bond = *first.bonds().first().expect("round-trip bond");
+    let bond = *first.bond_indices().first().expect("round-trip bond");
     assert_eq!(topology.bond(bond).unwrap().order(), BondOrder::Double);
 }
 
@@ -2032,7 +2038,7 @@ fn mmcif_writer_preserves_supported_bond_orders() {
         let interpreted = (parse(&written)).interpret().unwrap();
         let topology = interpreted.structure().topology();
         let molecule = topology.molecules().next().unwrap();
-        let round_trip = topology.bond(molecule.bonds()[0]).unwrap().order();
+        let round_trip = topology.bond(molecule.bond_indices()[0]).unwrap().order();
         assert_eq!(round_trip, order);
     }
 }

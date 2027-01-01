@@ -162,7 +162,7 @@ fn element_parameters(
     for (atom, data) in prepared.atoms() {
         match parameters(data.element().atomic_number()) {
             Some(row) => rows.push(row),
-            None => missing.push(molecule.atoms()[atom.index()]),
+            None => missing.push(molecule.atom_indices()[atom.index()]),
         }
     }
     if missing.is_empty() {

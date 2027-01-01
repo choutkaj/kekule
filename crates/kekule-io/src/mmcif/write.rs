@@ -21,6 +21,8 @@ use std::io::Write;
 use std::sync::Arc;
 
 mod emit;
+mod input;
+pub use input::MmcifWriteInput;
 mod entities;
 mod error;
 
@@ -503,14 +505,14 @@ impl<'a> From<&'a StructureInterpretation> for MmcifBlockSource<'a> {
 
 /// Writes one data block per source in input order; see
 /// [`crate::mmcif::write_to`].
-pub(crate) fn write_mmcif_to<'a, B: Into<MmcifBlockSource<'a>>>(
+pub(crate) fn write_mmcif_to<'a>(
     writer: &mut impl Write,
-    blocks: impl IntoIterator<Item = B>,
+    blocks: impl MmcifWriteInput<'a>,
     options: MmcifWriteOptions,
 ) -> Result<WriteReport, FormatError> {
     options.check()?;
     let mut omissions = Omissions::default();
-    let blocks = blocks.into_iter().map(Into::into).collect::<Vec<_>>();
+    let blocks = input::blocks(blocks);
     for block in &blocks {
         block.check()?;
     }

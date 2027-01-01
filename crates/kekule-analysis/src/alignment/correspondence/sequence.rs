@@ -227,7 +227,7 @@ fn selected_chains(
                 topology
                     .residue(monomer.residue())
                     .expect("a monomer of the topology")
-                    .atoms()
+                    .atom_indices()
                     .iter()
                     .any(|&atom| selection.contains(atom))
             })
@@ -268,7 +268,7 @@ fn residue_atoms<'a>(
         let mut atoms: Vec<(&str, AtomIndex)> = Vec::new();
         // Repeated names by their first atom, with the atoms after it.
         let mut repeated: BTreeMap<AtomIndex, Vec<AtomIndex>> = BTreeMap::new();
-        for &index in residue.atoms() {
+        for &index in residue.atom_indices() {
             if !selection.contains(index) {
                 continue;
             }

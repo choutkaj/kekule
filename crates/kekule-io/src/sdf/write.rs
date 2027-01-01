@@ -102,11 +102,18 @@ impl<'a> From<&'a Structure> for SdfRecordSource<'a> {
     }
 }
 
+impl<'a> From<StructureView<'a>> for SdfRecordSource<'a> {
+    fn from(view: StructureView<'a>) -> Self {
+        Self::view(view)
+    }
+}
+
 mod sealed {
     pub trait Sealed {}
 }
 
-/// What [`write`](crate::sdf::write) writes: records, as an array, a `Vec`, a
+/// What [`write`](crate::sdf::write) writes: one record (`&structure`, a
+/// view, a read record, or an [`SdfRecordSource`]); records, as an array, a `Vec`, a
 /// borrowed slice, array or `Vec`, or a mapped iterator (`iter.map(..)`) of
 /// anything that converts into an [`SdfRecordSource`]; or a structure set as
 /// one record per geometry. Collect other iterators of records into a `Vec`
@@ -187,6 +194,31 @@ where
     ) {
         boxed_records(self)
     }
+}
+
+/// Implements [`SdfWriteInput`] for one record.
+macro_rules! single_records {
+    ($($single:ty),* $(,)?) => {$(
+        impl<'a> sealed::Sealed for $single {}
+
+        impl<'a> SdfWriteInput<'a> for $single {
+            fn into_records(
+                self,
+            ) -> (
+                Option<&'a StructureSet>,
+                Box<dyn Iterator<Item = SdfRecordSource<'a>> + 'a>,
+            ) {
+                (None, Box::new(std::iter::once(SdfRecordSource::from(self))))
+            }
+        }
+    )*};
+}
+
+single_records! {
+    &'a Structure,
+    StructureView<'a>,
+    &'a SdfRead,
+    SdfRecordSource<'a>,
 }
 
 impl sealed::Sealed for &StructureSet {}

@@ -545,7 +545,7 @@ fn a_chain_built_anew_stays_its_instances_chain() {
 
     let topology = edited.topology();
     let rebuilt = numbered(topology, "B", 15, 0);
-    assert_eq!(topology.residue(rebuilt).unwrap().atoms().len(), 4);
+    assert_eq!(topology.residue(rebuilt).unwrap().atom_indices().len(), 4);
     let entity = &followed.polymer_entities()[0];
     let instance = &entity.instances()[1];
     assert_eq!(
@@ -649,15 +649,20 @@ fn a_provenance_that_names_what_a_structure_lacks_does_not_join_it() {
     let water = topology.molecules().last().unwrap();
     assert_eq!(water.class(), kekule_core::topology::MoleculeClass::Water);
     let fewer = edited(source.structure(), |editor| {
-        editor.remove_atoms(water.atoms().iter().copied()).unwrap();
+        editor
+            .remove_atoms(water.atom_indices().iter().copied())
+            .unwrap();
     });
     let error = SourcedStructure::from_parts(fewer, provenance.clone()).unwrap_err();
-    assert_eq!(error.kind(), &EditErrorKind::MissingAtom(water.atoms()[0]));
+    assert_eq!(
+        error.kind(),
+        &EditErrorKind::MissingAtom(water.atom_indices()[0])
+    );
     assert_eq!(
         error.to_string(),
         format!(
             "The provenance names {}. The structure has no such atom.",
-            water.atoms()[0]
+            water.atom_indices()[0]
         )
     );
 

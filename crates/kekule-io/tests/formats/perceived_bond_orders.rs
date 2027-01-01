@@ -328,12 +328,12 @@ fn an_order_that_a_record_states_outranks_the_coordinates() {
         let topology = result.topology();
         let molecule = topology.molecules().next().unwrap();
         let oxygen = *molecule
-            .atoms()
+            .atom_indices()
             .iter()
             .find(|&&atom| topology.atom(atom).unwrap().element() == Element::O)
             .unwrap();
         molecule
-            .bonds()
+            .bond_indices()
             .iter()
             .map(|&bond| topology.bond(bond).unwrap())
             .find(|bond| bond.a() == oxygen || bond.b() == oxygen)

@@ -33,7 +33,7 @@ impl ChargeModel for FormalCharges {
     fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError> {
         let topology = molecule.topology();
         let charges = molecule
-            .atoms()
+            .atom_indices()
             .iter()
             .map(|&atom| {
                 f64::from(

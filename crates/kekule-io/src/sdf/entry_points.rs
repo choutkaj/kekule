@@ -116,6 +116,11 @@ pub fn records_with<R: std::io::Read>(reader: R, options: &SdfReadOptions) -> Sd
 ///
 /// Uses the default options; [`write_with()`] takes others.
 ///
+/// Only the stereo a record's topology states is written: a structure read
+/// from mmCIF, PDB, or XYZ states none, so its centers are written as
+/// unknown. State them first with
+/// `kekule::stereo::coordinates::stereo_from_coordinates`.
+///
 /// Records convert from structures, structure views
 /// ([`SdfRecordSource::structure`](crate::sdf::SdfRecordSource::structure)), or read records, which keep
 /// their titles and data fields. A structure set (`sdf::write(&set,

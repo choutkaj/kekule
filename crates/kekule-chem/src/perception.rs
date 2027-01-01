@@ -18,7 +18,7 @@
 //! assert!(Perception::empty(&phenol).aromaticity().is_none());
 //!
 //! let perception = Perception::perceive(&phenol)?;
-//! let rings = perception.rings().and_then(|rings| rings.ring_set());
+//! let rings = perception.ring_set();
 //! assert_eq!(rings.map(|rings| rings.len()), Some(1));
 //! let aromaticity = perception.aromaticity().expect("perceived");
 //! assert_eq!(aromaticity.atoms().len(), 6);
@@ -85,7 +85,7 @@ pub(crate) use valence::{ValenceModel, ValencePerception, ValenceValidation};
 /// let perception = Perception::perceive(&benzene)?;
 /// let aromaticity = perception.aromaticity().expect("perceived");
 /// assert_eq!(aromaticity.atoms().len(), 6);
-/// assert_eq!(perception.rings().and_then(|rings| rings.ring_set()).map(|set| set.len()), Some(1));
+/// assert_eq!(perception.ring_set().map(|set| set.len()), Some(1));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -139,6 +139,24 @@ impl Perception {
     /// Installed ring membership and basis, or `None` before ring perception.
     pub const fn rings(&self) -> Option<&RingPerception> {
         self.rings.as_ref()
+    }
+
+    /// The perceived rings, or `None` before ring perception or when only
+    /// ring membership was perceived: the
+    /// [`ring_set`](RingPerception::ring_set) of [`Self::rings`] in one call.
+    ///
+    /// ```
+    /// use kekule::perception::Perception;
+    ///
+    /// let naphthalene = kekule::smiles::read("c1ccc2ccccc2c1")?;
+    /// let perception = Perception::perceive(&naphthalene)?;
+    /// let rings = perception.ring_set().expect("the default profile perceives rings");
+    /// assert_eq!(rings.len(), 2);
+    /// assert!(rings.rings().iter().all(|ring| ring.atoms().len() == 6));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn ring_set(&self) -> Option<&RingSet> {
+        self.rings.as_ref()?.ring_set()
     }
 
     /// Installed aromaticity, or `None` before aromaticity perception.

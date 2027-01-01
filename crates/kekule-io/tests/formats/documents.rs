@@ -27,7 +27,11 @@ fn molfile_reads_locate_each_atom_by_its_source_line() {
         read.structure
             .topology()
             .molecules()
-            .map(|molecule| molecule.atoms().iter().map(|&atom| lines(atom)).collect())
+            .map(|molecule| molecule
+                .atom_indices()
+                .iter()
+                .map(|&atom| lines(atom))
+                .collect())
             .collect::<Vec<Vec<_>>>(),
         [vec![5, 7], vec![6], vec![8]]
     );
@@ -81,7 +85,7 @@ fn sdf_content(read: &sdf::SdfRead) -> impl PartialEq + std::fmt::Debug + '_ {
 }
 
 fn element(molecule: Molecule<'_>) -> Element {
-    let [atom] = molecule.atoms() else {
+    let [atom] = molecule.atom_indices() else {
         panic!("one-atom molecule");
     };
     molecule.topology().atom(*atom).unwrap().element()
@@ -127,7 +131,7 @@ fn molfile_read_structure_retains_published_component_geometry() {
         Point3::new(-0.4, 0.55, -0.625),
     ];
     for (molecule, expected) in read.structure.topology().molecules().zip(expected) {
-        let atom = molecule.atoms()[0];
+        let atom = molecule.atom_indices()[0];
         assert_point_close(
             read.structure
                 .positions()
@@ -167,7 +171,7 @@ fn molfile_read_structure_retains_published_component_geometry() {
             residue.author_seq_id(),
             Some((index + 1).to_string().as_str())
         );
-        assert_eq!(residue.atoms().len(), 1);
+        assert_eq!(residue.atom_indices().len(), 1);
     }
 }
 
@@ -179,7 +183,7 @@ fn molfile_structure_keeps_interleaved_source_atom_order() {
     assert_eq!(topology.molecule_count(), 3);
     assert_eq!(
         molecule(topology, 0)
-            .atoms()
+            .atom_indices()
             .iter()
             .map(|&atom| topology.atom(atom).unwrap().element().symbol())
             .collect::<Vec<_>>(),

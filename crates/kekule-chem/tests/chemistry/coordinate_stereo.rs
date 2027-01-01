@@ -493,3 +493,61 @@ fn coordinate_axis_inference_does_not_treat_saturated_rings_as_sp2() {
         .iter()
         .all(|element| !matches!(element.kind, StereoElementKind::Axis(_))));
 }
+
+#[test]
+fn stereocenters_list_stated_and_open_centers_in_atom_order() {
+    // An N-(butan-2-yl)alanine: the alanine carbon (atom 1) stated, the
+    // butyl carbon (atom 6) open.
+    let amine = kekule_chem::smiles::read("C[C@@H](C(=O)O)NC(C)CC").unwrap();
+    let centers = kekule_chem::stereo::stereocenters(&amine).unwrap();
+    assert_eq!(
+        centers
+            .iter()
+            .map(|center| (center.atom.index(), center.specified, center.descriptor))
+            .collect::<Vec<_>>(),
+        [
+            (1, true, Some(kekule_core::stereo::StereoDescriptor::S)),
+            (6, false, None)
+        ]
+    );
+    assert!(
+        kekule_chem::stereo::stereocenters(&kekule_chem::smiles::read("CCO").unwrap())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_structure_states_the_stereo_its_coordinates_show() {
+    // (S)-CHFClBr and its mirror image, (R).
+    for (mirror, descriptor) in [
+        (1.0, kekule_core::stereo::StereoDescriptor::S),
+        (-1.0, kekule_core::stereo::StereoDescriptor::R),
+    ] {
+        let topology = kekule_chem::smiles::read("[H]C(F)(Cl)Br").unwrap();
+        let positions = Positions::from_angstrom(
+            [
+                Point3::new(0.0, 0.0, 1.09),
+                Point3::origin(),
+                Point3::new(1.03, 0.0, -0.36),
+                Point3::new(-0.88, 1.45, -0.59),
+                Point3::new(-0.95, -1.65, -0.64),
+            ]
+            .map(|point| Point3::new(mirror * point.x, point.y, point.z)),
+        )
+        .unwrap();
+        let structure = kekule_core::structure::Structure::new(topology, positions).unwrap();
+        let (stated, report) =
+            kekule_chem::stereo::coordinates::stereo_from_coordinates(&structure).unwrap();
+        assert_eq!(report.created_elements.len(), 1);
+        assert!(report.disagreements.is_empty());
+        assert_eq!(stated.positions(), structure.positions());
+        let centers = kekule_chem::stereo::stereocenters(stated.topology()).unwrap();
+        assert_eq!(centers.len(), 1);
+        assert_eq!(centers[0].descriptor, Some(descriptor), "mirror {mirror}");
+        // Stating it again finds nothing new.
+        let (_, again) =
+            kekule_chem::stereo::coordinates::stereo_from_coordinates(&stated).unwrap();
+        assert!(again.created_elements.is_empty());
+    }
+}

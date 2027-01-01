@@ -107,7 +107,7 @@ impl PartialCharges {
         }
         for molecule in topology.molecules() {
             let sum: f64 = molecule
-                .atoms()
+                .atom_indices()
                 .iter()
                 .map(|atom| charges[atom.index()])
                 .sum();
@@ -200,7 +200,7 @@ pub fn assign_molecule(
         return Err(model_failure(index, mismatch));
     }
     if let Some(local) = charged.charges.iter().position(|q| !q.is_finite()) {
-        return Err(non_finite(molecule.atoms()[local]));
+        return Err(non_finite(molecule.atom_indices()[local]));
     }
     let sum: f64 = charged.charges.iter().sum();
     let formal = molecule.formal_charge();

@@ -7,7 +7,6 @@ use kekule_core::{
     math::{PeriodicCell, Point3, Vector3},
     molecule::{Atom, BondOrder, Element},
     stereo::{StereoDescriptor, StereoElementKind},
-    structure::measure::ConnectivityCheck,
     structure::{Geometry, Positions, Structure, StructureSet},
     topology::{AtomIndex, BondIndex, TopologyEditor},
 };
@@ -80,12 +79,7 @@ fn references_follow_cip_elements_isotopes_deep_ligands_and_rings() {
             selected.measure(&structure).unwrap(),
             Some(
                 kekule_core::structure::measure::dihedral(
-                    &structure,
-                    ids[a],
-                    ids[b],
-                    ids[c],
-                    ids[d],
-                    ConnectivityCheck::Unrestricted
+                    &structure, ids[a], ids[b], ids[c], ids[d]
                 )
                 .unwrap()
             )
@@ -110,15 +104,10 @@ fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
     ] {
         structure.set_position(id, point).unwrap();
     }
-    assert!(kekule_core::structure::measure::dihedral(
-        &structure,
-        ids[2],
-        ids[1],
-        ids[3],
-        ids[4],
-        ConnectivityCheck::Unrestricted
-    )
-    .is_ok());
+    assert!(
+        kekule_core::structure::measure::dihedral(&structure, ids[2], ids[1], ids[3], ids[4])
+            .is_ok()
+    );
     assert_eq!(selected.measure(&structure).unwrap(), None);
     assert_eq!(
         definition(&structure, &perception, 1, 3).atoms(),
@@ -438,11 +427,11 @@ fn references_stay_in_their_molecule_and_work_on_ensemble_views() {
     let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
     let [first, second] =
         <[_; 2]>::try_from(structure.topology().molecules().collect::<Vec<_>>()).unwrap();
-    let axis = second.bonds()[1];
+    let axis = second.bond_indices()[1];
     let selected = BondDihedral::new(structure.shared_topology(), &perception, axis).unwrap();
     assert_eq!(selected.atoms().unwrap(), [4, 5, 6, 7].map(AtomIndex::new));
-    assert_eq!(second.atoms(), [4, 5, 6, 7].map(AtomIndex::new));
-    assert_ne!(first.atoms(), second.atoms());
+    assert_eq!(second.atom_indices(), [4, 5, 6, 7].map(AtomIndex::new));
+    assert_ne!(first.atom_indices(), second.atom_indices());
     let expected = selected.measure(&structure).unwrap();
     let member = Geometry::new(structure.positions().clone())
         .with_cell(PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap());

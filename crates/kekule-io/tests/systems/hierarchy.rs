@@ -40,7 +40,7 @@ fn hierarchy_views_read_what_the_editor_staged() {
         chain_view.residues().map(|r| r.index()).collect::<Vec<_>>(),
         [residue]
     );
-    assert_eq!(residue_view.atoms(), [carbon]);
+    assert_eq!(residue_view.atom_indices(), [carbon]);
     assert_eq!(topology.residue_of(carbon).unwrap().index(), residue);
     assert_eq!(topology.chain_of(carbon).unwrap().index(), chain);
     assert_eq!(residue_view.chain().index(), chain);
@@ -159,7 +159,7 @@ fn hierarchy_walks_over_a_million_atoms_cost_what_they_return() {
             topology.molecules().map(|m| m.atom_count()).sum()
         }),
         ("atoms of every residue", &|| {
-            topology.residues().map(|r| r.atoms().len()).sum()
+            topology.residues().map(|r| r.atom_indices().len()).sum()
         }),
         ("atoms with a residue", &|| {
             topology
@@ -170,7 +170,7 @@ fn hierarchy_walks_over_a_million_atoms_cost_what_they_return() {
         ("residue of every residue's atoms", &|| {
             topology
                 .residues()
-                .map(|r| r.atoms().len() * r.index().index())
+                .map(|r| r.atom_indices().len() * r.index().index())
                 .sum()
         }),
         ("residue of every atom", &|| {

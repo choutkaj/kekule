@@ -606,7 +606,7 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
     let interleaved = Arc::new(interleaved);
     for copy in 0..2 {
         assert_eq!(
-            interleaved.molecule(copy).unwrap().atoms(),
+            interleaved.molecule(copy).unwrap().atom_indices(),
             (0..7).map(|local| at(local, copy)).collect::<Vec<_>>()
         );
     }

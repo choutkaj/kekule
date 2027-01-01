@@ -34,7 +34,7 @@ pub fn expand_mask(topology: &Topology, mask: &mut [u64], level: Expansion) {
             }
             for molecule in topology.molecules() {
                 if molecules[molecule.index()] {
-                    for atom in molecule.atoms() {
+                    for atom in molecule.atom_indices() {
                         set(mask, atom.index());
                     }
                 }
@@ -55,7 +55,7 @@ pub fn expand_mask(topology: &Topology, mask: &mut [u64], level: Expansion) {
                     _ => chains[residue.chain().index().index()],
                 };
                 if selected {
-                    for atom in residue.atoms() {
+                    for atom in residue.atom_indices() {
                         set(mask, atom.index());
                     }
                 }

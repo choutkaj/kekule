@@ -260,8 +260,8 @@ fn subsets_group_complete_molecules_and_rederive_classes_of_cut_ones() {
     let source = Arc::new(source);
     assert_eq!(source.unique_molecules().len(), 1);
     let atom_of =
-        |copy: usize, atom: AtomIndex| source.molecule(copy).unwrap().atoms()[atom.index()];
-    let bond_of = |copy: usize| source.molecule(copy).unwrap().bonds()[bond.index()];
+        |copy: usize, atom: AtomIndex| source.molecule(copy).unwrap().atom_indices()[atom.index()];
+    let bond_of = |copy: usize| source.molecule(copy).unwrap().bond_indices()[bond.index()];
     // The third ethane loses its second carbon.
     let selection = AtomSelection::from_atoms(
         Arc::clone(&source),
@@ -302,18 +302,18 @@ fn subsets_group_complete_molecules_and_rederive_classes_of_cut_ones() {
         let molecule = target.molecule(copy).unwrap();
         assert_eq!(
             map.atom(atom_of(copy, first)),
-            Some(molecule.atoms()[first.index()])
+            Some(molecule.atom_indices()[first.index()])
         );
     }
     for copy in 0..2 {
         let molecule = target.molecule(copy).unwrap();
         assert_eq!(
             map.atom(atom_of(copy, second)),
-            Some(molecule.atoms()[second.index()])
+            Some(molecule.atom_indices()[second.index()])
         );
         assert_eq!(
             map.bond(bond_of(copy)),
-            Some(molecule.bonds()[bond.index()])
+            Some(molecule.bond_indices()[bond.index()])
         );
     }
     assert_eq!(map.atom(atom_of(2, second)), None);

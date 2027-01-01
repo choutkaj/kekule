@@ -38,7 +38,7 @@ impl ChargeModel for Fixed {
 
     fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError> {
         let charges = molecule
-            .atoms()
+            .atom_indices()
             .iter()
             .filter_map(|atom| self.charges.get(atom.index()).copied())
             .collect();
@@ -289,7 +289,7 @@ impl ChargeModel for PerMolecule {
         self.calls.fetch_add(1, Ordering::Relaxed);
         let topology = molecule.topology();
         let atoms = molecule
-            .atoms()
+            .atom_indices()
             .iter()
             .map(|&atom| topology.atom(atom).unwrap())
             .collect::<Vec<_>>();

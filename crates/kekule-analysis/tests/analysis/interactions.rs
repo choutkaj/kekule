@@ -59,7 +59,7 @@ fn of_ligand(structure: &Structure, ligand: &str) -> Found {
         .unperceived_molecules()
         .iter()
         .map(|&molecule| {
-            let atom = topology.molecule(molecule).unwrap().atoms()[0];
+            let atom = topology.molecule(molecule).unwrap().atom_indices()[0];
             topology.residue_of(atom).unwrap().name().to_owned()
         })
         .collect::<Vec<_>>();

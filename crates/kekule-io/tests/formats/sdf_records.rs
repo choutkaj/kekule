@@ -411,3 +411,32 @@ $$$$
         "charged_isotope_records"
     );
 }
+
+#[test]
+fn record_fields_read_set_and_remove_by_name() {
+    let text = "ligand\n\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\nM  END\n> <ID>\nL1\n\n> <note>\nfirst\n\n> <note>\nsecond\n\n$$$$\n";
+    let mut record = sdf::read_record(text).unwrap();
+    assert_eq!(record.field("ID"), Some("L1"));
+    assert_eq!(record.field("note"), Some("first"));
+    assert_eq!(record.field("id"), None);
+    // Setting replaces the first field of the name and drops its duplicates.
+    record.set_field("note", "only");
+    assert_eq!(
+        record
+            .data_fields
+            .iter()
+            .map(|field| (field.name(), field.value()))
+            .collect::<Vec<_>>(),
+        [("ID", "L1"), ("note", "only")]
+    );
+    record.set_field("score", "7.5");
+    assert_eq!(record.data_fields.last().unwrap().name(), "score");
+    assert_eq!(record.remove_field("ID"), Some("L1".to_owned()));
+    assert_eq!(record.remove_field("ID"), None);
+    // The record writes with its new fields and reads back with them.
+    let (written, _) = sdf::write(&record).unwrap();
+    let back = sdf::read_record(&written).unwrap();
+    assert_eq!(back.field("note"), Some("only"));
+    assert_eq!(back.field("score"), Some("7.5"));
+    assert_eq!(back.field("ID"), None);
+}

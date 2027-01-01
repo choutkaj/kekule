@@ -322,7 +322,7 @@ fn mmcif_writer_rejects_unsupported_chemistry() {
     let topology = reread.structure().topology();
     let molecule = topology.molecule(0).unwrap();
     assert_eq!(
-        topology.bond(molecule.bonds()[0]).unwrap().order(),
+        topology.bond(molecule.bond_indices()[0]).unwrap().order(),
         BondOrder::Dative
     );
 }
@@ -383,5 +383,35 @@ fn component_bond_aromatic_flags_come_from_a_supplied_perception() {
         std::error::Error::source(&error)
             .and_then(|source| source.downcast_ref::<TopologyMismatch>()),
         Some(&TopologyMismatch::Perception)
+    );
+}
+
+#[test]
+fn writers_take_one_structure_as_they_take_a_list() {
+    let structure = Structure::new(
+        kekule_chem::smiles::read("CCO").unwrap(),
+        Positions::from_angstrom([
+            Point3::origin(),
+            Point3::new(1.5, 0.0, 0.0),
+            Point3::new(2.0, 1.4, 0.0),
+        ])
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        kekule_io::mmcif::write(&structure).unwrap(),
+        kekule_io::mmcif::write([&structure]).unwrap()
+    );
+    assert_eq!(
+        kekule_io::mmcif::write(structure.as_structure_view()).unwrap(),
+        kekule_io::mmcif::write([&structure]).unwrap()
+    );
+    assert_eq!(
+        sdf::write(&structure).unwrap(),
+        sdf::write([&structure]).unwrap()
+    );
+    assert_eq!(
+        sdf::write(structure.as_structure_view()).unwrap(),
+        sdf::write([&structure]).unwrap()
     );
 }

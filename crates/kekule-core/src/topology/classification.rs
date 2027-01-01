@@ -26,7 +26,7 @@ pub(super) fn residue_class(residue: ResidueView<'_>) -> ResidueClass {
     }
     let topology = residue.topology();
     let atoms = residue
-        .atoms()
+        .atom_indices()
         .iter()
         .filter_map(|&atom| topology.atom(atom).map(|value| (atom, value)))
         .collect::<Vec<_>>();
@@ -57,7 +57,7 @@ fn infer_molecule_class(molecule: Molecule<'_>) -> Option<MoleculeClass> {
             residue_class(topology.residue(residue).expect("atoms name live residues"))
         })
     };
-    let atoms = molecule.atoms();
+    let atoms = molecule.atom_indices();
     let touched_residues = atoms
         .iter()
         .filter_map(|&atom| residue_of(atom))
@@ -101,7 +101,7 @@ fn infer_molecule_class(molecule: Molecule<'_>) -> Option<MoleculeClass> {
 
     let mut peptide_edges = Vec::new();
     let mut nucleotide_edges = Vec::new();
-    for &bond in molecule.bonds() {
+    for &bond in molecule.bond_indices() {
         let bond = topology.bond(bond).expect("molecule bonds are live");
         if bond.order != BondOrder::Single {
             continue;

@@ -42,10 +42,7 @@ fn standalone_aromaticity_reuses_an_installed_ring_set() {
     )
     .expect("installed rings should bypass the impossible ring limit");
 
-    assert_eq!(
-        perception.rings().and_then(|rings| rings.ring_set()),
-        Some(&installed)
-    );
+    assert_eq!(perception.ring_set(), Some(&installed));
     assert!(perception.aromaticity().is_some());
 }
 

@@ -87,7 +87,7 @@ pub fn parameterize<'v>(
     for member in members {
         let (class, member) = member.expect("every molecule is a member of one class");
         let terms = &classes[class];
-        let qualify = |atom: AtomIndex| member.atoms()[atom.index()];
+        let qualify = |atom: AtomIndex| member.atom_indices()[atom.index()];
         result.bonds.extend(terms.bonds.iter().map(|bond| UffBond {
             atoms: bond.atoms.map(qualify),
             order: bond.order,

@@ -230,7 +230,7 @@ impl Mixture {
                 let perception = perceive(&molecule, source.index())?;
                 Ok(Part {
                     source: source.index(),
-                    atom_map: source.atoms().iter().copied().map(Some).collect(),
+                    atom_map: source.atom_indices().iter().copied().map(Some).collect(),
                     molecule,
                     perception,
                 })

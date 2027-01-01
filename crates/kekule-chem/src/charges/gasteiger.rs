@@ -454,10 +454,10 @@ impl Gasteiger {
     }
 
     fn molecule_charges(&self, molecule: Molecule<'_>) -> Result<Vec<f64>, ChemistryError> {
-        let atoms = molecule.atoms();
+        let atoms = molecule.atom_indices();
         let (copy, _) = molecule.to_topology();
-        let perception =
-            Perception::perceive(&copy).map_err(|error| error.mapped(atoms, molecule.bonds()))?;
+        let perception = Perception::perceive(&copy)
+            .map_err(|error| error.mapped(atoms, molecule.bond_indices()))?;
         let implicit: Vec<_> = copy
             .atom_indices()
             .filter(|&atom| perception.implicit_hydrogens(atom) != Some(0))
@@ -468,7 +468,7 @@ impl Gasteiger {
         }
         gasteiger_charges_with(&copy, &perception, &self.options)
             .map(|charges| charges.atom_charges)
-            .map_err(|error| error.mapped(atoms, molecule.bonds()))
+            .map_err(|error| error.mapped(atoms, molecule.bond_indices()))
     }
 }
 

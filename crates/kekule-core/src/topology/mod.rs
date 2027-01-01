@@ -30,7 +30,7 @@
 //! assert_eq!(topology.atom_count(), 4);
 //! let water = topology.molecules().nth(1).unwrap();
 //! assert_eq!(water.class(), MoleculeClass::Water);
-//! assert_eq!(water.atoms()[0].index(), 3);
+//! assert_eq!(water.atom_indices()[0].index(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

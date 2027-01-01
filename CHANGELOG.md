@@ -25,6 +25,24 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Added
 
+- `build::add_hydrogens(&structure)` and `add_hydrogens_with` make a
+  structure's implicit hydrogens explicit and place them in one call; the
+  report's indices are the result's.
+- `formats::read_structure(path)` and `formats::write_structure(path,
+  &structure)` read or write a structure file in the format its name or
+  content shows, with `StructureFileError` naming why a file failed.
+- `Perception::ring_set()` gives the perceived rings in one call.
+- `SdfRead::field`, `set_field` and `remove_field` read and edit a record's
+  data fields by name.
+- `stereo::stereocenters(&topology)` lists every tetrahedral stereocenter,
+  stated or not, with the CIP descriptor of each stated one.
+- `stereo::coordinates::stereo_from_coordinates(&structure)` states the
+  stereo a structure's coordinates show, so a ligand from mmCIF or PDB
+  writes to SDF with its configurations instead of as unknown. The Molfile
+  and SDF writer docs say so.
+- `mmcif::write` and `sdf::write` take one structure, view or record as
+  well as a list: `mmcif::write(&structure)`. mmCIF inputs are named by the
+  new `MmcifWriteInput`.
 - `Topology::appended(sources)` merges topologies in one call: one
   (`ethanol.appended(&water)`) or a list (`[&ligand, &water]`), with one
   `EditMap` per source.
@@ -914,6 +932,16 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** `measure::distance`, `angle` and `dihedral` measure any
+  atoms without a connectivity argument: `measure::distance(&structure, a,
+  b)`. `distance_with`, `angle_with` and `dihedral_with` take the
+  `ConnectivityCheck`.
+- **Breaking:** `Molecule::atoms` and `bonds`, `ResidueView::atoms` and
+  `UniqueMember::atoms` are `atom_indices` and `bond_indices`, as on
+  `Topology`, where `atoms()` yields each index with its atom.
+- **Breaking:** `mmcif::write` takes arrays, `Vec`s, slices and mapped
+  iterators of blocks, or one block; collect other iterators into a `Vec`.
+- The SMARTS dialect notes name the current matching calls.
 - `Structure::appended` takes one structure (`&water`, or a view) or a
   list (`[&ligand, &water]`, `&structures`); the slice of views it took
   before still works.

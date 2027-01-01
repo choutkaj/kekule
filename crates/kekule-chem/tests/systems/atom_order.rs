@@ -65,8 +65,11 @@ fn interleaved() -> (Structure, [AtomIndex; 3]) {
     let topology = smiles::read("C1.O.O1").unwrap();
     let order = [atom(0), atom(1), atom(2)];
     assert_eq!(symbols(&topology), ["C", "O", "O"]);
-    assert_eq!(topology.molecule(0).unwrap().atoms(), [order[0], order[2]]);
-    assert_eq!(topology.molecule(1).unwrap().atoms(), [order[1]]);
+    assert_eq!(
+        topology.molecule(0).unwrap().atom_indices(),
+        [order[0], order[2]]
+    );
+    assert_eq!(topology.molecule(1).unwrap().atom_indices(), [order[1]]);
     let structure = Structure::new(topology, positions(&[0.0, 1.0, 2.0])).unwrap();
     (structure, order)
 }
@@ -103,8 +106,11 @@ fn smiles_topology_keeps_source_order_across_dot_separated_components() {
     let topology = smiles::read("C1.O.C1").unwrap();
     assert_eq!(topology.molecule_count(), 2);
     assert_eq!(symbols(&topology), ["C", "O", "C"]);
-    assert_eq!(topology.molecule(0).unwrap().atoms(), [atom(0), atom(2)]);
-    assert_eq!(topology.molecule(1).unwrap().atoms(), [atom(1)]);
+    assert_eq!(
+        topology.molecule(0).unwrap().atom_indices(),
+        [atom(0), atom(2)]
+    );
+    assert_eq!(topology.molecule(1).unwrap().atom_indices(), [atom(1)]);
 }
 
 #[test]

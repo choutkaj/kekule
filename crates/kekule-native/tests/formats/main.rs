@@ -16,3 +16,4 @@ mod native_provenance;
 mod native_rows;
 mod native_structure_sets;
 mod native_versions;
+mod structure_files;

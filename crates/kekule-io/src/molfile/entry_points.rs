@@ -68,6 +68,11 @@ pub fn read_record_with(
 /// projected against the coordinates emitted by the chosen version, so
 /// specified stereo requires a structure.
 ///
+/// Only the stereo the topology states is written. A structure read from
+/// mmCIF, PDB, or XYZ states none, so its centers are written as unknown
+/// ("either"), whatever its coordinates show; state them first with
+/// `kekule::stereo::coordinates::stereo_from_coordinates`.
+///
 /// # Errors
 ///
 /// Returns a [`FormatError`] of kind

@@ -153,7 +153,7 @@ fn rotatable_bonds_of_one_molecule_are_its_share_of_the_topology() {
         assert!(share
             .bond_indices()
             .iter()
-            .all(|bond| molecule.bonds().contains(bond)));
+            .all(|bond| molecule.bond_indices().contains(bond)));
         shares.extend_from_slice(share.bond_indices());
     }
     assert_eq!(shares, whole.bond_indices());

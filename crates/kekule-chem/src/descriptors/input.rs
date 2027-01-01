@@ -73,7 +73,7 @@ impl<'a> Scope<'a> {
     /// Whether the scope covers `bond`.
     pub(super) fn contains_bond(self, bond: BondIndex) -> bool {
         self.molecule
-            .is_none_or(|molecule| molecule.bonds().binary_search(&bond).is_ok())
+            .is_none_or(|molecule| molecule.bond_indices().binary_search(&bond).is_ok())
     }
 
     /// The summed formal charge of the covered atoms.

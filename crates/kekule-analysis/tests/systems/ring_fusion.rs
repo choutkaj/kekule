@@ -602,7 +602,7 @@ fn fused_atoms_join_the_target_residue_under_free_names() {
     let topology = structure.topology();
     let residue = topology.residues().next().unwrap();
     let names = residue
-        .atoms()
+        .atom_indices()
         .iter()
         .map(|atom| topology.label_atom_name(*atom).unwrap().to_owned())
         .collect::<Vec<_>>();

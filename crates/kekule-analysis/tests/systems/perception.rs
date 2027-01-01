@@ -151,7 +151,7 @@ fn perception_of_appended_copies_follows_their_edited_indices() {
                 .map(|(_, bond)| bond.clone())
                 .collect::<Vec<_>>()
         );
-        let carbon = copy.atoms()[carbon.index()];
+        let carbon = copy.atom_indices()[carbon.index()];
         assert_eq!(
             perception
                 .valence()

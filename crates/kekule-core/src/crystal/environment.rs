@@ -217,7 +217,7 @@ fn owners(topology: &Topology, scope: MateScope) -> Vec<usize> {
     match scope {
         MateScope::Residues => {
             for residue in topology.residues() {
-                for atom in residue.atoms() {
+                for atom in residue.atom_indices() {
                     owners[atom.index()] = next;
                 }
                 next += 1;
@@ -225,7 +225,7 @@ fn owners(topology: &Topology, scope: MateScope) -> Vec<usize> {
         }
         MateScope::Molecules => {
             for molecule in topology.molecules() {
-                for atom in molecule.atoms() {
+                for atom in molecule.atom_indices() {
                     owners[atom.index()] = next;
                 }
                 next += 1;

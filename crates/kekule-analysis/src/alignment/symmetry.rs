@@ -230,7 +230,7 @@ impl Search {
             let molecule = topology
                 .molecule(index)
                 .expect("a selected atom's molecule");
-            for &atom in molecule.atoms() {
+            for &atom in molecule.atom_indices() {
                 let value = topology.atom(atom).expect("a molecule atom");
                 local[atom.index()] = atoms.len();
                 atoms.push(atom.index());
@@ -252,7 +252,7 @@ impl Search {
         let mut adjacency = vec![Vec::new(); atoms.len()];
         for &index in &molecules {
             let molecule = topology.molecule(index).expect("a collected molecule");
-            for &bond in molecule.bonds() {
+            for &bond in molecule.bond_indices() {
                 let bond = topology.bond(bond).expect("a molecule bond");
                 let [a, b] = [bond.a(), bond.b()].map(|atom| local[atom.index()]);
                 adjacency[a].push(b);
