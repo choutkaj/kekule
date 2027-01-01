@@ -218,8 +218,8 @@ struct ProvenanceAtomIdentity {
     asym_id: String,
     auth_asym_id: Option<String>,
     entity_id: Option<String>,
-    label_sequence_id: Option<i32>,
-    author_sequence_id: Option<String>,
+    label_seq_id: Option<i32>,
+    author_seq_id: Option<String>,
     insertion_code: Option<String>,
     occurrence: Option<usize>,
 }
@@ -242,8 +242,8 @@ fn provenance_identity(provenance: &StructureProvenance) -> Vec<ProvenanceAtomId
             asym_id: atom.asym_id.clone(),
             auth_asym_id: atom.auth_asym_id.clone(),
             entity_id: atom.entity_id.clone(),
-            label_sequence_id: atom.label_sequence_id,
-            author_sequence_id: atom.author_sequence_id.clone(),
+            label_seq_id: atom.label_seq_id,
+            author_seq_id: atom.author_seq_id.clone(),
             insertion_code: atom.insertion_code.clone(),
             occurrence: atom.occurrence,
         })

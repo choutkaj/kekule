@@ -138,8 +138,8 @@ fn hierarchy(document: &MmcifDocument) -> Result<Facts, Failure> {
             [
                 source.label_asym_id(),
                 source.auth_asym_id(),
-                source.label_sequence_id(),
-                source.author_sequence_id(),
+                source.label_seq_id(),
+                source.author_seq_id(),
                 source.insertion_code(),
                 source.label_component_id(),
                 topology.label_atom_name(atom),
@@ -217,7 +217,7 @@ fn classification(document: &MmcifDocument) -> Result<Facts, Failure> {
             let key = format!(
                 "{}/{}{}/{}",
                 source.auth_asym_id().unwrap_or(source.asym_id()),
-                source.author_sequence_id().unwrap_or("?"),
+                source.author_seq_id().unwrap_or("?"),
                 source.insertion_code().unwrap_or(""),
                 source.auth_component_id().unwrap_or(source.component_id()),
             );
@@ -252,7 +252,7 @@ fn partner(
                     "{}:{}",
                     source.chain_label_id,
                     source
-                        .label_sequence_id
+                        .label_seq_id
                         .map_or("?".to_owned(), |s| s.to_string())
                 )),
                 json!(bond.energy.as_kcal_per_mol()),
@@ -286,7 +286,7 @@ fn secondary_structure(document: &MmcifDocument) -> Result<Facts, Failure> {
         facts.push(json!([
             "dssp",
             source.chain_label_id,
-            source.label_sequence_id,
+            source.label_seq_id,
             [
                 if code == ' ' {
                     ".".to_owned()

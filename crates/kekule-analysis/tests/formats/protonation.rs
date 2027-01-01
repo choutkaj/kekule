@@ -862,9 +862,7 @@ pub(super) fn state_at(
     let perception = Perception::perceive(structure.topology()).unwrap();
     let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let atom = find_atom(result, |atom| {
-        atom.asym_id() == asym
-            && atom.label_sequence_id() == Some(sequence)
-            && atom.atom_name() == name
+        atom.asym_id() == asym && atom.label_seq_id() == Some(sequence) && atom.atom_name() == name
     })
     .unwrap_or_else(|| panic!("{asym} {sequence} {name}"));
     (
@@ -1746,7 +1744,7 @@ fn a_lone_first_residue_takes_its_last_place_before_the_next_segment() {
     let places = sourced(&result)
         .map(|(_, atom)| atom)
         .filter(|atom| atom.atom_name() == "CA")
-        .map(|atom| (atom.component_id().to_owned(), atom.label_sequence_id()))
+        .map(|atom| (atom.component_id().to_owned(), atom.label_seq_id()))
         .collect::<Vec<_>>();
     assert_eq!(
         places,
@@ -1800,7 +1798,7 @@ fn pdb_state_at(result: &StructureInterpretation, number: i32, name: &str) -> (i
     let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let number = number.to_string();
     let atom = find_atom(result, |atom| {
-        atom.author_sequence_id() == Some(number.as_str()) && atom.atom_name() == name
+        atom.author_seq_id() == Some(number.as_str()) && atom.atom_name() == name
     })
     .unwrap_or_else(|| panic!("{number} {name}"));
     (
@@ -1960,7 +1958,7 @@ fn lower_numbers_and_other_linkages_start_a_molecule() {
         let perception = Perception::perceive(structure.topology()).unwrap();
         let topology = Perceived::new(structure.topology(), &perception).unwrap();
         let amines = sourced(&result)
-            .filter(|(_, atom)| atom.author_sequence_id() == Some("1") && atom.atom_name() == "N")
+            .filter(|(_, atom)| atom.author_seq_id() == Some("1") && atom.atom_name() == "N")
             .map(|(atom, _)| {
                 (
                     topology.atom(atom).unwrap().formal_charge(),
@@ -2319,7 +2317,7 @@ fn a_capped_chain_ends_after_its_cap() {
         let carbon = find_atom(&source, |atom| {
             atom.component_id() == "ASN"
                 && atom.atom_name() == "C"
-                && atom.author_sequence_id() == Some("46")
+                && atom.author_seq_id() == Some("46")
         })
         .unwrap();
         let topology = source.structure().topology();
@@ -2362,7 +2360,7 @@ fn a_chain_without_its_first_residues_keeps_its_places() {
     let places = |result: &StructureInterpretation| {
         sourced(result)
             .filter(|(_, atom)| atom.atom_name() == "CA")
-            .map(|(_, atom)| atom.label_sequence_id())
+            .map(|(_, atom)| atom.label_seq_id())
             .collect::<Vec<_>>()
     };
     let expected = (4..=46).map(Some).collect::<Vec<_>>();

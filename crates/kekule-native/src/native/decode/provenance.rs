@@ -328,9 +328,9 @@ impl<R: Read> Decoder<'_, R> {
                 entity_id: text(8),
                 entity_kind: entity_kinds.next().unwrap_or(EntityKind::Water),
                 residue_key: required(9),
-                label_sequence_id: has_label_sequence[row]
+                label_seq_id: has_label_sequence[row]
                     .then(|| label_sequences.next().unwrap_or_default()),
-                author_sequence_id: text(10),
+                author_seq_id: text(10),
                 insertion_code: text(11),
                 occurrence,
                 selected_alternate_location: text(12),
@@ -405,7 +405,7 @@ impl<R: Read> Decoder<'_, R> {
         let mut instances = Vec::with_capacity(count.min(super::CHUNK_BYTES));
         for _ in 0..count {
             let asym_id = self.str()?;
-            let author_chain_id = self.opt_str()?;
+            let chain_author_id = self.opt_str()?;
             let chain = self.opt_u32()?.map(ChainIndex::new);
             let count = self.items()?;
             let mut positions = Vec::with_capacity(count.min(super::CHUNK_BYTES));
@@ -418,7 +418,7 @@ impl<R: Read> Decoder<'_, R> {
             }
             instances.push(PolymerEntityInstance {
                 asym_id,
-                author_chain_id,
+                chain_author_id,
                 chain,
                 positions,
             });

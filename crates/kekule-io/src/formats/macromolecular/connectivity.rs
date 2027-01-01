@@ -56,11 +56,11 @@ pub(super) struct StagedAtomProvenance<'a> {
     /// The author chain when `asym_id` is in the label namespace.
     pub(super) author_asym_id: Option<&'a str>,
     pub(super) entity_id: Option<&'a str>,
-    pub(super) label_sequence_id: Option<i32>,
+    pub(super) label_seq_id: Option<i32>,
     /// The residue's position along its polymer chain; residues adjacent in
     /// position are adjacent in sequence.
     pub(super) polymer_position: Option<i32>,
-    pub(super) author_sequence_id: Option<&'a str>,
+    pub(super) author_seq_id: Option<&'a str>,
     pub(super) insertion_code: Option<&'a str>,
     pub(super) occurrence: Option<usize>,
     pub(super) element: Element,
@@ -189,7 +189,7 @@ struct BranchSchemeSite {
     asym_id: String,
     number: i32,
     component_id: String,
-    author_sequence_id: Option<String>,
+    author_seq_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -323,7 +323,7 @@ impl ConnectivityCatalog {
                 let asym_id = required(table, row, "_pdbx_branch_scheme.asym_id")?;
                 let number = required_i32(table, row, "_pdbx_branch_scheme.num")?;
                 let component_id = required(table, row, "_pdbx_branch_scheme.mon_id")?;
-                let author_sequence_id = optional(table, row, "_pdbx_branch_scheme.pdb_seq_num")
+                let author_seq_id = optional(table, row, "_pdbx_branch_scheme.pdb_seq_num")
                     .or_else(|| optional(table, row, "_pdbx_branch_scheme.auth_seq_num"))
                     .map(str::to_owned);
                 catalog.branch_sites.push(BranchSchemeSite {
@@ -331,7 +331,7 @@ impl ConnectivityCatalog {
                     asym_id: asym_id.to_owned(),
                     number,
                     component_id: component_id.to_owned(),
-                    author_sequence_id,
+                    author_seq_id,
                 });
             }
         }
@@ -407,8 +407,8 @@ struct ResidueKey {
     asym_id: String,
     author_asym_id: Option<String>,
     entity_id: Option<String>,
-    label_sequence_id: Option<i32>,
-    author_sequence_id: Option<String>,
+    label_seq_id: Option<i32>,
+    author_seq_id: Option<String>,
     insertion_code: Option<String>,
     occurrence: Option<usize>,
     component_id: String,
@@ -418,13 +418,13 @@ struct ResidueKey {
 impl ResidueKey {
     /// Whether `atom` belongs to the residue this key names.
     fn matches(&self, atom: &StagedAtomProvenance<'_>) -> bool {
-        self.label_sequence_id == atom.label_sequence_id
+        self.label_seq_id == atom.label_seq_id
             && self.polymer_position == atom.polymer_position
             && self.occurrence == atom.occurrence
             && self.asym_id == atom.asym_id
             && self.component_id == atom.component_id
             && self.entity_id.as_deref() == atom.entity_id
-            && self.author_sequence_id.as_deref() == atom.author_sequence_id
+            && self.author_seq_id.as_deref() == atom.author_seq_id
             && self.insertion_code.as_deref() == atom.insertion_code
     }
 
@@ -433,8 +433,8 @@ impl ResidueKey {
             model_id,
             &self.asym_id,
             self.author_asym_id.as_deref(),
-            self.label_sequence_id,
-            self.author_sequence_id.as_deref(),
+            self.label_seq_id,
+            self.author_seq_id.as_deref(),
             self.insertion_code.as_deref(),
             self.occurrence,
             &self.component_id,
@@ -535,8 +535,8 @@ fn residue_atoms<'a>(
                     asym_id: atom.asym_id.to_owned(),
                     author_asym_id: atom.author_asym_id.map(str::to_owned),
                     entity_id: atom.entity_id.map(str::to_owned),
-                    label_sequence_id: atom.label_sequence_id,
-                    author_sequence_id: atom.author_sequence_id.map(str::to_owned),
+                    label_seq_id: atom.label_seq_id,
+                    author_seq_id: atom.author_seq_id.map(str::to_owned),
                     insertion_code: atom.insertion_code.map(str::to_owned),
                     occurrence: atom.occurrence,
                     component_id: atom.component_id.to_owned(),
@@ -2787,8 +2787,8 @@ fn resolve_branch_residue<'a>(
                 residue.key.asym_id == site.asym_id
                     && residue.key.entity_id.as_deref() == Some(site.entity_id.as_str())
                     && normalized(&residue.key.component_id) == normalized(&site.component_id)
-                    && site.author_sequence_id.as_deref().is_none_or(|expected| {
-                        residue.key.author_sequence_id.as_deref() == Some(expected)
+                    && site.author_seq_id.as_deref().is_none_or(|expected| {
+                        residue.key.author_seq_id.as_deref() == Some(expected)
                     })
             })
         })

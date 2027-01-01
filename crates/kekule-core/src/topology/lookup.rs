@@ -87,7 +87,7 @@ impl Topology {
     }
 
     /// Finds exactly one chain by its label identifier.
-    pub fn chain_by_label(&self, label: &str) -> Result<ChainView<'_>, EditError> {
+    pub fn chain_by_label_id(&self, label: &str) -> Result<ChainView<'_>, EditError> {
         unique(
             self.chains().filter(|chain| chain.label_id() == label),
             HierarchyIdKind::Chain,
@@ -96,7 +96,7 @@ impl Topology {
     }
 
     /// Finds exactly one chain by its author identifier, without label fallback.
-    pub fn chain_by_author(&self, author: &str) -> Result<ChainView<'_>, EditError> {
+    pub fn chain_by_author_id(&self, author: &str) -> Result<ChainView<'_>, EditError> {
         unique(
             self.chains()
                 .filter(|chain| chain.author_id() == Some(author)),
@@ -108,7 +108,7 @@ impl Topology {
 
 impl<'a> ChainView<'a> {
     /// Finds exactly one residue with this label sequence number in this chain.
-    pub fn residue_by_label(self, sequence: i32) -> Result<ResidueView<'a>, EditError> {
+    pub fn residue_by_label_id(self, sequence: i32) -> Result<ResidueView<'a>, EditError> {
         unique(
             self.residues()
                 .filter(|residue| residue.label_seq_id() == Some(sequence)),

@@ -144,8 +144,8 @@ fn followed_atom(atom: &AtomProvenance, id: AtomIndex, edited: &Topology) -> Ato
     let owned = |value: Option<&str>| value.map(str::to_owned);
     if let Some(residue) = edited.residue_of(id) {
         followed.asym_id = residue.chain().label_id().to_owned();
-        followed.label_sequence_id = residue.label_seq_id();
-        followed.author_sequence_id = owned(residue.author_seq_id());
+        followed.label_seq_id = residue.label_seq_id();
+        followed.author_seq_id = owned(residue.author_seq_id());
         followed.insertion_code = owned(residue.insertion_code());
         followed.component_id = residue.name().to_owned();
         followed.label_component_id = owned(residue.label_comp_id());

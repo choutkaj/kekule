@@ -148,21 +148,24 @@ fn chain_expansion_crosses_residues_and_molecules_but_retains_unassigned_atoms()
 #[test]
 fn lookup_respects_identifier_namespace_scope_insertion_and_ambiguity() {
     let top = topology();
-    let chain = top.chain_by_label("L").unwrap();
+    let chain = top.chain_by_label_id("L").unwrap();
     assert!(matches!(
-        top.chain_by_author("A")
+        top.chain_by_author_id("A")
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::Ambiguous { matches: 2, .. })
     ));
     assert!(matches!(
-        top.chain_by_author("L")
+        top.chain_by_author_id("L")
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::NotFound(_))
     ));
     let first = chain.residue_by_author_id("7", None).unwrap();
     let second = chain.residue_by_author_id("7", Some("B")).unwrap();
-    assert_eq!(first.index(), chain.residue_by_label(1).unwrap().index());
-    assert_eq!(second.index(), chain.residue_by_label(2).unwrap().index());
+    assert_eq!(first.index(), chain.residue_by_label_id(1).unwrap().index());
+    assert_eq!(
+        second.index(),
+        chain.residue_by_label_id(2).unwrap().index()
+    );
     assert_eq!(
         top.residue_by_author_id("A", "7", None).unwrap().index(),
         first.index()
@@ -206,7 +209,7 @@ fn lookup_respects_identifier_namespace_scope_insertion_and_ambiguity() {
 #[test]
 fn duplicate_residue_addresses_and_label_chains_are_not_silently_resolved() {
     let top = topology();
-    let chain = top.chain_by_label("L").unwrap().index();
+    let chain = top.chain_by_label_id("L").unwrap().index();
     let unassigned = AtomIndex::new(4);
     let mut editor = Arc::try_unwrap(top).unwrap().into_editor();
     let duplicate = editor
@@ -231,14 +234,14 @@ fn duplicate_residue_addresses_and_label_chains_are_not_silently_resolved() {
     let (top, map) = editor.finish().unwrap();
     let chain = map.chain(chain).unwrap();
     assert!(matches!(
-        top.chain_by_label("L")
+        top.chain_by_label_id("L")
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::Ambiguous { .. })
     ));
     assert!(matches!(
         top.chain(chain)
             .unwrap()
-            .residue_by_label(1)
+            .residue_by_label_id(1)
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::Ambiguous { .. })
     ));

@@ -185,8 +185,8 @@ impl<W: Write> Encoder<'_, W> {
             self.dictionary_column(column)?;
         }
         self.entity_kinds(&kinds)?;
-        self.bits(present.iter().map(|atom| atom.label_sequence_id.is_some()))?;
-        for sequence in present.iter().filter_map(|atom| atom.label_sequence_id) {
+        self.bits(present.iter().map(|atom| atom.label_seq_id.is_some()))?;
+        for sequence in present.iter().filter_map(|atom| atom.label_seq_id) {
             self.i32(sequence)?;
         }
         self.bits(present.iter().map(|atom| atom.occurrence.is_some()))?;
@@ -230,7 +230,7 @@ impl<W: Write> Encoder<'_, W> {
         self.count(entity.instances.len())?;
         for instance in &entity.instances {
             self.str(&instance.asym_id)?;
-            self.opt_str(instance.author_chain_id.as_deref())?;
+            self.opt_str(instance.chain_author_id.as_deref())?;
             self.opt_u32(instance.chain.map(|chain| chain.raw()))?;
             self.count(instance.positions.len())?;
             for position in &instance.positions {
@@ -295,7 +295,7 @@ fn atom_texts(atom: &AtomProvenance) -> [Option<&str>; ATOM_TEXTS] {
         atom.auth_asym_id.as_deref(),
         atom.entity_id.as_deref(),
         Some(&atom.residue_key),
-        atom.author_sequence_id.as_deref(),
+        atom.author_seq_id.as_deref(),
         atom.insertion_code.as_deref(),
         atom.selected_alternate_location.as_deref(),
     ]

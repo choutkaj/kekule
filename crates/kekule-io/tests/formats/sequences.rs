@@ -328,7 +328,7 @@ fn stated_components_and_derived_monomers() {
     assert_eq!(first.sequence(), "GAS");
     assert_eq!(first.sequence_source(), SequenceSource::Derived);
     let instance = &first.instances()[0];
-    assert_eq!(instance.author_chain_id(), Some("A"));
+    assert_eq!(instance.chain_author_id(), Some("A"));
     assert_eq!(instance.positions()[2].author_seq_id(), Some("3"));
 
     // Without `_entity_poly_seq`, the atom sites give the monomers.

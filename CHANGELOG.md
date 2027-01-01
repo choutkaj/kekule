@@ -685,7 +685,7 @@ messages are sentences, and breaking changes run through the workspace.
   disordered loop, apart from a neighbour placed beyond bonding distance.
 - A `SourceResidueId` keyed in the label namespace, an mmCIF residue or a
   PDB residue that `SEQRES` places, carries the chain and number its authors
-  give it (`SourceResidueId::author_name`, `with_author_name`), and issues
+  give it (`SourceResidueId::author_id`, `with_author_id`), and issues
   name the residue by them:
   `author residue "113" of chain "A"` in place of `residue 21`. Equality and
   order ignore the name. Native files keep the names in a trailing field of
@@ -910,8 +910,14 @@ messages are sentences, and breaking changes run through the workspace.
   `&dyn AsStructureView`: pass `&structure`, or `&view` for a view.
   `Potential::compute` and `compute_energy`, which implementors write, still
   take a `StructureView`.
-- **Breaking:** `Topology::residue_by_author` and `ChainView::residue_by_author`
-  are `residue_by_author_id`.
+- **Breaking:** Author and label identifiers have one name each.
+  `residue_by_author`, `residue_by_label`, `chain_by_author` and
+  `chain_by_label` of `Topology` and `ChainView` are `residue_by_author_id`,
+  `residue_by_label_id`, `chain_by_author_id` and `chain_by_label_id`.
+  `author_sequence_id` and `label_sequence_id` of `DsspResidueSource` and of
+  the atoms of a structure's provenance are `author_seq_id` and `label_seq_id`,
+  as on `ResidueView`. `PolymerEntityInstance::author_chain_id` is
+  `chain_author_id`.
 - **Breaking:** `Structure` equality compares the content of the topologies and
   no longer requires a shared layout, so a structure read back from a file
   equals the one written. `Topology::shares_layout` still tells whether

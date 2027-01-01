@@ -194,7 +194,7 @@ pub(super) fn read_polymer_entities(
         }
         entity.instances.push(PolymerEntityInstance {
             asym_id: asym,
-            author_chain_id: scheme.author_chain_id,
+            chain_author_id: scheme.chain_author_id,
             chain: None,
             positions,
         });
@@ -206,7 +206,7 @@ pub(super) fn read_polymer_entities(
 /// The positions one asym's `_pdbx_poly_seq_scheme` rows number.
 #[derive(Default)]
 struct Scheme {
-    author_chain_id: Option<String>,
+    chain_author_id: Option<String>,
     /// Sequence number, author number, and insertion code.
     positions: Vec<(i32, String, Option<String>)>,
 }
@@ -234,8 +234,8 @@ fn read_schemes(
             instances.push((index, asym_id.to_owned()));
         }
         let scheme = schemes.entry(asym_id.to_owned()).or_default();
-        if scheme.author_chain_id.is_none() {
-            scheme.author_chain_id = optional(table, row, strand).map(str::to_owned);
+        if scheme.chain_author_id.is_none() {
+            scheme.chain_author_id = optional(table, row, strand).map(str::to_owned);
         }
         let author =
             optional(table, row, pdb_number).or_else(|| optional(table, row, author_number));
@@ -431,7 +431,7 @@ pub(super) fn sequence_entities(
                     sequence_source: SequenceSource::Derived,
                     instances: vec![PolymerEntityInstance {
                         asym_id: chain.clone(),
-                        author_chain_id: Some(chain.clone()),
+                        chain_author_id: Some(chain.clone()),
                         chain: None,
                         positions: vec![SequencePosition::default(); monomers.len()],
                     }],
@@ -461,8 +461,8 @@ pub(super) fn place_polymer_entities(
                 continue;
             };
             instance.chain = Some(chain.index());
-            if instance.author_chain_id.is_none() {
-                instance.author_chain_id = chain.author_id().map(str::to_owned);
+            if instance.chain_author_id.is_none() {
+                instance.chain_author_id = chain.author_id().map(str::to_owned);
             }
             let mut by_author = None::<HashMap<(String, Option<String>), usize>>;
             for residue in chain.residues() {

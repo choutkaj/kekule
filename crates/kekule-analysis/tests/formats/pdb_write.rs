@@ -845,7 +845,7 @@ fn coordination(topology: &Topology, provenance: &StructureProvenance) -> BTreeS
         let source = provenance.atom(atom).unwrap();
         (
             source.auth_asym_id().unwrap_or(source.asym_id()).to_owned(),
-            source.author_sequence_id().unwrap_or_default().to_owned(),
+            source.author_seq_id().unwrap_or_default().to_owned(),
             source
                 .auth_component_id()
                 .unwrap_or(source.component_id())
@@ -982,7 +982,7 @@ fn coordination_the_entry_cannot_state_is_reported() {
     let provenance = std::slice::from_ref(source.provenance());
     let iron = source_atom(&source, |atom| atom.atom_name() == "FE");
     let cysteine_6 = source_atom(&source, |atom| {
-        atom.atom_name() == "SG" && atom.author_sequence_id() == Some("6")
+        atom.atom_name() == "SG" && atom.author_seq_id() == Some("6")
     });
     let edited = |edit: &dyn Fn(&mut TopologyEditor)| {
         let mut editor = source.topology().edit();
