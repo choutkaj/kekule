@@ -159,7 +159,7 @@ pub fn remove_nonstereogenic_source_stereo(
     // The working state numbers stereo densely once the draft removed some.
     let ids = editor.stereo_element_ids().collect::<Vec<_>>();
     let working = working_topology(editor);
-    let Ok(plan) = plan_stereo_cleanup(working, Default::default()) else {
+    let Ok(plan) = plan_stereo_cleanup(working, &Default::default()) else {
         return Vec::new();
     };
     let mut removed = Vec::new();

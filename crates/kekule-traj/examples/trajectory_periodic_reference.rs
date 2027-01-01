@@ -138,7 +138,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         Path::new(&args[2]),
     )?;
     let topology = topology(Path::new(&args[0]))?;
-    let source = read_structure_set(Path::new(&args[1]), topology.clone(), Default::default())?;
+    let source = read_structure_set(Path::new(&args[1]), topology.clone())?;
     if source.is_empty()
         || topology.atom_count() == 0
         || provenance["frames"] != json!(source.len())

@@ -5,7 +5,7 @@
 //! records that topology's layout and is read only with a topology of that
 //! layout. [`Perception::of`](crate::perception::Perception::of) computes
 //! the default profile once per unique molecule, and
-//! [`Perception::new`] the profile of explicit [`PerceptionOptions`];
+//! [`Perception::of_with`] the profile of explicit [`PerceptionOptions`];
 //! the submodules run single steps. A [`Perception`] holds one optional
 //! section per step. Hybridization is no section:
 //! [`hybridization::atom_hybridizations`] reads perceived sections and
@@ -14,7 +14,7 @@
 //! ```
 //! use kekule::{perception::Perception, smiles};
 //!
-//! let phenol = smiles::read("Oc1ccccc1", &Default::default())?.topology;
+//! let phenol = smiles::read("Oc1ccccc1")?;
 //! assert!(Perception::empty(&phenol).aromaticity().is_none());
 //!
 //! let perception = Perception::of(&phenol)?;
@@ -81,7 +81,7 @@ pub(crate) use valence::{ValenceModel, ValencePerception, ValenceValidation};
 ///
 /// ```
 /// use kekule::{perception::Perception, smiles};
-/// let benzene = smiles::read("c1ccccc1", &Default::default())?.topology;
+/// let benzene = smiles::read("c1ccccc1")?;
 /// let perception = Perception::of(&benzene)?;
 /// let aromaticity = perception.aromaticity().expect("perceived");
 /// assert_eq!(aromaticity.atoms().len(), 6);

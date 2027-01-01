@@ -31,7 +31,7 @@ use super::{Forces, Geometry, GeometryProperties, GeometryPropertiesMut, Positio
 /// use kekule::structure::{Geometry, GeometryBuilder};
 /// use kekule::units::{LengthUnit, Time};
 ///
-/// let topology = smiles::read("O", &Default::default())?.topology;
+/// let topology = smiles::read("O")?;
 /// // A frame decoded in ångström.
 /// let decoded = [Point3::new(1.0, 2.0, 3.0)];
 /// let mut frame = Geometry::default();

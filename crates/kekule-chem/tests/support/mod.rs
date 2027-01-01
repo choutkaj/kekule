@@ -16,14 +16,14 @@ use kekule_core::{
 
 /// Reads one SMILES record as one topology. Perception is not run.
 pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    Ok(smiles::read(input, &Default::default())?.topology)
+    Ok(smiles::read(input)?)
 }
 
 /// Like [`read_smiles`], with the whole read.
 pub(crate) fn read_smiles_with_report(
     input: &str,
 ) -> Result<smiles::SmilesRead, Box<dyn std::error::Error>> {
-    Ok(smiles::read(input, &Default::default())?)
+    Ok(smiles::read_record(input)?)
 }
 
 /// The molecule of one SMILES record and its perception.
@@ -149,12 +149,7 @@ fn copy_bonds_and_stereo(
 /// a double bond, cumulene or allene, in atom order.
 pub(crate) fn cip_atom_labels(source: &str) -> String {
     let (molecule, mut perception) = perceived_smiles(source);
-    kekule_chem::stereo::cip::assign_cip_descriptors(
-        &molecule,
-        &mut perception,
-        Default::default(),
-    )
-    .unwrap();
+    kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception).unwrap();
     let cip = perception.cip().unwrap();
     let mut labels = Vec::new();
     for (id, element) in molecule.stereo_elements() {
@@ -254,9 +249,8 @@ pub(crate) fn try_cip_labels(
     molecule: &Topology,
     perception: &mut Perception,
 ) -> Result<BTreeMap<StereoFocus, String>, String> {
-    let report =
-        kekule_chem::stereo::cip::assign_cip_descriptors(molecule, perception, Default::default())
-            .map_err(|error| format!("{error:?}"))?;
+    let report = kekule_chem::stereo::cip::assign_cip_descriptors(molecule, perception)
+        .map_err(|error| format!("{error:?}"))?;
     Ok(report
         .assigned
         .iter()

@@ -42,16 +42,15 @@ fn explicit_hydrogen_round_trip_preserves_identity() {
         let mut fail = |message: String| failures.push((sample.label.clone(), message));
         let original = &sample.molecule;
         let mut original_perception = sample.perception();
-        let canonical = smiles::write(
+        let canonical = smiles::write_with(
             Perceived::new(original, &original_perception).unwrap(),
-            SmilesWriteOptions::canonical(),
+            &SmilesWriteOptions::canonical(),
         )
-        .map(|(text, _)| text)
         .ok();
         let labels = cip_labels(original, &mut original_perception);
         // Addition keeps every existing atom ID, so the foci are unchanged.
         let mut explicit = original.clone();
-        kekule::hydrogens::add_hydrogens(&mut explicit, &original_perception, Default::default())
+        kekule::hydrogens::add_hydrogens(&mut explicit, &original_perception)
             .unwrap_or_else(|error| panic!("{}: {error}", sample.label));
         let mut explicit_perception = Perception::of(&explicit).unwrap();
         let mut collapsed = explicit.clone();
@@ -95,11 +94,10 @@ fn explicit_hydrogen_round_trip_preserves_identity() {
                 Err(error) => fail(format!("{stage}: CIP failed: {error}")),
             }
         }
-        let collapsed_canonical = smiles::write(
+        let collapsed_canonical = smiles::write_with(
             Perceived::new(&collapsed, &collapsed_perception).unwrap(),
-            SmilesWriteOptions::canonical(),
+            &SmilesWriteOptions::canonical(),
         )
-        .map(|(text, _)| text)
         .ok();
         if collapsed_canonical != canonical {
             fail(format!(

@@ -34,7 +34,7 @@ use super::{Geometry, GeometryMut, Positions};
 /// ```
 /// use kekule::{smiles, math::{Matrix3, PeriodicCell, RigidTransform, Vector3},
 ///     structure::{Structure, Positions}};
-/// let mut structure = Structure::new(smiles::read("O", &Default::default())?.topology, Positions::zeros(1))?;
+/// let mut structure = Structure::new(smiles::read("O")?, Positions::zeros(1))?;
 /// let cell = PeriodicCell::orthorhombic(
 ///     Vector3::new(1.0, 2.0, 3.0), [true; 3])?;
 /// structure.geometry_mut().set_cell(Some(cell));
@@ -130,7 +130,7 @@ impl Structure {
     /// ```
     /// use kekule::{smiles, structure::{Positions, Structure}};
     ///
-    /// let structure = Structure::new(smiles::read("CO", &Default::default())?.topology, Positions::zeros(2))?;
+    /// let structure = Structure::new(smiles::read("CO")?, Positions::zeros(2))?;
     /// let mut editor = structure.topology().edit();
     /// editor.delete_atom(structure.topology().atom_ids().next().unwrap())?;
     /// let (water, map) = editor.finish()?;

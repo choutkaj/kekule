@@ -20,8 +20,9 @@ use kekule::xyz::XyzWriteOptions;
 use kekule_traj::io::dcd::DcdWriteOptions;
 use kekule_traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule_traj::io::{
-    create_trajectory_stream_writer, open_indexed_trajectory, IndexedFileTrajectoryReader,
-    TrajectoryFileFingerprint, TrajectoryOpenNote, TrajectoryOpenOptions, TrajectoryWriteOptions,
+    create_trajectory_stream_writer, open_indexed_trajectory, open_indexed_trajectory_with,
+    IndexedFileTrajectoryReader, TrajectoryFileFingerprint, TrajectoryOpenNote,
+    TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule_traj::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryReader,
@@ -136,7 +137,7 @@ fn growing() -> TrajectoryOpenOptions {
 /// The complete encoding of `set` in `format`.
 fn encoded(format: TrajectoryFormat, set: &StructureSet) -> Vec<u8> {
     let mut stream = Cursor::new(Vec::new());
-    kekule_traj::io::write_structure_set_to(&mut stream, set, options(format)).unwrap();
+    kekule_traj::io::write_structure_set_to(&mut stream, set, &options(format)).unwrap();
     stream.into_inner()
 }
 
@@ -153,7 +154,7 @@ fn frames(reader: &mut IndexedFileTrajectoryReader) -> Vec<Frame> {
 
 /// The frames a strict reader finds in the complete file at `path`.
 fn scanned(path: &Path) -> Vec<Frame> {
-    frames(&mut open_indexed_trajectory(path, topology(), Default::default()).unwrap())
+    frames(&mut open_indexed_trajectory(path, topology()).unwrap())
 }
 
 fn append(path: &Path, bytes: &[u8]) {
@@ -187,7 +188,7 @@ fn every_format_follows_a_file_its_writer_appends_to() {
         let mut writer = create_trajectory_stream_writer(
             BufWriter::new(file),
             topology(),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("live".into()),
                 ..options(format)
             },
@@ -198,7 +199,8 @@ fn every_format_follows_a_file_its_writer_appends_to() {
         }
         writer.flush().unwrap();
 
-        let mut reader = open_indexed_trajectory(&path, topology(), growing().into()).unwrap();
+        let mut reader =
+            open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap();
         assert_eq!(reader.frame_count(), Some(2), "{format}");
         assert_eq!(reader.pending_byte_count(), 0, "{format}");
         // Sequential reads end with the indexed frames.
@@ -241,10 +243,10 @@ fn every_format_follows_a_file_its_writer_appends_to() {
                 .same_content(&TrajectoryFileFingerprint::of_path(&path).unwrap()),
             "{format}"
         );
-        let mut reopened = open_indexed_trajectory(
+        let mut reopened = open_indexed_trajectory_with(
             &path,
             topology(),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 frame_index: Some(index.to_bytes().into()),
                 ..Default::default()
             }
@@ -260,7 +262,7 @@ fn frame_bounds(format: TrajectoryFormat, bytes: &[u8]) -> (u64, Vec<u64>) {
     let directory = Directory::new();
     let path = directory.file(format);
     fs::write(&path, bytes).unwrap();
-    let index = open_indexed_trajectory(&path, topology(), Default::default())
+    let index = open_indexed_trajectory(&path, topology())
         .unwrap()
         .to_frame_index();
     let starts = index.frame_offsets().to_vec();
@@ -282,7 +284,7 @@ fn a_partial_final_frame_is_pending_at_every_byte_and_complete_once_written() {
         for cut in 0..bytes.len() {
             let context = format!("{format} cut at {cut}");
             fs::write(&path, &bytes[..cut]).unwrap();
-            let opened = open_indexed_trajectory(&path, topology(), growing().into());
+            let opened = open_indexed_trajectory_with(&path, topology(), &growing().into());
             // Frames that end at or before the cut are complete.
             let whole = bounds[1..].iter().filter(|&&end| end <= cut as u64).count();
             let indexed_end = if whole == 0 { first } else { bounds[whole] };
@@ -302,7 +304,7 @@ fn a_partial_final_frame_is_pending_at_every_byte_and_complete_once_written() {
             assert_eq!(frames(&mut reader), complete[..whole], "{context}");
             // A strict reader takes the same bytes as corrupt, unless they
             // end between frames.
-            let strict = open_indexed_trajectory(&path, topology(), Default::default());
+            let strict = open_indexed_trajectory(&path, topology());
             let between_frames = cut as u64 == indexed_end;
             if format != TrajectoryFormat::Xyz {
                 assert_eq!(strict.is_ok(), between_frames, "{context}");
@@ -342,7 +344,7 @@ fn corrupt_frames_of_a_growing_file_are_errors_and_refresh_changes_nothing_on_th
         inside.extend_from_slice(&corrupt);
         inside.extend_from_slice(&bytes[third..]);
         fs::write(&path, &inside).unwrap();
-        let error = open_indexed_trajectory(&path, topology(), growing().into()).unwrap_err();
+        let error = open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap_err();
         assert!(
             !matches!(
                 error.kind(),
@@ -353,7 +355,8 @@ fn corrupt_frames_of_a_growing_file_are_errors_and_refresh_changes_nothing_on_th
 
         // Appended, a refresh fails and leaves the reader as it was.
         fs::write(&path, &bytes[..second]).unwrap();
-        let mut reader = open_indexed_trajectory(&path, topology(), growing().into()).unwrap();
+        let mut reader =
+            open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap();
         let before = reader.to_frame_index();
         append(&path, &corrupt);
         let error = reader.refresh().unwrap_err();
@@ -372,7 +375,8 @@ fn corrupt_frames_of_a_growing_file_are_errors_and_refresh_changes_nothing_on_th
         // wrong, such as an XTC or TRR magic.
         if matches!(format, TrajectoryFormat::Xtc | TrajectoryFormat::Trr) {
             fs::write(&path, &bytes[..second]).unwrap();
-            let mut reader = open_indexed_trajectory(&path, topology(), growing().into()).unwrap();
+            let mut reader =
+                open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap();
             append(&path, &corrupt[..6]);
             let error = reader.refresh().unwrap_err();
             assert_eq!(
@@ -381,7 +385,8 @@ fn corrupt_frames_of_a_growing_file_are_errors_and_refresh_changes_nothing_on_th
                 "{format}"
             );
             append(&path, &corrupt[6..]);
-            let error = open_indexed_trajectory(&path, topology(), growing().into()).unwrap_err();
+            let error =
+                open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap_err();
             assert_eq!(
                 error.kind(),
                 TrajectoryIoErrorKind::InvalidHeader,
@@ -400,7 +405,8 @@ fn refresh_refuses_a_file_whose_indexed_bytes_changed() {
         let path = directory.file(format);
         let second = usize::try_from(starts[1]).unwrap();
         fs::write(&path, &bytes[..second]).unwrap();
-        let mut reader = open_indexed_trajectory(&path, topology(), growing().into()).unwrap();
+        let mut reader =
+            open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap();
         let before = reader.to_frame_index();
         // The same bytes and the rest of the trajectory, one indexed byte
         // changed: not the indexed file grown.
@@ -415,16 +421,16 @@ fn refresh_refuses_a_file_whose_indexed_bytes_changed() {
         );
         assert_eq!(reader.to_frame_index(), before);
         // A cached index of it is ignored: the file is scanned.
-        let reopened = open_indexed_trajectory(
+        let reopened = open_indexed_trajectory_with(
             &path,
             topology(),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 frame_index: Some(before.to_bytes().into()),
                 ..growing()
             }
             .into(),
         );
-        let fresh = open_indexed_trajectory(&path, topology(), growing().into());
+        let fresh = open_indexed_trajectory_with(&path, topology(), &growing().into());
         match (reopened, fresh) {
             (Ok(reopened), Ok(fresh)) => assert_eq!(
                 reopened.to_frame_index(),
@@ -469,7 +475,8 @@ fn a_pending_frame_is_read_again_though_the_file_kept_its_length() {
         let directory = Directory::new();
         let path = directory.file(format);
         fs::write(&path, &bytes[..shorter.len()]).unwrap();
-        let mut reader = open_indexed_trajectory(&path, topology(), growing().into()).unwrap();
+        let mut reader =
+            open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap();
         assert_eq!(reader.frame_count(), Some(2), "{format}");
         assert_eq!(
             reader.pending_byte_count(),
@@ -490,7 +497,8 @@ fn refresh_reads_a_file_moved_into_the_path_when_it_holds_the_indexed_bytes() {
         let path = directory.file(format);
         let moved = directory.0.join("moved");
         fs::write(&path, encoded(format, &trajectory(0..2))).unwrap();
-        let mut reader = open_indexed_trajectory(&path, topology(), growing().into()).unwrap();
+        let mut reader =
+            open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap();
         assert_eq!(reader.frame_count(), Some(2), "{format}");
 
         // A longer copy of the trajectory replaces the file.
@@ -538,7 +546,7 @@ fn a_dcd_record_marker_of_another_size_is_corrupt_where_the_file_ends() {
     // The second frame's first record marker, intact, is a frame still
     // being written.
     fs::write(&path, &bytes[..second + 4]).unwrap();
-    let mut reader = open_indexed_trajectory(&path, topology(), growing().into()).unwrap();
+    let mut reader = open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap();
     assert_eq!(reader.frame_count(), Some(1));
     assert_eq!(reader.pending_byte_count(), 4);
     // Claiming more bytes than a unit-cell record holds, it is corrupt,
@@ -548,7 +556,7 @@ fn a_dcd_record_marker_of_another_size_is_corrupt_where_the_file_ends() {
     fs::write(&path, &corrupt).unwrap();
     let error = reader.refresh().unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::InvalidFrame);
-    let error = open_indexed_trajectory(&path, topology(), growing().into()).unwrap_err();
+    let error = open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::InvalidFrame);
 }
 
@@ -558,10 +566,10 @@ fn files_without_a_complete_frame_or_header_are_incomplete() {
         let directory = Directory::new();
         let path = directory.file(format);
         File::create(&path).unwrap();
-        let error = open_indexed_trajectory(&path, topology(), growing().into()).unwrap_err();
+        let error = open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap_err();
         assert_eq!(error.kind(), TrajectoryIoErrorKind::Incomplete, "{format}");
         // A complete file opened without the option is a different error.
-        let error = open_indexed_trajectory(&path, topology(), Default::default()).unwrap_err();
+        let error = open_indexed_trajectory(&path, topology()).unwrap_err();
         assert_ne!(error.kind(), TrajectoryIoErrorKind::Incomplete, "{format}");
     }
     // A DCD whose header is complete opens without frames.
@@ -571,14 +579,14 @@ fn files_without_a_complete_frame_or_header_are_incomplete() {
     let mut writer = create_trajectory_stream_writer(
         BufWriter::new(file),
         topology(),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("live".into()),
             ..options(TrajectoryFormat::Dcd)
         },
     )
     .unwrap();
     writer.flush().unwrap();
-    let mut reader = open_indexed_trajectory(&path, topology(), growing().into()).unwrap();
+    let mut reader = open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap();
     assert_eq!(reader.frame_count(), Some(0));
     assert_eq!(reader.metadata().declared_frame_count, Some(0));
     let shared = topology();
@@ -606,7 +614,8 @@ fn growing_dcd_frames_are_counted_in_the_file_whatever_the_header_says() {
     };
     for count in [0, 1, 2, 3, 7] {
         fs::write(&path, with_count(count, third + 10)).unwrap();
-        let mut reader = open_indexed_trajectory(&path, topology(), growing().into()).unwrap();
+        let mut reader =
+            open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap();
         assert_eq!(reader.frame_count(), Some(2), "NSET {count}");
         assert_eq!(reader.pending_byte_count(), 10);
         assert_eq!(reader.metadata().declared_frame_count, Some(count as usize));
@@ -617,7 +626,7 @@ fn growing_dcd_frames_are_counted_in_the_file_whatever_the_header_says() {
     // A complete file is counted the same way, and its report notes the
     // header's other count.
     fs::write(&path, with_count(2, bytes.len())).unwrap();
-    let reader = open_indexed_trajectory(&path, topology(), Default::default()).unwrap();
+    let reader = open_indexed_trajectory(&path, topology()).unwrap();
     assert_eq!(reader.frame_count(), Some(3));
     assert!(reader
         .open_report()
@@ -683,7 +692,7 @@ fn every_flush_leaves_a_complete_trajectory_a_strict_reader_opens() {
         let mut writer = create_trajectory_stream_writer(
             BufWriter::with_capacity(16, file),
             topology(),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("live".into()),
                 ..options(format)
             },
@@ -719,7 +728,7 @@ fn a_reader_refreshing_while_a_writer_appends_sees_every_frame_whole() {
             let mut writer = create_trajectory_stream_writer(
                 BufWriter::with_capacity(37, file),
                 topology(),
-                TrajectoryWriteOptions {
+                &TrajectoryWriteOptions {
                     source_label: Some("live".into()),
                     ..options(format)
                 },
@@ -739,7 +748,7 @@ fn a_reader_refreshing_while_a_writer_appends_sees_every_frame_whole() {
             writer.finish().unwrap();
         });
         first_frame.recv().unwrap();
-        let mut reader = open_indexed_trajectory(&path, topology(), growing().into())
+        let mut reader = open_indexed_trajectory_with(&path, topology(), &growing().into())
             .unwrap_or_else(|error| panic!("{format}: {error}"));
         let mut buffer = Geometry::default();
         let mut seen = 0;
@@ -764,10 +773,10 @@ fn a_reader_refreshing_while_a_writer_appends_sees_every_frame_whole() {
         assert_eq!(reader.pending_byte_count(), 0, "{format}");
         assert_eq!(frames(&mut reader), scanned(&path), "{format}");
         // The index exported while following the file reopens it.
-        let mut reopened = open_indexed_trajectory(
+        let mut reopened = open_indexed_trajectory_with(
             &path,
             topology(),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 frame_index: Some(reader.to_frame_index().to_bytes().into()),
                 ..Default::default()
             }

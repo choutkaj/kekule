@@ -19,8 +19,8 @@
 //! HETATM    2  O   HOH A   2       4.000   7.500   3.000  1.00 10.00           O
 //! END
 //! ";
-//! let interpretation = pdb::parse_str(entry, Default::default())?
-//!     .interpret(StructureInterpretOptions::default())?;
+//! let interpretation = pdb::parse(entry)?
+//!     .interpret()?;
 //! let crystal = interpretation.provenance().crystal().expect("the entry is a crystal");
 //! let structure = interpretation.structure();
 //!

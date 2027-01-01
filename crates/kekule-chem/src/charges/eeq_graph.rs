@@ -79,7 +79,7 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 /// ```
 /// use kekule::charges::{self, EeqGraph};
 ///
-/// let topology = kekule::smiles::read("Cl[Zn]Cl", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("Cl[Zn]Cl")?;
 /// let charges = charges::assign(&EeqGraph, topology)?;
 /// let [chlorine, zinc, other] = charges.charges() else {
 ///     unreachable!("zinc chloride has three atoms");

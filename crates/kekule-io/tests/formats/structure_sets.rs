@@ -29,7 +29,7 @@ H -0.24 0.927 0.1
 
 /// Frame `frame` of [`WATERS`], read as a structure.
 fn xyz_water(frame: usize) -> xyz::XyzRead {
-    xyz::read(
+    xyz::read_record_with(
         WATERS,
         &xyz::XyzReadOptions {
             frame: xyz::XyzFrameSelection::Index(frame),
@@ -52,9 +52,9 @@ fn xyz_waters() -> StructureSet {
 /// Two waters as a two-model PDB entry.
 fn pdb_waters() -> String {
     let set = xyz_waters();
-    pdb::write(
+    pdb::write_with(
         &set,
-        PdbWriteOptions {
+        &PdbWriteOptions {
             implicit_hydrogens: UnrepresentablePolicy::Omit,
             ..PdbWriteOptions::default()
         },
@@ -88,10 +88,8 @@ fn pdb_and_mmcif_structure_sets_are_their_models() {
             model("0.100")
         )
     );
-    let document = pdb::parse_str(&text, Default::default()).unwrap();
-    let set = document
-        .interpret_structure_set(Default::default())
-        .unwrap();
+    let document = pdb::parse(&text).unwrap();
+    let set = document.interpret_structure_set().unwrap();
     assert_eq!(set.reports().len(), 2);
     assert_eq!(set.structure_set().len(), 2);
     assert!(set
@@ -100,13 +98,11 @@ fn pdb_and_mmcif_structure_sets_are_their_models() {
         .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     assert_waters(set.structure_set());
     // The interpretation writes back the same entry, losing nothing.
-    let (written, report) = pdb::write(&set, PdbWriteOptions::default()).unwrap();
+    let (written, report) = pdb::write(&set).unwrap();
     assert_eq!(written, text);
     assert!(report.is_empty());
 
-    let text = mmcif::write([&set], MmcifWriteOptions::default())
-        .unwrap()
-        .0;
+    let text = mmcif::write([&set]).unwrap().0;
     assert_eq!(text.matches("data_").count(), 1, "{text}");
     let rows = text
         .lines()
@@ -128,10 +124,8 @@ fn pdb_and_mmcif_structure_sets_are_their_models() {
             "H3 -0.240 0.927 0.100 2",
         ]
     );
-    let document = mmcif::parse_str(&text, Default::default()).unwrap();
-    let set = document
-        .interpret_structure_set(Default::default())
-        .unwrap();
+    let document = mmcif::parse(&text).unwrap();
+    let set = document.interpret_structure_set().unwrap();
     assert_eq!(set.reports().len(), 2);
     assert!(set
         .structure_set()
@@ -139,7 +133,7 @@ fn pdb_and_mmcif_structure_sets_are_their_models() {
         .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     assert_waters(set.structure_set());
     let block = &document.blocks()[0];
-    let from_block = block.interpret_structure_set(Default::default()).unwrap();
+    let from_block = block.interpret_structure_set().unwrap();
     assert_eq!(from_block.reports(), set.reports());
     assert_eq!(from_block.topology(), set.structure_set().topology());
     for (left, right) in from_block.structure_set().iter().zip(set.structure_set()) {
@@ -174,7 +168,7 @@ fn assert_waters(set: &StructureSet) {
 }
 
 fn interpret_records(text: &str) -> Vec<SdfRead> {
-    sdf::records(text.as_bytes(), &Default::default())
+    sdf::records(text.as_bytes())
         .collect::<Result<Vec<_>, _>>()
         .unwrap()
 }
@@ -205,9 +199,7 @@ fn sdf_record(structure: Structure, data_fields: Vec<SdfDataField>) -> SdfRead {
 
 /// Two methane conformers at 0 and 1 A along x.
 fn methanes() -> StructureSet {
-    let topology = kekule_chem::smiles::read("C", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule_chem::smiles::read("C").unwrap();
     let structures = [0.0, 1.0].map(|x| {
         Structure::new(
             topology.clone(),
@@ -225,9 +217,7 @@ fn key(name: &str) -> PropertyKey {
 /// A three-geometry set of one methane carbon, geometry `i` with the own
 /// properties `step` 4 i and `angle` 30 i - 60 degrees.
 fn methane_series() -> StructureSet {
-    let topology = kekule_chem::smiles::read("C", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule_chem::smiles::read("C").unwrap();
     let geometries = (0..3_i32).map(|index| {
         let mut geometry = Geometry::new(Positions::zeros(1));
         geometry
@@ -270,7 +260,7 @@ fn sdf_structure_sets_carry_the_properties_of_their_geometries() {
     // A set of geometries without properties reads back as a set of the same
     // positions without properties.
     let set = methanes();
-    let text = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
+    let text = sdf::write(&set).unwrap().0;
     assert!(!text.contains("kekule."), "{text}");
     let records = interpret_records(&text);
     assert!(records.iter().all(|record| record.data_fields.is_empty()));
@@ -285,7 +275,7 @@ fn sdf_structure_sets_carry_the_properties_of_their_geometries() {
     // order, a real's unit beside it, and they read back as the geometry's
     // own properties.
     let series = methane_series();
-    let text = sdf::write(&series, SdfWriteOptions::default()).unwrap().0;
+    let text = sdf::write(&series).unwrap().0;
     let records = interpret_records(&text);
     let expected = [("-60.0", "0"), ("-30.0", "4"), ("0.0", "8")]
         .map(|(angle, step)| {
@@ -302,21 +292,15 @@ fn sdf_structure_sets_carry_the_properties_of_their_geometries() {
         assert_eq!(left.properties().owner(), right.properties().owner());
     }
     // The set writes back the same records.
-    assert_eq!(
-        sdf::write(&set, SdfWriteOptions::default()).unwrap().0,
-        text
-    );
+    assert_eq!(sdf::write(&set).unwrap().0, text);
 
     // A record without a field its neighbours have gives its geometry no
     // such property.
     let mut records = records;
     let bare = interpret_records(
-        &sdf::write(
-            [sdf::SdfRecordSource::structure(
-                &methanes().get(0).unwrap().to_structure(),
-            )],
-            SdfWriteOptions::default(),
-        )
+        &sdf::write([sdf::SdfRecordSource::structure(
+            &methanes().get(0).unwrap().to_structure(),
+        )])
         .unwrap()
         .0,
     );
@@ -332,9 +316,7 @@ fn sdf_structure_sets_carry_the_properties_of_their_geometries() {
 #[test]
 fn sdf_records_of_different_topologies_do_not_form_a_structure_set() {
     let water = Structure::new(
-        kekule_chem::smiles::read("O", &Default::default())
-            .unwrap()
-            .topology,
+        kekule_chem::smiles::read("O").unwrap(),
         Positions::from_angstrom([Point3::new(0.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
@@ -350,9 +332,7 @@ fn sdf_records_of_different_topologies_do_not_form_a_structure_set() {
 
 /// One methane record at `x` with `fields`.
 fn methane_record(x: f64, fields: &[(&str, &str)]) -> SdfRead {
-    let topology = kekule_chem::smiles::read("C", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule_chem::smiles::read("C").unwrap();
     let structure = Structure::new(
         topology,
         Positions::from_angstrom([Point3::new(x, 0.0, 0.0)]).unwrap(),
@@ -367,7 +347,10 @@ fn methane_record(x: f64, fields: &[(&str, &str)]) -> SdfRead {
 
 /// The set an SDF text of `set` reads back as.
 fn sdf_round_trip(set: &StructureSet, options: SdfWriteOptions) -> StructureSet {
-    sdf::structure_set(&interpret_records(&sdf::write(set, options).unwrap().0)).unwrap()
+    sdf::structure_set(&interpret_records(
+        &sdf::write_with(set, &options).unwrap().0,
+    ))
+    .unwrap()
 }
 
 #[test]
@@ -476,9 +459,7 @@ fn sdf_structure_sets_state_only_what_the_records_state() {
 /// A two-geometry methane set whose geometries have the own real `angle`
 /// -1.5 and 0.25 in `unit`.
 fn angle_set(unit: PropertyUnit) -> StructureSet {
-    let topology = kekule_chem::smiles::read("C", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule_chem::smiles::read("C").unwrap();
     let geometries = [(0.0, -1.5), (1.0, 0.25)].map(|(x, value)| {
         let mut geometry =
             Geometry::new(Positions::from_angstrom([Point3::new(x, 0.0, 0.0)]).unwrap());
@@ -555,10 +536,8 @@ fn xyz_frames_carry_no_times_or_steps() {
 fn water_frames() -> StructureSet {
     let structure = kekule_io::xyz::read(
         "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n",
-        &Default::default(),
     )
-    .unwrap()
-    .structure;
+    .unwrap();
     let cell = PeriodicCell::orthorhombic(
         (Vector3::new(20.0, 21.0, 22.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],
@@ -640,7 +619,7 @@ fn ensembles_of_trajectory_frames_write_one_model_per_sampled_frame() {
             implicit_hydrogens: omit,
             ..MmcifWriteOptions::default()
         };
-        let (text, report) = pdb::write(&ensemble, pdb_options).unwrap();
+        let (text, report) = pdb::write_with(&ensemble, &pdb_options).unwrap();
         assert_eq!(report.omissions, omissions);
         assert!(text.starts_with(
             "CRYST1   20.000   21.000   22.000  90.00  90.00  90.00 P 1           1\n"
@@ -669,7 +648,7 @@ fn ensembles_of_trajectory_frames_write_one_model_per_sampled_frame() {
             .map(|line| line[..54].to_owned())
             .collect::<Vec<_>>();
         assert_eq!(atom_rows, expected);
-        let (text, report) = mmcif::write([&ensemble], mmcif_options).unwrap();
+        let (text, report) = mmcif::write_with([&ensemble], &mmcif_options).unwrap();
         assert_eq!(report.omissions, omissions);
         let rows = text
             .lines()

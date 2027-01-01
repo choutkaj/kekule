@@ -29,9 +29,7 @@ fn exactly_one(topology: Topology, source: &str) -> Result<Topology, Box<dyn std
 
 /// The one molecule of a Molfile.
 fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    let topology = molfile::read(input, &Default::default())?
-        .structure
-        .shared_topology();
+    let topology = molfile::read(input)?.shared_topology();
     exactly_one(Arc::unwrap_or_clone(topology), "molfile")
 }
 
@@ -39,7 +37,7 @@ fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
 fn read_molfile_with_report(
     input: &str,
 ) -> Result<(Topology, molfile::MolfileRead), Box<dyn std::error::Error>> {
-    let read = molfile::read(input, &Default::default())?;
+    let read = molfile::read_record(input)?;
     let topology = exactly_one(read.structure.topology().clone(), "molfile")?;
     Ok((topology, read))
 }
@@ -67,16 +65,16 @@ impl SdfRecordTestExt for SdfRead {
 #[test]
 fn v3000_stereo_projection_uses_unrounded_coordinates() {
     let source = "small drawing\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 4 3 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 F -0.00001 0.00001 0 0\nM  V30 2 C 0 0 0 0\nM  V30 3 C 0.00001 0 0 0\nM  V30 4 F 0.00002 -0.00001 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2\nM  V30 2 2 2 3\nM  V30 3 1 3 4\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n";
-    let interpreted = molfile::read(source, &Default::default()).unwrap();
+    let interpreted = molfile::read_record(source).unwrap();
     let molecule = interpreted.structure.topology();
     let expected = &molecule.stereo_elements().next().unwrap().1.kind;
     assert!(
         matches!(expected, StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_some())
     );
     // Four-place rounding collapses the drawing and cannot preserve its E/Z.
-    assert!(molfile::write(
+    assert!(molfile::write_with(
         &interpreted.structure,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V2000,
             ..molfile::MolfileWriteOptions::default()
         }
@@ -86,9 +84,9 @@ fn v3000_stereo_projection_uses_unrounded_coordinates() {
         molfile::MolfileWriteVersion::V3000,
         molfile::MolfileWriteVersion::Auto,
     ] {
-        let text = molfile::write(
+        let text = molfile::write_with(
             &interpreted.structure,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version,
                 ..molfile::MolfileWriteOptions::default()
             },
@@ -116,10 +114,10 @@ fn atom_cfg_tetrahedron(cfg: u8, fourth: Option<&str>) -> String {
 fn v3000_atom_cfg_checks_redundant_wedges_and_unknown_precedence() {
     let source = atom_cfg_tetrahedron(1, None);
     let molecule = read_molfile(&source).unwrap();
-    let interpreted = molfile::read(&source, &Default::default()).unwrap();
-    let wedged = molfile::write(
+    let interpreted = molfile::read_record(&source).unwrap();
+    let wedged = molfile::write_with(
         &interpreted.structure,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -201,15 +199,14 @@ fn molfile_writes_no_e_z_at_ineligible_double_bonds() {
     // Coordinates, flat or not, neither invent an unknown mark for the
     // methylene nor carry an E/Z assertion there, which they cannot express.
     for methyl_z in [0.1, 0.0] {
-        let interpretation =
-            molfile::read(&drawn_propene(false, methyl_z), &Default::default()).unwrap();
+        let interpretation = molfile::read_record(&drawn_propene(false, methyl_z)).unwrap();
         for version in [
             molfile::MolfileWriteVersion::V2000,
             molfile::MolfileWriteVersion::V3000,
         ] {
-            let written = molfile::write(
+            let written = molfile::write_with(
                 &interpretation.structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -242,8 +239,7 @@ fn molfile_writes_no_e_z_at_ineligible_double_bonds() {
         let asserted = editor.finish().unwrap().0;
         let structure =
             Structure::new(asserted, interpretation.structure.positions().clone()).unwrap();
-        let error =
-            molfile::write(&structure, molfile::MolfileWriteOptions::default()).unwrap_err();
+        let error = molfile::write(&structure).unwrap_err();
         assert_eq!(
             error.kind(),
             kekule_core::diagnostics::DiagnosticKind::Unsupported
@@ -285,7 +281,7 @@ fn lifted_conformation(molecule: &Topology) -> Positions {
         let inferred = kekule_chem::stereo::coordinates::infer_coordinate_stereo(
             molecule,
             &positions,
-            Default::default(),
+            &Default::default(),
         )
         .unwrap();
         if inferred.disagreements.is_empty() {
@@ -311,9 +307,9 @@ fn sdf_conformations_of_smiles_with_e_z_marks_at_bonds_without_e_z_round_trip() 
             "{source}"
         );
         let structure = Structure::new(molecule.clone(), lifted_conformation(&molecule)).unwrap();
-        let (text, report) = sdf::write([&structure], Default::default()).unwrap();
+        let (text, report) = sdf::write([&structure]).unwrap();
         assert!(report.is_empty(), "{source}");
-        let record = sdf::read(&text, &Default::default()).unwrap();
+        let record = sdf::read_record(&text).unwrap();
         // V2000 keeps four decimal places of angstroms.
         let angstroms = |positions: &Positions| {
             (0..positions.len())
@@ -348,22 +344,14 @@ fn sdf_conformations_of_smiles_with_e_z_marks_at_bonds_without_e_z_round_trip() 
         );
         let mut perception = perceive(&molecule).unwrap();
         let mut reread_perception = perceive(&reread).unwrap();
-        let expected = kekule_chem::stereo::cip::assign_cip_descriptors(
-            &molecule,
-            &mut perception,
-            Default::default(),
-        )
-        .unwrap()
-        .assigned;
+        let expected = kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception)
+            .unwrap()
+            .assigned;
         assert_eq!(expected.len(), reread.stereo_elements().count(), "{source}");
         assert_eq!(
-            kekule_chem::stereo::cip::assign_cip_descriptors(
-                &reread,
-                &mut reread_perception,
-                Default::default()
-            )
-            .unwrap()
-            .assigned,
+            kekule_chem::stereo::cip::assign_cip_descriptors(&reread, &mut reread_perception)
+                .unwrap()
+                .assigned,
             expected,
             "{source}"
         );
@@ -388,7 +376,7 @@ M  V30 END CTAB
 M  END
 ";
 
-    let input_error = molfile::read(
+    let input_error = molfile::read_record_with(
         input,
         &molfile::MolfileReadOptions {
             max_input_bytes: input.len() - 1,
@@ -398,7 +386,7 @@ M  END
     .expect_err("Molfile input limit should apply");
     assert!(input_error.message().contains("input"));
 
-    let atom_error = molfile::read(
+    let atom_error = molfile::read_record_with(
         input,
         &molfile::MolfileReadOptions {
             max_v3000_atoms: 0,
@@ -408,7 +396,7 @@ M  END
     .expect_err("V3000 atom limit should apply");
     assert!(atom_error.message().contains("atom limit"));
 
-    let line_error = molfile::read(
+    let line_error = molfile::read_record_with(
         input,
         &molfile::MolfileReadOptions {
             max_v3000_logical_line_bytes: 4,
@@ -469,10 +457,10 @@ M  END
             expected_specified
         );
 
-        let interpreted = molfile::read(&input, &Default::default()).unwrap();
-        let written = molfile::write(
+        let interpreted = molfile::read_record(&input).unwrap();
+        let written = molfile::write_with(
             &interpreted.structure,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V3000,
                 ..molfile::MolfileWriteOptions::default()
             },
@@ -504,9 +492,9 @@ fn mol_writers_encode_single_electron_radicals_as_doublets() {
     let molecule = read_smiles("[CH3]").unwrap();
     let doublet = AtomRadical::new(1, Some(2));
     assert_eq!(molecule.atoms().next().unwrap().1.radical(), doublet);
-    let v2000 = molfile::write(
+    let v2000 = molfile::write_with(
         &molecule,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V2000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -517,9 +505,9 @@ fn mol_writers_encode_single_electron_radicals_as_doublets() {
         v2000.lines().any(|line| line == "M  RAD  1   1   2"),
         "{v2000}"
     );
-    let v3000 = molfile::write(
+    let v3000 = molfile::write_with(
         &molecule,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -531,9 +519,7 @@ fn mol_writers_encode_single_electron_radicals_as_doublets() {
         let reread = read_molfile(&text).unwrap();
         assert_eq!(reread.atoms().next().unwrap().1.radical(), doublet);
         assert_eq!(
-            smiles_api::write(&reread, smiles_api::SmilesWriteOptions::ordinary())
-                .map(|(text, _)| text)
-                .unwrap(),
+            smiles_api::write_with(&reread, &smiles_api::SmilesWriteOptions::ordinary()).unwrap(),
             "[CH3] |^1:0|"
         );
     }

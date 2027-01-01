@@ -47,10 +47,10 @@ fuzz_target!(|data: &[u8]| {
         max_text_line_bytes: 256,
         ..TrajectoryIoLimits::default()
     };
-    if let Ok(mut reader) = TrrReader::new(
+    if let Ok(mut reader) = TrrReader::new_with(
         Cursor::new(data),
         Arc::clone(topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits,
             source_label: Some("fuzz-input.trr".to_owned()),
             ..TrajectoryOpenOptions::default()

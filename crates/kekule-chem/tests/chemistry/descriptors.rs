@@ -22,7 +22,7 @@ fn unperceived<'a>(molecule: &'a Topology, empty: &'a Perception) -> Perceived<'
 }
 
 fn read_smiles(source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    let topology = smiles::read(source, &Default::default())?.topology;
+    let topology = smiles::read(source)?;
     assert_eq!(topology.molecule_count(), 1, "{source}");
     Ok(topology)
 }
@@ -87,9 +87,7 @@ fn fixed_counts_need_no_perception_and_inferred_ones_do() {
 
 #[test]
 fn no_carbon_formula_and_charge_are_reported_per_connected_entity() {
-    let salt = smiles::read("[NH4+].[Cl-]", &Default::default())
-        .expect("salt reads")
-        .topology;
+    let salt = smiles::read("[NH4+].[Cl-]").expect("salt reads");
     let formulas = salt
         .molecules()
         .map(|component| {
@@ -150,13 +148,14 @@ fn average_and_monoisotopic_mass_use_pinned_tables() {
 #[test]
 fn strict_detection_reports_valence_failures() {
     let molecule = read_smiles("C(C)(C)(C)(C)C").unwrap();
-    let error = descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap_err();
+    let error =
+        descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT).unwrap_err();
     assert!(matches!(
         error.kind(),
         ChemistryErrorKind::InvalidValence(_)
     ));
     // When resonance exclusions are disabled no chemical perception is needed.
-    assert!(descriptors::rotatable_bonds(&molecule, RotatableBondOptions::GENERAL).is_ok());
+    assert!(descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::GENERAL).is_ok());
 }
 
 #[test]

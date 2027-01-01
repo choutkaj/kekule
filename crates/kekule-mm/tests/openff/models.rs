@@ -229,9 +229,7 @@ fn both_models_reproduce_complete_openff_parameterization() {
             model.identity().checkpoint_sha256()
         );
         for r in reference["records"].as_array().unwrap() {
-            let molecule = smiles::read(r["smiles"].as_str().unwrap(), &Default::default())
-                .unwrap()
-                .topology;
+            let molecule = smiles::read(r["smiles"].as_str().unwrap()).unwrap();
             let before = molecule.clone();
             let p = ff
                 .parameterize(molecule.clone(), &model)
@@ -257,12 +255,8 @@ fn both_models_reproduce_complete_openff_parameterization() {
         }
         assert_eq!(reference["records"].as_array().unwrap().len(), 66);
         if name != "openff-gnn-am1bcc-1.0.0.pt" {
-            let molecule = smiles::read(
-                reference["records"][0]["smiles"].as_str().unwrap(),
-                &Default::default(),
-            )
-            .unwrap()
-            .topology;
+            let molecule =
+                smiles::read(reference["records"][0]["smiles"].as_str().unwrap()).unwrap();
             assert!(
                 ForceField::rosemary()
                     .unwrap()
@@ -289,10 +283,8 @@ fn model_binding_rejects_another_model() {
         reference()["models"][1]["records"][0]["smiles"]
             .as_str()
             .unwrap(),
-        &Default::default(),
     )
-    .unwrap()
-    .topology;
+    .unwrap();
     let expected = ff.parameterize(molecule.clone(), &model).unwrap();
     // NAGL charges carry the model's file name as their ID, not its digest.
     let changed =

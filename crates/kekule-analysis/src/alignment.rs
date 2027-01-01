@@ -51,7 +51,7 @@
 //! use kekule::structure::{Structure, Positions};
 //! use kekule::topology::AtomSelection;
 //!
-//! let topology = smiles::read("CCC", &Default::default())?.topology;
+//! let topology = smiles::read("CCC")?;
 //! let moving_points = [
 //!     Point3::new(0.0, 0.0, 0.0),
 //!     Point3::new(1.0, 0.0, 0.0),
@@ -76,7 +76,6 @@
 //!     moving.as_structure_view(),
 //!     reference.as_structure_view(),
 //!     &selection,
-//!     Default::default(),
 //! )?;
 //! let canonical_moving = moving.positions().get(1).expect("atom 1");
 //! let canonical_reference = reference.positions().get(1).expect("atom 1");
@@ -100,18 +99,20 @@ pub use correspondence::{
     AmbiguousLabel, AtomCorrespondence, AtomLabel, CorrespondenceSide, LabelCorrespondence,
     LabelScheme, SequenceCorrespondence,
 };
-pub use pruning::{fit_pruned, PrunedAlignment, PruningOptions};
+pub use pruning::{fit_pruned, fit_pruned_with, PrunedAlignment, PruningOptions};
 pub(crate) use rigid::{
     best_kabsch, best_measure, check_fit_count, check_measurement_count, Coordinates,
     NormalizedWeights, Pairs,
 };
 pub use rigid::{
-    fit, AlignmentGeometry, AlignmentOptions, FitAtoms, PeriodicPolicy, RigidAlignment, Weighting,
+    fit, fit_with, AlignmentGeometry, AlignmentOptions, FitAtoms, PeriodicPolicy, RigidAlignment,
+    Weighting,
 };
 pub use rmsf::{rmsf, RmsfAccumulator, RmsfResult};
 pub(crate) use scope::sealed;
 pub use scope::{
-    aligned_rmsd, fitted_rmsd, rmsd, superpose, Geometries, Pair, RmsdScope, Superpose,
+    aligned_rmsd, aligned_rmsd_with, fitted_rmsd, fitted_rmsd_with, rmsd, rmsd_with, superpose,
+    superpose_with, Geometries, Pair, RmsdScope, Superpose,
 };
 pub use symmetry::{SymmetricSelection, SymmetryLimits};
 

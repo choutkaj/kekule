@@ -30,11 +30,7 @@ fn an_invalid_geometry_keeps_the_geometry_error_as_its_source() {
 /// an application walks does not gain the set's sentence.
 #[test]
 fn a_set_refusing_a_geometry_gives_the_geometry_error_as_the_source() {
-    let topology = Arc::new(
-        kekule_chem::smiles::read("CC", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(kekule_chem::smiles::read("CC").unwrap());
     let refused = StructureSet::new(Arc::clone(&topology))
         .push(Geometry::new(Positions::zeros(3)))
         .unwrap_err();
@@ -58,11 +54,7 @@ fn a_set_refusing_a_geometry_gives_the_geometry_error_as_the_source() {
 /// Any other set failure stays the source itself.
 #[test]
 fn another_set_failure_stays_the_source() {
-    let topology = Arc::new(
-        kekule_chem::smiles::read("CC", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(kekule_chem::smiles::read("CC").unwrap());
     let geometry = |value| {
         let mut geometry = Geometry::new(Positions::zeros(2));
         geometry

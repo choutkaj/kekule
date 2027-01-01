@@ -85,8 +85,9 @@ impl<'a> InteractionSide<'a> {
 }
 
 /// Finds the interactions between atoms of `first` and atoms of `second`,
-/// two sets of atoms of one `structure` with `features` of its topology,
-/// under `criteria`.
+/// two sets of atoms of one `structure` with `features` of its topology.
+///
+/// Uses the default criteria; [`find_interactions_within_with()`] takes others.
 ///
 /// The sets may overlap: interactions among atoms of both sets are found
 /// once. An end takes part through any of its atoms: a ring with one
@@ -121,6 +122,20 @@ pub fn find_interactions_within(
     structure: &(impl AsStructureView + ?Sized),
     first: &AtomSelection,
     second: &AtomSelection,
+) -> Result<Interactions, AnalysisError> {
+    find_interactions_within_with(features, structure, first, second, &Default::default())
+}
+
+/// [`find_interactions_within()`] under `criteria`.
+///
+/// # Errors
+///
+/// As [`find_interactions_within()`].
+pub fn find_interactions_within_with(
+    features: &InteractionFeatures,
+    structure: &(impl AsStructureView + ?Sized),
+    first: &AtomSelection,
+    second: &AtomSelection,
     criteria: &InteractionCriteria,
 ) -> Result<Interactions, AnalysisError> {
     let canonical = criteria.canonical()?;
@@ -130,7 +145,9 @@ pub fn find_interactions_within(
 }
 
 /// Finds the interactions between atoms of two structures, each side with
-/// features of its own topology, under `criteria`.
+/// features of its own topology.
+///
+/// Uses the default criteria; [`find_interactions_between_with()`] takes others.
 ///
 /// The structures may be unrelated, such as two objects a host shows. An
 /// interaction's first end belongs to `first`. Bonds never join the sides,
@@ -144,6 +161,18 @@ pub fn find_interactions_within(
 ///
 /// [`AnalysisErrorKind::InvalidCriterion`] for an invalid criterion.
 pub fn find_interactions_between(
+    first: &InteractionSide<'_>,
+    second: &InteractionSide<'_>,
+) -> Result<Interactions, AnalysisError> {
+    find_interactions_between_with(first, second, &Default::default())
+}
+
+/// [`find_interactions_between()`] under `criteria`.
+///
+/// # Errors
+///
+/// As [`find_interactions_between()`].
+pub fn find_interactions_between_with(
     first: &InteractionSide<'_>,
     second: &InteractionSide<'_>,
     criteria: &InteractionCriteria,

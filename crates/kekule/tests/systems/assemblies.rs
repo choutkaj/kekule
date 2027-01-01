@@ -3,7 +3,7 @@
 
 use kekule::assembly::Assembly;
 use kekule::diagnostics::{AnalysisErrorKind, Issue, Severity};
-use kekule::formats::{StructureInterpretOptions, StructureInterpretation};
+use kekule::formats::StructureInterpretation;
 use kekule::math::Point3;
 use kekule::topology::AtomIndex;
 use kekule::units::Length;
@@ -14,17 +14,11 @@ const INSULIN_RECEPTOR_KINASE_PDB: &str = include_str!("../fixtures/pdb/1IRO.pdb
 const ADENYLATE_KINASE: &str = include_str!("../fixtures/mmcif/1AKE.cif");
 
 fn from_mmcif(text: &str) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(StructureInterpretOptions::default())
-        .unwrap()
+    mmcif::parse(text).unwrap().interpret().unwrap()
 }
 
 fn from_pdb(text: &str) -> StructureInterpretation {
-    pdb::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(StructureInterpretOptions::default())
-        .unwrap()
+    pdb::parse(text).unwrap().interpret().unwrap()
 }
 
 fn angstroms(point: Point3) -> Point3 {
@@ -191,11 +185,7 @@ fn written_assemblies_name_every_copy() {
     )
     .unwrap()
     .into_structure();
-    let (text, _) = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(&built)],
-        mmcif::MmcifWriteOptions::default(),
-    )
-    .unwrap();
+    let (text, _) = mmcif::write([mmcif::MmcifBlockSource::structure(&built)]).unwrap();
     let read = from_mmcif(&text);
     assert_eq!(sorted_chains(read.structure()), sorted_chains(&built));
 
@@ -212,7 +202,7 @@ fn written_assemblies_name_every_copy() {
         chain_ids: pdb::PdbChainIdPolicy::SegmentId,
         ..pdb::PdbWriteOptions::default()
     };
-    let (text, _) = pdb::write(&built, options).unwrap();
+    let (text, _) = pdb::write_with(&built, &options).unwrap();
     let read = from_pdb(&text);
     let mut labels = chain_labels(read.structure())
         .into_iter()
@@ -473,10 +463,8 @@ fn a_structure_without_the_chains_builds_nothing() {
 #[test]
 fn reports_keep_assemblies_through_the_native_format() {
     let interpretation = from_mmcif(INSULIN_RECEPTOR_KINASE_CIF);
-    let bytes = kekule::native::write(&interpretation, Default::default())
-        .unwrap()
-        .0;
-    let decoded = kekule::native::read(bytes.as_slice(), Default::default())
+    let bytes = kekule::native::write(&interpretation).unwrap().0;
+    let decoded = kekule::native::read(bytes.as_slice())
         .unwrap()
         .into_sourced_structure()
         .unwrap();

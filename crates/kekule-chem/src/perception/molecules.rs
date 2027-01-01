@@ -28,7 +28,7 @@ impl Perception {
     /// ```
     /// use kekule::perception::Perception;
     ///
-    /// let topology = kekule::smiles::read("c1ccccc1.c1ccccc1.[Na+]", &Default::default())?.topology;
+    /// let topology = kekule::smiles::read("c1ccccc1.c1ccccc1.[Na+]")?;
     /// let perception = Perception::of(&topology)?;
     /// let aromaticity = perception.aromaticity().expect("perceived");
     /// assert_eq!(aromaticity.atoms().len(), 12);
@@ -40,7 +40,7 @@ impl Perception {
     /// A [`ChemistryError`] naming the step, and the first failing molecule
     /// by its index when the topology has several.
     pub fn of(topology: &Topology) -> Result<Self, ChemistryError> {
-        let mut perception = Self::new(topology, &PerceptionOptions::default())?;
+        let mut perception = Self::of_with(topology, &PerceptionOptions::default())?;
         perception.default_profile = true;
         Ok(perception)
     }
@@ -52,7 +52,10 @@ impl Perception {
     /// # Errors
     ///
     /// As [`Self::of`].
-    pub fn new(topology: &Topology, options: &PerceptionOptions) -> Result<Self, ChemistryError> {
+    pub fn of_with(
+        topology: &Topology,
+        options: &PerceptionOptions,
+    ) -> Result<Self, ChemistryError> {
         if topology.molecule_count() <= 1 {
             return perceive_molecule_under(topology, options);
         }

@@ -12,25 +12,25 @@ use crate::support::fixture;
 
 fn read_pdb(name: &str) -> Structure {
     let text = std::fs::read_to_string(fixture(name)).unwrap();
-    pdb::parse_str(&text, Default::default())
+    pdb::parse(&text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
 
 fn read_mmcif(name: &str) -> Structure {
     let text = std::fs::read_to_string(fixture(name)).unwrap();
-    mmcif::parse_str(&text, Default::default())
+    mmcif::parse(&text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
 
 fn names(topology: &Topology, residue: ResidueView<'_>, options: BackboneOptions) -> Vec<String> {
     residue
-        .backbone_atoms(options)
+        .backbone_atoms_with(&options)
         .into_iter()
         .map(|atom| atom_name(topology, atom).unwrap().to_owned())
         .collect()
@@ -136,8 +136,8 @@ fn backbone_hydrogens_are_those_bonded_to_backbone_atoms() {
         .residues()
         .filter(|residue| residue.polymer_kind() == Some(PolymerKind::Peptide))
     {
-        let heavy = residue.backbone_atoms(BackboneOptions::default());
-        for atom in residue.backbone_atoms(BackboneOptions {
+        let heavy = residue.backbone_atoms();
+        for atom in residue.backbone_atoms_with(&BackboneOptions {
             hydrogens: true,
             ..BackboneOptions::default()
         }) {
@@ -186,8 +186,7 @@ fn nucleotides_have_a_sugar_phosphate_backbone_and_a_phosphorus_guide() {
         .filter(|residue| residue.polymer_kind().is_none())
         .collect::<Vec<_>>();
     assert!(!others.is_empty());
-    assert!(others.iter().all(|residue| residue.guide_atom().is_none()
-        && residue
-            .backbone_atoms(BackboneOptions::default())
-            .is_empty()));
+    assert!(others
+        .iter()
+        .all(|residue| residue.guide_atom().is_none() && residue.backbone_atoms().is_empty()));
 }

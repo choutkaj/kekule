@@ -35,11 +35,7 @@ fn ring_frame(offset: f64) -> Frame {
 
 #[test]
 fn selections_frames_and_accumulators_bind_to_the_set_topology() {
-    let topology = Arc::new(
-        smiles::read("c1ccccc1", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(smiles::read("c1ccccc1").unwrap());
     let mut set = time_ordered(Arc::clone(&topology), [ring_frame(0.0), ring_frame(0.5)]);
     let selection = AtomSelection::all(Arc::clone(&topology));
     let mut rmsf = RmsfAccumulator::new(&selection).unwrap();
@@ -49,7 +45,7 @@ fn selections_frames_and_accumulators_bind_to_the_set_topology() {
 
     // In-memory analysis accepts the selection made from the topology.
     let shared = set.shared_topology();
-    superpose(&mut set, 0, &selection, Default::default()).unwrap();
+    superpose(&mut set, 0, &selection).unwrap();
     assert!(Arc::ptr_eq(&shared, &set.shared_topology()));
     for (index, frame) in set.iter().enumerate() {
         rmsf.observe(index, &frame, 1.0).unwrap();
@@ -62,8 +58,8 @@ fn selections_frames_and_accumulators_bind_to_the_set_topology() {
         "kekule-perception-bindings-{}.xyz",
         std::process::id()
     )));
-    write_structure_set(&path.0, &set, Default::default()).unwrap();
-    let mut reader = open_trajectory(&path.0, set.shared_topology(), Default::default()).unwrap();
+    write_structure_set(&path.0, &set).unwrap();
+    let mut reader = open_trajectory(&path.0, set.shared_topology()).unwrap();
     let mut frame = Geometry::default();
     let mut frames = 0;
     while reader.read_next(&mut frame).unwrap() {
@@ -76,9 +72,7 @@ fn selections_frames_and_accumulators_bind_to_the_set_topology() {
 
     // An independently published equal topology is still a different layout,
     // so an accumulator of its atoms refuses a geometry of the set.
-    let independent = smiles::read("c1ccccc1", &Default::default())
-        .unwrap()
-        .topology;
+    let independent = smiles::read("c1ccccc1").unwrap();
     assert_eq!(independent, *topology);
     assert!(!independent.shares_layout(&topology));
     let mut unrelated = RmsfAccumulator::new(&AtomSelection::all(independent)).unwrap();

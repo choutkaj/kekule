@@ -68,7 +68,7 @@ static NAMES: [&str; kernels::COMPONENTS] = [
 /// use kekule_potentials::{minimize, MinimizationStatus, MinimizeOptions};
 ///
 /// let nm = Length::from_nm;
-/// # let topology = smiles::read("[Na+].[Cl-]", &Default::default())?.topology;
+/// # let topology = smiles::read("[Na+].[Cl-]")?;
 /// # let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.4, 0.0, 0.0)];
 /// # let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 /// # let system = MmSystem::builder(structure.shared_topology())
@@ -84,7 +84,7 @@ static NAMES: [&str; kernels::COMPONENTS] = [
 ///     .with_vdw_cutoff(VdwCutoff::Switched { start: nm(1.0), end: nm(1.2) })?
 ///     .with_coulomb_cutoff(CoulombCutoff::ShiftedForce(nm(1.2)))?;
 /// let potential = MmPotential::new(system);
-/// let result = minimize(&potential, structure.as_structure_view(), &MinimizeOptions::default())?;
+/// let result = minimize(&potential, structure.as_structure_view())?;
 /// assert_eq!(result.status, MinimizationStatus::Converged);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

@@ -12,12 +12,8 @@ use crate::support::ordered_topology;
 fn each_copy_of_a_unique_molecule_has_its_own_chain() {
     // Two penta-2,3-dienes of one unique molecule around a water, the atoms
     // of the whole system in reverse order.
-    let diene = Arc::new(
-        smiles::read("CC=C=CC", &Default::default())
-            .unwrap()
-            .topology,
-    );
-    let water = Arc::new(smiles::read("O", &Default::default()).unwrap().topology);
+    let diene = Arc::new(smiles::read("CC=C=CC").unwrap());
+    let water = Arc::new(smiles::read("O").unwrap());
     let forward = [(0, 5), (1, 1), (2, 5)]
         .into_iter()
         .flat_map(|(source, atoms)| (0..atoms).map(move |atom| (source, atom)));

@@ -123,9 +123,8 @@ pub(crate) fn molecules() -> Vec<Sample> {
     }
     for path in files(&corpus("smoke/data/pubchem_smiles"), "txt") {
         let text = std::fs::read_to_string(&path).unwrap();
-        let topology = smiles::read(text.trim(), &Default::default())
-            .map(|read| read.topology)
-            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let topology =
+            smiles::read(text.trim()).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         for (index, molecule) in components(&topology).into_iter().enumerate() {
             samples.push(Sample {
                 label: format!("smoke:{}#{index}", name(&path)),
@@ -175,9 +174,7 @@ pub(crate) fn regression_mixtures() -> Vec<(String, Vec<Topology>)> {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| {
             let (label, input) = line.split_once('\t').expect("label<TAB>SMILES");
-            let topology = smiles::read(input, &Default::default())
-                .map(|read| read.topology)
-                .unwrap_or_else(|error| panic!("{label}: {error}"));
+            let topology = smiles::read(input).unwrap_or_else(|error| panic!("{label}: {error}"));
             (label.to_owned(), components(&topology))
         })
         .collect()
@@ -187,15 +184,13 @@ pub(crate) fn regression_mixtures() -> Vec<(String, Vec<Topology>)> {
 pub(crate) fn read_structure(path: &Path) -> Result<Structure, String> {
     let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
     if path.extension().is_some_and(|extension| extension == "sdf") {
-        sdf::records(text.as_bytes(), &Default::default())
+        sdf::records(text.as_bytes())
             .next()
             .ok_or_else(|| "no records".to_owned())?
             .map(|record| record.molfile.structure)
             .map_err(|error| error.to_string())
     } else {
-        molfile::read(&text, &Default::default())
-            .map(|read| read.structure)
-            .map_err(|error| error.to_string())
+        molfile::read(&text).map_err(|error| error.to_string())
     }
 }
 

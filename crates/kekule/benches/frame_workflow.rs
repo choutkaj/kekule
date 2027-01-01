@@ -13,8 +13,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let path = std::env::args_os()
         .nth(1)
         .ok_or("supply an external mmCIF model")?;
-    let structure = mmcif::parse_str(&std::fs::read_to_string(path)?, Default::default())?
-        .interpret(Default::default())?
+    let structure = mmcif::parse(&std::fs::read_to_string(path)?)?
+        .interpret()?
         .into_structure();
     let mut frame = Geometry::new(structure.positions().clone());
     frame.set_cell(structure.cell().copied());
@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
     for _ in 0..20 {
         let mut aligned = trajectory.clone();
-        black_box(superpose(&mut aligned, 0, &atoms, Default::default())?);
+        black_box(superpose(&mut aligned, 0, &atoms)?);
         black_box(aligned);
     }
     let superposition_ms = start.elapsed().as_secs_f64() * 1000.0 / 20.0;

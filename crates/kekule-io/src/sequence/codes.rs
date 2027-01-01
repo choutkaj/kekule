@@ -113,14 +113,31 @@ impl SequenceOptions {
 /// polynucleotide: its own, else its parents', else the unknown. `None` for
 /// any other component, or one no library knows. A residue of the component
 /// has the code only as a monomer of a polymer ([`residue_code`]).
-pub fn component_code(id: &str, options: &SequenceOptions) -> Option<ResidueCode> {
+///
+/// Uses the default options; [`component_code_with()`] takes others.
+pub fn component_code(id: &str) -> Option<ResidueCode> {
+    component_code_with(id, &Default::default())
+}
+
+/// [`component_code()`] under `options`.
+pub fn component_code_with(id: &str, options: &SequenceOptions) -> Option<ResidueCode> {
     options.sources().code(id, None)
 }
 
 /// The code of a monomer of a polymer, from its component; an amino acid or
 /// nucleotide whose component has no code takes the unknown, `X` or `N`.
 /// `None` for other residues, such as ligands and free monomers.
-pub fn residue_code(residue: ResidueView<'_>, options: &SequenceOptions) -> Option<ResidueCode> {
+///
+/// Uses the default options; [`residue_code_with()`] takes others.
+pub fn residue_code(residue: ResidueView<'_>) -> Option<ResidueCode> {
+    residue_code_with(residue, &Default::default())
+}
+
+/// [`residue_code()`] under `options`.
+pub fn residue_code_with(
+    residue: ResidueView<'_>,
+    options: &SequenceOptions,
+) -> Option<ResidueCode> {
     let sources = options.sources();
     let code = candidate_code(&sources, residue)?;
     let in_polymer = residue.label_seq_id().is_some()

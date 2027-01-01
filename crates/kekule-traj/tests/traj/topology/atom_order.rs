@@ -72,9 +72,7 @@ fn row_x(points: &[Point3]) -> Vec<f64> {
 
 #[test]
 fn mmcif_topology_reads_external_coordinates_in_atom_site_order() {
-    let interpretation = (mmcif::parse_str(LINKED_ROWS, Default::default()).unwrap())
-        .interpret(Default::default())
-        .unwrap();
+    let interpretation = (mmcif::parse(LINKED_ROWS).unwrap()).interpret().unwrap();
     let topology = interpretation.structure().shared_topology();
     assert_eq!(topology.molecule_count(), 2);
     let molecules = topology
@@ -97,23 +95,16 @@ fn mmcif_topology_reads_external_coordinates_in_atom_site_order() {
 
     // An engine writes coordinates in the structure file's row order. DCD
     // carries no atom identity, so write it through an unrelated topology.
-    let external = kekule::smiles::read("C.O.C", &Default::default())
-        .unwrap()
-        .topology;
+    let external = kekule::smiles::read("C.O.C").unwrap();
     let rows = ROW_X.map(|x| Point3::new(x, 0.0, 0.0)).to_vec();
     let mut frame = Frame::new(Positions::from_angstrom(rows).unwrap());
     frame.set_step(Some(0));
     let path = TemporaryPath(
         std::env::temp_dir().join(format!("kekule-atom-order-{}.dcd", std::process::id())),
     );
-    write_structure_set(
-        &path.0,
-        &time_ordered(external, [frame]),
-        Default::default(),
-    )
-    .unwrap();
+    write_structure_set(&path.0, &time_ordered(external, [frame])).unwrap();
 
-    let loaded = read_structure_set(&path.0, Arc::clone(&topology), Default::default()).unwrap();
+    let loaded = read_structure_set(&path.0, Arc::clone(&topology)).unwrap();
     let frame = loaded.get(0).unwrap();
     assert_eq!(row_x(frame.positions().values()), ROW_X);
     for (atom, element) in topology.atom_ids().zip(ROW_ELEMENTS) {

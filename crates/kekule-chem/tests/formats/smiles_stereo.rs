@@ -15,17 +15,16 @@ use kekule_core::{
 use crate::support::issue_messages;
 
 fn molecule(source: &str) -> Topology {
-    smiles::read(source, &Default::default()).unwrap().topology
+    smiles::read(source).unwrap()
 }
 
 /// Isomeric SMILES of `molecule` with its default perception.
 fn perceived_isomeric(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
-    smiles::write(
+    smiles::write_with(
         Perceived::new(molecule, &perception).unwrap(),
-        smiles::SmilesWriteOptions::isomeric(),
+        &smiles::SmilesWriteOptions::isomeric(),
     )
-    .map(|(text, _)| text)
     .unwrap()
 }
 
@@ -81,9 +80,7 @@ fn every_conjugated_diene_and_triene_configuration_round_trips() {
                 let written = if perceive {
                     perceived_isomeric(&original)
                 } else {
-                    smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
-                        .map(|(text, _)| text)
-                        .unwrap()
+                    smiles::write_with(&original, &smiles::SmilesWriteOptions::isomeric()).unwrap()
                 };
                 let restored = molecule(&written);
                 assert_eq!(
@@ -99,9 +96,7 @@ fn every_conjugated_diene_and_triene_configuration_round_trips() {
                 );
                 assert_eq!(restored.stereo_elements().count(), double_bonds);
                 assert_eq!(
-                    smiles::write(&restored, smiles::SmilesWriteOptions::isomeric())
-                        .map(|(text, _)| text)
-                        .unwrap(),
+                    smiles::write_with(&restored, &smiles::SmilesWriteOptions::isomeric()).unwrap(),
                     written
                 );
             }
@@ -164,8 +159,7 @@ fn mapped_polyene(source: &Topology, reverse: bool) -> Topology {
 
 fn mapped_cip(molecule: &Topology) -> BTreeMap<(u32, u32), StereoDescriptor> {
     let mut perception = Perception::of(molecule).unwrap();
-    kekule_chem::stereo::cip::assign_cip_descriptors(molecule, &mut perception, Default::default())
-        .unwrap();
+    kekule_chem::stereo::cip::assign_cip_descriptors(molecule, &mut perception).unwrap();
     molecule
         .stereo_elements()
         .map(|(id, element)| {
@@ -251,22 +245,16 @@ fn conjugated_stereo_round_trips_with_implicit_hydrogen_carriers() {
 fn contradictory_double_bond_assertions_are_rejected_before_export() {
     let original = molecule("F/C=C/F");
     let mut perception = Perception::of(&original).unwrap();
-    kekule_chem::stereo::cip::assign_cip_descriptors(
-        &original,
-        &mut perception,
-        Default::default(),
-    )
-    .unwrap();
+    kekule_chem::stereo::cip::assign_cip_descriptors(&original, &mut perception).unwrap();
     let (id, element) = original.stereo_elements().next().unwrap();
     let expected = perception
         .cip()
         .and_then(|cip| cip.cip_descriptor(id))
         .unwrap();
-    let expected_export = smiles::write(
+    let expected_export = smiles::write_with(
         Perceived::new(&original, &perception).unwrap(),
-        smiles::SmilesWriteOptions::isomeric(),
+        &smiles::SmilesWriteOptions::isomeric(),
     )
-    .map(|(text, _)| text)
     .unwrap();
     let mut opposite = element.clone();
     let StereoElementKind::DoubleBond(stereo) = &mut opposite.kind else {
@@ -289,12 +277,7 @@ fn contradictory_double_bond_assertions_are_rejected_before_export() {
     let (preserved, _) = editor.finish().unwrap();
     assert_eq!(preserved.stereo_elements().count(), 1);
     let mut perception = Perception::of(&preserved).unwrap();
-    kekule_chem::stereo::cip::assign_cip_descriptors(
-        &preserved,
-        &mut perception,
-        Default::default(),
-    )
-    .unwrap();
+    kekule_chem::stereo::cip::assign_cip_descriptors(&preserved, &mut perception).unwrap();
     assert_eq!(
         perception
             .cip()
@@ -302,21 +285,15 @@ fn contradictory_double_bond_assertions_are_rejected_before_export() {
             .unwrap(),
         expected
     );
-    let written = smiles::write(
+    let written = smiles::write_with(
         Perceived::new(&preserved, &perception).unwrap(),
-        smiles::SmilesWriteOptions::isomeric(),
+        &smiles::SmilesWriteOptions::isomeric(),
     )
-    .map(|(text, _)| text)
     .unwrap();
     assert_eq!(written, expected_export);
     let restored = molecule(&written);
     let mut perception = Perception::of(&restored).unwrap();
-    kekule_chem::stereo::cip::assign_cip_descriptors(
-        &restored,
-        &mut perception,
-        Default::default(),
-    )
-    .unwrap();
+    kekule_chem::stereo::cip::assign_cip_descriptors(&restored, &mut perception).unwrap();
     let restored_id = restored.stereo_element_ids().next().unwrap();
     assert_eq!(
         perception
@@ -341,12 +318,8 @@ fn canonical_smiles_keeps_aromaticity_when_explicit_hydrogens_precede_ring_atoms
         let perception = Perception::of(&implicit).unwrap();
         let implicit = Perceived::new(&implicit, &perception).unwrap();
         assert_eq!(
-            smiles::write(explicit, smiles::SmilesWriteOptions::canonical())
-                .map(|(text, _)| text)
-                .unwrap(),
-            smiles::write(implicit, smiles::SmilesWriteOptions::canonical())
-                .map(|(text, _)| text)
-                .unwrap()
+            smiles::write_with(explicit, &smiles::SmilesWriteOptions::canonical()).unwrap(),
+            smiles::write_with(implicit, &smiles::SmilesWriteOptions::canonical()).unwrap()
         );
     }
 }
@@ -362,8 +335,8 @@ fn directional_marks_without_a_partner_are_dropped_and_reported() {
         ("F/C=C", vec![0]),
         (r"C1/C=C\CCC1", vec![0, 2]),
     ] {
-        let interpretation = smiles::read(source, &Default::default())
-            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        let interpretation =
+            smiles::read_record(source).unwrap_or_else(|error| panic!("{source}: {error}"));
         assert_eq!(
             interpretation.topology.stereo_elements().count(),
             0,
@@ -410,9 +383,7 @@ fn canonical_with_double_bonds(source: &str) -> (String, usize) {
         .stereo_elements()
         .filter(|(_, element)| matches!(element.kind, StereoElementKind::DoubleBond(_)))
         .count();
-    let canonical = smiles::write(molecule, smiles::SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap();
+    let canonical = smiles::write_with(molecule, &smiles::SmilesWriteOptions::canonical()).unwrap();
     (canonical, double_bonds)
 }
 
@@ -422,8 +393,7 @@ fn ring_bond_marks_state_one_direction_at_either_or_both_ends() {
     // bond both lie above it, so the double bond is Z.
     let z = molecule(r"C/1=C/CCCCCC1");
     let mut perception = Perception::of(&z).unwrap();
-    kekule_chem::stereo::cip::assign_cip_descriptors(&z, &mut perception, Default::default())
-        .unwrap();
+    kekule_chem::stereo::cip::assign_cip_descriptors(&z, &mut perception).unwrap();
     let id = z.stereo_element_ids().next().unwrap();
     assert_eq!(
         perception.cip().and_then(|cip| cip.cip_descriptor(id)),
@@ -468,9 +438,7 @@ fn ring_bond_marks_state_one_direction_at_either_or_both_ends() {
                 smiles::SmilesWriteOptions::isomeric(),
                 smiles::SmilesWriteOptions::canonical(),
             ] {
-                let written = smiles::write(original, options)
-                    .map(|(text, _)| text)
-                    .unwrap();
+                let written = smiles::write_with(original, &options).unwrap();
                 assert_eq!(
                     canonical_with_double_bonds(&written),
                     expected,
@@ -486,7 +454,7 @@ fn ring_bond_marks_state_one_direction_at_either_or_both_ends() {
     );
     // Symbols of different orders still contradict each other.
     for source in ["C/1CCCCC=1", "C=1CCCCC\\1", "C-1CCCCC=1"] {
-        let error = smiles::read(source, &Default::default()).expect_err(source);
+        let error = smiles::read_record(source).expect_err(source);
         assert!(
             error.message().contains("different bond symbols"),
             "{source}: {error}"
@@ -570,7 +538,7 @@ fn marks_on_both_sides_of_a_carbonyl_belong_to_its_neighbors() {
     // At a double bond that has E/Z the marks conflict: the invalid example
     // of OpenSMILES 3.8.3, and the entry LMC.
     for source in [r"C/C(\F)=C/F", r"CN1c2ccccc2C(C)(C)/C1=C\C=C\C(/C)=C/C=O"] {
-        let error = smiles::read(source, &Default::default()).expect_err(source);
+        let error = smiles::read_record(source).expect_err(source);
         assert!(
             crate::support::error_chain(&error).contains("conflicting directional marks"),
             "{source}: {error}"
@@ -598,8 +566,8 @@ fn chirality_at_one_atom_of_a_multiple_bond_is_dropped_and_reported() {
         ("C[C@](=O)O", vec![1], 0),
         ("CC[N@]=C(C)C", vec![2], 0),
     ] {
-        let interpretation = smiles::read(source, &Default::default())
-            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        let interpretation =
+            smiles::read_record(source).unwrap_or_else(|error| panic!("{source}: {error}"));
         assert_eq!(
             dropped(&interpretation, CENTER),
             omitted.iter().map(|&atom| vec![atom]).collect::<Vec<_>>(),
@@ -619,13 +587,13 @@ fn chirality_at_one_atom_of_a_multiple_bond_is_dropped_and_reported() {
         );
     }
     // Marks at both atoms are the cis/trans notation OpenSMILES 6.3 proposes.
-    let error = smiles::read("F[C@@H]=[C@H]F", &Default::default()).unwrap_err();
+    let error = smiles::read_record("F[C@@H]=[C@H]F").unwrap_err();
     assert_eq!(
         error.kind(),
         kekule_core::diagnostics::DiagnosticKind::Unsupported
     );
     // A saturated atom with three neighbors lacks one, often its hydrogen.
-    assert!(smiles::read("C[C@](F)Cl", &Default::default()).is_err());
+    assert!(smiles::read_record("C[C@](F)Cl").is_err());
 }
 
 #[test]
@@ -664,8 +632,8 @@ fn cumulene_cis_trans_marks_are_read() {
         ("C/C(C)=C=C=C/C", 0, 1),
         ("C/C=C=C/C", 2, 0),
     ] {
-        let interpretation = smiles::read(source, &Default::default())
-            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        let interpretation =
+            smiles::read_record(source).unwrap_or_else(|error| panic!("{source}: {error}"));
         assert_eq!(
             interpretation.topology.stereo_elements().count(),
             0,
@@ -696,12 +664,11 @@ fn ring_double_bond_eligibility_depends_on_size_not_carbon_endpoints() {
         let molecule = molecule(input);
         let perception = Perception::of(&molecule).unwrap();
         let molecule = Perceived::new(&molecule, &perception).unwrap();
-        let doubles =
-            kekule_chem::stereo::cleanup::detect_stereo_candidates(&molecule, Default::default())
-                .unwrap()
-                .into_iter()
-                .filter(|candidate| matches!(candidate, StereoCandidate::DoubleBond { .. }))
-                .count();
+        let doubles = kekule_chem::stereo::cleanup::detect_stereo_candidates(&molecule)
+            .unwrap()
+            .into_iter()
+            .filter(|candidate| matches!(candidate, StereoCandidate::DoubleBond { .. }))
+            .count();
         assert_eq!(doubles, expected, "{input}");
     }
     assert_eq!(molecule(r"C1/N=C\CCCCC1").stereo_elements().count(), 1);
@@ -712,11 +679,11 @@ fn ring_double_bond_eligibility_depends_on_size_not_carbon_endpoints() {
 
 #[test]
 fn small_ring_directional_marks_have_no_partner() {
-    let report = smiles::read(r"C1/C=C\CCC1", &Default::default()).unwrap();
+    let report = smiles::read_record(r"C1/C=C\CCC1").unwrap();
     assert_eq!(report.topology.stereo_elements().count(), 0);
     assert_eq!(dropped(&report, UNPAIRED).len(), 2);
 
-    let report = smiles::read(r"C1/C=C\CCCCC1", &Default::default()).unwrap();
+    let report = smiles::read_record(r"C1/C=C\CCCCC1").unwrap();
     assert_eq!(report.created_stereo_elements.len(), 1);
     let element = report
         .topology
@@ -743,8 +710,8 @@ fn nitrogen_configurations_that_invert_or_exchange_are_dropped_and_reported() {
         ("C[N@+](CC)(CCC)Cc1ccccc1", true),
         ("C[N@+]([O-])(CC)CCC", true),
     ] {
-        let interpretation = smiles::read(source, &Default::default())
-            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        let interpretation =
+            smiles::read_record(source).unwrap_or_else(|error| panic!("{source}: {error}"));
         let molecule = &interpretation.topology;
         let nitrogens = molecule
             .atom_ids()
@@ -771,9 +738,8 @@ fn nitrogen_configurations_that_invert_or_exchange_are_dropped_and_reported() {
                 );
             }
             // The written SMILES has no mark at the nitrogen.
-            let written = smiles::write(molecule, smiles::SmilesWriteOptions::isomeric())
-                .map(|(text, _)| text)
-                .unwrap();
+            let written =
+                smiles::write_with(molecule, &smiles::SmilesWriteOptions::isomeric()).unwrap();
             assert!(!written.contains('@'), "{source}: {written}");
         }
     }
@@ -818,7 +784,7 @@ fn configurations_at_atoms_that_are_no_stereocenters_are_dropped_and_reported() 
         ("O[C@@H]1C[C@H]2CC[C@@H]1C2", 0, 0, 3),
         ("O[C@H]1C[C@H]2CC[C@@H]1[C@H](O)C2", 0, 0, 4),
     ] {
-        let interpretation = smiles::read(source, &Default::default())
+        let interpretation = smiles::read_record(source)
             .unwrap_or_else(|error| panic!("{source}: {error}"));
         let report = &interpretation;
         assert_eq!(
@@ -841,9 +807,7 @@ fn one_molecule_has_one_canonical_smiles_whatever_its_phosphate_marks() {
         let molecule = molecule(source);
         let perception = Perception::of(&molecule).unwrap();
         let molecule = Perceived::new(&molecule, &perception).unwrap();
-        smiles::write(molecule, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap()
+        smiles::write_with(molecule, &smiles::SmilesWriteOptions::canonical()).unwrap()
     };
     let plain =
         canonical("Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)OP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O");
@@ -863,9 +827,7 @@ fn bridgeheads_two_carbinols_fix_do_not_split_one_diol() {
         let molecule = molecule(source);
         let perception = Perception::of(&molecule).unwrap();
         let molecule = Perceived::new(&molecule, &perception).unwrap();
-        smiles::write(molecule, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap()
+        smiles::write_with(molecule, &smiles::SmilesWriteOptions::canonical()).unwrap()
     };
     let chiral = canonical("O[C@H]1CC2CCC1[C@@H](O)C2");
     for marks in ["@", "@@"] {
@@ -879,11 +841,8 @@ fn bridgeheads_two_carbinols_fix_do_not_split_one_diol() {
 
 #[test]
 fn enhanced_groups_lose_the_centers_that_are_no_stereocenters() {
-    let interpretation = smiles::read(
-        "C1C[C@@H]2CC[C@H]1C2.C[C@H](N)C(=O)O |&1:2,5,&2:8|",
-        &Default::default(),
-    )
-    .unwrap();
+    let interpretation =
+        smiles::read_record("C1C[C@@H]2CC[C@H]1C2.C[C@H](N)C(=O)O |&1:2,5,&2:8|").unwrap();
     let topology = &interpretation.topology;
     let [first, second] = [0, 1].map(|index| topology.molecule(index).unwrap().to_topology().0);
     assert_eq!(first.stereo_elements().count(), 0);
@@ -930,8 +889,8 @@ fn cxsmiles_stereo_groups_name_source_atoms_and_may_span_molecules() {
         assert_eq!(groups[0].1.kind, kind, "{field}");
         assert_eq!(groups[0].1.members.len(), 2, "{field}");
         // The writer states it as one group, and it reads back as one.
-        let (written, _) =
-            smiles::write(&topology, smiles::SmilesWriteOptions::isomeric()).unwrap();
+        let written =
+            smiles::write_with(&topology, &smiles::SmilesWriteOptions::isomeric()).unwrap();
         assert_eq!(written, format!("{base} |{field}|"));
         let again = molecule(&written);
         let groups = again.stereo_groups().collect::<Vec<_>>();
@@ -941,7 +900,7 @@ fn cxsmiles_stereo_groups_name_source_atoms_and_may_span_molecules() {
     // Groups confined to one molecule each stay apart.
     let topology = molecule(&format!("{base} |&1:1,o1:5|"));
     assert_eq!(topology.stereo_groups().count(), 2);
-    let (written, _) = smiles::write(&topology, smiles::SmilesWriteOptions::isomeric()).unwrap();
+    let written = smiles::write_with(&topology, &smiles::SmilesWriteOptions::isomeric()).unwrap();
     assert_eq!(written, format!("{base} |o1:5,&1:1|"));
 }
 
@@ -964,12 +923,12 @@ fn smiles_writers_keep_each_center_in_its_group_when_another_group_empties() {
     stereo.orientation = None;
     edit.replace_stereo_element(id, element).unwrap();
     topology = edit.finish().unwrap().0;
-    let (written, _) = smiles::write(&topology, smiles::SmilesWriteOptions::isomeric()).unwrap();
+    let written = smiles::write_with(&topology, &smiles::SmilesWriteOptions::isomeric()).unwrap();
     assert_eq!(written, "F[CH](Cl)C[C@H](Cl)Br.F[C@H](Cl)I |o1:4,&1:8|");
     let perception = Perception::of(&topology).unwrap();
-    let (written, _) = smiles::write(
+    let written = smiles::write_with(
         Perceived::new(&topology, &perception).unwrap(),
-        smiles::SmilesWriteOptions::canonical(),
+        &smiles::SmilesWriteOptions::canonical(),
     )
     .unwrap();
     let again = molecule(&written);
@@ -1011,7 +970,7 @@ fn canonical_smiles_refuses_inverted_groups_across_molecules() {
         let topology = molecule(text);
         let perception = Perception::of(&topology).unwrap();
         let topology = Perceived::new(&topology, &perception).unwrap();
-        smiles::write(topology, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text)
+        smiles::write_with(topology, &smiles::SmilesWriteOptions::canonical())
     };
     // Three equal molecules, two of them in one AND group: whichever two
     // they are, canonical SMILES cannot say so independently of input order.
@@ -1045,7 +1004,7 @@ fn canonical_smiles_refuses_inverted_groups_across_molecules() {
 fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
     // The ethyls and the methyls are equivalent.
     for source in ["C/C=C(/CC)CC", "C[C@H](C)CC"] {
-        let report = smiles::read(source, &Default::default()).unwrap();
+        let report = smiles::read_record(source).unwrap();
         let molecule = &report.topology;
         assert_eq!(molecule.stereo_elements().count(), 0, "{source}");
         assert_eq!(report.issues.len(), 1, "{source}: {:?}", report.issues);
@@ -1055,9 +1014,8 @@ fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
             "{source}: {}",
             report.issues[0]
         );
-        let written = smiles::write(molecule, smiles::SmilesWriteOptions::isomeric())
-            .map(|(text, _)| text)
-            .unwrap();
+        let written =
+            smiles::write_with(molecule, &smiles::SmilesWriteOptions::isomeric()).unwrap();
         assert!(!written.contains(['@', '/', '\\']), "{written}");
     }
 }
@@ -1065,7 +1023,7 @@ fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
 /// The stereo element kinds of a SMILES record, with its
 /// read and the double bonds whose directional marks it does not read.
 fn smiles_stereo(source: &str) -> (Vec<StereoElementKind>, smiles::SmilesRead, Vec<BondIndex>) {
-    let report = smiles::read(source, &Default::default()).unwrap();
+    let report = smiles::read_record(source).unwrap();
     let kinds = report
         .topology
         .stereo_elements()
@@ -1110,7 +1068,7 @@ fn smiles_keeps_e_z_at_double_bonds_with_e_z() {
         assert_eq!(stereo.orientation, Some(orientation), "{source}");
     }
     // An omitted assertion in one component leaves the others' E/Z alone.
-    let components = smiles::read("F/C=C(/F)F.C/C=C/C", &Default::default()).unwrap();
+    let components = smiles::read_record("F/C=C(/F)F.C/C=C/C").unwrap();
     let topology = &components.topology;
     let omitted = topology
         .molecules()

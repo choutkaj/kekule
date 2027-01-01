@@ -436,13 +436,16 @@ result equals the single-threaded one, for every thread count.
 Each format is one public module of `kekule-io` (SMILES of `kekule-chem`),
 with its code at that path; SMARTS is a query language, not a format.
 
-Line formats (SMILES, XYZ, Molfile and SDF) read one record with
-`read(text, &options)`, which returns the owner and its issues; strict reading
-is the default and one option allows lenient reading. Macromolecular formats
-(CIF and mmCIF, PDB) keep their raw records: they parse text into a document
-(typed syntax with source locations) and interpret the document with explicit
-options and optional context (component templates) into an owner and a
-report. Reading never runs general perception, standardization, or
+In every format `read(text)` returns the owner alone: a topology from SMILES,
+a structure from the others. Line formats (SMILES, XYZ, Molfile and SDF) read
+one record; `read_record(text)` also returns what the record says beside the
+owner, such as its name, and its issues, and `records(reader)` streams
+several. Strict reading is the default and one option allows lenient reading.
+Macromolecular formats (CIF and mmCIF, PDB) keep their raw records: `parse`
+turns text into a document (typed syntax with source locations), and the
+document's `interpret` gives an owner and a report, under options and optional
+context (component templates). Their `read` is both steps with the default
+options, for one block and one model. Reading never runs general perception, standardization, or
 tautomerization. The unit of reading is one record or block (one SMILES line,
 one SDF record, one CIF data block, one PDB entry); records never merge
 implicitly. Readers build owners only through the public checked API of
@@ -472,8 +475,9 @@ sequences, assemblies, the crystal, and symmetry links. It follows edits
 through an `EditMap`, and writers state it again. The interpretation report
 describes one reading and is never stored.
 
-Writers are `write(source, options)` returning text and a `WriteReport`, and
-`write_to(sink, source, options)`. They write atoms in topology order, state
+Writers are `write(source)` returning text and a `WriteReport`, and
+`write_to(sink, source)` returning the report. SMILES never leaves content
+out, so its writers return no report. Writers write atoms in topology order, state
 what their reader cannot derive and no more, and fail on content the format
 cannot carry unless the caller allows omitting that kind of content; the
 report names every omission.
@@ -554,12 +558,15 @@ defect to fix, not a precedent.
 - Every operation has one home: lifecycle operations are owner methods,
   algorithms are free functions of their domain module, formats are free
   functions of their format module.
-- Options are an explicit parameter whose `Default` is the documented
-  behaviour. No `*_with_options` twins.
-- There are no `*_with` twins. An operation a user waits for (enumerating
-  tautomers or resonance forms, reading a large file, minimizing, indexing a
-  trajectory) takes cancellation and progress through its options; nothing
-  else does.
+- An operation with options has two forms: `name(..)` runs with the default
+  options, and `name_with(.., &options)` takes them, last and by reference.
+  Only the plain form is documented in full. An operation has one form, with
+  `&options`, when it is a step of another operation (`perceive_rings`), when
+  a further parameter follows the options, or when no default can work (a
+  stream writer that must be told its format). No other twins.
+- An operation a user waits for (enumerating tautomers or resonance forms,
+  reading a large file, minimizing, indexing a trajectory) takes cancellation
+  and progress through its options; nothing else does.
 - Reads live once on their owner. No forwarding wrappers, compatibility
   aliases, or generic target abstractions.
 - Mutation goes through editors and `*_mut` guards. A guard over a value that

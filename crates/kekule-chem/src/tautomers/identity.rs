@@ -8,9 +8,8 @@ use super::frame::{publish, publish_mapped, Frame, State};
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::ChemistryError;
 use crate::perception::{AromaticityModel, ValenceValidation};
-use crate::smiles::{self, SmilesWriteOptions};
+use crate::smiles::{self};
 use crate::{
-    hydrogens::AddHydrogensOptions,
     perception::aromaticity::perceive_aromaticity_in_place,
     perception::valence::{perceive_valence, ValenceOptions},
     stereo::cleanup::{mapped_stereo_elements, stereo_is_stale},
@@ -150,13 +149,13 @@ pub(super) fn canonical_key(
     };
     let perceive_hydrogens = |projected: &Topology| {
         let mut perception = Perception::empty(projected);
-        perceive_valence(projected, &mut perception, permissive).map_err(error::perception)?;
+        perceive_valence(projected, &mut perception, &permissive).map_err(error::perception)?;
         Ok::<_, ChemistryError>(perception)
     };
     // The projection keeps the frame's ring basis. Valence comes first:
     // installing it drops aromaticity.
     let mut perception = frame.perception_of(&projected);
-    perceive_valence(&projected, &mut perception, permissive).map_err(error::perception)?;
+    perceive_valence(&projected, &mut perception, &permissive).map_err(error::perception)?;
     // The default model, so that the text is what `smiles::write` gives for
     // the published tautomer.
     perceive_aromaticity_in_place(&projected, &mut perception, AromaticityModel::RdkitLike)
@@ -183,24 +182,15 @@ pub(super) fn canonical_key(
         restore_aromaticity(&projected, &mut perception, &ends);
     }
     let write = |molecule: &Topology, perception: &Perception| {
-        smiles::write(
-            Perceived::unchecked(molecule, perception),
-            SmilesWriteOptions::canonical(),
-        )
-        .map(|(text, _)| text)
-        .map_err(error::identity)
+        smiles::write(Perceived::unchecked(molecule, perception)).map_err(error::identity)
     };
     let has_directions = (projected.stereo_elements())
         .any(|(_, element)| matches!(element.kind, StereoElementKind::DoubleBond(_)));
     match write(&projected, &perception) {
         Err(_) if has_directions => {
             let heavy = projected.atom_count();
-            crate::hydrogens::add_hydrogens(
-                &mut projected,
-                &perception,
-                AddHydrogensOptions::default(),
-            )
-            .map_err(error::hydrogens)?;
+            crate::hydrogens::add_hydrogens(&mut projected, &perception)
+                .map_err(error::hydrogens)?;
             perception = perceive_hydrogens(&projected)?;
             restore_aromaticity(&projected, &mut perception, &ends);
             // Ordinary hydrogen atoms would be written as counts again.

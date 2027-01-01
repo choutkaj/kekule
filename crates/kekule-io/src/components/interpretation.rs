@@ -254,7 +254,7 @@ pub struct ComponentInterpretationReport {
 /// use kekule::components::{ComponentCoordinates, ComponentLibrary};
 ///
 /// let alanine = ComponentLibrary::bundled().get("ALA").expect("bundled");
-/// let interpretation = alanine.interpret(Default::default())?;
+/// let interpretation = alanine.interpret()?;
 /// assert_eq!(interpretation.report().coordinates, ComponentCoordinates::Ideal);
 /// assert!(interpretation.report().issues.is_empty());
 /// assert_eq!(interpretation.structure().atom_count(), 13);
@@ -297,8 +297,10 @@ impl ComponentInterpretation {
 const CHAIN: &str = "A";
 
 impl Component {
-    /// Builds the component as a structure at the coordinates `options`
+    /// Builds the component as a structure at the coordinates the options
     /// chooses; see [`ComponentInterpretation`].
+    ///
+    /// Uses the default options; [`Self::interpret_with`] takes others.
     ///
     /// # Errors
     ///
@@ -307,9 +309,18 @@ impl Component {
     /// position in the chosen coordinates, and
     /// [`Chemistry`](DiagnosticKind::Chemistry) when the atoms and bonds do
     /// not form a valid molecule, as when aromatic bonds do not localize.
-    pub fn interpret(
+    pub fn interpret(&self) -> Result<ComponentInterpretation, FormatError> {
+        self.interpret_with(&Default::default())
+    }
+
+    /// [`Self::interpret`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::interpret`].
+    pub fn interpret_with(
         &self,
-        options: ComponentInterpretOptions,
+        options: &ComponentInterpretOptions,
     ) -> Result<ComponentInterpretation, FormatError> {
         let component = self;
         let id = component.id();
@@ -492,7 +503,7 @@ fn build_molecule(
             _ => return Err(failed().with_source(error)),
         },
         Ok(_) => {
-            materialize_coordinate_stereo(&molecule, &positions, Default::default())
+            materialize_coordinate_stereo(&molecule, &positions, &Default::default())
                 .map_err(|error| failed().with_source(error))?
                 .0
         }
@@ -547,8 +558,7 @@ fn stereo_mismatches(
 ) -> Result<Vec<ComponentFinding>, FormatError> {
     let failed = || failed(component, "stereo");
     let mut ranked = Perception::of(molecule).map_err(|error| failed().with_source(error))?;
-    assign_cip_descriptors(molecule, &mut ranked, Default::default())
-        .map_err(|error| failed().with_source(error))?;
+    assign_cip_descriptors(molecule, &mut ranked).map_err(|error| failed().with_source(error))?;
     let cip = ranked.cip();
     // Configurations by dictionary atom index: one index for a center, two
     // in dictionary order for a double bond.

@@ -32,11 +32,11 @@ impl Structure {
     /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
     ///
     /// let water = Structure::new(
-    ///     smiles::read("O", &Default::default())?.topology,
+    ///     smiles::read("O")?,
     ///     Positions::from_angstrom(vec![Point3::origin()])?,
     /// )?;
     /// let moved = Structure::new(
-    ///     smiles::read("O", &Default::default())?.topology,
+    ///     smiles::read("O")?,
     ///     Positions::from_angstrom(vec![Point3::new(3.0, 0.0, 0.0)])?,
     /// )?;
     /// let (pair, maps) = water.appended(&[moved.as_structure_view()])?;

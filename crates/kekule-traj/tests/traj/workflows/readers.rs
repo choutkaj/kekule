@@ -6,8 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kekule::structure::Geometry;
 use kekule::topology::Topology;
 use kekule_traj::io::{
-    open_indexed_trajectory, open_trajectory, FieldAvailability, RandomAccessCapability,
-    TrajectoryFormatHint, TrajectoryIoLimits, TrajectoryOpenOptions,
+    open_indexed_trajectory, open_indexed_trajectory_with, open_trajectory, open_trajectory_with,
+    FieldAvailability, RandomAccessCapability, TrajectoryFormatHint, TrajectoryIoLimits,
+    TrajectoryOpenOptions,
 };
 use kekule_traj::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryReader,
@@ -63,7 +64,7 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
         ..Default::default()
     };
 
-    let mut sequential = open_trajectory(&path, Arc::clone(&topology), options.clone()).unwrap();
+    let mut sequential = open_trajectory_with(&path, Arc::clone(&topology), &options).unwrap();
     let report = sequential.open_report();
     assert_eq!(report.selected_format, TrajectoryFormat::Xyz);
     assert_eq!(
@@ -79,7 +80,7 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
     assert!(!sequential.read_next(&mut destination).unwrap());
 
     let mut indexed =
-        open_indexed_trajectory(&path, Arc::clone(&topology), options.into()).unwrap();
+        open_indexed_trajectory_with(&path, Arc::clone(&topology), &options.into()).unwrap();
     assert_eq!(indexed.frame_count(), Some(1));
     assert_eq!(
         indexed.metadata().random_access,
@@ -89,8 +90,7 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
     assert!((destination.positions().values()[0].x - 0.1).abs() < 1.0e-15);
 
     let owned_topology = Arc::try_unwrap(build_topology(&["C"], &[])).unwrap();
-    let mut default_sequential =
-        open_trajectory(&path, owned_topology, Default::default()).unwrap();
+    let mut default_sequential = open_trajectory(&path, owned_topology).unwrap();
     assert_eq!(
         default_sequential.open_report().selected_format,
         TrajectoryFormat::Xyz
@@ -102,8 +102,7 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
     assert_eq!(destination, indexed_frame);
     assert!(!default_sequential.read_next(&mut destination).unwrap());
 
-    let mut default_indexed =
-        open_indexed_trajectory(&path, Arc::clone(&topology), Default::default()).unwrap();
+    let mut default_indexed = open_indexed_trajectory(&path, Arc::clone(&topology)).unwrap();
     assert_eq!(default_indexed.frame_count(), Some(1));
     assert_eq!(
         default_indexed.open_report().selected_format,
@@ -135,10 +134,10 @@ fn path_readers_apply_the_limits_and_name_the_path_unless_labelled() {
         (labelled, "custom stream"),
     ] {
         let errors = [
-            open_trajectory(&path, Arc::clone(&topology), options.clone())
+            open_trajectory_with(&path, Arc::clone(&topology), &options)
                 .err()
                 .unwrap(),
-            open_indexed_trajectory(&path, Arc::clone(&topology), options.into())
+            open_indexed_trajectory_with(&path, Arc::clone(&topology), &options.into())
                 .err()
                 .unwrap(),
         ];

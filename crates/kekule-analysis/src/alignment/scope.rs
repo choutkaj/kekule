@@ -77,14 +77,14 @@ pub trait RmsdScope<'a>: sealed::Sealed {
 /// use kekule::structure::{Positions, Structure};
 /// use kekule::topology::AtomSelection;
 ///
-/// let topology = kekule::smiles::read("CCO", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("CCO")?;
 /// let at = |x: f64| -> Result<Structure, Box<dyn std::error::Error>> {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0), Point3::new(0.0, 1.0, 0.0)];
 ///     Ok(Structure::new(topology.clone(), Positions::from_angstrom(points)?)?)
 /// };
 /// let (moving, reference) = (at(0.3)?, at(0.0)?);
 /// let atoms = AtomSelection::all(topology.clone());
-/// let value = rmsd(Pair::new(&moving, &reference), &atoms, Default::default())?;
+/// let value = rmsd(Pair::new(&moving, &reference), &atoms)?;
 /// assert!((value.as_angstrom() - 0.03_f64.sqrt()).abs() < 1.0e-12);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -139,7 +139,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         options: AlignmentOptions<'_>,
         _: Token,
     ) -> Result<Length, AnalysisError> {
-        let value = super::fit(self.moving, self.reference, atoms, options)?.rmsd;
+        let value = super::fit_with(self.moving, self.reference, atoms, &options)?.rmsd;
         Ok(value)
     }
 
@@ -187,16 +187,16 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
 /// use kekule::structure::{Positions, Geometry, StructureSet};
 /// use kekule::topology::AtomSelection;
 ///
-/// let topology = kekule::smiles::read("CCO", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("CCO")?;
 /// let mut set = StructureSet::new(topology.clone());
 /// for x in [0.0, 0.1, 0.2, 0.3] {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0), Point3::new(0.0, 0.1, 0.0)];
 ///     set.push(Geometry::new(Positions::from_nm(points)?))?;
 /// }
 /// let atoms = AtomSelection::all(topology);
-/// let all = rmsd(Geometries::new(&set, 0), &atoms, Default::default())?;
+/// let all = rmsd(Geometries::new(&set, 0), &atoms)?;
 /// let every_other = Geometries::new(&set, 0).indices((0..set.len()).step_by(2));
-/// let every_other = rmsd(every_other, &atoms, Default::default())?;
+/// let every_other = rmsd(every_other, &atoms)?;
 /// assert_eq!(every_other, [all[0], all[2]]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -277,7 +277,9 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
 
 /// RMSD over paired atoms in `scope`, as stored, without fitting.
 ///
-/// `options` selects the weights, which follow pair order, and the periodic
+/// Uses the default options; [`rmsd_with()`] takes others.
+///
+/// The options select the weights, which follow pair order, and the periodic
 /// policy.
 ///
 /// # Errors
@@ -300,15 +302,30 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
 pub fn rmsd<'a, S: RmsdScope<'a>>(
     scope: S,
     atoms: impl Into<FitAtoms<'a>>,
-    options: AlignmentOptions<'_>,
 ) -> Result<S::Output, S::Error> {
+    rmsd_with(scope, atoms, &Default::default())
+}
+
+/// [`rmsd()`] under `options`.
+///
+/// # Errors
+///
+/// As [`rmsd()`].
+pub fn rmsd_with<'a, S: RmsdScope<'a>>(
+    scope: S,
+    atoms: impl Into<FitAtoms<'a>>,
+    options: &AlignmentOptions<'_>,
+) -> Result<S::Output, S::Error> {
+    let options = *options;
     scope.direct(atoms.into(), options, Token(()))
 }
 
 /// RMSD in `scope` after fitting each moving view onto its reference over
 /// the same paired atoms: the post-fit RMSD of [`fit`](super::fit).
 ///
-/// `options` selects the fit weights, in pair order, and the periodic policy.
+/// Uses the default options; [`fitted_rmsd_with()`] takes others.
+///
+/// The options select the fit weights, in pair order, and the periodic policy.
 ///
 /// # Errors
 ///
@@ -320,17 +337,32 @@ pub fn rmsd<'a, S: RmsdScope<'a>>(
 pub fn fitted_rmsd<'a, S: RmsdScope<'a>>(
     scope: S,
     atoms: impl Into<FitAtoms<'a>>,
-    options: AlignmentOptions<'_>,
 ) -> Result<S::Output, S::Error> {
+    fitted_rmsd_with(scope, atoms, &Default::default())
+}
+
+/// [`fitted_rmsd()`] under `options`.
+///
+/// # Errors
+///
+/// As [`fitted_rmsd()`].
+pub fn fitted_rmsd_with<'a, S: RmsdScope<'a>>(
+    scope: S,
+    atoms: impl Into<FitAtoms<'a>>,
+    options: &AlignmentOptions<'_>,
+) -> Result<S::Output, S::Error> {
+    let options = *options;
     scope.fitted(atoms.into(), options, Token(()))
 }
 
 /// RMSD in `scope` over `measurement` pairs after fitting each moving view
 /// onto its reference over `fit` pairs, without moving anything.
 ///
+/// Uses the default options; [`aligned_rmsd_with()`] takes others.
+///
 /// For example, fit a protein backbone and measure ligand motion. The best
 /// fit fixes the transform; a symmetric measurement then takes its own best
-/// permutation under it. `options` holds the fit options, whose periodic
+/// permutation under it. The options hold the fit options, whose periodic
 /// policy applies to both steps, and the measurement weights.
 ///
 /// # Errors
@@ -341,8 +373,22 @@ pub fn aligned_rmsd<'a, S: RmsdScope<'a>>(
     scope: S,
     fit: impl Into<FitAtoms<'a>>,
     measurement: impl Into<FitAtoms<'a>>,
-    options: AlignedRmsdOptions<'_>,
 ) -> Result<S::Output, S::Error> {
+    aligned_rmsd_with(scope, fit, measurement, &Default::default())
+}
+
+/// [`aligned_rmsd()`] under `options`.
+///
+/// # Errors
+///
+/// As [`aligned_rmsd()`].
+pub fn aligned_rmsd_with<'a, S: RmsdScope<'a>>(
+    scope: S,
+    fit: impl Into<FitAtoms<'a>>,
+    measurement: impl Into<FitAtoms<'a>>,
+    options: &AlignedRmsdOptions<'_>,
+) -> Result<S::Output, S::Error> {
+    let options = *options;
     scope.aligned(fit.into(), measurement.into(), options, Token(()))
 }
 
@@ -375,12 +421,14 @@ pub trait Superpose<'a>: sealed::Sealed {
 
 /// Fits `target` onto `reference` and applies each transform in place.
 ///
+/// Uses the default options; [`superpose_with()`] takes others.
+///
 /// `atoms` is an [`AtomSelection`](kekule_core::topology::AtomSelection) or
 /// [`SymmetricSelection`](super::SymmetricSelection) of the target's layout,
 /// or an [`AtomCorrespondence`](super::AtomCorrespondence) to an independent
 /// reference. Positions and cells move; velocities and forces rotate; all
 /// other state is kept. On failure nothing changes. Coordinates are fitted
-/// as stored, without imaging. `options` selects the fit weights, in pair
+/// as stored, without imaging. The options select the fit weights, in pair
 /// order, and the periodic policy.
 ///
 /// ```
@@ -389,16 +437,16 @@ pub trait Superpose<'a>: sealed::Sealed {
 /// use kekule::structure::{Positions, Geometry, StructureSet};
 /// use kekule::topology::AtomSelection;
 ///
-/// let topology = kekule::smiles::read("CCO", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("CCO")?;
 /// let mut set = StructureSet::new(topology.clone());
 /// for x in [0.0, 0.5] {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(x + 0.1, 0.0, 0.0), Point3::new(x, 0.1, 0.0)];
 ///     set.push(Geometry::new(Positions::from_nm(points)?))?;
 /// }
 /// let atoms = AtomSelection::all(topology);
-/// let report = superpose(&mut set, 0, &atoms, Default::default())?;
+/// let report = superpose(&mut set, 0, &atoms)?;
 /// assert_eq!(report.len(), 2);
-/// let after = rmsd(Geometries::new(&set, 0), &atoms, Default::default())?;
+/// let after = rmsd(Geometries::new(&set, 0), &atoms)?;
 /// assert!(after[1].as_nm() < 1.0e-12);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -414,7 +462,21 @@ pub fn superpose<'a, T: Superpose<'a> + ?Sized>(
     target: &mut T,
     reference: impl Into<T::Reference>,
     atoms: impl Into<FitAtoms<'a>>,
-    options: AlignmentOptions<'_>,
 ) -> Result<T::Report, AnalysisError> {
+    superpose_with(target, reference, atoms, &Default::default())
+}
+
+/// [`superpose()`] under `options`.
+///
+/// # Errors
+///
+/// As [`superpose()`].
+pub fn superpose_with<'a, T: Superpose<'a> + ?Sized>(
+    target: &mut T,
+    reference: impl Into<T::Reference>,
+    atoms: impl Into<FitAtoms<'a>>,
+    options: &AlignmentOptions<'_>,
+) -> Result<T::Report, AnalysisError> {
+    let options = *options;
     target.superpose(reference.into(), atoms.into(), options, Token(()))
 }

@@ -168,7 +168,7 @@ fn in_parallel<A: Send>(
 }
 
 fn topology() -> Result<Arc<Topology>, Box<dyn Error>> {
-    let methane = smiles::read("C", &Default::default())?.topology;
+    let methane = smiles::read("C")?;
     let carbon = methane
         .atom(AtomIndex::new(0))
         .ok_or("methane has a carbon")?;

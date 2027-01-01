@@ -17,11 +17,7 @@ type Reader = fn([Point3; 4]) -> Result<Positions, EditError>;
 
 /// The molecule CCCC at `points`, read by `positions` in its unit.
 fn structure(points: [Point3; 4], positions: Reader) -> Structure {
-    Structure::new(
-        smiles::read("CCCC", &Default::default()).unwrap().topology,
-        positions(points).unwrap(),
-    )
-    .unwrap()
+    Structure::new(smiles::read("CCCC").unwrap(), positions(points).unwrap()).unwrap()
 }
 
 fn right_angle() -> [Point3; 4] {
@@ -120,9 +116,7 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
 fn consecutive_bonds_preserve_measurements_in_both_directions() {
     // Include single, double, and triple bonds: order does not affect adjacency.
     let structure = Structure::new(
-        smiles::read("C=CC#N", &Default::default())
-            .unwrap()
-            .topology,
+        smiles::read("C=CC#N").unwrap(),
         Positions::from_angstrom(right_angle()).unwrap(),
     )
     .unwrap();
@@ -300,7 +294,7 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
 
 #[test]
 fn identical_molecules_do_not_create_bonds_between_each_other() {
-    let topology = smiles::read("CC.CC", &Default::default()).unwrap().topology;
+    let topology = smiles::read("CC.CC").unwrap();
     assert_eq!(topology.unique_molecules().len(), 1);
     let positions = Positions::from_nm(right_angle()).unwrap();
     let structure = Structure::new(topology, positions).unwrap();
@@ -707,7 +701,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
         );
     }
     // An independently published equal topology does not.
-    let foreign = AtomSelection::all(smiles::read("CCCC", &Default::default()).unwrap().topology);
+    let foreign = AtomSelection::all(smiles::read("CCCC").unwrap());
     assert_eq!(
         geometry_kind(kekule_core::structure::measure::within(
             structure.as_structure_view(),
@@ -770,11 +764,7 @@ fn spatial_selection_of_many_atoms_matches_every_pair() {
             .wrapping_add(1_442_695_040_888_963_407);
         (state >> 11) as f64 / (1u64 << 53) as f64
     };
-    let molecule = Arc::new(
-        smiles::read(&"C".repeat(count), &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let molecule = Arc::new(smiles::read(&"C".repeat(count)).unwrap());
     for (spread, cutoff) in [
         (3.0, 0.0),
         (3.0, 0.25),
@@ -852,9 +842,7 @@ fn neighbor_searches_match_every_pair() {
             .wrapping_add(1_442_695_040_888_963_407);
         (state >> 11) as f64 / (1u64 << 53) as f64
     };
-    let topology = smiles::read(&vec!["C"; count].join("."), &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read(&vec!["C"; count].join(".")).unwrap();
     for (spread, cutoff) in [(3.0, 0.0), (3.0, 0.25), (8.0, 1.0), (1e250, 0.5)] {
         let mut points: Vec<Point3> = Vec::new();
         for index in 0..count {
@@ -953,7 +941,7 @@ fn neighbor_searches_check_their_cutoff_selection_and_points() {
             "The distance cutoff is negative or not finite.",
         );
     }
-    let other = smiles::read("C", &Default::default()).unwrap().topology;
+    let other = smiles::read("C").unwrap();
     assert_eq!(
         geometry_kind(kekule_core::structure::measure::NeighborSearch::new(
             view,

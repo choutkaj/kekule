@@ -67,7 +67,7 @@ impl Default for PreparationPolicy {
 /// ```
 /// use kekule::perception::{prepare, PreparationPolicy};
 ///
-/// let topology = kekule::smiles::read("[H]C([H])([H])N(=O)=O", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("[H]C([H])([H])N(=O)=O")?;
 /// let molecule = topology.molecule(0).unwrap();
 /// let (prepared, _perception) = prepare(molecule, PreparationPolicy::default())?;
 /// let charges: Vec<_> = prepared.atoms().map(|(_, atom)| atom.formal_charge()).collect();
@@ -101,7 +101,7 @@ pub fn prepare(
             ..ValenceOptions::default()
         };
         let mut perception = Perception::empty(&copy);
-        perceive_valence(&copy, &mut perception, options).map(|()| perception)
+        perceive_valence(&copy, &mut perception, &options).map(|()| perception)
     } else {
         Perception::of(&copy)
     };

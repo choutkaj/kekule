@@ -102,16 +102,15 @@ impl Scope {
 /// use kekule::structure::{Structure, Positions};
 /// use kekule::topology::AtomSelection;
 ///
-/// let topology = kekule::smiles::read("O.O", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("O.O")?;
 /// let features = InteractionFeatures::new(topology.clone(), None)?;
 /// let all = AtomSelection::all(topology.clone());
-/// let criteria = InteractionCriteria::default();
 /// let mut accumulator = HydrogenBondOccupancyAccumulator::new();
 /// // Bonded at 2.9 Å with weight 3, apart at 5 Å with weight 1.
 /// for (index, (x, weight)) in [(2.9, 3.0), (5.0, 1.0)].into_iter().enumerate() {
 ///     let points = [Point3::new(0.0, 0.0, 0.0), Point3::new(x, 0.0, 0.0)];
 ///     let structure = Structure::new(topology.clone(), Positions::from_angstrom(points)?)?;
-///     let found = find_interactions_within(&features, &structure, &all, &all, &criteria)?;
+///     let found = find_interactions_within(&features, &structure, &all, &all)?;
 ///     accumulator.observe(index, &found, weight)?;
 /// }
 /// let occupancy = accumulator.finish()?;

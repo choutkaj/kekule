@@ -102,7 +102,7 @@ pub struct AtomDomains {
 ///
 /// // Acetamide: a tetrahedral methyl, a trigonal carbonyl carbon, and a
 /// // planar amide nitrogen.
-/// let topology = smiles::read("CC(=O)N", &Default::default())?.topology;
+/// let topology = smiles::read("CC(=O)N")?;
 /// let shapes = topology
 ///     .atom_ids()
 ///     .map(|atom| atom_domains(&topology, atom).and_then(|domains| domains.shape))

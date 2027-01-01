@@ -14,18 +14,29 @@ impl<R: Read + Seek> IndexedXtcReader<R> {
     /// access from its current position, frame 0, verifying every frame (see
     /// [`io`](crate::io)).
     ///
+    /// Uses the default options; [`Self::new_with`] takes others.
+    ///
     /// # Errors
     ///
     /// Returns the errors of [`XtcReader::new`], the decoding error of the
     /// first invalid frame, [`TrajectoryIoErrorKind::LimitExceeded`] when the
     /// index outgrows the limits, and [`TrajectoryIoErrorKind::Io`] when
     /// reading or seeking fails.
-    pub fn new(
+    pub fn new(reader: R, topology: impl Into<Arc<Topology>>) -> Result<Self, TrajectoryIoError> {
+        Self::new_with(reader, topology, &Default::default())
+    }
+
+    /// [`Self::new`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn new_with(
         reader: R,
         topology: impl Into<Arc<Topology>>,
-        options: impl Into<TrajectoryOpenOptions>,
+        options: &TrajectoryOpenOptions,
     ) -> Result<Self, TrajectoryIoError> {
-        let options = options.into();
+        let options = options.clone();
         let source = options.read_source(FORMAT);
         Self::build(
             reader,

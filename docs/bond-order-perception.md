@@ -28,18 +28,18 @@ that lists the bond twice does, keeps that order and counts toward the
 valence of its atoms.
 
 ```rust
-use kekule::bond_orders::{assign_structure_bond_orders, BondOrderOptions};
+use kekule::bond_orders::assign_listed_bond_orders;
 
 // `structure` has a ligand whose bonds are all single; `ligand` lists its atoms.
-let mut editor = structure.to_editor();
-let assignment = assign_structure_bond_orders(&mut editor, &ligand, &BondOrderOptions::default())?;
+let (topology, map, assignment) =
+    assign_listed_bond_orders(structure.topology(), structure.positions(), &ligand)?;
 for issue in &assignment.issues {
     eprintln!("{issue}");
 }
 if !assignment.alternatives.is_empty() {
     // A tautomer or protonation state fits nearly as well: decide, or ask.
 }
-let structure = editor.finish()?;
+let structure = structure.edited(topology, &map, &[])?;
 ```
 
 ## What the result says

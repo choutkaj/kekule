@@ -46,10 +46,10 @@ fuzz_target!(|data: &[u8]| {
         ..TrajectoryIoLimits::default()
     };
 
-    if let Ok(mut reader) = XyzReader::new(
+    if let Ok(mut reader) = XyzReader::new_with(
         BufReader::new(Cursor::new(data)),
         Arc::clone(topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits,
             source_label: Some("fuzz-input.xyz".to_owned()),
             ..TrajectoryOpenOptions::default()

@@ -87,13 +87,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         ),
         ("molecule <runs>", format!("molecule {values}")),
     ] {
-        let default_limit = select::parse(&text, SelectParseOptions::default()).is_ok();
-        let expression = select::parse(&text, options.clone())?;
+        let default_limit = select::parse(&text).is_ok();
+        let expression = select::parse_with(&text, &options)?;
         let mut selected = 0;
         let time = median(|| {
             let started = Instant::now();
             let atoms = expression
-                .evaluate(Arc::clone(&topology), evaluate)
+                .evaluate_with(Arc::clone(&topology), &evaluate)
                 .expect("evaluates");
             let elapsed = started.elapsed();
             selected = black_box(atoms).len();
@@ -111,8 +111,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 fn topology() -> Result<Arc<Topology>, Box<dyn Error>> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mmcif/9UOH.cif");
-    let kras = mmcif::parse_str(&std::fs::read_to_string(path)?, Default::default())?
-        .interpret(Default::default())?
+    let kras = mmcif::parse(&std::fs::read_to_string(path)?)?
+        .interpret()?
         .into_structure();
     let mut editor = kras.topology().edit();
     for _ in 1..ATOMS.div_ceil(kras.atom_count()) {

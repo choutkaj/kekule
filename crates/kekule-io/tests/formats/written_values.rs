@@ -57,10 +57,7 @@ END
 ";
 
 fn read(text: &str) -> StructureInterpretation {
-    pdb::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    pdb::parse(text).unwrap().interpret().unwrap()
 }
 
 /// The charge columns of each coordinate record.
@@ -74,7 +71,7 @@ fn charges(text: &str) -> Vec<&str> {
 #[test]
 fn b_factors_are_written_without_conversion_noise() {
     let source = read(DC);
-    let (written, _) = mmcif::write([&source], Default::default()).unwrap();
+    let (written, _) = mmcif::write([&source]).unwrap();
     let texts = written
         .lines()
         .filter(|line| line.starts_with("ATOM") || line.starts_with("HETATM"))
@@ -82,10 +79,7 @@ fn b_factors_are_written_without_conversion_noise() {
         .collect::<Vec<_>>();
     assert_eq!(texts, ["13.77", "7.92", "35.33"], "{written}");
     // The text reads back as the value it was written from.
-    let read = mmcif::parse_str(&written, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let read = mmcif::parse(&written).unwrap().interpret().unwrap();
     let factors = |read: &StructureInterpretation| {
         let factors = read.structure().b_factors().unwrap();
         factors.to_vec()
@@ -96,7 +90,7 @@ fn b_factors_are_written_without_conversion_noise() {
 #[test]
 fn neutral_atoms_leave_the_pdb_charge_columns_blank() {
     let source = read(DC);
-    let (written, _) = pdb::write(&source, Default::default()).unwrap();
+    let (written, _) = pdb::write(&source).unwrap();
     assert_eq!(charges(&written), ["", "", "1+"], "{written}");
 }
 
@@ -117,7 +111,7 @@ fn a_neutral_atom_readers_would_charge_states_its_zero() {
     };
     assert_eq!(charge(&source), 0);
     assert_eq!(charge(&read(&text.replace("MO 0", "MO"))), 4);
-    let (written, _) = pdb::write(&source, Default::default()).unwrap();
+    let (written, _) = pdb::write(&source).unwrap();
     assert_eq!(charges(&written), ["0"], "{written}");
     assert_eq!(charge(&read(&written)), 0);
 }
@@ -134,13 +128,10 @@ fn a_cluster_without_a_template_writes_the_hydrogen_counts_readers_fix() {
             .count()
     };
     assert_eq!(fixed(&source), 10);
-    let (written, _) = mmcif::write([&source], Default::default()).unwrap();
-    let reread = mmcif::parse_str(&written, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let (written, _) = mmcif::write([&source]).unwrap();
+    let reread = mmcif::parse(&written).unwrap().interpret().unwrap();
     assert_eq!(fixed(&reread), 10, "{written}");
-    let (written, _) = pdb::write(&source, Default::default()).unwrap();
+    let (written, _) = pdb::write(&source).unwrap();
     assert_eq!(fixed(&read(&written)), 10, "{written}");
 
     // A count no reader gives an atom is still refused.
@@ -150,6 +141,6 @@ fn a_cluster_without_a_template_writes_the_hydrogen_counts_readers_fix() {
     editor.replace_atom(iron, hydride).unwrap();
     let (topology, map) = editor.finish().unwrap();
     let edited = source.structure().edited(topology, &map, &[]).unwrap();
-    assert!(mmcif::write([&edited], Default::default()).is_err());
-    assert!(pdb::write(&edited, Default::default()).is_err());
+    assert!(mmcif::write([&edited]).is_err());
+    assert!(pdb::write(&edited).is_err());
 }

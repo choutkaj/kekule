@@ -31,7 +31,7 @@ fn v2000(atoms: &[(&str, f64, f64)], bonds: &[(usize, usize, u8, u8)], chiral: b
 }
 
 fn interpret(text: &str) -> MolfileRead {
-    molfile::read(text, &Default::default()).unwrap_or_else(|error| panic!("{error}\n{text}"))
+    molfile::read_record(text).unwrap_or_else(|error| panic!("{error}\n{text}"))
 }
 
 /// Bromochlorofluoromethane with a wedge from carbon to fluorine.
@@ -434,7 +434,7 @@ fn bond_stereo_needs_enough_source_context() {
         assert_eq!(molecule.stereo_elements().count(), 0);
         assert_eq!(interpretation.issues, [], "stereo code {stereo_code}");
     }
-    let error = molfile::read(&input(2, 3), &Default::default())
+    let error = molfile::read_record(&input(2, 3))
         .expect_err("under-specified stereo must not publish a molecule");
     assert_eq!(
         error.stage(),
@@ -540,7 +540,6 @@ fn valid_wedge_geometry_is_scale_and_reflection_consistent() {
                     let assignment = kekule_chem::stereo::cip::assign_cip_descriptors(
                         &molecule,
                         &mut perception,
-                        Default::default(),
                     )
                     .unwrap();
                     let expected = if mirror > 0.0 {
@@ -772,12 +771,12 @@ fn v3000_stereo_groups_may_span_molecules() {
         &[(1, 2, 1, 1), (1, 3, 1, 0), (1, 4, 1, 0)],
         false,
     );
-    let interpreted = molfile::read(&one, &Default::default()).unwrap();
+    let interpreted = molfile::read_record(&one).unwrap();
     let v3000 = molfile::MolfileWriteOptions {
         version: molfile::MolfileWriteVersion::V3000,
         ..molfile::MolfileWriteOptions::default()
     };
-    let source = molfile::write(&interpreted.structure, v3000)
+    let source = molfile::write_with(&interpreted.structure, &v3000)
         .unwrap()
         .0
         .replace("COUNTS 4 3", "COUNTS 8 6")
@@ -801,7 +800,7 @@ fn v3000_stereo_groups_may_span_molecules() {
             "M  V30 END CTAB",
             &format!("M  V30 BEGIN COLLECTION\nM  V30 {group} ATOMS=(2 1 5)\nM  V30 END COLLECTION\nM  V30 END CTAB"),
         );
-        let interpreted = molfile::read(&source, &Default::default()).unwrap();
+        let interpreted = molfile::read_record(&source).unwrap();
         let topology = interpreted.structure.topology();
         assert_eq!(topology.molecule_count(), 2, "{group}");
         // One group holds the centers of both molecules.
@@ -809,13 +808,15 @@ fn v3000_stereo_groups_may_span_molecules() {
         assert_eq!(groups.len(), 1, "{group}");
         assert_eq!(groups[0].1.kind, kind, "{group}");
         assert_eq!(groups[0].1.members.len(), 2, "{group}");
-        let output = molfile::write(&interpreted.structure, v3000).unwrap().0;
+        let output = molfile::write_with(&interpreted.structure, &v3000)
+            .unwrap()
+            .0;
         assert_eq!(output.matches(group).count(), 1, "{group}");
         assert!(
             output.contains(&format!("{group} ATOMS=(2 1 5)")),
             "{group}"
         );
-        let again = molfile::read(&output, &Default::default()).unwrap();
+        let again = molfile::read_record(&output).unwrap();
         assert_eq!(again.structure.topology().molecule_count(), 2, "{group}");
         assert_eq!(
             again.structure.topology().stereo_groups().count(),

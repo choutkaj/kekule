@@ -15,8 +15,8 @@ use super::TrajectoryIoError;
 /// use kekule::structure::{Geometry, StructureView};
 /// use kekule_traj::{io::open_trajectory, TrajectoryReader};
 ///
-/// let topology = std::sync::Arc::new(kekule::smiles::read("CC", &Default::default())?.topology);
-/// let mut reader = open_trajectory("ethane.xyz", topology.clone(), Default::default())?;
+/// let topology = std::sync::Arc::new(kekule::smiles::read("CC")?);
+/// let mut reader = open_trajectory("ethane.xyz", topology.clone())?;
 /// let mut frame = Geometry::default();
 /// while reader.read_next(&mut frame)? {
 ///     let structure = StructureView::new(&topology, &frame)?;

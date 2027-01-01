@@ -57,17 +57,11 @@ fn entry(lines: &[String]) -> String {
 }
 
 fn read(text: &str) -> StructureInterpretation {
-    pdb::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    pdb::parse(text).unwrap().interpret().unwrap()
 }
 
 fn read_mmcif(text: &str) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    mmcif::parse(text).unwrap().interpret().unwrap()
 }
 
 /// Element symbols in dense atom order.
@@ -125,9 +119,9 @@ fn blank_element_columns_take_template_elements() {
         },
         ..StructureInterpretOptions::default()
     };
-    let read = pdb::parse_str(&entry(&ions), Default::default())
+    let read = pdb::parse(&entry(&ions))
         .unwrap()
-        .interpret(charmm)
+        .interpret_with(&charmm)
         .unwrap();
     assert_eq!(elements(read.structure()), ["Na", "K", "Cl", "Ca", "Zn"]);
 
@@ -189,10 +183,7 @@ fn ambiguous_atom_names_without_templates_fail() {
             "",
         ),
     ]);
-    let error = pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap_err();
+    let error = pdb::parse(&text).unwrap().interpret().unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
     assert!(error.to_string().contains("\"CL1\""), "{error}");
 
@@ -435,9 +426,9 @@ fn ethene_models(conect: &[&str]) -> String {
 #[test]
 fn conect_multiplicity_counts_within_one_model() {
     let first = |text: &str| {
-        pdb::parse_str(text, Default::default())
+        pdb::parse(text)
             .unwrap()
-            .interpret(StructureInterpretOptions {
+            .interpret_with(&StructureInterpretOptions {
                 model_selection: ModelSelection::First,
                 ..StructureInterpretOptions::default()
             })
@@ -490,7 +481,7 @@ fn charges_of_templated_residues_round_trip_through_pdb() {
     // its template's +1.
     let structure = read_mmcif(STATED_ZERO_LYSINE).into_structure();
     assert_eq!(charges(&structure)[8], 1);
-    let (written, _) = pdb::write(&structure, Default::default()).unwrap();
+    let (written, _) = pdb::write(&structure).unwrap();
     let reread = read(&written).into_structure();
     assert_eq!(charges(&reread), charges(&structure));
 }
@@ -508,7 +499,7 @@ fn charges_readers_derive_differently_are_not_written_silently() {
     let structure = source.edited(topology, &map, &[]).unwrap();
     assert_eq!(charges(&structure)[8], 0);
 
-    let error = pdb::write(&structure, Default::default()).unwrap_err();
+    let error = pdb::write(&structure).unwrap_err();
     let Some(kind) = error.format_detail::<PdbWriteErrorKind>() else {
         panic!("{error:?}");
     };
@@ -524,7 +515,7 @@ fn charges_readers_derive_differently_are_not_written_silently() {
         chemistry: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    let (_, report) = pdb::write(&structure, options).unwrap();
+    let (_, report) = pdb::write_with(&structure, &options).unwrap();
     assert!(
         report.omissions.contains(&WriteOmission::FormalCharges {
             atoms: 1,
@@ -533,7 +524,7 @@ fn charges_readers_derive_differently_are_not_written_silently() {
         "{report:?}"
     );
 
-    let error = mmcif::write([&structure], Default::default()).unwrap_err();
+    let error = mmcif::write([&structure]).unwrap_err();
     let Some(kind) = error.format_detail::<MmcifWriteErrorKind>() else {
         panic!("{error:?}");
     };
@@ -549,7 +540,7 @@ fn charges_readers_derive_differently_are_not_written_silently() {
         chemistry: UnrepresentablePolicy::Omit,
         ..MmcifWriteOptions::default()
     };
-    let (_, report) = mmcif::write([&structure], options).unwrap();
+    let (_, report) = mmcif::write_with([&structure], &options).unwrap();
     assert!(
         report.omissions.contains(&WriteOmission::FormalCharges {
             atoms: 1,
@@ -713,7 +704,7 @@ fn stretched_polymer_links_are_conect_records() {
     lines.push("CONECT    5    3".to_owned());
     let structure = read(&entry(&lines)).into_structure();
     assert!(bonds(&structure).contains(&(2, 4, BondOrder::Single)));
-    let (written, _) = pdb::write(&structure, Default::default()).unwrap();
+    let (written, _) = pdb::write(&structure).unwrap();
     let reread = read(&written).into_structure();
     assert_eq!(bonds(&reread), bonds(&structure));
 }
@@ -769,7 +760,7 @@ _atom_site.pdbx_PDB_model_num
 fn chains_sharing_a_letter_stay_apart() {
     let structure = read_mmcif(&chains_sharing_a_letter()).into_structure();
     assert_eq!(structure.topology().chains().count(), 2);
-    let (written, _) = pdb::write(&structure, Default::default()).unwrap();
+    let (written, _) = pdb::write(&structure).unwrap();
     assert_eq!(
         written
             .lines()
@@ -812,7 +803,7 @@ HETATM 1 O O {component} X 1 . {code} 0.000 0.000 0.000 1 {chain} 1
         cif("A", "HOH", "\u{e9}"),
     ] {
         let structure = read_mmcif(&text).into_structure();
-        let error = pdb::write(&structure, Default::default()).unwrap_err();
+        let error = pdb::write(&structure).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Unsupported, "{text}");
     }
 }
@@ -846,7 +837,7 @@ fn mmcif_states_ligand_bonds_in_component_tables() {
         "CONECT    2    1    1".to_owned(),
     ]))
     .into_structure();
-    let (written, _) = mmcif::write([&structure], Default::default()).unwrap();
+    let (written, _) = mmcif::write([&structure]).unwrap();
     assert!(written.contains("_chem_comp_bond.value_order"), "{written}");
     assert!(written.contains("ETH C1 C2 doub"), "{written}");
     assert!(!written.contains("_struct_conn."), "{written}");
@@ -1038,19 +1029,17 @@ fn pdb_writes_metal_bonds_a_reader_gives_back() {
     let mut lines = cisplatin_with_hydrogens();
     lines.push("CONECT    1    2    3    4    5".to_owned());
     let structure = read(&entry(&lines)).into_structure();
-    let (written, _) = pdb::write(&structure, Default::default()).unwrap();
+    let (written, _) = pdb::write(&structure).unwrap();
     assert_eq!(bonds(read(&written).structure()), bonds(&structure));
 
     // A covalent bond to an ammine nitrogen would read back as dative.
-    let topology = smiles::read("[H][N]([H])([H])[Pt]Cl", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read("[H][N]([H])([H])[Pt]Cl").unwrap();
     let structure = Structure::new(topology, Positions::zeros(6)).unwrap();
     let hydrogens = PdbWriteOptions {
         implicit_hydrogens: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    let error = pdb::write(&structure, hydrogens.clone()).unwrap_err();
+    let error = pdb::write_with(&structure, &hydrogens).unwrap_err();
     assert!(
         matches!(
             error.format_detail::<kekule_io::pdb::PdbWriteErrorKind>(),
@@ -1061,9 +1050,9 @@ fn pdb_writes_metal_bonds_a_reader_gives_back() {
         ),
         "{error}"
     );
-    let (written, report) = pdb::write(
+    let (written, report) = pdb::write_with(
         &structure,
-        PdbWriteOptions {
+        &PdbWriteOptions {
             chemistry: UnrepresentablePolicy::Omit,
             ..hydrogens
         },
@@ -1235,10 +1224,7 @@ fn padded_hydrogen_names_read_as_hydrogen() {
         atom("2", " C1 ", 0.0),
         atom("3", " CL1", 1.75),
     ]);
-    let error = pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap_err();
+    let error = pdb::parse(&text).unwrap().interpret().unwrap_err();
     assert!(error.to_string().contains("\"CL1\""), "{error}");
 }
 
@@ -1254,9 +1240,9 @@ fn each_model_takes_its_own_conect_records() {
         text.replace_range(at..at + twice.len(), once);
     }
     let model = |selection| {
-        pdb::parse_str(&text, Default::default())
+        pdb::parse(&text)
             .unwrap()
-            .interpret(StructureInterpretOptions {
+            .interpret_with(&StructureInterpretOptions {
                 model_selection: selection,
                 ..StructureInterpretOptions::default()
             })
@@ -1301,10 +1287,7 @@ fn padded_names_without_element_columns_are_ambiguous() {
             "",
         ),
     ]);
-    let error = pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap_err();
+    let error = pdb::parse(&text).unwrap().interpret().unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
     assert!(error.to_string().contains("\"CL1\""), "{error}");
 }
@@ -1340,7 +1323,7 @@ fn component_tables_group_identifiers_regardless_of_case() {
         bonds(&structure),
         [(0, 1, BondOrder::Double), (2, 3, BondOrder::Single)]
     );
-    let (written, _) = mmcif::write([&structure], Default::default()).unwrap();
+    let (written, _) = mmcif::write([&structure]).unwrap();
     assert!(!written.contains("_chem_comp_bond."), "{written}");
     let reread = read_mmcif(&written).into_structure();
     assert_eq!(bonds(&reread), bonds(&structure));
@@ -1382,7 +1365,7 @@ metalc1 metalc A NBH N1 1 A NBH B1 1
 ";
     let structure = read_mmcif(cif).into_structure();
     assert_eq!(bonds(&structure), [(0, 1, BondOrder::Dative)]);
-    let (written, _) = mmcif::write([&structure], Default::default()).unwrap();
+    let (written, _) = mmcif::write([&structure]).unwrap();
     assert!(!written.contains("_chem_comp_bond."), "{written}");
     assert!(written.contains("metalc"), "{written}");
     let reread = read_mmcif(&written).into_structure();
@@ -1518,7 +1501,7 @@ fn atoms_named_alike_in_a_residue_read_as_atoms_of_their_own() {
     }
 
     // Bond records of both formats name atoms, so the writers refuse.
-    let error = pdb::write(structure, Default::default()).unwrap_err();
+    let error = pdb::write(structure).unwrap_err();
     assert!(
         matches!(
             error.format_detail::<kekule_io::pdb::PdbWriteErrorKind>(),
@@ -1526,7 +1509,7 @@ fn atoms_named_alike_in_a_residue_read_as_atoms_of_their_own() {
         ),
         "{error:?}"
     );
-    let error = mmcif::write([structure], Default::default()).unwrap_err();
+    let error = mmcif::write([structure]).unwrap_err();
     assert!(
         matches!(
             error.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
@@ -1543,10 +1526,10 @@ fn each_model_reports_only_its_own_repeated_atom_names() {
     lines.extend(["ENDMDL".to_owned(), "MODEL        2".to_owned()]);
     lines.extend(element_named_ethanol(4, 0.5));
     lines.push("ENDMDL".to_owned());
-    let document = pdb::parse_str(&entry(&lines), Default::default()).unwrap();
+    let document = pdb::parse(&entry(&lines)).unwrap();
     for model in ["1", "2"] {
         let read = document
-            .interpret(StructureInterpretOptions {
+            .interpret_with(&StructureInterpretOptions {
                 model_selection: ModelSelection::Select(model.to_owned()),
                 ..StructureInterpretOptions::default()
             })
@@ -1591,10 +1574,7 @@ fn atoms_named_alike_beside_alternate_locations_fail_to_read() {
     for line in &mut lines {
         line.replace_range(16..17, "A");
     }
-    let error = pdb::parse_str(&entry(&lines), Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap_err();
+    let error = pdb::parse(&entry(&lines)).unwrap().interpret().unwrap_err();
     assert_eq!(
         error.to_string(),
         r#"Cannot interpret the PDB input at line 2. Author residue "0" of chain "" in model "1" has two records of atom "C" for one alternate location."#,

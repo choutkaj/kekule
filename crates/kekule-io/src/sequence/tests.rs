@@ -4,8 +4,7 @@ use super::*;
 use crate::components::{ComponentLinking, TemplateSources};
 
 fn code(id: &str) -> Option<(String, CodeOrigin)> {
-    component_code(id, &SequenceOptions::default())
-        .map(|code| (code.as_str().to_owned(), code.origin()))
+    component_code(id).map(|code| (code.as_str().to_owned(), code.origin()))
 }
 
 #[test]
@@ -30,7 +29,7 @@ fn standard_and_modified_components() {
 #[test]
 fn codes_name_their_parents() {
     let parents = |id: &str| {
-        component_code(id, &SequenceOptions::default()).map(|code| {
+        component_code(id).map(|code| {
             (
                 code.parents().collect::<Vec<_>>().join(","),
                 code.is_modified(),

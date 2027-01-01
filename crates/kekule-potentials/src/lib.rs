@@ -84,7 +84,7 @@
 //!     }
 //! }
 //!
-//! let topology = smiles::read("[H][H]", &Default::default())?.topology;
+//! let topology = smiles::read("[H][H]")?;
 //! let points = vec![Point3::new(0.3, 0.0, 0.0), Point3::new(0.0, 0.4, 0.0)];
 //! let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 //! let potential = Tether(structure.shared_topology());
@@ -92,7 +92,7 @@
 //! let energy = potential.energy(structure.as_structure_view())?;
 //! assert!((energy.total().as_kj_per_mol() - 0.125).abs() < 1e-12);
 //!
-//! let result = minimize(&potential, structure.as_structure_view(), &MinimizeOptions::default())?;
+//! let result = minimize(&potential, structure.as_structure_view())?;
 //! assert_eq!(result.status, MinimizationStatus::Converged);
 //! let minimized = result.to_structure(structure.as_structure_view())?;
 //! # let _ = minimized;
@@ -108,9 +108,9 @@ mod workspace;
 
 pub use error::{PotentialError, PotentialErrorKind};
 pub use minimize::{
-    minimize, Minimization, MinimizationError, MinimizationErrorKind, MinimizationObserver,
-    MinimizationScope, MinimizationStatus, MinimizationStep, MinimizeOption, MinimizeOptions,
-    NumericalFailure, PositionRestraint, RestraintProblem,
+    minimize, minimize_with, Minimization, MinimizationError, MinimizationErrorKind,
+    MinimizationObserver, MinimizationScope, MinimizationStatus, MinimizationStep, MinimizeOption,
+    MinimizeOptions, NumericalFailure, PositionRestraint, RestraintProblem,
 };
 pub use potential::{
     check_structure, ComponentEvaluation, Energy, EnergyComponent, Evaluation, EvaluationError,

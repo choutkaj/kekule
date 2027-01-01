@@ -14,9 +14,7 @@ use kekule_io::mmcif;
 /// atom 4 has no hierarchy; chain M, with the same author identifier as L,
 /// holds atom 5 in a residue of its own.
 fn topology() -> Arc<Topology> {
-    let source = smiles::read("CC.CC.CC", &Default::default())
-        .unwrap()
-        .topology;
+    let source = smiles::read("CC.CC.CC").unwrap();
     let atoms = source.atom_ids().collect::<Vec<_>>();
     let mut editor = source.edit();
     let chain = editor.add_chain("L", Some("A".into())).unwrap();
@@ -201,10 +199,7 @@ fn duplicate_residue_addresses_and_label_chains_are_not_silently_resolved() {
         .set_atom_residue(unassigned, Some(duplicate))
         .unwrap();
     // A second label chain L, kept by a residue with an atom of its own.
-    let mut source = smiles::read("C", &Default::default())
-        .unwrap()
-        .topology
-        .edit();
+    let mut source = smiles::read("C").unwrap().edit();
     let other = source.add_chain("L", None).unwrap();
     let residue = source.add_residue(other, "UNL", None, None, None).unwrap();
     source
@@ -234,12 +229,11 @@ fn duplicate_residue_addresses_and_label_chains_are_not_silently_resolved() {
 
 #[test]
 fn original_1ake_pocket_uses_checked_composition_and_retains_source_associations() {
-    let structure = mmcif::parse_str(
-        include_str!("../../../kekule/tests/fixtures/mmcif/1AKE.cif"),
-        Default::default(),
-    )
+    let structure = mmcif::parse(include_str!(
+        "../../../kekule/tests/fixtures/mmcif/1AKE.cif"
+    ))
     .unwrap()
-    .interpret(Default::default())
+    .interpret()
     .unwrap()
     .into_structure();
     let top = structure.shared_topology();

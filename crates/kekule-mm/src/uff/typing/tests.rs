@@ -5,7 +5,7 @@ use super::*;
 
 /// A topology read as written, without perception.
 fn read(text: &str) -> Topology {
-    smiles::read(text, &Default::default()).unwrap().topology
+    smiles::read(text).unwrap()
 }
 
 #[test]

@@ -63,7 +63,7 @@ mod ash {
     use kekule_nagl::{NaglError, NaglErrorKind, NaglModel, NaglOrigin, NaglSource};
 
     fn molecule(text: &str) -> Topology {
-        smiles::read(text, &Default::default()).unwrap().topology
+        smiles::read(text).unwrap()
     }
 
     /// Charges the only molecule of `topology`.
@@ -163,8 +163,7 @@ mod ash {
         let explicit = |text: &str| {
             let mut molecule = molecule(text);
             let perception = kekule::perception::Perception::of(&molecule).unwrap();
-            kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
-                .unwrap();
+            kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
             molecule
         };
         let water = explicit("O");

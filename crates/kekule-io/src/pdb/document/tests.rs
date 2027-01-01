@@ -62,7 +62,7 @@ fn records_parse_by_fixed_columns() {
     ]
     .join("\r\n")
         + "\rEND\r\n";
-    let document = crate::pdb::parse_str(&text, Default::default()).unwrap();
+    let document = crate::pdb::parse(&text).unwrap();
     assert_eq!(document.id_code(), Some("1ABC"));
     assert!(document.models.is_empty());
 
@@ -191,7 +191,7 @@ fn records_parse_by_fixed_columns() {
 /// The document of `lines` and an `END` record.
 fn document(lines: &[String]) -> PdbDocument {
     let text = lines.join("\n") + "\nEND\n";
-    crate::pdb::parse_str(&text, Default::default()).unwrap()
+    crate::pdb::parse(&text).unwrap()
 }
 
 #[test]
@@ -213,7 +213,7 @@ fn coordinate_models_keep_their_serials() {
 #[test]
 fn unread_records_are_kept_verbatim() {
     let text = include_str!("../../../../kekule/tests/fixtures/pdb/1IRO.pdb");
-    let document = crate::pdb::parse_str(text, Default::default()).unwrap();
+    let document = crate::pdb::parse(text).unwrap();
     let remarks = document
         .other_records()
         .iter()

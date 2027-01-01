@@ -307,8 +307,9 @@ impl RingPerceptionOptions {
 pub fn perceive_rings(
     mol: &Topology,
     perception: &mut Perception,
-    options: RingPerceptionOptions,
+    options: &RingPerceptionOptions,
 ) -> Result<(), ChemistryError> {
+    let options = *options;
     perception.check_fits(mol, PerceptionStep::Rings)?;
     perceive_rings_unchecked(mol, perception, options)
 }

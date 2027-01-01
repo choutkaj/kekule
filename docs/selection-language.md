@@ -13,11 +13,11 @@ implementation is in [`select`](../crates/kekule-analysis/src/select/mod.rs).
 ```rust
 use kekule::select::{self, SelectEvaluateOptions, SelectParseOptions};
 
-let expr = select::parse("protein and name CA", SelectParseOptions::default())?;
-let atoms = expr.evaluate(topology.clone(), SelectEvaluateOptions::default())?;
+let expr = select::parse("protein and name CA")?;
+let atoms = expr.evaluate(topology.clone())?;
 // Spatial terms need coordinates:
-let near = select::parse("within 5 of resname LIG", SelectParseOptions::default())?;
-let pocket = near.evaluate_structure(&structure, SelectEvaluateOptions::default())?;
+let near = select::parse("within 5 of resname LIG")?;
+let pocket = near.evaluate_structure(&structure)?;
 ```
 
 ## Grammar

@@ -76,7 +76,7 @@ pub(crate) fn normalize(input: &Topology) -> Result<Topology> {
             .into_iter()
             .map(|data| {
                 Ok(Normalization {
-                    query: smarts::parse_str(&data.query, Default::default()).map_err(|e| {
+                    query: smarts::parse(&data.query).map_err(|e| {
                         Error::chemistry(
                             format!("Cannot parse the normalization pattern {:?}.", data.query),
                             e,
@@ -110,7 +110,7 @@ pub(crate) fn normalize(input: &Topology) -> Result<Topology> {
                         Perceived::new(&molecule, &perception)
                             .expect("the perception is recomputed after every edit"),
                     ),
-                    crate::search::options(molecule.atom_count()),
+                    &crate::search::options(molecule.atom_count()),
                     TupleMode::Distinct,
                 )
                 .map_err(|e| crate::search::matching(&pattern, e))?;

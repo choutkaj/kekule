@@ -84,18 +84,14 @@ fn canonical(structure: &Structure) -> String {
     kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception).unwrap();
     let perception = Perception::of(&molecule).unwrap();
     let perceived = Perceived::new(&molecule, &perception).unwrap();
-    smiles::write(perceived, SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap()
+    smiles::write_with(perceived, &SmilesWriteOptions::canonical()).unwrap()
 }
 
 fn canonical_of(text: &str) -> String {
-    let molecule = smiles::read(text, &Default::default()).unwrap().topology;
+    let molecule = smiles::read(text).unwrap();
     let perception = Perception::of(&molecule).unwrap();
     let perceived = Perceived::new(&molecule, &perception).unwrap();
-    smiles::write(perceived, SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap()
+    smiles::write_with(perceived, &SmilesWriteOptions::canonical()).unwrap()
 }
 
 /// The topology of `structure`, whose one molecule it is, and its
@@ -245,7 +241,7 @@ fn snapshot(editor: Draft) -> Snapshot {
 /// A draft of the molecule `text` with its atoms at `points`, in nm, in
 /// SMILES order.
 fn drafted(text: &str, points: &[Point3]) -> Draft {
-    let topology = smiles::read(text, &Default::default()).unwrap().topology;
+    let topology = smiles::read(text).unwrap();
     assert_eq!(topology.atom_count(), points.len());
     Draft::of(&Structure::new(topology, Positions::from_nm(points.to_vec()).unwrap()).unwrap())
 }
@@ -910,10 +906,7 @@ fn a_ring_atom_takes_the_hydrogen_place_of_a_stereocenter() {
         let mut editor = drafted("F[C@H](Cl)C(C)C", &points);
         let ids = editor.topology().atom_ids().collect::<Vec<_>>();
         if explicit {
-            editor
-                .placement()
-                .add_hydrogens(ids.clone(), Default::default())
-                .unwrap();
+            editor.placement().add_hydrogens(ids.clone()).unwrap();
         }
         let bond = editor
             .topology()
@@ -1045,9 +1038,7 @@ fn the_fusion_bond_joins_two_ring_carbons_away_from_heteroatoms() {
 /// (E)-2-butene in the xy plane, its methyls opposite: its draft and
 /// positions.
 fn trans_butene() -> (TopologyEditor, Vec<Point3>) {
-    let topology = kekule_chem::smiles::read("C/C=C/C", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule_chem::smiles::read("C/C=C/C").unwrap();
     let positions = vec![
         Point3::new(-0.075, 0.13, 0.0),
         Point3::origin(),

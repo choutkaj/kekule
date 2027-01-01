@@ -244,7 +244,7 @@ fn should_refine_ring_topology(mol: Perceived<'_>, atoms: &[AtomIndex], ranks: &
     } else {
         let staged = computed.insert(Perception::empty(&mol));
         let options = crate::perception::rings::RingPerceptionOptions::for_molecule(&mol);
-        if crate::perception::rings::perceive_rings(&mol, staged, options).is_err() {
+        if crate::perception::rings::perceive_rings(&mol, staged, &options).is_err() {
             return false;
         }
         staged

@@ -2,8 +2,8 @@
 //! coordinates.
 
 use kekule_chem::bond_orders::{
-    assign_bond_orders, assign_listed_bond_orders, infer_bond_orders, BondOrderIssue,
-    BondOrderOptions, HydrogenCompleteness,
+    assign_bond_orders_with, assign_listed_bond_orders, assign_listed_bond_orders_with,
+    infer_bond_orders_with, BondOrderIssue, BondOrderOptions, HydrogenCompleteness,
 };
 use kekule_chem::diagnostics::ChemistryErrorKind;
 use kekule_chem::perception::Perception;
@@ -13,7 +13,6 @@ use kekule_core::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule_core::structure::Structure;
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
-use kekule_io::formats::StructureInterpretOptions;
 use kekule_io::pdb;
 use kekule_io::xyz::{self, XyzRead, XyzReadOptions};
 
@@ -73,7 +72,7 @@ fn perceiving(options: BondOrderOptions) -> XyzReadOptions {
 }
 
 fn interpret(text: &str, options: XyzReadOptions) -> XyzRead {
-    xyz::read(text, &options).unwrap()
+    xyz::read_record_with(text, &options).unwrap()
 }
 
 /// The canonical SMILES of the molecules of a frame, sorted and joined by
@@ -715,7 +714,7 @@ fn a_molecule_is_inferred_without_change_and_assigned_in_place() {
     let options = BondOrderOptions::default();
 
     let unchanged = molecule.clone();
-    let inferred = infer_bond_orders(&molecule, positions, &options).unwrap();
+    let inferred = infer_bond_orders_with(&molecule, positions, &options).unwrap();
     assert_eq!(molecule, unchanged);
     assert_eq!(
         inferred
@@ -727,7 +726,7 @@ fn a_molecule_is_inferred_without_change_and_assigned_in_place() {
     );
 
     let (assigned_molecule, _, assigned) =
-        assign_bond_orders(&molecule, positions, &options).unwrap();
+        assign_bond_orders_with(&molecule, positions, &options).unwrap();
     assert_eq!(assigned, inferred);
     assert_eq!(canonical(&assigned_molecule), canonical_smiles("CC(C)=O"));
 }
@@ -742,13 +741,13 @@ fn molecule_assignment_fails_without_changing_the_draft() {
     let before = molecule.clone();
 
     let short = support::positions(vec![Point3::new(0.0, 0.0, 0.0)]);
-    let error = assign_bond_orders(&molecule, &short, &options).unwrap_err();
+    let error = assign_bond_orders_with(&molecule, &short, &options).unwrap_err();
     assert!(matches!(
         error.kind(),
         ChemistryErrorKind::LengthMismatch(_)
     ));
 
-    let error = assign_bond_orders(
+    let error = assign_bond_orders_with(
         &molecule,
         positions,
         &BondOrderOptions {
@@ -768,7 +767,7 @@ fn molecule_assignment_fails_without_changing_the_draft() {
     assert_eq!(molecule, before);
 
     // The same limit fails interpretation.
-    let error = xyz::read(
+    let error = xyz::read_record_with(
         &case("coronene").with_hydrogens(),
         &perceiving(BondOrderOptions {
             max_search_states: 4,
@@ -809,7 +808,7 @@ fn a_structure_draft_is_assigned_for_the_listed_atoms_alone() {
     let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     let options = BondOrderOptions::default();
     let (assigned, _, assignment) =
-        assign_listed_bond_orders(structure.topology(), positions, &ids[first..], &options)
+        assign_listed_bond_orders_with(structure.topology(), positions, &ids[first..], &options)
             .unwrap();
     assert_eq!(assignment.atoms.len(), 3);
     assert_eq!(
@@ -830,14 +829,14 @@ fn a_structure_draft_is_assigned_for_the_listed_atoms_alone() {
     );
 
     let (topology, map, _) =
-        assign_listed_bond_orders(structure.topology(), positions, &ids, &options).unwrap();
+        assign_listed_bond_orders_with(structure.topology(), positions, &ids, &options).unwrap();
     assert_eq!(
         molecules(&structure.edited(topology, &map, &[]).unwrap()),
         canonical_set(&["CC#N", "CC(C)=O"])
     );
 
     // An atom listed twice is refused, and the topology is unchanged.
-    let error = assign_listed_bond_orders(
+    let error = assign_listed_bond_orders_with(
         structure.topology(),
         positions,
         &[ids[0], ids[1], ids[0]],
@@ -874,13 +873,8 @@ fn bonds_to_atoms_out_of_scope_keep_their_order_and_count_as_valence() {
         .map(|(id, _)| id)
         .collect::<Vec<_>>();
     assert_eq!(listed.len(), 2);
-    let (_, _, assignment) = assign_listed_bond_orders(
-        editor,
-        structure.positions(),
-        &listed,
-        &BondOrderOptions::default(),
-    )
-    .unwrap();
+    let (_, _, assignment) =
+        assign_listed_bond_orders(editor, structure.positions(), &listed).unwrap();
     assert_eq!(assignment.atoms.len(), 2);
     assert_eq!(assignment.bonds.len(), 1);
     assert_eq!(assignment.bonds[0].order, BondOrder::Double);
@@ -1251,9 +1245,9 @@ fn reading(
 /// records, all single.
 fn read_residue(excerpt: &str, sequence_id: &str, options: BondOrderOptions) -> ResidueReading {
     let text = std::fs::read_to_string(support::fixture(excerpt)).unwrap();
-    let structure = pdb::parse_str(&text, Default::default())
+    let structure = pdb::parse(&text)
         .unwrap()
-        .interpret(StructureInterpretOptions::default())
+        .interpret()
         .unwrap()
         .into_structure();
     let topology = structure.topology();
@@ -1273,7 +1267,7 @@ fn read_residue(excerpt: &str, sequence_id: &str, options: BondOrderOptions) -> 
     };
     let ids = atoms.iter().map(|(id, _)| *id).collect::<Vec<_>>();
     let (_, _, assignment) =
-        assign_listed_bond_orders(editor, structure.positions(), &ids, &options).unwrap();
+        assign_listed_bond_orders_with(editor, structure.positions(), &ids, &options).unwrap();
     assert_eq!(assignment.unresolved_atoms().count(), 0);
     let mut charged = Vec::new();
     let mut implicit = Vec::new();

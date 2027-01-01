@@ -8,9 +8,7 @@ use crate::frames::{time_ordered, Frame};
 
 #[test]
 fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry() {
-    let molecule = smiles::read("CC(C)C(C)C", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = smiles::read("CC(C)C(C)C").unwrap();
     let perception = Perception::of(&molecule).unwrap();
     let points = [
         Point3::new(1.0, 0.0, 0.0),
@@ -23,8 +21,7 @@ fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry()
     let structure = Structure::new(molecule, Positions::from_nm(points).unwrap()).unwrap();
     let topology = structure.shared_topology();
     let axis = structure.topology().bond_ids().nth(2).unwrap();
-    let definition =
-        BondDihedral::new(topology.clone(), &perception, axis, Default::default()).unwrap();
+    let definition = BondDihedral::new(topology.clone(), &perception, axis).unwrap();
     let atoms = definition.atoms().unwrap();
     assert_eq!(
         atoms,
@@ -52,14 +49,9 @@ fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry()
                 kekule_chem::structure::measure::bond_dihedral(view, &perception, axis).unwrap()
             );
             assert_eq!(
-                BondDihedral::new(
-                    view.shared_topology(),
-                    &perception,
-                    axis,
-                    Default::default()
-                )
-                .unwrap()
-                .atoms(),
+                BondDihedral::new(view.shared_topology(), &perception, axis)
+                    .unwrap()
+                    .atoms(),
                 Some(atoms)
             );
             prepared.map(|q| q.as_radians())

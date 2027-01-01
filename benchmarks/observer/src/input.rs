@@ -33,8 +33,7 @@ pub(crate) fn read(format: &str, text: &str) -> Result<Vec<Component>, Failure> 
     match format {
         "smiles" => read_smiles(text),
         "mol" => {
-            let read =
-                molfile::read(text, &Default::default()).map_err(|e| Failure::new("parse", e))?;
+            let read = molfile::read_record(text).map_err(|e| Failure::new("parse", e))?;
             from_structure(&read.structure)
         }
         "sdf" => {
@@ -64,7 +63,7 @@ pub(crate) enum OneSdf {
 /// before the record count is checked, and the only record's failure to
 /// read fails after it.
 pub(crate) fn read_one_sdf(text: &str) -> Result<SdfRead, OneSdf> {
-    let mut records = sdf::records(text.as_bytes(), &Default::default()).collect::<Vec<_>>();
+    let mut records = sdf::records(text.as_bytes()).collect::<Vec<_>>();
     if records.len() == 1 {
         return records.pop().expect("one record").map_err(OneSdf::Failed);
     }
@@ -83,7 +82,7 @@ pub(crate) fn read_one_sdf(text: &str) -> Result<SdfRead, OneSdf> {
 /// topology atom index is the source atom.
 fn read_smiles(text: &str) -> Result<Vec<Component>, Failure> {
     let line = text.lines().next().unwrap_or_default().trim();
-    let read = smiles::read(line, &Default::default()).map_err(|e| Failure::new("parse", e))?;
+    let read = smiles::read_record(line).map_err(|e| Failure::new("parse", e))?;
     Ok(read
         .topology
         .molecules()

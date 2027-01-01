@@ -111,8 +111,7 @@ struct Queries {
 fn queries() -> &'static Queries {
     static QUERIES: OnceLock<Queries> = OnceLock::new();
     QUERIES.get_or_init(|| {
-        let parse =
-            |text| smarts::parse_str(text, Default::default()).expect("built-in SMARTS is valid");
+        let parse = |text| smarts::parse(text).expect("built-in SMARTS is valid");
         Queries {
             acids: (ACIDS.iter())
                 .map(|(_, acid, base)| (parse(acid), parse(base)))

@@ -198,9 +198,9 @@ fn read(entry: &Entry, text: &str) -> Result<StructureInterpretation, String> {
         ..StructureInterpretOptions::default()
     };
     let result = if entry.pdb {
-        pdb::parse_str(text, Default::default()).and_then(|document| document.interpret(first()))
+        pdb::parse(text).and_then(|document| document.interpret_with(&first()))
     } else {
-        mmcif::parse_str(text, Default::default()).and_then(|document| document.interpret(first()))
+        mmcif::parse(text).and_then(|document| document.interpret_with(&first()))
     };
     result.map_err(|error| error.to_string())
 }
@@ -377,7 +377,7 @@ fn net_charge(result: &StructureInterpretation) -> i32 {
 
 /// How a PDB round trip changes the net charge, if it does.
 fn round_trip_charge(result: &StructureInterpretation) -> Option<String> {
-    let (text, _) = match pdb::write(result, Default::default()) {
+    let (text, _) = match pdb::write(result) {
         Ok(written) => written,
         // PDB has no room for five-character component names.
         Err(error) if error.to_string().contains("residue-name columns") => return None,

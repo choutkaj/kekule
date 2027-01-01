@@ -13,9 +13,7 @@ use kekule_core::topology::{
 use std::sync::Arc;
 
 fn molecule(text: &str) -> Topology {
-    kekule_chem::smiles::read(text, &Default::default())
-        .unwrap()
-        .topology
+    kekule_chem::smiles::read(text).unwrap()
 }
 
 fn topology(text: &str) -> Arc<Topology> {
@@ -50,9 +48,7 @@ fn deleting_a_substituent_gives_its_fixed_neighbor_a_hydrogen() {
 fn deleting_an_explicit_hydrogen_keeps_the_count_of_a_fixed_parent() {
     // Water from an XYZ file fixes the oxygen at zero implicit hydrogens.
     let xyz = "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n";
-    let structure = kekule_io::xyz::read(xyz, &Default::default())
-        .unwrap()
-        .structure;
+    let structure = kekule_io::xyz::read(xyz).unwrap();
     assert_eq!(
         hydrogens(structure.topology(), 0),
         ImplicitHydrogens::Fixed(0)
@@ -162,11 +158,10 @@ fn open_valences_name_fixed_atoms_short_of_their_valence() {
 }
 
 fn canonical(molecule: &Topology) -> String {
-    kekule_chem::smiles::write(
+    kekule_chem::smiles::write_with(
         molecule,
-        kekule_chem::smiles::SmilesWriteOptions::canonical(),
+        &kekule_chem::smiles::SmilesWriteOptions::canonical(),
     )
-    .map(|(text, _)| text)
     .unwrap()
 }
 
@@ -174,11 +169,10 @@ fn canonical(molecule: &Topology) -> String {
 fn canonical_perceived(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
     let perceived = Perceived::new(molecule, &perception).unwrap();
-    kekule_chem::smiles::write(
+    kekule_chem::smiles::write_with(
         perceived,
-        kekule_chem::smiles::SmilesWriteOptions::canonical(),
+        &kekule_chem::smiles::SmilesWriteOptions::canonical(),
     )
-    .map(|(text, _)| text)
     .unwrap()
 }
 
@@ -798,9 +792,7 @@ fn a_center_made_nitrogen_loses_its_implicit_hydrogen_stereo() {
 /// `text` as a structure with explicit hydrogens, its heavy atoms at
 /// `points` (nm), as a 3D model shows them.
 fn explicit_structure(text: &str, points: &[[f64; 3]]) -> Structure {
-    let topology = kekule_chem::smiles::read(text, &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule_chem::smiles::read(text).unwrap();
     let positions = Positions::from_nm(
         points
             .iter()
@@ -813,10 +805,7 @@ fn explicit_structure(text: &str, points: &[[f64; 3]]) -> Structure {
     let atoms = editor.atom_ids().collect::<Vec<_>>();
     Placement::new(&mut editor, &mut points)
         .unwrap()
-        .add_hydrogens(
-            atoms,
-            kekule_chem::hydrogens::AddHydrogensOptions::default(),
-        )
+        .add_hydrogens(atoms)
         .unwrap();
     placement::finish(&heavy, editor, &points).unwrap().0
 }
@@ -994,9 +983,7 @@ fn an_atom_attached_at_a_lone_pair_takes_its_place() {
         ("CC[N@]1CC1(C)C", "O", -1, "CC[N@@+]1([O-])CC1(C)C"),
         ("CC[N@@]1CC1(C)C", "O", -1, "CC[N@+]1([O-])CC1(C)C"),
     ] {
-        let topology = kekule_chem::smiles::read(text, &Default::default())
-            .unwrap()
-            .topology;
+        let topology = kekule_chem::smiles::read(text).unwrap();
         let positions = Positions::from_nm(
             points
                 .iter()

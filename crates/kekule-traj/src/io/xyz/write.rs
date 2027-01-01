@@ -38,6 +38,19 @@ impl<W> fmt::Debug for XyzWriter<W> {
 impl<W: Write> XyzWriter<W> {
     /// A writer of `topology` frames to `writer`. Nothing is written until the first frame.
     ///
+    /// Uses the default options and no perception; [`Self::new_with`] takes
+    /// both.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TrajectoryIoErrorKind::Unsupported`] for a topology without
+    /// atoms.
+    pub fn new(writer: W, topology: impl Into<Arc<Topology>>) -> Result<Self, TrajectoryIoError> {
+        Self::new_with(writer, topology, None, &Default::default())
+    }
+
+    /// [`Self::new`] under `options`, with a perception of `topology`.
+    ///
     /// [`Self::report`] reads inferred hydrogen counts from `perception`
     /// when given, as
     /// [`XyzSource::perception`](kekule_io::xyz::XyzSource::perception) does:
@@ -52,13 +65,13 @@ impl<W: Write> XyzWriter<W> {
     /// XYZ writer refuses, such as a comment with a line break, and for a
     /// `perception` computed for another topology layout, with
     /// [`TopologyMismatch::Perception`] as its source.
-    pub fn new(
+    pub fn new_with(
         writer: W,
         topology: impl Into<Arc<Topology>>,
         perception: Option<&Perception>,
-        options: impl Into<TrajectoryWriteOptions>,
+        options: &TrajectoryWriteOptions,
     ) -> Result<Self, TrajectoryIoError> {
-        let options = options.into();
+        let options = options.clone();
         let source_label = options.stream_label(FORMAT);
         Self::open(
             writer,
@@ -79,8 +92,8 @@ impl<W: Write> XyzWriter<W> {
         source_label: String,
     ) -> Result<Self, TrajectoryIoError> {
         require_atoms(FORMAT, topology.atom_count(), &source_label)?;
-        let frames = XyzFrameWriter::new(Arc::clone(&topology), options.clone(), perception)
-            .map_err(|error| {
+        let frames =
+            XyzFrameWriter::new(Arc::clone(&topology), &options, perception).map_err(|error| {
                 // A perception of another topology is the cause the
                 // structure writer's error keeps; it stays the cause.
                 let mismatch = std::error::Error::source(&error)
@@ -119,7 +132,7 @@ impl<W: Write> XyzWriter<W> {
     /// The writer writes the same text whatever it reports.
     ///
     /// Inferred hydrogen counts are read from the perception given to
-    /// [`Self::new`], which reports them as perceived. Without one, as for
+    /// [`Self::new_with`], which reports them as perceived. Without one, as for
     /// the writers of the format-agnostic entry points such as
     /// [`write_structure_set`](crate::io::write_structure_set), which take
     /// none, an inferred count is unknown and every atom with one is counted

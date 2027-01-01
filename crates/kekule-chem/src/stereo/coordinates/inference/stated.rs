@@ -69,7 +69,7 @@ pub struct CoordinateStereoStatement {
 pub fn state_coordinate_stereo(
     molecule: &Topology,
     positions: &Positions,
-    options: CoordinateStereoOptions,
+    options: &CoordinateStereoOptions,
 ) -> Result<(Topology, EditMap, CoordinateStereoStatement), ChemistryError> {
     // Validates the molecule and the positions.
     let inferred = infer_coordinate_stereo(molecule, positions, options)?;

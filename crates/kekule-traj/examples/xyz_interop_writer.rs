@@ -9,7 +9,7 @@ use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{Geometry, Positions, StructureView};
 use kekule::topology::TopologyEditor;
 use kekule::xyz::XyzWriteOptions;
-use kekule_traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
+use kekule_traj::io::{create_trajectory_writer_with, OverwritePolicy, TrajectoryWriteOptions};
 use kekule_traj::{TrajectoryFormat, TrajectoryWriter};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -37,7 +37,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         },
         ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
     };
-    let mut writer = create_trajectory_writer(&output, Arc::clone(&topology), options)?;
+    let mut writer = create_trajectory_writer_with(&output, Arc::clone(&topology), &options)?;
     for shift in [0.0, 0.1] {
         let frame = Geometry::new(Positions::from_angstrom([
             Point3::new(shift, 0.0, 0.0),

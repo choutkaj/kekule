@@ -72,7 +72,14 @@ impl ChainMonomer {
 /// The sequence of every chain with at least one monomer, in hierarchy order.
 /// Water, ions, ligands and free monomers a chain holds are left out
 /// ([`residue_code`](super::residue_code)).
-pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<ChainSequence> {
+///
+/// Uses the default options; [`chain_sequences_with()`] takes others.
+pub fn chain_sequences(topology: &Topology) -> Vec<ChainSequence> {
+    chain_sequences_with(topology, &Default::default())
+}
+
+/// [`chain_sequences()`] under `options`.
+pub fn chain_sequences_with(topology: &Topology, options: &SequenceOptions) -> Vec<ChainSequence> {
     let sources = options.sources();
     let mut known =
         HashMap::<(&str, Option<&'static str>), Option<(ResidueCode, PolymerKind)>>::new();

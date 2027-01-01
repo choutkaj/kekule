@@ -14,7 +14,7 @@ use kekule_core::topology::{Topology, TopologyEditor};
 use crate::support::aromaticity_cases;
 
 fn molecule(source: &str) -> Topology {
-    smiles::read(source, &Default::default()).unwrap().topology
+    smiles::read(source).unwrap()
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn standalone_aromaticity_uses_the_same_charged_hydrogen_rules_as_default_percep
         == Some(true)));
 
     let mut perception = Perception::empty(&standalone);
-    perceive_aromaticity(&standalone, &mut perception, AromaticityOptions::default()).unwrap();
+    perceive_aromaticity(&standalone, &mut perception, &AromaticityOptions::default()).unwrap();
 
     assert_eq!(perception.aromaticity(), complete.aromaticity());
     assert!(perception.valence().is_none());
@@ -132,7 +132,7 @@ fn aromaticity_work_failures_restore_both_missing_and_installed_perception() {
     let missing = Perception::empty(&unperceived);
     let perceived = molecule("F[C@H](Cl)c1ccccc1-c1ccccc1");
     let mut installed = Perception::of(&perceived).unwrap();
-    assign_cip_descriptors(&perceived, &mut installed, Default::default()).unwrap();
+    assign_cip_descriptors(&perceived, &mut installed).unwrap();
     for (original, original_perception) in [(unperceived, missing), (perceived, installed)] {
         let mut failures = 0;
         let mut successes = 0;
@@ -145,7 +145,7 @@ fn aromaticity_work_failures_restore_both_missing_and_installed_perception() {
                 max_total_work,
                 ..AromaticityOptions::default()
             };
-            match perceive_aromaticity(&actual, &mut perception, options) {
+            match perceive_aromaticity(&actual, &mut perception, &options) {
                 Err(error) => {
                     assert!(
                         error
@@ -204,13 +204,13 @@ fn installed_rings_skip_enumeration_limits_but_not_aromaticity_limits() {
         },
         ..AromaticityOptions::default()
     };
-    perceive_aromaticity(&actual, &mut perception, options).unwrap();
+    perceive_aromaticity(&actual, &mut perception, &options).unwrap();
     let before = perception.clone();
     assert!(matches!(
         perceive_aromaticity(
             &actual,
             &mut perception,
-            AromaticityOptions {
+            &AromaticityOptions {
                 max_total_work: 0,
                 ..options
             },
@@ -381,7 +381,7 @@ fn fused_aromatic_systems_are_aromatic_whole() {
     perceive_aromaticity(
         &azulene,
         &mut perception,
-        AromaticityOptions {
+        &AromaticityOptions {
             model: AromaticityModel::Mdl,
             ..AromaticityOptions::default()
         },
@@ -416,9 +416,7 @@ fn a_depth_first_ring_basis_is_a_perception_warning() {
         [kekule_chem::perception::PerceptionWarning::RingBasisFallback]
     );
 
-    let benzene = smiles::read("c1ccccc1", &Default::default())
-        .unwrap()
-        .topology;
+    let benzene = smiles::read("c1ccccc1").unwrap();
     assert!(Perception::of(&benzene).unwrap().warnings().is_empty());
 
     // A topology holding both molecules reports the cage's warning once.
@@ -477,7 +475,7 @@ fn source_aromatic_bonds_count_once_whatever_order_they_hold() {
 #[test]
 fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
     let source = "On2c1-c(ccc2)ccn1";
-    let read = smiles::read(source, &Default::default()).expect("reads");
+    let read = smiles::read_record(source).expect("reads");
     let explicit_single_offset = source.find('-').expect("explicit single marker") + 1;
     let fusion_single = read
         .bond_offsets
@@ -491,11 +489,16 @@ fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
         BondOrder::Single
     );
     let mut perception = Perception::empty(&molecule);
-    let valence = perceive_valence(&molecule, &mut perception, Default::default());
+    let valence = perceive_valence(&molecule, &mut perception, &Default::default());
     assert!(valence.is_ok(), "{valence:#?}");
-    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).expect("rings");
+    perceive_rings(
+        &molecule,
+        &mut perception,
+        &RingPerceptionOptions::default(),
+    )
+    .expect("rings");
 
-    perceive_aromaticity(&molecule, &mut perception, AromaticityOptions::default())
+    perceive_aromaticity(&molecule, &mut perception, &AromaticityOptions::default())
         .expect("fused aromaticity");
 
     let fusion = molecule.bond(fusion_single).expect("fusion bond");

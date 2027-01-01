@@ -96,10 +96,10 @@ fn assert_cancellable<T>(
 
 #[test]
 fn mmcif_interpretation_stops_once_cancellation_is_requested() {
-    let document = mmcif::parse_str(ADENYLATE_KINASE_CIF, Default::default()).unwrap();
+    let document = mmcif::parse(ADENYLATE_KINASE_CIF).unwrap();
     assert_cancellable(
         |cancellation| {
-            document.interpret(StructureInterpretOptions {
+            document.interpret_with(&StructureInterpretOptions {
                 cancellation,
                 ..StructureInterpretOptions::default()
             })
@@ -108,7 +108,7 @@ fn mmcif_interpretation_stops_once_cancellation_is_requested() {
     );
     assert_cancellable(
         |cancellation| {
-            document.blocks()[0].interpret(StructureInterpretOptions {
+            document.blocks()[0].interpret_with(&StructureInterpretOptions {
                 cancellation,
                 ..StructureInterpretOptions::default()
             })
@@ -119,19 +119,19 @@ fn mmcif_interpretation_stops_once_cancellation_is_requested() {
 
 #[test]
 fn mmcif_structure_set_interpretation_stops_once_cancellation_is_requested() {
-    let document = mmcif::parse_str(ADENYLATE_KINASE_CIF, Default::default()).unwrap();
+    let document = mmcif::parse(ADENYLATE_KINASE_CIF).unwrap();
     // The one-model entry is a set of its one structure, document and block
     // alike.
-    let structure = document.interpret(Default::default()).unwrap();
+    let structure = document.interpret().unwrap();
     for interpretation in [
-        document.interpret_structure_set(Default::default()),
-        document.blocks()[0].interpret_structure_set(Default::default()),
+        document.interpret_structure_set(),
+        document.blocks()[0].interpret_structure_set(),
     ] {
         assert_one_model_set(&interpretation.unwrap(), &structure);
     }
     assert_cancellable(
         |cancellation| {
-            document.interpret_structure_set(StructureSetInterpretOptions {
+            document.interpret_structure_set_with(&StructureSetInterpretOptions {
                 cancellation,
                 ..StructureSetInterpretOptions::default()
             })
@@ -140,7 +140,7 @@ fn mmcif_structure_set_interpretation_stops_once_cancellation_is_requested() {
     );
     assert_cancellable(
         |cancellation| {
-            document.blocks()[0].interpret_structure_set(StructureSetInterpretOptions {
+            document.blocks()[0].interpret_structure_set_with(&StructureSetInterpretOptions {
                 cancellation,
                 ..StructureSetInterpretOptions::default()
             })
@@ -151,10 +151,10 @@ fn mmcif_structure_set_interpretation_stops_once_cancellation_is_requested() {
 
 #[test]
 fn pdb_interpretation_stops_once_cancellation_is_requested() {
-    let document = pdb::parse_str(ADENYLATE_KINASE_PDB, Default::default()).unwrap();
+    let document = pdb::parse(ADENYLATE_KINASE_PDB).unwrap();
     assert_cancellable(
         |cancellation| {
-            document.interpret(StructureInterpretOptions {
+            document.interpret_with(&StructureInterpretOptions {
                 cancellation,
                 ..StructureInterpretOptions::default()
             })
@@ -163,7 +163,7 @@ fn pdb_interpretation_stops_once_cancellation_is_requested() {
     );
     assert_cancellable(
         |cancellation| {
-            document.interpret_structure_set(StructureSetInterpretOptions {
+            document.interpret_structure_set_with(&StructureSetInterpretOptions {
                 cancellation,
                 ..StructureSetInterpretOptions::default()
             })
@@ -171,14 +171,12 @@ fn pdb_interpretation_stops_once_cancellation_is_requested() {
         same_structure_set,
     );
     assert_one_model_set(
-        &document
-            .interpret_structure_set(Default::default())
-            .unwrap(),
-        &document.interpret(Default::default()).unwrap(),
+        &document.interpret_structure_set().unwrap(),
+        &document.interpret().unwrap(),
     );
     let (cancellation, _) = requested_after(1);
     let error = document
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             cancellation: Some(cancellation),
             ..StructureInterpretOptions::default()
         })
@@ -216,10 +214,10 @@ _atom_site.Cartn_z
             site as f64 * 1.5
         ));
     }
-    let document = mmcif::parse_str(&text, Default::default()).unwrap();
+    let document = mmcif::parse(&text).unwrap();
     let (never, polls) = requested_after(usize::MAX);
     document
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             cancellation: Some(never),
             ..StructureInterpretOptions::default()
         })
@@ -228,7 +226,7 @@ _atom_site.Cartn_z
     assert!(polls >= SITES, "interpretation polled only {polls} times");
     assert_cancellable(
         |cancellation| {
-            document.interpret(StructureInterpretOptions {
+            document.interpret_with(&StructureInterpretOptions {
                 cancellation,
                 ..StructureInterpretOptions::default()
             })

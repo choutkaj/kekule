@@ -440,7 +440,7 @@ impl TopologyEditor {
     /// use kekule::smiles;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut editor = smiles::read("CCC", &Default::default())?.topology.into_editor();
+    /// let mut editor = smiles::read("CCC")?.into_editor();
     /// let chain = editor.add_chain("A", None)?;
     /// let first = editor.add_residue(chain, "ALA", Some(1), None, None)?;
     /// let last = editor.add_residue(chain, "GLY", Some(4), None, None)?;

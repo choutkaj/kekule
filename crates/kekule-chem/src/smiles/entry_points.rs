@@ -20,9 +20,7 @@ use super::write::{
 use super::SMILES_WRITE;
 use super::{SmilesReadOptions, SmilesRecords};
 use crate::perception::check_perception;
-use kekule_core::diagnostics::{
-    DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, WriteReport,
-};
+use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue};
 use kekule_core::molecule::ImplicitHydrogens;
 use kekule_core::stereo::StereoElementId;
 use kekule_core::topology::{AtomIndex, Molecule, Topology};
@@ -110,8 +108,31 @@ impl SmilesWriteOptions {
     }
 }
 
+/// Reads one SMILES or CXSMILES record as its topology, with the default options.
+///
+/// [`read_record()`] also returns what the source states beside the
+/// topology and the issues reading found, and [`read_record_with()`] takes
+/// options.
+///
+/// ```
+/// use kekule::smiles;
+///
+/// let aspirin = smiles::read("CC(=O)Oc1ccccc1C(=O)O")?;
+/// assert_eq!(aspirin.atom_count(), 13);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// As [`read_record()`].
+pub fn read(text: &str) -> Result<Topology, FormatError> {
+    Ok(read_record(text)?.topology)
+}
+
 /// Reads one SMILES or CXSMILES record as one topology: base SMILES, an
 /// optional CX extension, and an optional name, separated by spaces or tabs.
+///
+/// Uses the default options; [`read_record_with()`] takes others.
 ///
 /// Atoms keep their source order, as CXSMILES atom references count them,
 /// each connected component is one molecule, and no hierarchy or
@@ -122,7 +143,7 @@ impl SmilesWriteOptions {
 /// ```
 /// use kekule::smiles;
 ///
-/// let read = smiles::read("CCO.[Na+].[Cl-] salt", &Default::default())?;
+/// let read = smiles::read_record("CCO.[Na+].[Cl-] salt")?;
 /// assert_eq!(read.topology.atom_count(), 5);
 /// assert_eq!(read.topology.molecule_count(), 3);
 /// assert_eq!(read.name.as_deref(), Some("salt"));
@@ -132,7 +153,7 @@ impl SmilesWriteOptions {
 /// # Errors
 ///
 /// A [`FormatError`] located in the record: [`DiagnosticKind::Limit`] when
-/// the input exceeds `options` or when [`SmilesReadOptions::max_atoms`] or
+/// the input exceeds the options or when [`SmilesReadOptions::max_atoms`] or
 /// [`SmilesReadOptions::max_bonds`] exceeds the identifier range
 /// (`u32::MAX`); [`DiagnosticKind::Syntax`],
 /// [`DiagnosticKind::InvalidValue`] or [`DiagnosticKind::Unsupported`] when
@@ -140,12 +161,26 @@ impl SmilesWriteOptions {
 /// rejected CX fields; `InvalidReference` or `Inconsistent` for CX fields or
 /// stereo that contradict the base SMILES; and `Chemistry` when a component
 /// cannot be published, such as aromatic syntax that cannot be localized.
-pub fn read(text: &str, options: &SmilesReadOptions) -> Result<SmilesRead, FormatError> {
+pub fn read_record(text: &str) -> Result<SmilesRead, FormatError> {
+    read_record_with(text, &Default::default())
+}
+
+/// [`read_record()`] under `options`.
+///
+/// # Errors
+///
+/// As [`read_record()`].
+pub fn read_record_with(
+    text: &str,
+    options: &SmilesReadOptions,
+) -> Result<SmilesRead, FormatError> {
     parse_smiles_record(text, 1, *options)?.read(options.lenient)
 }
 
 /// Streams the records of a multi-record SMILES input such as a `.smi`
 /// file, one record per line, each read as [`read`] reads it.
+///
+/// Uses the default options; [`records_with()`] takes others.
 ///
 /// Blank lines are skipped. Each item is one record or the failure of one
 /// line, located at its input line; reading continues after a malformed
@@ -153,7 +188,12 @@ pub fn read(text: &str, options: &SmilesReadOptions) -> Result<SmilesRead, Forma
 ///
 /// Atom or bond bounds beyond the identifier range (`u32::MAX`) fail as
 /// the only item, before anything is read.
-pub fn records<R: std::io::Read>(reader: R, options: &SmilesReadOptions) -> SmilesRecords<R> {
+pub fn records<R: std::io::Read>(reader: R) -> SmilesRecords<R> {
+    records_with(reader, &Default::default())
+}
+
+/// [`records()`] under `options`.
+pub fn records_with<R: std::io::Read>(reader: R, options: &SmilesReadOptions) -> SmilesRecords<R> {
     SmilesRecords::new(reader, *options)
 }
 
@@ -224,12 +264,12 @@ pub struct SmilesRead {
 ///
 /// ```
 /// use kekule::smiles::{self, SmilesSource};
-/// let ethanol = smiles::read("CCO", &Default::default())?.topology;
+/// let ethanol = smiles::read("CCO")?;
 /// let mut source = SmilesSource::topology(&ethanol);
 /// source.name = Some("ethanol");
-/// let (line, _) = smiles::write(source, Default::default())?;
+/// let line = smiles::write(source)?;
 /// assert_eq!(line, "CCO ethanol");
-/// let read = smiles::read(&line, &Default::default())?;
+/// let read = smiles::read_record(&line)?;
 /// assert_eq!(read.name.as_deref(), Some("ethanol"));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -303,8 +343,10 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
     }
 }
 
-/// Writes one SMILES record and its [`WriteReport`], which is always empty:
-/// SMILES writing fails rather than leave content out.
+/// Writes one SMILES record. SMILES writing fails rather than leave content
+/// out, so there is no report.
+///
+/// Uses the default options; [`write_with()`] takes others.
 ///
 /// [`SmilesWriteMode`] selects ordinary, isomeric, or canonical output.
 /// Every mode keeps isotopes and total hydrogen counts. Inferred hydrogens and
@@ -336,21 +378,25 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 /// exceeded.
 ///
 /// ```
-/// use kekule::smiles::{self, SmilesWriteOptions};
-/// let canonical = |source: &str| -> Result<String, Box<dyn std::error::Error>> {
-///     let topology = smiles::read(source, &Default::default())?.topology;
-///     let (text, report) = smiles::write(&topology, SmilesWriteOptions::canonical())?;
-///     assert!(report.is_empty());
-///     Ok(text)
-/// };
-/// assert_eq!(canonical("OCC")?, "CCO");
-/// assert_eq!(canonical("CC1=C(C)C=CC=C1")?, canonical("CC1=CC=CC=C1C")?);
+/// use kekule::smiles;
+/// assert_eq!(smiles::write(&smiles::read("OCC")?)?, "CCO");
+/// let (one, other) = (smiles::read("CC1=C(C)C=CC=C1")?, smiles::read("CC1=CC=CC=C1C")?);
+/// assert_eq!(smiles::write(&one)?, smiles::write(&other)?);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn write<'a>(
+pub fn write<'a>(source: impl Into<SmilesSource<'a>>) -> Result<String, FormatError> {
+    write_with(source, &Default::default())
+}
+
+/// [`write()`] under `options`.
+///
+/// # Errors
+///
+/// As [`write()`].
+pub fn write_with<'a>(
     source: impl Into<SmilesSource<'a>>,
-    options: SmilesWriteOptions,
-) -> Result<(String, WriteReport), FormatError> {
+    options: &SmilesWriteOptions,
+) -> Result<String, FormatError> {
     let source = source.into();
     let topology = match source.content {
         SmilesContent::Topology(topology) => topology,
@@ -397,7 +443,7 @@ pub fn write<'a>(
         record.push(' ');
         record.push_str(name);
     }
-    Ok((record, WriteReport::empty()))
+    Ok(record)
 }
 
 /// What writing `topology` in `mode` reads from a perception. Canonical
@@ -413,7 +459,7 @@ fn perceive_for_writing(
     if mode != SmilesWriteMode::Canonical {
         let mut perception = Perception::empty(topology);
         if infers_hydrogens(topology) {
-            perceive_valence(topology, &mut perception, permissive_valence())
+            perceive_valence(topology, &mut perception, &permissive_valence())
                 .map_err(perception_failure)?;
         }
         return Ok(perception);
@@ -422,7 +468,7 @@ fn perceive_for_writing(
         return Ok(perception);
     }
     let mut perception = Perception::empty(topology);
-    perceive_valence(topology, &mut perception, permissive_valence())
+    perceive_valence(topology, &mut perception, &permissive_valence())
         .and_then(|()| {
             let options = RingPerceptionOptions::for_molecule(topology);
             perceive_rings_unchecked(topology, &mut perception, options)
@@ -457,24 +503,37 @@ fn perception_failure(source: ChemistryError) -> FormatError {
 }
 
 /// Writes one SMILES record as a line terminated by `\n`, so repeated
-/// calls produce a line-delimited SMILES file, and returns its report. See
+/// calls produce a line-delimited SMILES file. See
 /// [`write()`].
+///
+/// Uses the default options; [`write_to_with()`] takes others.
 ///
 /// # Errors
 ///
 /// The errors of [`write()`], before anything reaches `writer`; a failing
 /// `writer` gives [`DiagnosticKind::Io`].
 pub fn write_to<'a>(
-    writer: &mut impl std::io::Write,
+    writer: impl std::io::Write,
     source: impl Into<SmilesSource<'a>>,
-    options: SmilesWriteOptions,
-) -> Result<WriteReport, FormatError> {
-    let (mut line, report) = write(source, options)?;
+) -> Result<(), FormatError> {
+    write_to_with(writer, source, &Default::default())
+}
+
+/// [`write_to()`] under `options`.
+///
+/// # Errors
+///
+/// As [`write_to()`].
+pub fn write_to_with<'a>(
+    mut writer: impl std::io::Write,
+    source: impl Into<SmilesSource<'a>>,
+    options: &SmilesWriteOptions,
+) -> Result<(), FormatError> {
+    let mut line = write_with(source, options)?;
     line.push('\n');
     writer
         .write_all(line.as_bytes())
-        .map_err(|error| FormatError::sink(Format::Smiles, error))?;
-    Ok(report)
+        .map_err(|error| FormatError::sink(Format::Smiles, error))
 }
 
 /// Writes each molecule as one component, joined with `.`; canonical mode

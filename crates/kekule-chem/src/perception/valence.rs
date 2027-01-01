@@ -60,8 +60,9 @@ impl ValenceOptions {
 pub fn perceive_valence(
     mol: &Topology,
     perception: &mut Perception,
-    options: ValenceOptions,
+    options: &ValenceOptions,
 ) -> Result<(), ChemistryError> {
+    let options = *options;
     perception.check_fits(mol, PerceptionStep::Valence)?;
     let assignments = match options.model {
         ValenceModel::RdkitLike => rdkit_valence_assignments(mol, options)?,

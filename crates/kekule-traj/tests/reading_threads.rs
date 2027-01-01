@@ -23,7 +23,7 @@ use kekule::xyz::XyzWriteOptions;
 use kekule_traj::io::dcd::DcdWriteOptions;
 use kekule_traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule_traj::io::{
-    open_indexed_trajectory, write_structure_set, IndexedFileTrajectoryReader,
+    open_indexed_trajectory, write_structure_set_with, IndexedFileTrajectoryReader,
     TrajectoryWriteOptions,
 };
 use kekule_traj::{IndexedTrajectory, TrajectoryFormat};
@@ -175,7 +175,7 @@ impl File {
         };
         // Only TRR stores velocities and forces.
         let with_vectors = format == TrajectoryFormat::Trr;
-        write_structure_set(&path, &trajectory(topology, with_vectors), options).unwrap();
+        write_structure_set_with(&path, &trajectory(topology, with_vectors), &options).unwrap();
         Self(path)
     }
 }
@@ -217,10 +217,9 @@ fn a_read_on_another_thread_frees_only_its_own_arrays() {
         TrajectoryFormat::Xtc,
     ] {
         let file = File::write(&topology, format);
-        let trajectory =
-            open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
-                .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
-                .unwrap();
+        let trajectory = open_indexed_trajectory(&file.0, Arc::clone(&topology))
+            .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
+            .unwrap();
         // One thread at a time, so both reads take the pool's one reader.
         std::thread::scope(|scope| {
             scope.spawn(|| drop(trajectory.read(0).unwrap()));
@@ -297,10 +296,9 @@ fn a_failed_read_keeps_no_array_for_the_next() {
         TrajectoryFormat::Xtc,
     ] {
         let file = File::write(&topology, format);
-        let trajectory =
-            open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
-                .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
-                .unwrap();
+        let trajectory = open_indexed_trajectory(&file.0, Arc::clone(&topology))
+            .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
+            .unwrap();
         spoil_frame_2(&file.0, format, trajectory.frame_index().frame_offsets()[2]);
         on_thread(|| assert!(trajectory.read(2).is_err(), "{format}"));
         let before = CROSS_THREAD_FREES.load(Ordering::Relaxed);
@@ -377,7 +375,7 @@ fn a_dcd_with_fixed_atoms_frees_only_its_own_arrays() {
     ));
     std::fs::write(&path, fixed_atom_dcd()).unwrap();
     let file = File(path);
-    let trajectory = open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
+    let trajectory = open_indexed_trajectory(&file.0, Arc::clone(&topology))
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap();
     assert_eq!(trajectory.len(), 3);

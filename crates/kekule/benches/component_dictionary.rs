@@ -184,13 +184,13 @@ fn read(path: &Path, text: &str, connectivity: ConnectivityOptions) -> Result<Re
     };
     let pdb = path.extension().is_some_and(|extension| extension == "pdb");
     let (interpretation, time) = if pdb {
-        let document = pdb::parse_str(text, Default::default())?;
+        let document = pdb::parse(text)?;
         let start = Instant::now();
-        (document.interpret(options)?, start.elapsed())
+        (document.interpret_with(&options)?, start.elapsed())
     } else {
-        let document = mmcif::parse_str(text, Default::default())?;
+        let document = mmcif::parse(text)?;
         let start = Instant::now();
-        (document.interpret(options)?, start.elapsed())
+        (document.interpret_with(&options)?, start.elapsed())
     };
     let (structure, provenance, report) = interpretation.into_parts();
     let perception = Perception::of(structure.topology());
@@ -309,7 +309,7 @@ impl Comparison {
     fn add(&mut self, path: &Path, dictionary: &Arc<ComponentDictionary>) -> Result<()> {
         let text = std::fs::read_to_string(path)?;
         let entry = path.file_name().unwrap_or_default().to_string_lossy();
-        let without = read(path, &text, ConnectivityOptions::default());
+        let without = read(path, &text, Default::default());
         let with = ConnectivityOptions {
             dictionary: Some(Arc::clone(dictionary)),
             ..ConnectivityOptions::default()

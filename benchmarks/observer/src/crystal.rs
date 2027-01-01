@@ -128,8 +128,7 @@ fn interpret(
     let lower = path.to_ascii_lowercase();
     let mut stated = HashMap::new();
     if lower.ends_with(".cif") || lower.ends_with(".mmcif") {
-        let document =
-            mmcif::parse_str(text, Default::default()).map_err(|error| error.to_string())?;
+        let document = mmcif::parse(text).map_err(|error| error.to_string())?;
         for block in document.blocks() {
             let Some(table) = block.loop_with_tag("_struct_conn.id") else {
                 if let (Some(id), Some(distance)) = (
@@ -162,7 +161,7 @@ fn interpret(
             }
         }
         let interpretation = document
-            .interpret(options)
+            .interpret_with(&options)
             .map_err(|error| error.to_string())?;
         Ok((interpretation, stated))
     } else {
@@ -177,9 +176,9 @@ fn interpret(
                 }
             }
         }
-        let interpretation = pdb::parse_str(text, Default::default())
+        let interpretation = pdb::parse(text)
             .map_err(|error| error.to_string())?
-            .interpret(options)
+            .interpret_with(&options)
             .map_err(|error| error.to_string())?;
         Ok((interpretation, stated))
     }

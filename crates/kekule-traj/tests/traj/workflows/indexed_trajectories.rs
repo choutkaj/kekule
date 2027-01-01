@@ -22,9 +22,9 @@ use kekule::xyz::XyzWriteOptions;
 use kekule_traj::io::dcd::{DcdEndian, DcdWriteOptions};
 use kekule_traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule_traj::io::{
-    append_trajectory, open_indexed_trajectory, read_structure_set, write_structure_set,
-    IndexedFileTrajectoryReader, KeepFrames, TrajectoryIoLimits, TrajectoryOpenOptions,
-    TrajectoryWriteOptions,
+    append_trajectory_with, open_indexed_trajectory, open_indexed_trajectory_with,
+    read_structure_set, write_structure_set_with, IndexedFileTrajectoryReader, KeepFrames,
+    TrajectoryIoLimits, TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule_traj::{
     IndexedTrajectory, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
@@ -90,7 +90,7 @@ fn open(
     topology: &Arc<Topology>,
     options: TrajectoryOpenOptions,
 ) -> IndexedTrajectory {
-    open_indexed_trajectory(path, Arc::clone(topology), options.into())
+    open_indexed_trajectory_with(path, Arc::clone(topology), &options.into())
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap()
 }
@@ -133,8 +133,7 @@ fn chain(topology: &Arc<Topology>, count: u64) -> StructureSet {
 
 /// Every frame of the file at `path`, read through its indexed reader.
 fn indexed_frames(path: &Path, topology: &Arc<Topology>) -> Vec<Frame> {
-    let mut reader =
-        open_indexed_trajectory(path, Arc::clone(topology), Default::default()).unwrap();
+    let mut reader = open_indexed_trajectory(path, Arc::clone(topology)).unwrap();
     let mut frame = Geometry::default();
     (0..reader.frame_count().unwrap())
         .map(|index| {
@@ -166,11 +165,11 @@ fn append(
     to: usize,
     options: TrajectoryWriteOptions,
 ) {
-    let (mut writer, report) = append_trajectory(
+    let (mut writer, report) = append_trajectory_with(
         path,
         Arc::clone(topology),
         KeepFrames::First(from),
-        options.into(),
+        &options.into(),
     )
     .unwrap();
     assert_eq!(report.kept_frames, from);
@@ -233,7 +232,7 @@ fn loading_gives_the_set_the_path_reads() {
     for (path, topology) in fixtures() {
         let trajectory = open(&path, &topology, Default::default());
         let loaded = trajectory.load(0..trajectory.len()).unwrap();
-        let read = read_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
+        let read = read_structure_set(&path, Arc::clone(&topology)).unwrap();
         assert!(Arc::ptr_eq(&loaded.shared_topology(), &topology));
         assert_eq!(loaded.len(), read.len(), "{path:?}");
         assert_eq!(loaded.geometries(), read.geometries(), "{path:?}");
@@ -247,7 +246,7 @@ fn loading_gives_the_set_the_path_reads() {
     let directory = Directory::new();
     let path = directory.0.join("run.xtc");
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
-    write_structure_set(&path, &chain(&topology, 8), options).unwrap();
+    write_structure_set_with(&path, &chain(&topology, 8), &options).unwrap();
     let trajectory = open(&path, &topology, Default::default());
     let memory = trajectory.load(0..trajectory.len()).unwrap();
     let listed = [4, 1, 0, 4];
@@ -307,7 +306,7 @@ fn refresh_takes_appended_frames() {
     let path = directory.0.join("run.xtc");
     let head = time_ordered(Arc::clone(&topology), frames[..3].iter().cloned());
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
-    write_structure_set(&path, &head, options.clone()).unwrap();
+    write_structure_set_with(&path, &head, &options).unwrap();
 
     let mut trajectory = open_growing(&path, &topology);
     assert_eq!(trajectory.len(), 3);
@@ -317,11 +316,11 @@ fn refresh_takes_appended_frames() {
         .collect::<Vec<_>>();
 
     // A restarted run continues the file after its three frames.
-    let (mut writer, report) = append_trajectory(
+    let (mut writer, report) = append_trajectory_with(
         &path,
         Arc::clone(&topology),
         KeepFrames::First(3),
-        options.into(),
+        &options.into(),
     )
     .unwrap();
     assert_eq!(report.kept_frames, 3);
@@ -364,13 +363,13 @@ fn refresh_counts_from_the_trajectory_after_concurrent_reads() {
     let path = directory.0.join("run.xtc");
     let head = time_ordered(Arc::clone(&topology), frames_of(&all).into_iter().take(2));
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
-    write_structure_set(&path, &head, options.clone()).unwrap();
+    write_structure_set_with(&path, &head, &options).unwrap();
     let mut trajectory = open_growing(&path, &topology);
-    let (mut writer, _) = append_trajectory(
+    let (mut writer, _) = append_trajectory_with(
         &path,
         Arc::clone(&topology),
         KeepFrames::First(2),
-        options.into(),
+        &options.into(),
     )
     .unwrap();
     for (count, frame) in all.iter().enumerate().skip(2) {
@@ -410,7 +409,7 @@ fn refresh_counts_from_the_trajectory_after_concurrent_reads() {
 /// A TRR file of [`chain`] in `directory`.
 fn chain_trr(directory: &Directory, topology: &Arc<Topology>, count: u64) -> PathBuf {
     let path = directory.0.join("run.trr");
-    write_structure_set(&path, &chain(topology, count), trr_options()).unwrap();
+    write_structure_set_with(&path, &chain(topology, count), &trr_options()).unwrap();
     path
 }
 
@@ -552,7 +551,7 @@ fn a_replaced_file_reads_as_before_and_refresh_fails() {
     let mut reversed = frames_of(&chain(&topology, 9));
     reversed.reverse();
     let reversed = time_ordered(Arc::clone(&topology), reversed);
-    write_structure_set(&other, &reversed, trr_options()).unwrap();
+    write_structure_set_with(&other, &reversed, &trr_options()).unwrap();
     fs::rename(&other, &path).unwrap();
 
     for reads in read_at_once(&trajectory, 12) {
@@ -620,7 +619,7 @@ fn a_frame_rewritten_in_place_reads_as_it_now_is() {
     let directory = Directory::new();
     let path = chain_trr(&directory, &topology, 6);
     let other = directory.0.join("other.trr");
-    write_structure_set(&other, &shifted(&chain(&topology, 6), 0.05), trr_options()).unwrap();
+    write_structure_set_with(&other, &shifted(&chain(&topology, 6), 0.05), &trr_options()).unwrap();
     let rewritten = indexed_frames(&other, &topology);
     let mut trajectory = open(&path, &topology, Default::default());
     let before = (0..trajectory.len())
@@ -664,12 +663,12 @@ fn refresh_takes_a_replacement_that_begins_with_the_indexed_frames() {
     let path = directory.0.join("run.xtc");
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
     let head = time_ordered(Arc::clone(&topology), frames[..3].iter().cloned());
-    write_structure_set(&path, &head, options.clone()).unwrap();
+    write_structure_set_with(&path, &head, &options).unwrap();
     let mut trajectory = open_growing(&path, &topology);
     read_at_once(&trajectory, 4);
 
     let other = directory.0.join("other.xtc");
-    write_structure_set(&other, &all, options).unwrap();
+    write_structure_set_with(&other, &all, &options).unwrap();
     assert!(fs::read(&other)
         .unwrap()
         .starts_with(&fs::read(&path).unwrap()));
@@ -716,16 +715,16 @@ fn xyz_and_dcd_trajectories_take_appended_frames_on_refresh() {
         let path = directory.0.join(name);
         let options = growing_options(format);
         let head = time_ordered(Arc::clone(&topology), frames[..3].iter().cloned());
-        write_structure_set(&path, &head, options.clone()).unwrap();
+        write_structure_set_with(&path, &head, &options).unwrap();
         let mut trajectory = open_growing(&path, &topology);
         assert_eq!(trajectory.len(), 3, "{format}");
         let before = read_at_once(&trajectory, 4).remove(0);
 
-        let (mut writer, _) = append_trajectory(
+        let (mut writer, _) = append_trajectory_with(
             &path,
             Arc::clone(&topology),
             KeepFrames::First(3),
-            options.into(),
+            &options.into(),
         )
         .unwrap();
         for frame in all.iter().skip(3).take(2) {
@@ -803,13 +802,14 @@ fn a_trajectory_from_an_open_reader_and_its_clone_read_without_opening_the_file(
     let path = directory.0.join("run.xtc");
     let head = time_ordered(Arc::clone(&topology), frames_of(&all).into_iter().take(3));
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
-    write_structure_set(&path, &head, options.clone()).unwrap();
+    write_structure_set_with(&path, &head, &options).unwrap();
 
     let growing = TrajectoryOpenOptions {
         growing: true,
         ..Default::default()
     };
-    let reader = open_indexed_trajectory(&path, Arc::clone(&topology), growing.into()).unwrap();
+    let reader =
+        open_indexed_trajectory_with(&path, Arc::clone(&topology), &growing.into()).unwrap();
     let mut trajectory = reader.into_indexed_trajectory();
     let opened = open_growing(&path, &topology);
     assert_eq!(trajectory.len(), 3);
@@ -832,10 +832,10 @@ fn a_trajectory_from_an_open_reader_and_its_clone_read_without_opening_the_file(
 
     // Another file at the path: the clone reads the file it shares.
     let other = directory.0.join("other.xtc");
-    write_structure_set(
+    write_structure_set_with(
         &other,
         &shifted(&head, 0.5),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Xtc),
+        &TrajectoryWriteOptions::new(TrajectoryFormat::Xtc),
     )
     .unwrap();
     fs::rename(&other, &path).unwrap();
@@ -858,7 +858,7 @@ fn a_clone_and_its_trajectory_grow_apart() {
     let path = directory.0.join("run.xtc");
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
     let head = time_ordered(Arc::clone(&topology), frames_of(&all).into_iter().take(2));
-    write_structure_set(&path, &head, options.clone()).unwrap();
+    write_structure_set_with(&path, &head, &options).unwrap();
     let mut trajectory = open_growing(&path, &topology);
     let mut copy = trajectory.clone();
 
@@ -953,8 +953,9 @@ fn reads_under(
         limits,
         ..Default::default()
     };
-    let Ok(trajectory) = open_indexed_trajectory(file.path, Arc::clone(topology), options.into())
-        .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
+    let Ok(trajectory) =
+        open_indexed_trajectory_with(file.path, Arc::clone(topology), &options.into())
+            .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
     else {
         return false;
     };
@@ -1037,7 +1038,7 @@ fn a_frame_meets_the_scratch_limit_alike_whatever_the_reader_read_before() {
             },
             ..growing_options(format)
         };
-        write_structure_set(&path, &trajectory, options).unwrap();
+        write_structure_set_with(&path, &trajectory, &options).unwrap();
         let opened = fs::read(&path).unwrap();
         let read = if rewrite {
             one_long_line(&opened)
@@ -1067,10 +1068,10 @@ fn a_frame_meets_the_scratch_limit_alike_whatever_the_reader_read_before() {
             max_scratch_bytes: fresh - 1,
             ..Default::default()
         };
-        if let Ok(indexed) = open_indexed_trajectory(
+        if let Ok(indexed) = open_indexed_trajectory_with(
             &path,
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 limits,
                 ..Default::default()
             }
@@ -1112,7 +1113,7 @@ fn saved_log_weights_bind_to_a_grown_file_as_its_first_frames() {
     let path = directory.0.join("run.xtc");
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
     let head = time_ordered(Arc::clone(&topology), frames[..3].iter().cloned());
-    write_structure_set(&path, &head, options.clone()).unwrap();
+    write_structure_set_with(&path, &head, &options).unwrap();
 
     // The host saves the log weights of the three frames, and keeps
     // following the file.
@@ -1162,8 +1163,8 @@ fn the_fingerprint_of_the_first_frames_ignores_what_follows_them() {
     let path = directory.0.join("run.xtc");
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
     let head = time_ordered(Arc::clone(&topology), frames[..3].iter().cloned());
-    write_structure_set(&path, &head, options.clone()).unwrap();
-    let three = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+    write_structure_set_with(&path, &head, &options).unwrap();
+    let three = open_indexed_trajectory(&path, Arc::clone(&topology))
         .unwrap()
         .to_frame_index();
     let used = three.prefix_fingerprint(&path, 3).unwrap();
@@ -1171,7 +1172,7 @@ fn the_fingerprint_of_the_first_frames_ignores_what_follows_them() {
 
     // The file grows by two frames.
     append(&path, &topology, &all, 3, 5, options.clone());
-    let five = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+    let five = open_indexed_trajectory(&path, Arc::clone(&topology))
         .unwrap()
         .to_frame_index();
     assert!(five
@@ -1196,18 +1197,18 @@ fn the_fingerprint_of_the_first_frames_ignores_what_follows_them() {
 
     // A restarted run rewrites the last frame: the first three are as they
     // were.
-    let (mut writer, _) = append_trajectory(
+    let (mut writer, _) = append_trajectory_with(
         &path,
         Arc::clone(&topology),
         KeepFrames::First(4),
-        options.into(),
+        &options.into(),
     )
     .unwrap();
     writer
         .write_frame(shifted(&all, 0.25).get(4).unwrap())
         .unwrap();
     writer.finish().unwrap();
-    let rewritten = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+    let rewritten = open_indexed_trajectory(&path, Arc::clone(&topology))
         .unwrap()
         .to_frame_index();
     assert!(!rewritten.fingerprint().same_content(five.fingerprint()));
@@ -1371,9 +1372,9 @@ fn a_reopen_at_other_bytes_is_refused_and_the_trajectory_stays_released() {
     let mut trajectory = open(&path, &topology, Default::default());
     let expected = read_every(&trajectory);
     let other = directory.0.join("other.trr");
-    write_structure_set(&other, &shifted(&chain(&topology, 6), 0.05), trr_options()).unwrap();
+    write_structure_set_with(&other, &shifted(&chain(&topology, 6), 0.05), &trr_options()).unwrap();
     let shorter = directory.0.join("shorter.trr");
-    write_structure_set(&shorter, &chain(&topology, 3), trr_options()).unwrap();
+    write_structure_set_with(&shorter, &chain(&topology, 3), &trr_options()).unwrap();
 
     trajectory.release();
     for refused in [&other, &shorter] {
@@ -1416,7 +1417,7 @@ fn refresh_after_a_reopen_takes_the_frames_appended_at_the_new_place() {
     let path = directory.0.join("run.xtc");
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
     let head = time_ordered(Arc::clone(&topology), frames[..3].iter().cloned());
-    write_structure_set(&path, &head, options.clone()).unwrap();
+    write_structure_set_with(&path, &head, &options).unwrap();
     let mut trajectory = open_growing(&path, &topology);
     let mut copy = trajectory.clone();
     read_at_once(&trajectory, 4);
@@ -1494,7 +1495,7 @@ fn a_reopen_or_refresh_refuses_a_file_without_the_frames_a_clone_indexed() {
             frames_of(set).into_iter().take(count),
         )
     };
-    write_structure_set(&path, &first(&all, 3), options.clone()).unwrap();
+    write_structure_set_with(&path, &first(&all, 3), &options).unwrap();
     let mut trajectory = open_growing(&path, &topology);
     let mut copy = trajectory.clone();
     append(&path, &topology, &all, 3, 6, options.clone());
@@ -1505,7 +1506,7 @@ fn a_reopen_or_refresh_refuses_a_file_without_the_frames_a_clone_indexed() {
     // The trajectory's three frames, then three other ones; and the
     // trajectory's three frames alone.
     let rewritten = directory.0.join("rewritten.xtc");
-    write_structure_set(&rewritten, &first(&all, 3), options.clone()).unwrap();
+    write_structure_set_with(&rewritten, &first(&all, 3), &options).unwrap();
     append(
         &rewritten,
         &topology,
@@ -1515,7 +1516,7 @@ fn a_reopen_or_refresh_refuses_a_file_without_the_frames_a_clone_indexed() {
         options.clone(),
     );
     let shorter = directory.0.join("shorter.xtc");
-    write_structure_set(&shorter, &first(&all, 3), options).unwrap();
+    write_structure_set_with(&shorter, &first(&all, 3), &options).unwrap();
 
     let moved = directory.0.join("moved.xtc");
     fs::rename(&path, &moved).unwrap();

@@ -17,7 +17,7 @@ const WATER: &str = r#"<SMIRNOFF version="0.3" aromaticity_model="OEAroModel_MDL
 </SMIRNOFF>"#;
 
 fn molecule(text: &str) -> Topology {
-    smiles::read(text, &Default::default()).unwrap().topology
+    smiles::read(text).unwrap()
 }
 
 fn ids(indices: &[u32]) -> Vec<AtomIndex> {
@@ -161,7 +161,7 @@ fn failures_without_particular_atoms_name_none() {
     assert!(error.atoms().is_empty());
     let mut water = molecule("O");
     let perception = kekule::perception::Perception::of(&water).unwrap();
-    kekule::hydrogens::add_hydrogens(&mut water, &perception, Default::default()).unwrap();
+    kekule::hydrogens::add_hydrogens(&mut water, &perception).unwrap();
     let error = ForceField::from_offxml(WATER)
         .unwrap()
         .parameterize(water, ChargeMethod::LibraryOnly)

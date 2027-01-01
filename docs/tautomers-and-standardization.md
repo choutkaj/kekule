@@ -25,7 +25,7 @@ let options = TautomerOptions {
     fixed_atoms: BTreeSet::from([AtomId::new(7)]),
     ..TautomerOptions::default()
 };
-let set = enumerate_tautomers(&ligand, &options)?;
+let set = enumerate_tautomers_with(&ligand, &options)?;
 for tautomer in set.tautomers() {
     for moved in &tautomer.moved_hydrogens {
         println!("{} to {}", moved.from, moved.to);

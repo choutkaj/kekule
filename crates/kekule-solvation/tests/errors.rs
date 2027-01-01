@@ -10,9 +10,7 @@ use kekule_solvation::{AlpbParameters, GbsaPotential, SolvationError, SolvationE
 
 /// The failure of a GBSA potential of a SMILES string's molecules.
 fn gbsa_failure(smiles: &str) -> SolvationError {
-    let topology = kekule::smiles::read(smiles, &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule::smiles::read(smiles).unwrap();
     GbsaPotential::new(&assign(&FormalCharges, topology).unwrap()).unwrap_err()
 }
 

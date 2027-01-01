@@ -11,8 +11,8 @@ use kekule::crystal::{symmetry_mates, MateScope};
 use kekule::formats::StructureInterpretOptions;
 use kekule::units::Length;
 
-let interpretation = kekule::pdb::parse_str(entry, Default::default())?
-    .interpret(StructureInterpretOptions::default())?;
+let interpretation = kekule::pdb::parse(entry)?
+    .interpret()?;
 let structure = interpretation.structure();
 let crystal = interpretation.provenance().crystal().expect("a crystal");
 

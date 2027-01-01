@@ -124,13 +124,13 @@
 //! use kekule::math::Point3;
 //!
 //! // Ethanol's heavy atoms, then its hydrogens placed in one draft.
-//! let topology = smiles::read("CCO", &Default::default())?.topology;
+//! let topology = smiles::read("CCO")?;
 //! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.153, 0.0, 0.0), Point3::new(0.2, 0.135, 0.0)])?;
 //! let structure = Structure::new(topology, positions)?;
 //! let (mut draft, mut points) = placement::start(&structure);
 //! let atoms = draft.atom_ids().collect::<Vec<_>>();
 //! let report = Placement::new(&mut draft, &mut points)?
-//!     .add_hydrogens(atoms, AddHydrogensOptions::default())?;
+//!     .add_hydrogens(atoms)?;
 //! assert_eq!(report.added.len(), 6);
 //! let (ethanol, _) = placement::finish(&structure, draft, &points)?;
 //! assert_eq!(ethanol.atom_count(), 9);

@@ -25,10 +25,7 @@ fn block(rows: &str, extra: &str) -> String {
 }
 
 fn interpret(text: &str) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    mmcif::parse(text).unwrap().interpret().unwrap()
 }
 
 /// The messages of report issues other than the entity kinds these minimal

@@ -3,7 +3,7 @@
 //! and every stereo element cleanup keeps has one CIP descriptor.
 
 use kekule::perception::{Perceived, Perception};
-use kekule::smiles::{self, SmilesWriteOptions};
+use kekule::smiles;
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::stereo::cleanup::cleanup_stereo;
 use kekule::tautomers::canonical_tautomer;
@@ -20,14 +20,13 @@ fn canonical_smiles(topology: &Topology) -> String {
         Err(error) => return format!("perception error: {error}"),
     };
     let perceived = Perceived::new(topology, &perception).expect("its own perception");
-    smiles::write(perceived, SmilesWriteOptions::canonical())
-        .map_or_else(|error| format!("error: {error}"), |(text, _)| text)
+    smiles::write(perceived).unwrap_or_else(|error| format!("error: {error}"))
 }
 
 /// What identifies `topology`: its canonical SMILES and the canonical SMILES
 /// of its canonical tautomer.
 fn identity(topology: &Topology) -> String {
-    let tautomer = canonical_tautomer(topology, &Default::default())
+    let tautomer = canonical_tautomer(topology)
         .map(|canonical| canonical_smiles(&canonical.tautomer.topology))
         .map_err(|error| error.to_string());
     format!(
@@ -39,8 +38,8 @@ fn identity(topology: &Topology) -> String {
 /// The CIP descriptors of `topology` by stereo focus, or why it has none.
 fn cip(topology: &Topology) -> Result<BTreeMap<String, String>, String> {
     let mut perception = Perception::of(topology).map_err(|error| error.to_string())?;
-    let report = assign_cip_descriptors(topology, &mut perception, Default::default())
-        .map_err(|error| error.to_string())?;
+    let report =
+        assign_cip_descriptors(topology, &mut perception).map_err(|error| error.to_string())?;
     Ok((report.assigned.iter())
         .map(|assigned| {
             let element = topology.stereo_element(assigned.element).unwrap();
@@ -115,7 +114,7 @@ fn identity_cleanup_skips_the_search_only_where_the_plan_removes_nothing() {
     let mut failures = Vec::new();
     let (mut settled, mut searched, mut removing) = (0, 0, 0);
     for (label, molecule) in stereo_molecules_and_subsets() {
-        let full = plan_stereo_cleanup(&molecule, Default::default());
+        let full = plan_stereo_cleanup(&molecule, &Default::default());
         let Ok((identity, skipped)) = identity_plan(&molecule) else {
             continue;
         };
@@ -175,7 +174,7 @@ fn identity_outputs_do_not_depend_on_stereo_cleanup() {
             )
             .unwrap();
             let (subset, _) = molecule.subset(&selection).unwrap();
-            let Ok((cleaned, _, report)) = cleanup_stereo(&subset, Default::default()) else {
+            let Ok((cleaned, _, report)) = cleanup_stereo(&subset) else {
                 continue;
             };
             if report.removed_elements.is_empty() {

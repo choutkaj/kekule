@@ -39,10 +39,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut outcome = None;
     for _ in 0..ROUNDS {
         let start = Instant::now();
-        let document = mmcif::parse_str(&text, Default::default())?;
+        let document = mmcif::parse(&text)?;
         phases[0].push(start.elapsed());
         let start = Instant::now();
-        let interpretation = document.interpret(Default::default())?;
+        let interpretation = document.interpret()?;
         phases[1].push(start.elapsed());
         let structure = interpretation.into_structure();
         let start = Instant::now();
