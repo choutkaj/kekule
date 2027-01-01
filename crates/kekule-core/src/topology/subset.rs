@@ -97,7 +97,8 @@ impl Topology {
         let (mut topology, map) = self
             .induced(&atoms)
             .expect("a reordering cuts no bond and adds no atom");
-        *topology.properties.owner_mut() = self.properties.owner().clone();
+        *std::sync::Arc::make_mut(&mut topology.properties).owner_mut() =
+            self.properties.owner().clone();
         (topology, map)
     }
 
@@ -243,7 +244,7 @@ impl Topology {
             });
             residue_rows.push(old);
         }
-        topology.hierarchy = Hierarchy::new(
+        topology.hierarchy = std::sync::Arc::new(Hierarchy::new(
             chains,
             residues,
             atoms
@@ -263,7 +264,7 @@ impl Topology {
                         .expect("selected atoms have name rows")
                 })
                 .collect(),
-        );
+        ));
         let atom_rows = atoms.iter().map(|atom| atom.index()).collect::<Vec<_>>();
         let bond_rows = bonds.iter().map(|bond| bond.index()).collect::<Vec<_>>();
         let mut properties = self
@@ -271,7 +272,7 @@ impl Topology {
             .select(&atom_rows, &bond_rows, &chain_rows, &residue_rows)
             .map_err(EditError::property)?;
         properties.owner_mut().clear();
-        topology.properties = properties;
+        topology.properties = std::sync::Arc::new(properties);
         let mut map = EditMap::new(atom_map, bond_map, self.atom_count(), topology.atom_count());
         map.set_hierarchy((chain_map, residue_map));
         Ok((topology, map))

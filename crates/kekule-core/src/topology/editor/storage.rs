@@ -368,11 +368,11 @@ impl TopologyEditor {
             _ => LayoutId::mint(),
         };
         let topology = Topology {
-            graph,
-            hierarchy,
-            properties,
+            graph: std::sync::Arc::new(graph),
+            hierarchy: std::sync::Arc::new(hierarchy),
+            properties: std::sync::Arc::new(properties),
             layout,
-            components: std::sync::OnceLock::new(),
+            components: std::sync::Arc::new(std::sync::OnceLock::new()),
         };
         let atom_count = topology.atom_count();
         let mut map = EditMap::new(

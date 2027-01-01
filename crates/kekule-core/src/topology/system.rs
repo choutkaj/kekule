@@ -22,7 +22,10 @@ use crate::molecule::BondOrder;
 ///
 /// [`TopologyEditor`] builds and changes topologies ([`Self::edit`]). Each
 /// build or chemical edit mints a new layout token; perception, property
-/// edits, and clones keep it ([`Self::shares_layout`]). Equality compares
+/// edits, and clones keep it ([`Self::shares_layout`]). Cloning is cheap:
+/// clones share their atoms, bonds, hierarchy, and properties, and a
+/// property edit copies only the properties of the clone it changes, so
+/// `&topology` works wherever a shared topology is taken. Equality compares
 /// atoms, bonds, stereo, and hierarchy in order, without perception or
 /// properties.
 ///
@@ -34,12 +37,12 @@ use crate::molecule::BondOrder;
 /// ```
 #[derive(Clone)]
 pub struct Topology {
-    pub(crate) graph: Graph,
-    pub(crate) hierarchy: Hierarchy,
-    pub(crate) properties: TopologyProperties,
+    pub(crate) graph: Arc<Graph>,
+    pub(crate) hierarchy: Arc<Hierarchy>,
+    pub(crate) properties: Arc<TopologyProperties>,
     pub(crate) layout: LayoutId,
     /// The connected components, computed on first use.
-    pub(crate) components: OnceLock<Arc<Components>>,
+    pub(crate) components: Arc<OnceLock<Arc<Components>>>,
 }
 
 /// The components cache is derived on first use, so it is left out: a
@@ -58,7 +61,18 @@ impl std::fmt::Debug for Topology {
 
 impl PartialEq for Topology {
     fn eq(&self, other: &Self) -> bool {
-        self.graph == other.graph && self.hierarchy == other.hierarchy
+        // Clones share their parts, so most comparisons end at the pointers.
+        (Arc::ptr_eq(&self.graph, &other.graph) || self.graph == other.graph)
+            && (Arc::ptr_eq(&self.hierarchy, &other.hierarchy) || self.hierarchy == other.hierarchy)
+    }
+}
+
+/// A shared topology from a borrowed one, so that `&topology` works where a
+/// shared topology is taken. Cloning a topology shares its parts, so this
+/// copies no atoms or bonds.
+impl From<&Topology> for Arc<Topology> {
+    fn from(topology: &Topology) -> Self {
+        Arc::new(topology.clone())
     }
 }
 
@@ -100,11 +114,11 @@ impl Topology {
         properties: TopologyProperties,
     ) -> Self {
         Self {
-            graph,
-            hierarchy,
-            properties,
+            graph: Arc::new(graph),
+            hierarchy: Arc::new(hierarchy),
+            properties: Arc::new(properties),
             layout: LayoutId::mint(),
-            components: OnceLock::new(),
+            components: Arc::new(OnceLock::new()),
         }
     }
 
@@ -152,7 +166,7 @@ impl Topology {
     /// Length-preserving mutable access to the annotations. Property edits
     /// keep perception and the layout.
     pub fn properties_mut(&mut self) -> TopologyPropertiesMut<'_> {
-        TopologyPropertiesMut::new(&mut self.properties)
+        TopologyPropertiesMut::new(Arc::make_mut(&mut self.properties))
     }
 
     /// Counts explicit hydrogen atoms among this atom's neighbors, without
