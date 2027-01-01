@@ -97,7 +97,7 @@ fn write_canonical_emission_with_limits(
     }
     // Identity reads the stereo that is chemistry, whether or not the caller
     // cleaned it up.
-    let chemical = chemical_stereo(molecule.topology());
+    let chemical = chemical_stereo(molecule.topology(), Some(molecule.perception()));
     let chemical_perception;
     let molecule = match &chemical.topology {
         Cow::Borrowed(_) => molecule,
