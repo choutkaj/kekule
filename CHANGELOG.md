@@ -2348,6 +2348,13 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Fixed
 
+- Reading alternate locations, neighbouring polymer residues whose link
+  atoms (`C` and `N`, or `O3'` and `P`) both have alternatives of the same
+  labels take one label, ranked by their mean occupancy, instead of each
+  taking its own most occupied one. In 7LPM, residues 127, 128 and 129 took
+  B, A and C, so the peptide bonds between them were not perceived and
+  Leu129 read as a small molecule. Residues that an override or a group of
+  `AltLocSelection` names are chosen as before.
 - A water written without hydrogens, as `O` in SMILES, is classed as
   `MoleculeClass::Water`, as `[OH2]` and `[H]O[H]` already were, so the
   selection term `water` and removing water by class find it. An oxygen in a

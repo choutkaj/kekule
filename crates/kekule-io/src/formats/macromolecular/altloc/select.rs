@@ -295,6 +295,8 @@ fn groups(
             let first = *models.entry(&residue.id.model_id).or_insert(index);
             joined.union_into(first, index);
         }
+    } else {
+        link_polymer_neighbours(residues, selection, &mut joined);
     }
     let mut groups = BTreeMap::<usize, Vec<usize>>::new();
     for (index, residue) in residues.iter().enumerate() {
@@ -303,6 +305,68 @@ fn groups(
         }
     }
     Ok(groups.into_values().collect())
+}
+
+/// Joins neighbouring polymer residues whose link atoms both have
+/// alternate locations of the same labels, so that one label is chosen
+/// along the run: residues chosen apart by their own occupancies could take
+/// a carbonyl carbon of one alternative and the next amide nitrogen of
+/// another, too far apart to bond, and break the chain. Residues that the
+/// selection names by an override or a group are left to it.
+fn link_polymer_neighbours(
+    residues: &[Residue<'_>],
+    selection: &AltLocSelection,
+    joined: &mut DisjointSets,
+) {
+    let named = selection
+        .overrides
+        .keys()
+        .chain(selection.groups.iter().flatten())
+        .collect::<BTreeSet<_>>();
+    let mut places = BTreeMap::new();
+    for (index, residue) in residues.iter().enumerate() {
+        let first = residue.rows[0];
+        if residue.labels.is_empty()
+            || first.kind != EntityKind::Polymer
+            || named.contains(&residue.id)
+        {
+            continue;
+        }
+        if let Some(position) = first.polymer_position {
+            places.insert(
+                (
+                    residue.id.model_id.as_str(),
+                    first.asym_id.as_str(),
+                    position,
+                ),
+                index,
+            );
+        }
+    }
+    for (&(model, asym, position), &index) in &places {
+        let Some(&next) = position
+            .checked_add(1)
+            .and_then(|position| places.get(&(model, asym, position)))
+        else {
+            continue;
+        };
+        let (residue, next_residue) = (&residues[index], &residues[next]);
+        if residue.labels != next_residue.labels {
+            continue;
+        }
+        let labelled = |residue: &Residue<'_>, name: &str| {
+            residue
+                .rows
+                .iter()
+                .any(|row| row.alt_id.is_some() && row.atom_name == name)
+        };
+        let linked = [("C", "N"), ("O3'", "P")]
+            .iter()
+            .any(|&(end, start)| labelled(residue, end) && labelled(next_residue, start));
+        if linked {
+            joined.union_into(index, next);
+        }
+    }
 }
 
 struct Candidate<'a> {

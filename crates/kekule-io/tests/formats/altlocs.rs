@@ -833,3 +833,53 @@ fn mmcif_altloc_selection_does_not_change_first_source_model() {
         .iter()
         .any(|issue| issue.message() == "Coordinate model \"7\" with 2 atom sites is not read."));
 }
+
+/// Three glycines whose backbones all have alternatives A and B, B 3 Å
+/// from A. Each residue alone prefers A, B, A by occupancy.
+fn alternating_backbone() -> String {
+    let mut rows = String::new();
+    let mut id = 1;
+    for (residue, occupancy_a) in [(1, 0.6), (2, 0.4), (3, 0.6)] {
+        for (atom, element, offset) in [("N", "N", 0.0), ("CA", "C", 1.46), ("C", "C", 2.98)] {
+            let x = f64::from(residue - 1) * 4.31 + offset;
+            for (label, occupancy, y) in [("A", occupancy_a, 0.0), ("B", 1.0 - occupancy_a, 3.0)] {
+                rows.push_str(&format!(
+                    "ATOM {id} {element} {atom} GLY A {residue} {residue} . {label} {occupancy} {x} {y} 0 1\n"
+                ));
+                id += 1;
+            }
+        }
+    }
+    rows
+}
+
+#[test]
+fn mmcif_altloc_one_label_along_a_backbone_keeps_the_chain_whole() {
+    // `ATOM` records are of a polymer.
+    let source = parse_with(
+        &format!(
+            "data_backbone\nloop_\n_atom_site.group_PDB\n_atom_site.id\n\
+_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n\
+_atom_site.label_asym_id\n_atom_site.label_seq_id\n_atom_site.auth_seq_id\n\
+_atom_site.pdbx_PDB_ins_code\n_atom_site.label_alt_id\n_atom_site.occupancy\n\
+_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n\
+_atom_site.pdbx_PDB_model_num\n{}",
+            alternating_backbone()
+        ),
+        &Default::default(),
+    )
+    .unwrap();
+    let result = source.interpret().unwrap();
+    // The mean occupancy of A over the run is the highest.
+    assert_eq!(choices(&result), [vec!["A"], vec!["A"], vec!["A"]]);
+    assert_eq!(result.structure().topology().molecules().len(), 1);
+    // A residue the selection names is left to it, and its neighbours are
+    // chosen without it.
+    let residues = source.blocks()[0].alternate_locations().unwrap();
+    let mut selection = AltLocSelection::default();
+    selection
+        .overrides
+        .insert(residues[1].residue.clone(), "B".into());
+    let overridden = selected(&source, selection).unwrap();
+    assert_eq!(choices(&overridden), [vec!["A"], vec!["B"], vec!["A"]]);
+}
