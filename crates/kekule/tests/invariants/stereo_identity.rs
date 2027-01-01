@@ -93,7 +93,7 @@ fn stereo_molecules_and_subsets() -> impl Iterator<Item = (String, Topology)> {
             let n = molecule.atom_count();
             let prefixes = (2..n).map(|kept| (0..kept).collect::<Vec<_>>());
             let short = (0..n).map(move |skipped| (0..n).filter(|&atom| atom != skipped).collect());
-            let whole = std::iter::once((format!("{}", sample.label), molecule.clone()));
+            let whole = std::iter::once((sample.label.to_string(), molecule.clone()));
             let label = sample.label;
             whole.chain(prefixes.chain(short).map(move |atoms: Vec<usize>| {
                 let selection = AtomSelection::from_atoms(
