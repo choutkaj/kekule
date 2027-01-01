@@ -8,8 +8,13 @@ use kekule_core::topology::BondIndex;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use kekule_chem::diagnostics::ChemistryError;
+use kekule_chem::normalization::{canonicalize_molecule_for_publication, NormalizationReport};
+use kekule_chem::perception::Perceived;
 use kekule_chem::perception::Perception;
 use kekule_chem::smiles;
+use kekule_chem::stereo::marks::BondMark;
+use kekule_core::stereo::StereoElementId;
 use kekule_core::{
     math::Point3,
     molecule::{Atom, BondOrder, Element},
@@ -741,4 +746,134 @@ pub(crate) fn aromatic_carbon_no_hydrogens() -> Atom {
     let mut atom = carbon();
     atom = atom.with_hydrogens(ImplicitHydrogens::Fixed(0));
     atom
+}
+
+pub(crate) fn aromatic_bond(perception: &Perception, bond: BondIndex) -> bool {
+    perception
+        .aromaticity()
+        .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
+        == Some(true)
+}
+
+/// The messages of `error` and its sources, joined by `: `.
+pub(crate) fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
+}
+
+pub(crate) fn oxygen() -> Atom {
+    Atom::new(Element::from_symbol("O").expect("oxygen should be available"))
+}
+
+/// Reads each molecule of `input` as its own topology.
+pub(crate) fn read_smiles_components(
+    input: &str,
+) -> Result<Vec<Topology>, Box<dyn std::error::Error>> {
+    let topology = read_smiles(input)?;
+    Ok(topology
+        .molecules()
+        .map(|molecule| molecule.to_topology().0)
+        .collect())
+}
+
+pub(crate) fn read_smiles_component(
+    input: &str,
+    component: usize,
+) -> Result<Topology, Box<dyn std::error::Error>> {
+    read_smiles_components(input)?
+        .into_iter()
+        .nth(component)
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("SMILES has no component at index {component}"),
+            )
+            .into()
+        })
+}
+
+/// The canonical SMILES of `molecule`, and that SMILES read back with its
+/// perception.
+pub(crate) fn canonical_smiles_round_trip(
+    molecule: Perceived<'_>,
+) -> (String, Topology, Perception) {
+    let written = smiles::write_with(
+        (molecule.topology(), molecule.perception()),
+        &smiles::SmilesWriteOptions::canonical(),
+    )
+    .unwrap_or_else(|error| panic!("canonical SMILES should write: {error}"));
+    let reparsed = read_smiles(&written)
+        .unwrap_or_else(|error| panic!("canonical output should parse: {written}: {error}"));
+    let perception = perceive(&reparsed)
+        .unwrap_or_else(|error| panic!("canonical output should perceive: {written}: {error}"));
+    (written, reparsed, perception)
+}
+
+pub(crate) trait CanonicalizeFixture {
+    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, ChemistryError>;
+
+    fn canonicalize_fixture_with_source_stereo(
+        &mut self,
+        source_stereo: &[BondMark],
+    ) -> Result<NormalizationReport, ChemistryError>;
+}
+
+impl CanonicalizeFixture for Topology {
+    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, ChemistryError> {
+        edit(self, |editor| editor.canonicalize_fixture())
+    }
+
+    fn canonicalize_fixture_with_source_stereo(
+        &mut self,
+        source_stereo: &[BondMark],
+    ) -> Result<NormalizationReport, ChemistryError> {
+        edit(self, |editor| {
+            editor.canonicalize_fixture_with_source_stereo(source_stereo)
+        })
+    }
+}
+
+impl CanonicalizeFixture for TopologyEditor {
+    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, ChemistryError> {
+        canonicalize_molecule_for_publication(self, None, &[])
+    }
+
+    fn canonicalize_fixture_with_source_stereo(
+        &mut self,
+        source_stereo: &[BondMark],
+    ) -> Result<NormalizationReport, ChemistryError> {
+        canonicalize_molecule_for_publication(self, None, source_stereo)
+    }
+}
+
+pub(crate) fn charged_atom(symbol: &str, formal_charge: i8) -> Atom {
+    let mut atom = element_atom(symbol);
+    atom = atom.with_formal_charge(formal_charge);
+    atom
+}
+
+pub(crate) fn sorted_atom_ids(ids: impl IntoIterator<Item = AtomIndex>) -> Vec<AtomIndex> {
+    let mut ids = ids.into_iter().collect::<Vec<_>>();
+    ids.sort();
+    ids
+}
+
+pub(crate) fn sorted_bond_ids(ids: impl IntoIterator<Item = BondIndex>) -> Vec<BondIndex> {
+    let mut ids = ids.into_iter().collect::<Vec<_>>();
+    ids.sort();
+    ids
+}
+
+/// Bypasses checked insertion so validation can observe malformed stereo.
+pub(crate) fn insert_unchecked_stereo(
+    editor: &mut TopologyEditor,
+    element: StereoElement,
+) -> StereoElementId {
+    editor.push_stereo_element_unchecked(element)
 }

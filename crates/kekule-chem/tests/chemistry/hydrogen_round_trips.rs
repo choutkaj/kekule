@@ -667,3 +667,86 @@ fn remove_hydrogens_reports_lossy_hydrogens_as_retained() {
         ]
     );
 }
+
+#[test]
+fn remove_hydrogens_preserves_double_bond_stereo_carriers() {
+    let mut graph = kekule_core::topology::TopologyEditor::new();
+    let left = graph.add_atom(carbon()).expect("atom identifier capacity");
+    let right = graph.add_atom(carbon()).expect("atom identifier capacity");
+    let double_bond = graph
+        .add_bond(left, right, BondOrder::Double)
+        .expect("double bond");
+    let hydrogen = graph
+        .add_atom(element_atom("H"))
+        .expect("atom identifier capacity");
+    graph
+        .add_bond(left, hydrogen, BondOrder::Single)
+        .expect("hydrogen bond");
+    let fluorine = graph
+        .add_atom(element_atom("F"))
+        .expect("atom identifier capacity");
+    graph
+        .add_bond(left, fluorine, BondOrder::Single)
+        .expect("fluorine bond");
+    let chlorine = graph
+        .add_atom(element_atom("Cl"))
+        .expect("atom identifier capacity");
+    graph
+        .add_bond(right, chlorine, BondOrder::Single)
+        .expect("chlorine bond");
+    let bromine = graph
+        .add_atom(element_atom("Br"))
+        .expect("atom identifier capacity");
+    graph
+        .add_bond(right, bromine, BondOrder::Single)
+        .expect("bromine bond");
+    let mut graph = graph.into_unchecked();
+    crate::support::edit(&mut graph, |editor| {
+        editor
+            .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
+                DoubleBondStereo {
+                    bond: double_bond,
+                    left,
+                    right,
+                    left_carrier: StereoCarrier::Atom(hydrogen),
+                    right_carrier: StereoCarrier::Atom(chlorine),
+                    orientation: Some(DoubleBondOrientation::Opposite),
+                },
+            )))
+            .expect("double-bond stereo")
+    });
+    let mut perception = Perception::empty(&graph);
+    let _ = valence_api::perceive_valence(&graph, &mut perception, &Default::default());
+    let mut molecule = graph;
+
+    let report = kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception)
+        .expect("collapse hydrogen");
+
+    assert_eq!(report.removed[0].hydrogen, hydrogen);
+    assert_eq!(report.adjustments[0].implicit_hydrogens, 1);
+    assert_eq!(report.adjustments[0].hydrogens, ImplicitHydrogens::Inferred);
+    // Atoms after the removed hydrogen are renumbered densely.
+    let ids = &report.edit_map;
+    assert_eq!(ids.atom(hydrogen), None);
+    assert_eq!(ids.atom(fluorine), Some(hydrogen));
+    match &molecule
+        .stereo_elements()
+        .next()
+        .expect("stereo survives")
+        .1
+        .kind
+    {
+        StereoElementKind::DoubleBond(stereo) => {
+            assert_eq!(
+                stereo.left_carrier,
+                StereoCarrier::Atom(ids.atom(fluorine).unwrap())
+            );
+            assert_eq!(
+                stereo.right_carrier,
+                StereoCarrier::Atom(ids.atom(chlorine).unwrap())
+            );
+            assert_eq!(stereo.orientation, Some(DoubleBondOrientation::Together));
+        }
+        _ => panic!("expected double-bond stereo"),
+    };
+}

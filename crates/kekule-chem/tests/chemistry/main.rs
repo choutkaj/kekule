@@ -1,13 +1,11 @@
 //! Molecular graph construction, editing, and identity; chemical perception,
 //! hydrogens, and stereochemistry.
 
-#[path = "../support/mod.rs"]
-mod support;
-
 mod aromaticity;
 mod aromaticity_models;
 mod canonical_ranking;
 mod cip;
+mod cip_assignment;
 mod coordinate_inference;
 mod coordinate_stereo;
 mod cumulated_chains;
@@ -35,6 +33,8 @@ mod standardization;
 mod stereo_cleanup;
 mod stereo_edits;
 mod stereo_marks;
+#[path = "../support/mod.rs"]
+mod support;
 mod tautomers;
 mod valence;
 mod valence_validation;

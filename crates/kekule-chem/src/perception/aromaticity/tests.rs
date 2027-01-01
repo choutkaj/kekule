@@ -4,7 +4,6 @@ use crate::perception::rings::RingPerceptionOptions;
 use crate::perception::valence::perceive_valence;
 use crate::perception::Perceived;
 use crate::perception::Perception;
-use kekule_core::molecule::Element;
 
 #[test]
 fn huckel_electron_count_does_not_narrow_large_candidate_systems() {
@@ -121,41 +120,6 @@ fn zero_electron_carbon_with_exocyclic_multiple_bond_is_vacant() {
                 .aromaticity()
                 .map(|aromaticity| aromaticity.bond_is_aromatic(bond_id)),
             Some(left.index() != 1 && right.index() != 1)
-        );
-    }
-}
-
-#[test]
-fn zero_bond_contributes_to_rdkit_unsaturation_degree() {
-    let mut molecule = crate::test_fixtures::read_smiles("C1=C=CC=C1").expect("cyclic allene");
-    let (helium, zero) = crate::test_fixtures::edit(&mut molecule, |editor| {
-        let helium = editor
-            .add_atom(Atom::new(Element::from_symbol("He").unwrap()))
-            .unwrap();
-        let zero = editor
-            .add_bond_unpruned(AtomIndex::new(1), helium, BondOrder::Zero)
-            .unwrap();
-        (helium, zero)
-    });
-    let perception = Perception::of(&molecule).expect("zero bond model");
-
-    // RDKit's raw graph degree includes the zero-order bond. The resulting
-    // explicit-valence-minus-degree is one, so the two double bonds do not
-    // trigger the multiple-unsaturation exclusion and donate two electrons.
-    for atom in molecule.atom_indices() {
-        assert_eq!(
-            perception
-                .aromaticity()
-                .map(|aromaticity| aromaticity.atom_is_aromatic(atom)),
-            Some(atom != helium)
-        );
-    }
-    for bond in molecule.bond_indices() {
-        assert_eq!(
-            perception
-                .aromaticity()
-                .map(|aromaticity| aromaticity.bond_is_aromatic(bond)),
-            Some(bond != zero)
         );
     }
 }

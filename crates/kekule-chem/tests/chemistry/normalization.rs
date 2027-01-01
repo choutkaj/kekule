@@ -1,5 +1,6 @@
 //! Normalization of charge-separated and hypervalent groups.
 
+use crate::support::CanonicalizeFixture;
 use kekule_chem::perception::aromaticity::AromaticityOptions;
 use kekule_chem::perception::{aromaticity as aromaticity_api, valence as valence_api, Perception};
 use kekule_core::math::Point3;
@@ -7,6 +8,12 @@ use kekule_core::properties::PropertyValue;
 use kekule_core::topology::AtomIndex;
 
 use crate::support::read_smiles;
+use crate::support::{carbon, chain_text, element_atom, oxygen, read_smiles_with_report};
+use kekule_chem::diagnostics::ChemistryErrorKind;
+use kekule_chem::normalization::canonicalize_molecule_for_publication;
+use kekule_chem::stereo::marks::{BondMark, BondMarkKind, MarkIssue};
+use kekule_core::molecule::BondOrder;
+use kekule_core::topology::{BondIndex, TopologyEditor};
 
 #[test]
 fn aromaticity_perception_preserves_complete_primary_representation() {
@@ -63,4 +70,322 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
 
     assert_eq!(represented_after, represented_before);
     assert!(perception.aromaticity().is_some());
+}
+
+fn oxo_halide(oxo_count: usize) -> (TopologyEditor, AtomIndex, Vec<AtomIndex>, Vec<BondIndex>) {
+    let mut molecule = TopologyEditor::new();
+    let chlorine = molecule
+        .add_atom(element_atom("Cl"))
+        .expect("atom identifier capacity");
+    let hydroxyl = molecule
+        .add_atom(oxygen())
+        .expect("atom identifier capacity");
+    molecule
+        .add_bond(chlorine, hydroxyl, BondOrder::Single)
+        .expect("hydroxyl bond");
+
+    let mut oxygens = Vec::with_capacity(oxo_count);
+    let mut bonds = Vec::with_capacity(oxo_count);
+    for _ in 0..oxo_count {
+        let oxygen = molecule
+            .add_atom(oxygen())
+            .expect("atom identifier capacity");
+        let bond = molecule
+            .add_bond(chlorine, oxygen, BondOrder::Double)
+            .expect("oxo bond");
+        oxygens.push(oxygen);
+        bonds.push(bond);
+    }
+    (molecule, chlorine, oxygens, bonds)
+}
+
+#[test]
+fn normalization_rewrites_hypervalent_oxo_halide_representation() {
+    let (mut molecule, chlorine, oxygens, bonds) = oxo_halide(2);
+
+    canonicalize_molecule_for_publication(&mut molecule, None, &[])
+        .expect("normalization should succeed");
+
+    assert_eq!(molecule.atom(chlorine).unwrap().formal_charge(), 2);
+    for oxygen in oxygens {
+        assert_eq!(molecule.atom(oxygen).unwrap().formal_charge(), -1);
+    }
+    for bond in bonds {
+        assert_eq!(molecule.bond(bond).unwrap().order(), BondOrder::Single);
+    }
+    assert_eq!(molecule.formal_charge(), 0);
+}
+
+#[test]
+fn normalization_is_idempotent() {
+    let (mut molecule, ..) = oxo_halide(2);
+
+    molecule
+        .canonicalize_fixture()
+        .expect("first normalization should succeed");
+    let once = molecule.clone();
+    molecule
+        .canonicalize_fixture()
+        .expect("second normalization should succeed");
+
+    assert_eq!(molecule, once);
+}
+
+#[test]
+fn oxohalogen_cleanup_matches_rdkit_for_ester_and_declared_hydrogen_forms() {
+    // Full represented charges and bond orders verified against RDKit 2026.03.3;
+    // the periodate, chlorate and iodous acid rows against RDKit 2026.09.1.
+    for (source, charges, inferred_hydrogens) in [
+        (
+            "CC(C)(C)OCl(=O)(=O)=O",
+            vec![0, 0, 0, 0, 0, 3, -1, -1, -1],
+            vec![3, 0, 3, 3, 0, 0, 0, 0, 0],
+        ),
+        ("[IH]=O", vec![1, -1], vec![0, 0]),
+        ("[O-]=I(O)", vec![-1, 1, 0], vec![0, 0, 1]),
+        (
+            "[O-]I(=O)(=O)=O",
+            vec![-1, 3, -1, -1, -1],
+            vec![0, 0, 0, 0, 0],
+        ),
+        ("[O-]Cl(=O)=O", vec![-1, 2, -1, -1], vec![0, 0, 0, 0]),
+        ("OI=O", vec![0, 1, -1], vec![1, 0, 0]),
+    ] {
+        let molecule = read_smiles(source).expect(source);
+        assert_eq!(
+            molecule
+                .atoms()
+                .map(|(_, atom)| atom.formal_charge())
+                .collect::<Vec<_>>(),
+            charges,
+            "{source}"
+        );
+        assert!(molecule
+            .bonds()
+            .all(|(_, bond)| bond.order() == BondOrder::Single));
+        let represented = molecule.clone();
+        let perception = Perception::of(&molecule).expect(source);
+        assert_eq!(
+            molecule
+                .atom_indices()
+                .map(|atom| perception
+                    .valence()
+                    .and_then(|valence| valence.inferred_hydrogen_count(atom))
+                    .unwrap())
+                .collect::<Vec<_>>(),
+            inferred_hydrogens,
+            "{source}"
+        );
+        assert_eq!(molecule, represented, "perception must preserve {source}");
+        assert_eq!(
+            molecule.edit().finish().unwrap().0,
+            represented,
+            "idempotent {source}"
+        );
+    }
+}
+
+#[test]
+fn oxohalogen_cleanup_requires_only_oxygen_neighbors_and_odd_modeled_valence() {
+    // RDKit 2026.09.1 likewise keeps CI(=O)=O and COI(=O)(N)C uncharged.
+    for (source, double_bonds) in [
+        ("OI(=O)(C)C", 1),
+        ("OI(=O)O", 1),
+        ("CI(=O)=O", 2),
+        ("COI(=O)(N)C", 1),
+    ] {
+        let molecule = read_smiles(source).expect(source);
+        assert!(
+            molecule.atoms().all(|(_, atom)| atom.formal_charge() == 0),
+            "{source}"
+        );
+        assert_eq!(
+            molecule
+                .bonds()
+                .filter(|(_, bond)| bond.order() == BondOrder::Double)
+                .count(),
+            double_bonds,
+            "{source}"
+        );
+        Perception::of(&molecule).expect(source);
+    }
+}
+
+#[test]
+fn source_stereo_is_canonicalized_once_during_interpretation() {
+    let interpretation =
+        read_smiles_with_report("C/C=C\\F").expect("directional SMILES should interpret");
+    let mut molecule = interpretation.topology.clone();
+
+    assert_eq!(interpretation.created_stereo_elements.len(), 1);
+    let once = molecule.clone();
+
+    let second = molecule
+        .canonicalize_fixture()
+        .expect("second source-stereo normalization should succeed");
+    assert!(second.created_stereo_elements.is_empty());
+    assert!(second.warnings.is_empty());
+    assert_eq!(molecule, once);
+}
+
+#[test]
+fn direct_smiles_tetrahedral_stereo_is_preserved_without_duplication() {
+    for smiles in ["F[C@](Cl)(Br)I", "F[C@@](Cl)(Br)I"] {
+        let mut molecule = read_smiles(smiles).expect("tetrahedral SMILES should parse");
+        assert_eq!(molecule.stereo_elements().count(), 1);
+
+        let report = molecule
+            .canonicalize_fixture()
+            .expect("direct stereo should normalize");
+
+        assert!(report.created_stereo_elements.is_empty());
+        assert_eq!(molecule.stereo_elements().count(), 1);
+    }
+}
+
+#[test]
+fn ambiguous_directional_source_marks_return_a_structured_publication_error() {
+    let mut graph = TopologyEditor::new();
+    let left = graph.add_atom(carbon()).expect("left endpoint");
+    let right = graph.add_atom(carbon()).expect("right endpoint");
+    let left_a = graph.add_atom(carbon()).expect("left carrier");
+    let left_b = graph.add_atom(element_atom("F")).expect("left carrier");
+    let right_a = graph.add_atom(element_atom("Cl")).expect("right carrier");
+    let double_bond = graph
+        .add_bond(left, right, BondOrder::Double)
+        .expect("double bond");
+    let left_mark_a = graph
+        .add_bond(left, left_a, BondOrder::Single)
+        .expect("left carrier bond");
+    let left_mark_b = graph
+        .add_bond(left, left_b, BondOrder::Single)
+        .expect("left carrier bond");
+    let right_mark = graph
+        .add_bond(right, right_a, BondOrder::Single)
+        .expect("right carrier bond");
+    let source_stereo = [
+        (left_mark_a, left),
+        (left_mark_b, left),
+        (right_mark, right),
+    ]
+    .into_iter()
+    .map(|(bond, from)| BondMark {
+        bond,
+        from,
+        kind: BondMarkKind::DirectionalUp,
+    })
+    .collect::<Vec<_>>();
+    let mut molecule = graph.into_unchecked();
+    let error = molecule
+        .canonicalize_fixture_with_source_stereo(&source_stereo)
+        .expect_err("same-direction marks on both left carriers are ambiguous");
+
+    assert!(matches!(
+        error.kind(),
+        ChemistryErrorKind::StereoMarks(issues)
+            if issues.contains(&MarkIssue::AmbiguousDirectionalBondMarks {
+                double_bond,
+                endpoint: left,
+                mark_count: 2,
+            })
+    ));
+}
+
+#[test]
+fn aromatic_smiles_is_localized_during_interpretation_then_perceived() {
+    let mut molecule = read_smiles("c1ccccc1").expect("benzene should parse");
+    assert!(molecule
+        .bonds()
+        .all(|(_, bond)| matches!(bond.order(), BondOrder::Single | BondOrder::Double)));
+    assert_eq!(
+        molecule
+            .bonds()
+            .filter(|(_, bond)| bond.order() == BondOrder::Double)
+            .count(),
+        3
+    );
+    let localized = molecule.clone();
+
+    molecule
+        .canonicalize_fixture()
+        .expect("benzene should normalize");
+
+    assert_eq!(molecule, localized);
+    assert_eq!(
+        molecule
+            .bonds()
+            .filter(|(_, bond)| bond.order() == BondOrder::Double)
+            .count(),
+        3
+    );
+
+    let mut perception = Perception::empty(&molecule);
+    valence_api::perceive_valence(&molecule, &mut perception, &Default::default())
+        .expect("localized valence should be perceived");
+    aromaticity_api::perceive_aromaticity(
+        &molecule,
+        &mut perception,
+        &AromaticityOptions::default(),
+    )
+    .expect("localized aromaticity should be perceived");
+
+    assert!(perception.aromaticity().is_some());
+    assert!(molecule.atom_indices().all(|atom| perception
+        .aromaticity()
+        .map(|aromaticity| aromaticity.atom_is_aromatic(atom))
+        == Some(true)));
+    assert!(molecule.bond_indices().all(|bond| perception
+        .aromaticity()
+        .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
+        == Some(true)));
+}
+
+#[test]
+fn normalization_preserves_already_localized_aromatic_input() {
+    let mut molecule = read_smiles("c1ccc2ccccc2c1").expect("naphthalene should parse");
+
+    molecule
+        .canonicalize_fixture()
+        .expect("first normalization should succeed");
+    let once = molecule.clone();
+    molecule
+        .canonicalize_fixture()
+        .expect("second normalization should succeed");
+
+    assert_eq!(molecule, once);
+    assert!(molecule
+        .bonds()
+        .all(|(_, bond)| { matches!(bond.order(), BondOrder::Single | BondOrder::Double) }));
+}
+
+#[test]
+fn invalid_aromatic_localization_fails_during_interpretation() {
+    let error = read_smiles("c1cccc1")
+        .expect_err("unlocalizable aromatic source must not publish a molecule");
+
+    assert!(chain_text(&*error).contains("cannot be localized"));
+}
+
+#[test]
+fn normalization_does_not_invent_large_oxohalogen_charges() {
+    for oxo_count in [4, 128] {
+        let (mut molecule, chlorine, oxygens, bonds) = oxo_halide(oxo_count);
+        molecule
+            .canonicalize_fixture()
+            .expect("out-of-model chemistry is preserved");
+        assert_eq!(molecule.atom(chlorine).unwrap().formal_charge(), 0);
+        assert!(oxygens
+            .iter()
+            .all(|&oxygen| molecule.atom(oxygen).unwrap().formal_charge() == 0));
+        assert!(bonds
+            .iter()
+            .all(|&bond| molecule.bond(bond).unwrap().order() == BondOrder::Double));
+        let molecule = molecule.into_unchecked();
+        assert!(valence_api::perceive_valence(
+            &molecule,
+            &mut Perception::empty(&molecule),
+            &Default::default(),
+        )
+        .is_err());
+    }
 }

@@ -456,6 +456,3 @@ fn first_atom_carrier(carriers: &[StereoCarrier]) -> Option<AtomIndex> {
         StereoCarrier::ImplicitHydrogen | StereoCarrier::ImplicitLonePair => None,
     })
 }
-
-#[cfg(test)]
-mod tests;

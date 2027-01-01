@@ -1853,6 +1853,3 @@ impl ChemistryError {
         })
     }
 }
-
-#[cfg(test)]
-mod tests;
