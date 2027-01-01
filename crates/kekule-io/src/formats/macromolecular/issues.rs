@@ -437,9 +437,9 @@ impl Lookup {
                 model_id,
                 &atom.asym_id,
                 SourceResidueId::naming_chain(
-                    atom.label_asym_id.as_deref(),
+                    atom.chain_label_id.as_deref(),
                     atom.label_seq_id,
-                    atom.auth_asym_id.as_deref(),
+                    atom.chain_author_id.as_deref(),
                 ),
                 atom.label_seq_id,
                 atom.author_seq_id.as_deref(),

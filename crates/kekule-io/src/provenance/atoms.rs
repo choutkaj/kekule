@@ -21,17 +21,17 @@ pub struct AtomProvenance {
     #[doc(hidden)]
     pub atom_name: String,
     #[doc(hidden)]
-    pub label_component_id: Option<String>,
+    pub label_comp_id: Option<String>,
     #[doc(hidden)]
     pub component_id: String,
     #[doc(hidden)]
-    pub auth_component_id: Option<String>,
+    pub author_comp_id: Option<String>,
     #[doc(hidden)]
-    pub label_asym_id: Option<String>,
+    pub chain_label_id: Option<String>,
     #[doc(hidden)]
     pub asym_id: String,
     #[doc(hidden)]
-    pub auth_asym_id: Option<String>,
+    pub chain_author_id: Option<String>,
     #[doc(hidden)]
     pub entity_id: Option<String>,
     #[doc(hidden)]
@@ -86,13 +86,13 @@ impl AtomProvenance {
 
     /// Returns the source `_atom_site.label_comp_id`, without applying an
     /// author-identifier fallback.
-    pub fn label_component_id(&self) -> Option<&str> {
-        self.label_component_id.as_deref()
+    pub fn label_comp_id(&self) -> Option<&str> {
+        self.label_comp_id.as_deref()
     }
 
     /// `_atom_site.auth_comp_id`, or the PDB residue name; `None` when absent.
-    pub fn auth_component_id(&self) -> Option<&str> {
-        self.auth_component_id.as_deref()
+    pub fn author_comp_id(&self) -> Option<&str> {
+        self.author_comp_id.as_deref()
     }
 
     /// Returns `_atom_site.label_asym_id`, falling back to
@@ -103,13 +103,14 @@ impl AtomProvenance {
 
     /// Returns the source `_atom_site.label_asym_id`, without applying an
     /// author-identifier fallback.
-    pub fn label_asym_id(&self) -> Option<&str> {
-        self.label_asym_id.as_deref()
+    pub fn chain_label_id(&self) -> Option<&str> {
+        self.chain_label_id.as_deref()
     }
 
-    /// Returns the independently preserved author asymmetry identifier.
-    pub fn auth_asym_id(&self) -> Option<&str> {
-        self.auth_asym_id.as_deref()
+    /// The chain identifier the authors gave: `_atom_site.auth_asym_id`, or the
+    /// PDB chain identifier; `None` when absent.
+    pub fn chain_author_id(&self) -> Option<&str> {
+        self.chain_author_id.as_deref()
     }
 
     /// `_atom_site.label_entity_id`; always `None` for PDB entries, which declare

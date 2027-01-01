@@ -240,7 +240,7 @@ fn provenance_identity(provenance: &StructureProvenance) -> Vec<ProvenanceAtomId
             atom_name: atom.atom_name.clone(),
             component_id: atom.component_id.clone(),
             asym_id: atom.asym_id.clone(),
-            auth_asym_id: atom.auth_asym_id.clone(),
+            auth_asym_id: atom.chain_author_id.clone(),
             entity_id: atom.entity_id.clone(),
             label_seq_id: atom.label_seq_id,
             author_seq_id: atom.author_seq_id.clone(),

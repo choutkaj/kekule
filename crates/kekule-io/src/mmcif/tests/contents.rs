@@ -388,13 +388,13 @@ fn provenance_with_entity_kinds(
                 atom_name: polymer::atom_name(topology, atom)
                     .unwrap_or_default()
                     .to_owned(),
-                label_component_id: None,
+                label_comp_id: None,
                 component_id: residue.map_or("MOL", |residue| residue.name()).to_owned(),
-                auth_component_id: None,
-                label_asym_id: None,
+                author_comp_id: None,
+                chain_label_id: None,
                 asym_id: residue
                     .map_or_else(String::new, |residue| residue.chain().label_id().to_owned()),
-                auth_asym_id: None,
+                chain_author_id: None,
                 entity_id: None,
                 entity_kind: kinds[index % kinds.len()].clone(),
                 residue_key: String::new(),

@@ -124,9 +124,9 @@ struct BuiltAtomProvenance {
     label_atom_name: Option<String>,
     atom_name: String,
     auth_atom_name: Option<String>,
-    label_component_id: Option<String>,
+    label_comp_id: Option<String>,
     component_id: String,
-    auth_component_id: Option<String>,
+    author_comp_id: Option<String>,
     label_asym_id: Option<String>,
     asym_id: String,
     auth_asym_id: Option<String>,
@@ -151,12 +151,12 @@ impl BuiltAtomProvenance {
             source_order: self.source_order,
             atom_site_id: self.atom_site_id,
             atom_name: self.atom_name,
-            label_component_id: self.label_component_id,
+            label_comp_id: self.label_comp_id,
             component_id: self.component_id,
-            auth_component_id: self.auth_component_id,
-            label_asym_id: self.label_asym_id,
+            author_comp_id: self.author_comp_id,
+            chain_label_id: self.label_asym_id,
             asym_id: self.asym_id,
-            auth_asym_id: self.auth_asym_id,
+            chain_author_id: self.auth_asym_id,
             entity_id: self.entity_id,
             entity_kind: self.entity_kind,
             residue_key: self.residue_key,
@@ -589,9 +589,9 @@ pub(super) fn build_molecule(
                 label_atom_name: row.label_atom_name.take(),
                 atom_name: std::mem::take(&mut row.atom_name),
                 auth_atom_name: row.auth_atom_name.take(),
-                label_component_id: row.label_comp_id.take(),
+                label_comp_id: row.label_comp_id.take(),
                 component_id: std::mem::take(&mut row.comp_id),
-                auth_component_id: row.auth_comp_id.take(),
+                author_comp_id: row.auth_comp_id.take(),
                 label_asym_id: row.label_asym_id.take(),
                 asym_id: std::mem::take(&mut row.asym_id),
                 auth_asym_id: row.auth_asym_id.take(),
@@ -753,8 +753,8 @@ fn build_hierarchy(
     #[derive(Clone)]
     struct ResidueMetadata {
         component_id: String,
-        label_component_id: Option<String>,
-        author_component_id: Option<String>,
+        label_comp_id: Option<String>,
+        author_comp_id: Option<String>,
         label_seq_id: Option<i32>,
         author_seq_id: Option<String>,
         insertion_code: Option<String>,
@@ -812,15 +812,15 @@ fn build_hierarchy(
                 ));
             }
             merge_optional_source_value(
-                &mut metadata.label_component_id,
-                atom.label_component_id.as_ref(),
+                &mut metadata.label_comp_id,
+                atom.label_comp_id.as_ref(),
                 "label_comp_id",
                 &atom.residue_key,
                 atom.source_line,
             )?;
             merge_optional_source_value(
-                &mut metadata.author_component_id,
-                atom.auth_component_id.as_ref(),
+                &mut metadata.author_comp_id,
+                atom.author_comp_id.as_ref(),
                 "auth_comp_id",
                 &atom.residue_key,
                 atom.source_line,
@@ -838,8 +838,8 @@ fn build_hierarchy(
             residue_chains.push(chain);
             residue_metadata.push(ResidueMetadata {
                 component_id: atom.component_id.clone(),
-                label_component_id: atom.label_component_id.clone(),
-                author_component_id: atom.auth_component_id.clone(),
+                label_comp_id: atom.label_comp_id.clone(),
+                author_comp_id: atom.author_comp_id.clone(),
                 label_seq_id: atom.label_seq_id,
                 author_seq_id: atom.author_seq_id.clone(),
                 insertion_code: atom.insertion_code.clone(),
@@ -896,8 +896,8 @@ fn build_hierarchy(
             editor
                 .set_residue_component_ids(
                     residue,
-                    metadata.label_component_id.clone(),
-                    metadata.author_component_id.clone(),
+                    metadata.label_comp_id.clone(),
+                    metadata.author_comp_id.clone(),
                 )
                 .map_err(hierarchy_error)?;
             residues[index] = Some(residue);

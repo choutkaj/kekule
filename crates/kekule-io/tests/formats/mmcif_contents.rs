@@ -729,8 +729,8 @@ ATOM 1 C CA CAX GLY GLC A X 1 7 100 B 0.0 0.0 0.0
     assert_eq!(topology.label_atom_name(atom), Some("CA"));
     assert_eq!(topology.author_atom_name(atom), Some("CAX"));
     let provenance = result.provenance().atom(atom).unwrap();
-    assert_eq!(provenance.label_asym_id(), Some("A"));
-    assert_eq!(provenance.auth_asym_id(), Some("X"));
+    assert_eq!(provenance.chain_label_id(), Some("A"));
+    assert_eq!(provenance.chain_author_id(), Some("X"));
 }
 
 #[test]
@@ -766,12 +766,12 @@ ATOM 1 C . CAX . GLC . X 1 . 100 0.0 0.0 0.0
     let interpreted = (parse(input)).interpret().unwrap();
     let first = AtomIndex::new(0);
     let atom = interpreted.provenance().atom(first).unwrap();
-    assert_eq!(atom.label_asym_id(), None);
-    assert_eq!(atom.auth_asym_id(), Some("X"));
+    assert_eq!(atom.chain_label_id(), None);
+    assert_eq!(atom.chain_author_id(), Some("X"));
     assert_eq!(interpreted.topology().label_atom_name(first), None);
     assert_eq!(interpreted.topology().author_atom_name(first), Some("CAX"));
-    assert_eq!(atom.label_component_id(), None);
-    assert_eq!(atom.auth_component_id(), Some("GLC"));
+    assert_eq!(atom.label_comp_id(), None);
+    assert_eq!(atom.author_comp_id(), Some("GLC"));
     let chain = interpreted.topology().chains().next().unwrap();
     assert_eq!(chain.label_id(), "X");
     assert_eq!(chain.author_id(), Some("X"));
@@ -786,12 +786,12 @@ ATOM 1 C . CAX . GLC . X 1 . 100 0.0 0.0 0.0
     let written = mmcif::write([block]).map(|(text, _)| text).unwrap();
     let normalized = (parse(&written)).interpret().unwrap();
     let atom = normalized.provenance().atom(first).unwrap();
-    assert_eq!(atom.label_asym_id(), Some("X"));
+    assert_eq!(atom.chain_label_id(), Some("X"));
     assert_eq!(normalized.topology().label_atom_name(first), Some("CAX"));
-    assert_eq!(atom.label_component_id(), Some("GLC"));
-    assert_eq!(atom.auth_asym_id(), Some("X"));
+    assert_eq!(atom.label_comp_id(), Some("GLC"));
+    assert_eq!(atom.chain_author_id(), Some("X"));
     assert_eq!(normalized.topology().author_atom_name(first), Some("CAX"));
-    assert_eq!(atom.auth_component_id(), Some("GLC"));
+    assert_eq!(atom.author_comp_id(), Some("GLC"));
 }
 
 #[test]
@@ -1304,7 +1304,7 @@ fn structure_set_identity_distinguishes_repeated_residues_and_insertion_codes() 
     assert_eq!(atoms[0].label_seq_id(), Some(7));
     assert_eq!(atoms[0].author_seq_id(), Some("100"));
     assert_eq!(atoms[0].insertion_code(), None);
-    assert_eq!(atoms[0].auth_asym_id(), Some("X"));
+    assert_eq!(atoms[0].chain_author_id(), Some("X"));
     assert_eq!(atoms[0].occurrence(), None);
     assert_eq!(atoms[1].label_seq_id(), Some(7));
     assert_eq!(atoms[1].insertion_code(), Some("A"));
