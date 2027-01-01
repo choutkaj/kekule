@@ -340,3 +340,56 @@ fn empty_molecule_has_empty_formula_and_zero_masses() {
         0.0
     );
 }
+
+#[test]
+fn descriptors_describe_one_molecule_of_a_topology() {
+    // Aspirin, a sodium ion, and water, perceived together.
+    let mixture = smiles::read("CC(=O)Oc1ccccc1C(=O)[O-].[Na+].O").unwrap();
+    let perception = Perception::perceive(&mixture).unwrap();
+    let molecules = mixture.molecules().collect::<Vec<_>>();
+    // Each molecule matches the same molecule read alone.
+    for (molecule, alone) in molecules
+        .iter()
+        .zip(["CC(=O)Oc1ccccc1C(=O)[O-]", "[Na+]", "O"])
+    {
+        let alone = smiles::read(alone).unwrap();
+        let own = Perception::perceive(&alone).unwrap();
+        assert_eq!(
+            descriptors::molecular_formula(*molecule, &perception).unwrap(),
+            descriptors::molecular_formula(&alone, &own).unwrap()
+        );
+        for (part, whole) in [
+            (
+                descriptors::average_mass(*molecule, &perception).unwrap(),
+                descriptors::average_mass(&alone, &own).unwrap(),
+            ),
+            (
+                descriptors::monoisotopic_mass(*molecule, &perception).unwrap(),
+                descriptors::monoisotopic_mass(&alone, &own).unwrap(),
+            ),
+        ] {
+            assert!((part - whole).abs() < 1e-9, "{part} != {whole}");
+        }
+    }
+    assert_eq!(
+        descriptors::molecular_formula(molecules[0], &perception)
+            .unwrap()
+            .to_string(),
+        "C9H7O4-"
+    );
+    // The whole topology is still described by passing it.
+    assert_eq!(
+        descriptors::molecular_formula(&mixture, &perception)
+            .unwrap()
+            .to_string(),
+        "C9H9NaO5"
+    );
+    // A molecule's perception must be its topology's.
+    let other = smiles::read("CC(=O)Oc1ccccc1C(=O)[O-]").unwrap();
+    let error = descriptors::average_mass(molecules[0], &Perception::perceive(&other).unwrap())
+        .unwrap_err();
+    assert!(matches!(
+        error.kind(),
+        ChemistryErrorKind::TopologyMismatch(_)
+    ));
+}

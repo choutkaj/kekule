@@ -1002,7 +1002,7 @@ fn geometry_rows_follow_their_atoms() {
         .unwrap();
     assert!(matches!(
         destination
-            .appended(&[source.as_structure_view()])
+            .appended(&source)
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::PropertyTypeMismatch { .. })
     ));
@@ -1020,9 +1020,7 @@ fn periodic_cells_must_agree_unless_a_part_has_none() {
     assert_eq!(adopted.cell(), source.cell());
     // A structure with atoms and no cell does not.
     let destination = structure("C");
-    let error = destination
-        .appended(&[source.as_structure_view()])
-        .unwrap_err();
+    let error = destination.appended(&source).unwrap_err();
     assert_eq!(
         error.kind(),
         &EditErrorKind::IncompatibleAppendCell { source: 0 }
@@ -1053,7 +1051,7 @@ fn periodic_cells_must_agree_unless_a_part_has_none() {
         let wrong = structure("CO").with_cell(wrong);
         assert_eq!(
             destination
-                .appended(&[source.as_structure_view(), wrong.as_structure_view()])
+                .appended([&source, &wrong])
                 .map_err(|error| error.kind().clone()),
             Err(EditErrorKind::IncompatibleAppendCell { source: 1 })
         );
@@ -1089,9 +1087,7 @@ fn velocities_and_forces_append_only_when_every_part_has_them() {
     let expected = [1.0, 2.0, 10.0].map(|x| Vector3::new(x, 0.0, 0.0));
     assert_eq!(target.velocities().unwrap().values(), expected);
     assert_eq!(target.forces().unwrap().values(), expected);
-    let error = destination
-        .appended(&[structure("O").as_structure_view()])
-        .unwrap_err();
+    let error = destination.appended(&structure("O")).unwrap_err();
     assert_eq!(error.kind(), &EditErrorKind::MixedAppendDynamics);
     assert_eq!(
         error.to_string(),
@@ -1113,9 +1109,7 @@ fn an_append_map_leads_into_the_draft() {
     assert_eq!(map.inverse_atoms(), [None, Some(AtomIndex::new(0))]);
     // Composed with the publication, the map leads into the result.
     let (destination, sources) = (structure("O"), structure("N"));
-    let (_, maps) = destination
-        .appended(&[sources.as_structure_view()])
-        .unwrap();
+    let (_, maps) = destination.appended(sources.as_structure_view()).unwrap();
     assert_eq!(maps[0].atom_count(), 2);
     assert_eq!(maps[0].inverse_atoms(), [None, Some(AtomIndex::new(0))]);
 }

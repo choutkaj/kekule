@@ -25,6 +25,14 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Added
 
+- `Topology::appended(sources)` merges topologies in one call: one
+  (`ethanol.appended(&water)`) or a list (`[&ligand, &water]`), with one
+  `EditMap` per source.
+- The molecular formula, average and monoisotopic masses, and rotatable
+  bonds describe one molecule of a topology too: pass a `Molecule` from
+  `topology.molecules()` with the topology's perception, as in
+  `average_mass(ligand, &perception)`. `&topology` still describes the
+  whole topology.
 - `select::atoms(&source, text)` parses selection text, perceives the
   topology when a term reads chemistry, and evaluates it against a topology,
   structure, or other structure view in one call. Its parse failures are
@@ -906,6 +914,9 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- `Structure::appended` takes one structure (`&water`, or a view) or a
+  list (`[&ligand, &water]`, `&structures`); the slice of views it took
+  before still works.
 - **Breaking:** Selections by condition are methods of `Topology`, one per
   level: `select_atoms(|index, atom| …)`, `select_residues(|residue| …)`,
   `select_chains(|chain| …)` and `select_molecules(|molecule| …)`. They

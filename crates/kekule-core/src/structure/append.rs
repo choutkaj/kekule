@@ -9,9 +9,98 @@ use crate::topology::EditMap;
 use super::geometry::GeometryData;
 use super::{Forces, Geometry, Structure, StructureView, Velocities};
 
+/// One structure to append: `&structure`, a [`StructureView`], or a
+/// reference to either.
+pub trait StructurePart<'a>: part_sealed::Sealed<'a> {}
+
+impl<'a> StructurePart<'a> for &'a Structure {}
+impl<'a, 'b: 'a> StructurePart<'a> for &'a &'b Structure {}
+impl<'a> StructurePart<'a> for StructureView<'a> {}
+impl<'a, 'b: 'a> StructurePart<'a> for &'a StructureView<'b> {}
+
+mod part_sealed {
+    use super::{Structure, StructureView};
+
+    pub trait Sealed<'a> {
+        fn view(self) -> StructureView<'a>;
+    }
+
+    impl<'a> Sealed<'a> for &'a Structure {
+        fn view(self) -> StructureView<'a> {
+            self.as_structure_view()
+        }
+    }
+
+    impl<'a, 'b: 'a> Sealed<'a> for &'a &'b Structure {
+        fn view(self) -> StructureView<'a> {
+            self.as_structure_view()
+        }
+    }
+
+    impl<'a> Sealed<'a> for StructureView<'a> {
+        fn view(self) -> StructureView<'a> {
+            self
+        }
+    }
+
+    impl<'a, 'b: 'a> Sealed<'a> for &'a StructureView<'b> {
+        fn view(self) -> StructureView<'a> {
+            *self
+        }
+    }
+}
+
+/// What [`Structure::appended`] appends: one structure (`&structure` or a
+/// view), or a list of them, such as `[&ligand, &water]` or `&structures`.
+pub trait StructureSources<'a>: sources_sealed::Sealed<'a> {}
+
+impl<'a> StructureSources<'a> for &'a Structure {}
+impl<'a> StructureSources<'a> for StructureView<'a> {}
+impl<'a, I> StructureSources<'a> for I
+where
+    I: IntoIterator,
+    I::Item: StructurePart<'a>,
+{
+}
+
+mod sources_sealed {
+    use super::{part_sealed, Structure, StructurePart, StructureView};
+
+    pub trait Sealed<'a> {
+        fn views(self) -> Vec<StructureView<'a>>;
+    }
+
+    impl<'a> Sealed<'a> for &'a Structure {
+        fn views(self) -> Vec<StructureView<'a>> {
+            vec![self.as_structure_view()]
+        }
+    }
+
+    impl<'a> Sealed<'a> for StructureView<'a> {
+        fn views(self) -> Vec<StructureView<'a>> {
+            vec![self]
+        }
+    }
+
+    impl<'a, I> Sealed<'a> for I
+    where
+        I: IntoIterator,
+        I::Item: StructurePart<'a>,
+    {
+        fn views(self) -> Vec<StructureView<'a>> {
+            self.into_iter().map(part_sealed::Sealed::view).collect()
+        }
+    }
+}
+
 impl Structure {
     /// This structure with a copy of each of `sources` appended in order,
-    /// and the map from each source's topology to the result.
+    /// and the map from each source's topology to the result, one map per
+    /// source.
+    ///
+    /// `sources` is one structure (`&ligand`) or a list
+    /// (`[&ligand, &water]`, `&structures`); views of frames or geometries
+    /// work too.
     ///
     /// The topologies append as
     /// [`TopologyEditor::append`](crate::topology::TopologyEditor::append)
@@ -39,7 +128,7 @@ impl Structure {
     ///     smiles::read("O")?,
     ///     Positions::from_angstrom(vec![Point3::new(3.0, 0.0, 0.0)])?,
     /// )?;
-    /// let (pair, maps) = water.appended(&[moved.as_structure_view()])?;
+    /// let (pair, maps) = water.appended(&moved)?;
     /// assert_eq!(pair.atom_count(), 2);
     /// let atom = maps[0].atom(moved.topology().atom_indices().next().unwrap()).unwrap();
     /// assert_eq!(pair.position(atom), moved.position(moved.topology().atom_indices().next().unwrap()));
@@ -56,7 +145,14 @@ impl Structure {
     /// when it fails, and a property error such as
     /// [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch) when two parts hold a geometry
     /// property column of the same key with different types.
-    pub fn appended(
+    pub fn appended<'a>(
+        &self,
+        sources: impl StructureSources<'a>,
+    ) -> Result<(Self, Vec<EditMap>), EditError> {
+        self.appended_views(&sources_sealed::Sealed::views(sources))
+    }
+
+    fn appended_views(
         &self,
         sources: &[StructureView<'_>],
     ) -> Result<(Self, Vec<EditMap>), EditError> {
@@ -83,20 +179,13 @@ impl Structure {
         let forces = dynamics(&parts, |data| data.forces.as_ref().map(Forces::values))?
             .map(Forces::new)
             .transpose()?;
-        let mut editor = self.topology().edit();
-        let mut maps = Vec::with_capacity(sources.len());
-        for source in sources {
-            maps.push(editor.append(source.topology())?);
-        }
-        let (topology, published) = editor.publish()?;
-        // A fresh draft deletes nothing, so publication keeps every draft
-        // index, and the geometry rows concatenate in part order.
-        debug_assert!(published
-            .atoms()
+        let topologies = sources
             .iter()
-            .enumerate()
-            .all(|(slot, atom)| atom.map(|atom| atom.index()) == Some(slot)));
-        let maps = maps.iter().map(|map| map.then(&published)).collect();
+            .map(|source| source.topology())
+            .collect::<Vec<_>>();
+        // The appended topology keeps every index, so the geometry rows
+        // concatenate in part order.
+        let (topology, maps) = self.topology().appended_all(&topologies)?;
         let mut geometry = Geometry::concatenated(
             std::iter::once(&**self)
                 .chain(sources.iter().map(|source| &**source))

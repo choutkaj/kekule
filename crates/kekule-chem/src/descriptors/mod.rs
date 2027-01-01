@@ -1,6 +1,11 @@
 //! Read-only small-molecule descriptors: formula and masses, atomic masses,
 //! canonical atom ranking, and rotatable bonds.
 //!
+//! The formula, masses, and rotatable bonds describe a whole topology or one
+//! of its molecules ([`DescriptorInput`]): pass `&topology`, or a
+//! [`Molecule`] such as a ligand from [`Topology::molecules`] with the
+//! perception of its topology.
+//!
 //! Descriptors never mutate or perceive the input; one that needs perception
 //! it cannot reuse computes it on a temporary copy. Formula and masses count
 //! every hydrogen: graph hydrogens, fixed counts, and inferred counts, which
@@ -36,6 +41,7 @@
 mod data;
 mod error;
 mod formula;
+mod input;
 mod mass;
 
 mod canonical;
@@ -50,6 +56,7 @@ pub(crate) use canonical::{canonical_labels, LabelStereo, LabelingGraph};
 pub use data::most_abundant_isotope;
 use formula::visit_constituents;
 pub use formula::{molecular_formula, MolecularFormula};
+pub use input::DescriptorInput;
 pub use mass::{atomic_mass, average_mass, monoisotopic_mass};
 pub use rotatable_bonds::{
     rotatable_bonds, rotatable_bonds_with, RotatableBondOptions, RotatableBondSet,
@@ -57,3 +64,6 @@ pub use rotatable_bonds::{
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(doc)]
+use kekule_core::topology::{Molecule, Topology};

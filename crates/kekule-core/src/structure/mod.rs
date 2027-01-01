@@ -137,6 +137,7 @@ pub(crate) mod scalars;
 mod structure_set;
 mod view;
 
+pub use append::{StructurePart, StructureSources};
 pub use dynamics::{Forces, Velocities};
 pub(crate) use geometry::GeometryData;
 pub use geometry::{Geometry, GeometryMut};
