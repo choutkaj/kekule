@@ -60,17 +60,11 @@ fn conect(bonds: &[(usize, usize, usize)]) -> Vec<String> {
 
 fn read_pdb(lines: &[String]) -> StructureInterpretation {
     let text = lines.join("\n") + "\nEND\n";
-    pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    pdb::parse(&text).unwrap().interpret().unwrap()
 }
 
 fn read_mmcif(text: &str) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    mmcif::parse(text).unwrap().interpret().unwrap()
 }
 
 /// Bonds by atom names, in name order, with order and evidence, sorted.
@@ -675,14 +669,14 @@ fn mmcif_writing_fails_on_residues_that_lack_a_template_bond() {
                  GLY CA C sing\n";
     let read = read_mmcif(&polypeptide("no", &glycines()[..4], table));
     assert_eq!(orders(&read).len(), 2);
-    let error = mmcif::write([&read], MmcifWriteOptions::default()).unwrap_err();
+    let error = mmcif::write([&read]).unwrap_err();
     assert!(matches!(
         error.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
         Some(MmcifWriteErrorKind::DictionaryBondMissing { .. })
     ));
-    let (_, report) = mmcif::write(
+    let (_, report) = mmcif::write_with(
         [&read],
-        MmcifWriteOptions {
+        &MmcifWriteOptions {
             chemistry: UnrepresentablePolicy::Omit,
             ..MmcifWriteOptions::default()
         },
@@ -769,10 +763,7 @@ fn residues_bonded_to_a_chain_through_linking_atoms_are_part_of_it() {
         },
         ..StructureInterpretOptions::default()
     };
-    let read = pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(options)
-        .unwrap();
+    let read = pdb::parse(&text).unwrap().interpret_with(&options).unwrap();
     assert_eq!(
         polymer_links(&read),
         [
@@ -920,20 +911,14 @@ fn residues_fitting_no_template_take_the_bonds_records_state() {
          template of its name. Its bonds are read from its connection records."
     );
     // Written to PDB, it lists every bond, and reads back the same.
-    let (text, _) = pdb::write(&read, Default::default()).unwrap();
-    let reread = pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let (text, _) = pdb::write(&read).unwrap();
+    let reread = pdb::parse(&text).unwrap().interpret().unwrap();
     assert_eq!(orders(&reread), orders(&read));
     // Without records, or with records that leave heavy atoms out, it
     // still fails to read.
     for listed in [vec![], conect(&[(2, 5, 1)])] {
         let text = [glycine_with_cb(), listed].concat().join("\n") + "\nEND\n";
-        assert!(pdb::parse_str(&text, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .is_err());
+        assert!(pdb::parse(&text).unwrap().interpret().is_err());
     }
 }
 
@@ -956,7 +941,7 @@ fn mmcif_writing_round_trips_residues_fitting_no_template() {
                  _chem_comp_bond.atom_id_2\n_chem_comp_bond.value_order\nGLY N CA sing\n\
                  GLY CA C sing\nGLY C O doub\nGLY CA CB sing\n";
     let read = read_mmcif(&polypeptide("no", &atoms, table));
-    let (text, _) = mmcif::write([&read], Default::default()).unwrap();
+    let (text, _) = mmcif::write([&read]).unwrap();
     let reread = read_mmcif(&text);
     assert_eq!(orders(&reread), orders(&read));
     // The written block states author numbers, which name the residues.
@@ -1165,14 +1150,11 @@ fn writers_state_standard_links_a_reader_would_not_rebuild() {
     assert!(orders(&read).contains(&pair("C", "N", BondOrder::Single)));
     assert!(orders(&read).contains(&pair("C1", "N", BondOrder::Single)));
 
-    let (text, _) = mmcif::write([&read], Default::default()).unwrap();
+    let (text, _) = mmcif::write([&read]).unwrap();
     assert_eq!(orders(&read_mmcif(&text)), orders(&read));
 
-    let (text, _) = pdb::write(&read, Default::default()).unwrap();
-    let reread = pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let (text, _) = pdb::write(&read).unwrap();
+    let reread = pdb::parse(&text).unwrap().interpret().unwrap();
     assert_eq!(orders(&reread), orders(&read));
 }
 

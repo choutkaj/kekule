@@ -55,10 +55,7 @@ fn hierarchy_views_read_what_the_editor_staged() {
 
 #[test]
 fn editor_hierarchy_membership_stays_aligned_during_bulk_assembly_and_membership_edits() {
-    let mut editor = kekule_chem::smiles::read("O", &Default::default())
-        .unwrap()
-        .topology
-        .into_editor();
+    let mut editor = kekule_chem::smiles::read("O").unwrap().into_editor();
     editor.clear();
     let chain = editor.add_chain("A", None).unwrap();
     let mut residues = Vec::new();
@@ -124,9 +121,9 @@ fn hierarchy_walks_over_a_million_atoms_cost_what_they_return() {
     // 256 copies of 1AKE with its waters and ligands: 973,824 atoms in
     // 206,848 residues.
     let text = std::fs::read_to_string(super::support::fixture("mmcif/1AKE.cif")).unwrap();
-    let mut topology = kekule_io::mmcif::parse_str(&text, Default::default())
+    let mut topology = kekule_io::mmcif::parse(&text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
         .topology()

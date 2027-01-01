@@ -15,7 +15,7 @@ fn detected(smiles: &str) -> Vec<BondIndex> {
 
 fn detected_with_options(smiles: &str, options: RotatableBondOptions) -> Vec<BondIndex> {
     let molecule = read_smiles(smiles).expect("rotatable-bond test SMILES should interpret");
-    descriptors::rotatable_bonds(&molecule, options)
+    descriptors::rotatable_bonds_with(&molecule, &options)
         .unwrap()
         .bond_ids()
         .to_vec()
@@ -37,22 +37,18 @@ fn resonance_restriction_does_not_require_a_neutral_double_bond_partner() {
         for materialize in [false, true] {
             if materialize {
                 let perception = Perception::of(&molecule).expect("valid valence");
-                kekule_chem::hydrogens::add_hydrogens(
-                    &mut molecule,
-                    &perception,
-                    Default::default(),
-                )
-                .expect("materialize hydrogens");
+                kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception)
+                    .expect("materialize hydrogens");
             }
             assert!(
-                descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
+                descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT)
                     .unwrap()
                     .is_empty(),
                 "{smiles}, materialized hydrogens: {materialize}"
             );
-            assert!(descriptors::rotatable_bonds(
+            assert!(descriptors::rotatable_bonds_with(
                 &molecule,
-                RotatableBondOptions {
+                &RotatableBondOptions {
                     include_resonance_restricted_bonds: true,
                     ..RotatableBondOptions::STRICT
                 }
@@ -74,10 +70,10 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
     assert_eq!(expected, vec![BondIndex::new(1), BondIndex::new(2)]);
 
     let perception = Perception::of(&molecule).expect("ether should perceive");
-    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())
+    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception)
         .expect("ether hydrogens should materialize");
     assert_eq!(
-        descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
+        descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT)
             .unwrap()
             .bond_ids(),
         expected
@@ -87,7 +83,7 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
     kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception)
         .expect("ether hydrogens should collapse");
     assert_eq!(
-        descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
+        descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT)
             .unwrap()
             .bond_ids(),
         expected
@@ -136,7 +132,7 @@ fn unsupported_focus_bond_orders_are_never_rotatable() {
         let molecule = builder.finish().expect("chain should be connected").0;
 
         assert!(
-            descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
+            descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT)
                 .unwrap()
                 .is_empty(),
             "{order:?} focus bond should not be rotatable"

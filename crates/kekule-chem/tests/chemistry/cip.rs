@@ -10,8 +10,9 @@ use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule_chem::perception::Perception;
 use kekule_chem::smiles;
 use kekule_chem::stereo::cip::{
-    assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignmentFailure,
-    CipAssignmentOptions, CipSkippedReason,
+    assign_cip_descriptors, assign_cip_descriptors_with, assign_rankable_cip_descriptors,
+    assign_rankable_cip_descriptors_with, CipAssignmentFailure, CipAssignmentOptions,
+    CipSkippedReason,
 };
 use kekule_core::stereo::{
     StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind,
@@ -211,7 +212,7 @@ fn exocyclic_carbonyl_duplicates_keep_oxygen() {
 }
 
 fn perceived(source: &str) -> (Topology, Perception) {
-    let molecule = smiles::read(source, &Default::default()).unwrap().topology;
+    let molecule = smiles::read(source).unwrap();
     let perception = Perception::of(&molecule).unwrap();
     (molecule, perception)
 }
@@ -231,10 +232,11 @@ fn an_unranked_element_leaves_the_others_their_descriptors() {
         ..CipAssignmentOptions::default()
     };
 
-    let strict = assign_cip_descriptors(&molecule, &mut perception, shallow).unwrap_err();
+    let strict = assign_cip_descriptors_with(&molecule, &mut perception, &shallow).unwrap_err();
     assert!(perception.cip().is_none());
 
-    let report = assign_rankable_cip_descriptors(&molecule, &mut perception, shallow).unwrap();
+    let report =
+        assign_rankable_cip_descriptors_with(&molecule, &mut perception, &shallow).unwrap();
     assert_eq!(report.unranked, cip_failures(&strict));
     let [CipAssignmentFailure::LimitExceeded { element, .. }] = report.unranked.as_slice() else {
         panic!("one limit: {report:?}");
@@ -249,14 +251,13 @@ fn an_unranked_element_leaves_the_others_their_descriptors() {
     );
 
     // Bounds that suffice rank both, by either function.
-    let report =
-        assign_rankable_cip_descriptors(&molecule, &mut perception, Default::default()).unwrap();
+    let report = assign_rankable_cip_descriptors(&molecule, &mut perception).unwrap();
     assert!(report.unranked.is_empty());
     let all = installed(&perception);
     assert_eq!(all.len(), 2);
     assert_eq!(all[&elements[0]], shallow_labels[&elements[0]]);
     assert_eq!(
-        assign_cip_descriptors(&molecule, &mut perception, Default::default()),
+        assign_cip_descriptors(&molecule, &mut perception),
         Ok(report)
     );
 }
@@ -281,8 +282,7 @@ fn partial_assignments_agree_with_the_complete_one() {
     let mut partial = 0;
     for source in sources {
         let (molecule, mut perception) = perceived(source);
-        let complete =
-            assign_cip_descriptors(&molecule, &mut perception, Default::default()).unwrap();
+        let complete = assign_cip_descriptors(&molecule, &mut perception).unwrap();
         for (depth, nodes) in (0..12)
             .map(|depth| (depth, CipAssignmentOptions::DEFAULT_MAX_NODES))
             .chain((0..60).map(|nodes| (CipAssignmentOptions::DEFAULT_MAX_DEPTH, nodes)))
@@ -291,9 +291,9 @@ fn partial_assignments_agree_with_the_complete_one() {
                 max_depth: depth,
                 max_nodes: nodes,
             };
-            let strict = assign_cip_descriptors(&molecule, &mut perception.clone(), options);
+            let strict = assign_cip_descriptors_with(&molecule, &mut perception.clone(), &options);
             let report =
-                assign_rankable_cip_descriptors(&molecule, &mut perception, options).unwrap();
+                assign_rankable_cip_descriptors_with(&molecule, &mut perception, &options).unwrap();
             let context = format!("{source} at depth {depth}, {nodes} nodes");
             for assigned in &report.assigned {
                 assert!(complete.assigned.contains(assigned), "{context}");
@@ -331,12 +331,9 @@ fn partial_assignments_agree_with_the_complete_one() {
 #[test]
 fn a_partial_assignment_still_needs_a_sound_molecule() {
     // Without valence perception no hydrogen count is known.
-    let molecule = smiles::read("F[C@H](Cl)C", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = smiles::read("F[C@H](Cl)C").unwrap();
     let mut perception = Perception::empty(&molecule);
-    let error = assign_rankable_cip_descriptors(&molecule, &mut perception, Default::default())
-        .unwrap_err();
+    let error = assign_rankable_cip_descriptors(&molecule, &mut perception).unwrap_err();
     assert!(!cip_failures(&error).is_empty());
     for failure in cip_failures(&error) {
         assert!(matches!(
@@ -348,10 +345,7 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
     assert!(perception.cip().is_none());
 
     // A nonstereogenic element is skipped, not unranked.
-    let mut editor = smiles::read("FC(Cl)(C)C", &Default::default())
-        .unwrap()
-        .topology
-        .into_editor();
+    let mut editor = smiles::read("FC(Cl)(C)C").unwrap().into_editor();
     let carriers = [0, 2, 3, 4].map(|index| StereoCarrier::Atom(AtomIndex::new(index)));
     let center = TetrahedralStereo::new(
         AtomIndex::new(1),
@@ -363,8 +357,7 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
         .unwrap();
     let (molecule, _) = editor.finish().unwrap();
     let mut perception = Perception::of(&molecule).unwrap();
-    let report =
-        assign_rankable_cip_descriptors(&molecule, &mut perception, Default::default()).unwrap();
+    let report = assign_rankable_cip_descriptors(&molecule, &mut perception).unwrap();
     assert!(report.unranked.is_empty());
     let [skipped] = report.skipped.as_slice() else {
         panic!("one skipped element: {report:?}");
@@ -375,7 +368,7 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
         max_nodes: 0,
         ..CipAssignmentOptions::default()
     };
-    let report = assign_rankable_cip_descriptors(&molecule, &mut perception, none).unwrap();
+    let report = assign_rankable_cip_descriptors_with(&molecule, &mut perception, &none).unwrap();
     assert!(report.skipped.is_empty());
     assert_eq!(report.unranked.len(), 1);
 }
@@ -383,13 +376,9 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
 #[test]
 fn symmetric_stereo_assertions_do_not_create_cip_centers() {
     let smiles = "C1[C@H]2C[C@H]3C[C@@H]1C[C@@H](C2)C3";
-    let molecule = smiles::read(smiles, &Default::default())
-        .expect("SMILES")
-        .topology;
+    let molecule = smiles::read(smiles).expect("SMILES");
     let mut perception = Perception::of(&molecule).expect("perceive");
-    let report =
-        assign_cip_descriptors(&molecule, &mut perception, CipAssignmentOptions::default())
-            .expect("CIP");
+    let report = assign_cip_descriptors(&molecule, &mut perception).expect("CIP");
     assert!(
         report.assigned.is_empty(),
         "{smiles}: {:?}",
@@ -402,7 +391,7 @@ fn carbon() -> Atom {
 }
 
 fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    Ok(smiles_api::read(input, &Default::default())?.topology)
+    Ok(smiles_api::read(input)?)
 }
 
 /// Reads `input` and asserts `orientation` at the atom `center` over
@@ -496,14 +485,14 @@ fn coordinate_axis_graph(three_dimensional: bool) -> (Topology, Positions, BondI
 }
 
 fn assign_cip(mol: &Topology, perception: &mut Perception) -> CipAssignmentReport {
-    kekule_chem::stereo::cip::assign_cip_descriptors(mol, perception, Default::default())
+    kekule_chem::stereo::cip::assign_cip_descriptors(mol, perception)
         .expect("CIP assignment should succeed")
 }
 
 /// Perceives inferred hydrogen counts, which CIP ranking requires to be known.
 fn perceive_hydrogens(mol: &Topology) -> Perception {
     let mut perception = Perception::empty(mol);
-    valence_api::perceive_valence(mol, &mut perception, Default::default())
+    valence_api::perceive_valence(mol, &mut perception, &Default::default())
         .expect("valence perceives");
     perception
 }
@@ -515,7 +504,7 @@ fn cip_assigns_axis_descriptor_after_coordinate_stereo_materialization() {
         kekule_chem::stereo::coordinates::materialize_coordinate_stereo(
             &molecule,
             &positions,
-            CoordinateStereoOptions { infer_axes: true },
+            &CoordinateStereoOptions { infer_axes: true },
         )
         .expect("coordinate axis materialization");
     assert_eq!(materialization_report.created_elements.len(), 1);
@@ -545,10 +534,10 @@ fn cip_default_depth_resolves_a_remote_constitutional_difference() {
     let molecule = read_smiles(&smiles).expect("long acyclic ligands");
     let mut perception = perceive(&molecule).expect("perceive");
     let previous = perception.clone();
-    let error = kekule_chem::stereo::cip::assign_cip_descriptors(
+    let error = kekule_chem::stereo::cip::assign_cip_descriptors_with(
         &molecule,
         &mut perception,
-        CipAssignmentOptions {
+        &CipAssignmentOptions {
             max_depth: 32,
             ..CipAssignmentOptions::default()
         },
@@ -580,10 +569,10 @@ fn cip_stops_at_the_first_distinguishing_shell_within_the_node_budget() {
         let mut perception = perceive(&molecule).expect("perceive");
         let expected = assign_cip(&molecule, &mut perception);
         assert_eq!(expected.assigned.len(), 1);
-        let actual = kekule_chem::stereo::cip::assign_cip_descriptors(
+        let actual = kekule_chem::stereo::cip::assign_cip_descriptors_with(
             &molecule,
             &mut perception,
-            CipAssignmentOptions {
+            &CipAssignmentOptions {
                 max_depth: 32,
                 max_nodes: 10,
             },
@@ -591,10 +580,10 @@ fn cip_stops_at_the_first_distinguishing_shell_within_the_node_budget() {
         .expect("ten ligand nodes suffice to reach the distinguishing oxygen");
         assert_eq!(actual, expected);
         let previous = perception.clone();
-        let error = kekule_chem::stereo::cip::assign_cip_descriptors(
+        let error = kekule_chem::stereo::cip::assign_cip_descriptors_with(
             &molecule,
             &mut perception,
-            CipAssignmentOptions {
+            &CipAssignmentOptions {
                 max_depth: 32,
                 max_nodes: 9,
             },
@@ -626,10 +615,10 @@ fn cip_depth_limit_cannot_promote_isotope_rule_or_claim_nonstereogenicity() {
         let mut perception = perceive(&molecule).expect("perceive");
         assign_cip(&molecule, &mut perception);
         let previous = perception.clone();
-        let error = kekule_chem::stereo::cip::assign_cip_descriptors(
+        let error = kekule_chem::stereo::cip::assign_cip_descriptors_with(
             &molecule,
             &mut perception,
-            CipAssignmentOptions {
+            &CipAssignmentOptions {
                 max_depth: 0,
                 ..CipAssignmentOptions::default()
             },

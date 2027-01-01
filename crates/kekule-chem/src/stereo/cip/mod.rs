@@ -197,6 +197,8 @@ impl fmt::Display for CipAssignmentFailure {
 
 /// Assigns CIP descriptors from represented local stereochemistry.
 ///
+/// Uses the default options; [`assign_cip_descriptors_with()`] takes others.
+///
 /// Uses ordered sequence rules 1a–6, path-dependent auxiliary descriptors, and
 /// fractional atomic numbers for mancude systems. Existing CIP perception is
 /// replaced only after every requested assignment succeeds. Unknown and
@@ -211,7 +213,7 @@ impl fmt::Display for CipAssignmentFailure {
 /// [`CipAssignmentFailure::UnknownHydrogenCount`] for each such atom, ranks
 /// nothing, and leaves perception unchanged.
 ///
-/// `options` bounds the expansion. Exceeding a bound returns an issue and
+/// The options bound the expansion. Exceeding a bound returns an issue and
 /// preserves the previous perception; no label is inferred from a truncated
 /// tie. [`assign_rankable_cip_descriptors`] installs the other descriptors
 /// instead.
@@ -229,16 +231,31 @@ impl fmt::Display for CipAssignmentFailure {
 pub fn assign_cip_descriptors(
     mol: &Topology,
     perception: &mut Perception,
-    options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, ChemistryError> {
+    assign_cip_descriptors_with(mol, perception, &Default::default())
+}
+
+/// [`assign_cip_descriptors()`] under `options`.
+///
+/// # Errors
+///
+/// As [`assign_cip_descriptors()`].
+pub fn assign_cip_descriptors_with(
+    mol: &Topology,
+    perception: &mut Perception,
+    options: &CipAssignmentOptions,
+) -> Result<CipAssignmentReport, ChemistryError> {
+    let options = *options;
     ranking::assign_cip_descriptors(mol, perception, options)
 }
 
 /// Assigns the CIP descriptors that can be ranked, and reports the stereo
 /// elements that cannot.
 ///
+/// Uses the default options; [`assign_rankable_cip_descriptors_with()`] takes others.
+///
 /// As [`assign_cip_descriptors`], except that an element whose ligands could
-/// not be ordered within `options` does not fail the molecule:
+/// not be ordered within the options does not fail the molecule:
 /// [`CipAssignmentReport::unranked`] gives the element and the reason, and the
 /// others get their descriptors. Every descriptor installed is the one
 /// [`assign_cip_descriptors`] gives under bounds that suffice for the whole
@@ -254,15 +271,15 @@ pub fn assign_cip_descriptors(
 /// use kekule::stereo::cip::{self, CipAssignmentOptions};
 ///
 /// // The chains of the second center first differ at their third carbons.
-/// let molecule = smiles::read("F[C@H](Cl)CC[C@H](O)CCCF", &Default::default())?.topology;
+/// let molecule = smiles::read("F[C@H](Cl)CC[C@H](O)CCCF")?;
 /// let mut perception = kekule::perception::Perception::of(&molecule)?;
 /// let shallow = CipAssignmentOptions {
 ///     max_depth: 1,
 ///     ..CipAssignmentOptions::default()
 /// };
-/// assert!(cip::assign_cip_descriptors(&molecule, &mut perception, shallow).is_err());
+/// assert!(cip::assign_cip_descriptors_with(&molecule, &mut perception, &shallow).is_err());
 ///
-/// let report = cip::assign_rankable_cip_descriptors(&molecule, &mut perception, shallow)?;
+/// let report = cip::assign_rankable_cip_descriptors_with(&molecule, &mut perception, &shallow)?;
 /// assert_eq!(report.assigned.len(), 1);
 /// for failure in &report.unranked {
 ///     println!("{failure}");
@@ -281,8 +298,21 @@ pub fn assign_cip_descriptors(
 pub fn assign_rankable_cip_descriptors(
     mol: &Topology,
     perception: &mut Perception,
-    options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, ChemistryError> {
+    assign_rankable_cip_descriptors_with(mol, perception, &Default::default())
+}
+
+/// [`assign_rankable_cip_descriptors()`] under `options`.
+///
+/// # Errors
+///
+/// As [`assign_rankable_cip_descriptors()`].
+pub fn assign_rankable_cip_descriptors_with(
+    mol: &Topology,
+    perception: &mut Perception,
+    options: &CipAssignmentOptions,
+) -> Result<CipAssignmentReport, ChemistryError> {
+    let options = *options;
     ranking::assign_rankable_cip_descriptors(mol, perception, options)
 }
 

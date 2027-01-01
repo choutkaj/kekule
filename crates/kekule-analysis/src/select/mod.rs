@@ -26,15 +26,15 @@
 //! use kekule::select::{self, SelectEvaluateOptions, SelectParseOptions};
 //! use kekule::smiles;
 //!
-//! let topology = smiles::read("c1ccccc1O.[OH2]", &Default::default())?.topology;
+//! let topology = smiles::read("c1ccccc1O.[OH2]")?;
 //! let perception = kekule::perception::Perception::of(&topology)?;
-//! let expression = select::parse("aromatic or (element O and not water)", SelectParseOptions::default())?;
+//! let expression = select::parse("aromatic or (element O and not water)")?;
 //! assert_eq!(expression.to_string(), "aromatic or element O and not water");
 //! let options = SelectEvaluateOptions {
 //!     perception: Some(&perception),
 //!     ..SelectEvaluateOptions::default()
 //! };
-//! let atoms = expression.evaluate(topology, options)?;
+//! let atoms = expression.evaluate_with(topology, &options)?;
 //! assert_eq!(atoms.len(), 7);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -100,6 +100,8 @@ impl fmt::Display for NodeDisplay<'_> {
 /// Parses selection text. SMARTS patterns inside it are checked now, so
 /// evaluation fails only on the evaluated structure, never on the text.
 ///
+/// Uses the default options; [`parse_with()`] takes others.
+///
 /// # Errors
 ///
 /// A [`FormatError`] of format
@@ -110,12 +112,21 @@ impl fmt::Display for NodeDisplay<'_> {
 /// [`DiagnosticKind::InvalidValue`]
 /// for a value a keyword cannot take, and
 /// [`DiagnosticKind::Limit`]
-/// when `options` is exceeded.
+/// when a limit of the options is exceeded.
 /// [`DiagnosticKind::InvalidValue`]
-/// also when a bound of `options` is zero or a host keyword is not a
+/// also when a bound of the options is zero or a host keyword is not a
 /// lower-case word or is a selection keyword.
-pub fn parse(text: &str, options: SelectParseOptions) -> Result<SelectionExpr, FormatError> {
-    SelectionExpr::parse(text, &options)
+pub fn parse(text: &str) -> Result<SelectionExpr, FormatError> {
+    parse_with(text, &Default::default())
+}
+
+/// [`parse()`] under `options`.
+///
+/// # Errors
+///
+/// As [`parse()`].
+pub fn parse_with(text: &str, options: &SelectParseOptions) -> Result<SelectionExpr, FormatError> {
+    SelectionExpr::parse(text, options)
 }
 
 impl SelectionExpr {
@@ -126,6 +137,8 @@ impl SelectionExpr {
 
     /// Evaluates the expression against a topology alone.
     ///
+    /// Uses the default options; [`Self::evaluate_with`] takes others.
+    ///
     /// # Errors
     ///
     /// [`AnalysisErrorKind::RequiresStructure`] for terms that read
@@ -134,15 +147,29 @@ impl SelectionExpr {
     pub fn evaluate(
         &self,
         topology: impl Into<Arc<Topology>>,
-        options: SelectEvaluateOptions<'_>,
+    ) -> Result<AtomSelection, AnalysisError> {
+        self.evaluate_with(topology, &Default::default())
+    }
+
+    /// [`Self::evaluate`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::evaluate`].
+    pub fn evaluate_with(
+        &self,
+        topology: impl Into<Arc<Topology>>,
+        options: &SelectEvaluateOptions<'_>,
     ) -> Result<AtomSelection, AnalysisError> {
         let topology = topology.into();
-        eval::Evaluator::new(self, &topology, None, &options).run()
+        eval::Evaluator::new(self, &topology, None, options).run()
     }
 
     /// Evaluates the expression against one structure view: a structure, a geometry of
     /// a set, a trajectory frame, or any other [`AsStructureView`]. The result
     /// binds to the structure's topology.
+    ///
+    /// Uses the default options; [`Self::evaluate_structure_with`] takes others.
     ///
     /// # Errors
     ///
@@ -154,11 +181,23 @@ impl SelectionExpr {
     pub fn evaluate_structure(
         &self,
         structure: &impl AsStructureView,
-        options: SelectEvaluateOptions<'_>,
+    ) -> Result<AtomSelection, AnalysisError> {
+        self.evaluate_structure_with(structure, &Default::default())
+    }
+
+    /// [`Self::evaluate_structure`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::evaluate_structure`].
+    pub fn evaluate_structure_with(
+        &self,
+        structure: &impl AsStructureView,
+        options: &SelectEvaluateOptions<'_>,
     ) -> Result<AtomSelection, AnalysisError> {
         let view = structure.as_structure_view();
         let topology = view.shared_topology();
-        eval::Evaluator::new(self, &topology, Some(view), &options).run()
+        eval::Evaluator::new(self, &topology, Some(view), options).run()
     }
 
     /// The host terms of the expression in text order, for applications that

@@ -36,7 +36,7 @@ pub(crate) fn read_molecule(input: &str, directory: &Path) -> Topology {
         Some(file) => {
             let text = std::fs::read_to_string(directory.join(file))
                 .unwrap_or_else(|error| panic!("{file}: {error}"));
-            let topology = sdf::records(text.as_bytes(), &Default::default())
+            let topology = sdf::records(text.as_bytes())
                 .next()
                 .unwrap_or_else(|| panic!("{file}: no records"))
                 .unwrap_or_else(|error| panic!("{file}: {error}"))
@@ -45,11 +45,7 @@ pub(crate) fn read_molecule(input: &str, directory: &Path) -> Topology {
                 .shared_topology();
             Arc::unwrap_or_clone(topology)
         }
-        None => {
-            smiles::read(input, &Default::default())
-                .unwrap_or_else(|error| panic!("{input}: {error}"))
-                .topology
-        }
+        None => smiles::read(input).unwrap_or_else(|error| panic!("{input}: {error}")),
     };
     assert!(
         topology.is_connected(),
@@ -60,14 +56,14 @@ pub(crate) fn read_molecule(input: &str, directory: &Path) -> Topology {
 
 /// Reads one SMILES record as one topology. Perception is not run.
 pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    Ok(smiles::read(input, &Default::default())?.topology)
+    Ok(smiles::read(input)?)
 }
 
 /// Like [`read_smiles`], with the whole read.
 pub(crate) fn read_smiles_with_report(
     input: &str,
 ) -> Result<smiles::SmilesRead, Box<dyn std::error::Error>> {
-    Ok(smiles::read(input, &Default::default())?)
+    Ok(smiles::read_record(input)?)
 }
 
 /// The molecule of one SMILES record and its perception.
@@ -193,7 +189,7 @@ fn copy_bonds_and_stereo(
 /// a double bond, cumulene or allene, in atom order.
 pub(crate) fn cip_atom_labels(source: &str) -> String {
     let (molecule, mut perception) = perceived_smiles(source);
-    stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default()).unwrap();
+    stereo::cip::assign_cip_descriptors(&molecule, &mut perception).unwrap();
     let cip = perception.cip().unwrap();
     let mut labels = Vec::new();
     for (id, element) in molecule.stereo_elements() {
@@ -369,7 +365,7 @@ pub(crate) fn try_cip_labels(
     molecule: &Topology,
     perception: &mut Perception,
 ) -> Result<BTreeMap<StereoFocus, String>, String> {
-    let report = stereo::cip::assign_cip_descriptors(molecule, perception, Default::default())
+    let report = stereo::cip::assign_cip_descriptors(molecule, perception)
         .map_err(|error| format!("{error:?}"))?;
     Ok(report
         .assigned
@@ -575,7 +571,7 @@ pub(crate) fn token(value: kekule::mmcif::MmcifValue<'_>) -> String {
 }
 
 pub(crate) fn singleton_loops_as_scalars(input: &str) -> String {
-    let doc = kekule::mmcif::parse_str(input, Default::default()).unwrap();
+    let doc = kekule::mmcif::parse(input).unwrap();
     let mut output = String::new();
     for block in doc.blocks() {
         output.push_str(&format!("data_{}\n", block.name()));
@@ -721,9 +717,7 @@ pub(crate) fn stated_hydrogen_smiles(molecule: &Topology) -> String {
     let molecule = editor.finish().unwrap().0;
     let perception = Perception::of(&molecule).unwrap();
     let perceived = Perceived::new(&molecule, &perception).unwrap();
-    smiles::write(perceived, smiles::SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap()
+    smiles::write_with(perceived, &smiles::SmilesWriteOptions::canonical()).unwrap()
 }
 
 /// The messages of `issues`, in order.

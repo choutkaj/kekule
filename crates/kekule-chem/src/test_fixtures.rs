@@ -49,7 +49,7 @@ pub(crate) fn oxygen() -> Atom {
 }
 
 pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    Ok(smiles_api::read(input, &Default::default())?.topology)
+    Ok(smiles_api::read(input)?)
 }
 
 /// Reads `input` and asserts `orientation` at the atom `center` over
@@ -110,8 +110,7 @@ pub(crate) fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::e
 pub(crate) fn canonical_smiles_round_trip(
     molecule: Perceived<'_>,
 ) -> (String, Topology, Perception) {
-    let written = smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
+    let written = smiles_api::write_with(molecule, &smiles_api::SmilesWriteOptions::canonical())
         .unwrap_or_else(|error| panic!("canonical SMILES should write: {error}"));
     let reparsed = read_smiles(&written)
         .unwrap_or_else(|error| panic!("canonical output should parse: {written}: {error}"));
@@ -123,7 +122,7 @@ pub(crate) fn canonical_smiles_round_trip(
 pub(crate) fn read_smiles_with_report(
     input: &str,
 ) -> Result<SmilesRead, Box<dyn std::error::Error>> {
-    Ok(smiles_api::read(input, &Default::default())?)
+    Ok(smiles_api::read_record(input)?)
 }
 
 pub(crate) trait CanonicalizeFixture {

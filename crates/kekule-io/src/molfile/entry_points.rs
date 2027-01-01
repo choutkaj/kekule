@@ -3,6 +3,19 @@
 use crate::molfile::{MolfileRead, MolfileReadOptions, MolfileSource, MolfileWriteOptions};
 use kekule_core::diagnostics::FormatError;
 
+/// Reads one V2000 or V3000 Molfile as its structure, with the default options.
+///
+/// [`read_record()`] also returns what the source states beside the
+/// structure and the issues reading found, and [`read_record_with()`] takes
+/// options.
+///
+/// # Errors
+///
+/// As [`read_record()`].
+pub fn read(text: &str) -> Result<kekule_core::structure::Structure, FormatError> {
+    Ok(read_record(text)?.structure)
+}
+
 /// Reads one V2000 or V3000 Molfile as one structure, interpreting its
 /// graph, its stereo marks and parities, and the configurations its 3D
 /// coordinates specify, leaving explicitly unknown ones unknown. Content
@@ -10,18 +23,32 @@ use kekule_core::diagnostics::FormatError;
 /// it. No perception runs; a valence outside the coordinate-stereo model
 /// keeps the graph and is reported.
 ///
+/// Uses the default options; [`read_record_with()`] takes others.
+///
 /// # Errors
 ///
 /// A [`FormatError`] located at the offending line: kind
 /// [`DiagnosticKind::Limit`](kekule_core::diagnostics::DiagnosticKind::Limit)
-/// when the input exceeds `options`; `Syntax`, `InvalidValue`,
+/// when the input exceeds the options; `Syntax`, `InvalidValue`,
 /// `InvalidReference`, `Inconsistent` or `Unsupported` when the connection
 /// table is malformed or uses content Kekule does not read, including
 /// unsupported content of a strict read and valences Kekule cannot resolve;
 /// `InvalidValue` for an unknown element symbol or an out-of-range charge
 /// or mass; `Inconsistent` for a declared valence below the bonded valence;
 /// and `Chemistry` when the represented chemistry cannot be published.
-pub fn read(text: &str, options: &MolfileReadOptions) -> Result<MolfileRead, FormatError> {
+pub fn read_record(text: &str) -> Result<MolfileRead, FormatError> {
+    read_record_with(text, &Default::default())
+}
+
+/// [`read_record()`] under `options`.
+///
+/// # Errors
+///
+/// As [`read_record()`].
+pub fn read_record_with(
+    text: &str,
+    options: &MolfileReadOptions,
+) -> Result<MolfileRead, FormatError> {
     crate::molfile::parse_molfile_document(text, *options)?.read(options.lenient)
 }
 
@@ -32,6 +59,8 @@ pub fn read(text: &str, options: &MolfileReadOptions) -> Result<MolfileRead, For
 /// properties ([`MolfileWriteOptions::cell`],
 /// [`MolfileWriteOptions::geometry_metadata`],
 /// [`MolfileWriteOptions::properties`]).
+///
+/// Uses the default options; [`write_with()`] takes others.
 ///
 /// [`MolfileWriteVersion::Auto`](crate::molfile::MolfileWriteVersion::Auto) uses V2000 when it can represent the
 /// chemistry and V3000 otherwise. V2000 rounds coordinates to four decimal
@@ -48,8 +77,20 @@ pub fn read(text: &str, options: &MolfileReadOptions) -> Result<MolfileRead, For
 /// when the source is incomplete.
 pub fn write<'a>(
     source: impl Into<MolfileSource<'a>>,
-    options: MolfileWriteOptions,
 ) -> Result<(String, kekule_core::diagnostics::WriteReport), FormatError> {
+    write_with(source, &Default::default())
+}
+
+/// [`write()`] under `options`.
+///
+/// # Errors
+///
+/// As [`write()`].
+pub fn write_with<'a>(
+    source: impl Into<MolfileSource<'a>>,
+    options: &MolfileWriteOptions,
+) -> Result<(String, kekule_core::diagnostics::WriteReport), FormatError> {
+    let options = *options;
     crate::molfile::write_molfile(source, options)
 }
 
@@ -58,14 +99,29 @@ pub fn write<'a>(
 /// learns whether V2000 can hold it only by rendering it, so nothing
 /// reaches `writer` on failure.
 ///
+/// Uses the default options; [`write_to_with()`] takes others.
+///
 /// # Errors
 ///
 /// The errors of [`write()`]; a failing `writer` gives
 /// [`DiagnosticKind::Io`](kekule_core::diagnostics::DiagnosticKind::Io).
 pub fn write_to<'a>(
-    writer: &mut impl std::io::Write,
+    writer: impl std::io::Write,
     source: impl Into<MolfileSource<'a>>,
-    options: MolfileWriteOptions,
 ) -> Result<kekule_core::diagnostics::WriteReport, FormatError> {
-    crate::molfile::write_molfile_to(writer, source, options)
+    write_to_with(writer, source, &Default::default())
+}
+
+/// [`write_to()`] under `options`.
+///
+/// # Errors
+///
+/// As [`write_to()`].
+pub fn write_to_with<'a>(
+    mut writer: impl std::io::Write,
+    source: impl Into<MolfileSource<'a>>,
+    options: &MolfileWriteOptions,
+) -> Result<kekule_core::diagnostics::WriteReport, FormatError> {
+    let options = *options;
+    crate::molfile::write_molfile_to(&mut writer, source, options)
 }

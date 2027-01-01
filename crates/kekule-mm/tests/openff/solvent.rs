@@ -13,12 +13,7 @@ fn records() -> Vec<Value> {
 }
 
 fn molecule(record: &Value) -> Topology {
-    smiles::read(
-        record["mapped_smiles"].as_str().unwrap(),
-        &Default::default(),
-    )
-    .unwrap()
-    .topology
+    smiles::read(record["mapped_smiles"].as_str().unwrap()).unwrap()
 }
 
 fn map(molecule: &Topology, atom: kekule::topology::AtomIndex) -> u64 {
@@ -214,9 +209,7 @@ fn divalent_ions_have_their_published_parameters() {
         // columns together, so a digit misread in either would show.
         let curve = 10_f64.powf(-57.36 * (-2.471 * rmin_half).exp());
         assert!((curve - depth).abs() < 1e-8, "{element}: {curve}");
-        let ion = smiles::read(&format!("[{element}+2]"), &Default::default())
-            .unwrap()
-            .topology;
+        let ion = smiles::read(&format!("[{element}+2]")).unwrap();
         let p = ff.parameterize(ion, ChargeMethod::LibraryOnly).unwrap();
         assert_eq!(p.charges(), &[2.0]);
         let vdw = &p.vdw()[0];
@@ -227,16 +220,14 @@ fn divalent_ions_have_their_published_parameters() {
     // Other ions, and atoms with bonds, keep Rosemary's rules.
     let rosemary = ForceField::rosemary().unwrap();
     for text in ["[Na+]", "[H]O[H]", "[Cl-]"] {
-        let m = smiles::read(text, &Default::default()).unwrap().topology;
+        let m = smiles::read(text).unwrap();
         let labels = ff.label_molecule(m.molecule(0).unwrap()).unwrap();
         assert_eq!(
             labels,
             rosemary.label_molecule(m.molecule(0).unwrap()).unwrap()
         );
     }
-    let bound = smiles::read("[H][Zn+]", &Default::default())
-        .unwrap()
-        .topology;
+    let bound = smiles::read("[H][Zn+]").unwrap();
     let labels = ff.label_molecule(bound.molecule(0).unwrap()).unwrap();
     assert_eq!(labels.unassigned.vdw.len(), 1);
 }

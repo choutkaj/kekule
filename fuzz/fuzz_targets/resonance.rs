@@ -9,8 +9,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     // External one-record seed files include a trailing line ending.
-    let Ok(topology) = smiles::read(input.trim(), &Default::default()).map(|read| read.topology)
-    else {
+    let Ok(topology) = smiles::read(input.trim()) else {
         return;
     };
     let mask = data.iter().fold(0u8, |sum, b| sum.wrapping_add(*b)) & 31;
@@ -33,7 +32,7 @@ fuzz_target!(|data: &[u8]| {
             ..ResonanceOptions::default()
         };
         let perceived = Perceived::new(&mol, &perception).expect("its own perception");
-        if let Ok(forms) = enumerate_resonance(perceived, options) {
+        if let Ok(forms) = enumerate_resonance_with(perceived, &options) {
             for i in 0..forms.contributors().len() {
                 let form = forms
                     .to_topology(i)

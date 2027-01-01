@@ -66,10 +66,7 @@ fn hetatm(residue: &str, sequence: usize, atoms: &[(&str, &str, [f64; 3])], offs
 }
 
 fn read_pdb(text: &str) -> StructureInterpretation {
-    pdb::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    pdb::parse(text).unwrap().interpret().unwrap()
 }
 
 /// The formal charge of each named atom of `component`.
@@ -326,10 +323,7 @@ fn atoms_the_blocks_component_table_omits_take_their_dictionary_charges() {
             index + 1
         ));
     }
-    let result = mmcif::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let result = mmcif::parse(&text).unwrap().interpret().unwrap();
     assert_eq!(charge(&result, "TRS", "N"), 1);
     assert_eq!(charge(&result, "TRS", "C"), 0);
     assert_eq!(
@@ -370,9 +364,9 @@ fn neutral_acid_hydroxyls_of_dictionary_charged_residues_take_their_ph_7_state()
     // stated orders the acid is deprotonated, as in a templated residue;
     // without them a hydroxyl and a carbonyl look alike, and it stays.
     let read = |orders| {
-        mmcif::parse_str(&betaine_block(orders), Default::default())
+        mmcif::parse(&betaine_block(orders))
             .unwrap()
-            .interpret(Default::default())
+            .interpret()
             .unwrap()
     };
     let stated = read(true);

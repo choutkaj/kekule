@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use kekule_analysis::alignment::{
-    fit, fit_pruned, AlignmentOptions, AtomCorrespondence, PruningOptions, Weighting,
+    fit_pruned_with, fit_with, AlignmentOptions, AtomCorrespondence, PruningOptions, Weighting,
 };
 use kekule_analysis::diagnostics::{AnalysisError, AnalysisErrorKind};
 use kekule_core::math::{Matrix3, Point3, RigidTransform, Vector3};
@@ -76,11 +76,11 @@ fn pruned(
     let topology = chain(moving.len());
     let pairs =
         AtomCorrespondence::from_same_layout(Arc::clone(&topology), Arc::clone(&topology)).unwrap();
-    fit_pruned(
+    fit_pruned_with(
         structure(&topology, moving).as_structure_view(),
         structure(&topology, reference).as_structure_view(),
         &pairs,
-        options,
+        &options,
     )
 }
 
@@ -185,11 +185,11 @@ fn kept_pairs_are_fitted_with_their_weights() {
     )
     .unwrap();
     let kept_weights: Vec<f64> = kept.iter().map(|&index| weights[index]).collect();
-    let direct = fit(
+    let direct = fit_with(
         structure(&topology, &moving).as_structure_view(),
         structure(&topology, &reference).as_structure_view(),
         &pairs,
-        AlignmentOptions {
+        &AlignmentOptions {
             weighting: Weighting::Explicit(&kept_weights),
             ..AlignmentOptions::default()
         },

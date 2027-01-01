@@ -7,10 +7,10 @@ use std::sync::Arc;
 use kekule_analysis::diagnostics::AnalysisErrorKind;
 
 use kekule_analysis::interactions::{
-    find_interactions_within, HydrogenBondCriteria, HydrogenBondOccupancyAccumulator,
-    HydrophobicCriteria, InteractionCriteria, InteractionCriterion, InteractionFeatures,
-    InteractionKind, InteractionRole, Interactions, MetalCoordinationCriteria, PiStackingCriteria,
-    SaltBridgeCriteria,
+    find_interactions_within, find_interactions_within_with, HydrogenBondCriteria,
+    HydrogenBondOccupancyAccumulator, HydrophobicCriteria, InteractionCriteria,
+    InteractionCriterion, InteractionFeatures, InteractionKind, InteractionRole, Interactions,
+    MetalCoordinationCriteria, PiStackingCriteria, SaltBridgeCriteria,
 };
 use kekule_core::diagnostics::{GeometryErrorKind, TopologyMismatch};
 use kekule_core::math::{Point3, Vector3};
@@ -25,11 +25,7 @@ const INSIDE: f64 = 1.0 - 1e-9;
 const OUTSIDE: f64 = 1.0 + 1e-9;
 
 fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
-    let topology = Arc::new(
-        kekule_chem::smiles::read(smiles, &Default::default())
-            .expect("valid SMILES")
-            .topology,
-    );
+    let topology = Arc::new(kekule_chem::smiles::read(smiles).expect("valid SMILES"));
     assert_eq!(
         topology.atom_count(),
         points.len(),
@@ -59,7 +55,7 @@ fn find_with(
     let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let first = select(&topology, first);
     let second = select(&topology, second);
-    find_interactions_within(&features, &structure, &first, &second, criteria).expect("search")
+    find_interactions_within_with(&features, &structure, &first, &second, criteria).expect("search")
 }
 
 fn p(x: f64, y: f64, z: f64) -> Point3 {
@@ -178,7 +174,7 @@ fn disabled_types_and_invalid_criteria() {
             AnalysisErrorKind::InvalidCriterion(criterion)
         );
         assert_eq!(
-            analysis_kind(find_interactions_within(
+            analysis_kind(find_interactions_within_with(
                 &features, &structure, &all, &all, &criteria
             )),
             AnalysisErrorKind::InvalidCriterion(criterion)
@@ -187,13 +183,7 @@ fn disabled_types_and_invalid_criteria() {
     // A structure of another layout is refused.
     let (_, other) = self::structure("O.O", &points);
     assert_eq!(
-        analysis_kind(find_interactions_within(
-            &features,
-            &other,
-            &all,
-            &all,
-            &InteractionCriteria::default()
-        )),
+        analysis_kind(find_interactions_within(&features, &other, &all, &all)),
         AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Structure)
     );
 }
@@ -206,14 +196,7 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
     let observe = |x: f64| {
         let positions = Positions::from_angstrom(vec![p(0.0, 0.0, 0.0), p(x, 0.0, 0.0)]).unwrap();
         let structure = Structure::new(Arc::clone(&topology), positions).unwrap();
-        find_interactions_within(
-            &features,
-            &structure,
-            &all,
-            &all,
-            &InteractionCriteria::default(),
-        )
-        .unwrap()
+        find_interactions_within(&features, &structure, &all, &all).unwrap()
     };
     let observations = [(2.9, 1.0), (5.0, 2.0), (3.0, 1.0), (6.0, 4.0)];
     let mut whole = HydrogenBondOccupancyAccumulator::new();
@@ -264,7 +247,7 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
     let positions = Positions::from_angstrom(vec![p(0.0, 0.0, 0.0), p(2.9, 0.0, 0.0)]).unwrap();
     let structure = Structure::new(Arc::clone(&topology), positions).unwrap();
     let other =
-        find_interactions_within(&features, &structure, &all, &all, &other_criteria).unwrap();
+        find_interactions_within_with(&features, &structure, &all, &all, &other_criteria).unwrap();
     let mut fresh = HydrogenBondOccupancyAccumulator::new();
     fresh.observe(0, &found, 1.0).unwrap();
     assert_eq!(
@@ -272,7 +255,7 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
         AnalysisErrorKind::ObservationMismatch { index: 1 }
     );
     // Another bond separation is another search within one structure.
-    let separated = find_interactions_within(
+    let separated = find_interactions_within_with(
         &features,
         &structure,
         &all,

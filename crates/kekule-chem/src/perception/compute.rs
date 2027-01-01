@@ -9,7 +9,7 @@ use crate::{
 };
 use kekule_core::topology::Topology;
 
-/// The models [`Perception::new`] perceives under. [`Default`] is the
+/// The models [`Perception::of_with`] perceives under. [`Default`] is the
 /// profile [`Perception::of`] computes: RDKit-like valence with strict
 /// validation, the RDKit-like Figueras ring set, and RDKit-like aromaticity.
 /// Conjugation and resonance have one model each, which every profile uses.
@@ -17,12 +17,12 @@ use kekule_core::topology::Topology;
 /// ```
 /// use kekule::perception::{aromaticity::AromaticityModel, Perception, PerceptionOptions};
 ///
-/// let azulene = kekule::smiles::read("c1cc2cccccc2c1", &Default::default())?.topology;
+/// let azulene = kekule::smiles::read("c1cc2cccccc2c1")?;
 /// let options = PerceptionOptions {
 ///     aromaticity: AromaticityModel::Mdl,
 ///     ..PerceptionOptions::default()
 /// };
-/// let mdl = Perception::new(&azulene, &options)?;
+/// let mdl = Perception::of_with(&azulene, &options)?;
 /// assert!(mdl.aromaticity().is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -65,7 +65,7 @@ pub(crate) fn perceive_molecule_under(
         model: options.valence,
         ..ValenceOptions::default()
     };
-    perceive_valence(molecule, &mut perception, valence)?;
+    perceive_valence(molecule, &mut perception, &valence)?;
     match options.rings {
         RingBasisModel::FiguerasSssrLike => {
             let ring_options = RingPerceptionOptions::for_molecule(molecule);

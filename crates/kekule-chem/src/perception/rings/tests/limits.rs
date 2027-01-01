@@ -48,7 +48,7 @@ fn ring_set_reports_symmetric_cycles_for_fused_rings() {
 
     let ring_options = RingPerceptionOptions::for_molecule(&mol);
     let mut perception = Perception::empty(&mol);
-    rings_api::perceive_rings(&mol, &mut perception, ring_options)
+    rings_api::perceive_rings(&mol, &mut perception, &ring_options)
         .expect("ring perception should succeed");
     let ring_set = perception
         .rings()
@@ -79,7 +79,7 @@ fn long_chain_ring_and_smiles_traversals_are_stack_safe() {
     let molecule = molecule.into_unchecked();
     let ring_options = RingPerceptionOptions::for_molecule(&molecule);
     let mut perception = Perception::empty(&molecule);
-    rings_api::perceive_rings(&molecule, &mut perception, ring_options)
+    rings_api::perceive_rings(&molecule, &mut perception, &ring_options)
         .expect("long chain should perceive rings");
     let ring_set = perception
         .rings()
@@ -88,11 +88,10 @@ fn long_chain_ring_and_smiles_traversals_are_stack_safe() {
         .clone();
     assert!(ring_set.is_empty());
 
-    let written = smiles_api::write(
+    let written = smiles_api::write_with(
         crate::perception::Perceived::new(&molecule, &perception).unwrap(),
-        smiles_api::SmilesWriteOptions::ordinary(),
+        &smiles_api::SmilesWriteOptions::ordinary(),
     )
-    .map(|(text, _)| text)
     .expect("long chain should write");
     assert_eq!(written.matches('C').count(), 20_000);
 }
@@ -143,7 +142,7 @@ fn ring_input_and_work_limits_return_actionable_errors() {
             &[BondOrder::Single, BondOrder::Single, BondOrder::Single],
         );
         let mut perception = Perception::empty(&molecule);
-        let error = rings_api::perceive_rings(&molecule, &mut perception, options)
+        let error = rings_api::perceive_rings(&molecule, &mut perception, &options)
             .expect_err("configured ring resource limit should fail");
         assert_eq!(
             error,
@@ -176,7 +175,7 @@ fn symmetric_cage_returns_named_candidate_limit_error() {
     let error = rings_api::perceive_rings(
         &mol,
         &mut perception,
-        RingPerceptionOptions {
+        &RingPerceptionOptions {
             max_candidates: 2,
             ..RingPerceptionOptions::default()
         },
@@ -215,7 +214,7 @@ fn theta_graph_with_acyclic_tail_is_deterministic() {
     let mol = mol.into_unchecked();
     let ring_options = RingPerceptionOptions::for_molecule(&mol);
     let mut perception = Perception::empty(&mol);
-    rings_api::perceive_rings(&mol, &mut perception, ring_options)
+    rings_api::perceive_rings(&mol, &mut perception, &ring_options)
         .expect("theta graph should perceive rings");
     let first = perception
         .rings()
@@ -227,7 +226,7 @@ fn theta_graph_with_acyclic_tail_is_deterministic() {
     assert!(first.rings().iter().all(|ring| ring.atoms.len() == 4));
 
     let ring_options = RingPerceptionOptions::for_molecule(&mol);
-    rings_api::perceive_rings(&mol, &mut perception, ring_options)
+    rings_api::perceive_rings(&mol, &mut perception, &ring_options)
         .expect("repeat should perceive rings");
     let second = perception
         .rings()
@@ -263,7 +262,7 @@ fn decorated_theta_graph_does_not_overenumerate_equal_path_cycles() {
     let mol = mol.into_unchecked();
     let ring_options = RingPerceptionOptions::for_molecule(&mol);
     let mut perception = Perception::empty(&mol);
-    rings_api::perceive_rings(&mol, &mut perception, ring_options)
+    rings_api::perceive_rings(&mol, &mut perception, &ring_options)
         .expect("decorated theta graph should perceive rings");
     let ring_set = perception
         .rings()
@@ -313,7 +312,7 @@ fn focused_ring_resource_errors_are_transactional() {
         ..RingPerceptionOptions::default()
     };
     let mut molecule_perception = Perception::empty(&molecule);
-    let error = rings_api::perceive_rings(&molecule, &mut molecule_perception, ring_options)
+    let error = rings_api::perceive_rings(&molecule, &mut molecule_perception, &ring_options)
         .expect_err("ring limit should fail focused perception");
     assert!(matches!(error.kind(), ChemistryErrorKind::Limit(_)));
     assert_eq!(molecule, original);
@@ -327,7 +326,7 @@ fn focused_ring_resource_errors_are_transactional() {
     let error = aromaticity_api::perceive_aromaticity(
         &aromatic,
         &mut aromatic_perception,
-        AromaticityOptions {
+        &AromaticityOptions {
             ring_options: RingPerceptionOptions {
                 max_atoms: 0,
                 ..RingPerceptionOptions::default()
@@ -345,10 +344,10 @@ fn focused_ring_resource_errors_are_transactional() {
 fn standalone_aromaticity_reuses_an_installed_ring_set() {
     let molecule = read_smiles("C1=CC=CC=C1").expect("benzene should parse");
     let mut perception = Perception::empty(&molecule);
-    valence_api::perceive_valence(&molecule, &mut perception, Default::default())
+    valence_api::perceive_valence(&molecule, &mut perception, &Default::default())
         .expect("valence perception");
     let ring_options = RingPerceptionOptions::for_molecule(&molecule);
-    rings_api::perceive_rings(&molecule, &mut perception, ring_options)
+    rings_api::perceive_rings(&molecule, &mut perception, &ring_options)
         .expect("ring perception should succeed");
     let installed = perception
         .rings()
@@ -359,7 +358,7 @@ fn standalone_aromaticity_reuses_an_installed_ring_set() {
     aromaticity_api::perceive_aromaticity(
         &molecule,
         &mut perception,
-        AromaticityOptions {
+        &AromaticityOptions {
             ring_options: RingPerceptionOptions {
                 max_atoms: 0,
                 ..RingPerceptionOptions::default()
@@ -380,7 +379,7 @@ fn standalone_aromaticity_reuses_an_installed_ring_set() {
 fn standalone_aromaticity_computes_a_missing_ring_set() {
     let baseline = read_smiles("C1=CC=CC=C1").expect("benzene should parse");
     let mut baseline_perception = Perception::empty(&baseline);
-    valence_api::perceive_valence(&baseline, &mut baseline_perception, Default::default())
+    valence_api::perceive_valence(&baseline, &mut baseline_perception, &Default::default())
         .expect("valence perception");
 
     for membership_only in [false, true] {
@@ -390,7 +389,7 @@ fn standalone_aromaticity_computes_a_missing_ring_set() {
             rings_api::perceive_rings(
                 &molecule,
                 &mut molecule_perception,
-                RingPerceptionOptions::membership_only(),
+                &RingPerceptionOptions::membership_only(),
             )
             .expect("membership perception cannot fail");
             assert!(molecule_perception
@@ -406,7 +405,7 @@ fn standalone_aromaticity_computes_a_missing_ring_set() {
         aromaticity_api::perceive_aromaticity(
             &molecule,
             &mut molecule_perception,
-            AromaticityOptions::default(),
+            &AromaticityOptions::default(),
         )
         .expect("aromaticity should compute a missing ring basis");
 

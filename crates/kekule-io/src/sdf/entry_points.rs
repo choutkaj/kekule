@@ -25,11 +25,11 @@ use kekule_core::diagnostics::FormatError;
 /// use kekule::sdf;
 /// use kekule::structure::{Structure, Positions};
 ///
-/// let water = kekule::smiles::read("O", &Default::default())?.topology;
+/// let water = kekule::smiles::read("O")?;
 /// let positions = Positions::from_angstrom(vec![Point3::new(0.0, 0.0, 0.0)])?;
 /// let structure = Structure::new(water, positions)?;
-/// let (text, _) = sdf::write([&structure, &structure], Default::default())?;
-/// let records = sdf::records(text.as_bytes(), &Default::default())
+/// let (text, _) = sdf::write([&structure, &structure])?;
+/// let records = sdf::records(text.as_bytes())
 ///     .collect::<Result<Vec<_>, _>>()?;
 /// let set = sdf::structure_set(&records)?;
 /// assert_eq!(set.len(), 2);
@@ -48,10 +48,25 @@ pub fn structure_set<'a>(
     crate::sdf::sdf_structure_set(records)
 }
 
+/// Reads one SDF record as its structure, with the default options.
+///
+/// [`read_record()`] also returns what the source states beside the
+/// structure and the issues reading found, and [`read_record_with()`] takes
+/// options.
+///
+/// # Errors
+///
+/// As [`read_record()`].
+pub fn read(text: &str) -> Result<kekule_core::structure::Structure, FormatError> {
+    Ok(read_record(text)?.molfile.structure)
+}
+
 /// Reads the one record of an SDF input as one structure, with its data
 /// fields. The record must end with a `$$$$` line unless reading is
 /// [lenient](SdfReadOptions::lenient); [`records`] reads an input of
 /// several records.
+///
+/// Uses the default options; [`read_record_with()`] takes others.
 ///
 /// # Errors
 ///
@@ -61,19 +76,35 @@ pub fn structure_set<'a>(
 /// for an input of no records or of more than one, a missing final `$$$$`
 /// line of a strict read, and a malformed data field;
 /// [`DiagnosticKind::Limit`](kekule_core::diagnostics::DiagnosticKind::Limit)
-/// when the record exceeds `options`; and the errors of
+/// when the record exceeds the options; and the errors of
 /// [`molfile::read`](crate::molfile::read) for its connection table.
-pub fn read(text: &str, options: &SdfReadOptions) -> Result<SdfRead, FormatError> {
+pub fn read_record(text: &str) -> Result<SdfRead, FormatError> {
+    read_record_with(text, &Default::default())
+}
+
+/// [`read_record()`] under `options`.
+///
+/// # Errors
+///
+/// As [`read_record()`].
+pub fn read_record_with(text: &str, options: &SdfReadOptions) -> Result<SdfRead, FormatError> {
     crate::sdf::document::read_sdf(text, *options)
 }
 
 /// Streams the records of an SDF input from `reader`, each read as [`read`]
-/// reads a record and bounded by the record limits of `options`.
+/// reads a record and bounded by the record limits of the options.
+///
+/// Uses the default options; [`records_with()`] takes others.
 ///
 /// Each item is one record or the failure of one record; reading resumes at
 /// the next `$$$$` delimiter after a malformed, oversized, or non-UTF-8
 /// record, or one that does not read. Memory is bounded by one record.
-pub fn records<R: std::io::Read>(reader: R, options: &SdfReadOptions) -> SdfRecords<R> {
+pub fn records<R: std::io::Read>(reader: R) -> SdfRecords<R> {
+    records_with(reader, &Default::default())
+}
+
+/// [`records()`] under `options`.
+pub fn records_with<R: std::io::Read>(reader: R, options: &SdfReadOptions) -> SdfRecords<R> {
     SdfRecords::new(reader, *options)
 }
 
@@ -82,6 +113,8 @@ pub fn records<R: std::io::Read>(reader: R, options: &SdfReadOptions) -> SdfReco
 /// out under [`UnrepresentablePolicy::Omit`](kekule_core::diagnostics::UnrepresentablePolicy::Omit):
 /// structures' cells, geometry state, occupancies, B factors, and
 /// properties ([`SdfWriteOptions::molfile`]), counted over all records.
+///
+/// Uses the default options; [`write_with()`] takes others.
 ///
 /// Records convert from structures, structure views
 /// ([`SdfRecordSource::structure`](crate::sdf::SdfRecordSource::structure)), or read records, which keep
@@ -102,8 +135,20 @@ pub fn records<R: std::io::Read>(reader: R, options: &SdfReadOptions) -> SdfReco
 /// for a title or data field the format cannot hold.
 pub fn write<'a>(
     records: impl SdfWriteInput<'a>,
-    options: SdfWriteOptions,
 ) -> Result<(String, kekule_core::diagnostics::WriteReport), FormatError> {
+    write_with(records, &Default::default())
+}
+
+/// [`write()`] under `options`.
+///
+/// # Errors
+///
+/// As [`write()`].
+pub fn write_with<'a>(
+    records: impl SdfWriteInput<'a>,
+    options: &SdfWriteOptions,
+) -> Result<(String, kekule_core::diagnostics::WriteReport), FormatError> {
+    let options = *options;
     crate::sdf::write_sdf(records, options)
 }
 
@@ -111,15 +156,30 @@ pub fn write<'a>(
 /// rendered, and returns their report; wrap an unbuffered sink such as
 /// a `File` in a [`BufWriter`](std::io::BufWriter).
 ///
+/// Uses the default options; [`write_to_with()`] takes others.
+///
 /// # Errors
 ///
 /// The errors of [`write()`]; records before the failing one have already
 /// reached `writer`. A failing `writer` gives
 /// [`DiagnosticKind::Io`](kekule_core::diagnostics::DiagnosticKind::Io).
 pub fn write_to<'a>(
-    writer: &mut impl std::io::Write,
+    writer: impl std::io::Write,
     records: impl SdfWriteInput<'a>,
-    options: SdfWriteOptions,
 ) -> Result<kekule_core::diagnostics::WriteReport, FormatError> {
-    crate::sdf::write_sdf_to(writer, records, options)
+    write_to_with(writer, records, &Default::default())
+}
+
+/// [`write_to()`] under `options`.
+///
+/// # Errors
+///
+/// As [`write_to()`].
+pub fn write_to_with<'a>(
+    mut writer: impl std::io::Write,
+    records: impl SdfWriteInput<'a>,
+    options: &SdfWriteOptions,
+) -> Result<kekule_core::diagnostics::WriteReport, FormatError> {
+    let options = *options;
+    crate::sdf::write_sdf_to(&mut writer, records, options)
 }

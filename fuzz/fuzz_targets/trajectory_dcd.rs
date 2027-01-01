@@ -46,10 +46,10 @@ fuzz_target!(|data: &[u8]| {
         max_index_bytes: 64,
         ..TrajectoryIoLimits::default()
     };
-    if let Ok(mut reader) = DcdReader::new(
+    if let Ok(mut reader) = DcdReader::new_with(
         Cursor::new(data),
         Arc::clone(topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits,
             source_label: Some("fuzz-input.dcd".to_owned()),
             ..TrajectoryOpenOptions::default()

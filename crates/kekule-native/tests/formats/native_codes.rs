@@ -3,7 +3,7 @@
 
 use kekule_chem::smiles;
 use kekule_core::diagnostics::{DiagnosticKind, FormatError};
-use kekule_native::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
+use kekule_native::native::{self, NativeObject};
 
 use super::native_versions::resealed;
 
@@ -18,17 +18,13 @@ fn find(bytes: &[u8], needle: &[u8]) -> usize {
 }
 
 fn read(bytes: &[u8]) -> Result<NativeObject, FormatError> {
-    native::read(bytes, NativeReadOptions::default())
+    native::read(bytes)
 }
 
 #[test]
 fn an_unknown_bond_order_refuses_the_file() {
-    let molecule = kekule_chem::smiles::read("CC", &Default::default())
-        .unwrap()
-        .topology;
-    let mut bytes = native::write(&molecule, NativeWriteOptions::default())
-        .unwrap()
-        .0;
+    let molecule = kekule_chem::smiles::read("CC").unwrap();
+    let mut bytes = native::write(&molecule).unwrap().0;
     // One bond from atom 0 to atom 1 with a single bond's order code.
     let bond = [1u32.to_le_bytes(), 0u32.to_le_bytes(), 1u32.to_le_bytes()].concat();
     let code = find(&bytes, &bond) + bond.len();
@@ -46,12 +42,8 @@ fn an_unknown_bond_order_refuses_the_file() {
 
 #[test]
 fn stored_stereo_is_canonicalized() {
-    let molecule = smiles::read("F[C@](Cl)(Br)I", &Default::default())
-        .unwrap()
-        .topology;
-    let bytes = native::write(&molecule, NativeWriteOptions::default())
-        .unwrap()
-        .0;
+    let molecule = smiles::read("F[C@](Cl)(Br)I").unwrap();
+    let bytes = native::write(&molecule).unwrap().0;
     // The tetrahedral entry: its kind, its length, the center, then four
     // carriers of a tag and an atom each. Swapping the first two carriers
     // keeps the chirality only together with the opposite orientation, which

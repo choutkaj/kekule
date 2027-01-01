@@ -29,7 +29,7 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_tetrahedral_stereo(
     let before = mol.clone();
 
     let inferred =
-        crate::stereo::coordinates::infer_coordinate_stereo(&mol, &positions, Default::default())
+        crate::stereo::coordinates::infer_coordinate_stereo(&mol, &positions, &Default::default())
             .expect("3D tetrahedral stereo should be inferred");
     assert_eq!(mol, before);
     assert_eq!(inferred.elements.len(), 1);
@@ -53,7 +53,7 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_tetrahedral_stereo(
     let (mol, _, report) = crate::stereo::coordinates::materialize_coordinate_stereo(
         &mol,
         &positions,
-        Default::default(),
+        &Default::default(),
     )
     .expect("3D tetrahedral stereo should materialize");
     assert_eq!(report.created_elements.len(), 1);
@@ -90,7 +90,7 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_double_bond_stereo(
     let inferred = crate::stereo::coordinates::infer_coordinate_stereo(
         &mol.snapshot().0,
         &positions,
-        Default::default(),
+        &Default::default(),
     )
     .expect("2D double-bond stereo should be inferred");
     assert_eq!(mol, before);
@@ -111,7 +111,7 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_double_bond_stereo(
     let (mol, _, report) = crate::stereo::coordinates::materialize_coordinate_stereo(
         &mol.snapshot().0,
         &positions,
-        Default::default(),
+        &Default::default(),
     )
     .expect("2D double-bond stereo should materialize");
     assert_eq!(report.created_elements.len(), 1);
@@ -127,13 +127,13 @@ fn coordinate_stereo_inference_assigns_axis_only_when_requested() {
     let before = mol.clone();
 
     let default =
-        crate::stereo::coordinates::infer_coordinate_stereo(&mol, &positions, Default::default())
+        crate::stereo::coordinates::infer_coordinate_stereo(&mol, &positions, &Default::default())
             .expect("default coordinate-stereo inference should succeed");
     assert!(default.elements.is_empty());
     let inferred = crate::stereo::coordinates::infer_coordinate_stereo(
         &mol,
         &positions,
-        CoordinateStereoOptions { infer_axes: true },
+        &CoordinateStereoOptions { infer_axes: true },
     )
     .expect("3D axis stereo should be inferred");
     assert_eq!(mol, before);
@@ -162,7 +162,7 @@ fn coordinate_stereo_inference_skips_axis_without_3d_handedness() {
     let result = crate::stereo::coordinates::infer_coordinate_stereo(
         &mol,
         &positions,
-        CoordinateStereoOptions { infer_axes: true },
+        &CoordinateStereoOptions { infer_axes: true },
     )
     .expect("flat coordinates should be a successful non-assignment");
     assert!(result.elements.is_empty());
@@ -197,14 +197,14 @@ fn coordinate_stereo_does_not_duplicate_existing_represented_stereo() {
     let inferred = crate::stereo::coordinates::infer_coordinate_stereo(
         &mol.snapshot().0,
         &positions,
-        Default::default(),
+        &Default::default(),
     )
     .expect("represented stereo should make coordinate inference a no-op");
     assert!(inferred.elements.is_empty());
     let (mol, _, report) = crate::stereo::coordinates::materialize_coordinate_stereo(
         &mol.snapshot().0,
         &positions,
-        Default::default(),
+        &Default::default(),
     )
     .expect("represented stereo should make materialization a no-op");
     assert!(report.created_elements.is_empty());
@@ -234,7 +234,7 @@ fn coordinate_stereo_materialization_is_transactional_on_invalid_representation(
     let error = crate::stereo::coordinates::materialize_coordinate_stereo(
         &mol,
         &positions,
-        Default::default(),
+        &Default::default(),
     )
     .expect_err("invalid represented stereo must reject materialization");
 
@@ -259,7 +259,7 @@ fn coordinate_axis_handedness_is_scale_and_rotation_invariant() {
         let result = crate::stereo::coordinates::infer_coordinate_stereo(
             &molecule,
             &test_positions(points),
-            CoordinateStereoOptions { infer_axes: true },
+            &CoordinateStereoOptions { infer_axes: true },
         )
         .unwrap();
         assert_eq!(result.elements.len(), 1);
@@ -361,7 +361,7 @@ fn coordinate_stereo_reports_asserted_configurations_the_coordinates_contradict(
         ("axis", axis, axis_positions, axis_options),
     ] {
         let (molecule, _, report) = crate::stereo::coordinates::materialize_coordinate_stereo(
-            &molecule, &positions, options,
+            &molecule, &positions, &options,
         )
         .unwrap();
         let mut molecule = molecule.into_editor();
@@ -374,7 +374,7 @@ fn coordinate_stereo_reports_asserted_configurations_the_coordinates_contradict(
             crate::stereo::coordinates::infer_coordinate_stereo(
                 &molecule.snapshot().0,
                 &positions,
-                options,
+                &options,
             )
             .unwrap()
         };
@@ -452,7 +452,7 @@ fn coordinate_stereo_compares_implicit_hydrogen_carriers_and_ignores_flat_center
         crate::stereo::coordinates::infer_coordinate_stereo(
             &molecule.snapshot().0,
             &trans,
-            Default::default(),
+            &Default::default(),
         )
         .unwrap()
         .disagreements
@@ -501,7 +501,7 @@ fn coordinate_stereo_compares_implicit_hydrogen_carriers_and_ignores_flat_center
             crate::stereo::coordinates::infer_coordinate_stereo(
                 &flat.snapshot().0,
                 &drawing,
-                Default::default()
+                &Default::default()
             )
             .unwrap()
             .disagreements,

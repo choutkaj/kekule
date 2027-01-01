@@ -38,7 +38,7 @@ use kekule_core::structure::measure::{dihedral, ConnectivityCheck};
 /// let topology = structure.shared_topology();
 /// let perception = kekule::perception::Perception::of(&topology)?;
 /// let definitions = topology.bond_ids()
-///     .map(|bond| BondDihedral::new(topology.clone(), &perception, bond, Default::default()))
+///     .map(|bond| BondDihedral::new(topology.clone(), &perception, bond))
 ///     .collect::<Result<Vec<_>, _>>()?;
 /// for definition in &definitions {
 ///     let angle = definition.measure(structure.as_structure_view())?;
@@ -56,7 +56,9 @@ pub struct BondDihedral {
 
 impl BondDihedral {
     /// Prepares references, ranking ligands within the CIP expansion bounds of
-    /// `options` and reading inferred hydrogens from `perception`.
+    /// the options and reading inferred hydrogens from `perception`.
+    ///
+    /// Uses the default options; [`Self::new_with`] takes others.
     ///
     /// # Errors
     ///
@@ -69,8 +71,22 @@ impl BondDihedral {
         topology: impl Into<Arc<Topology>>,
         perception: &Perception,
         bond: BondIndex,
-        options: CipAssignmentOptions,
     ) -> Result<Self, GeometryError> {
+        Self::new_with(topology, perception, bond, &Default::default())
+    }
+
+    /// [`Self::new`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn new_with(
+        topology: impl Into<Arc<Topology>>,
+        perception: &Perception,
+        bond: BondIndex,
+        options: &CipAssignmentOptions,
+    ) -> Result<Self, GeometryError> {
+        let options = *options;
         let topology = &topology.into();
         let perceived =
             Perceived::new(topology, perception).map_err(GeometryError::topology_mismatch)?;
@@ -126,13 +142,7 @@ pub fn bond_dihedral(
     perception: &Perception,
     bond: BondIndex,
 ) -> Result<Option<Angle>, GeometryError> {
-    BondDihedral::new(
-        view.shared_topology(),
-        perception,
-        bond,
-        CipAssignmentOptions::default(),
-    )?
-    .measure(view)
+    BondDihedral::new(view.shared_topology(), perception, bond)?.measure(view)
 }
 
 /// Lazily measures every bond in topology dense order, retaining bond identities

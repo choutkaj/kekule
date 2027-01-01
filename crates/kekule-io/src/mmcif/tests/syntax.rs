@@ -22,7 +22,7 @@ fn mmcif_present_categories_missing_required_fields_reject_in_both_encodings() {
     ] {
         let source = if matches!(category, "_entity" | "_struct_asym" | "_atom_site") {
             // Remove this category from the valid fixture through document entries.
-            let doc = mmcif::parse_str(SINGLE_SITE, Default::default()).unwrap();
+            let doc = mmcif::parse(SINGLE_SITE).unwrap();
             let mut s = String::from("data_x\n");
             for entry in doc.blocks()[0].entries() {
                 if let mmcif::MmcifEntry::Loop(table) = entry {
@@ -45,22 +45,16 @@ fn mmcif_present_categories_missing_required_fields_reject_in_both_encodings() {
             SINGLE_SITE.to_owned()
         };
         let input = format!("{source}loop_\n{category}.{field}\n{value}\n");
-        let loop_error = mmcif::parse_str(&input, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap_err();
-        let scalar_doc =
-            mmcif::parse_str(&singleton_loops_as_scalars(&input), Default::default()).unwrap();
-        let scalar_error = scalar_doc.interpret(Default::default()).unwrap_err();
+        let loop_error = mmcif::parse(&input).unwrap().interpret().unwrap_err();
+        let scalar_doc = mmcif::parse(&singleton_loops_as_scalars(&input)).unwrap();
+        let scalar_error = scalar_doc.interpret().unwrap_err();
         assert_eq!(loop_error.message(), scalar_error.message(), "{category}");
         assert!(
             scalar_error.message().contains("is missing"),
             "{category}: {scalar_error}"
         );
         assert!(loop_error.location().is_some() && scalar_error.location().is_some());
-        assert!(scalar_doc
-            .interpret_structure_set(Default::default())
-            .is_err());
+        assert!(scalar_doc.interpret_structure_set().is_err());
     }
 }
 
@@ -80,24 +74,23 @@ fn mmcif_category_ambiguity_is_rejected_without_normalizing_the_document() {
             "another category",
         ),
     ] {
-        let doc = mmcif::parse_str(&format!("{SINGLE_SITE}{extra}"), Default::default()).unwrap();
-        let error = doc.interpret(Default::default()).unwrap_err();
+        let doc = mmcif::parse(&format!("{SINGLE_SITE}{extra}")).unwrap();
+        let error = doc.interpret().unwrap_err();
         assert!(error.message().contains(message), "{error}");
         assert!(error.location().is_some());
-        assert!(doc.interpret_structure_set(Default::default()).is_err());
+        assert!(doc.interpret_structure_set().is_err());
     }
-    let doc = mmcif::parse_str(
-        &format!("{SINGLE_SITE}data_broken\n_atom_site.label_atom_id O\n"),
-        Default::default(),
-    )
+    let doc = mmcif::parse(&format!(
+        "{SINGLE_SITE}data_broken\n_atom_site.label_atom_id O\n"
+    ))
     .unwrap();
     assert!(doc
-        .interpret(Default::default())
+        .interpret()
         .unwrap_err()
         .message()
         .contains("More than one data block"));
     assert_eq!(
-        error_detail(doc.interpret_structure_set(Default::default())),
+        error_detail(doc.interpret_structure_set()),
         Some(FormatErrorDetail::MultipleAtomSiteBlocks)
     );
 }
@@ -113,17 +106,14 @@ fn mmcif_quoted_values_allow_embedded_delimiters() {
     ] {
         for separator in [" ", "\t", "\n"] {
             let source = format!("data_x\n_x.text {literal}{separator}_x.after yes\n");
-            let document = mmcif::parse_str(&source, Default::default()).unwrap();
+            let document = mmcif::parse(&source).unwrap();
             let block = &document.blocks()[0];
             assert_eq!(block.item("_x.text").unwrap().text(), expected);
             assert_eq!(block.item("_x.after").unwrap().text(), "yes");
         }
     }
-    let document = mmcif::parse_str(
-        "data_x\nloop_\n_x.text\n_x.id\n'don't stop' 1\n\"a\"b\" 2\n",
-        Default::default(),
-    )
-    .unwrap();
+    let document =
+        mmcif::parse("data_x\nloop_\n_x.text\n_x.id\n'don't stop' 1\n\"a\"b\" 2\n").unwrap();
     let table = document.blocks()[0].loop_with_tag("_x.text").unwrap();
     assert_eq!(table.value(0, "_x.text").unwrap().text(), "don't stop");
     assert_eq!(table.value(1, "_x.text").unwrap().text(), "a\"b");
@@ -134,7 +124,7 @@ fn mmcif_loop_values_on_one_long_line_parse_in_order() {
     let rows = 20_000;
     let values = (0..rows).map(|row| row.to_string()).collect::<Vec<_>>();
     let source = format!("data_x\nloop_\n_test.value\n{} \n", values.join(" "));
-    let document = mmcif::parse_str(&source, Default::default()).unwrap();
+    let document = mmcif::parse(&source).unwrap();
     let table = document.blocks()[0].loop_with_tag("_test.value").unwrap();
     assert_eq!(table.row_count(), rows);
     let parsed = (0..rows)
@@ -150,8 +140,7 @@ fn mmcif_loop_values_on_one_long_line_parse_in_order() {
 #[test]
 fn mmcif_quotes_must_close_before_whitespace_or_end_of_line() {
     for literal in ["'value'junk", "\"value\"junk", "'value'#comment"] {
-        let error = mmcif::parse_str(&format!("data_x\n_x.text {literal}\n"), Default::default())
-            .unwrap_err();
+        let error = mmcif::parse(&format!("data_x\n_x.text {literal}\n")).unwrap_err();
         assert_eq!(error.location().unwrap().line(), 2);
         assert!(error.message().contains("quoted value is not closed"));
     }
@@ -176,8 +165,7 @@ fn mmcif_semicolon_text_preserves_opening_content_and_whitespace() {
     ] {
         let input = format!("data_x\n_x.text\n{field}\n_x.after yes\n");
         for newline in ["\n", "\r\n", "\r"] {
-            let document =
-                mmcif::parse_str(&input.replace('\n', newline), Default::default()).unwrap();
+            let document = mmcif::parse(&input.replace('\n', newline)).unwrap();
             let value = document.blocks()[0].item("_x.text").unwrap();
             assert_eq!(value.text(), expected);
             assert_eq!(value.line(), 3);
@@ -192,22 +180,13 @@ fn mmcif_semicolon_text_preserves_opening_content_and_whitespace() {
 
 #[test]
 fn mmcif_semicolon_closing_line_preserves_following_tokens() {
-    let doc = mmcif::parse_str(
-        "data_x\n_x.text\n;value\n; _x.after yes\n",
-        Default::default(),
-    )
-    .unwrap();
+    let doc = mmcif::parse("data_x\n_x.text\n;value\n; _x.after yes\n").unwrap();
     assert_eq!(doc.blocks()[0].item("_x.text").unwrap().text(), "value");
     assert_eq!(doc.blocks()[0].item("_x.after").unwrap().line(), 4);
-    let error = mmcif::parse_str(
-        "data_x\n_x.text\n;value\n;not_delimited\n",
-        Default::default(),
-    )
-    .unwrap_err();
+    let error = mmcif::parse("data_x\n_x.text\n;value\n;not_delimited\n").unwrap_err();
     assert_eq!(error.location().unwrap().line(), 4);
     assert!(error.message().contains("closing semicolon"));
-    let error =
-        mmcif::parse_str("data_x\n_x.text\n;value\nno end", Default::default()).unwrap_err();
+    let error = mmcif::parse("data_x\n_x.text\n;value\nno end").unwrap_err();
     assert_eq!(error.location().unwrap().line(), 3);
     assert!(error
         .message()
@@ -221,11 +200,11 @@ fn mmcif_semicolon_size_limit_counts_opening_line_and_newlines() {
         ..MmcifParseOptions::default()
     };
     for field in [";12345678\n;", ";1234\n678\n;"] {
-        let doc = mmcif::parse_str(&format!("data_x\n_x.v\n{field}\n"), options).unwrap();
+        let doc = mmcif::parse_with(&format!("data_x\n_x.v\n{field}\n"), &options).unwrap();
         assert_eq!(doc.blocks()[0].item("_x.v").unwrap().text().len(), 8);
     }
     for field in [";123456789\n;", ";1234\n6789\n;", ";12345678\n\n;"] {
-        let error = mmcif::parse_str(&format!("data_x\n_x.v\n{field}\n"), options).unwrap_err();
+        let error = mmcif::parse_with(&format!("data_x\n_x.v\n{field}\n"), &options).unwrap_err();
         assert_eq!(error.location().unwrap().line(), 3);
         assert!(error.message().contains("value size limit"));
     }
@@ -233,7 +212,7 @@ fn mmcif_semicolon_size_limit_counts_opening_line_and_newlines() {
 
 #[test]
 fn mmcif_values_borrow_the_source_and_columns_resolve_once() {
-    let doc = mmcif::parse_str(SINGLE_SITE, Default::default()).unwrap();
+    let doc = mmcif::parse(SINGLE_SITE).unwrap();
     let table = doc.blocks()[0].loop_with_tag("_ATOM_SITE.CARTN_Y").unwrap();
     let column = table.column_index("_atom_site.Cartn_y").unwrap();
     assert_eq!(column, 6);

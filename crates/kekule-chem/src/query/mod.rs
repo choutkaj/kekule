@@ -1,7 +1,7 @@
 //! Syntax-independent molecular queries.
 //!
 //! [`QueryGraph`] is the canonical query representation. Use
-//! [`crate::smarts::parse_str`] to construct one from SMARTS syntax, then pass it to the
+//! [`crate::smarts::parse`] to construct one from SMARTS syntax, then pass it to the
 //! [`crate::substructure`] matching facade. Parsing a query and matching it
 //! against a molecule are separate operations; matching does not perceive the
 //! target implicitly.
@@ -29,10 +29,10 @@
 //! use kekule::query::{AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryGraph};
 //! use kekule::{smarts, smiles, substructure};
 //!
-//! let target = smiles::read("CCO", &Default::default())?.topology;
+//! let target = smiles::read("CCO")?;
 //! let perception = kekule::perception::Perception::of(&target)?;
 //! let target = kekule::perception::Perceived::new(&target, &perception)?;
-//! let parsed = smarts::parse_str("[#6]-[#8]", Default::default())?;
+//! let parsed = smarts::parse("[#6]-[#8]")?;
 //!
 //! let mut builder = QueryGraph::builder();
 //! let carbon = builder.add_atom(AtomExpression::predicate(AtomPredicate::Element(Element::C)))?;
@@ -43,7 +43,7 @@
 //!
 //! let prepared = substructure::PreparedTarget::new(target);
 //! for query in [&parsed, &built] {
-//!     let matched = prepared.first(query, Default::default())?.expect("C-O matches");
+//!     let matched = prepared.first(query)?.expect("C-O matches");
 //!     assert_eq!(matched.atoms(), [AtomIndex::new(1), AtomIndex::new(2)]);
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())

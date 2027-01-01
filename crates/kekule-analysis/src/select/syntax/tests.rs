@@ -9,7 +9,6 @@ use super::{
     distance_unit, lex, molecule_class, parse, residue_class, unit, TokenKind, KEYWORDS, UNITS,
 };
 use crate::select::ast::{CompareOp, Literal, Node, NodeKind, ValueMatch};
-use crate::select::SelectParseOptions;
 use kekule_core::topology::{MoleculeClass, ResidueClass};
 
 /// The conformance corpus: structure, expression, and expected atoms per line.
@@ -30,7 +29,7 @@ fn expressions() -> Vec<&'static str> {
 }
 
 fn parsed(text: &str) -> Option<Node> {
-    parse(text, &SelectParseOptions::default()).ok()
+    parse(text, &Default::default()).ok()
 }
 
 /// An unquoted word of a corpus expression that acts in its role, and the
@@ -231,7 +230,7 @@ fn every_unit_after_a_property_number_is_refused() {
             format!("property q 1 {spelling} to 2"),
             format!("property q 1 to 2 {spelling}"),
         ] {
-            let error = parse(&text, &SelectParseOptions::default()).unwrap_err();
+            let error = parse(&text, &Default::default()).unwrap_err();
             assert!(error.to_string().ends_with(message), "{text}: {error}");
             let start = text.rfind(spelling).unwrap();
             assert_eq!(error.span(), Some(start..start + spelling.len()), "{text}");

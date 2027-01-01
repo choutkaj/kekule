@@ -50,7 +50,7 @@ pub(crate) fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
 }
 
 pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    Ok(smiles_api::read(input, &Default::default())?.topology)
+    Ok(smiles_api::read(input)?)
 }
 
 // Test-only re-encoding of focused source fixtures. No chemistry is generated.

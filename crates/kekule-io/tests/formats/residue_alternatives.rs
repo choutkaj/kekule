@@ -15,12 +15,12 @@ use crate::support::{fixture, has_issue};
 /// 0.67) and the sulfate modelled at the same place (label `B`, 0.33).
 fn site() -> pdb::PdbDocument {
     let text = std::fs::read_to_string(fixture("pdb/excerpts/4BD0-site.pdb")).unwrap();
-    pdb::parse_str(&text, Default::default()).unwrap()
+    pdb::parse(&text).unwrap()
 }
 
 fn read(document: &pdb::PdbDocument, policy: AltLocPolicy) -> StructureInterpretation {
     document
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             altloc_policy: policy,
             ..StructureInterpretOptions::default()
         })
@@ -175,9 +175,8 @@ fn an_override_reads_the_residue_it_names_and_the_other_gives_way() {
 }
 
 fn rows(rows: &str) -> MmcifDocument {
-    mmcif::parse_str(
-        &format!(
-            "data_alternatives\nloop_\n\
+    mmcif::parse(&format!(
+        "data_alternatives\nloop_\n\
 _atom_site.group_PDB\n\
 _atom_site.id\n\
 _atom_site.type_symbol\n\
@@ -190,15 +189,13 @@ _atom_site.occupancy\n\
 _atom_site.Cartn_x\n\
 _atom_site.Cartn_y\n\
 _atom_site.Cartn_z\n{rows}\n"
-        ),
-        Default::default(),
-    )
+    ))
     .unwrap()
 }
 
 fn interpret(document: &MmcifDocument, policy: AltLocPolicy) -> StructureInterpretation {
     document
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             altloc_policy: policy,
             ..StructureInterpretOptions::default()
         })

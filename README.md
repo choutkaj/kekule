@@ -97,7 +97,7 @@ use kekule::{
 
 fn main() -> Result<(), Box<dyn Error>> {
     // A dot-free SMILES produces one connected molecule.
-    let molecule = smiles::read("C[C@@H](C(=O)O)N", &Default::default())?.topology;
+    let molecule = smiles::read("C[C@@H](C(=O)O)N")?;
     assert!(molecule.is_connected());
     let mut perception = Perception::of(&molecule)?;
 
@@ -106,20 +106,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("formal charge: {}", molecule.formal_charge());
 
     // Print canonical and isomeric SMILES
-    let (canonical, _report) = smiles::write(&molecule, SmilesWriteOptions::canonical())?;
-    let (isomeric, _report) = smiles::write(&molecule, SmilesWriteOptions::isomeric())?;
+    let canonical = smiles::write(&molecule)?;
+    let isomeric = smiles::write_with(&molecule, &SmilesWriteOptions::isomeric())?;
     println!("canonical SMILES: {canonical}");
     println!("isomeric SMILES: {isomeric}");
 
     // Assign and print stereochemistry
-    let stereochemistry =
-        stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())?;
+    let stereochemistry = stereo::cip::assign_cip_descriptors(&molecule, &mut perception)?;
     for assignment in &stereochemistry.assigned {
         println!("{}: {:?}", assignment.element, assignment.descriptor);
     }
 
     // Assign and print rotatable bonds
-    let rotatable = descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)?;
+    let rotatable = descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT)?;
     for &bond_id in rotatable.bond_ids() {
         let bond = molecule.bond(bond_id).expect("detected bonds are in the molecule");
         println!("rotatable {bond_id}: {}-{}", bond.a(), bond.b());
@@ -140,8 +139,8 @@ use std::{
 };
 
 use kekule::{
-    mmcif::{self, MmcifBlockSource, MmcifWriteOptions},
-    sdf::{self, SdfWriteOptions},
+    mmcif::{self, MmcifBlockSource},
+    sdf,
     structure::Structure,
 };
 
@@ -156,32 +155,24 @@ fn print_structure(label: &str, structure: &Structure) {
 
 fn main() -> Result<(), Box<dyn Error>> {
     // SDF is record-oriented. This example deliberately loads one record.
-    let sdf_record = sdf::records(File::open("ligand.sdf")?, &Default::default())
+    let sdf_record = sdf::records(File::open("ligand.sdf")?)
         .next()
         .expect("SDF has a record")?;
     let sdf_structure = sdf_record.molfile.structure;
     assert!(sdf_structure.topology().is_connected());
     print_structure("SDF structure", &sdf_structure);
-    sdf::write_to(
-        &mut File::create("ligand-copy.sdf")?,
-        [&sdf_structure],
-        SdfWriteOptions::default(),
-    )?;
+    sdf::write_to(File::create("ligand-copy.sdf")?, [&sdf_structure])?;
 
     // mmCIF is block-oriented. `interpret` requires exactly one atom-site block
     // and selects one coordinate model using the default options.
-    let cif_document = mmcif::parse_str(&fs::read_to_string("cofactor.cif")?, Default::default())?;
-    let cif_interpretation = cif_document.interpret(Default::default())?;
+    let cif_document = mmcif::parse(&fs::read_to_string("cofactor.cif")?)?;
+    let cif_interpretation = cif_document.interpret()?;
     let cif_structure = cif_interpretation.structure();
     assert!(cif_structure.topology().is_connected());
     print_structure("mmCIF structure", cif_structure);
     // Writing with the provenance keeps the source entity semantics.
     let block = MmcifBlockSource::from(&cif_interpretation);
-    mmcif::write_to(
-        &mut File::create("cofactor-copy.cif")?,
-        [block],
-        MmcifWriteOptions::default(),
-    )?;
+    mmcif::write_to(File::create("cofactor-copy.cif")?, [block])?;
 
     // Append the cofactor to the ligand's topology, then give the edited
     // structure the cofactor's positions for the atoms it added.
@@ -192,11 +183,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     print_structure("combined structure", &combined);
 
     // Write the combined Structure into mmCIF file
-    mmcif::write_to(
-        &mut File::create("combined.cif")?,
-        [&combined],
-        MmcifWriteOptions::default(),
-    )?;
+    mmcif::write_to(File::create("combined.cif")?, [&combined])?;
 
     Ok(())
 }

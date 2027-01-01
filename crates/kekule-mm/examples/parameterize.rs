@@ -18,12 +18,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             input = arg;
         }
     }
-    let mut molecule = smiles::read(&input, &Default::default())?.topology;
+    let mut molecule = smiles::read(&input)?;
     if molecule.molecule_count() != 1 {
         return Err("supply one connected molecule".into());
     }
     let perception = kekule::perception::Perception::of(&molecule)?;
-    kekule::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default())?;
+    kekule::hydrogens::add_hydrogens(&mut molecule, &perception)?;
     let atoms = molecule.atom_count();
     let model = match directory {
         Some(directory) => NaglModel::load(directory)?,

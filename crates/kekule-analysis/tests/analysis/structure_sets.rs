@@ -10,8 +10,8 @@ use std::sync::{Arc, OnceLock};
 
 use kekule_analysis::alignment::RmsfResult;
 use kekule_analysis::alignment::{
-    self, aligned_rmsd, fitted_rmsd, rmsd, superpose, AlignedRmsdOptions, AlignmentGeometry,
-    AlignmentOptions, Geometries, Pair, Weighting,
+    self, aligned_rmsd_with, fitted_rmsd, rmsd, rmsd_with, superpose, superpose_with,
+    AlignedRmsdOptions, AlignmentGeometry, AlignmentOptions, Geometries, Pair, Weighting,
 };
 use kekule_analysis::clustering::{
     cluster_by_radius, cluster_hierarchical, cluster_k_medoids, AllPairs, Clustering, Cut,
@@ -56,11 +56,7 @@ fn topology() -> Arc<Topology> {
 
 /// A carbon chain of another layout than [`topology`]'s.
 fn another_topology() -> Arc<Topology> {
-    Arc::new(
-        kekule_chem::smiles::read(&"C".repeat(ATOMS), &Default::default())
-            .unwrap()
-            .topology,
-    )
+    Arc::new(kekule_chem::smiles::read(&"C".repeat(ATOMS)).unwrap())
 }
 
 /// A rotation by `angle` radians about the body diagonal (Rodrigues'
@@ -544,26 +540,26 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
     let mut set = fixture.clone();
     let (rmsd, aligned, report) = match index {
         Some(index) => (
-            rmsd(Geometries::new(&set, index), &case.fit, case.options()).unwrap(),
-            aligned_rmsd(
+            rmsd_with(Geometries::new(&set, index), &case.fit, &case.options()).unwrap(),
+            aligned_rmsd_with(
                 Geometries::new(&set, index),
                 &case.fit,
                 &case.measured,
-                case.aligned(),
+                &case.aligned(),
             )
             .unwrap(),
-            superpose(&mut set, index, &case.fit, case.options()).unwrap(),
+            superpose_with(&mut set, index, &case.fit, &case.options()).unwrap(),
         ),
         None => (
-            rmsd(Geometries::new(&set, reference), &case.fit, case.options()).unwrap(),
-            aligned_rmsd(
+            rmsd_with(Geometries::new(&set, reference), &case.fit, &case.options()).unwrap(),
+            aligned_rmsd_with(
                 Geometries::new(&set, reference),
                 &case.fit,
                 &case.measured,
-                case.aligned(),
+                &case.aligned(),
             )
             .unwrap(),
-            superpose(&mut set, reference, &case.fit, case.options()).unwrap(),
+            superpose_with(&mut set, reference, &case.fit, &case.options()).unwrap(),
         ),
     };
     let view = reference.as_structure_view();
@@ -580,25 +576,25 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         assert_close(rmsd[geometry].as_nm(), direct, 1.0e-12);
         assert_eq!(
             rmsd[geometry].as_nm(),
-            alignment::rmsd(Pair::new(&moving, &view), &case.fit, case.options())
+            alignment::rmsd_with(Pair::new(&moving, &view), &case.fit, &case.options())
                 .unwrap()
                 .as_nm()
         );
         // The aligned RMSD is the free kernel's, geometry by geometry.
         assert_eq!(
             aligned[geometry].as_nm(),
-            alignment::aligned_rmsd(
+            alignment::aligned_rmsd_with(
                 Pair::new(&moving, &view),
                 &case.fit,
                 &case.measured,
-                case.aligned()
+                &case.aligned()
             )
             .unwrap()
             .as_nm()
         );
         // Superposing applies each geometry's own fit.
         let applied = report.alignment(geometry).unwrap();
-        let fit = alignment::fit(moving, view, &case.fit, case.options()).unwrap();
+        let fit = alignment::fit_with(moving, view, &case.fit, &case.options()).unwrap();
         assert_eq!(applied, &fit);
         let transform = applied.transform;
         let after = nanometers(&set, geometry);
@@ -661,20 +657,24 @@ fn structure_set_alignments_match_each_geometry_fitted_alone() {
             fixture.len(),
         ));
         assert_eq!(
-            analysis_kind(rmsd(Geometries::new(&set, 9), &case.fit, case.options())),
-            out_of_range.clone()
-        );
-        assert_eq!(
-            analysis_kind(aligned_rmsd(
+            analysis_kind(rmsd_with(
                 Geometries::new(&set, 9),
                 &case.fit,
-                &case.measured,
-                case.aligned()
+                &case.options()
             )),
             out_of_range.clone()
         );
         assert_eq!(
-            analysis_kind(superpose(&mut set, 9, &case.fit, case.options())),
+            analysis_kind(aligned_rmsd_with(
+                Geometries::new(&set, 9),
+                &case.fit,
+                &case.measured,
+                &case.aligned()
+            )),
+            out_of_range.clone()
+        );
+        assert_eq!(
+            analysis_kind(superpose_with(&mut set, 9, &case.fit, &case.options())),
             out_of_range
         );
         assert_eq!(geometries(&set), geometries(&fixture));
@@ -687,10 +687,10 @@ fn structure_set_alignment_covers_every_geometry_and_keeps_the_times() {
     let mut set = trajectory();
     let atoms = all(set.shared_topology());
     let before = annotations(&set);
-    let report = superpose(&mut set, 0, &atoms, Default::default()).unwrap();
+    let report = superpose(&mut set, 0, &atoms).unwrap();
     assert_eq!(report.len(), 8);
     assert_eq!(annotations(&set), before);
-    let rmsd = rmsd(Geometries::new(&set, 0), &atoms, Default::default()).unwrap();
+    let rmsd = rmsd(Geometries::new(&set, 0), &atoms).unwrap();
     assert_eq!(rmsd.len(), 8);
 
     // A geometry no fit succeeds to fails the fit and changes nothing.
@@ -702,7 +702,7 @@ fn structure_set_alignment_covers_every_geometry_and_keeps_the_times() {
         .unwrap();
     let before = geometries(&broken);
     assert_eq!(
-        item_failure(superpose(&mut broken, 6, &atoms, Default::default()), 0).kind(),
+        item_failure(superpose(&mut broken, 6, &atoms), 0).kind(),
         &AnalysisErrorKind::DegenerateGeometry {
             geometry: AlignmentGeometry::Reference,
         }
@@ -914,14 +914,8 @@ impl Clustered<'_> {
     }
 
     fn by_radius(&self, radius: f64, atoms: &AtomSelection) -> Result<Grouped, AnalysisError> {
-        cluster_by_radius(
-            self.set,
-            Length::from_nm(radius),
-            atoms,
-            self.weights,
-            Default::default(),
-        )
-        .map(|clustering| self.grouped(&clustering))
+        cluster_by_radius(self.set, Length::from_nm(radius), atoms, self.weights)
+            .map(|clustering| self.grouped(&clustering))
     }
 
     fn matrix(&self, atoms: &AtomSelection) -> DistanceMatrix {
@@ -929,7 +923,7 @@ impl Clustered<'_> {
         if let Some(weights) = self.weights {
             pairs = pairs.indices(samples(weights));
         }
-        fitted_rmsd(pairs, atoms, Default::default()).unwrap()
+        fitted_rmsd(pairs, atoms).unwrap()
     }
 
     fn hierarchical(&self, matrix: &DistanceMatrix, linkage: Linkage, cut: Cut) -> Grouped {
@@ -951,15 +945,10 @@ impl Clustered<'_> {
 /// The fitted RMSD in nanometres between two geometries of `set`, the first
 /// moving.
 fn fitted(set: &StructureSet, moving: usize, reference: usize, atoms: &AtomSelection) -> f64 {
-    alignment::fit(
-        set.get(moving).unwrap(),
-        set.get(reference).unwrap(),
-        atoms,
-        Default::default(),
-    )
-    .unwrap()
-    .rmsd
-    .as_nm()
+    alignment::fit(set.get(moving).unwrap(), set.get(reference).unwrap(), atoms)
+        .unwrap()
+        .rmsd
+        .as_nm()
 }
 
 /// Leader clustering as documented, one fit at a time: members in
@@ -1078,7 +1067,6 @@ fn clusterings(
                 subject.set.get(members[first]).unwrap(),
                 subject.set.get(members[second]).unwrap(),
                 &atoms,
-                Default::default(),
             )
             .unwrap();
             assert_eq!(matrix.get(first, second), Some(fit.rmsd));
@@ -1180,12 +1168,7 @@ fn structure_set_clusterings_follow_their_definitions() {
     clusterings(&subject, &parity, &weight_order);
 
     let atoms = all(set.shared_topology());
-    let matrix = fitted_rmsd(
-        AllPairs::new(&set).indices(samples(&weights)),
-        &atoms,
-        Default::default(),
-    )
-    .unwrap();
+    let matrix = fitted_rmsd(AllPairs::new(&set).indices(samples(&weights)), &atoms).unwrap();
     assert_eq!(
         analysis_kind(cluster_k_medoids(&set, &matrix, Some(&weights), 0)),
         AnalysisErrorKind::InvalidClusterCount {
@@ -1213,8 +1196,7 @@ fn structure_set_clusterings_follow_their_definitions() {
         "The distance matrix covers 8 members, but there are 3 to cluster."
     );
     let radius = Length::from_nm(0.1);
-    let refusal = cluster_by_radius(&smaller, radius, &atoms, Some(&weights), Default::default())
-        .unwrap_err();
+    let refusal = cluster_by_radius(&smaller, radius, &atoms, Some(&weights)).unwrap_err();
     assert_eq!(
         refusal.to_string(),
         "There are 8 log weights, but the structure set has 3 geometries."
@@ -1255,21 +1237,10 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
     };
     assert!(clustered == clusterings(&alone, &parity, &weight_order));
     let atoms = all(set.shared_topology());
-    let matrix = fitted_rmsd(
-        AllPairs::new(&set).indices(samples(&weights)),
-        &atoms,
-        Default::default(),
-    )
-    .unwrap();
+    let matrix = fitted_rmsd(AllPairs::new(&set).indices(samples(&weights)), &atoms).unwrap();
     assert_eq!(matrix.member_count(), 5);
     // Entry (0, 1) is between the first two samples, geometries 2 and 3.
-    let fit = alignment::fit(
-        set.get(2).unwrap(),
-        set.get(3).unwrap(),
-        &atoms,
-        Default::default(),
-    )
-    .unwrap();
+    let fit = alignment::fit(set.get(2).unwrap(), set.get(3).unwrap(), &atoms).unwrap();
     let distance = matrix.get(0, 1).unwrap().as_nm();
     assert!((distance - fit.rmsd.as_nm()).abs() < 1.0e-12);
 
@@ -1315,8 +1286,7 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
     assert_eq!(
         fitted_rmsd(
             AllPairs::new(&broken(&[4])).indices(samples(&weights)),
-            &atoms,
-            Default::default()
+            &atoms
         ),
         Ok(matrix.clone())
     );
@@ -1324,11 +1294,7 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
     let broken = broken(&[4, 5]);
     assert_eq!(
         pair_rmsd_failure(
-            fitted_rmsd(
-                AllPairs::new(&broken).indices(samples(&weights)),
-                &atoms,
-                Default::default()
-            ),
+            fitted_rmsd(AllPairs::new(&broken).indices(samples(&weights)), &atoms),
             2,
             5
         )
@@ -1338,13 +1304,9 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
         }
     );
     assert_eq!(
-        fitted_rmsd(
-            AllPairs::new(&broken).indices(samples(&weights)),
-            &atoms,
-            Default::default()
-        )
-        .unwrap_err()
-        .to_string(),
+        fitted_rmsd(AllPairs::new(&broken).indices(samples(&weights)), &atoms)
+            .unwrap_err()
+            .to_string(),
         "Cannot measure the RMSD of geometries 2 and 5."
     );
     // The heaviest sample, geometry 5, leads; geometry 3, visited next, fails
@@ -1355,8 +1317,7 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
                 &broken,
                 Length::from_nm(0.05),
                 &atoms,
-                Some(&weights),
-                Default::default()
+                Some(&weights)
             )),
             3
         )
@@ -1371,7 +1332,7 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
 fn hierarchical_clusters_of_a_trajectory_group_frames_by_shape() {
     let set = trajectory();
     let atoms = all(set.shared_topology());
-    let matrix = fitted_rmsd(AllPairs::new(&set), &atoms, Default::default()).unwrap();
+    let matrix = fitted_rmsd(AllPairs::new(&set), &atoms).unwrap();
     assert_eq!(matrix.member_count(), 8);
     let clusters =
         cluster_hierarchical(&set, &matrix, None, Linkage::Average, Cut::Count(2)).unwrap();

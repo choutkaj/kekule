@@ -19,9 +19,9 @@
 //! use kekule_traj::{io::read_structure_set, periodic::unwrap_trajectory};
 //! use kekule::{mmcif, topology::AtomSelection};
 //!
-//! let document = mmcif::parse_str(&std::fs::read_to_string("system.cif")?, Default::default())?;
-//! let topology = document.interpret(Default::default())?.into_topology();
-//! let mut trajectory = read_structure_set("trajectory.xtc", topology.clone(), Default::default())?;
+//! let document = mmcif::parse(&std::fs::read_to_string("system.cif")?)?;
+//! let topology = document.interpret()?.into_topology();
+//! let mut trajectory = read_structure_set("trajectory.xtc", topology.clone())?;
 //! periodic::make_molecules_whole(&mut trajectory)?;
 //!
 //! // A continuous path through time, retaining the initial molecular images.
@@ -31,7 +31,7 @@
 //! // A separate per-frame view with molecules centered around selected anchors.
 //! let anchors = AtomSelection::all(topology.clone()); // Or select the solute's atoms.
 //! periodic::image_molecules(&mut trajectory, &anchors)?;
-//! superpose(&mut trajectory, 0, &anchors, Default::default())?;
+//! superpose(&mut trajectory, 0, &anchors)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -41,9 +41,9 @@
 //! use kekule::mmcif;
 //! use kekule::structure::periodic::MoleculeImager;
 //! use kekule_traj::{io::open_trajectory, periodic::TrajectoryUnwrapper, TrajectoryReader};
-//! let topology = mmcif::parse_str(&std::fs::read_to_string("system.cif")?, Default::default())?
-//!     .interpret(Default::default())?.into_topology();
-//! let mut reader = open_trajectory("trajectory.xtc", topology.clone(), Default::default())?;
+//! let topology = mmcif::parse(&std::fs::read_to_string("system.cif")?)?
+//!     .interpret()?.into_topology();
+//! let mut reader = open_trajectory("trajectory.xtc", topology.clone())?;
 //! let mut frame = kekule::structure::Geometry::default();
 //! let imager = MoleculeImager::new(topology.clone());
 //! let mut unwrapper = TrajectoryUnwrapper::new(topology);

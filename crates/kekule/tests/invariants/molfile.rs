@@ -78,9 +78,9 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
         for (format, written) in [
             (
                 "V2000",
-                molfile::write(
+                molfile::write_with(
                     &structure,
-                    MolfileWriteOptions {
+                    &MolfileWriteOptions {
                         version: MolfileWriteVersion::V2000,
                         ..MolfileWriteOptions::default()
                     },
@@ -89,9 +89,9 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
             ),
             (
                 "V3000",
-                molfile::write(
+                molfile::write_with(
                     &structure,
-                    MolfileWriteOptions {
+                    &MolfileWriteOptions {
                         version: MolfileWriteVersion::V3000,
                         ..MolfileWriteOptions::default()
                     },
@@ -100,7 +100,7 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
             ),
             (
                 "SDF",
-                sdf::write([&structure], Default::default()).map_err(|error| error.to_string()),
+                sdf::write([&structure]).map_err(|error| error.to_string()),
             ),
         ] {
             let must_reject = unspecified_spin || (format == "V2000" && !v2000_fits);
@@ -120,13 +120,11 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
         let expected_labels = cip_labels(&sample.molecule, &mut expected);
         for (format, text) in outputs {
             let reread = if format == "SDF" {
-                sdf::read(&text, &Default::default())
+                sdf::read_record(&text)
                     .map(|record| record.molfile.structure)
                     .map_err(|e| e.to_string())
             } else {
-                molfile::read(&text, &Default::default())
-                    .map(|read| read.structure)
-                    .map_err(|e| e.to_string())
+                molfile::read(&text).map_err(|e| e.to_string())
             };
             let reread = match reread {
                 Ok(structure) => structure,

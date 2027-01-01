@@ -36,6 +36,8 @@ impl<W: Write + Seek> DcdWriter<W> {
     /// A writer of `topology` frames that writes the header at the stream's
     /// current position.
     ///
+    /// Uses the default options; [`Self::new_with`] takes others.
+    ///
     /// # Errors
     ///
     /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when the step
@@ -44,12 +46,20 @@ impl<W: Write + Seek> DcdWriter<W> {
     /// when the topology has no atoms, [`TrajectoryIoErrorKind::LimitExceeded`]
     /// when the atom count exceeds `i32::MAX` or scratch cannot be reserved,
     /// and [`TrajectoryIoErrorKind::Io`] when writing the header fails.
-    pub fn new(
+    pub fn new(writer: W, topology: impl Into<Arc<Topology>>) -> Result<Self, TrajectoryIoError> {
+        Self::new_with(writer, topology, &Default::default())
+    }
+
+    /// [`Self::new`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn new_with(
         writer: W,
         topology: impl Into<Arc<Topology>>,
-        options: impl Into<TrajectoryWriteOptions>,
+        options: &TrajectoryWriteOptions,
     ) -> Result<Self, TrajectoryIoError> {
-        let options = options.into();
         let source_label = options.stream_label(FORMAT);
         Self::open(writer, topology.into(), options.dcd_options, source_label)
     }

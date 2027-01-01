@@ -443,7 +443,7 @@ impl PairFits<'_, '_> {
 /// use kekule::topology::AtomSelection;
 /// use kekule::units::Length;
 ///
-/// let topology = kekule::smiles::read("CCO", &Default::default())?.topology;
+/// let topology = kekule::smiles::read("CCO")?;
 /// let mut set = StructureSet::new(topology.clone());
 /// for stretch in [1.0, 1.0, 1.01, 1.3, 1.31] {
 ///     let points = [
@@ -459,7 +459,7 @@ impl PairFits<'_, '_> {
 ///
 /// let atoms = AtomSelection::all(topology);
 /// let pairs = AllPairs::new(&set).indices(weighted);
-/// let matrix = fitted_rmsd(pairs, &atoms, Default::default())?;
+/// let matrix = fitted_rmsd(pairs, &atoms)?;
 /// assert_eq!(matrix.member_count(), 4);
 /// let cut = Cut::Height(Length::from_angstrom(0.1));
 /// let clustering =

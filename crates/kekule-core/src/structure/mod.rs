@@ -57,7 +57,7 @@
 //! use kekule::structure::{Structure, Positions};
 //!
 //! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.125, 0.0, 0.0)])?;
-//! let structure = Structure::new(smiles::read("CO", &Default::default())?.topology, positions)?;
+//! let structure = Structure::new(smiles::read("CO")?, positions)?;
 //! assert_eq!(structure.atom_count(), 2);
 //! let oxygen = structure.topology().atom_ids().nth(1).unwrap();
 //! let position = structure.position(oxygen).unwrap();
@@ -73,7 +73,7 @@
 //! ```
 //! use kekule::{smiles, math::Point3, structure::{Structure, Positions, DihedralEdit},
 //!     units::{Angle, Length}};
-//! let topology = smiles::read("CCCC", &Default::default())?.topology;
+//! let topology = smiles::read("CCCC")?;
 //! let positions = Positions::from_angstrom([
 //!     Point3::new(0.0, 1.0, 0.0), Point3::origin(),
 //!     Point3::new(1.5, 0.0, 0.0), Point3::new(1.5, 1.0, 1.0),

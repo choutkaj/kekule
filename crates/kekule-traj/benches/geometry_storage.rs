@@ -42,8 +42,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let cif_path = arguments
         .next()
         .ok_or("supply an external mmCIF model, and optionally its XTC trajectory")?;
-    let structure = mmcif::parse_str(&std::fs::read_to_string(cif_path)?, Default::default())?
-        .interpret(Default::default())?
+    let structure = mmcif::parse(&std::fs::read_to_string(cif_path)?)?
+        .interpret()?
         .into_structure();
     // A structure without a cell, such as a crystal structure of another
     // space group than P1, gets a box 1 nm longer than its extent on every
@@ -66,7 +66,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let mut writer = create_trajectory_stream_writer(
                 file,
                 Arc::clone(&topology),
-                TrajectoryWriteOptions {
+                &TrajectoryWriteOptions {
                     source_label: Some("bench.xtc".into()),
                     ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
                 },
@@ -86,7 +86,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>> {
-    let mut reader = open_indexed_trajectory(path, Arc::clone(topology), Default::default())?;
+    let mut reader = open_indexed_trajectory(path, Arc::clone(topology))?;
     let frames = reader.frame_count().ok_or("the trajectory has no index")?;
     let reads = frames * PASSES;
     let per_frame = |start: Instant| start.elapsed().as_secs_f64() * 1.0e6 / reads as f64;
@@ -101,7 +101,7 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
     }
     let raw = per_frame(start);
 
-    let trajectory = open_indexed_trajectory(path, Arc::clone(topology), Default::default())
+    let trajectory = open_indexed_trajectory(path, Arc::clone(topology))
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)?;
     let start = Instant::now();
     for _ in 0..PASSES {
@@ -138,12 +138,7 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
         for index in 0..frames {
             reader.read_frame(index, &mut buffer)?;
             imager.make_whole(index, &mut buffer)?;
-            let alignment = fit(
-                StructureView::new(topology, &buffer)?,
-                reference,
-                &atoms,
-                Default::default(),
-            )?;
+            let alignment = fit(StructureView::new(topology, &buffer)?, reference, &atoms)?;
             buffer.apply_rigid_transform(&alignment.transform)?;
             black_box(buffer.positions().len());
         }
@@ -156,12 +151,7 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
         for index in 0..frames {
             let mut geometry = trajectory.read(index)?;
             imager.make_whole(index, &mut geometry)?;
-            let alignment = fit(
-                StructureView::new(topology, &geometry)?,
-                reference,
-                &atoms,
-                Default::default(),
-            )?;
+            let alignment = fit(StructureView::new(topology, &geometry)?, reference, &atoms)?;
             geometry.apply_rigid_transform(&alignment.transform)?;
             black_box(geometry.positions().len());
         }

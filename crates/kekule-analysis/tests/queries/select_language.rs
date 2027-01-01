@@ -29,8 +29,7 @@ use kekule_io::mmcif;
 use super::support::{fixture, on_threads};
 
 fn parse(text: &str) -> SelectionExpr {
-    select::parse(text, SelectParseOptions::default())
-        .unwrap_or_else(|error| panic!("{text:?}: {error}"))
+    select::parse(text).unwrap_or_else(|error| panic!("{text:?}: {error}"))
 }
 
 fn host_options() -> SelectParseOptions {
@@ -129,7 +128,7 @@ fn canonical_printing_normalizes_and_round_trips() {
         assert_eq!(reparsed, expression, "{input:?}");
         assert_eq!(reparsed.to_string(), canonical, "{input:?}");
     }
-    let hosted = select::parse("displayed and not selected", host_options()).unwrap();
+    let hosted = select::parse_with("displayed and not selected", &host_options()).unwrap();
     assert_eq!(hosted.to_string(), "displayed and not selected");
     let terms = hosted
         .host_terms()
@@ -166,7 +165,7 @@ fn parse_errors_are_typed_and_located() {
         ("property \"a b\" 1 to 2 nm", DiagnosticKind::Syntax, 22..24),
     ];
     for (input, kind, span) in cases {
-        let error = select::parse(input, SelectParseOptions::default()).unwrap_err();
+        let error = select::parse(input).unwrap_err();
         assert_eq!(error.format(), Format::Selection, "{input:?}");
         assert_eq!(error.kind(), kind, "{input:?}: {error}");
         assert_eq!(error.span(), Some(span.clone()), "{input:?}: {error}");
@@ -174,19 +173,19 @@ fn parse_errors_are_typed_and_located() {
         assert_eq!(location.column(), Some(span.start + 1), "{input:?}");
     }
     let deep = format!("{}all", "not ".repeat(300));
-    let error = select::parse(&deep, SelectParseOptions::default()).unwrap_err();
+    let error = select::parse(&deep).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
-    assert!(select::parse(
+    assert!(select::parse_with(
         "all",
-        SelectParseOptions {
+        &SelectParseOptions {
             host_keywords: ["and"].map(String::from).into(),
             ..SelectParseOptions::default()
         }
     )
     .is_err());
-    assert!(select::parse(
+    assert!(select::parse_with(
         "all",
-        SelectParseOptions {
+        &SelectParseOptions {
             host_keywords: ["two words"].map(String::from).into(),
             ..SelectParseOptions::default()
         }
@@ -194,17 +193,17 @@ fn parse_errors_are_typed_and_located() {
     .is_err());
     // Values print bare unless they are lower-case words, so a host keyword
     // with an upper-case letter or a digit could read back as a value.
-    assert!(select::parse(
+    assert!(select::parse_with(
         "all",
-        SelectParseOptions {
+        &SelectParseOptions {
             host_keywords: ["Shown"].map(String::from).into(),
             ..SelectParseOptions::default()
         }
     )
     .is_err());
-    assert!(select::parse(
+    assert!(select::parse_with(
         "all",
-        SelectParseOptions {
+        &SelectParseOptions {
             host_keywords: ["set2"].map(String::from).into(),
             ..SelectParseOptions::default()
         }
@@ -214,9 +213,9 @@ fn parse_errors_are_typed_and_located() {
 
 fn structure(name: &str) -> Structure {
     let text = std::fs::read_to_string(fixture(name)).unwrap();
-    mmcif::parse_str(&text, Default::default())
+    mmcif::parse(&text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
@@ -231,9 +230,9 @@ fn backbone_and_sidechain_take_force_field_terminal_oxygens() {
     // Crambin's C terminus, ASN 46, under PDB, CHARMM, and GROMACS names:
     // `O` is `OT1` or `OC1`, and `OXT` is `OT2` or `OC2`.
     let text = std::fs::read_to_string(fixture("pdb/1CRN.pdb")).unwrap();
-    let source = kekule_io::pdb::parse_str(&text, Default::default())
+    let source = kekule_io::pdb::parse(&text)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure();
     let names = |o: &str, oxt: &str, expression: &str| {
@@ -258,7 +257,7 @@ fn backbone_and_sidechain_take_force_field_terminal_oxygens() {
         }
         let (edited, map) = editor.finish().unwrap();
         let structure = source.edited(edited, &map, &[]).unwrap();
-        let selected = parse(expression).evaluate_structure(&structure, Default::default());
+        let selected = parse(expression).evaluate_structure(&structure);
         let topology = structure.topology();
         let mut names = selected
             .unwrap()
@@ -609,7 +608,7 @@ fn sam_with(records: &str) -> Structure {
     let start = text.find("\nSAM\n").unwrap() + 1;
     let end = start + text[start..].find("M  END").unwrap();
     let text = format!("{}{records}{}", &text[..end], &text[end..]);
-    let mut structure = kekule_io::sdf::records(text.as_bytes(), &Default::default())
+    let mut structure = kekule_io::sdf::records(text.as_bytes())
         .map(Result::unwrap)
         .find(|record| record.molfile.title == "SAM")
         .unwrap()
@@ -1121,9 +1120,9 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
             .filter_map(|(index, member)| member.then_some(index))
             .collect::<Vec<_>>();
         let selected = parse(expression)
-            .evaluate_structure(
+            .evaluate_structure_with(
                 structure,
-                SelectEvaluateOptions {
+                &SelectEvaluateOptions {
                     perception: Some(perception),
                     ..SelectEvaluateOptions::default()
                 },
@@ -1172,7 +1171,7 @@ fn expansion_terms_select_what_atom_selection_expansions_select() {
     let topology = structure.shared_topology();
     let evaluate = |text: &str| {
         parse(text)
-            .evaluate(topology.clone(), SelectEvaluateOptions::default())
+            .evaluate(topology.clone())
             .unwrap_or_else(|error| panic!("{text:?}: {error}"))
     };
     for inner in [
@@ -1200,7 +1199,7 @@ fn topology_evaluation_reports_terms_that_need_more() {
     let structure = structure("mmcif/1CRN.cif");
     let topology = structure.shared_topology();
     let error = parse("protein and within 5 of name SG")
-        .evaluate(topology.clone(), SelectEvaluateOptions::default())
+        .evaluate(topology.clone())
         .unwrap_err();
     assert!(matches!(
         error.kind(),
@@ -1209,30 +1208,24 @@ fn topology_evaluation_reports_terms_that_need_more() {
     assert_eq!(error.span(), Some(12..31));
     assert!(matches!(
         parse("bfactor > 10")
-            .evaluate(topology.clone(), SelectEvaluateOptions::default())
+            .evaluate(topology.clone())
             .map_err(|error| error.kind().clone()),
         Err(AnalysisErrorKind::RequiresStructure { .. })
     ));
-    let unperceived = smiles::read("c1ccccc1O", &Default::default())
-        .unwrap()
-        .topology;
-    let error = parse("aromatic")
-        .evaluate(unperceived.clone(), SelectEvaluateOptions::default())
-        .unwrap_err();
+    let unperceived = smiles::read("c1ccccc1O").unwrap();
+    let error = parse("aromatic").evaluate(unperceived.clone()).unwrap_err();
     assert!(matches!(
         error.kind(),
         AnalysisErrorKind::MissingPerception { .. }
     ));
     assert!(matches!(
         parse("smarts \"cO\"")
-            .evaluate(unperceived, SelectEvaluateOptions::default())
+            .evaluate(unperceived)
             .map_err(|error| error.kind().clone()),
         Err(AnalysisErrorKind::SmartsMatch { .. })
     ));
     // Topology-only terms need no structure.
-    let names = parse("name SG")
-        .evaluate(topology, SelectEvaluateOptions::default())
-        .unwrap();
+    let names = parse("name SG").evaluate(topology).unwrap();
     assert_eq!(names.len(), 6);
 }
 
@@ -1243,9 +1236,9 @@ fn value_lists_select_what_any_of_their_values_selects() {
     let atoms = reference_atoms(&structure, &structure_perception);
     let evaluate = |text: &str| {
         parse(text)
-            .evaluate_structure(
+            .evaluate_structure_with(
                 &structure,
-                SelectEvaluateOptions {
+                &SelectEvaluateOptions {
                     perception: Some(&structure_perception),
                     ..SelectEvaluateOptions::default()
                 },
@@ -1316,8 +1309,7 @@ fn value_lists_select_what_any_of_their_values_selects() {
 fn boolean_terms_skip_nothing_that_could_fail() {
     let structure = structure("mmcif/1CRN.cif");
     let topology = structure.shared_topology();
-    let on_topology =
-        |text: &str| parse(text).evaluate(topology.clone(), SelectEvaluateOptions::default());
+    let on_topology = |text: &str| parse(text).evaluate(topology.clone());
     // Terms that need a structure still fail once the result is settled.
     for text in [
         "none and bfactor > 10",
@@ -1333,18 +1325,16 @@ fn boolean_terms_skip_nothing_that_could_fail() {
             "{text}"
         );
     }
-    let unperceived = smiles::read("c1ccccc1O", &Default::default())
-        .unwrap()
-        .topology;
+    let unperceived = smiles::read("c1ccccc1O").unwrap();
     assert!(matches!(
         parse("none and aromatic")
-            .evaluate(unperceived.clone(), SelectEvaluateOptions::default())
+            .evaluate(unperceived.clone())
             .map_err(|error| error.kind().clone()),
         Err(AnalysisErrorKind::MissingPerception { .. })
     ));
     assert!(matches!(
         parse("all or property charge > 0")
-            .evaluate(unperceived, SelectEvaluateOptions::default())
+            .evaluate(unperceived)
             .map_err(|error| error.kind().clone()),
         Err(AnalysisErrorKind::UnknownProperty { .. })
     ));
@@ -1360,17 +1350,13 @@ fn boolean_terms_skip_nothing_that_could_fail() {
 
 #[test]
 fn chemistry_terms_read_supplied_perception() {
-    let topology = Arc::new(
-        smiles::read("c1ccccc1CC(=O)[OH].[Na+]", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(smiles::read("c1ccccc1CC(=O)[OH].[Na+]").unwrap());
     let perception = Perception::of(&topology).unwrap();
     let count = |text: &str| {
         parse(text)
-            .evaluate(
+            .evaluate_with(
                 topology.clone(),
-                SelectEvaluateOptions {
+                &SelectEvaluateOptions {
                     perception: Some(&perception),
                     ..SelectEvaluateOptions::default()
                 },
@@ -1390,25 +1376,14 @@ fn chemistry_terms_read_supplied_perception() {
 
 #[test]
 fn hydrogen_terms_distinguish_polar_hydrogens() {
-    let topology = Arc::new(
-        smiles::read("[H]OC([H])([H])N([H])[H]", &Default::default())
-            .unwrap()
-            .topology,
-    );
-    let count = |text: &str| {
-        parse(text)
-            .evaluate(topology.clone(), SelectEvaluateOptions::default())
-            .unwrap()
-            .len()
-    };
+    let topology = Arc::new(smiles::read("[H]OC([H])([H])N([H])[H]").unwrap());
+    let count = |text: &str| parse(text).evaluate(topology.clone()).unwrap().len();
     assert_eq!(count("hydrogen"), 5);
     assert_eq!(count("polar_hydrogen"), 3);
     assert_eq!(count("heavy"), 3);
     assert_eq!(count("bonded to element O"), 2);
     // The selection and the topology agree on which hydrogens are polar.
-    let selected = parse("polar_hydrogen")
-        .evaluate(topology.clone(), SelectEvaluateOptions::default())
-        .unwrap();
+    let selected = parse("polar_hydrogen").evaluate(topology.clone()).unwrap();
     let polar = topology
         .atom_ids()
         .filter(|&atom| topology.is_polar_hydrogen(atom))
@@ -1419,17 +1394,8 @@ fn hydrogen_terms_distinguish_polar_hydrogens() {
 
 #[test]
 fn polar_hydrogen_takes_thiol_hydrogens() {
-    let topology = Arc::new(
-        smiles::read("[H]SC([H])([H])[H]", &Default::default())
-            .unwrap()
-            .topology,
-    );
-    let select = |text: &str| {
-        parse(text)
-            .evaluate(topology.clone(), SelectEvaluateOptions::default())
-            .unwrap()
-            .len()
-    };
+    let topology = Arc::new(smiles::read("[H]SC([H])([H])[H]").unwrap());
+    let select = |text: &str| parse(text).evaluate(topology.clone()).unwrap().len();
     assert_eq!(select("hydrogen"), 4);
     assert_eq!(select("polar_hydrogen"), 1);
     assert_eq!(select("polar_hydrogen and bonded to element S"), 1);
@@ -1438,7 +1404,7 @@ fn polar_hydrogen_takes_thiol_hydrogens() {
 
 #[test]
 fn properties_compare_in_their_own_units_and_scopes() {
-    let mut topology = smiles::read("CCO", &Default::default()).unwrap().topology;
+    let mut topology = smiles::read("CCO").unwrap();
     let key = |name: &str| String::from(name);
     {
         let mut properties = topology.properties_mut();
@@ -1480,7 +1446,7 @@ fn properties_compare_in_their_own_units_and_scopes() {
     }
     let indices = |text: &str| {
         parse(text)
-            .evaluate(topology.clone(), SelectEvaluateOptions::default())
+            .evaluate(topology.clone())
             .unwrap_or_else(|error| panic!("{text}: {error}"))
             .indices()
             .iter()
@@ -1498,11 +1464,7 @@ fn properties_compare_in_their_own_units_and_scopes() {
     assert_eq!(indices("property id 9007199254740992"), [0]);
     assert_eq!(indices("property id < -2.5"), [2]);
     assert_eq!(indices("property id > 9007199254740992.5"), [1]);
-    let error = |text: &str| {
-        parse(text)
-            .evaluate(topology.clone(), SelectEvaluateOptions::default())
-            .unwrap_err()
-    };
+    let error = |text: &str| parse(text).evaluate(topology.clone()).unwrap_err();
     assert!(matches!(
         error("property missing 1").kind(),
         AnalysisErrorKind::UnknownProperty { .. }
@@ -1519,7 +1481,7 @@ fn properties_compare_in_their_own_units_and_scopes() {
         "property radius > 1.6 A",
         "property tag 1 nm",
     ] {
-        let error = select::parse(text, SelectParseOptions::default()).unwrap_err();
+        let error = select::parse(text).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Syntax, "{text}");
         assert!(
             error.to_string().ends_with(
@@ -1555,7 +1517,7 @@ impl SelectionResolver for Resolver {
             ))),
             (HostTermKind::Reference, "9", _) => Ok(HostValue::Points(self.other.clone())),
             (HostTermKind::Reference, "foreign", _) => Ok(HostValue::Atoms(AtomSelection::all(
-                smiles::read("C", &Default::default()).unwrap().topology,
+                smiles::read("C").unwrap(),
             ))),
             _ => Err(HostTermError::new(format!("unknown {}", term.text()))),
         }
@@ -1564,7 +1526,7 @@ impl SelectionResolver for Resolver {
 
 #[test]
 fn host_terms_resolve_atoms_and_points_across_objects() {
-    let topology = Arc::new(smiles::read("C.C.C", &Default::default()).unwrap().topology);
+    let topology = Arc::new(smiles::read("C.C.C").unwrap());
     let points = vec![
         Point3::new(0.0, 0.0, 0.0),
         Point3::new(10.0, 0.0, 0.0),
@@ -1581,9 +1543,9 @@ fn host_terms_resolve_atoms_and_points_across_objects() {
         ..SelectEvaluateOptions::default()
     };
     let indices = |text: &str| {
-        select::parse(text, host_options())
+        select::parse_with(text, &host_options())
             .unwrap()
-            .evaluate_structure(&structure, options)
+            .evaluate_structure_with(&structure, &options)
             .unwrap_or_else(|error| panic!("{text}: {error}"))
             .indices()
             .iter()
@@ -1597,9 +1559,9 @@ fn host_terms_resolve_atoms_and_points_across_objects() {
     assert_eq!(indices("within 11 of $first"), [0, 1]);
 
     let error = |text: &str, options| {
-        select::parse(text, host_options())
+        select::parse_with(text, &host_options())
             .unwrap()
-            .evaluate_structure(&structure, options)
+            .evaluate_structure_with(&structure, &options)
             .unwrap_err()
     };
     assert!(matches!(
@@ -1649,7 +1611,8 @@ impl Scene<'_> {
 
     fn select(&self, text: &str) -> Result<Vec<usize>, AnalysisError> {
         let options = self.options();
-        let selection = parse(text).evaluate_structure(&self.structures[self.current], options)?;
+        let selection =
+            parse(text).evaluate_structure_with(&self.structures[self.current], &options)?;
         Ok(selection
             .indices()
             .iter()
@@ -1686,7 +1649,7 @@ impl SelectionResolver for Scene<'_> {
             };
             let options = scene.options();
             let atoms = reference
-                .evaluate_structure(structure, options)
+                .evaluate_structure_with(structure, &options)
                 .map_err(|error| {
                     HostTermError::new(format!("evaluating on structure {index} failed"))
                         .with_source(error)
@@ -1723,9 +1686,7 @@ fn within_measures_against_structures_the_resolver_holds() {
     // as separate structures.
     let complex = structure("mmcif/1AKE.cif");
     let part = |text: &str| {
-        let atoms = parse(text)
-            .evaluate_structure(&complex, SelectEvaluateOptions::default())
-            .unwrap();
+        let atoms = parse(text).evaluate_structure(&complex).unwrap();
         (complex.subset(&atoms).unwrap(), atoms)
     };
     let (receptor, protein) = part("protein");
@@ -1739,7 +1700,7 @@ fn within_measures_against_structures_the_resolver_holds() {
     // The subset keeps the protein atoms in dense order.
     let in_complex = |text: &str| {
         parse(text)
-            .evaluate_structure(&complex, SelectEvaluateOptions::default())
+            .evaluate_structure(&complex)
             .unwrap()
             .indices()
             .iter()
@@ -1773,7 +1734,7 @@ fn within_measures_against_structures_the_resolver_holds() {
     // Without reference points, the receptor alone holds no ligand.
     let evaluate = |options| {
         parse("within 5 of ligand")
-            .evaluate_structure(&structures[0], options)
+            .evaluate_structure_with(&structures[0], &options)
             .unwrap()
     };
     assert!(evaluate(SelectEvaluateOptions::default()).is_empty());
@@ -1804,7 +1765,7 @@ impl SharedScene<'_> {
             ..SelectEvaluateOptions::default()
         };
         parse(text)
-            .evaluate_structure(&self.structures[self.current], options)
+            .evaluate_structure_with(&self.structures[self.current], &options)
             .unwrap_or_else(|error| panic!("{text}: {error}"))
             .indices()
             .iter()
@@ -1838,7 +1799,9 @@ impl SelectionResolver for SharedScene<'_> {
                 resolver: Some(&scene),
                 ..SelectEvaluateOptions::default()
             };
-            let atoms = reference.evaluate_structure(structure, options).unwrap();
+            let atoms = reference
+                .evaluate_structure_with(structure, &options)
+                .unwrap();
             let positions: &[Point3] = structure.positions().values();
             points.extend(atoms.indices().iter().map(|atom| positions[atom.index()]));
         }
@@ -1854,9 +1817,7 @@ fn shared_reference_points_select_what_per_structure_points_select() {
     // the ligands, and the water.
     let complex = structure("mmcif/1AKE.cif");
     let part = |text: &str| {
-        let atoms = parse(text)
-            .evaluate_structure(&complex, SelectEvaluateOptions::default())
-            .unwrap();
+        let atoms = parse(text).evaluate_structure(&complex).unwrap();
         complex.subset(&atoms).unwrap()
     };
     let structures = [
@@ -1918,9 +1879,7 @@ fn shared_reference_points_select_what_per_structure_points_select() {
 
 #[test]
 fn shared_host_points_measure_each_cutoff_exactly() {
-    let topology = smiles::read("C.C.C.C", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read("C.C.C.C").unwrap();
     let points = (0..4)
         .map(|index| Point3::new(f64::from(index), 0.5 * f64::from(index), 0.0))
         .collect::<Vec<_>>();
@@ -1933,11 +1892,11 @@ fn shared_host_points_measure_each_cutoff_exactly() {
     // equal: each answers as a fresh set of points does.
     for cutoff in [1.0, 0.25, 2.5, 1.0, 0.0, 10.0] {
         let text = format!("within {cutoff} of #2");
-        let shared = select::parse(&text, host_options())
+        let shared = select::parse_with(&text, &host_options())
             .unwrap()
-            .evaluate_structure(
+            .evaluate_structure_with(
                 &structure,
-                SelectEvaluateOptions {
+                &SelectEvaluateOptions {
                     resolver: Some(&resolver),
                     ..SelectEvaluateOptions::default()
                 },
@@ -1970,7 +1929,7 @@ fn resolvers_without_reference_points_keep_todays_results() {
         }
         let evaluate = |options| {
             parse(expression)
-                .evaluate_structure(&structure, options)
+                .evaluate_structure_with(&structure, &options)
                 .unwrap()
         };
         assert_eq!(
@@ -2022,16 +1981,16 @@ impl SelectionResolver for Recorder {
 
 #[test]
 fn host_term_references_still_resolve_through_resolve() {
-    let topology = smiles::read("C.C.C", &Default::default()).unwrap().topology;
+    let topology = smiles::read("C.C.C").unwrap();
     let points = (0..3)
         .map(|index| Point3::new(10.0 * f64::from(index), 0.0, 0.0))
         .collect::<Vec<_>>();
     let structure = Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
     let recorder = Recorder::default();
     let selected = parse("within 2 of #2 or within 3 of (#2) or within 4 of (not $site)")
-        .evaluate_structure(
+        .evaluate_structure_with(
             &structure,
-            SelectEvaluateOptions {
+            &SelectEvaluateOptions {
                 resolver: Some(&recorder),
                 ..SelectEvaluateOptions::default()
             },
@@ -2053,9 +2012,7 @@ fn host_term_references_still_resolve_through_resolve() {
 fn reference_point_failures_name_the_reference_and_its_span() {
     // The same molecule twice, perceived only in the evaluated structure.
     let aniline = || {
-        let topology = smiles::read("c1ccccc1N", &Default::default())
-            .unwrap()
-            .topology;
+        let topology = smiles::read("c1ccccc1N").unwrap();
         let points = (0..7)
             .map(|index| Point3::new(1.4 * f64::from(index), 0.0, 0.0))
             .collect::<Vec<_>>();
@@ -2116,7 +2073,7 @@ fn within_on_a_million_atoms_takes_under_fifty_milliseconds() {
         .chain(std::iter::repeat_n("[H]O[H]", waters))
         .collect::<Vec<_>>()
         .join(".");
-    let source = smiles::read(&text, &Default::default()).unwrap().topology;
+    let source = smiles::read(&text).unwrap();
     let mut editor = source.edit();
     let chain = editor.add_chain("L", Some("L".into())).unwrap();
     let residue = editor
@@ -2158,10 +2115,7 @@ fn within_on_a_million_atoms_takes_under_fifty_milliseconds() {
     let mut count = 0;
     for _ in 0..5 {
         let start = std::time::Instant::now();
-        count = expression
-            .evaluate_structure(&structure, SelectEvaluateOptions::default())
-            .unwrap()
-            .len();
+        count = expression.evaluate_structure(&structure).unwrap().len();
         best = best.min(start.elapsed());
     }
     eprintln!(
@@ -2181,11 +2135,7 @@ fn within_over_many_structures_grows_with_atoms_plus_points() {
     // apart on a grid, and stacked in one place as an ensemble's samples are.
     let complex = structure("mmcif/1AKE.cif");
     let dry = complex
-        .subset(
-            &parse("not water")
-                .evaluate_structure(&complex, SelectEvaluateOptions::default())
-                .unwrap(),
-        )
+        .subset(&parse("not water").evaluate_structure(&complex).unwrap())
         .unwrap();
     let points: &[Point3] = dry.positions().values();
     let copies = |spacing: f64| {
@@ -2349,13 +2299,15 @@ fn within_selects_the_same_atoms_on_every_thread_count() {
         "within 6 of (resname AP5 or #2)",
         "byres (within 4 of name CA and chain B)",
     ] {
-        let expression = select::parse(text, host_options()).unwrap();
+        let expression = select::parse_with(text, &host_options()).unwrap();
         let evaluate = || {
             let options = SelectEvaluateOptions {
                 resolver: Some(&resolver),
                 ..SelectEvaluateOptions::default()
             };
-            expression.evaluate_structure(&structure, options).unwrap()
+            expression
+                .evaluate_structure_with(&structure, &options)
+                .unwrap()
         };
         let serial = on_threads(1, evaluate);
         assert!(!serial.is_empty(), "{text}");
@@ -2405,9 +2357,7 @@ impl SelectionResolver for StackedCopies<'_> {
         Ok(self.points(reference.to_string(), || {
             let mut points = Vec::new();
             for structure in self.structures {
-                let atoms = reference
-                    .evaluate_structure(structure, SelectEvaluateOptions::default())
-                    .unwrap();
+                let atoms = reference.evaluate_structure(structure).unwrap();
                 let positions: &[Point3] = structure.positions().values();
                 points.extend(atoms.indices().iter().map(|atom| positions[atom.index()]));
             }
@@ -2429,7 +2379,7 @@ fn shared_references_over_stacked_copies_run_within_a_frame() {
         .sum::<usize>();
     let mut report = format!("66 stacked copies ({atoms} atoms), best and median of 15:");
     for text in ["within 5 of protein", "within 5 of #2"] {
-        let expression = select::parse(text, host_options()).unwrap();
+        let expression = select::parse_with(text, &host_options()).unwrap();
         let mut times = (0..15)
             .map(|_| {
                 let host = StackedCopies {
@@ -2445,7 +2395,7 @@ fn shared_references_over_stacked_copies_run_within_a_frame() {
                     .iter()
                     .map(|structure| {
                         expression
-                            .evaluate_structure(structure, options)
+                            .evaluate_structure_with(structure, &options)
                             .unwrap()
                             .len()
                     })
@@ -2492,7 +2442,7 @@ fn selection_terms_on_a_million_atoms_run_within_a_frame() {
             "backbone",
             "byres (within 3 of ligand)",
         ] {
-            let expression = select::parse(text, parse_options.clone()).unwrap();
+            let expression = select::parse_with(text, &parse_options).unwrap();
             let time = |threads| {
                 on_threads(threads, || {
                     let serial = SelectEvaluateOptions {
@@ -2502,8 +2452,9 @@ fn selection_terms_on_a_million_atoms_run_within_a_frame() {
                     let mut times = (0..7)
                         .map(|_| {
                             let start = std::time::Instant::now();
-                            let selected =
-                                expression.evaluate_structure(&structure, serial).unwrap();
+                            let selected = expression
+                                .evaluate_structure_with(&structure, &serial)
+                                .unwrap();
                             (start.elapsed(), selected.len())
                         })
                         .collect::<Vec<_>>();

@@ -623,9 +623,11 @@ impl<R> fmt::Debug for XtcReader<R> {
 impl<R: Read + Seek> XtcReader<R> {
     /// Opens a stream whose coordinates follow the supplied topology's dense order.
     ///
+    /// Uses the default options; [`Self::new_with`] takes others.
+    ///
     /// Accepts an owned topology or a shared `Arc<Topology>`. Counts and available
     /// format metadata are checked automatically; matching counts alone cannot
-    /// establish atom identity. Limits and diagnostic labels are set in `options`.
+    /// establish atom identity. Limits and diagnostic labels are set in the options.
     /// The first frame is checked here.
     ///
     /// # Errors
@@ -637,12 +639,21 @@ impl<R: Read + Seek> XtcReader<R> {
     /// first frame is invalid, [`TrajectoryIoErrorKind::LimitExceeded`] when
     /// the limits are exceeded, and [`TrajectoryIoErrorKind::Io`] when reading
     /// fails.
-    pub fn new(
+    pub fn new(reader: R, topology: impl Into<Arc<Topology>>) -> Result<Self, TrajectoryIoError> {
+        Self::new_with(reader, topology, &Default::default())
+    }
+
+    /// [`Self::new`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn new_with(
         reader: R,
         topology: impl Into<Arc<Topology>>,
-        options: impl Into<TrajectoryOpenOptions>,
+        options: &TrajectoryOpenOptions,
     ) -> Result<Self, TrajectoryIoError> {
-        let options = options.into();
+        let options = options.clone();
         let source = options.read_source(FORMAT);
         Self::open(reader, topology.into(), options.xtc_options, source)
     }

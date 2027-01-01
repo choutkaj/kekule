@@ -675,7 +675,7 @@ impl FormatError {
     /// ```
     /// use kekule::native::{NativeReadErrorKind, NativeReadOptions};
     ///
-    /// let error = kekule::native::read(&b"not native"[..], NativeReadOptions::default())
+    /// let error = kekule::native::read(&b"not native"[..])
     ///     .unwrap_err();
     /// assert_eq!(
     ///     error.format_detail::<NativeReadErrorKind>(),

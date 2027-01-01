@@ -16,13 +16,13 @@
 //! use kekule::structure::{Structure, Positions};
 //! use kekule::{sdf, smiles};
 //!
-//! let water = smiles::read("O", &Default::default())?.topology;
+//! let water = smiles::read("O")?;
 //! let positions = Positions::from_angstrom(vec![Point3::new(0.0, 0.0, 0.0)])?;
 //! let structure = Structure::new(water, positions)?;
 //!
-//! let (text, report) = sdf::write([&structure, &structure], Default::default())?;
+//! let (text, report) = sdf::write([&structure, &structure])?;
 //! assert!(report.is_empty());
-//! let records = sdf::records(text.as_bytes(), &Default::default())
+//! let records = sdf::records(text.as_bytes())
 //!     .collect::<Result<Vec<_>, _>>()?;
 //! assert_eq!(records.len(), 2);
 //! assert_eq!(records[0].molfile.structure.atom_count(), 1);
@@ -41,8 +41,8 @@ pub(crate) use structure_set::sdf_structure_set;
 pub(crate) use write::{write_sdf, write_sdf_to};
 pub use write::{SdfRecordSource, SdfWriteInput, SdfWriteOptions, ENERGY_FIELD};
 
-pub use entry_points::read;
-pub use entry_points::records;
 pub use entry_points::structure_set;
-pub use entry_points::write;
-pub use entry_points::write_to;
+pub use entry_points::{read, read_record, read_record_with};
+pub use entry_points::{records, records_with};
+pub use entry_points::{write, write_with};
+pub use entry_points::{write_to, write_to_with};

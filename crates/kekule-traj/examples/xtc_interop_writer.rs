@@ -10,7 +10,7 @@ use kekule::structure::{Geometry, Positions, StructureView};
 use kekule::topology::TopologyEditor;
 use kekule::units::Time;
 use kekule_traj::io::xtc::XtcWriteOptions;
-use kekule_traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
+use kekule_traj::io::{create_trajectory_writer_with, OverwritePolicy, TrajectoryWriteOptions};
 use kekule_traj::{TrajectoryFormat, TrajectoryWriter};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         },
         ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
     };
-    let mut writer = create_trajectory_writer(&output, Arc::clone(&topology), options)?;
+    let mut writer = create_trajectory_writer_with(&output, Arc::clone(&topology), &options)?;
     let cell = PeriodicCell::new(
         [
             Vector3::new(2.0, 0.0, 0.0),

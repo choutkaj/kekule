@@ -2,7 +2,7 @@
 //! checked.
 
 use super::provenance::{find, parts, provenance, read, resealed};
-use crate::native::{self, NativeSource, NativeWriteOptions};
+use crate::native::{self, NativeSource};
 use kekule_core::diagnostics::{DiagnosticKind, Format};
 
 /// Steps that mark where the geometries' steps are stored.
@@ -23,17 +23,12 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
         set.get_mut(index).unwrap().set_step(Some(step));
     }
     let provenances = vec![provenance(false), provenance(false)];
-    let bytes = native::write(
-        NativeSource::sourced_structure_set(&set, &provenances),
-        NativeWriteOptions::default(),
-    )
-    .unwrap()
-    .0;
-    assert_eq!(bytes[8..12], 3u32.to_le_bytes(), "format version 3");
-    assert_eq!(bytes[12], 3);
-    let plain = native::write(&set, NativeWriteOptions::default())
+    let bytes = native::write(NativeSource::sourced_structure_set(&set, &provenances))
         .unwrap()
         .0;
+    assert_eq!(bytes[8..12], 3u32.to_le_bytes(), "format version 3");
+    assert_eq!(bytes[12], 3);
+    let plain = native::write(&set).unwrap().0;
     assert_eq!(plain[12], 3);
 
     // The set record holds no owner values, the two geometries, and the

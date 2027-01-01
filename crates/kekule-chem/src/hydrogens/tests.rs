@@ -57,7 +57,7 @@ fn remove_hydrogens_reports_lossy_hydrogens_as_retained() {
 
     let mut molecule = graph.into_unchecked();
     let mut perception = Perception::empty(&molecule);
-    let _ = valence_api::perceive_valence(&molecule, &mut perception, Default::default());
+    let _ = valence_api::perceive_valence(&molecule, &mut perception, &Default::default());
     let report = crate::hydrogens::remove_hydrogens(&mut molecule, &perception)
         .expect("conservative removal");
 
@@ -93,7 +93,7 @@ fn remove_hydrogens_is_transactional_when_encoded_count_overflows() {
     valence_api::perceive_valence(
         &molecule,
         &mut perception,
-        ValenceOptions {
+        &ValenceOptions {
             validation: crate::perception::ValenceValidation::Permissive,
             ..ValenceOptions::default()
         },
@@ -168,7 +168,7 @@ fn remove_hydrogens_preserves_double_bond_stereo_carriers() {
             .expect("double-bond stereo")
     });
     let mut perception = Perception::empty(&graph);
-    let _ = valence_api::perceive_valence(&graph, &mut perception, Default::default());
+    let _ = valence_api::perceive_valence(&graph, &mut perception, &Default::default());
     let mut molecule = graph;
 
     let report =

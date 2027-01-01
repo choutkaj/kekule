@@ -33,7 +33,7 @@ use kekule_core::topology::{PrunedStereo, TopologyEditor};
 /// use kekule::stereo::cleanup::prune_ineligible_stereo;
 /// use kekule::topology::{AtomIndex, PrunedStereo};
 /// // (R)-butan-2-ol made butan-2-one: the carbonyl carbon is no center.
-/// let alcohol = smiles::read("C[C@@H](O)CC", &Default::default())?.topology;
+/// let alcohol = smiles::read("C[C@@H](O)CC")?;
 /// let (center, oxygen) = (AtomIndex::new(1), AtomIndex::new(2));
 /// let bond = alcohol.bond_between(center, oxygen).unwrap();
 /// let mut editor = alcohol.edit();

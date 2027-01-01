@@ -15,9 +15,9 @@ use kekule_chem::perception::Perception;
 use kekule_chem::smiles;
 use kekule_nagl::{NaglModel, NaglSource};
 
-let mut topology = smiles::read("CCO", &Default::default())?.topology;
+let mut topology = smiles::read("CCO")?;
 let perception = Perception::of(&topology)?;
-kekule_chem::hydrogens::add_hydrogens(&mut topology, &perception, Default::default())?;
+kekule_chem::hydrogens::add_hydrogens(&mut topology, &perception)?;
 let model = NaglModel::ash()?;
 let assigned = model.assign_charges(topology.molecule(0).unwrap())?;
 assert_eq!(assigned.charges.len(), topology.atom_count());

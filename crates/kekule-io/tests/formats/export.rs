@@ -9,7 +9,7 @@ use kekule_io::sdf::{self, SdfRecordSource, SdfWriteOptions};
 use std::num::NonZeroU32;
 
 fn molecule(source: &str) -> Topology {
-    smiles::read(source, &Default::default()).unwrap().topology
+    smiles::read(source).unwrap()
 }
 
 /// The molecular formula of `molecule` under its default perception.
@@ -43,14 +43,13 @@ fn isomeric_export_preserves_aromatic_carbon_and_nitrogen_isotopes() {
             let original = molecule(source);
             let perception = Perception::of(&original).unwrap();
             let written = if perceive_first {
-                smiles::write(
+                smiles::write_with(
                     Perceived::new(&original, &perception).unwrap(),
-                    smiles::SmilesWriteOptions::isomeric(),
+                    &smiles::SmilesWriteOptions::isomeric(),
                 )
             } else {
-                smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
+                smiles::write_with(&original, &smiles::SmilesWriteOptions::isomeric())
             }
-            .map(|(text, _)| text)
             .unwrap();
             let restored = molecule(&written);
             assert_eq!(
@@ -94,17 +93,14 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
             smiles::SmilesWriteOptions::ordinary(),
             smiles::SmilesWriteOptions::isomeric(),
         ] {
-            let error = smiles::write(unperceived, options)
-                .map(|(text, _)| text)
-                .unwrap_err();
+            let error = smiles::write_with(unperceived, &options).unwrap_err();
             assert_eq!(
                 error.kind(),
                 kekule_core::diagnostics::DiagnosticKind::MissingPerception
             );
         }
         if map.is_some() || charge != 0 {
-            let error = smiles::write(unperceived, smiles::SmilesWriteOptions::canonical())
-                .map(|(text, _)| text)
+            let error = smiles::write_with(unperceived, &smiles::SmilesWriteOptions::canonical())
                 .unwrap_err();
             assert_eq!(
                 error.kind(),
@@ -117,9 +113,7 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
             smiles::SmilesWriteOptions::ordinary(),
             smiles::SmilesWriteOptions::isomeric(),
         ] {
-            let written = smiles::write(perceived, options)
-                .map(|(text, _)| text)
-                .unwrap();
+            let written = smiles::write_with(perceived, &options).unwrap();
             let restored = molecule(&written);
             assert_eq!(
                 formula(&original),
@@ -145,9 +139,8 @@ fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
     let inferred = molecule("[H]C");
     let empty = Perception::empty(&inferred);
     let unperceived = Perceived::new(&inferred, &empty).unwrap();
-    let error = smiles::write(unperceived, smiles::SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap_err();
+    let error =
+        smiles::write_with(unperceived, &smiles::SmilesWriteOptions::canonical()).unwrap_err();
     assert_eq!(
         error.kind(),
         kekule_core::diagnostics::DiagnosticKind::MissingPerception
@@ -165,9 +158,8 @@ fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
         (&fixed, &fixed_perception),
     ] {
         let original = Perceived::new(original, perception).unwrap();
-        let written = smiles::write(original, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap();
+        let written =
+            smiles::write_with(original, &smiles::SmilesWriteOptions::canonical()).unwrap();
         assert_eq!(written, "C");
         let restored = molecule(&written);
         let perception = Perception::of(&restored).unwrap();
@@ -186,17 +178,14 @@ fn canonical_bracket_hydrogens_are_materialized_after_explicit_perception() {
     editor.add_atom(carbon).unwrap();
     let (methane, _) = editor.finish().unwrap();
     let empty = Perception::empty(&methane);
-    assert!(smiles::write(
+    assert!(smiles::write_with(
         Perceived::new(&methane, &empty).unwrap(),
-        smiles::SmilesWriteOptions::canonical()
+        &smiles::SmilesWriteOptions::canonical()
     )
-    .map(|(text, _)| text)
     .is_err());
     let perception = Perception::of(&methane).unwrap();
     let methane = Perceived::new(&methane, &perception).unwrap();
-    let written = smiles::write(methane, smiles::SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap();
+    let written = smiles::write_with(methane, &smiles::SmilesWriteOptions::canonical()).unwrap();
     assert_eq!(written, "[CH4:7]");
     let restored = molecule(&written);
     let perception = Perception::of(&restored).unwrap();
@@ -221,9 +210,8 @@ fn unperceived_organic_and_fixed_bracket_atoms_remain_writeable() {
         "F/C=C/F",
     ] {
         let original = molecule(source);
-        let written = smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
-            .map(|(text, _)| text)
-            .unwrap();
+        let written =
+            smiles::write_with(&original, &smiles::SmilesWriteOptions::isomeric()).unwrap();
         let restored = molecule(&written);
         assert_eq!(restored.formal_charge(), original.formal_charge());
         assert_eq!(
@@ -248,9 +236,7 @@ fn minimum_formal_charge_round_trips_without_overflow() {
             smiles::SmilesWriteOptions::isomeric(),
             smiles::SmilesWriteOptions::canonical(),
         ] {
-            let written = smiles::write(&original, options)
-                .map(|(text, _)| text)
-                .unwrap();
+            let written = smiles::write_with(&original, &options).unwrap();
             assert_eq!(molecule(&written).formal_charge(), i64::from(i8::MIN));
         }
     }
@@ -260,9 +246,9 @@ fn minimum_formal_charge_round_trips_without_overflow() {
 fn molfile_control_text_in_positional_headers_is_not_a_terminator() {
     let original = molecule("CO");
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
-        let written = molfile::write(
+        let written = molfile::write_with(
             &original,
-            MolfileWriteOptions {
+            &MolfileWriteOptions {
                 version,
                 ..MolfileWriteOptions::default()
             },
@@ -272,7 +258,7 @@ fn molfile_control_text_in_positional_headers_is_not_a_terminator() {
         for header in 0..3 {
             let mut lines = written.lines().collect::<Vec<_>>();
             lines[header] = "M  END";
-            let read = molfile::read(&lines.join("\n"), &Default::default()).unwrap();
+            let read = molfile::read_record(&lines.join("\n")).unwrap();
             assert_eq!(read.structure.topology().atom_count(), 2);
         }
     }
@@ -280,16 +266,16 @@ fn molfile_control_text_in_positional_headers_is_not_a_terminator() {
 
 #[test]
 fn sdf_control_text_title_round_trips_or_is_rejected_before_writing() {
-    let mol = molfile::write(
+    let mol = molfile::write_with(
         &molecule("CO"),
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V2000,
             ..molfile::MolfileWriteOptions::default()
         },
     )
     .unwrap()
     .0;
-    let structure = molfile::read(&mol, &Default::default()).unwrap().structure;
+    let structure = molfile::read(&mol).unwrap();
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
         let options = SdfWriteOptions::from(MolfileWriteOptions {
             version,
@@ -299,8 +285,8 @@ fn sdf_control_text_title_round_trips_or_is_rejected_before_writing() {
             title: "M  END",
             ..SdfRecordSource::structure(&structure)
         };
-        let written = sdf::write([record], options).unwrap().0;
-        let records = sdf::records(written.as_bytes(), &Default::default())
+        let written = sdf::write_with([record], &options).unwrap().0;
+        let records = sdf::records(written.as_bytes())
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         assert_eq!(records.len(), 1);
@@ -312,7 +298,7 @@ fn sdf_control_text_title_round_trips_or_is_rejected_before_writing() {
                 ..SdfRecordSource::structure(&structure)
             };
             let mut output = Vec::new();
-            assert!(sdf::write_to(&mut output, [record], options).is_err());
+            assert!(sdf::write_to_with(&mut output, [record], &options).is_err());
             assert!(output.is_empty());
         }
     }
@@ -333,20 +319,16 @@ fn v3000_preserves_fixed_zero_hydrogens_without_changing_inferred_or_nonzero_cou
             editor.atom_mut(id).unwrap().set_radical(None);
         }
         let (original, _) = editor.finish().unwrap();
-        let written = molfile::write(
+        let written = molfile::write_with(
             &original,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V3000,
                 ..molfile::MolfileWriteOptions::default()
             },
         )
         .unwrap()
         .0;
-        let restored = molfile::read(&written, &Default::default())
-            .unwrap()
-            .structure
-            .topology()
-            .clone();
+        let restored = molfile::read(&written).unwrap().topology().clone();
         assert_eq!(graph(&original), graph(&restored), "{source} -> {written}");
         assert_eq!(
             formula(&original),
@@ -366,21 +348,12 @@ fn automatic_molfile_and_sdf_promotion_preserve_zero_hydrogens_on_repeated_molec
     }
     let (topology, _) = editor.finish().unwrap();
     let structure = Structure::new(topology, Positions::zeros(1_000)).unwrap();
-    let molfile = molfile::write(&structure, molfile::MolfileWriteOptions::default())
-        .unwrap()
-        .0;
-    let sdf = sdf::write(&[structure], sdf::SdfWriteOptions::default())
-        .unwrap()
-        .0;
+    let molfile = molfile::write(&structure).unwrap().0;
+    let sdf = sdf::write(&[structure]).unwrap().0;
     assert!(molfile.contains("V3000"));
     assert!(sdf.contains("V3000"));
-    let molfile_structure = molfile::read(&molfile, &Default::default())
-        .unwrap()
-        .structure;
-    let sdf_structure = sdf::read(&sdf, &Default::default())
-        .unwrap()
-        .molfile
-        .structure;
+    let molfile_structure = molfile::read(&molfile).unwrap();
+    let sdf_structure = sdf::read(&sdf).unwrap();
     for restored in [molfile_structure, sdf_structure] {
         assert_eq!(restored.topology().molecule_count(), 1_000);
         assert!(restored

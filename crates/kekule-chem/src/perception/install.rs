@@ -28,6 +28,7 @@ impl Perception {
             conjugation: None,
             resonance: None,
             cip: None,
+            default_profile: false,
         }
     }
 
@@ -113,6 +114,7 @@ impl Perception {
     }
 
     fn invalidate_aromaticity(&mut self) {
+        self.default_profile = false;
         self.aromaticity = None;
         self.conjugation = None;
         self.resonance = None;
@@ -120,6 +122,7 @@ impl Perception {
     }
 
     pub(crate) fn install_valence(&mut self, inferred_hydrogens: BTreeMap<AtomIndex, u8>) {
+        self.default_profile = false;
         self.valence = Some(ValencePerception { inferred_hydrogens });
         self.invalidate_aromaticity();
     }
@@ -127,6 +130,7 @@ impl Perception {
     /// Overrides one inferred count of a private projection copy, installing
     /// valence when the copy has none.
     pub(crate) fn set_inferred_hydrogens(&mut self, atom: AtomIndex, count: u8) {
+        self.default_profile = false;
         self.valence
             .get_or_insert_with(|| ValencePerception {
                 inferred_hydrogens: BTreeMap::new(),
@@ -137,6 +141,7 @@ impl Perception {
     }
 
     pub(crate) fn install_ring_membership(&mut self, membership: RingMembership) {
+        self.default_profile = false;
         self.rings = Some(RingPerception {
             membership,
             basis: None,
@@ -145,6 +150,7 @@ impl Perception {
     }
 
     pub(crate) fn install_ring_basis(&mut self, membership: RingMembership, basis: RingBasisState) {
+        self.default_profile = false;
         self.rings = Some(RingPerception {
             membership,
             basis: Some(basis),
@@ -153,6 +159,7 @@ impl Perception {
     }
 
     pub(crate) fn begin_aromaticity(&mut self) {
+        self.default_profile = false;
         self.conjugation = None;
         self.resonance = None;
         self.aromaticity = Some(AromaticityPerception {
@@ -163,6 +170,7 @@ impl Perception {
     }
 
     pub(crate) fn set_atom_aromatic(&mut self, atom: AtomIndex, aromatic: bool) {
+        self.default_profile = false;
         let Some(state) = self.aromaticity.as_mut() else {
             return;
         };
@@ -174,6 +182,7 @@ impl Perception {
     }
 
     pub(crate) fn set_bond_aromatic(&mut self, bond: BondIndex, aromatic: bool) {
+        self.default_profile = false;
         let Some(state) = self.aromaticity.as_mut() else {
             return;
         };
@@ -257,7 +266,7 @@ impl Perception {
 /// use kekule::perception::{Perceived, Perception};
 /// use kekule::topology::AtomIndex;
 ///
-/// let phenol = kekule::smiles::read("Oc1ccccc1", &Default::default())?.topology;
+/// let phenol = kekule::smiles::read("Oc1ccccc1")?;
 /// let perception = Perception::of(&phenol)?;
 /// let perceived = Perceived::new(&phenol, &perception)?;
 /// assert_eq!(perceived.atom_is_aromatic(AtomIndex::new(1)), Some(true));

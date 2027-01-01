@@ -11,12 +11,12 @@ fuzz_target!(|data: &[u8]| {
         max_depth: 64,
         host_keywords: vec!["displayed".to_owned(), "selected".to_owned()],
     };
-    match select::parse(input, options.clone()) {
+    match select::parse_with(input, &options) {
         Ok(expression) => {
             // Canonical text parses back to an equal expression and is a
             // fixed point of printing.
             let canonical = expression.to_string();
-            let reparsed = select::parse(&canonical, options)
+            let reparsed = select::parse_with(&canonical, &options)
                 .unwrap_or_else(|error| panic!("canonical {canonical:?} fails: {error}"));
             assert!(
                 reparsed == expression,

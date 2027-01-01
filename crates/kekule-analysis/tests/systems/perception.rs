@@ -39,16 +39,9 @@ fn assert_default_perception(topology: &Topology, perception: &Perception) {
 /// A perceivable stereo molecule beside a carbon with five fixed hydrogens,
 /// which publication permits but the default valence model rejects.
 fn failing_topology() -> Arc<Topology> {
-    let good = smiles::read("c1ccccc1[C@H](F)Cl", &Default::default())
-        .unwrap()
-        .topology;
+    let good = smiles::read("c1ccccc1[C@H](F)Cl").unwrap();
     let mut good_perception = Perception::of(&good).unwrap();
-    kekule_chem::stereo::cip::assign_cip_descriptors(
-        &good,
-        &mut good_perception,
-        Default::default(),
-    )
-    .unwrap();
+    kekule_chem::stereo::cip::assign_cip_descriptors(&good, &mut good_perception).unwrap();
     assert!(good_perception
         .cip()
         .is_some_and(|cip| cip.cip_descriptors().len() != 0));
@@ -186,21 +179,13 @@ fn failure_names_the_failing_molecule_step_and_violations() {
 
 #[test]
 fn publications_create_new_layouts_and_selections_bind_to_one() {
-    use kekule_chem::substructure::{PreparedTopologyTarget, SubstructureMatchOptions};
+    use kekule_chem::substructure::PreparedTopologyTarget;
 
-    let source = Arc::new(
-        smiles::read("c1ccccc1.[Na+]", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let source = Arc::new(smiles::read("c1ccccc1.[Na+]").unwrap());
     let perception = Perception::of(&source).unwrap();
 
     // Publication always creates a new layout, even with equal contents.
-    let rebuilt = Arc::new(
-        smiles::read("c1ccccc1.[Na+]", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let rebuilt = Arc::new(smiles::read("c1ccccc1.[Na+]").unwrap());
     assert!(*rebuilt == *source && !rebuilt.shares_layout(&source));
     let mut editor = TopologyEditor::new();
     editor.append(&source).unwrap();
@@ -231,10 +216,10 @@ fn publications_create_new_layouts_and_selections_bind_to_one() {
 
     // Perception-dependent matches keep their exact topology and select atoms
     // by layout.
-    let query = kekule_chem::smarts::parse_str("c", Default::default()).unwrap();
+    let query = kekule_chem::smarts::parse("c").unwrap();
     let matches = PreparedTopologyTarget::new(&source, &perception)
         .unwrap()
-        .all(&query, SubstructureMatchOptions::default())
+        .all(&query)
         .unwrap();
     assert_eq!(matches.len(), 6);
     assert!(matches
@@ -256,12 +241,11 @@ fn publications_create_new_layouts_and_selections_bind_to_one() {
 /// each a unique molecule to perceive, beside the shared unique molecules of
 /// its waters and ligands.
 fn glycine_free_adenylate_kinase() -> Structure {
-    let structure = kekule_io::mmcif::parse_str(
-        include_str!("../../../kekule/tests/fixtures/mmcif/1AKE.cif"),
-        Default::default(),
-    )
+    let structure = kekule_io::mmcif::parse(include_str!(
+        "../../../kekule/tests/fixtures/mmcif/1AKE.cif"
+    ))
     .unwrap()
-    .interpret(Default::default())
+    .interpret()
     .unwrap()
     .into_structure();
     let topology = structure.topology();
@@ -286,12 +270,7 @@ fn twelve_ions_two_failing() -> Topology {
         Atom::new(Element::from_symbol(symbol).unwrap())
             .with_hydrogens(ImplicitHydrogens::Fixed(hydrogens))
     };
-    let ions = smiles::read(
-        "C.N.O.S.[Na+].[K+].[Cl-].[Br-].[Li+].[F-]",
-        &Default::default(),
-    )
-    .unwrap()
-    .topology;
+    let ions = smiles::read("C.N.O.S.[Na+].[K+].[Cl-].[Br-].[Li+].[F-]").unwrap();
     let mut atoms = ions
         .atoms()
         .map(|(_, atom)| atom.clone())
@@ -326,8 +305,8 @@ fn perception_on_several_threads_equals_one_thread() {
     assert!(unique > 20, "{unique} unique molecules to perceive");
     assert!(unique < topology.molecule_count());
     let options = PerceptionOptions::default();
-    let serial = on_threads(1, || Perception::new(&topology, &options).unwrap());
-    let parallel = on_threads(4, || Perception::new(&topology, &options).unwrap());
+    let serial = on_threads(1, || Perception::of_with(&topology, &options).unwrap());
+    let parallel = on_threads(4, || Perception::of_with(&topology, &options).unwrap());
     assert_eq!(parallel, serial);
     assert_default_perception(&topology, &parallel);
 
@@ -346,7 +325,7 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
     use kekule_chem::substructure::PreparedTopologyTarget;
 
     let smiles = "C[C@H](N)C(=O)O";
-    let topology = smiles::read(smiles, &Default::default()).unwrap().topology;
+    let topology = smiles::read(smiles).unwrap();
     let perception = Perception::of(&topology).unwrap();
     // A clone keeps the layout, so the perception still fits it.
     let clone = topology.clone();
@@ -355,7 +334,7 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
 
     // The same SMILES read again has the same atoms, bonds and content, but
     // another layout.
-    let foreign = smiles::read(smiles, &Default::default()).unwrap().topology;
+    let foreign = smiles::read(smiles).unwrap();
     assert_eq!(foreign, topology);
     assert_eq!(foreign.atom_count(), topology.atom_count());
     assert_eq!(foreign.bond_count(), topology.bond_count());
@@ -383,7 +362,7 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
 
     let mut edited = foreign.clone();
     assert!(matches!(
-        kekule_chem::hydrogens::add_hydrogens(&mut edited, &perception, Default::default())
+        kekule_chem::hydrogens::add_hydrogens(&mut edited, &perception)
             .map_err(|error| error.kind().clone()),
         Err(ChemistryErrorKind::TopologyMismatch(
             TopologyMismatch::Perception
@@ -399,7 +378,7 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
     assert_eq!(edited, foreign);
 
     assert!(matches!(
-        kekule_chem::stereo::cip::assign_cip_descriptors(&foreign, &mut stale, Default::default())
+        kekule_chem::stereo::cip::assign_cip_descriptors(&foreign, &mut stale)
             .map_err(|error| error.kind().clone()),
         Err(ChemistryErrorKind::TopologyMismatch(
             TopologyMismatch::Perception
@@ -407,9 +386,9 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
     ));
 
     assert!(matches!(
-        kekule_chem::stereo::cleanup::detect_stereo_candidates(
+        kekule_chem::stereo::cleanup::detect_stereo_candidates_with(
             &foreign,
-            kekule_chem::stereo::cleanup::StereoDetectionOptions {
+            &kekule_chem::stereo::cleanup::StereoDetectionOptions {
                 perception: Some(&perception),
                 ..Default::default()
             }
@@ -424,7 +403,7 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
         ..Default::default()
     };
     assert_eq!(
-        kekule_chem::descriptors::rotatable_bonds(&foreign, rotatable)
+        kekule_chem::descriptors::rotatable_bonds_with(&foreign, &rotatable)
             .unwrap_err()
             .kind(),
         &ChemistryErrorKind::TopologyMismatch(TopologyMismatch::Perception)
@@ -445,8 +424,10 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
 #[test]
 fn analyses_given_a_perception_equal_those_that_perceive_their_own() {
     use kekule_analysis::interactions::InteractionFeatures;
-    use kekule_chem::descriptors::{rotatable_bonds, RotatableBondOptions};
-    use kekule_chem::stereo::cleanup::{detect_stereo_candidates, StereoDetectionOptions};
+    use kekule_chem::descriptors::{rotatable_bonds_with, RotatableBondOptions};
+    use kekule_chem::stereo::cleanup::{
+        detect_stereo_candidates, detect_stereo_candidates_with, StereoDetectionOptions,
+    };
 
     // Stereocenters, a stereogenic double bond, an amide, an ester, aromatic
     // rings, a charged group and a halogen.
@@ -456,7 +437,7 @@ fn analyses_given_a_perception_equal_those_that_perceive_their_own() {
         "C/C=C/C(=O)OC[C@@H](Cl)c1ccncc1",
         "OC(=O)[C@@H]1CCCN1C(=O)c1ccc(Br)cc1.[Na+]",
     ] {
-        let topology = Arc::new(smiles::read(smiles, &Default::default()).unwrap().topology);
+        let topology = Arc::new(smiles::read(smiles).unwrap());
         let perception = Perception::of(&topology).unwrap();
 
         let given = StereoDetectionOptions {
@@ -464,22 +445,22 @@ fn analyses_given_a_perception_equal_those_that_perceive_their_own() {
             ..StereoDetectionOptions::default()
         };
         assert_eq!(
-            detect_stereo_candidates(&topology, given).unwrap(),
-            detect_stereo_candidates(&topology, Default::default()).unwrap(),
+            detect_stereo_candidates_with(&topology, &given).unwrap(),
+            detect_stereo_candidates(&topology).unwrap(),
             "{smiles}"
         );
 
         for options in [RotatableBondOptions::STRICT, RotatableBondOptions::GENERAL] {
             assert_eq!(
-                rotatable_bonds(
+                rotatable_bonds_with(
                     &topology,
-                    RotatableBondOptions {
+                    &RotatableBondOptions {
                         perception: Some(&perception),
                         ..options
                     }
                 )
                 .unwrap(),
-                rotatable_bonds(&topology, options).unwrap(),
+                rotatable_bonds_with(&topology, &options).unwrap(),
                 "{smiles}"
             );
         }

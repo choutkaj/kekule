@@ -13,9 +13,9 @@ use kekule_traj::io::dcd::{DcdReadOptions, DcdTimePolicy};
 use kekule_traj::io::trr::{TrrLambdaPolicy, TrrScalarPrecision, TrrWriteOptions, TrrWriter};
 use kekule_traj::io::TrajectoryWriteOptions;
 use kekule_traj::io::{
-    open_indexed_trajectory, CoordinateEncoding, IndexedFileTrajectoryReader, IndexedOpenOptions,
-    ScalarPrecision, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits,
-    TrajectoryOpenNote, TrajectoryOpenOptions,
+    open_indexed_trajectory, open_indexed_trajectory_with, CoordinateEncoding,
+    IndexedFileTrajectoryReader, IndexedOpenOptions, ScalarPrecision, TrajectoryFileFingerprint,
+    TrajectoryFrameIndex, TrajectoryIoLimits, TrajectoryOpenNote, TrajectoryOpenOptions,
 };
 use kekule_traj::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
@@ -97,10 +97,10 @@ fn reopen(
     topology: &Arc<Topology>,
     bytes: &[u8],
 ) -> Result<IndexedFileTrajectoryReader, TrajectoryIoError> {
-    open_indexed_trajectory(
+    open_indexed_trajectory_with(
         path,
         Arc::clone(topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             frame_index: Some(bytes.into()),
             ..Default::default()
         }
@@ -207,7 +207,8 @@ fn exported_indexes_reopen_every_format_with_identical_frames_and_metadata() {
             progress: Some(record),
             ..Default::default()
         };
-        let mut built = open_indexed_trajectory(&path, Arc::clone(&topology), options).unwrap();
+        let mut built =
+            open_indexed_trajectory_with(&path, Arc::clone(&topology), &options).unwrap();
         let expected = frames(&mut built);
         assert!(expected.len() >= 2, "{name}");
 
@@ -288,13 +289,13 @@ fn an_index_of_a_changed_or_different_file_is_ignored() {
     let trr = directory.fixture("mdanalysis-2.9.0-three-atoms.trr");
     let xtc_topology = linear_carbon_topology(12);
     let trr_topology = topology(&["C", "H", "O"], &[(0, 1), (0, 2)]);
-    let bytes = open_indexed_trajectory(&xtc, Arc::clone(&xtc_topology), Default::default())
+    let bytes = open_indexed_trajectory(&xtc, Arc::clone(&xtc_topology))
         .unwrap()
         .to_frame_index()
         .to_bytes();
     // The file is scanned instead, with the scan's result.
     let ignored = |path: &Path, topology: &Arc<Topology>| {
-        let fresh = open_indexed_trajectory(path, Arc::clone(topology), Default::default());
+        let fresh = open_indexed_trajectory(path, Arc::clone(topology));
         match (reopen(path, topology, &bytes), fresh) {
             (Ok(mut reopened), Ok(mut fresh)) => {
                 assert!(scanned(&reopened));
@@ -342,7 +343,7 @@ fn damaged_or_absent_index_bytes_are_ignored() {
     let directory = Directory::new();
     for (name, topology) in fixtures() {
         let path = directory.fixture(name);
-        let index = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        let index = open_indexed_trajectory(&path, Arc::clone(&topology))
             .unwrap()
             .to_frame_index();
         let bytes = index.to_bytes();
@@ -371,7 +372,7 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
     for (name, topology) in fixtures() {
         let path = directory.fixture(name);
         let original = fs::read(&path).unwrap();
-        let index = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        let index = open_indexed_trajectory(&path, Arc::clone(&topology))
             .unwrap()
             .to_frame_index();
         let starts = index.frame_offsets().to_vec();
@@ -388,16 +389,14 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
             fs::write(&path, &grown).unwrap();
         }
         // What a full scan of the grown file finds.
-        let expected = frames(
-            &mut open_indexed_trajectory(&path, Arc::clone(&topology), Default::default()).unwrap(),
-        );
+        let expected = frames(&mut open_indexed_trajectory(&path, Arc::clone(&topology)).unwrap());
         assert_eq!(expected.len(), starts.len() + 1, "{name}");
 
         let (steps, record) = recorder();
-        let result = open_indexed_trajectory(
+        let result = open_indexed_trajectory_with(
             &path,
             Arc::clone(&topology),
-            IndexedOpenOptions {
+            &IndexedOpenOptions {
                 open: TrajectoryOpenOptions {
                     frame_index: Some(index.to_bytes().into()),
                     ..Default::default()
@@ -449,10 +448,10 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
         let mut file = OpenOptions::new().append(true).open(&path).unwrap();
         file.write_all(partial).unwrap();
         drop(file);
-        let strict = open_indexed_trajectory(
+        let strict = open_indexed_trajectory_with(
             &path,
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 frame_index: Some(extended.to_bytes().into()),
                 ..Default::default()
             }
@@ -467,10 +466,10 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
                 "{name}"
             ),
         }
-        let growing = open_indexed_trajectory(
+        let growing = open_indexed_trajectory_with(
             &path,
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 growing: true,
                 frame_index: Some(extended.to_bytes().into()),
                 ..Default::default()
@@ -488,7 +487,7 @@ fn a_host_computes_stores_and_checks_file_fingerprints() {
     let directory = Directory::new();
     for (name, topology) in fixtures() {
         let path = directory.fixture(name);
-        let index = open_indexed_trajectory(&path, topology, Default::default())
+        let index = open_indexed_trajectory(&path, topology)
             .unwrap()
             .to_frame_index();
         let fingerprint = TrajectoryFileFingerprint::of_path(&path).unwrap();
@@ -549,8 +548,7 @@ fn forged_offsets_fail_the_frames_they_misplace_and_no_other() {
     let directory = Directory::new();
     for (name, topology) in fixtures() {
         let path = directory.fixture(name);
-        let mut built =
-            open_indexed_trajectory(&path, Arc::clone(&topology), Default::default()).unwrap();
+        let mut built = open_indexed_trajectory(&path, Arc::clone(&topology)).unwrap();
         let expected = frames(&mut built);
         let index = built.to_frame_index();
         let starts = index.frame_offsets().to_vec();
@@ -614,7 +612,7 @@ fn a_dcd_index_missing_a_frame_fails_the_frame_it_misplaces() {
     let directory = Directory::new();
     let path = directory.fixture("mdanalysis-2.9.0-three-atoms.dcd");
     let topology = topology(&["C", "H", "O"], &[(0, 1), (0, 2)]);
-    let index = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+    let index = open_indexed_trajectory(&path, Arc::clone(&topology))
         .unwrap()
         .to_frame_index();
     let bytes = forge(&index, &index.frame_offsets()[..1]);
@@ -632,7 +630,7 @@ fn indexes_of_the_previous_version_are_rebuilt() {
     let directory = Directory::new();
     for (name, topology) in fixtures() {
         let path = directory.fixture(name);
-        let index = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        let index = open_indexed_trajectory(&path, Arc::clone(&topology))
             .unwrap()
             .to_frame_index();
         // Version 1 had the header without step and time flags or frame
@@ -659,8 +657,7 @@ fn forged_times_and_steps_fail_their_frame_and_no_other() {
     let directory = Directory::new();
     for (name, topology) in &fixtures()[2..] {
         let path = directory.fixture(name);
-        let mut built =
-            open_indexed_trajectory(&path, Arc::clone(topology), Default::default()).unwrap();
+        let mut built = open_indexed_trajectory(&path, Arc::clone(topology)).unwrap();
         let expected = frames(&mut built);
         let bytes = built.to_frame_index().to_bytes();
         let count = expected.len();
@@ -703,7 +700,7 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
         unit: Time::from_fs(1.0),
     });
     let mut built =
-        open_indexed_trajectory(&path, Arc::clone(&topology), timed.clone().into()).unwrap();
+        open_indexed_trajectory_with(&path, Arc::clone(&topology), &timed.clone().into()).unwrap();
     let expected = frames(&mut built);
     let index = built.to_frame_index();
     assert!(index.times().is_some());
@@ -714,10 +711,10 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
     assert_stamps(&decoded, &expected);
 
     // The same policy reopens it with the same frames.
-    let mut reopened = open_indexed_trajectory(
+    let mut reopened = open_indexed_trajectory_with(
         &path,
         Arc::clone(&topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             frame_index: Some(bytes.as_slice().into()),
             ..timed
         }
@@ -736,10 +733,10 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
             unit: Time::from_ps(1.0),
         },
     ] {
-        let mut reopened = open_indexed_trajectory(
+        let mut reopened = open_indexed_trajectory_with(
             &path,
             Arc::clone(&topology),
-            TrajectoryOpenOptions {
+            &TrajectoryOpenOptions {
                 frame_index: Some(bytes.as_slice().into()),
                 ..with_policy(policy)
             }
@@ -748,7 +745,7 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
         .unwrap();
         assert!(scanned(&reopened));
         let mut fresh =
-            open_indexed_trajectory(&path, Arc::clone(&topology), with_policy(policy).into())
+            open_indexed_trajectory_with(&path, Arc::clone(&topology), &with_policy(policy).into())
                 .unwrap();
         assert_eq!(frames(&mut reopened), frames(&mut fresh));
         assert_ne!(reopened.to_frame_index(), index);
@@ -760,7 +757,7 @@ fn opening_from_an_index_respects_the_index_limits() {
     let directory = Directory::new();
     let path = directory.fixture("mdanalysis-2.9.0-twelve-atoms.xtc");
     let topology = linear_carbon_topology(12);
-    let index = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+    let index = open_indexed_trajectory(&path, Arc::clone(&topology))
         .unwrap()
         .to_frame_index();
     let limits = TrajectoryIoLimits {
@@ -771,10 +768,10 @@ fn opening_from_an_index_respects_the_index_limits() {
         kind(TrajectoryFrameIndex::from_bytes(&index.to_bytes(), &limits)),
         TrajectoryIoErrorKind::LimitExceeded
     );
-    let error = open_indexed_trajectory(
+    let error = open_indexed_trajectory_with(
         &path,
         topology,
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             limits,
             frame_index: Some(index.to_bytes().into()),
             ..Default::default()
@@ -811,7 +808,8 @@ fn cancellation_stops_the_index_build_without_a_reader() {
                 progress: Some(progress),
                 ..Default::default()
             };
-            let error = open_indexed_trajectory(&path, Arc::clone(&topology), options).unwrap_err();
+            let error =
+                open_indexed_trajectory_with(&path, Arc::clone(&topology), &options).unwrap_err();
             assert_eq!(error.kind(), TrajectoryIoErrorKind::Cancelled, "{name}");
             assert_eq!(error.operation(), Some(TrajectoryIoOperation::Index));
             assert_eq!(error.frame(), Some(after_frames));
@@ -826,7 +824,7 @@ fn cancellation_stops_the_index_build_without_a_reader() {
             cancellation: Some(Cancellation::new(|| false)),
             ..Default::default()
         };
-        open_indexed_trajectory(&path, Arc::clone(&topology), options).unwrap();
+        open_indexed_trajectory_with(&path, Arc::clone(&topology), &options).unwrap();
     }
 }
 
@@ -841,10 +839,10 @@ fn mixed_precision_trr(path: &Path) -> Arc<Topology> {
     .into_iter()
     .enumerate()
     {
-        let mut writer = TrrWriter::new(
+        let mut writer = TrrWriter::new_with(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("mixed.trr".into()),
                 ..TrajectoryWriteOptions::from(TrrWriteOptions {
                     precision,
@@ -871,8 +869,7 @@ fn trr_indexes_keep_mixed_precision_and_verify_it_per_frame() {
     let directory = Directory::new();
     let path = directory.0.join("mixed.trr");
     let topology = mixed_precision_trr(&path);
-    let mut built =
-        open_indexed_trajectory(&path, Arc::clone(&topology), Default::default()).unwrap();
+    let mut built = open_indexed_trajectory(&path, Arc::clone(&topology)).unwrap();
     let expected = frames(&mut built);
     let mixed = CoordinateEncoding::Lossless {
         precision: ScalarPrecision::Mixed,
@@ -920,7 +917,7 @@ fn a_file_that_grows_while_indexed_keeps_the_frames_appended_meanwhile() {
         progress: Some(progress),
         ..Default::default()
     };
-    let mut reader = open_indexed_trajectory(&path, topology, options).unwrap();
+    let mut reader = open_indexed_trajectory_with(&path, topology, &options).unwrap();
     let frames = frames(&mut reader);
     assert_eq!(frames.first(), frames.last());
     let index = reader.to_frame_index();
@@ -950,7 +947,7 @@ fn a_file_whose_bytes_change_while_indexed_is_rejected() {
         progress: Some(progress),
         ..Default::default()
     };
-    let error = open_indexed_trajectory(&path, topology, options).unwrap_err();
+    let error = open_indexed_trajectory_with(&path, topology, &options).unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::IndexMismatch);
     assert_eq!(error.operation(), Some(TrajectoryIoOperation::Index));
 }

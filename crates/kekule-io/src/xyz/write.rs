@@ -187,13 +187,13 @@ pub struct XyzSource<'a> {
     /// use kekule::structure::{Positions, Structure};
     /// use kekule::xyz::{self, XyzSource};
     ///
-    /// let topology = kekule::smiles::read("C=O", &Default::default())?.topology;
+    /// let topology = kekule::smiles::read("C=O")?;
     /// let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0); 2])?;
     /// let structure = Structure::new(topology, positions)?;
     /// let perception = Perception::of(structure.topology())?;
     /// let mut source = XyzSource::structure(&structure);
     /// source.perception = Some(&perception);
-    /// let (_, report) = xyz::write(source, Default::default())?;
+    /// let (_, report) = xyz::write(source)?;
     /// // Only the carbon has hydrogens.
     /// assert!(report.omissions.contains(&WriteOmission::ImplicitHydrogens { atoms: 1 }));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -277,7 +277,7 @@ pub(crate) fn write_xyz_to<'a>(
 ) -> Result<WriteReport, FormatError> {
     let source = source.into();
     let view = source.view;
-    let frames = XyzFrameWriter::new(view.shared_topology(), options, source.perception)?;
+    let frames = XyzFrameWriter::new(view.shared_topology(), &options, source.perception)?;
     let omitted = frames.write_frame(writer, view)?;
     Ok(frames
         .topology_omissions()
@@ -347,8 +347,8 @@ fn site_omissions(view: StructureView<'_>) -> [WriteOmission; 2] {
 /// use kekule::xyz::{XyzFrameWriter, XyzWriteOptions};
 ///
 /// let positions = Positions::from_nm([Point3::new(0.1, 0.0, 0.0)])?;
-/// let mut structure = Structure::new(smiles::read("[He]", &Default::default())?.topology, positions)?;
-/// let frames = XyzFrameWriter::new(structure.shared_topology(), XyzWriteOptions::default(), None)?;
+/// let mut structure = Structure::new(smiles::read("[He]")?, positions)?;
+/// let frames = XyzFrameWriter::new(structure.shared_topology(), &XyzWriteOptions::default(), None)?;
 /// let mut text = Vec::new();
 /// for _ in 0..2 {
 ///     assert!(frames.write_frame(&mut text, structure.as_structure_view())?.is_empty());
@@ -363,7 +363,7 @@ fn site_omissions(view: StructureView<'_>) -> [WriteOmission; 2] {
 ///     cell: UnrepresentablePolicy::Omit,
 ///     ..XyzWriteOptions::default()
 /// };
-/// let frames = XyzFrameWriter::new(structure.shared_topology(), omit, None)?;
+/// let frames = XyzFrameWriter::new(structure.shared_topology(), &omit, None)?;
 /// let report = frames.write_frame(&mut Vec::new(), structure.as_structure_view())?;
 /// assert_eq!(report.omissions, [WriteOmission::Cell { structures: 1 }]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -393,9 +393,10 @@ impl XyzFrameWriter {
     /// computed for another topology layout.
     pub fn new(
         topology: impl Into<Arc<Topology>>,
-        options: XyzWriteOptions,
+        options: &XyzWriteOptions,
         perception: Option<&Perception>,
     ) -> Result<Self, FormatError> {
+        let options = options.clone();
         options.check()?;
         let topology = topology.into();
         require_atoms(&topology)?;

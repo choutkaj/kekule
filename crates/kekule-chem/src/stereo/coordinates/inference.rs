@@ -16,10 +16,10 @@ use std::collections::BTreeMap;
 
 use crate::diagnostics::ChemistryError;
 use crate::stereo::cleanup::{
-    allene_orientation_at, axis_orientation_in, coordinates_contradict, detect_stereo_candidates,
-    double_bond_orientation_at, mapped_stereo_elements, perceived_for_stereo, plan_stereo_cleanup,
-    stereogenic_axes, tetrahedral_orientation_at, StereoCandidate, StereoDetectionOptions,
-    StereoSearchOptions,
+    allene_orientation_at, axis_orientation_in, coordinates_contradict,
+    detect_stereo_candidates_with, double_bond_orientation_at, mapped_stereo_elements,
+    perceived_for_stereo, plan_stereo_cleanup, stereogenic_axes, tetrahedral_orientation_at,
+    StereoCandidate, StereoDetectionOptions, StereoSearchOptions,
 };
 use crate::stereo::marks::AtomPositionSource;
 use kekule_core::diagnostics::{Countable, LengthMismatch};
@@ -86,12 +86,12 @@ pub struct CoordinateStereoMaterializationReport {
 ///   not hold one position per atom.
 /// - [`ChemistryErrorKind::InvalidStereo`](crate::diagnostics::ChemistryErrorKind::InvalidStereo) when represented stereo fails
 ///   stereo validation.
-/// - The errors of [`detect_stereo_candidates`] when perceiving a temporary
+/// - The errors of [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates) when perceiving a temporary
 ///   copy or detecting candidates fails.
 pub fn infer_coordinate_stereo(
     mol: &Topology,
     positions: &Positions,
-    options: CoordinateStereoOptions,
+    options: &CoordinateStereoOptions,
 ) -> Result<CoordinateStereoResult, ChemistryError> {
     if positions.len() != mol.atom_count() {
         return Err(ChemistryError::length_mismatch(LengthMismatch::new(
@@ -104,9 +104,9 @@ pub fn infer_coordinate_stereo(
         .map_err(crate::stereo::cleanup::error::invalid_stereo)?;
     let perception = perceived_for_stereo(mol)?;
     let mol = Perceived::unchecked(mol, &perception);
-    let candidates = detect_stereo_candidates(
+    let candidates = detect_stereo_candidates_with(
         mol.topology(),
-        StereoDetectionOptions {
+        &StereoDetectionOptions {
             perception: Some(&perception),
             ..StereoDetectionOptions::default()
         },
@@ -151,7 +151,7 @@ fn without_dependent_configurations(
         }
     }
     let working = staged.as_topology().expect("the draft only adds stereo");
-    let Ok(plan) = plan_stereo_cleanup(working, options) else {
+    let Ok(plan) = plan_stereo_cleanup(working, &options) else {
         return elements;
     };
     elements
@@ -187,7 +187,7 @@ fn without_dependent_configurations(
 pub fn materialize_coordinate_stereo(
     molecule: &Topology,
     positions: &Positions,
-    options: CoordinateStereoOptions,
+    options: &CoordinateStereoOptions,
 ) -> Result<(Topology, EditMap, CoordinateStereoMaterializationReport), ChemistryError> {
     let inferred = infer_coordinate_stereo(molecule, positions, options)?;
     let mut editor = molecule.edit();

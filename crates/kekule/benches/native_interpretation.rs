@@ -19,7 +19,7 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use kekule::mmcif;
-use kekule::native::{self, NativeReadOptions, NativeWriteOptions};
+use kekule::native::{self, NativeWriteOptions};
 
 const ROUNDS: usize = 7;
 
@@ -33,8 +33,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     };
     let text = std::fs::read_to_string(&path)?;
-    let interpretation =
-        mmcif::parse_str(&text, Default::default())?.interpret(Default::default())?;
+    let interpretation = mmcif::parse(&text)?.interpret()?;
     let provenance = interpretation.provenance();
     println!(
         "informational only; target={}-{}; atoms={}; molecules={}; provenance: {} atoms, \
@@ -57,14 +56,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         for _ in 0..ROUNDS {
             let start = Instant::now();
             let bytes = if with_provenance {
-                native::write(&interpretation, options)?.0
+                native::write_with(&interpretation, &options)?.0
             } else {
-                native::write(interpretation.structure(), options)?.0
+                native::write_with(interpretation.structure(), &options)?.0
             };
             writes.push(start.elapsed());
             size = bytes.len();
             let start = Instant::now();
-            let object = native::read(bytes.as_slice(), NativeReadOptions::default())?;
+            let object = native::read(bytes.as_slice())?;
             reads.push(start.elapsed());
             black_box(object);
         }

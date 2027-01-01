@@ -36,7 +36,7 @@
 //! use kekule::structure::{Geometry, Positions, StructureView};
 //! use kekule_traj::{TrajectoryReader, TrajectoryWriter};
 //!
-//! let topology = Arc::new(smiles::read("[He]", &Default::default())?.topology);
+//! let topology = Arc::new(smiles::read("[He]")?);
 //!
 //! // Frame steps must follow the writer's step sequence exactly.
 //! let options = DcdWriteOptions {
@@ -45,7 +45,7 @@
 //!     ..DcdWriteOptions::default()
 //! };
 //! let stream = Cursor::new(Vec::new());
-//! let mut writer = DcdWriter::new(stream, Arc::clone(&topology), options)?;
+//! let mut writer = DcdWriter::new_with(stream, Arc::clone(&topology), &options.into())?;
 //! let mut frame = Geometry::new(Positions::zeros(topology.atom_count()));
 //! for step in [10, 20] {
 //!     let x = step as f64;
@@ -57,7 +57,7 @@
 //! let mut stream = writer.finish()?;
 //! stream.set_position(0);
 //!
-//! let mut reader = DcdReader::new(stream, topology, DcdReadOptions::default())?;
+//! let mut reader = DcdReader::new(stream, topology)?;
 //! let mut frame = Geometry::default();
 //! assert!(reader.read_next(&mut frame)?);
 //! assert_eq!(frame.step(), Some(10));

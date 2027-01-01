@@ -10,7 +10,7 @@ use super::score::score;
 use super::transforms::TautomerTransform;
 use crate::bond_orders::hydrogen_declaration;
 use crate::diagnostics::ChemistryError;
-use crate::stereo::cleanup::mapped_stereo_elements;
+use crate::stereo::cleanup::{chemical_stereo, mapped_stereo_elements, ChemicalStereo};
 use kekule_core::diagnostics::Cancellation;
 use kekule_core::diagnostics::EditError;
 use kekule_core::molecule::valence_model::{explicit_valence, explicit_valence_of};
@@ -122,7 +122,9 @@ impl TautomerSet {
     }
 
     /// The stereo elements of the input, in its IDs, that no tautomer carries,
-    /// the input's own entry included, because a transform destroys them.
+    /// the input's own entry included: those a transform destroys, and those
+    /// that are not stereogenic in the input, which
+    /// [`cleanup_stereo`](crate::stereo::cleanup::cleanup_stereo) removes.
     pub fn cleared_stereo(&self) -> &[StereoElement] {
         &self.cleared_stereo
     }
@@ -130,15 +132,21 @@ impl TautomerSet {
 
 /// Enumerates the tautomers of a molecule.
 ///
+/// Uses the default options; [`enumerate_tautomers_with()`] takes others.
+///
 /// The transforms are applied to the molecule and to every new tautomer until
-/// nothing new appears or a limit of `options` is reached;
+/// nothing new appears or a limit of the options is reached;
 /// [`TautomerSet::completion`] says which. The result does not depend on a
-/// perception the caller holds, and its members do not depend on atom numbering.
+/// perception the caller holds, and its members do not depend on atom
+/// numbering.
+/// Stereo that [`cleanup_stereo`](crate::stereo::cleanup::cleanup_stereo)
+/// removes is not stereogenic, so no tautomer carries it: the result is the
+/// same with and without cleanup.
 ///
 /// # Errors
 ///
 /// A [`ChemistryError`] of kind:
-/// - [`MissingAtom`](crate::diagnostics::ChemistryErrorKind::MissingAtom) when `options` fixes or frees an atom the
+/// - [`MissingAtom`](crate::diagnostics::ChemistryErrorKind::MissingAtom) when the options fix or free an atom the
 ///   molecule does not have.
 /// - [`Hydrogens`](crate::diagnostics::ChemistryErrorKind::Hydrogens),
 ///   [`Perception`](crate::diagnostics::ChemistryErrorKind::Perception) or
@@ -149,12 +157,22 @@ impl TautomerSet {
 /// - [`Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when a tautomer cannot be published.
 /// - [`Cancelled`](crate::diagnostics::ChemistryErrorKind::Cancelled) once
 ///   [`TautomerOptions::cancellation`] is requested.
-pub fn enumerate_tautomers(
+pub fn enumerate_tautomers(molecule: &Topology) -> Result<TautomerSet, ChemistryError> {
+    enumerate_tautomers_with(molecule, &Default::default())
+}
+
+/// [`enumerate_tautomers()`] under `options`.
+///
+/// # Errors
+///
+/// As [`enumerate_tautomers()`].
+pub fn enumerate_tautomers_with(
     molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<TautomerSet, ChemistryError> {
-    let closure = Closure::find(molecule, options)?;
-    let publisher = Publisher::new(molecule, &closure);
+    let chemical = chemical_stereo(molecule, None);
+    let closure = Closure::find(&chemical.topology, options)?;
+    let publisher = Publisher::new(&chemical.topology, &closure);
     let mut tautomers = Vec::with_capacity(closure.tautomers.len());
     for &index in &closure.tautomers {
         Cancellation::poll(options.cancellation.as_ref()).map_err(error::cancelled)?;
@@ -163,13 +181,15 @@ pub fn enumerate_tautomers(
     Ok(TautomerSet {
         canonical: closure.canonical(),
         completion: closure.completion,
-        cleared_stereo: publisher.cleared_stereo(),
+        cleared_stereo: publisher.cleared_stereo(molecule, &chemical),
         tautomers,
     })
 }
 
 /// The canonical tautomer of a molecule, which is the same for every tautomer
 /// of it, up to atom numbering.
+///
+/// Uses the default options; [`canonical_tautomer_with()`] takes others.
 ///
 /// Gives what [`TautomerSet::canonical`] gives without building the other
 /// tautomers. With [`TautomerCompletion::MaxTautomers`] or
@@ -178,16 +198,26 @@ pub fn enumerate_tautomers(
 /// # Errors
 ///
 /// As [`enumerate_tautomers`].
-pub fn canonical_tautomer(
+pub fn canonical_tautomer(molecule: &Topology) -> Result<CanonicalTautomer, ChemistryError> {
+    canonical_tautomer_with(molecule, &Default::default())
+}
+
+/// [`canonical_tautomer()`] under `options`.
+///
+/// # Errors
+///
+/// As [`canonical_tautomer()`].
+pub fn canonical_tautomer_with(
     molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<CanonicalTautomer, ChemistryError> {
-    let closure = Closure::find(molecule, options)?;
-    let publisher = Publisher::new(molecule, &closure);
+    let chemical = chemical_stereo(molecule, None);
+    let closure = Closure::find(&chemical.topology, options)?;
+    let publisher = Publisher::new(&chemical.topology, &closure);
     Ok(CanonicalTautomer {
         tautomer: publisher.publish(closure.tautomers[closure.canonical()])?,
         completion: closure.completion,
-        cleared_stereo: publisher.cleared_stereo(),
+        cleared_stereo: publisher.cleared_stereo(molecule, &chemical),
     })
 }
 
@@ -262,9 +292,22 @@ impl<'a> Publisher<'a> {
         }
     }
 
-    fn cleared_stereo(&self) -> Vec<StereoElement> {
-        self.cleared_ids()
-            .map(|id| self.input.stereo_element(id).expect("live element").clone())
+    /// The stereo elements of `molecule`, whose stereo as chemistry is
+    /// `chemical`, that no tautomer carries: those a transform destroys and
+    /// those that are not chemistry.
+    fn cleared_stereo(
+        &self,
+        molecule: &Topology,
+        chemical: &ChemicalStereo<'_>,
+    ) -> Vec<StereoElement> {
+        let mut cleared = (self.cleared_ids())
+            .map(|id| chemical.source_elements[id.index()])
+            .chain(chemical.removed(molecule))
+            .collect::<Vec<_>>();
+        cleared.sort_unstable();
+        cleared
+            .into_iter()
+            .map(|id| molecule.stereo_element(id).expect("live element").clone())
             .collect()
     }
 

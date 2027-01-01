@@ -24,7 +24,7 @@ use crate::errors::{assert_geometry_error, geometry_kind, ranking_failure};
 /// The structure of `smiles` with its default perception, or with an empty
 /// one when `perceive` is false.
 fn make_structure(smiles: &str, perceive: bool) -> (Structure, Perception) {
-    let molecule = smiles::read(smiles, &Default::default()).unwrap().topology;
+    let molecule = smiles::read(smiles).unwrap();
     let perception = if perceive {
         Perception::of(&molecule).unwrap()
     } else {
@@ -52,7 +52,6 @@ fn definition(structure: &Structure, perception: &Perception, b: usize, c: usize
         structure.shared_topology(),
         perception,
         bond(structure, b, c),
-        Default::default(),
     )
     .unwrap()
 }
@@ -247,7 +246,7 @@ fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
     {
         let invalid = BondIndex::new(99);
         assert!(
-            matches!(geometry_kind(BondDihedral::new(structure.shared_topology(), &perception, invalid, Default::default())), GeometryErrorKind::MissingBond(id) if id == invalid)
+            matches!(geometry_kind(BondDihedral::new(structure.shared_topology(), &perception, invalid)), GeometryErrorKind::MissingBond(id) if id == invalid)
         );
     }
 }
@@ -273,11 +272,11 @@ fn losing_reference_ties_do_not_exhaust_ranking_bounds() {
                 ..CipAssignmentOptions::default()
             },
         ] {
-            let selected = BondDihedral::new(
+            let selected = BondDihedral::new_with(
                 structure.shared_topology(),
                 &perception,
                 bond(&structure, b, 5),
-                options,
+                &options,
             )
             .unwrap();
             assert_eq!(selected.atoms(), Some([ids[a], ids[b], ids[5], ids[6]]));
@@ -301,11 +300,11 @@ fn only_possible_maxima_consume_further_ranking_budget() {
     let (structure, perception) = make_structure("C(C(C)(C)C)(C(F)C)(C(F)C)CO", true);
     let axis = bond(&structure, 0, 11);
     let ids = structure.topology().atom_ids().collect::<Vec<_>>();
-    let selected = BondDihedral::new(
+    let selected = BondDihedral::new_with(
         structure.shared_topology(),
         &perception,
         axis,
-        CipAssignmentOptions {
+        &CipAssignmentOptions {
             max_depth: 2,
             max_nodes: 7,
         },
@@ -331,7 +330,7 @@ fn only_possible_maxima_consume_further_ranking_budget() {
         ),
     ] {
         let error = ranking_failure(
-            BondDihedral::new(structure.shared_topology(), &perception, axis, options),
+            BondDihedral::new_with(structure.shared_topology(), &perception, axis, &options),
             axis,
         );
         assert_eq!(error.kind(), &ChemistryErrorKind::Limit(expected));
@@ -363,7 +362,7 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
         ),
     ] {
         let error = ranking_failure(
-            BondDihedral::new(structure.shared_topology(), &perception, axis, options),
+            BondDihedral::new_with(structure.shared_topology(), &perception, axis, &options),
             axis,
         );
         assert_eq!(error.kind(), &ChemistryErrorKind::Limit(expected));
@@ -378,8 +377,7 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
             BondDihedral::new(
                 unperceived.shared_topology(),
                 &unperceived_perception,
-                bond(&unperceived, 1, 4),
-                Default::default()
+                bond(&unperceived, 1, 4)
             ),
             bond(&unperceived, 1, 4)
         )
@@ -388,11 +386,11 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
     ));
     // A proved element ordering needs no complete digraph or deep exploration.
     let (structure, perception) = make_structure("FC(Cl)C(Br)I", true);
-    let tiny = BondDihedral::new(
+    let tiny = BondDihedral::new_with(
         structure.shared_topology(),
         &perception,
         bond(&structure, 1, 3),
-        CipAssignmentOptions {
+        &CipAssignmentOptions {
             max_depth: 0,
             max_nodes: 1,
         },
@@ -417,11 +415,11 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
     let (tied, tied_perception) = make_structure("CC(C)C(C)C", true);
     assert!(matches!(
         ranking_failure(
-            BondDihedral::new(
+            BondDihedral::new_with(
                 tied.shared_topology(),
                 &tied_perception,
                 bond(&tied, 1, 3),
-                CipAssignmentOptions {
+                &CipAssignmentOptions {
                     max_depth: 0,
                     max_nodes: 100_000
                 }
@@ -455,13 +453,7 @@ fn references_stay_in_their_molecule_and_work_on_ensemble_views() {
     let [first, second] =
         <[_; 2]>::try_from(structure.topology().molecules().collect::<Vec<_>>()).unwrap();
     let axis = second.bonds()[1];
-    let selected = BondDihedral::new(
-        structure.shared_topology(),
-        &perception,
-        axis,
-        Default::default(),
-    )
-    .unwrap();
+    let selected = BondDihedral::new(structure.shared_topology(), &perception, axis).unwrap();
     assert_eq!(selected.atoms().unwrap(), [4, 5, 6, 7].map(AtomIndex::new));
     assert_eq!(second.atoms(), [4, 5, 6, 7].map(AtomIndex::new));
     assert_ne!(first.atoms(), second.atoms());
@@ -505,8 +497,7 @@ fn represented_remote_stereo_distinguishes_constitutionally_tied_ligands() {
             (&right, &right_perception, right_atoms),
         ] {
             let mut labelled = perception.clone();
-            assign_cip_descriptors(structure.topology(), &mut labelled, Default::default())
-                .unwrap();
+            assign_cip_descriptors(structure.topology(), &mut labelled).unwrap();
             let (id, _) = structure.topology().stereo_elements().find(|(_, element)| matches!(&element.kind, StereoElementKind::Tetrahedral(stereo) if stereo.center == atoms[0])).unwrap();
             assert_eq!(
                 labelled.cip().and_then(|cip| cip.cip_descriptor(id)),

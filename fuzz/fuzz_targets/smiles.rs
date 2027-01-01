@@ -1,6 +1,6 @@
 #![no_main]
 
-use kekule::smiles::{read, write, SmilesWriteOptions};
+use kekule::smiles::{read, write_with, SmilesWriteOptions};
 use libfuzzer_sys::fuzz_target;
 
 #[path = "../../crates/kekule/tests/support/smiles_contract.rs"]
@@ -10,10 +10,10 @@ fuzz_target!(|data: &[u8]| {
     let Ok(input) = std::str::from_utf8(data) else {
         return;
     };
-    if let Ok(read_input) = read(input, &Default::default()) {
-        for molecule in read_input.topology.molecules() {
-            if let Ok((output, _)) = write(molecule, SmilesWriteOptions::ordinary()) {
-                read(&output, &Default::default()).expect("writer output must read");
+    if let Ok(topology) = read(input) {
+        for molecule in topology.molecules() {
+            if let Ok(output) = write_with(molecule, &SmilesWriteOptions::ordinary()) {
+                read(&output).expect("writer output must read");
             }
             // Bound repeated canonical searches independently of parser limits.
             // Larger records still exercise the parsing/plain-writing path above.

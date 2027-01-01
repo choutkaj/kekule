@@ -56,7 +56,7 @@ fn centre(center: &str, carbons: usize, extra: &[&str]) -> String {
 }
 
 fn interpret(text: &str) -> molfile::MolfileRead {
-    molfile::read(text, &Default::default()).unwrap()
+    molfile::read_record(text).unwrap()
 }
 
 /// An issue as these tests compare it: its severity, message, source
@@ -147,7 +147,7 @@ fn permissive(molecule: &Topology) -> Vec<(String, i8, usize)> {
     perceive_valence(
         molecule,
         &mut perception,
-        ValenceOptions {
+        &ValenceOptions {
             validation: ValenceValidation::Permissive,
             ..ValenceOptions::default()
         },
@@ -437,9 +437,9 @@ fn dative_acceptors_with_hydrogens_are_not_written() {
     editor.add_bond(nitrogen, boron, BondOrder::Dative).unwrap();
     let (molecule, _) = editor.finish().unwrap();
     for version in VERSIONS {
-        let error = molfile::write(
+        let error = molfile::write_with(
             &molecule,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version,
                 ..molfile::MolfileWriteOptions::default()
             },
@@ -483,16 +483,14 @@ fn stated_charges_and_default_valences_are_kept() {
 #[test]
 fn smiles_onium_spellings_keep_their_opensmiles_hydrogen() {
     // OpenSMILES gives the organic-subset sulfur of CS(C)C one hydrogen.
-    let molecule = smiles::read("CS(C)C", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = smiles::read("CS(C)C").unwrap();
     assert_eq!(perceived(&molecule)[1], ("S".to_owned(), 0, 1));
 }
 
 fn write(molecule: &Topology, version: molfile::MolfileWriteVersion) -> String {
-    molfile::write(
+    molfile::write_with(
         molecule,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -510,9 +508,7 @@ const VERSIONS: [molfile::MolfileWriteVersion; 2] = [
 fn molfiles_written_from_onium_hydrides_read_back_unchanged() {
     // The hydrogen of CS(C)C is not the Molfile default, so the writer states
     // the valence and the reader keeps the hydride neutral.
-    let molecule = smiles::read("CS(C)C", &Default::default())
-        .unwrap()
-        .topology;
+    let molecule = smiles::read("CS(C)C").unwrap();
     for version in VERSIONS {
         let interpretation = interpret(&write(&molecule, version));
         assert_eq!(

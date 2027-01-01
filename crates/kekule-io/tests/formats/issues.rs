@@ -40,9 +40,9 @@ _atom_site.pdbx_PDB_model_num
 
 #[test]
 fn rows_left_out_are_one_issue_each_naming_their_residues() {
-    let result = mmcif::parse_str(ALTERNATES, Default::default())
+    let result = mmcif::parse(ALTERNATES)
         .unwrap()
-        .interpret(StructureInterpretOptions {
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         })
@@ -76,7 +76,7 @@ fn rows_left_out_are_one_issue_each_naming_their_residues() {
 fn smiles_issues_name_atoms_of_the_whole_record() {
     // Two methyls make atom 5 no stereocenter; it is the second atom of the
     // second component and the fifth of the record.
-    let read = smiles::read("CCO.C[C@H](C)CC", &Default::default()).unwrap();
+    let read = smiles::read_record("CCO.C[C@H](C)CC").unwrap();
     assert_eq!(read.topology.molecule_count(), 2);
     let [issue] = read.issues.as_slice() else {
         panic!("one issue: {:?}", read.issues);

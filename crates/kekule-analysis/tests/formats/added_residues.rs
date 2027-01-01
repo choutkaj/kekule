@@ -35,10 +35,7 @@ const LOOP: [(i32, &str); 6] = [
 ];
 
 fn read(text: &str) -> StructureInterpretation {
-    mmcif::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap()
+    mmcif::parse(text).unwrap().interpret().unwrap()
 }
 
 /// An edit of a structure: the draft of its topology and the positions of

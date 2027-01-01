@@ -9,9 +9,9 @@ use std::sync::Arc;
 use kekule_analysis::diagnostics::AnalysisErrorKind;
 
 use kekule_analysis::interactions::{
-    find_interactions_between, find_interactions_within, HydrogenBondOccupancyAccumulator,
-    Interaction, InteractionCriteria, InteractionEnd, InteractionFeatures, InteractionKind,
-    InteractionRole, InteractionSide,
+    find_interactions_between_with, find_interactions_within, find_interactions_within_with,
+    HydrogenBondOccupancyAccumulator, Interaction, InteractionCriteria, InteractionEnd,
+    InteractionFeatures, InteractionKind, InteractionRole, InteractionSide,
 };
 use kekule_core::diagnostics::GeometryErrorKind;
 use kekule_core::structure::Structure;
@@ -22,9 +22,9 @@ fn load(entry: &str) -> Structure {
         "{}/../kekule/tests/fixtures/mmcif/{entry}.cif",
         env!("CARGO_MANIFEST_DIR")
     );
-    kekule_io::mmcif::parse_str(&std::fs::read_to_string(path).unwrap(), Default::default())
+    kekule_io::mmcif::parse(&std::fs::read_to_string(path).unwrap())
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure()
 }
@@ -70,14 +70,7 @@ fn of_ligand(structure: &Structure, ligand: &str) -> Found {
             .is_some_and(|residue| residue.name() == ligand)
     });
     let all = AtomSelection::all(Arc::clone(&topology));
-    let found = find_interactions_within(
-        &features,
-        structure,
-        &ligand,
-        &all,
-        &InteractionCriteria::default(),
-    )
-    .unwrap();
+    let found = find_interactions_within(&features, structure, &ligand, &all).unwrap();
     found
         .interactions()
         .iter()
@@ -290,7 +283,7 @@ fn hydrophobic_contacts_do_not_depend_on_reporting_pi_stacking() {
     alone.metal_coordination.enabled = false;
     for (first, second) in [(&tacrine, &all), (&all, &tacrine), (&all, &all)] {
         let search = |criteria: &InteractionCriteria| {
-            find_interactions_within(&features, &structure, first, second, criteria).unwrap()
+            find_interactions_within_with(&features, &structure, first, second, criteria).unwrap()
         };
         let reported = search(&defaults);
         assert!(reported.interactions().iter().any(|interaction| matches!(
@@ -388,7 +381,7 @@ fn split_structures_give_the_same_interactions() {
     let rest = ligand.complement();
     let criteria = InteractionCriteria::default();
     let within =
-        find_interactions_within(&features, &structure, &ligand, &rest, &criteria).unwrap();
+        find_interactions_within_with(&features, &structure, &ligand, &rest, &criteria).unwrap();
 
     let ligand_structure = structure.subset(&ligand).unwrap();
     let rest_structure = structure.subset(&rest).unwrap();
@@ -400,7 +393,7 @@ fn split_structures_give_the_same_interactions() {
         AtomSelection::all(ligand_structure.shared_topology()),
         AtomSelection::all(rest_structure.shared_topology()),
     );
-    let between = find_interactions_between(
+    let between = find_interactions_between_with(
         &InteractionSide::new(&ligand_features, &ligand_structure, &ligand_atoms).unwrap(),
         &InteractionSide::new(&rest_features, &rest_structure, &rest_atoms).unwrap(),
         &criteria,
@@ -466,14 +459,7 @@ fn occupancy_errors_display_as_their_observation_error() {
     let topology = structure.shared_topology();
     let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let all = AtomSelection::all(topology);
-    let found = find_interactions_within(
-        &features,
-        &structure,
-        &all,
-        &all,
-        &InteractionCriteria::default(),
-    )
-    .unwrap();
+    let found = find_interactions_within(&features, &structure, &all, &all).unwrap();
     let error = HydrogenBondOccupancyAccumulator::new()
         .observe(2, &found, 0.0)
         .unwrap_err();

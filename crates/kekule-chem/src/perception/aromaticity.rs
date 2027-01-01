@@ -154,8 +154,9 @@ enum AromaticElectronDonorType {
 pub fn perceive_aromaticity(
     mol: &Topology,
     perception: &mut Perception,
-    options: AromaticityOptions,
+    options: &AromaticityOptions,
 ) -> Result<(), ChemistryError> {
+    let options = *options;
     perception.check_fits(mol, PerceptionStep::Aromaticity)?;
     let previous = perception.clone();
     if let Err(error) = perceive_localized_aromaticity(mol, perception, options.model, options) {
@@ -213,7 +214,7 @@ fn perceive_localized_aromaticity(
             scope: RingPerceptionScope::Basis,
             ..options.ring_options
         };
-        perceive_rings(mol, perception, ring_options)?;
+        perceive_rings(mol, perception, &ring_options)?;
     }
     if model.is_mdl()
         && !perception

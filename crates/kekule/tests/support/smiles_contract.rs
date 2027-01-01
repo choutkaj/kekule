@@ -47,9 +47,7 @@ fn composition(molecule: Perceived<'_>) -> BTreeMap<AtomIdentity, usize> {
 }
 
 pub(crate) fn assert_output(source: Perceived<'_>, written: &str, canonical: Option<&str>) {
-    let restored = smiles::read(written, &Default::default())
-        .expect("successful writer output must read")
-        .topology;
+    let restored = smiles::read(written).expect("successful writer output must read");
     assert!(
         restored.is_connected(),
         "one molecule must remain one component"
@@ -63,8 +61,7 @@ pub(crate) fn assert_output(source: Perceived<'_>, written: &str, canonical: Opt
     );
     if let Some(expected) = canonical {
         assert_eq!(
-            smiles::write(restored, smiles::SmilesWriteOptions::canonical())
-                .map(|(text, _)| text)
+            smiles::write_with(restored, &smiles::SmilesWriteOptions::canonical())
                 .expect("canonical round trip must write"),
             expected,
             "connectivity/stereo or canonical fixed point changed: {written}"
@@ -73,14 +70,13 @@ pub(crate) fn assert_output(source: Perceived<'_>, written: &str, canonical: Opt
 }
 
 pub(crate) fn check_molecule(source: Perceived<'_>) -> usize {
-    let canonical =
-        smiles::write(source, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text);
+    let canonical = smiles::write_with(source, &smiles::SmilesWriteOptions::canonical());
     let mut checked = 0;
     // Unsupported content and resource exhaustion are valid writer outcomes.
     // Once a writer succeeds, every subsequent round-trip check is mandatory.
     for written in [
-        smiles::write(source, smiles::SmilesWriteOptions::ordinary()).map(|(text, _)| text),
-        smiles::write(source, smiles::SmilesWriteOptions::isomeric()).map(|(text, _)| text),
+        smiles::write_with(source, &smiles::SmilesWriteOptions::ordinary()),
+        smiles::write_with(source, &smiles::SmilesWriteOptions::isomeric()),
         canonical.clone(),
     ]
     .into_iter()

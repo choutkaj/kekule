@@ -53,7 +53,7 @@
 //!
 //! // Acetate, then a rotamer with its oxygens exchanged, then a distinct
 //! // conformer 5 kJ/mol higher.
-//! let topology = kekule::smiles::read("CC(=O)[O-]", &Default::default())?.topology;
+//! let topology = kekule::smiles::read("CC(=O)[O-]")?;
 //! let mut conformers = StructureSet::new(topology.clone());
 //! for (o2, o3) in [(1.1, -1.1), (-1.1, 1.1), (1.1, -0.3)] {
 //!     let points = [
@@ -72,7 +72,7 @@
 //! let atoms = SymmetricSelection::new(&AtomSelection::all(topology))?;
 //! let radius = Length::from_angstrom(0.125);
 //! let rotamers =
-//!     cluster_by_radius(&conformers, radius, &atoms, Some(&log_weights), Default::default())?;
+//!     cluster_by_radius(&conformers, radius, &atoms, Some(&log_weights))?;
 //! assert_eq!(rotamers.sizes(), [2, 1]);
 //!
 //! // Two rotamers at 0 kJ/mol lie RT ln 2 lower than one would.
@@ -88,7 +88,7 @@ mod hierarchical;
 mod medoids;
 
 pub use clusters::Clustering;
-pub use driver::cluster_by_radius;
+pub use driver::{cluster_by_radius, cluster_by_radius_with};
 pub use hierarchical::{
     cluster_hierarchical, AllPairs, Cut, Dendrogram, DendrogramMerge, DistanceMatrix, Linkage,
 };

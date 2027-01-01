@@ -134,7 +134,7 @@ fn assignments<const N: usize, P: Sourced>(
         let name = parameter_name(rule.parameter.identity());
         let query = TaggedQuery::new(&rule.query).map_err(|e| matching(&name, e))?;
         for tuple in query
-            .find_matches(target, options, TupleMode::Distinct)
+            .find_matches(target, &options, TupleMode::Distinct)
             .map_err(|e| matching(&name, e))?
         {
             let mut atoms: [AtomIndex; N] = tuple.try_into().map_err(|_| {
@@ -179,7 +179,7 @@ impl ForceField {
         aromaticity::perceive_aromaticity(
             &molecule,
             &mut perception,
-            AromaticityOptions {
+            &AromaticityOptions {
                 model: AromaticityModel::Mdl,
                 ..AromaticityOptions::default()
             },
@@ -296,7 +296,7 @@ impl ForceField {
     /// use kekule_mm::openff::ForceField;
     ///
     /// // Rosemary has no parameters for boron.
-    /// let borane = smiles::read("[H]C([H])([H])B([H])[H]", &Default::default())?.topology;
+    /// let borane = smiles::read("[H]C([H])([H])B([H])[H]")?;
     /// let molecule = borane.molecule(0).unwrap();
     /// let labels = ForceField::rosemary()?.label_molecule(molecule)?;
     /// assert_eq!(labels.bonds.len(), 3);
@@ -393,7 +393,7 @@ impl ForceField {
     /// )?;
     ///
     /// // Two water molecules: H O H H O H in dense atom order.
-    /// let topology = smiles::read("[H]O[H].[H]O[H]", &Default::default())?.topology;
+    /// let topology = smiles::read("[H]O[H].[H]O[H]")?;
     /// let parameters = force_field.parameterize(topology, ChargeMethod::LibraryOnly)?;
     /// assert_eq!(parameters.bonds().len(), 4);
     /// assert_eq!(parameters.angles().len(), 2);
@@ -442,7 +442,7 @@ impl ForceField {
     /// use kekule_mm::openff::ForceField;
     ///
     /// // A chain that ends at an aldehyde with a hydrogen missing.
-    /// let topology = smiles::read("[H]N([H])C([H])([H])[C+]=O", &Default::default())?.topology;
+    /// let topology = smiles::read("[H]N([H])C([H])([H])[C+]=O")?;
     /// let model = NaglModel::ash()?;
     /// let rosemary = ForceField::rosemary()?;
     /// assert!(rosemary.parameterize(topology.clone(), &model).is_err());
@@ -730,7 +730,7 @@ impl ForceField {
             let name = parameter_name(rule.parameter.identity());
             for tuple in TaggedQuery::new(&rule.query)
                 .map_err(|e| matching(&name, e))?
-                .find_matches(&target, options, TupleMode::Distinct)
+                .find_matches(&target, &options, TupleMode::Distinct)
                 .map_err(|e| matching(&name, e))?
             {
                 for (atom, q) in tuple.into_iter().zip(&rule.parameter.charges) {

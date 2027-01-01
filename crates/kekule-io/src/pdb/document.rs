@@ -449,9 +449,9 @@ pub(crate) struct PdbBiomoleculeGenerator {
 /// HETATM    2 ZN    ZN A 102       1.000   2.000   3.000  0.50 30.00          ZN2+
 /// END
 /// ";
-/// let document = pdb::parse_str(entry, PdbParseOptions::default())?;
+/// let document = pdb::parse(entry)?;
 /// assert_eq!(document.id_code(), Some("1ABC"));
-/// let structure = document.interpret(Default::default())?.into_structure();
+/// let structure = document.interpret()?.into_structure();
 /// let charges = structure.topology().atoms().map(|(_, atom)| atom.formal_charge());
 /// assert_eq!(charges.collect::<Vec<_>>(), [0, 2]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -517,7 +517,9 @@ impl PdbDocument {
     }
 
     /// Interprets one selected coordinate model under the model,
-    /// alternate-location, and connectivity policy of `options`.
+    /// alternate-location, and connectivity policy of the options.
+    ///
+    /// Uses the default options; [`Self::interpret_with`] takes others.
     ///
     /// # Errors
     ///
@@ -529,27 +531,49 @@ impl PdbDocument {
     /// and always under
     /// [`EntityMetadataPolicy::RequireDeclared`](crate::formats::macromolecular::EntityMetadataPolicy::RequireDeclared),
     /// since PDB entries declare no entity types.
-    pub fn interpret(
+    pub fn interpret(&self) -> Result<StructureInterpretation, FormatError> {
+        self.interpret_with(&Default::default())
+    }
+
+    /// [`Self::interpret`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::interpret`].
+    pub fn interpret_with(
         &self,
-        options: StructureInterpretOptions,
+        options: &StructureInterpretOptions,
     ) -> Result<StructureInterpretation, FormatError> {
+        let options = options.clone();
         interpret_pdb(self, options).map_err(pdb)
     }
 
-    /// Interprets the coordinate models that `options` selects, by default
+    /// Interprets the coordinate models that the options select, by default
     /// all of them, as an unordered structure set with one provenance and one
     /// report per geometry. The set has no weights or clusters, so a set
     /// reduction weighs its models the same; occupancy is not a weight.
+    ///
+    /// Uses the default options; [`Self::interpret_structure_set_with`] takes others.
     ///
     /// # Errors
     ///
     /// As
     /// [`MmcifDocument::interpret_structure_set`](crate::mmcif::MmcifDocument::interpret_structure_set),
     /// in [`Format::Pdb`].
-    pub fn interpret_structure_set(
+    pub fn interpret_structure_set(&self) -> Result<StructureSetInterpretation, FormatError> {
+        self.interpret_structure_set_with(&Default::default())
+    }
+
+    /// [`Self::interpret_structure_set`] under `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::interpret_structure_set`].
+    pub fn interpret_structure_set_with(
         &self,
-        options: StructureSetInterpretOptions,
+        options: &StructureSetInterpretOptions,
     ) -> Result<StructureSetInterpretation, FormatError> {
+        let options = options.clone();
         interpret_pdb_structure_set(self, options).map_err(pdb)
     }
 

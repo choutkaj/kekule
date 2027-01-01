@@ -12,9 +12,7 @@ fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error
 }
 
 fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    let topology = molfile::read(input, &Default::default())?
-        .structure
-        .shared_topology();
+    let topology = molfile::read(input)?.shared_topology();
     exactly_one(Arc::unwrap_or_clone(topology), "molfile")
 }
 
@@ -105,7 +103,7 @@ fn rdkit_macrocycle8_ortho_hash_molblock() -> &'static str {
 }
 
 fn assign_cip(mol: &Topology, perception: &mut Perception) -> CipAssignmentReport {
-    kekule_chem::stereo::cip::assign_cip_descriptors(mol, perception, Default::default())
+    kekule_chem::stereo::cip::assign_cip_descriptors(mol, perception)
         .expect("CIP assignment should succeed")
 }
 

@@ -7,8 +7,12 @@
 
 use kekule::perception::{Perceived, Perception};
 use kekule::smiles::{self, SmilesWriteOptions};
-use kekule::standardization::{standardize, StandardizationOptions, StandardizationStep as Step};
-use kekule::tautomers::{enumerate_tautomers, TautomerCompletion, TautomerOptions, TautomerSet};
+use kekule::standardization::{
+    standardize_with, StandardizationOptions, StandardizationStep as Step,
+};
+use kekule::tautomers::{
+    enumerate_tautomers, enumerate_tautomers_with, TautomerCompletion, TautomerOptions, TautomerSet,
+};
 use kekule::topology::{RepeatedSeparation, Topology};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -61,9 +65,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// The molecules, with the charges of five-valent nitrogen separated as RDKit's
 /// parser does.
 fn molecules(source: &str) -> Result<Topology, Box<dyn Error>> {
-    let mut editor = smiles::read(source, &Default::default())?
-        .topology
-        .into_editor();
+    let mut editor = smiles::read(source)?.into_editor();
     editor.normalize_pnictogens(RepeatedSeparation::LikeRdkit);
     Ok(editor.finish()?.0)
 }
@@ -93,7 +95,7 @@ fn tautomers(source: &str) -> Observed {
             ..TautomerOptions::default()
         };
         let start = Instant::now();
-        let set = enumerate_tautomers(&molecule, &options)?;
+        let set = enumerate_tautomers_with(&molecule, &options)?;
         result[key] = json!({
             "complete": set.completion() == TautomerCompletion::Complete,
             "canonical": set.canonical().canonical_smiles.as_deref().unwrap_or(""),
@@ -109,7 +111,7 @@ fn round_trips(source: &str) -> Observed {
     let Some(molecule) = molecule(source)? else {
         return Ok(json!({ "error": "mixture" }));
     };
-    let set = enumerate_tautomers(
+    let set = enumerate_tautomers_with(
         &molecule,
         &TautomerOptions {
             max_tautomers: 60,
@@ -122,7 +124,7 @@ fn round_trips(source: &str) -> Observed {
     let expected = names(&set).into_iter().collect::<BTreeSet<_>>();
     let (mut other_set, mut other_canonical) = (Vec::new(), Vec::new());
     for tautomer in set.tautomers() {
-        let back = enumerate_tautomers(&tautomer.topology, &TautomerOptions::default())?;
+        let back = enumerate_tautomers(&tautomer.topology)?;
         if names(&back).into_iter().collect::<BTreeSet<_>>() != expected {
             other_set.push(tautomer.canonical_smiles.as_deref());
         }
@@ -170,16 +172,15 @@ fn standard_forms(source: &str) -> Observed {
     ];
     let mut result = json!({});
     for (key, options) in runs {
-        let standard = standardize(&molecules, &options)?;
+        let standard = standardize_with(&molecules, &options)?;
         let mut parts = Vec::new();
         for part in standard.topology.molecules() {
             let (molecule, _) = part.to_topology();
             let perception = Perception::of(&molecule)?;
-            let written = smiles::write(
+            let written = smiles::write_with(
                 Perceived::new(&molecule, &perception)?,
-                SmilesWriteOptions::canonical(),
-            )
-            .map(|(text, _)| text)?;
+                &SmilesWriteOptions::canonical(),
+            )?;
             // Radicals follow in an extension that RDKit does not write.
             let plain = written.split(' ').next().unwrap_or_default();
             parts.push(plain.to_owned());

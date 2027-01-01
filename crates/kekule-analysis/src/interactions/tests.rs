@@ -16,11 +16,7 @@ const OUTSIDE: f64 = 1.0 + 1e-9;
 const NUDGE: f64 = 1e-6;
 
 fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
-    let topology = Arc::new(
-        kekule_chem::smiles::read(smiles, &Default::default())
-            .expect("valid SMILES")
-            .topology,
-    );
+    let topology = Arc::new(kekule_chem::smiles::read(smiles).expect("valid SMILES"));
     assert_eq!(
         topology.atom_count(),
         points.len(),
@@ -50,7 +46,7 @@ fn find_with(
     let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let first = select(&topology, first);
     let second = select(&topology, second);
-    find_interactions_within(&features, &structure, &first, &second, criteria).expect("search")
+    find_interactions_within_with(&features, &structure, &first, &second, criteria).expect("search")
 }
 
 fn count(smiles: &str, points: &[Point3], split: usize, kind: InteractionKind) -> usize {
@@ -437,7 +433,7 @@ fn bond_separation_within_one_molecule() {
         min_bond_separation: 6,
         ..InteractionCriteria::default()
     };
-    let found = find_interactions_between(
+    let found = find_interactions_between_with(
         &InteractionSide::new(&features, &structure, &first).unwrap(),
         &InteractionSide::new(&features, &structure, &second).unwrap(),
         &criteria,
@@ -506,7 +502,6 @@ fn within_and_between_agree() {
     let between = find_interactions_between(
         &InteractionSide::new(&left_features, &left_structure, &left_atoms).unwrap(),
         &InteractionSide::new(&right_features, &right_structure, &right_atoms).unwrap(),
-        &InteractionCriteria::default(),
     )
     .unwrap();
     assert!(!within.interactions().is_empty());
@@ -576,7 +571,7 @@ fn hydrophobic_contacts_keep_the_closest_per_atom_and_residue() {
     let (topology, structure) = structure(smiles, &points);
     let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let (methane, rest) = (select(&topology, [0]), select(&topology, 1..6));
-    let found = find_interactions_between(
+    let found = find_interactions_between_with(
         &InteractionSide::new(&features, &structure, &methane).unwrap(),
         &InteractionSide::new(&features, &structure, &rest).unwrap(),
         &criteria,

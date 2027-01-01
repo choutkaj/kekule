@@ -24,9 +24,7 @@ fn exactly_one(topology: Topology, source: &str) -> Result<Topology, Box<dyn std
 
 /// The one molecule of a Molfile.
 fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    let topology = molfile::read(input, &Default::default())?
-        .structure
-        .shared_topology();
+    let topology = molfile::read(input)?.shared_topology();
     exactly_one(Arc::unwrap_or_clone(topology), "molfile")
 }
 
@@ -34,7 +32,7 @@ fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
 fn read_molfile_with_report(
     input: &str,
 ) -> Result<(Topology, molfile::MolfileRead), Box<dyn std::error::Error>> {
-    let read = molfile::read(input, &Default::default())?;
+    let read = molfile::read_record(input)?;
     let topology = exactly_one(read.structure.topology().clone(), "molfile")?;
     Ok((topology, read))
 }
@@ -107,12 +105,8 @@ fn molfile_wedges_decode_and_write_stereogenic_nitrogen_lone_pairs() {
         source.push_str("  1  2  1  0\n  3  2  1  1\n  3  4  1  0\n  4  5  1  0\n  5  6  1  6\n  5  3  1  0\nM  END\n");
         let molecule = read_molfile(&source).expect("wedged aziridine interprets");
         let mut perception = perceive(&molecule).unwrap();
-        let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
-            &molecule,
-            &mut perception,
-            Default::default(),
-        )
-        .unwrap();
+        let assigned =
+            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception).unwrap();
         let mut descriptors = assigned
             .assigned
             .iter()
@@ -131,7 +125,7 @@ fn molfile_wedges_decode_and_write_stereogenic_nitrogen_lone_pairs() {
             [(AtomIndex::new(2), expected), (AtomIndex::new(4), expected)]
         );
 
-        let interpretation = molfile::read(&source, &Default::default()).unwrap();
+        let interpretation = molfile::read_record(&source).unwrap();
         let original = interpretation
             .structure
             .topology()
@@ -142,9 +136,9 @@ fn molfile_wedges_decode_and_write_stereogenic_nitrogen_lone_pairs() {
             molfile::MolfileWriteVersion::V2000,
             molfile::MolfileWriteVersion::V3000,
         ] {
-            let written = molfile::write(
+            let written = molfile::write_with(
                 &interpretation.structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -168,25 +162,23 @@ fn molfile_wedges_decode_and_write_stereogenic_nitrogen_lone_pairs() {
 fn molfile_structure_writing_preserves_tetrahedral_drawing_orientation() {
     for (symbol, charge_code) in [("C", 0), ("S", 3), ("P", 0)] {
         for mirror in [false, true] {
-            let interpreted = molfile::read(
-                &wedged_tetrahedron(symbol, charge_code, mirror),
-                &Default::default(),
-            )
-            .expect("interpreted drawing");
+            let interpreted =
+                molfile::read_record(&wedged_tetrahedron(symbol, charge_code, mirror))
+                    .expect("interpreted drawing");
             let original = interpreted.structure.topology();
             for written in [
-                molfile::write(
+                molfile::write_with(
                     &interpreted.structure,
-                    molfile::MolfileWriteOptions {
+                    &molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V2000,
                         ..molfile::MolfileWriteOptions::default()
                     },
                 )
                 .expect("V2000 structure writes")
                 .0,
-                molfile::write(
+                molfile::write_with(
                     &interpreted.structure,
-                    molfile::MolfileWriteOptions {
+                    &molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V3000,
                         ..molfile::MolfileWriteOptions::default()
                     },
@@ -213,11 +205,10 @@ fn molfile_structure_writing_preserves_tetrahedral_drawing_orientation() {
 
 #[test]
 fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
-    let interpreted =
-        molfile::read(&wedged_tetrahedron("C", 0, false), &Default::default()).unwrap();
-    let source = molfile::write(
+    let interpreted = molfile::read_record(&wedged_tetrahedron("C", 0, false)).unwrap();
+    let source = molfile::write_with(
         &interpreted.structure,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -233,8 +224,7 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
             "M  V30 END CTAB",
             &format!("M  V30 BEGIN COLLECTION\nM  V30 {group} ATOMS=(1 1)\nM  V30 END COLLECTION\nM  V30 END CTAB"),
         );
-        let interpreted =
-            molfile::read(&grouped, &Default::default()).expect("group semantics are represented");
+        let interpreted = molfile::read_record(&grouped).expect("group semantics are represented");
         let group = interpreted
             .structure
             .topology()
@@ -246,23 +236,19 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
         assert_eq!(group.members.len(), 1);
         let molecule = interpreted.structure.topology().clone();
         let perception = perceive(&molecule).unwrap();
-        let cx = kekule_chem::smiles::write(
+        let cx = kekule_chem::smiles::write_with(
             Perceived::new(&molecule, &perception).unwrap(),
-            kekule_chem::smiles::SmilesWriteOptions::canonical(),
+            &kekule_chem::smiles::SmilesWriteOptions::canonical(),
         )
-        .map(|(text, _)| text)
         .unwrap();
-        let restored = kekule_chem::smiles::read(&cx, &Default::default())
-            .unwrap()
-            .topology;
+        let restored = kekule_chem::smiles::read(&cx).unwrap();
         let restored_perception = perceive(&restored).unwrap();
         assert_eq!(restored.stereo_groups().next().unwrap().1.kind, expected);
         assert_eq!(
-            kekule_chem::smiles::write(
+            kekule_chem::smiles::write_with(
                 Perceived::new(&restored, &restored_perception).unwrap(),
-                kekule_chem::smiles::SmilesWriteOptions::canonical()
+                &kekule_chem::smiles::SmilesWriteOptions::canonical()
             )
-            .map(|(text, _)| text)
             .unwrap(),
             cx
         );
@@ -270,18 +256,13 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
             lenient: true,
             ..Default::default()
         };
-        assert!(molfile::read(&grouped, &lenient)
+        assert!(molfile::read_record_with(&grouped, &lenient)
             .unwrap()
             .omitted
             .is_empty());
-        let written = molfile::write(
-            &interpreted.structure,
-            molfile::MolfileWriteOptions::default(),
-        )
-        .unwrap()
-        .0;
+        let written = molfile::write(&interpreted.structure).unwrap().0;
         assert!(written.contains("V3000"));
-        let reparsed = molfile::read(&written, &Default::default()).unwrap();
+        let reparsed = molfile::read_record(&written).unwrap();
         assert_eq!(
             reparsed
                 .structure
@@ -292,9 +273,9 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
                 .1,
             group
         );
-        assert!(molfile::write(
+        assert!(molfile::write_with(
             &interpreted.structure,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V2000,
                 ..molfile::MolfileWriteOptions::default()
             }
@@ -307,10 +288,10 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
 
 #[test]
 fn v3000_round_trips_atropisomeric_bond_group_members() {
-    let interpreted = molfile::read(rdkit_rp6306_atrop_molblock(), &Default::default()).unwrap();
-    let source = molfile::write(
+    let interpreted = molfile::read_record(rdkit_rp6306_atrop_molblock()).unwrap();
+    let source = molfile::write_with(
         &interpreted.structure,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -326,7 +307,7 @@ fn v3000_round_trips_atropisomeric_bond_group_members() {
     ] {
         for atoms in ["1 3", "1 9", "2 3 9"] {
             let grouped = source.replace("M  V30 END CTAB", &format!("M  V30 BEGIN COLLECTION\nM  V30 MDLV30/{name} ATOMS=({atoms})\nM  V30 END COLLECTION\nM  V30 END CTAB"));
-            let interpretation = molfile::read(&grouped, &Default::default()).unwrap();
+            let interpretation = molfile::read_record(&grouped).unwrap();
             let molecule = interpretation.structure.topology();
             let group = molecule.stereo_groups().next().unwrap().1;
             assert_eq!(group.kind, kind);
@@ -334,9 +315,9 @@ fn v3000_round_trips_atropisomeric_bond_group_members() {
             assert!(
                 matches!(&molecule.stereo_element(group.members[0]).unwrap().kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(3))
             );
-            let output = molfile::write(
+            let output = molfile::write_with(
                 &interpretation.structure,
-                molfile::MolfileWriteOptions {
+                &molfile::MolfileWriteOptions {
                     version: molfile::MolfileWriteVersion::V3000,
                     ..molfile::MolfileWriteOptions::default()
                 },
@@ -345,7 +326,7 @@ fn v3000_round_trips_atropisomeric_bond_group_members() {
             .0;
             assert!(!output.contains("BONDS="));
             assert!(output.contains("ATOMS=(1 3)"));
-            let reread = molfile::read(&output, &Default::default()).unwrap();
+            let reread = molfile::read_record(&output).unwrap();
             assert_eq!(
                 reread
                     .structure
@@ -386,28 +367,25 @@ M  V30 7 1 7 8\nM  V30 8 2 8 9\nM  V30 9 1 9 4\nM  V30 END BOND\nM  V30 END CTAB
                     && stereo.carriers.contains(&StereoCarrier::ImplicitLonePair))
             );
             let mut perception = perceive(&molecule).unwrap();
-            let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
-                &molecule,
-                &mut perception,
-                Default::default(),
-            )
-            .unwrap();
+            let assigned =
+                kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception)
+                    .unwrap();
             assert_eq!(assigned.assigned.len(), 1);
             descriptors.push(assigned.assigned[0].descriptor);
-            let interpretation = molfile::read(&source, &Default::default()).unwrap();
+            let interpretation = molfile::read_record(&source).unwrap();
             for output in [
-                molfile::write(
+                molfile::write_with(
                     &interpretation.structure,
-                    molfile::MolfileWriteOptions {
+                    &molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V2000,
                         ..molfile::MolfileWriteOptions::default()
                     },
                 )
                 .unwrap()
                 .0,
-                molfile::write(
+                molfile::write_with(
                     &interpretation.structure,
-                    molfile::MolfileWriteOptions {
+                    &molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V3000,
                         ..molfile::MolfileWriteOptions::default()
                     },
@@ -420,7 +398,6 @@ M  V30 7 1 7 8\nM  V30 8 2 8 9\nM  V30 9 1 9 4\nM  V30 END BOND\nM  V30 END CTAB
                 let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
                     &reread,
                     &mut reread_perception,
-                    Default::default(),
                 )
                 .unwrap();
                 assert_eq!(assigned.assigned.len(), 1);
@@ -448,12 +425,8 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
     for (left, right, expected) in [(1, 6, StereoDescriptor::M), (6, 1, StereoDescriptor::P)] {
         let molecule = read_molfile(&marked(left, right)).unwrap();
         let mut perception = perceive(&molecule).unwrap();
-        let assigned = kekule_chem::stereo::cip::assign_cip_descriptors(
-            &molecule,
-            &mut perception,
-            Default::default(),
-        )
-        .unwrap();
+        let assigned =
+            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception).unwrap();
         assert_eq!(assigned.assigned.len(), 1);
         assert_eq!(assigned.assigned[0].descriptor, expected);
     }
@@ -469,10 +442,10 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         assert!(issue.message().contains("has 2 conflicting"), "{issue}");
         assert_conflict_names_axis(issue, &molecule, BondIndex::new(3), &report.bond_lines);
     }
-    let interpreted = molfile::read(&source, &Default::default()).unwrap();
-    let v3000 = molfile::write(
+    let interpreted = molfile::read_record(&source).unwrap();
+    let v3000 = molfile::write_with(
         &interpreted.structure,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -493,7 +466,7 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
                 }
             })
             .collect::<String>();
-        let interpretation = molfile::read(&conflicting, &Default::default()).unwrap();
+        let interpretation = molfile::read_record(&conflicting).unwrap();
         assert_eq!(interpretation.structure.topology(), &unmarked_v3000);
         let [issue] = interpretation.issues.as_slice() else {
             panic!("missing V3000 conflict diagnostic")
@@ -518,17 +491,15 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         assert!(matches!(&elements[0].kind, StereoElementKind::Axis(stereo)
             if stereo.axis == BondIndex::new(3) && stereo.orientation.is_none()));
         let mut perception = perceive(&molecule).unwrap();
-        assert!(kekule_chem::stereo::cip::assign_cip_descriptors(
+        assert!(
+            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut perception)
+                .unwrap()
+                .assigned
+                .is_empty()
+        );
+        assert!(molfile::write_with(
             &molecule,
-            &mut perception,
-            Default::default()
-        )
-        .unwrap()
-        .assigned
-        .is_empty());
-        assert!(molfile::write(
-            &molecule,
-            molfile::MolfileWriteOptions {
+            &molfile::MolfileWriteOptions {
                 version: molfile::MolfileWriteVersion::V3000,
                 ..molfile::MolfileWriteOptions::default()
             }
@@ -541,11 +512,10 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
 
 #[test]
 fn v3000_stereo_groups_validate_members_and_preserve_source_ids_and_continuations() {
-    let interpreted =
-        molfile::read(&wedged_tetrahedron("C", 0, false), &Default::default()).unwrap();
-    let source = molfile::write(
+    let interpreted = molfile::read_record(&wedged_tetrahedron("C", 0, false)).unwrap();
+    let source = molfile::write_with(
         &interpreted.structure,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -565,7 +535,7 @@ fn v3000_stereo_groups_validate_members_and_preserve_source_ids_and_continuation
         )
     };
     let continued = collection("MDLV30/STEREL1 ATOMS=(1 -\nM  V30 101)");
-    let interpreted = molfile::read(&continued, &Default::default()).unwrap();
+    let interpreted = molfile::read_record(&continued).unwrap();
     let group = interpreted
         .structure
         .topology()
@@ -579,7 +549,7 @@ fn v3000_stereo_groups_validate_members_and_preserve_source_ids_and_continuation
         lenient: true,
         ..Default::default()
     };
-    assert!(molfile::read(&continued, &lenient)
+    assert!(molfile::read_record_with(&continued, &lenient)
         .unwrap()
         .omitted
         .is_empty());
@@ -595,10 +565,7 @@ fn v3000_stereo_groups_validate_members_and_preserve_source_ids_and_continuation
         "MDLV30/STEREL1 BONDS=(1 1)",
     ] {
         let grouped = collection(row);
-        assert!(
-            molfile::read(&grouped, &Default::default()).is_err(),
-            "{row}"
-        );
+        assert!(molfile::read_record(&grouped).is_err(), "{row}");
     }
 }
 
@@ -617,9 +584,9 @@ fn v3000_repeated_group_ids_preserve_one_relation() {
         ]),
     )
     .unwrap();
-    let source = molfile::write(
+    let source = molfile::write_with(
         &structure,
-        molfile::MolfileWriteOptions {
+        &molfile::MolfileWriteOptions {
             version: molfile::MolfileWriteVersion::V3000,
             ..molfile::MolfileWriteOptions::default()
         },
@@ -629,7 +596,7 @@ fn v3000_repeated_group_ids_preserve_one_relation() {
     for kind in ["STEREL", "STERAC"] {
         for number in ["1", "01"] {
             let grouped = source.replace("M  V30 END CTAB", &format!("M  V30 BEGIN COLLECTION\nM  V30 MDLV30/{kind}1 ATOMS=(1 2)\nM  V30 MDLV30/{kind}{number} ATOMS=(1 4)\nM  V30 END COLLECTION\nM  V30 END CTAB"));
-            let interpreted = molfile::read(&grouped, &Default::default()).unwrap();
+            let interpreted = molfile::read_record(&grouped).unwrap();
             let molecule = interpreted.structure.topology();
             assert_eq!(molecule.stereo_groups().count(), 1);
             assert_eq!(molecule.stereo_groups().next().unwrap().1.members.len(), 2);
@@ -637,7 +604,7 @@ fn v3000_repeated_group_ids_preserve_one_relation() {
                 lenient: true,
                 ..Default::default()
             };
-            assert!(molfile::read(&grouped, &lenient)
+            assert!(molfile::read_record_with(&grouped, &lenient)
                 .unwrap()
                 .omitted
                 .is_empty());

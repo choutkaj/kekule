@@ -12,17 +12,13 @@ use kekule_core::{
 
 use kekule_chem::{
     perception::Perception,
-    substructure::{PreparedTopologyTarget, SubstructureMatchOptions},
+    substructure::PreparedTopologyTarget,
     {smarts, smiles},
 };
 
 /// Two acetaldehydes of one unique molecule and a sodium ion.
 fn topology() -> Arc<Topology> {
-    Arc::new(
-        smiles::read("CC=O.CC=O.[Na+]", &Default::default())
-            .unwrap()
-            .topology,
-    )
+    Arc::new(smiles::read("CC=O.CC=O.[Na+]").unwrap())
 }
 
 fn atoms(top: &Arc<Topology>, mask: u32) -> AtomSelection {
@@ -337,7 +333,7 @@ fn bond_endpoint_rules_keep_molecules_distinct_and_cover_boundary_edges() {
 
 #[test]
 fn bond_to_atom_round_trip_may_add_unselected_ring_bonds() {
-    let top = Arc::new(smiles::read("C1CC1", &Default::default()).unwrap().topology);
+    let top = Arc::new(smiles::read("C1CC1").unwrap());
     let selected = BondSelection::from_bonds(Arc::clone(&top), top.bond_ids().take(2)).unwrap();
     assert_eq!(selected.len(), 2);
     assert_eq!(selected.to_atoms().len(), 3);
@@ -348,11 +344,7 @@ fn bond_to_atom_round_trip_may_add_unselected_ring_bonds() {
             .len(),
         3
     );
-    let isolated = Arc::new(
-        smiles::read("[Na+].[Cl-]", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let isolated = Arc::new(smiles::read("[Na+].[Cl-]").unwrap());
     assert!(BondSelection::all(Arc::clone(&isolated)).is_empty());
     assert!(BondSelection::all(Arc::clone(&isolated))
         .complement()
@@ -413,10 +405,10 @@ fn predicates_and_graph_expansion_respect_membership_and_molecule_boundaries() {
 fn topology_query_match_conversion_checks_provenance_before_selecting() {
     let top = topology();
     let perception = Perception::of(&top).unwrap();
-    let query = smarts::parse_str("[#6]=[#8]", Default::default()).unwrap();
+    let query = smarts::parse("[#6]=[#8]").unwrap();
     let matches = PreparedTopologyTarget::new(&top, &perception)
         .unwrap()
-        .all(&query, SubstructureMatchOptions::default())
+        .all(&query)
         .unwrap();
     assert_eq!(
         kekule_chem::substructure::selection_of_topology_matches(Arc::clone(&top), &matches)
@@ -441,7 +433,7 @@ fn topology_query_match_conversion_checks_provenance_before_selecting() {
 
 #[test]
 fn all_selects_every_atom_across_copies_of_a_unique_molecule_and_binds_the_layout() {
-    let topology = Arc::new(smiles::read("CO.CO", &Default::default()).unwrap().topology);
+    let topology = Arc::new(smiles::read("CO.CO").unwrap());
     assert_eq!(topology.unique_molecules().len(), 1);
     let all = AtomSelection::all(Arc::clone(&topology));
     assert_eq!(
@@ -457,7 +449,7 @@ fn all_selects_every_atom_across_copies_of_a_unique_molecule_and_binds_the_layou
     );
     assert!(std::ptr::eq(all.topology(), topology.as_ref()));
     assert!(all.ensure_compatible(&topology).is_ok());
-    let independent = Arc::new(smiles::read("CO.CO", &Default::default()).unwrap().topology);
+    let independent = Arc::new(smiles::read("CO.CO").unwrap());
     assert_eq!(topology, independent);
     assert!(!topology.shares_layout(&independent));
     assert!(all.ensure_compatible(&independent).is_err());

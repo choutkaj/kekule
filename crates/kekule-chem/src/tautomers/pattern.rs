@@ -38,7 +38,7 @@ struct PatternAtom {
 impl Pattern {
     /// Compiles the SMARTS of a built-in table, which must be valid.
     pub(super) fn compile(text: &str) -> Self {
-        let query = smarts::parse_str(text, Default::default()).expect("built-in SMARTS is valid");
+        let query = smarts::parse(text).expect("built-in SMARTS is valid");
         Self::from_query(&query)
     }
 

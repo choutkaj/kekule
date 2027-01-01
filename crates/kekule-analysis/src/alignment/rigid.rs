@@ -131,9 +131,11 @@ fn check_selection(
 
 /// Fits `moving` onto `reference` with the Kabsch algorithm.
 ///
+/// Uses the default options; [`fit_with()`] takes others.
+///
 /// The fit minimizes `sum(w_i * |R x_i + t - y_i|^2)` subject to a proper
 /// right-handed rotation, over at least three pairs spanning two dimensions.
-/// `options` selects the weights, which follow pair order, and the periodic
+/// The options select the weights, which follow pair order, and the periodic
 /// policy; the default weights are uniform. The result maps moving coordinates
 /// into the reference coordinate system, and its RMSD is the weighted post-fit
 /// value.
@@ -156,7 +158,20 @@ pub fn fit<'a>(
     moving: StructureView<'_>,
     reference: StructureView<'_>,
     atoms: impl Into<FitAtoms<'a>>,
-    options: AlignmentOptions<'_>,
+) -> Result<RigidAlignment, AnalysisError> {
+    fit_with(moving, reference, atoms, &Default::default())
+}
+
+/// [`fit()`] under `options`.
+///
+/// # Errors
+///
+/// As [`fit()`].
+pub fn fit_with<'a>(
+    moving: StructureView<'_>,
+    reference: StructureView<'_>,
+    atoms: impl Into<FitAtoms<'a>>,
+    options: &AlignmentOptions<'_>,
 ) -> Result<RigidAlignment, AnalysisError> {
     let atoms = atoms.into();
     let sets = atoms.pair_sets(moving, reference)?;

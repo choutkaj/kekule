@@ -11,8 +11,8 @@ use kekule::structure::Geometry;
 use kekule::topology::Topology;
 use kekule::topology::TopologyEditor;
 use kekule_traj::io::{
-    open_indexed_trajectory, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits,
-    TrajectoryOpenOptions,
+    open_indexed_trajectory, open_indexed_trajectory_with, TrajectoryFileFingerprint,
+    TrajectoryFrameIndex, TrajectoryIoLimits, TrajectoryOpenOptions,
 };
 use kekule_traj::{SeekableTrajectoryReader, TrajectoryReader};
 use libfuzzer_sys::fuzz_target;
@@ -84,8 +84,7 @@ fn cases() -> &'static [Case] {
                 ));
                 std::fs::write(&path, bytes).expect("fixture copy");
                 let mut reader =
-                    open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
-                        .expect("fixture indexes");
+                    open_indexed_trajectory(&path, Arc::clone(&topology)).expect("fixture indexes");
                 let mut buffer = Geometry::default();
                 let mut frames = Vec::new();
                 while reader.read_next(&mut buffer).expect("fixture frame") {
@@ -186,10 +185,10 @@ fuzz_target!(|data: &[u8]| {
     let checksum = fnv1a(&forged);
     forged.extend_from_slice(&checksum.to_le_bytes());
     TrajectoryFrameIndex::from_bytes(&forged, &limits).expect("forged index decodes");
-    let Ok(mut reader) = open_indexed_trajectory(
+    let Ok(mut reader) = open_indexed_trajectory_with(
         &case.path,
         Arc::clone(&case.topology),
-        TrajectoryOpenOptions {
+        &TrajectoryOpenOptions {
             frame_index: Some(forged.into()),
             ..TrajectoryOpenOptions::default()
         }

@@ -15,12 +15,12 @@ const ORDERS_UNKNOWN: &str = "The XYZ file states no bond orders or charges. Bon
                               single or dative, and atoms as neutral.";
 
 fn interpret(text: &str, options: XyzReadOptions) -> XyzRead {
-    xyz::read(text, &options).unwrap()
+    xyz::read_record_with(text, &options).unwrap()
 }
 
 /// The failure to read `text`, which parses but does not interpret.
 fn interpret_error(text: &str, options: XyzReadOptions) -> kekule_core::diagnostics::FormatError {
-    let error = xyz::read(text, &options).unwrap_err();
+    let error = xyz::read_record_with(text, &options).unwrap_err();
     assert_eq!(error.stage(), FormatStage::Interpret, "{error}");
     error
 }
@@ -287,7 +287,7 @@ fn overlapping_atoms_hit_the_contact_limit() {
         interpret(&text, options).structure.topology().bond_count(),
         0
     );
-    assert!(xyz::read(
+    assert!(xyz::read_record_with(
         &text,
         &XyzReadOptions {
             max_atom_contacts: 0,
@@ -369,44 +369,34 @@ fn xyz_structures_export_to_pdb_and_mmcif_when_implicit_hydrogens_are_omitted() 
     let omitted = [WriteOmission::ImplicitHydrogens { atoms: 3 }];
 
     assert_eq!(
-        pdb::write(&structure, Default::default())
-            .unwrap_err()
-            .kind(),
+        pdb::write(&structure).unwrap_err().kind(),
         DiagnosticKind::Unsupported
     );
     let options = PdbWriteOptions {
         implicit_hydrogens: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    let (text, report) = pdb::write(&structure, options).unwrap();
+    let (text, report) = pdb::write_with(&structure, &options).unwrap();
     assert_eq!(report.omissions, omitted);
-    let reread = pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let reread = pdb::parse(&text).unwrap().interpret().unwrap();
     assert_eq!(reread.topology().atom_count(), 3);
     assert_eq!(reread.topology().bond_count(), 2);
 
     assert_eq!(
-        mmcif::write([&structure], Default::default())
-            .unwrap_err()
-            .kind(),
+        mmcif::write([&structure]).unwrap_err().kind(),
         DiagnosticKind::Unsupported
     );
     let options = MmcifWriteOptions {
         implicit_hydrogens: UnrepresentablePolicy::Omit,
         ..MmcifWriteOptions::default()
     };
-    let (text, report) = mmcif::write([&structure], options.clone()).unwrap();
+    let (text, report) = mmcif::write_with([&structure], &options).unwrap();
     assert_eq!(report.omissions, omitted);
-    let reread = mmcif::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
+    let reread = mmcif::parse(&text).unwrap().interpret().unwrap();
     assert_eq!(reread.topology().atom_count(), 3);
     // `write_to` returns the same report.
     let mut sink = Vec::new();
-    let streamed = mmcif::write_to(&mut sink, [&structure], options).unwrap();
+    let streamed = mmcif::write_to_with(&mut sink, [&structure], &options).unwrap();
     assert_eq!(streamed.omissions, omitted);
     assert_eq!(String::from_utf8(sink).unwrap(), text);
 }
@@ -419,21 +409,19 @@ fn omitting_implicit_hydrogens_still_rejects_other_chemistry() {
     use kekule_io::pdb::{self, PdbWriteOptions};
 
     // Carbon-13 is an isotope neither format can name.
-    let topology = kekule_chem::smiles::read("[13CH4]", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = kekule_chem::smiles::read("[13CH4]").unwrap();
     let structure = Structure::new(topology, Positions::zeros(1)).unwrap();
     let pdb_options = PdbWriteOptions {
         implicit_hydrogens: UnrepresentablePolicy::Omit,
         ..PdbWriteOptions::default()
     };
-    let error = pdb::write(&structure, pdb_options).unwrap_err();
+    let error = pdb::write_with(&structure, &pdb_options).unwrap_err();
     assert!(error.message().contains("isotope"), "{error}");
     let mmcif_options = MmcifWriteOptions {
         implicit_hydrogens: UnrepresentablePolicy::Omit,
         ..MmcifWriteOptions::default()
     };
-    let error = mmcif::write([&structure], mmcif_options).unwrap_err();
+    let error = mmcif::write_with([&structure], &mmcif_options).unwrap_err();
     assert!(error.message().contains("isotope"), "{error}");
 }
 
@@ -449,7 +437,7 @@ fn a_structure_writes_as_one_frame_under_the_set_rules() {
     };
     let mut structure = interpret(WATER, Default::default()).structure;
     let bonds = WriteOmission::Bonds { bonds: 2 };
-    let (text, report) = xyz::write(&structure, options()).unwrap();
+    let (text, report) = xyz::write_with(&structure, &options()).unwrap();
     assert_eq!(text, WATER);
     assert_eq!(report.omissions, [bonds]);
 
@@ -458,7 +446,7 @@ fn a_structure_writes_as_one_frame_under_the_set_rules() {
         .geometry_mut()
         .set_occupancies(Some(vec![Some(0.5), None, None]))
         .unwrap();
-    let (text, report) = xyz::write(&structure, options()).unwrap();
+    let (text, report) = xyz::write_with(&structure, &options()).unwrap();
     assert_eq!(text, WATER);
     assert_eq!(
         report.omissions,
@@ -469,7 +457,7 @@ fn a_structure_writes_as_one_frame_under_the_set_rules() {
     let cell = PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap();
     structure.geometry_mut().set_cell(Some(cell));
     let mut written = Vec::new();
-    let error = xyz::write_to(&mut written, &structure, options()).unwrap_err();
+    let error = xyz::write_to_with(&mut written, &structure, &options()).unwrap_err();
     assert!(written.is_empty());
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(error.record(), None);
@@ -481,9 +469,9 @@ fn a_structure_writes_as_one_frame_under_the_set_rules() {
         error.to_string(),
         "Cannot write the XYZ output. The periodic cell of the structure has no XYZ representation."
     );
-    let (text, report) = xyz::write(
+    let (text, report) = xyz::write_with(
         &structure,
-        XyzWriteOptions {
+        &XyzWriteOptions {
             cell: UnrepresentablePolicy::Omit,
             ..options()
         },
@@ -703,13 +691,13 @@ fn limits_count_every_frame_of_the_input() {
         ..XyzReadOptions::default()
     };
     // Reading the first frame checks the frames after it against the limits.
-    let error = xyz::read(&text, &options(first.len(), usize::MAX)).unwrap_err();
+    let error = xyz::read_record_with(&text, &options(first.len(), usize::MAX)).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert_eq!(error.location().map(|at| at.line()), Some(1));
-    let error = xyz::read(&text, &options(usize::MAX, 1)).unwrap_err();
+    let error = xyz::read_record_with(&text, &options(usize::MAX, 1)).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert_eq!(error.location().map(|at| at.line()), Some(4));
-    assert!(xyz::read(&text, &options(text.len(), 2)).is_ok());
+    assert!(xyz::read_record_with(&text, &options(text.len(), 2)).is_ok());
 }
 
 #[test]
@@ -755,7 +743,7 @@ fn malformed_frames_fail_with_typed_kinds_and_lines() {
         ("1\n\nHe 0 0 0\n\n1\n", DiagnosticKind::Syntax, 5),
         ("1\n", DiagnosticKind::Syntax, 1),
     ] {
-        let error = xyz::read(text, &first).unwrap_err();
+        let error = xyz::read_record_with(text, &first).unwrap_err();
         assert_eq!(error.stage(), FormatStage::Parse, "{text:?}");
         assert_eq!(error.kind(), kind, "{text:?}");
         assert_eq!(error.location().map(|at| at.line()), Some(line), "{text:?}");
@@ -776,19 +764,19 @@ fn limits_bound_input_and_atom_lines() {
         max_atom_records: 1,
         ..XyzReadOptions::default()
     };
-    let error = xyz::read("2\n\nHe 0 0 0\nHe 3 0 0\n", &options).unwrap_err();
+    let error = xyz::read_record_with("2\n\nHe 0 0 0\nHe 3 0 0\n", &options).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert_eq!(
         error.limit_exceeded().unwrap().resource(),
         kekule_core::diagnostics::Resource::Atoms
     );
     // A huge declared count fails on the limit before allocating.
-    let error = xyz::read("18446744073709551615\n\n", &XyzReadOptions::default()).unwrap_err();
+    let error = xyz::read_record("18446744073709551615\n\n").unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     let options = XyzReadOptions {
         max_input_bytes: 3,
         ..XyzReadOptions::default()
     };
-    let error = xyz::read("1\n\nHe 0 0 0\n", &options).unwrap_err();
+    let error = xyz::read_record_with("1\n\nHe 0 0 0\n", &options).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
 }

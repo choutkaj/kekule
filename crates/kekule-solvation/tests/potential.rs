@@ -131,7 +131,7 @@ fn copies_form_one_solute() {
     let options = AlpbOptions {
         any_charge_model: true,
     };
-    let potential = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
+    let potential = AlpbPotential::new_with(&charges, &AlpbParameters::ash(), &options).unwrap();
     let mut points = golden.points.clone();
     points.extend(
         golden
@@ -174,7 +174,7 @@ fn large_solutes_agree_with_their_parts() {
     let options = AlpbOptions {
         any_charge_model: true,
     };
-    let potential = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
+    let potential = AlpbPotential::new_with(&charges, &AlpbParameters::ash(), &options).unwrap();
     let structure = structure(&topology, points.collect());
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
     let surface = |name: &str| evaluation.energy().component(name).unwrap().as_kj_per_mol();
@@ -228,7 +228,7 @@ fn force_field_and_solvent_sums_concatenate_the_parts_components() {
     let options = AlpbOptions {
         any_charge_model: true,
     };
-    let alpb = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
+    let alpb = AlpbPotential::new_with(&charges, &AlpbParameters::ash(), &options).unwrap();
     let gbsa = GbsaPotential::new(&charges).unwrap();
     let solvents: [Arc<dyn Potential>; 2] = [Arc::new(alpb), Arc::new(gbsa)];
     for solvent in solvents {

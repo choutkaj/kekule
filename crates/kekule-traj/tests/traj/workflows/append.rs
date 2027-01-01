@@ -19,9 +19,9 @@ use kekule_traj::io::dcd::DcdWriteOptions;
 use kekule_traj::io::trr::{TrrLambdaPolicy, TrrScalarPrecision, TrrWriteOptions};
 use kekule_traj::io::xtc::{XtcReadOptions, XtcWriteOptions};
 use kekule_traj::io::{
-    append_trajectory, create_trajectory_stream_writer, open_indexed_trajectory, AppendOptions,
-    KeepFrames, TrajectoryAppendReport, TrajectoryFileFingerprint, TrajectoryOpenOptions,
-    TrajectoryWriteOptions, ZeroBoxPolicy,
+    append_trajectory_with, create_trajectory_stream_writer, open_indexed_trajectory_with,
+    AppendOptions, KeepFrames, TrajectoryAppendReport, TrajectoryFileFingerprint,
+    TrajectoryOpenOptions, TrajectoryWriteOptions, ZeroBoxPolicy,
 };
 use kekule_traj::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryWriter,
@@ -139,7 +139,7 @@ fn straight_through(format: TrajectoryFormat, path: &Path, count: u64) -> Vec<u8
     let mut writer = create_trajectory_stream_writer(
         BufWriter::new(file),
         topology(),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("run".into()),
             ..options(format)
         },
@@ -158,7 +158,7 @@ fn frame_ends(path: &Path) -> (u64, Vec<u64>) {
 
 /// [`frame_ends`], read with `options`.
 fn frame_ends_read(path: &Path, options: TrajectoryOpenOptions) -> (u64, Vec<u64>) {
-    let index = open_indexed_trajectory(path, topology(), options.into())
+    let index = open_indexed_trajectory_with(path, topology(), &options.into())
         .unwrap()
         .to_frame_index();
     let starts = index.frame_offsets();
@@ -176,8 +176,9 @@ fn continue_run(
     from: u64,
     count: u64,
 ) -> TrajectoryAppendReport {
-    let (mut writer, report) = append_trajectory(path, topology(), keep, options(format).into())
-        .unwrap_or_else(|error| panic!("{format} {keep:?}: {error}"));
+    let (mut writer, report) =
+        append_trajectory_with(path, topology(), keep, &options(format).into())
+            .unwrap_or_else(|error| panic!("{format} {keep:?}: {error}"));
     write_frames(&mut writer, (from..count).map(frame));
     drop(writer.finish().unwrap());
     report
@@ -261,7 +262,7 @@ fn a_run_restarted_from_checkpoints_again_and_again_writes_one_trajectory() {
             _ => KeepFrames::ThroughStep((frames as u64 - 1) * INTERVAL),
         };
         let (mut writer, report) =
-            append_trajectory(&path, topology(), keep(3), options(format).into()).unwrap();
+            append_trajectory_with(&path, topology(), keep(3), &options(format).into()).unwrap();
         assert_eq!(
             (report.kept_frames, report.dropped_frames),
             (3, 1),
@@ -273,7 +274,7 @@ fn a_run_restarted_from_checkpoints_again_and_again_writes_one_trajectory() {
         write_frames(&mut writer, (3..5).map(frame));
         drop(writer);
         // Restarted at frame 4 (step 40); it dies right after the cut.
-        drop(append_trajectory(&path, topology(), keep(5), options(format).into()).unwrap());
+        drop(append_trajectory_with(&path, topology(), keep(5), &options(format).into()).unwrap());
         // And once more from there, to the end.
         let report = continue_run(format, &path, keep(5), 5, 8);
         assert_eq!(report.kept_frames, 5, "{format}");
@@ -304,7 +305,7 @@ fn a_non_periodic_xtc_run_continues_under_the_writer_cell_policy() {
         let mut writer = create_trajectory_stream_writer(
             BufWriter::new(file),
             topology(),
-            TrajectoryWriteOptions {
+            &TrajectoryWriteOptions {
                 source_label: Some("run".into()),
                 ..zero_boxes.clone()
             },
@@ -325,11 +326,11 @@ fn a_non_periodic_xtc_run_continues_under_the_writer_cell_policy() {
     // Cut inside the third frame, as a run killed while writing it.
     let cut = usize::try_from(ends[1]).unwrap() + 3;
     fs::write(&path, &straight[..cut]).unwrap();
-    let (mut writer, report) = append_trajectory(
+    let (mut writer, report) = append_trajectory_with(
         &path,
         topology(),
         KeepFrames::ThroughStep(INTERVAL),
-        zero_boxes.clone().into(),
+        &zero_boxes.clone().into(),
     )
     .unwrap();
     assert_eq!((report.kept_frames, report.dropped_frames), (2, 0));
@@ -393,7 +394,7 @@ fn the_scan_of_the_file_to_continue_can_be_cancelled_and_reports_progress() {
         ..cancelled(format)
     };
     let (mut writer, report) =
-        append_trajectory(&path, topology(), KeepFrames::First(2), followed).unwrap();
+        append_trajectory_with(&path, topology(), KeepFrames::First(2), &followed).unwrap();
     let steps = steps.lock().unwrap().clone();
     assert_eq!(steps.len(), 4 + 1);
     assert_eq!(
@@ -419,15 +420,15 @@ fn a_reader_following_the_file_sees_the_cut_and_then_the_appended_frames() {
         let directory = Directory::new();
         let path = directory.file(format);
         straight_through(format, &path, 5);
-        let mut ahead = open_indexed_trajectory(&path, topology(), growing().into()).unwrap();
+        let mut ahead = open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap();
         assert_eq!(ahead.frame_count(), Some(5));
 
         // Restarted after frame 2; the frames it writes again differ.
-        let (mut writer, _) = append_trajectory(
+        let (mut writer, _) = append_trajectory_with(
             &path,
             topology(),
             KeepFrames::First(2),
-            options(format).into(),
+            &options(format).into(),
         )
         .unwrap();
         let error = ahead.refresh().unwrap_err();
@@ -437,7 +438,8 @@ fn a_reader_following_the_file_sees_the_cut_and_then_the_appended_frames() {
             "{format}"
         );
         // A reader opened after the cut, as the first one opens again.
-        let mut reader = open_indexed_trajectory(&path, topology(), growing().into()).unwrap();
+        let mut reader =
+            open_indexed_trajectory_with(&path, topology(), &growing().into()).unwrap();
         assert_eq!(reader.frame_count(), Some(2), "{format}");
         write_frames(&mut writer, (2..6).map(|index| frame_with(index, 0.5)));
         assert_eq!(reader.refresh().unwrap(), 4, "{format}");
@@ -473,7 +475,7 @@ fn assert_refused(
     context: &str,
 ) {
     let before = fs::read(path).unwrap();
-    let error = append_trajectory(path, topology(), keep, options).unwrap_err();
+    let error = append_trajectory_with(path, topology(), keep, &options).unwrap_err();
     assert_eq!(error.kind(), kind, "{context}: {error}");
     assert!(fs::read(path).unwrap() == before, "{context}: file changed");
 }
@@ -510,7 +512,7 @@ fn appending_with_settings_other_than_the_file_records_is_refused() {
         ..options(TrajectoryFormat::Xtc)
     };
     let (writer, report) =
-        append_trajectory(&path, topology(), KeepFrames::First(0), other.into()).unwrap();
+        append_trajectory_with(&path, topology(), KeepFrames::First(0), &other.into()).unwrap();
     assert_eq!(report.dropped_frames, 3);
     drop(writer);
     assert!(fs::read(&path).unwrap().is_empty());
@@ -545,7 +547,7 @@ fn appending_with_settings_other_than_the_file_records_is_refused() {
     let mut writer = create_trajectory_stream_writer(
         BufWriter::new(file),
         topology(),
-        TrajectoryWriteOptions {
+        &TrajectoryWriteOptions {
             source_label: Some("run".into()),
             ..lambdas.clone()
         },
@@ -560,7 +562,8 @@ fn appending_with_settings_other_than_the_file_records_is_refused() {
         mismatch,
         "The lambda value is truncated.",
     );
-    let (writer, report) = append_trajectory(&path, topology(), keep, lambdas.into()).unwrap();
+    let (writer, report) =
+        append_trajectory_with(&path, topology(), keep, &lambdas.into()).unwrap();
     assert_eq!(report.dropped_frames, 1);
     drop(writer);
 
@@ -641,7 +644,8 @@ fn appending_refuses_what_it_cannot_continue_and_leaves_the_file() {
         let other = linear_carbon_topology(11);
         let before = fs::read(&path).unwrap();
         assert!(
-            append_trajectory(&path, other, KeepFrames::First(1), options(format).into()).is_err(),
+            append_trajectory_with(&path, other, KeepFrames::First(1), &options(format).into())
+                .is_err(),
             "{context}"
         );
         assert!(fs::read(&path).unwrap() == before, "{context}");
@@ -654,11 +658,11 @@ fn appending_refuses_what_it_cannot_continue_and_leaves_the_file() {
             _ => corrupt[inside_last] ^ 0x40,
         };
         fs::write(&path, &corrupt).unwrap();
-        let error = append_trajectory(
+        let error = append_trajectory_with(
             &path,
             topology(),
             KeepFrames::First(1),
-            options(format).into(),
+            &options(format).into(),
         );
         assert!(error.is_err(), "{context}");
         assert!(fs::read(&path).unwrap() == corrupt, "{context}");
@@ -675,11 +679,11 @@ fn appending_refuses_what_it_cannot_continue_and_leaves_the_file() {
     );
     // A missing file is no trajectory to continue.
     let missing = directory.0.join("missing.xtc");
-    let error = append_trajectory(
+    let error = append_trajectory_with(
         &missing,
         topology(),
         KeepFrames::First(0),
-        options(TrajectoryFormat::Xtc).into(),
+        &options(TrajectoryFormat::Xtc).into(),
     )
     .unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::Io);
@@ -691,10 +695,13 @@ fn appending_refuses_what_it_cannot_continue_and_leaves_the_file() {
         step_interval: 0,
         ..DcdWriteOptions::default()
     };
-    let error =
-        kekule_traj::io::dcd::DcdWriter::new(std::io::Cursor::new(Vec::new()), topology(), invalid)
-            .err()
-            .unwrap();
+    let error = kekule_traj::io::dcd::DcdWriter::new_with(
+        std::io::Cursor::new(Vec::new()),
+        topology(),
+        &invalid.into(),
+    )
+    .err()
+    .unwrap();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::InconsistentMetadata);
     let path = directory.file(TrajectoryFormat::Dcd);
     straight_through(TrajectoryFormat::Dcd, &path, 2);

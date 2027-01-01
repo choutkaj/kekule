@@ -82,17 +82,17 @@ fn prepare(component: &mut Component) -> Result<(), Failure> {
     // Default perception of the source fails as "perception" before any
     // stereo work; the stereo edits below no longer read it.
     Perception::of(topology).map_err(|e| Failure::new("perception", e))?;
-    (*topology, _, _) = stereo::cleanup::cleanup_stereo(topology, Default::default())
-        .map_err(|e| Failure::new("stereo", e))?;
+    (*topology, _, _) =
+        stereo::cleanup::cleanup_stereo(topology).map_err(|e| Failure::new("stereo", e))?;
     if let Some(positions) = &component.positions {
         (*topology, _, _) = stereo::coordinates::materialize_coordinate_stereo(
             topology,
             positions,
-            Default::default(),
+            &Default::default(),
         )
         .map_err(|e| Failure::new("stereo", e))?;
-        (*topology, _, _) = stereo::cleanup::cleanup_stereo(topology, Default::default())
-            .map_err(|e| Failure::new("stereo", e))?;
+        (*topology, _, _) =
+            stereo::cleanup::cleanup_stereo(topology).map_err(|e| Failure::new("stereo", e))?;
     }
     // Stereo edits keep every atom, so atom indices still key `source`.
     component.perception = Perception::of(topology).map_err(|e| Failure::new("perception", e))?;
@@ -346,7 +346,7 @@ fn ring_facts(components: &mut [Component], facts: &mut Facts) -> Result<(), Fai
         rings::perceive_rings(
             &component.topology,
             &mut component.perception,
-            RingPerceptionOptions::membership_only(),
+            &RingPerceptionOptions::membership_only(),
         )
         .expect("membership perception cannot fail");
         let membership = component
@@ -356,8 +356,12 @@ fn ring_facts(components: &mut [Component], facts: &mut Facts) -> Result<(), Fai
             .expect("rings installed")
             .clone();
         let ring_options = RingPerceptionOptions::for_molecule(&component.topology);
-        rings::perceive_rings(&component.topology, &mut component.perception, ring_options)
-            .map_err(|e| Failure::new("rings", e))?;
+        rings::perceive_rings(
+            &component.topology,
+            &mut component.perception,
+            &ring_options,
+        )
+        .map_err(|e| Failure::new("rings", e))?;
         let ring_set = component
             .perception
             .rings()
@@ -410,7 +414,7 @@ fn aromaticity_facts(
             aromaticity::perceive_aromaticity(
                 &component.topology,
                 &mut component.perception,
-                AromaticityOptions {
+                &AromaticityOptions {
                     model,
                     ..AromaticityOptions::default()
                 },
@@ -456,7 +460,7 @@ fn conjugation(components: &[Component], facts: &mut Facts) -> Result<(), Failur
 fn resonance_facts(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components.iter() {
         let topology = &component.topology;
-        let structures = resonance::enumerate_resonance(perceived(component), Default::default())
+        let structures = resonance::enumerate_resonance(perceived(component))
             .map_err(|e| Failure::new("resonance", e))?;
         for group in structures.groups() {
             let mut atoms = group
@@ -525,7 +529,7 @@ fn resonance_facts(components: &[Component], facts: &mut Facts) -> Result<(), Fa
 fn candidates(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components {
         let topology = &component.topology;
-        for candidate in stereo::cleanup::detect_stereo_candidates(topology, Default::default())
+        for candidate in stereo::cleanup::detect_stereo_candidates(topology)
             .map_err(|e| Failure::new("stereo", e))?
         {
             match candidate {
@@ -589,12 +593,8 @@ fn descriptor(descriptor: StereoDescriptor) -> &'static str {
 /// labels both on the bond.
 fn cip(components: &mut [Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components.iter_mut() {
-        stereo::cip::assign_cip_descriptors(
-            &component.topology,
-            &mut component.perception,
-            Default::default(),
-        )
-        .map_err(|e| Failure::new("cip", e))?;
+        stereo::cip::assign_cip_descriptors(&component.topology, &mut component.perception)
+            .map_err(|e| Failure::new("cip", e))?;
         let component = &*component;
         let topology = &component.topology;
         for (id, element) in topology.stereo_elements() {
@@ -664,7 +664,7 @@ fn formula(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
 fn rotatable(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components {
         let topology = &component.topology;
-        let detected = descriptors::rotatable_bonds(topology, RotatableBondOptions::STRICT)
+        let detected = descriptors::rotatable_bonds_with(topology, &RotatableBondOptions::STRICT)
             .map_err(|e| Failure::new("rotatable", e))?;
         for &id in detected.bond_ids() {
             let bond = topology
@@ -699,14 +699,14 @@ fn smarts(components: &[Component], options: &Value, facts: &mut Facts) -> Resul
     };
     for (index, smarts) in queries.iter().enumerate() {
         let smarts = smarts.as_str().unwrap_or_default();
-        let graph = match kekule::smarts::parse_str(smarts, Default::default()) {
+        let graph = match kekule::smarts::parse(smarts) {
             Ok(graph) => graph,
             Err(_) => {
                 facts.push(json!(["query", index, "error", "parse"]));
                 continue;
             }
         };
-        let matches = match target.all(&graph, match_options) {
+        let matches = match target.all_with(&graph, &match_options) {
             Ok(matches) => matches,
             Err(_) => {
                 facts.push(json!(["query", index, "error", "match"]));
@@ -747,14 +747,13 @@ fn write(format: &str, text: &str, options: &Value) -> Result<Facts, Failure> {
             } else {
                 smiles::SmilesWriteMode::Isomeric
             };
-            smiles::write(source, smiles::SmilesWriteOptions { mode })
-                .map(|(text, _)| text)
+            smiles::write_with(source, &smiles::SmilesWriteOptions { mode })
                 .map_err(|e| Failure::new("write", e))?
         }
         "molfile-v2000" | "molfile-v3000" | "sdf" => {
             let structure = match format {
                 "mol" => {
-                    molfile::read(text, &Default::default())
+                    molfile::read_record(text)
                         .map_err(|e| Failure::new("parse", e))?
                         .structure
                 }
@@ -777,9 +776,9 @@ fn write(format: &str, text: &str, options: &Value) -> Result<Facts, Failure> {
                 }
             };
             if target == "sdf" {
-                sdf::write(
+                sdf::write_with(
                     [sdf::SdfRecordSource::structure(&structure)],
-                    sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+                    &sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
                         version: molfile::MolfileWriteVersion::V2000,
                         ..molfile::MolfileWriteOptions::default()
                     }),
@@ -792,9 +791,9 @@ fn write(format: &str, text: &str, options: &Value) -> Result<Facts, Failure> {
                 } else {
                     molfile::MolfileWriteVersion::V2000
                 };
-                molfile::write(
+                molfile::write_with(
                     &structure,
-                    molfile::MolfileWriteOptions {
+                    &molfile::MolfileWriteOptions {
                         version,
                         ..molfile::MolfileWriteOptions::default()
                     },

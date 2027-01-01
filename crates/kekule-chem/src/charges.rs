@@ -21,9 +21,9 @@
 //! ```
 //! use kekule::charges::{self, Gasteiger};
 //!
-//! let mut ethanol = kekule::smiles::read("CCO", &Default::default())?.topology;
+//! let mut ethanol = kekule::smiles::read("CCO")?;
 //! let perception = kekule::perception::Perception::of(&ethanol)?;
-//! kekule::hydrogens::add_hydrogens(&mut ethanol, &perception, Default::default())?;
+//! kekule::hydrogens::add_hydrogens(&mut ethanol, &perception)?;
 //!
 //! let charges = charges::assign(&Gasteiger::default(), ethanol)?;
 //! assert_eq!(charges.charges().len(), 9);
@@ -47,7 +47,9 @@ mod partial;
 pub use eeq_graph::EeqGraph;
 pub(crate) use error::unparameterized_message;
 pub use formal::FormalCharges;
-pub use gasteiger::{gasteiger_charges, Gasteiger, GasteigerCharges, GasteigerOptions};
+pub use gasteiger::{
+    gasteiger_charges, gasteiger_charges_with, Gasteiger, GasteigerCharges, GasteigerOptions,
+};
 pub use model::{ChargeDetail, ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges};
 pub use partial::{assign, assign_molecule, PartialCharges, CHARGE_SUM_TOLERANCE};
 

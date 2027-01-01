@@ -77,8 +77,7 @@ fn independent_layouts_align_without_changing_identity_or_coordinates() {
         analysis_kind(kekule_analysis::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
-            &selection,
-            Default::default()
+            &selection
         )),
         AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Reference)
     );
@@ -86,7 +85,6 @@ fn independent_layouts_align_without_changing_identity_or_coordinates() {
         moving.as_structure_view(),
         reference.as_structure_view(),
         &correspondence,
-        Default::default(),
     )
     .unwrap();
     assert!(fit.rmsd.as_angstrom() < 1e-10);
@@ -109,21 +107,21 @@ fn correspondence_weights_follow_pairs_and_share_existing_numerical_kernel() {
         weighting: Weighting::Explicit(&weights),
         ..AlignmentOptions::default()
     };
-    let fit = kekule_analysis::alignment::fit(
+    let fit = kekule_analysis::alignment::fit_with(
         moving.as_structure_view(),
         reference.as_structure_view(),
         &correspondence,
-        options,
+        &options,
     )
     .unwrap();
     let reference_on_shared_topology =
         Structure::new(moving.shared_topology(), reference.positions().clone()).unwrap();
     let reordered_weights = [1., 2., 4., 8.];
-    let expected = kekule_analysis::alignment::fit(
+    let expected = kekule_analysis::alignment::fit_with(
         moving.as_structure_view(),
         reference_on_shared_topology.as_structure_view(),
         &AtomSelection::all(moving.shared_topology()),
-        AlignmentOptions {
+        &AlignmentOptions {
             weighting: Weighting::Explicit(&reordered_weights),
             ..AlignmentOptions::default()
         },
@@ -138,11 +136,11 @@ fn correspondence_weights_follow_pairs_and_share_existing_numerical_kernel() {
     }
     assert!(fit.rmsd.as_nm() > 0.01);
     for weights in [&[1., 2.][..], &[1., 0., 1., 1.], &[1., f64::NAN, 1., 1.]] {
-        assert!(kekule_analysis::alignment::fit(
+        assert!(kekule_analysis::alignment::fit_with(
             moving.as_structure_view(),
             reference.as_structure_view(),
             &correspondence,
-            AlignmentOptions {
+            &AlignmentOptions {
                 weighting: Weighting::Explicit(weights),
                 ..AlignmentOptions::default()
             }
@@ -190,7 +188,6 @@ fn explicit_pairs_preserve_order_and_fit_reordered_partial_structures_in_mixed_u
         moving.as_structure_view(),
         reference.as_structure_view(),
         &correspondence,
-        Default::default(),
     )
     .unwrap();
     assert_eq!(fit.selected_atom_count, 4);
@@ -208,8 +205,7 @@ fn correspondence_retains_alignment_geometry_and_periodic_rejections() {
         analysis_kind(kekule_analysis::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
-            &correspondence,
-            Default::default()
+            &correspondence
         )),
         AnalysisErrorKind::DegenerateGeometry { .. }
     ));
@@ -218,8 +214,7 @@ fn correspondence_retains_alignment_geometry_and_periodic_rejections() {
         analysis_kind(kekule_analysis::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
-            &short,
-            Default::default()
+            &short
         )),
         AnalysisErrorKind::InsufficientSelectedAtoms { selected: 2, .. }
     ));
@@ -229,8 +224,7 @@ fn correspondence_retains_alignment_geometry_and_periodic_rejections() {
         analysis_kind(kekule_analysis::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
-            &empty,
-            Default::default()
+            &empty
         )),
         AnalysisErrorKind::InsufficientSelectedAtoms { selected: 0, .. }
     ));
@@ -246,11 +240,11 @@ fn correspondence_retains_alignment_geometry_and_periodic_rejections() {
         .unwrap(),
     ));
     assert!(matches!(
-        analysis_kind(kekule_analysis::alignment::fit(
+        analysis_kind(kekule_analysis::alignment::fit_with(
             moving.as_structure_view(),
             reference.as_structure_view(),
             &correspondence,
-            AlignmentOptions {
+            &AlignmentOptions {
                 periodic_policy: PeriodicPolicy::RejectPeriodic,
                 ..AlignmentOptions::default()
             }

@@ -28,7 +28,7 @@ use kekule_mm::openff::ForceField;
 use kekule_mm::MmPotential;
 use kekule_nagl::NaglModel;
 use kekule_potentials::{
-    minimize, MinimizationObserver, MinimizationScope, MinimizeOptions, Potential,
+    minimize_with, MinimizationObserver, MinimizationScope, MinimizeOptions, Potential,
 };
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -43,15 +43,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let usage = "usage: clean_up <ligand.sdf> [environment.cif] [--whole]";
     let ligand_path = paths.first().ok_or(usage)?;
 
-    let ligand = sdf::records(fs::File::open(ligand_path)?, &Default::default())
+    let ligand = sdf::records(fs::File::open(ligand_path)?)
         .next()
         .ok_or("no SDF records")??
         .molfile
         .structure;
     let (mut system, ligand_ids) = match paths.get(1) {
         Some(path) => {
-            let environment = mmcif::parse_str(&fs::read_to_string(path)?, Default::default())?
-                .interpret(Default::default())?
+            let environment = mmcif::parse(&fs::read_to_string(path)?)?
+                .interpret()?
                 .into_structure();
             appended(&environment, &ligand)?
         }
@@ -146,7 +146,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let observed = Arc::clone(&steps);
     // A GUI sets the flag when the user cancels.
     let cancel = Arc::new(AtomicBool::new(false));
-    let result = minimize(
+    let result = minimize_with(
         &potential,
         molecule.as_structure_view(),
         // Whole drug-like ligands from ideal geometries can take over 1000 steps.

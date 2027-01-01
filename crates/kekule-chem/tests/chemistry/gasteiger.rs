@@ -5,7 +5,9 @@
 
 use std::error::Error;
 
-use kekule_chem::charges::{self, gasteiger_charges, ChargeModel, Gasteiger, GasteigerOptions};
+use kekule_chem::charges::{
+    self, gasteiger_charges, gasteiger_charges_with, ChargeModel, Gasteiger, GasteigerOptions,
+};
 use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule_chem::perception::{Perceived, Perception, PerceptionStep};
 use kekule_chem::smiles;
@@ -13,7 +15,7 @@ use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
 
 fn perceived(text: &str) -> (Topology, Perception) {
-    let molecule = smiles::read(text, &Default::default()).unwrap().topology;
+    let molecule = smiles::read(text).unwrap();
     let perception = Perception::of(&molecule).unwrap();
     (molecule, perception)
 }
@@ -25,7 +27,7 @@ fn view((molecule, perception): &(Topology, Perception)) -> Perceived<'_> {
 /// A perceived molecule whose hydrogens are all atoms, after the heavy atoms.
 fn explicit(text: &str) -> (Topology, Perception) {
     let (mut molecule, perception) = perceived(text);
-    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
+    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
     let perception = Perception::of(&molecule).unwrap();
     (molecule, perception)
 }
@@ -33,7 +35,7 @@ fn explicit(text: &str) -> (Topology, Perception) {
 fn charges(perceived: &(Topology, Perception), iterations: u32) -> Vec<f64> {
     let molecule = &perceived.0;
     let options = GasteigerOptions { iterations };
-    let charges = gasteiger_charges(view(perceived), options).unwrap();
+    let charges = gasteiger_charges_with(view(perceived), &options).unwrap();
     assert_eq!(charges.atom_charges.len(), molecule.atom_count());
     assert_eq!(
         charges.implicit_hydrogen_charges.len(),
@@ -69,7 +71,8 @@ fn one_iteration_of_methane_follows_the_table_by_hand() {
 
     // Implicit hydrogens take the same transfers as one total.
     let implicit = perceived("C");
-    let result = gasteiger_charges(view(&implicit), GasteigerOptions { iterations: 1 }).unwrap();
+    let result =
+        gasteiger_charges_with(view(&implicit), &GasteigerOptions { iterations: 1 }).unwrap();
     close(result.atom_charges[0], -4.0 * transfer);
     close(result.implicit_hydrogen_charges[0], 4.0 * transfer);
 }
@@ -94,7 +97,7 @@ fn charges_sum_to_the_formal_charge() {
         let sum: f64 = charges(&molecule, 12).iter().sum();
         close(sum, formal);
         let implicit = perceived(text);
-        let result = gasteiger_charges(view(&implicit), GasteigerOptions::default()).unwrap();
+        let result = gasteiger_charges(view(&implicit)).unwrap();
         let sum: f64 = result.atom_charges.iter().sum::<f64>()
             + result.implicit_hydrogen_charges.iter().sum::<f64>();
         close(sum, formal);
@@ -115,7 +118,7 @@ fn symmetric_atoms_take_equal_charges() {
 fn implicit_hydrogens_take_the_charges_of_explicit_ones() {
     for text in ["CCO", "CC(=O)[O-]", "[NH4+]", "CS(C)=O", "c1cc[nH]c1"] {
         let implicit = perceived(text);
-        let result = gasteiger_charges(view(&implicit), GasteigerOptions::default()).unwrap();
+        let result = gasteiger_charges(view(&implicit)).unwrap();
         let molecule = explicit(text);
         let q = charges(&molecule, 12);
         for (atom, _) in implicit.0.atoms() {
@@ -146,8 +149,7 @@ fn sulfur_without_an_sp_hybridization_reads_its_oxygen_rows() {
 #[test]
 fn atoms_without_parameters_fail_unless_they_are_alone() {
     // Na0 Cl1: sodium has no row and a bond.
-    let error =
-        gasteiger_charges(view(&perceived("[Na]Cl")), GasteigerOptions::default()).unwrap_err();
+    let error = gasteiger_charges(view(&perceived("[Na]Cl"))).unwrap_err();
     assert_eq!(
         error.kind(),
         &ChemistryErrorKind::Unparameterized {
@@ -160,11 +162,7 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
         "Atom 0 has no parameters in the charge model \"kekule.gasteiger\"."
     );
     // F0 P1 F2 F3 F4 F5: five-coordinate phosphorus has no row.
-    let error = gasteiger_charges(
-        view(&perceived("FP(F)(F)(F)F")),
-        GasteigerOptions::default(),
-    )
-    .unwrap_err();
+    let error = gasteiger_charges(view(&perceived("FP(F)(F)(F)F"))).unwrap_err();
     assert_eq!(
         error.kind(),
         &ChemistryErrorKind::Unparameterized {
@@ -177,25 +175,16 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
         "Atom 1 has no parameters in the charge model \"kekule.gasteiger\"."
     );
     // A lone ion keeps its formal charge, as in RDKit.
-    let salt = charges::assign(
-        &Gasteiger::default(),
-        smiles::read("[Na+].[Cl-]", &Default::default())
-            .unwrap()
-            .topology,
-    )
-    .unwrap();
+    let salt =
+        charges::assign(&Gasteiger::default(), smiles::read("[Na+].[Cl-]").unwrap()).unwrap();
     assert_eq!(salt.charges(), &[1.0, -1.0]);
 }
 
 #[test]
 fn unperceived_molecules_fail_on_hybridization() {
-    let molecule = smiles::read("CCO", &Default::default()).unwrap().topology;
+    let molecule = smiles::read("CCO").unwrap();
     let empty = Perception::empty(&molecule);
-    let error = gasteiger_charges(
-        Perceived::new(&molecule, &empty).unwrap(),
-        GasteigerOptions::default(),
-    )
-    .unwrap_err();
+    let error = gasteiger_charges(Perceived::new(&molecule, &empty).unwrap()).unwrap_err();
     // The perception failure is the error itself.
     assert_eq!(
         error.kind(),
@@ -231,9 +220,7 @@ fn an_atom_collected_twice_breaks_conservation_and_the_model_refuses_it() {
 fn the_model_names_the_molecule_with_implicit_hydrogens() {
     // The carbons and oxygen of ethanol, atoms 3 to 5 of the topology, all
     // have implicit hydrogens; the error names them by topology index.
-    let topology = smiles::read("[H]O[H].CCO", &Default::default())
-        .unwrap()
-        .topology;
+    let topology = smiles::read("[H]O[H].CCO").unwrap();
     let error = charges::assign(&Gasteiger::default(), topology).unwrap_err();
     let ChemistryErrorKind::ChargeModel {
         molecule: Some(molecule),

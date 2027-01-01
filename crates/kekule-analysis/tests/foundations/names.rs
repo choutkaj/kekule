@@ -136,11 +136,11 @@ fn names_are_stable_and_read_back() {
 fn class_names_are_the_words_of_the_selection_language() {
     for class in MoleculeClass::ALL {
         let expression = format!("molclass {class}");
-        kekule_analysis::select::parse(&expression, Default::default()).unwrap();
+        kekule_analysis::select::parse(&expression).unwrap();
     }
     for class in ResidueClass::ALL {
         let expression = format!("resclass {class}");
-        kekule_analysis::select::parse(&expression, Default::default()).unwrap();
+        kekule_analysis::select::parse(&expression).unwrap();
     }
 }
 

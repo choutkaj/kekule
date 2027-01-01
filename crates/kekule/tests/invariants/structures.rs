@@ -1,6 +1,6 @@
 //! Macromolecular structures survive mmCIF output with their analyses intact.
 
-use kekule::dssp::{self, DsspOptions};
+use kekule::dssp::{self};
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifBlockSource, MmcifEntities, MmcifWriteOptions};
 use kekule::structure::Structure;
@@ -23,8 +23,8 @@ fn bonds(structure: &Structure) -> Vec<(usize, usize, String)> {
 }
 
 fn interpret(text: &str) -> (Structure, kekule::provenance::StructureProvenance) {
-    let (structure, provenance, _) = (mmcif::parse_str(text, Default::default()).unwrap())
-        .interpret(StructureInterpretOptions {
+    let (structure, provenance, _) = (mmcif::parse(text).unwrap())
+        .interpret_with(&StructureInterpretOptions {
             model_selection: ModelSelection::First,
             ..StructureInterpretOptions::default()
         })
@@ -44,29 +44,22 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
     {
         let entry = path.file_name().unwrap().to_string_lossy().into_owned();
         let (original, provenance) = interpret(&std::fs::read_to_string(&path).unwrap());
-        let written = mmcif::write(
-            [{
-                let mut block = MmcifBlockSource::structure(&original);
-                block.entities = MmcifEntities::Provenance(std::slice::from_ref(&provenance));
-                block
-            }],
-            MmcifWriteOptions::default(),
-        )
+        let written = mmcif::write([{
+            let mut block = MmcifBlockSource::structure(&original);
+            block.entities = MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+            block
+        }])
         .map(|(text, _)| text)
         .unwrap_or_else(|error| panic!("{entry}: {error}"));
         let (reread, reread_provenance) = interpret(&written);
         // The written block is a fixed point: the structure read from it writes
         // the same text and reads back with the same atoms, bonds, stereo and
         // hierarchy.
-        let rewritten = mmcif::write(
-            [{
-                let mut block = MmcifBlockSource::structure(&reread);
-                block.entities =
-                    MmcifEntities::Provenance(std::slice::from_ref(&reread_provenance));
-                block
-            }],
-            MmcifWriteOptions::default(),
-        )
+        let rewritten = mmcif::write([{
+            let mut block = MmcifBlockSource::structure(&reread);
+            block.entities = MmcifEntities::Provenance(std::slice::from_ref(&reread_provenance));
+            block
+        }])
         .unwrap()
         .0;
         assert_eq!(rewritten, written, "{entry}: rewritten");
@@ -113,7 +106,7 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
         }
 
         let secondary_structure = |structure: &Structure| {
-            dssp::assign(structure, DsspOptions::default())
+            dssp::assign(structure)
                 .unwrap()
                 .residues()
                 .map(|residue| residue.secondary_structure.code())
@@ -203,14 +196,11 @@ fn mmcif_states_only_the_bonds_templates_and_polymer_linkage_do_not_imply() {
     ] {
         let (structure, provenance) =
             interpret(&std::fs::read_to_string(fixture(&format!("mmcif/{entry}.cif"))).unwrap());
-        let written = mmcif::write(
-            [{
-                let mut block = MmcifBlockSource::structure(&structure);
-                block.entities = MmcifEntities::Provenance(std::slice::from_ref(&provenance));
-                block
-            }],
-            MmcifWriteOptions::default(),
-        )
+        let written = mmcif::write([{
+            let mut block = MmcifBlockSource::structure(&structure);
+            block.entities = MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+            block
+        }])
         .unwrap()
         .0;
         let rows = struct_conn_rows(&written);
@@ -257,14 +247,11 @@ fn tiled_round_trip(copies: u32) {
     // The entry read through PDB, as an application that opened it there
     // does: its atom sites keep author identity alone.
     let (entry, _) = interpret(&std::fs::read_to_string(fixture("mmcif/6OIM.cif")).unwrap());
-    let kras = kekule::pdb::parse_str(
-        &kekule::pdb::write(&entry, Default::default()).unwrap().0,
-        Default::default(),
-    )
-    .unwrap()
-    .interpret(Default::default())
-    .unwrap()
-    .into_structure();
+    let kras = kekule::pdb::parse(&kekule::pdb::write(&entry).unwrap().0)
+        .unwrap()
+        .interpret()
+        .unwrap()
+        .into_structure();
     let mut editor = kras.topology().edit();
     let mut added = Vec::new();
     for copy in 1..copies {
@@ -301,19 +288,15 @@ fn tiled_round_trip(copies: u32) {
     let tiled = kras.edited(topology, &map, &added).unwrap();
     assert_eq!(tiled.atom_count(), copies as usize * kras.atom_count());
 
-    let written = mmcif::write([&tiled], MmcifWriteOptions::default())
-        .unwrap()
-        .0;
-    let single = mmcif::write([&kras], MmcifWriteOptions::default())
-        .unwrap()
-        .0;
+    let written = mmcif::write([&tiled]).unwrap().0;
+    let single = mmcif::write([&kras]).unwrap().0;
     assert_eq!(
         struct_conn_rows(&written).len(),
         copies as usize * struct_conn_rows(&single).len()
     );
-    let reread = mmcif::parse_str(&written, Default::default())
+    let reread = mmcif::parse(&written)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure();
     assert_eq!(reread.atom_count(), tiled.atom_count());
@@ -350,23 +333,21 @@ fn large_untemplated_structure_round_trips_through_mmcif() {
             ));
         }
     }
-    let structure = kekule::xyz::read(&text, &Default::default())
-        .unwrap()
-        .structure;
+    let structure = kekule::xyz::read(&text).unwrap();
     assert_eq!(structure.topology().bond_count(), 32_000);
     let options = MmcifWriteOptions {
         implicit_hydrogens: UnrepresentablePolicy::Omit,
         ..MmcifWriteOptions::default()
     };
-    let written = mmcif::write([&structure], options).unwrap().0;
+    let written = mmcif::write_with([&structure], &options).unwrap().0;
     assert!(struct_conn_rows(&written).is_empty());
     assert_eq!(
         loop_rows(&written, "_chem_comp_bond.pdbx_metal_coordination_flag").len(),
         4
     );
-    let reread = mmcif::parse_str(&written, Default::default())
+    let reread = mmcif::parse(&written)
         .unwrap()
-        .interpret(Default::default())
+        .interpret()
         .unwrap()
         .into_structure();
     assert_eq!(bonds(&reread), bonds(&structure));

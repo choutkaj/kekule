@@ -111,9 +111,7 @@ fn canonical_structure_set_constructors_accept_owned_and_shared_topology() {
 #[test]
 fn sets_from_structures_accept_equal_layouts_and_refuse_others() {
     let structure = |smiles: &str| {
-        let topology = kekule_chem::smiles::read(smiles, &Default::default())
-            .unwrap()
-            .topology;
+        let topology = kekule_chem::smiles::read(smiles).unwrap();
         let atoms = topology.atom_count();
         Structure::new(topology, Positions::zeros(atoms)).unwrap()
     };

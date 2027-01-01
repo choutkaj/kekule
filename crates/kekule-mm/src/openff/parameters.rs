@@ -381,7 +381,7 @@ impl ParameterizedTopology {
     /// use kekule_mm::openff::{ChargeMethod, ForceField};
     ///
     /// let rosemary = ForceField::rosemary()?;
-    /// let sodium = smiles::read("[Na+]", &Default::default())?.topology;
+    /// let sodium = smiles::read("[Na+]")?;
     /// let parameters = rosemary.parameterize(sodium, ChargeMethod::LibraryOnly)?;
     /// let charges = parameters.to_partial_charges()?;
     /// assert_eq!(charges.charges(), &[1.0]);

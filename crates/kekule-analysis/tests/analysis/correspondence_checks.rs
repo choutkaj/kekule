@@ -85,8 +85,7 @@ fn correspondence_accepts_its_layouts_but_rejects_independent_layouts() {
     assert!(kekule_analysis::alignment::fit(
         moving.as_structure_view(),
         reference.as_structure_view(),
-        &correspondence,
-        Default::default()
+        &correspondence
     )
     .is_ok());
 
@@ -100,8 +99,7 @@ fn correspondence_accepts_its_layouts_but_rejects_independent_layouts() {
         analysis_kind(kekule_analysis::alignment::fit(
             rebuilt.as_structure_view(),
             reference.as_structure_view(),
-            &correspondence,
-            Default::default()
+            &correspondence
         )),
         AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Moving)
     ));
@@ -109,8 +107,7 @@ fn correspondence_accepts_its_layouts_but_rejects_independent_layouts() {
         analysis_kind(kekule_analysis::alignment::fit(
             moving.as_structure_view(),
             rebuilt.as_structure_view(),
-            &correspondence,
-            Default::default()
+            &correspondence
         )),
         AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Reference)
     ));

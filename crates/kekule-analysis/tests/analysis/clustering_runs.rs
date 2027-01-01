@@ -33,11 +33,7 @@ impl Lcg {
 }
 
 fn topology(atoms: usize) -> Arc<Topology> {
-    Arc::new(
-        kekule_chem::smiles::read(&"C".repeat(atoms), &Default::default())
-            .unwrap()
-            .topology,
-    )
+    Arc::new(kekule_chem::smiles::read(&"C".repeat(atoms)).unwrap())
 }
 
 /// A geometry at `points` and its weight.
@@ -184,15 +180,10 @@ fn naive_leaders(
     for member in ranked(weights) {
         let mut nearest: Option<(usize, f64)> = None;
         for (cluster, representative) in representatives.iter().enumerate() {
-            let rmsd = alignment::fit(
-                view(member),
-                view(*representative),
-                atoms,
-                Default::default(),
-            )
-            .unwrap()
-            .rmsd
-            .as_nm();
+            let rmsd = alignment::fit(view(member), view(*representative), atoms)
+                .unwrap()
+                .rmsd
+                .as_nm();
             if rmsd <= radius && nearest.is_none_or(|(_, best)| rmsd < best) {
                 nearest = Some((cluster, rmsd));
             }
@@ -216,16 +207,12 @@ fn radius() -> Length {
 fn pairwise_rmsd_is_the_same_on_every_thread_count() {
     let (set, weights) = conformer_set(5, 1, &[]);
     let atoms = AtomSelection::all(set.shared_topology());
-    let matrix = same_on_every_thread_count(|| {
-        fitted_rmsd(weighted(&set, &weights), &atoms, Default::default())
-    });
+    let matrix = same_on_every_thread_count(|| fitted_rmsd(weighted(&set, &weights), &atoms));
     assert_eq!(matrix.unwrap().member_count(), 6);
 
     let (set, weights) = conformer_set(9, 0, &[4, 7]);
     let atoms = AtomSelection::all(set.shared_topology());
-    let matrix = same_on_every_thread_count(|| {
-        fitted_rmsd(weighted(&set, &weights), &atoms, Default::default())
-    });
+    let matrix = same_on_every_thread_count(|| fitted_rmsd(weighted(&set, &weights), &atoms));
     assert_eq!(
         pair_rmsd_failure(matrix, 0, 4).kind(),
         &AnalysisErrorKind::DegenerateGeometry {
@@ -238,10 +225,9 @@ fn pairwise_rmsd_is_the_same_on_every_thread_count() {
 fn radius_clustering_is_the_same_on_every_thread_count() {
     let (set, weights) = conformer_set(9, 2, &[]);
     let atoms = AtomSelection::all(set.shared_topology());
-    let clustering = same_on_every_thread_count(|| {
-        cluster_by_radius(&set, radius(), &atoms, Some(&weights), Default::default())
-    })
-    .unwrap();
+    let clustering =
+        same_on_every_thread_count(|| cluster_by_radius(&set, radius(), &atoms, Some(&weights)))
+            .unwrap();
     assert_eq!(clustering, naive_leaders(&set, &weights, &atoms, radius()));
     assert_eq!(clustering.representatives().len(), 9);
 
@@ -249,9 +235,8 @@ fn radius_clustering_is_the_same_on_every_thread_count() {
     let atoms = AtomSelection::all(set.shared_topology());
     for value in [0.0, 0.4, 0.8, 1.5, 100.0] {
         let radius = Length::from_angstrom(value);
-        let clustering = same_on_every_thread_count(|| {
-            cluster_by_radius(&set, radius, &atoms, Some(&weights), Default::default())
-        });
+        let clustering =
+            same_on_every_thread_count(|| cluster_by_radius(&set, radius, &atoms, Some(&weights)));
         assert_eq!(
             clustering.unwrap(),
             naive_leaders(&set, &weights, &atoms, radius),
@@ -262,7 +247,7 @@ fn radius_clustering_is_the_same_on_every_thread_count() {
     let (set, weights) = conformer_set(9, 0, &[4, 7]);
     let atoms = AtomSelection::all(set.shared_topology());
     fit_failure(same_on_every_thread_count(|| {
-        cluster_by_radius(&set, radius(), &atoms, Some(&weights), Default::default())
+        cluster_by_radius(&set, radius(), &atoms, Some(&weights))
     }));
 }
 
@@ -276,7 +261,7 @@ fn radius_clustering_places_members_as_one_fit_at_a_time_would() {
         let expected = naive_leaders(&set, &weights, &atoms, radius);
         cluster_counts.push(expected.representatives().len());
         assert_eq!(
-            cluster_by_radius(&set, radius, &atoms, Some(&weights), Default::default()).unwrap(),
+            cluster_by_radius(&set, radius, &atoms, Some(&weights)).unwrap(),
             expected,
             "{value} A"
         );
@@ -294,12 +279,11 @@ fn radius_clustering_places_members_as_one_fit_at_a_time_would() {
 /// 1,000 geometries of the first 352 alpha carbons of RCSB 1AKE, each atom
 /// displaced by up to a geometry's own amplitude of 0.2 to 1.5 angstroms.
 fn adenylate_kinase_geometries() -> (StructureSet, LogWeights, AtomSelection) {
-    let structure = kekule_io::mmcif::parse_str(
-        include_str!("../../../kekule/tests/fixtures/mmcif/1AKE.cif"),
-        Default::default(),
-    )
+    let structure = kekule_io::mmcif::parse(include_str!(
+        "../../../kekule/tests/fixtures/mmcif/1AKE.cif"
+    ))
     .unwrap()
-    .interpret(Default::default())
+    .interpret()
     .unwrap()
     .into_structure();
     let alpha_carbons = AtomSelection::for_label_atom_names(structure.shared_topology(), ["CA"]);
@@ -340,10 +324,9 @@ fn clustering_timing_on_a_thousand_geometries_of_352_atoms() {
 
     let (set, weights, atoms) = adenylate_kinase_geometries();
     let available = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    let serial = fitted_rmsd(weighted(&set, &weights), &atoms, Default::default()).unwrap();
+    let serial = fitted_rmsd(weighted(&set, &weights), &atoms).unwrap();
     let radius = Length::from_angstrom(1.0);
-    let leaders =
-        cluster_by_radius(&set, radius, &atoms, Some(&weights), Default::default()).unwrap();
+    let leaders = cluster_by_radius(&set, radius, &atoms, Some(&weights)).unwrap();
     let mut report = format!(
         "1,000 geometries of 352 atoms, {} leader clusters within 1 A:",
         leaders.representatives().len()
@@ -351,7 +334,7 @@ fn clustering_timing_on_a_thousand_geometries_of_352_atoms() {
     for threads in [1, 2, 4, 6, 8, available] {
         on_threads(threads, || {
             let start = Instant::now();
-            let matrix = fitted_rmsd(weighted(&set, &weights), &atoms, Default::default()).unwrap();
+            let matrix = fitted_rmsd(weighted(&set, &weights), &atoms).unwrap();
             let pairs = start.elapsed();
             assert_eq!(matrix, serial, "{threads} threads");
             let start = Instant::now();
@@ -365,9 +348,7 @@ fn clustering_timing_on_a_thousand_geometries_of_352_atoms() {
             .unwrap();
             let hierarchical = start.elapsed();
             let start = Instant::now();
-            let clustering =
-                cluster_by_radius(&set, radius, &atoms, Some(&weights), Default::default())
-                    .unwrap();
+            let clustering = cluster_by_radius(&set, radius, &atoms, Some(&weights)).unwrap();
             let leader = start.elapsed();
             assert_eq!(clustering, leaders, "{threads} threads");
             report += &format!(

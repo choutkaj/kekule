@@ -61,8 +61,8 @@ use super::{IndexedFileTrajectoryReader, TrajectoryFileFingerprint, TrajectoryFr
 /// ```no_run
 /// use kekule_traj::io::open_indexed_trajectory;
 ///
-/// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
-/// let trajectory = open_indexed_trajectory("Kinase/data/run.xtc", topology, Default::default())?
+/// let topology = kekule::smiles::read("CC")?;
+/// let trajectory = open_indexed_trajectory("Kinase/data/run.xtc", topology)?
 ///     .into_indexed_trajectory();
 /// let copy = trajectory.clone();
 /// trajectory.release();
@@ -254,16 +254,16 @@ impl IndexedTrajectory {
     /// read, and follows its release and reopening. Failure changes nothing.
     ///
     /// ```no_run
-    /// use kekule_traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
+    /// use kekule_traj::io::{open_indexed_trajectory_with, TrajectoryOpenOptions};
     ///
-    /// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
+    /// let topology = kekule::smiles::read("CC")?;
     /// // The trajectory of a running simulation.
     /// let options = TrajectoryOpenOptions {
     ///     growing: true,
     ///     ..Default::default()
     /// };
     /// let mut trajectory =
-    ///     open_indexed_trajectory("run.xtc", topology, options.into())?.into_indexed_trajectory();
+    ///     open_indexed_trajectory_with("run.xtc", topology, &options.into())?.into_indexed_trajectory();
     /// loop {
     ///     let added = trajectory.refresh()?;
     ///     for index in trajectory.len() - added..trajectory.len() {
@@ -333,14 +333,14 @@ impl IndexedFileTrajectoryReader {
     /// reader opened; the reader's sequential position does not matter.
     ///
     /// ```no_run
-    /// use kekule_traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
+    /// use kekule_traj::io::{open_indexed_trajectory_with, TrajectoryOpenOptions};
     ///
-    /// let topology = kekule::smiles::read("CC", &Default::default())?.topology;
+    /// let topology = kekule::smiles::read("CC")?;
     /// let options = TrajectoryOpenOptions {
     ///     growing: true,
     ///     ..Default::default()
     /// };
-    /// let reader = open_indexed_trajectory("run.xtc", topology, options.into())?;
+    /// let reader = open_indexed_trajectory_with("run.xtc", topology, &options.into())?;
     /// println!("{} bytes still being written", reader.pending_byte_count());
     /// let geometry = reader.into_indexed_trajectory().read(0)?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())

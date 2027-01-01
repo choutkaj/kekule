@@ -229,10 +229,7 @@ impl NormalizationRule {
         let queries = QUERIES.get_or_init(|| {
             Self::ALL
                 .into_iter()
-                .map(|rule| {
-                    smarts::parse_str(rule.smarts(), Default::default())
-                        .expect("built-in SMARTS is valid")
-                })
+                .map(|rule| smarts::parse(rule.smarts()).expect("built-in SMARTS is valid"))
                 .collect()
         });
         &queries[self as usize]

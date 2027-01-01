@@ -12,9 +12,7 @@ fn key() -> String {
 }
 
 fn molecule(smiles: &str) -> Topology {
-    kekule_chem::smiles::read(smiles, &Default::default())
-        .unwrap()
-        .topology
+    kekule_chem::smiles::read(smiles).unwrap()
 }
 
 /// One methane in a chain and residue of its own.
@@ -123,11 +121,7 @@ fn structures_reject_mismatched_property_rows_transactionally() {
 
 #[test]
 fn owner_topology_property_edits_keep_layout_without_touching_other_holders() {
-    let topology = Arc::new(
-        kekule_chem::smiles::read("CCO", &Default::default())
-            .unwrap()
-            .topology,
-    );
+    let topology = Arc::new(kekule_chem::smiles::read("CCO").unwrap());
     let selection = AtomSelection::all(Arc::clone(&topology));
 
     let mut structure = Structure::new(Arc::clone(&topology), Positions::zeros(3)).unwrap();
@@ -191,9 +185,7 @@ fn owner_topology_property_edits_keep_layout_without_touching_other_holders() {
 
 #[test]
 fn generic_properties_do_not_affect_equality() {
-    let mut topology = kekule_chem::smiles::read("C", &Default::default())
-        .unwrap()
-        .topology;
+    let mut topology = kekule_chem::smiles::read("C").unwrap();
     let represented = topology.clone();
 
     let mut properties = topology.properties_mut();

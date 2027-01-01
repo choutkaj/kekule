@@ -188,8 +188,7 @@ fn stereo_candidates_use_normalized_and_perceived_hydrogen_state_without_cip_ass
 
     kekule_core::topology::validate_represented_stereo(&molecule)
         .expect("stored stereo should be valid");
-    let candidates =
-        crate::stereo::cleanup::detect_stereo_candidates(&molecule, Default::default()).unwrap();
+    let candidates = crate::stereo::cleanup::detect_stereo_candidates(&molecule).unwrap();
 
     assert!(candidates.iter().any(|candidate| matches!(
         candidate,
@@ -216,7 +215,7 @@ fn stereo_candidates_exclude_repeated_hydrogen_ligands_but_preserve_isotopes() {
     ] {
         let molecule = read_smiles(input).unwrap();
         assert_eq!(
-            crate::stereo::cleanup::detect_stereo_candidates(&molecule, Default::default())
+            crate::stereo::cleanup::detect_stereo_candidates(&molecule)
                 .unwrap()
                 .len(),
             expected,
@@ -240,9 +239,7 @@ fn stereo_candidates_include_pyramidal_pnictogens_and_tetracoordinate_multiple_b
         ("S(=O)(=O)(C)CC", false, false, false),
     ] {
         let molecule = read_smiles(input).unwrap();
-        let candidates =
-            crate::stereo::cleanup::detect_stereo_candidates(&molecule, Default::default())
-                .unwrap();
+        let candidates = crate::stereo::cleanup::detect_stereo_candidates(&molecule).unwrap();
         let carriers = candidates.iter().find_map(|candidate| match candidate {
             StereoCandidate::Tetrahedral { center, carriers } if *center == AtomIndex::new(0) => {
                 Some(carriers)
@@ -285,7 +282,7 @@ fn terminal_ligand_equivalence_is_hydrogen_representation_invariant() {
         let mut molecule = read_smiles(input).unwrap();
         let before = molecule.clone();
         assert_eq!(
-            crate::stereo::cleanup::detect_stereo_candidates(&molecule, Default::default())
+            crate::stereo::cleanup::detect_stereo_candidates(&molecule)
                 .unwrap()
                 .len(),
             expected,
@@ -293,9 +290,9 @@ fn terminal_ligand_equivalence_is_hydrogen_representation_invariant() {
         );
         assert_eq!(molecule, before, "candidate detection must be read-only");
         let perception = perceive(&molecule).unwrap();
-        crate::hydrogens::add_hydrogens(&mut molecule, &perception, Default::default()).unwrap();
+        crate::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
         assert_eq!(
-            crate::stereo::cleanup::detect_stereo_candidates(&molecule, Default::default())
+            crate::stereo::cleanup::detect_stereo_candidates(&molecule)
                 .unwrap()
                 .len(),
             expected,

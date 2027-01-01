@@ -34,13 +34,13 @@
 //! HETATM 2 H H1  HOH A 1 . 0.960 0.000 0.000 1 A 1
 //! HETATM 3 H H2  HOH A 1 . -0.240 0.930 0.000 1 A 1
 //! ";
-//! let document = mmcif::parse_str(text, Default::default())?;
-//! let interpretation = document.interpret(Default::default())?;
+//! let document = mmcif::parse(text)?;
+//! let interpretation = document.interpret()?;
 //! assert_eq!(interpretation.structure().atom_count(), 3);
 //!
-//! let (written, report) = mmcif::write([interpretation.structure()], Default::default())?;
+//! let (written, report) = mmcif::write([interpretation.structure()])?;
 //! assert!(report.omissions.is_empty());
-//! let reread = mmcif::parse_str(&written, Default::default())?.interpret(Default::default())?;
+//! let reread = mmcif::parse(&written)?.interpret()?;
 //! assert_eq!(reread.structure().atom_count(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -67,7 +67,7 @@ pub use cif::MmcifItem;
 pub use cif::MmcifLoopTable;
 pub use cif::MmcifParseOptions;
 pub use cif::MmcifValue;
-pub use entry_points::parse_reader;
-pub use entry_points::parse_str;
-pub use entry_points::write;
-pub use entry_points::write_to;
+pub use entry_points::{
+    parse, parse_reader, parse_reader_with, parse_with, read, write, write_to, write_to_with,
+    write_with,
+};

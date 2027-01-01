@@ -15,7 +15,7 @@ fn missing_valence() -> (ChemistryErrorKind, String) {
 }
 
 fn parse(source: &str) -> Topology {
-    smiles::read(source, &Default::default()).unwrap().topology
+    smiles::read(source).unwrap()
 }
 
 fn view<'a>(molecule: &'a Topology, perception: &'a Perception) -> Perceived<'a> {
@@ -138,7 +138,7 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
         let formula = molecular_formula(view(&molecule, &p)).unwrap();
         let original_implicit = p.implicit_hydrogens(c).unwrap();
         assert_eq!(
-            kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p, Default::default())
+            kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p)
                 .unwrap()
                 .added
                 .len(),
@@ -165,26 +165,22 @@ fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail_atomic
     let mut fixed = parse("[CH4]");
     let unperceived = Perception::empty(&fixed);
     assert_eq!(
-        kekule_chem::hydrogens::add_hydrogens(&mut fixed, &unperceived, Default::default())
+        kekule_chem::hydrogens::add_hydrogens(&mut fixed, &unperceived)
             .unwrap()
             .added
             .len(),
         4
     );
     let mut inferred = parse("C");
-    let before = smiles::write(&inferred, smiles::SmilesWriteOptions::isomeric())
-        .map(|(text, _)| text)
-        .unwrap();
+    let before = smiles::write_with(&inferred, &smiles::SmilesWriteOptions::isomeric()).unwrap();
     let unperceived = Perception::empty(&inferred);
     assert_eq!(
-        kekule_chem::hydrogens::add_hydrogens(&mut inferred, &unperceived, Default::default())
+        kekule_chem::hydrogens::add_hydrogens(&mut inferred, &unperceived)
             .map_err(|error| (error.kind().clone(), error.to_string())),
         Err(missing_valence())
     );
     assert_eq!(
-        smiles::write(&inferred, smiles::SmilesWriteOptions::isomeric())
-            .map(|(text, _)| text)
-            .unwrap(),
+        smiles::write_with(&inferred, &smiles::SmilesWriteOptions::isomeric()).unwrap(),
         before
     );
 }
@@ -195,17 +191,16 @@ fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
         let mut molecule = parse(source);
         let mut p = Perception::of(&molecule).unwrap();
         let formula = molecular_formula(view(&molecule, &p)).unwrap();
-        let cip =
-            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut p, Default::default())
-                .unwrap()
-                .assigned
-                .to_vec();
-        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p, Default::default()).unwrap();
+        let cip = kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut p)
+            .unwrap()
+            .assigned
+            .to_vec();
+        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p).unwrap();
         let p = Perception::of(&molecule).unwrap();
         kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &p).unwrap();
         let mut p = Perception::of(&molecule).unwrap();
         assert_eq!(
-            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut p, Default::default())
+            kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut p)
                 .unwrap()
                 .assigned,
             cip
@@ -214,9 +209,7 @@ fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
             smiles::SmilesWriteOptions::isomeric(),
             smiles::SmilesWriteOptions::canonical(),
         ] {
-            let text = smiles::write(view(&molecule, &p), options)
-                .map(|(text, _)| text)
-                .unwrap();
+            let text = smiles::write_with(view(&molecule, &p), &options).unwrap();
             let restored = parse(&text);
             let restored_perception = Perception::of(&restored).unwrap();
             assert_eq!(
@@ -311,7 +304,7 @@ fn valence_infers_no_hydrides_on_main_group_metals() {
 
 /// Reads `input` without perceiving it.
 fn unperceived(input: &str) -> Topology {
-    smiles::read(input, &Default::default()).unwrap().topology
+    smiles::read(input).unwrap()
 }
 
 #[test]
@@ -331,8 +324,8 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
     );
 
     let p = Perception::of(&molecule).expect("collapsed methane perceives");
-    let added = kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p, Default::default())
-        .expect("methane materializes");
+    let added =
+        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p).expect("methane materializes");
     assert_eq!(added.added.len(), 4);
     assert_eq!(added.hydrogens_of(carbon).len(), 4);
     assert_eq!(added.hydrogens_of(AtomIndex::new(1)).len(), 0);

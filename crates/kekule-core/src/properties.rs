@@ -23,7 +23,7 @@
 //! use kekule::topology::AtomIndex;
 //! use kekule::properties::PropertyValue;
 //!
-//! let mut molecule = kekule::smiles::read("CO", &Default::default())?.topology;
+//! let mut molecule = kekule::smiles::read("CO")?;
 //! // The partial charge of each atom, in e.
 //! let oxygen = AtomIndex::new(1);
 //! molecule.properties_mut().atoms_mut().set_value(

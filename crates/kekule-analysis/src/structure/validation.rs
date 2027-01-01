@@ -58,10 +58,10 @@
 //! use kekule::structure::validation::{validate, ValidationIssue, ValidationOptions};
 //!
 //! // Water with one hydrogen 2 Å from its oxygen.
-//! let topology = smiles::read("[H]O[H]", &Default::default())?.topology;
+//! let topology = smiles::read("[H]O[H]")?;
 //! let positions = Positions::from_angstrom([Point3::new(0.96, 0.0, 0.0), Point3::origin(), Point3::new(-0.5, 1.9, 0.0)])?;
 //! let structure = Structure::new(topology, positions)?;
-//! let report = validate(structure.as_structure_view(), None, &ValidationOptions::default())?;
+//! let report = validate(structure.as_structure_view(), None)?;
 //! assert_eq!(report.issues.len(), 1);
 //! let ValidationIssue::BondLength { atoms, length, ideal, .. } = &report.issues[0] else {
 //!     panic!("a bond length issue");
@@ -76,7 +76,7 @@ mod checks;
 mod issues;
 mod options;
 
-pub use checks::validate;
+pub use checks::{validate, validate_with};
 pub use issues::{ValidationIssue, ValidationIssueKind, ValidationReport};
 pub use options::{ValidationOption, ValidationOptions};
 
