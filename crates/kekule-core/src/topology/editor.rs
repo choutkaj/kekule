@@ -189,9 +189,11 @@ impl TopologyEditor {
             residues: topology.residue_count(),
         };
         Self {
-            graph: Working::new(topology.graph),
-            hierarchy: DraftHierarchy::from_hierarchy(topology.hierarchy),
-            properties: topology.properties,
+            graph: Working::new(std::sync::Arc::unwrap_or_clone(topology.graph)),
+            hierarchy: DraftHierarchy::from_hierarchy(std::sync::Arc::unwrap_or_clone(
+                topology.hierarchy,
+            )),
+            properties: std::sync::Arc::unwrap_or_clone(topology.properties),
             source: Some(source),
             ..Self::default()
         }

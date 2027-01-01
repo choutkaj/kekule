@@ -20,11 +20,11 @@ pub(crate) struct Working {
 fn bare(graph: Graph) -> Topology {
     let (atoms, bonds) = (graph.atom_count(), graph.bond_count());
     Topology {
-        graph,
-        hierarchy: Hierarchy::empty(atoms),
-        properties: TopologyProperties::with_rows(atoms, bonds, 0, 0),
+        graph: std::sync::Arc::new(graph),
+        hierarchy: std::sync::Arc::new(Hierarchy::empty(atoms)),
+        properties: std::sync::Arc::new(TopologyProperties::with_rows(atoms, bonds, 0, 0)),
         layout: LayoutId::mint(),
-        components: OnceLock::new(),
+        components: std::sync::Arc::new(OnceLock::new()),
     }
 }
 
@@ -33,11 +33,11 @@ impl Working {
     pub(super) fn new(graph: Graph) -> Self {
         Self {
             topology: Topology {
-                graph,
-                hierarchy: Hierarchy::empty(0),
-                properties: TopologyProperties::default(),
+                graph: std::sync::Arc::new(graph),
+                hierarchy: std::sync::Arc::new(Hierarchy::empty(0)),
+                properties: std::sync::Arc::new(TopologyProperties::default()),
                 layout: LayoutId::mint(),
-                components: OnceLock::new(),
+                components: std::sync::Arc::new(OnceLock::new()),
             },
             without_removed_stereo: None,
         }
@@ -45,7 +45,7 @@ impl Working {
 
     /// The graph, as the editor holds it.
     pub(super) fn into_graph(self) -> Graph {
-        self.topology.graph
+        std::sync::Arc::unwrap_or_clone(self.topology.graph)
     }
 
     /// The graph as a topology of a new layout, so no perception computed
@@ -61,17 +61,18 @@ impl Working {
             let topology = &mut self.topology;
             let (atoms, bonds) = (topology.graph.atom_count(), topology.graph.bond_count());
             if topology.hierarchy.atom_count() != atoms {
-                topology.hierarchy = Hierarchy::empty(atoms);
+                topology.hierarchy = std::sync::Arc::new(Hierarchy::empty(atoms));
             }
             let properties = &topology.properties;
             if properties.atoms().len() != atoms || properties.bonds().len() != bonds {
-                topology.properties = TopologyProperties::with_rows(atoms, bonds, 0, 0);
+                topology.properties =
+                    std::sync::Arc::new(TopologyProperties::with_rows(atoms, bonds, 0, 0));
             }
             topology.layout = LayoutId::mint();
-            topology.components = OnceLock::new();
+            topology.components = std::sync::Arc::new(OnceLock::new());
             return Some(topology);
         }
-        let (graph, _) = self.topology.graph.clone().compact(removed);
+        let (graph, _) = Graph::clone(&self.topology.graph).compact(removed);
         Some(self.without_removed_stereo.insert(Box::new(bare(graph))))
     }
 }
@@ -85,7 +86,7 @@ impl Clone for Working {
                 hierarchy: self.topology.hierarchy.clone(),
                 properties: self.topology.properties.clone(),
                 layout: LayoutId::mint(),
-                components: OnceLock::new(),
+                components: std::sync::Arc::new(OnceLock::new()),
             },
             without_removed_stereo: None,
         }
@@ -108,7 +109,7 @@ impl Deref for Working {
 
 impl DerefMut for Working {
     fn deref_mut(&mut self) -> &mut Graph {
-        &mut self.topology.graph
+        std::sync::Arc::make_mut(&mut self.topology.graph)
     }
 }
 

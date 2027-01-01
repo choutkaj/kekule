@@ -914,6 +914,12 @@ messages are sentences, and breaking changes run through the workspace.
   it to write the rest." (or "them"), and `Topology::chain_by_author_id`
   explains, when several chains match, that a protein and the ligands and
   waters beside it can share an author ID, and points to the label ID.
+- Cloning a `Topology` is cheap: clones share their graph, hierarchy,
+  properties, and connected components, and a property edit copies only the
+  properties of the clone it changes (cloning 1AKE fell from 1.2 ms to
+  under 0.1 µs). `Arc<Topology>` converts from `&Topology`, so every call
+  that takes `impl Into<Arc<Topology>>`, such as `Structure::new`,
+  `AtomSelection::all` and `SelectionExpr::evaluate`, accepts `&topology`.
 - **Breaking:** The selection language refuses text that other tools read
   differently instead of picking one reading. A bare value with a comma
   (`resname ALA, GLY`) is a parse error, since values are separated by

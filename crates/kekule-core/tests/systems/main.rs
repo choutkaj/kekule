@@ -12,4 +12,5 @@ mod log_weights;
 mod multi_topology;
 mod set_geometries;
 mod structure_atoms;
+mod topology_sharing;
 mod trajectories;
