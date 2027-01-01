@@ -95,9 +95,8 @@ pub struct XyzWriteOptions {
     pub cell: UnrepresentablePolicy,
     /// The state of a geometry or frame beyond positions, cells, and
     /// properties, which XYZ cannot carry: its time, step, velocities, and
-    /// forces, and a frame's occupancies and B factors. By default one with
-    /// any of them fails to write. [`write()`](crate::xyz::write)
-    /// leaves the occupancies and B factors of structures and geometries out
+    /// forces. By default one with any of them fails to write. Occupancies
+    /// and B factors, for which XYZ has no column, are left out and reported
     /// under every policy.
     pub geometry_metadata: UnrepresentablePolicy,
     /// The atom, bond, and own properties of a structure, geometry, or frame,

@@ -491,7 +491,9 @@ impl Drop for FileTrajectoryWriter {
 /// set without an order is written too; reading the file back gives a time
 /// order. Occupancies and B-factors, which no trajectory format stores,
 /// follow the codec's `geometry_metadata` policy like the other frame state
-/// it cannot store, such as [`dcd::DcdWriteOptions::geometry_metadata`]. Each
+/// it cannot store, such as [`dcd::DcdWriteOptions::geometry_metadata`],
+/// except in XYZ, which leaves them out and reports them under every
+/// policy, as [`kekule::xyz::write`](kekule_io::xyz::write) does. Each
 /// frame borrows its geometry; nothing is copied.
 ///
 /// The codec is the format of `options` or, by default, the one its

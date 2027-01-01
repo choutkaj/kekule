@@ -40,7 +40,18 @@ fuzz_target!(|data: &[u8]| {
     let required = read(input, &options(XyzFrameSelection::RequireSingle));
     assert_eq!(required.is_ok(), single);
     if let Ok(required) = required {
-        assert_eq!(required, first);
+        // Each read builds its own topology, and structures of two
+        // topologies are never equal, so the reads compare by content.
+        assert_eq!(required.structure.topology(), first.structure.topology());
+        assert_eq!(*required.structure, *first.structure);
+        assert_eq!(
+            (required.frame, &required.comment, &required.inferred_bonds),
+            (first.frame, &first.comment, &first.inferred_bonds)
+        );
+        assert_eq!(
+            (&required.bond_orders, &required.issues),
+            (&first.bond_orders, &first.issues)
+        );
     }
 
     // The frames stream against the first frame's topology with the same
