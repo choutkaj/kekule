@@ -3,21 +3,6 @@
 //!
 //! Tests import what they use by name; nothing here is glob-imported.
 
-use kekule_chem::smiles as smiles_api;
-use kekule_core::topology::Topology;
-
-/// The messages of `error` and its sources, joined by `: `.
-pub(crate) fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
-}
-
 /// `error` and every error of its `source()` chain as consecutive sentences,
 /// as an application writes them: empty texts and a cause whose text repeats
 /// the previous one are skipped, and each sentence starts upper case and ends
@@ -47,10 +32,6 @@ pub(crate) fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
         previous = Some(text.to_owned());
     }
     chain
-}
-
-pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
-    Ok(smiles_api::read(input)?)
 }
 
 // Test-only re-encoding of focused source fixtures. No chemistry is generated.

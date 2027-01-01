@@ -1,6 +1,8 @@
 //! Fixture access shared by the integration test binaries.
 #![allow(dead_code)]
 
+pub(crate) mod provenance;
+
 use std::path::{Path, PathBuf};
 
 use kekule_chem::perception::Perception;
@@ -29,6 +31,18 @@ pub(crate) fn read_smiles_with_report(
     input: &str,
 ) -> Result<smiles::SmilesRead, Box<dyn std::error::Error>> {
     Ok(smiles::read_record(input)?)
+}
+
+/// The messages of `error` and its sources, joined by `: `.
+pub(crate) fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
 }
 
 /// The molecule of one SMILES record and its perception.

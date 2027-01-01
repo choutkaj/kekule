@@ -1,11 +1,13 @@
 //! Codes the reader checks: a structural code of a newer Kekule refuses the
-//! file, and stored stereo is read in its canonical form.
+//! file, stored stereo is read in its canonical form, and a stored topology
+//! that breaks a restore check reads as that violation.
 
 use kekule_chem::smiles;
 use kekule_core::diagnostics::{DiagnosticKind, FormatError};
 use kekule_native::native::{self, NativeObject};
 
 use super::native_versions::resealed;
+use crate::support::{chain_text, read_smiles};
 
 /// A code no Kekule assigns.
 const UNKNOWN: u8 = 200;
@@ -65,4 +67,25 @@ fn stored_stereo_is_canonicalized() {
     assert_eq!(decoded, molecule);
     let decoded = read(&bytes).unwrap().into_topology().unwrap();
     assert_eq!(decoded, molecule);
+}
+
+#[test]
+fn reads_report_restore_violations_with_their_kind() {
+    let topology = read_smiles("CO").unwrap();
+    let bytes = native::write(&topology).unwrap().0;
+    // The tag and block length, the atom count, twelve bytes of columns per
+    // atom, then the bond count and the first bond's first atom.
+    let atom = find(&bytes, b"TOPO") + 8 + 4 + 12 * topology.atom_count() + 4;
+    assert_eq!(bytes[atom - 4..atom], 1u32.to_le_bytes(), "one bond");
+    assert_eq!(bytes[atom..atom + 4], 0u32.to_le_bytes());
+    let mut missing = bytes.clone();
+    missing[atom] = 9;
+    let error = read(&resealed(missing)).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::InvalidReference, "{error}");
+    let text = chain_text(&error);
+    assert!(
+        text.contains("The stored topology is not valid.")
+            && text.contains("Atom 9 does not exist."),
+        "{text}"
+    );
 }
