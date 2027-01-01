@@ -40,7 +40,9 @@ impl Perception {
     /// A [`ChemistryError`] naming the step, and the first failing molecule
     /// by its index when the topology has several.
     pub fn of(topology: &Topology) -> Result<Self, ChemistryError> {
-        Self::new(topology, &PerceptionOptions::default())
+        let mut perception = Self::new(topology, &PerceptionOptions::default())?;
+        perception.default_profile = true;
+        Ok(perception)
     }
 
     /// The perception of `topology` under `options`, as [`Self::of`] computes

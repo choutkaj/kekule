@@ -201,6 +201,53 @@ impl AnalysisGraph {
             .collect()
     }
 
+    /// [`Self::possibly_tied`] for `sites`, refined by hashed signatures:
+    /// a vertex's next color hashes its color with its neighbors' bonds and
+    /// colors, in any order. Equal signatures hash alike, so each round's
+    /// partition is at most as fine as the one [`Self::possibly_tied`]
+    /// reaches in that round, and refining stops once a round splits no
+    /// class: a site this finds told apart is told apart there too, and a
+    /// collision can only leave a site tied.
+    fn possibly_tied_hashed(&self, sites: &[Site]) -> Vec<bool> {
+        fn mix(value: u64) -> u64 {
+            // SplitMix64's finalizer.
+            let value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            let value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            value ^ (value >> 31)
+        }
+        let classes = |colors: &[usize]| {
+            let mut sorted = colors.to_vec();
+            sorted.sort_unstable();
+            sorted.dedup();
+            sorted.len()
+        };
+        let mut tied = vec![true; sites.len()];
+        let mut colors = self.colors.clone();
+        let mut count = classes(&colors);
+        loop {
+            for (site, tied) in sites.iter().zip(&mut tied) {
+                *tied = *tied && site.ties(&colors);
+            }
+            if !tied.contains(&true) {
+                return tied;
+            }
+            let next: Vec<usize> = (self.adjacency.iter().enumerate())
+                .map(|(i, neighbors)| {
+                    let environment = neighbors.iter().fold(0u64, |sum, &(j, bond)| {
+                        sum.wrapping_add(mix(((colors[j] as u64) << 8) | u64::from(bond)))
+                    });
+                    mix(mix(colors[i] as u64) ^ environment) as usize
+                })
+                .collect();
+            let next_count = classes(&next);
+            if next_count <= count {
+                return tied;
+            }
+            colors = next;
+            count = next_count;
+        }
+    }
+
     /// The sites whose carriers the constitution alone may not tell apart.
     /// Refinement only splits colors, and the colors of [`Self::refined`]
     /// start from these and split them further, so carriers that some round
@@ -479,6 +526,53 @@ pub(super) fn filter(
         .collect())
 }
 
+/// Whether [`filter`] keeps the candidates of `kept`, indices into
+/// `candidates`, whatever its search would find, told without searching.
+///
+/// [`filter`] searches only from a site that [`AnalysisGraph::possibly_tied`]
+/// leaves tied, computed once, and removes only such a site and the sites of
+/// its cage. Each site's flag there depends on the constitution and its own
+/// carriers alone, so computing it for a few sites gives their flags in the
+/// whole computation. A site that is not tied, in no cage with a tied site,
+/// therefore stays through every round. `false` when some site of `kept`, or
+/// of a cage of one, is tied: the search then decides. The analysis graph
+/// fails, as in [`filter`], beyond the bounds of `options`.
+///
+/// Ties are found by [`AnalysisGraph::possibly_tied_hashed`], which finds
+/// every site [`AnalysisGraph::possibly_tied`] leaves tied. Cages are found
+/// among `candidates` only when a tetrahedral site of `kept` could lie in
+/// one ([`may_be_caged`]); `candidates` must then be every local candidate,
+/// as [`filter`] receives them, and otherwise need hold only those of
+/// `kept`.
+pub(super) fn keeps_without_search(
+    mol: Perceived<'_>,
+    candidates: &[StereoCandidate],
+    kept: &[usize],
+    options: StereoSearchOptions,
+) -> Result<bool, ChemistryError> {
+    let graph = AnalysisGraph::new(mol, options)?;
+    let caged = kept.iter().any(|&i| {
+        matches!(candidates[i], StereoCandidate::Tetrahedral { center, .. } if may_be_caged(mol, center))
+    });
+    let cages = if caged {
+        cage_components(mol, candidates)
+    } else {
+        vec![None; candidates.len()]
+    };
+    let mut checked = kept.to_vec();
+    for &i in kept {
+        if let Some(cage) = cages[i] {
+            checked.extend((0..candidates.len()).filter(|&j| cages[j] == Some(cage)));
+        }
+    }
+    checked.sort_unstable();
+    checked.dedup();
+    let sites: Vec<_> = (checked.iter())
+        .map(|&i| Site::new(&mol, &graph, &candidates[i]))
+        .collect();
+    Ok(!graph.possibly_tied_hashed(&sites).contains(&true))
+}
+
 /// Groups the tetrahedral candidates whose configurations a small cage ties
 /// together: two bridgeheads joined by three bridges, every two of which
 /// close a ring of at most eight atoms, cannot turn one bridgehead inside
@@ -498,12 +592,7 @@ fn cage_components(mol: Perceived<'_>, candidates: &[StereoCandidate]) -> Vec<Op
         .enumerate()
         .filter_map(|(i, candidate)| match candidate {
             StereoCandidate::Tetrahedral { center, .. }
-                if mol
-                    .incident_bonds(*center)
-                    .expect("live center")
-                    .filter(|(id, _)| membership.bond_in_ring(*id))
-                    .count()
-                    >= 3 =>
+                if in_three_ring_bonds(mol, membership, *center) =>
             {
                 Some((i, *center))
             }
@@ -524,6 +613,27 @@ fn cage_components(mol: Perceived<'_>, candidates: &[StereoCandidate]) -> Vec<Op
     (0..candidates.len())
         .map(|i| caged[i].then(|| cages.find(i)))
         .collect()
+}
+
+/// Whether `center` has at least three ring bonds, which a bridgehead of a
+/// cage has ([`cage_components`]).
+fn in_three_ring_bonds(
+    mol: Perceived<'_>,
+    membership: &crate::perception::rings::RingMembership,
+    center: AtomIndex,
+) -> bool {
+    (mol.incident_bonds(center).expect("live center"))
+        .filter(|(id, _)| membership.bond_in_ring(*id))
+        .count()
+        >= 3
+}
+
+/// Whether a tetrahedral candidate at `center` could lie in a cage.
+pub(super) fn may_be_caged(mol: Perceived<'_>, center: AtomIndex) -> bool {
+    let membership = (mol.perception().rings())
+        .map(|rings| rings.membership())
+        .expect("prepared ring membership");
+    in_three_ring_bonds(mol, membership, center)
 }
 
 /// Whether `a` and `b` are the bridgeheads of a cage whose rings forbid

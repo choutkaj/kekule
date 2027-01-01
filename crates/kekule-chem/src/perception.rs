@@ -107,6 +107,12 @@ pub struct Perception {
     pub(crate) conjugation: Option<ConjugationPerception>,
     pub(crate) resonance: Option<ResonancePerception>,
     pub(crate) cip: Option<CipPerception>,
+    /// That the valence, ring, aromaticity, conjugation and resonance
+    /// sections are those [`Self::of`] computes for the topology: set by
+    /// [`Self::of`] and cleared by every change to those sections. Stereo
+    /// cleanup reads that profile, so it may read this perception rather
+    /// than perceive again. Equality leaves it out.
+    pub(crate) default_profile: bool,
 }
 
 impl PartialEq for Perception {

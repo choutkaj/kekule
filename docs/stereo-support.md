@@ -50,9 +50,13 @@ atom numbering, and normalizes simultaneous inversion within a non-absolute
 group. It rejects an AND, OR, or relative group that spans molecules: each
 molecule's share would be inverted on its own, and equal molecules could be
 numbered in input order. Interpretation drops configurations at atoms and double bonds that
-are not stereogenic (see Stray source marks above); writers emit the stereo
-the molecule holds. `cleanup_stereo` removes redundant assertions stated
-otherwise, as through an editor.
+are not stereogenic (see Stray source marks above); isomeric writers emit the
+stereo the molecule holds. `cleanup_stereo` removes redundant assertions stated
+otherwise, as through an editor or a subset that cuts a substituent.
+Canonical SMILES and canonical tautomers read stereo without what
+`cleanup_stereo` removes, so a topology and its cleaned copy identify alike.
+CIP descriptors label each stated configuration, the ones cleanup removes
+included; the elements cleanup keeps have the same descriptors either way.
 Ordinary SMILES writing rejects stereo assertions.
 Directional bonds must reconstruct exactly the asserted alkene configurations;
 unrepresentable partial assignments fail rather than inventing stereo.

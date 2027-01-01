@@ -160,6 +160,7 @@ pub(crate) fn perceive_resonance_unchecked(
 ) -> Result<(), ChemistryError> {
     let view = Perceived::unchecked(mol, perception);
     let groups = delocalization::delocalized_groups(view)?;
+    perception.default_profile = false;
     perception.resonance = Some(ResonancePerception::new(groups));
     Ok(())
 }
