@@ -60,9 +60,33 @@ fn canonical_printing_normalizes_and_round_trips() {
         ("within 5.0 Å of resname LIG", "within 5 of resname LIG"),
         ("within 0.5 nm of ligand", "within 0.5 nm of ligand"),
         (
-            "within 5 of resname LIG and not water",
-            "within 5 of resname LIG and not water",
+            "within 5 of (resname LIG) and not water",
+            "within 5 of (resname LIG) and not water",
         ),
+        (
+            "not water and within 5 of resname LIG",
+            "not water and within 5 of resname LIG",
+        ),
+        // The operand of a prefix operator followed by `and` or `or` prints
+        // in parentheses, as it must be written.
+        ("(byres name CA) and chain A", "byres (name CA) and chain A"),
+        (
+            "(chain A and byres name CA) or water",
+            "chain A and byres (name CA) or water",
+        ),
+        (
+            "(not within 5 of ligand) or water",
+            "not within 5 of (ligand) or water",
+        ),
+        (
+            "(bonded to name SG) and (same residue as name CA)",
+            "bonded to (name SG) and byres name CA",
+        ),
+        ("byres (within 4 of (ligand))", "byres within 4 of ligand"),
+        // Bare `*` and `?` are wildcards; quoted, they are characters.
+        ("name C* ?A H??", "name C* ?A H??"),
+        ("resname \"C*\" 'A?'", "resname \"C*\" \"A?\""),
+        ("chain \"A,B\"", "chain \"A,B\""),
         (
             "within 5 of (resname LIG and not water)",
             "within 5 of (resname LIG and not water)",
@@ -147,7 +171,7 @@ fn canonical_printing_normalizes_and_round_trips() {
 
 #[test]
 fn parse_errors_are_typed_and_located() {
-    let cases: [(&str, DiagnosticKind, std::ops::Range<usize>); 16] = [
+    let cases: [(&str, DiagnosticKind, std::ops::Range<usize>); 23] = [
         ("protein water", DiagnosticKind::Syntax, 8..13),
         ("resname", DiagnosticKind::Syntax, 7..7),
         ("(protein", DiagnosticKind::Syntax, 0..1),
@@ -164,6 +188,21 @@ fn parse_errors_are_typed_and_located() {
         ("property q 1-2 e", DiagnosticKind::Syntax, 15..16),
         ("property t 1 ps to 2", DiagnosticKind::Syntax, 13..15),
         ("property \"a b\" 1 to 2 nm", DiagnosticKind::Syntax, 22..24),
+        // Values are separated by spaces, not commas.
+        ("resname ALA, GLY", DiagnosticKind::Syntax, 8..12),
+        ("resid 1,2", DiagnosticKind::Syntax, 6..9),
+        // A range whose start lies above its end matches nothing.
+        ("resid 30-10", DiagnosticKind::InvalidValue, 6..11),
+        ("index 5 to 2", DiagnosticKind::InvalidValue, 6..12),
+        // A prefix operator's operand followed by `and` or `or` needs
+        // parentheses, since other tools read it differently.
+        ("byres name CA and chain A", DiagnosticKind::Syntax, 0..17),
+        ("within 5 of ligand or water", DiagnosticKind::Syntax, 0..21),
+        (
+            "not bonded to name SG and protein",
+            DiagnosticKind::Syntax,
+            4..25,
+        ),
     ];
     for (input, kind, span) in cases {
         let error = select::parse(input).unwrap_err();
@@ -734,7 +773,7 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
         }),
         whole(
             "1AKE",
-            "within 0.5 nm of resname AP5 and protein",
+            "within 0.5 nm of (resname AP5) and protein",
             move |all| {
                 near(all, 5.0, ligand)
                     .into_iter()
@@ -745,7 +784,7 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
         ),
         whole(
             "1AKE",
-            "byres (within 4 of resname AP5 and protein)",
+            "byres (within 4 of (resname AP5) and protein)",
             move |all| {
                 let near = near(all, 4.0, ligand);
                 let residues = all
@@ -1275,21 +1314,21 @@ fn value_lists_select_what_any_of_their_values_selects() {
             .collect::<Vec<_>>()
             .join(" ")
     };
-    // Overlapping, repeated, reversed, and out-of-range values.
+    // Overlapping, repeated, and out-of-range values. A reversed range is
+    // refused when parsed.
     let index = [
         (900, 1000),
         (950, 1100),
         (5, 5),
         (3, 3),
         (5, 5),
-        (2000, 1990),
         (63, 64),
         (3300, 99_999),
     ];
     let selected = evaluate(&format!("index {}", list(&index)));
     assert_eq!(selected, expected(&|dense, _| within(dense as i64, &index)));
     assert!(!selected.is_empty());
-    let resid = [(10, 20), (15, 30), (5, 5), (120, 118), (200, 9999), (2, 2)];
+    let resid = [(10, 20), (15, 30), (5, 5), (200, 9999), (2, 2)];
     assert_eq!(
         evaluate(&format!("resid {}", list(&resid))),
         expected(&|_, atom| atom
@@ -1304,6 +1343,28 @@ fn value_lists_select_what_any_of_their_values_selects() {
         evaluate("resname LYS ALA GLY ALA"),
         expected(&|_, atom| matches!(atom.resname(), Some("LYS" | "ALA" | "GLY")))
     );
+    // Bare `*` and `?` are wildcards; quoted, they are characters.
+    let carbons = evaluate("name C*");
+    assert_eq!(
+        carbons,
+        expected(&|_, atom| atom.name().is_some_and(|name| name.starts_with('C')))
+    );
+    assert!(!carbons.is_empty());
+    assert_eq!(
+        evaluate("name ?G* CA"),
+        expected(&|_, atom| atom
+            .name()
+            .is_some_and(|name| name == "CA" || name.chars().nth(1) == Some('G')))
+    );
+    assert_eq!(
+        evaluate("resname GL? and not resname GLY"),
+        expected(&|_, atom| matches!(atom.resname(), Some("GLU" | "GLN")))
+    );
+    assert_eq!(
+        evaluate("name != C*"),
+        expected(&|_, atom| atom.name().is_some_and(|name| !name.starts_with('C')))
+    );
+    assert!(evaluate("name \"C*\" 'C?'").is_empty());
 }
 
 #[test]
@@ -1713,7 +1774,7 @@ fn within_measures_against_structures_the_resolver_holds() {
     let pocket = on_receptor.select("within 5 of ligand").unwrap();
     assert!(!pocket.is_empty());
     assert_eq!(pocket, within_points(&points(0), &points(1), 5.0));
-    assert_eq!(pocket, in_complex("within 5 of ligand and protein"));
+    assert_eq!(pocket, in_complex("protein and within 5 of ligand"));
 
     // Water-mediated contacts: the nested reference reaches the resolver
     // again from the water structure, which measures against the ligand structure.
@@ -1832,7 +1893,7 @@ fn shared_reference_points_select_what_per_structure_points_select() {
     let expressions = [
         "within 5 of ligand",
         "within 5 of protein",
-        "within 4 of protein and not within 2 of protein",
+        "within 4 of (protein) and not within 2 of protein",
         "within 3.5 of (water and within 3.5 of ligand)",
         "byres (within 5 of ligand) and protein",
         "within 0 of chain A",
@@ -1991,7 +2052,7 @@ fn host_term_references_still_resolve_through_resolve() {
         .collect::<Vec<_>>();
     let structure = Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
     let recorder = Recorder::default();
-    let selected = parse("within 2 of #2 or within 3 of (#2) or within 4 of (not $site)")
+    let selected = parse("within 2 of (#2) or within 3 of (#2) or within 4 of (not $site)")
         .evaluate_structure_with(
             &structure,
             &SelectEvaluateOptions {
@@ -2295,10 +2356,10 @@ fn within_selects_the_same_atoms_on_every_thread_count() {
     };
     for text in [
         "within 5 of resname GLY",
-        "within 3 of ligand and not water",
+        "not water and within 3 of ligand",
         "within 0.4 nm of #2",
         "within 6 of (resname AP5 or #2)",
-        "byres (within 4 of name CA and chain B)",
+        "byres (chain B and within 4 of name CA)",
     ] {
         let expression = select::parse_with(text, &host_options()).unwrap();
         let evaluate = || {

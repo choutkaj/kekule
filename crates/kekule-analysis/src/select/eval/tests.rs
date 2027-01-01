@@ -1,4 +1,4 @@
-use super::{compare, compare_integer_real, value_matches, Bits, Value, ValueRanges};
+use super::{compare, compare_integer_real, glob, value_matches, Bits, Value, ValueRanges};
 use crate::select::ast::{Literal, ValueMatch};
 use kekule_core::topology::{AtomIndex, AtomSelection};
 use std::cmp::Ordering::{Equal, Greater, Less};
@@ -162,4 +162,32 @@ fn integers_order_exactly_against_reals() {
         compare_integer_real(9_007_199_254_740_993, 9_007_199_254_740_992.0),
         Greater
     );
+}
+
+#[test]
+fn glob_patterns_match_runs_and_single_characters() {
+    for (pattern, text) in [
+        ("*", ""),
+        ("*", "CA"),
+        ("C*", "C"),
+        ("C*", "CA"),
+        ("?A", "CA"),
+        ("*A", "CAA"),
+        ("C*B*D", "CxxBxBD"),
+        ("H??", "HG1"),
+        ("**", "N"),
+        ("Å?", "Åx"),
+    ] {
+        assert!(glob(pattern, text), "{pattern:?} {text:?}");
+    }
+    for (pattern, text) in [
+        ("C*", "NC"),
+        ("?", ""),
+        ("?A", "A"),
+        ("C*B", "CBA"),
+        ("H??", "HG12"),
+        ("CA", "CAB"),
+    ] {
+        assert!(!glob(pattern, text), "{pattern:?} {text:?}");
+    }
 }
