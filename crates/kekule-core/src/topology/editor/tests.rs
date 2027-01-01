@@ -3,7 +3,7 @@ use super::*;
 use crate::diagnostics::EditError;
 use crate::{
     molecule::BondOrder,
-    stereo::{StereoCarrier, StereoElementId, StereoElementKind, StereoGroupId, StereoViolation},
+    stereo::{StereoCarrier, StereoElementKind, StereoViolation},
 };
 
 fn carbon() -> Atom {
@@ -33,18 +33,6 @@ fn graph_validation_checks_property_domains() {
         };
         assert_eq!(validate_graph(&editor), Err(expected));
     }
-}
-
-#[test]
-fn stereo_publication_issues_have_diagnostic_display_messages() {
-    let error = EditError::invalid_stereo(StereoViolation::DuplicateStereoGroupMember {
-        group: StereoGroupId::new(2),
-        element: StereoElementId::new(7),
-    });
-    assert_eq!(
-        error.to_string(),
-        "Stereo group 2 lists stereo element 7 twice."
-    );
 }
 
 #[test]

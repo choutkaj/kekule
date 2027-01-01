@@ -110,6 +110,3 @@ pub fn read_line(
         return Ok(Some(truncated));
     }
 }
-
-#[cfg(test)]
-mod tests;

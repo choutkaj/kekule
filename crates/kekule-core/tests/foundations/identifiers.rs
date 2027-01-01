@@ -1,6 +1,9 @@
-use super::*;
-use crate::stereo::{StereoElementId, StereoGroupId};
-use crate::topology::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
+//! Identifier spaces: each checks the boundary of its `u32` width.
+
+use kekule_core::diagnostics::{CapacityExceeded, Countable};
+use kekule_core::fixed_u32_id::{checked_id, FixedId};
+use kekule_core::stereo::{StereoElementId, StereoGroupId};
+use kekule_core::topology::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
 
 const MAX_SLOT: usize = u32::MAX as usize;
 const FIRST_UNSUPPORTED_SLOT: usize = MAX_SLOT + 1;

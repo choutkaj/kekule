@@ -3,7 +3,7 @@
 
 use kekule_core::molecule::Atom;
 use kekule_core::molecule::Element;
-use kekule_core::topology::BondIndex;
+use kekule_core::topology::{AtomIndex, BondIndex};
 // Test-only re-encoding of focused source fixtures. No chemistry is generated.
 
 /// The kind and message of an edit failure: the two parts its equality
@@ -82,6 +82,12 @@ pub(crate) fn carbon() -> Atom {
 
 pub(crate) fn oxygen() -> Atom {
     Atom::new(Element::from_symbol("O").expect("oxygen should be available"))
+}
+
+pub(crate) fn sorted_atom_ids(ids: impl IntoIterator<Item = AtomIndex>) -> Vec<AtomIndex> {
+    let mut ids = ids.into_iter().collect::<Vec<_>>();
+    ids.sort();
+    ids
 }
 
 pub(crate) fn sorted_bond_ids(ids: impl IntoIterator<Item = BondIndex>) -> Vec<BondIndex> {

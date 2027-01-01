@@ -68,6 +68,3 @@ impl fmt::Display for Count {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests;

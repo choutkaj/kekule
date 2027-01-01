@@ -1,7 +1,9 @@
+//! Log weights of a structure set's geometries: how their failures read.
+
 use std::error::Error;
 
-use super::*;
-use crate::diagnostics::GeometryErrorKind;
+use kekule_core::diagnostics::GeometryErrorKind;
+use kekule_core::structure::observation::{check_log_weights, observations};
 
 /// Accumulators once wrapped log-weight failures in a variant that displayed
 /// the inner text; the failure is now the log-weight error itself, so its

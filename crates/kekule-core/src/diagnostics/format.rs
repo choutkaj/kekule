@@ -739,6 +739,3 @@ pub enum UnsupportedContent {
     /// Omit the content and record a typed report entry naming it.
     Report,
 }
-
-#[cfg(test)]
-mod tests;

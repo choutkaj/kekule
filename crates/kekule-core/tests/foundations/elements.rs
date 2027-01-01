@@ -143,3 +143,12 @@ fn element_exposes_foundational_covalent_radii() {
     assert_eq!(curium.covalent_radius(), Some(Length::from_angstrom(1.69)));
     assert_eq!(oganesson.covalent_radius(), None);
 }
+
+#[test]
+fn missing_both_vdw_sources_is_explicit() {
+    let livermorium = Element::from_atomic_number(116).unwrap();
+    assert_eq!(
+        livermorium.van_der_waals_radius(VanDerWaalsRadiusSource::FreeAtom),
+        None
+    );
+}

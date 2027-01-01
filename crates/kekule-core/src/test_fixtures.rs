@@ -87,12 +87,6 @@ pub(crate) fn coordinate_axis_graph(three_dimensional: bool) -> (Topology, Posit
     (mol, positions, axis)
 }
 
-pub(crate) fn sorted_atom_ids(ids: impl IntoIterator<Item = AtomIndex>) -> Vec<AtomIndex> {
-    let mut ids = ids.into_iter().collect::<Vec<_>>();
-    ids.sort();
-    ids
-}
-
 /// The atoms (element and implicit hydrogens), bonds and stereo elements of
 /// one [`smiles_topology`] input.
 type SmilesTopology = (
