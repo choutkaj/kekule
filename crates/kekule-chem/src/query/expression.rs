@@ -323,8 +323,8 @@ fn any_predicate<P>(node: &ExpressionNode<P>, predicate: &mut impl FnMut(&P) -> 
 
 /// A primitive test on one target atom.
 ///
-/// Predicates that read derived chemistry require the matching perception to
-/// be installed on the target; matching reports missing perception instead of
+/// Predicates that read derived chemistry require the target's perception to
+/// hold the matching step; matching reports missing perception instead of
 /// perceiving it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AtomPredicate {

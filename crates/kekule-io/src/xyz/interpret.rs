@@ -4,7 +4,7 @@
 use kekule_chem::bond_orders::{
     covalent_bonding_radius, FALLBACK_COVALENT_RADIUS_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::fmt;
 
 use kekule_chem::bond_orders::{
@@ -18,13 +18,13 @@ use kekule_core::diagnostics::{
 use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use kekule_core::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use kekule_core::structure::{Geometry, Positions, Structure, StructureSet};
-use kekule_core::topology::{AtomIndex, Topology, TopologyEditor};
+use kekule_core::structure::{Positions, Structure};
+use kekule_core::topology::{AtomIndex, TopologyEditor};
 use kekule_core::units::{Length, LengthUnit};
 
+use super::document::{ParseLimits, ParsedXyz, XyzAtom, XyzFrame};
 use super::frame::element_of_token;
 use super::frame::XyzFault;
-use super::{XyzAtom, XyzDocument, XyzFrame, XyzParseOptions};
 use kekule_chem::perception::valence::is_metal;
 
 /// The distance, in ångström, added to the sum of two covalent radii within
@@ -40,7 +40,7 @@ const METAL_CARBON_BOND_TOLERANCE_ANGSTROM: f64 = 0.2;
 /// Which frame [`read`](crate::xyz::read) reads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum XyzFrameSelection {
-    /// The only frame; a document with several fails with
+    /// The only frame; an input with several fails with
     /// [`DiagnosticKind::Inconsistent`].
     #[default]
     RequireSingle,
@@ -50,7 +50,7 @@ pub enum XyzFrameSelection {
     Index(usize),
 }
 
-/// Options shared by single-frame and structure set interpretation.
+/// The options of interpreting one frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Common {
     length_unit: LengthUnit,
@@ -76,8 +76,7 @@ impl Common {
 /// indexes; larger ones fail rather than collapse into one grid cell.
 const MAX_COORDINATE_ANGSTROM: f64 = 1.0e15;
 
-/// The [`Default`] bound of [`XyzReadOptions::max_atom_contacts`] and
-/// [`XyzStructureSetInterpretOptions::max_atom_contacts`].
+/// The [`Default`] bound of [`XyzReadOptions::max_atom_contacts`].
 ///
 /// No atom of a molecule or crystal has this many atoms within covalent
 /// bonding distance, so reaching it means overlapping or corrupt coordinates.
@@ -109,10 +108,10 @@ pub struct XyzReadOptions {
     /// distance inference on overlapping coordinates.
     pub max_atom_contacts: usize,
     /// Maximum UTF-8 byte length of the input;
-    /// [`XyzParseOptions::DEFAULT_MAX_INPUT_BYTES`] by default.
+    /// [`Self::DEFAULT_MAX_INPUT_BYTES`] by default.
     pub max_input_bytes: usize,
-    /// Maximum number of atom lines over all frames;
-    /// [`XyzParseOptions::DEFAULT_MAX_ATOM_RECORDS`] by default.
+    /// Maximum number of atom lines over all frames, the selected one and
+    /// the others; [`Self::DEFAULT_MAX_ATOM_RECORDS`] by default.
     pub max_atom_records: usize,
 }
 
@@ -124,13 +123,18 @@ impl Default for XyzReadOptions {
             length_unit: LengthUnit::Angstrom,
             lenient: false,
             max_atom_contacts: DEFAULT_XYZ_MAX_ATOM_CONTACTS,
-            max_input_bytes: XyzParseOptions::DEFAULT_MAX_INPUT_BYTES,
-            max_atom_records: XyzParseOptions::DEFAULT_MAX_ATOM_RECORDS,
+            max_input_bytes: Self::DEFAULT_MAX_INPUT_BYTES,
+            max_atom_records: Self::DEFAULT_MAX_ATOM_RECORDS,
         }
     }
 }
 
 impl XyzReadOptions {
+    /// The [`Default`] bound of [`Self::max_input_bytes`].
+    pub const DEFAULT_MAX_INPUT_BYTES: usize = 1024 * 1024 * 1024;
+    /// The [`Default`] bound of [`Self::max_atom_records`].
+    pub const DEFAULT_MAX_ATOM_RECORDS: usize = 5_000_000;
+
     const fn common(&self) -> Common {
         Common {
             length_unit: self.length_unit,
@@ -143,52 +147,18 @@ impl XyzReadOptions {
         }
     }
 
-    pub(crate) const fn parse_options(&self) -> XyzParseOptions {
-        XyzParseOptions {
+    pub(crate) const fn parse_limits(&self) -> ParseLimits {
+        ParseLimits {
             max_input_bytes: self.max_input_bytes,
             max_atom_records: self.max_atom_records,
         }
     }
-}
 
-/// Options of [`XyzDocument::interpret_structure_set`].
-#[derive(Debug, Clone, PartialEq)]
-pub struct XyzStructureSetInterpretOptions {
-    /// Zero-based indices of the frames to interpret, in geometry order, not
-    /// empty; `None`, the default, selects every frame in source order.
-    pub frames: Option<Vec<usize>>,
-    /// The length unit of the file's coordinates; ångström by default.
-    pub length_unit: LengthUnit,
-    /// What happens to columns after the coordinates, such as extended
-    /// XYZ per-atom properties, which Kekule does not interpret.
-    /// [`UnsupportedContent::Reject`] by default;
-    /// [`UnsupportedContent::Report`] omits them with one
-    /// issue naming the atom lines.
-    pub extra_columns: UnsupportedContent,
-    /// The most atoms one atom may have within covalent bonding distance,
-    /// bonded or too close to bond, at least 1;
-    /// [`DEFAULT_XYZ_MAX_ATOM_CONTACTS`] by default. It bounds the work of
-    /// distance inference on overlapping coordinates.
-    pub max_atom_contacts: usize,
-}
-
-impl Default for XyzStructureSetInterpretOptions {
-    fn default() -> Self {
-        Self {
-            frames: None,
-            length_unit: LengthUnit::Angstrom,
-            extra_columns: UnsupportedContent::Reject,
-            max_atom_contacts: DEFAULT_XYZ_MAX_ATOM_CONTACTS,
-        }
-    }
-}
-
-impl XyzStructureSetInterpretOptions {
-    const fn common(&self) -> Common {
-        Common {
-            length_unit: self.length_unit,
-            extra_columns: self.extra_columns,
-            max_atom_contacts: self.max_atom_contacts,
+    /// The zero-based index of the frame parsing keeps.
+    pub(crate) const fn kept_frame(&self) -> usize {
+        match self.frame {
+            XyzFrameSelection::RequireSingle | XyzFrameSelection::First => 0,
+            XyzFrameSelection::Index(index) => index,
         }
     }
 }
@@ -206,9 +176,9 @@ pub struct XyzInferredBond {
     /// The interatomic distance.
     pub distance: Length,
     /// The bonding cutoff for the pair: the sum of both covalent radii and
-    /// the pair's tolerance, [`XyzInterpretationReport::long_bond_tolerance`]
+    /// the pair's tolerance, [`XyzRead::long_bond_tolerance`]
     /// or, between a metal and a carbon,
-    /// [`XyzInterpretationReport::metal_carbon_bond_tolerance`].
+    /// [`XyzRead::metal_carbon_bond_tolerance`].
     pub cutoff: Length,
 }
 
@@ -238,7 +208,7 @@ pub(crate) enum XyzFinding {
         alternatives: usize,
     },
     /// The element has no tabulated covalent radius, so distance inference
-    /// used [`XyzInterpretationReport::fallback_covalent_radius`] for this
+    /// used [`XyzRead::fallback_covalent_radius`] for this
     /// atom.
     FallbackCovalentRadius {
         /// The atom.
@@ -247,7 +217,7 @@ pub(crate) enum XyzFinding {
         element: Element,
     },
     /// Two atoms are closer than
-    /// [`XyzInterpretationReport::minimum_bond_distance`]; they are left
+    /// [`XyzRead::minimum_bond_distance`]; they are left
     /// unbonded.
     CloseContact {
         /// The atoms, lower index first.
@@ -256,11 +226,11 @@ pub(crate) enum XyzFinding {
         distance: Length,
     },
     /// Two atoms lie within
-    /// [`XyzInterpretationReport::long_bond_tolerance`] of bonding distance
+    /// [`XyzRead::long_bond_tolerance`] of bonding distance
     /// and are left unbonded. Either they are a metal and a carbon beyond
-    /// [`XyzInterpretationReport::metal_carbon_bond_tolerance`], or they are
+    /// [`XyzRead::metal_carbon_bond_tolerance`], or they are
     /// two non-metal atoms beyond
-    /// [`XyzInterpretationReport::bond_tolerance`] and a bond would give one
+    /// [`XyzRead::bond_tolerance`] and a bond would give one
     /// of them more bonds than its largest valence, as with the bridgehead
     /// carbons of bicyclo[1.1.1]pentane, 1.85 Å apart.
     LongContactNotBonded {
@@ -283,8 +253,7 @@ pub(crate) enum XyzFinding {
         maximum: usize,
     },
     /// The columns after the coordinates of atom lines were omitted, as
-    /// [`XyzReadOptions::lenient`] or
-    /// [`XyzStructureSetInterpretOptions::extra_columns`] allows.
+    /// [`XyzReadOptions::lenient`] allows.
     ExtraColumnsOmitted {
         /// The atoms.
         atoms: Vec<AtomIndex>,
@@ -436,7 +405,7 @@ impl fmt::Display for Distance<'_> {
     }
 }
 
-/// What interpretation inferred from one frame and why.
+/// One frame read as a structure, with what reading inferred and why.
 ///
 /// Connectivity comes from distances alone. Two atoms farther apart than
 /// [`Self::minimum_bond_distance`] bond when they lie within the sum of
@@ -450,64 +419,6 @@ impl fmt::Display for Distance<'_> {
 /// That leaves the carbon of a carboxylate that chelates the metal
 /// unbonded, but also a long metal–carbon bond, such as Li–C in
 /// methyllithium's tetramer at 2.28 Å. Each such contact is an issue.
-#[derive(Debug, Clone, PartialEq)]
-pub struct XyzInterpretationReport {
-    /// The zero-based index of the interpreted frame.
-    pub frame: usize,
-    /// The frame's comment line verbatim. Kekule does not interpret it,
-    /// including extended XYZ keys such as `Lattice`.
-    pub comment: String,
-    /// Every bond of the structure, in dense atom order of its endpoints;
-    /// all of them are inferred.
-    pub inferred_bonds: Vec<XyzInferredBond>,
-    /// The bond orders, charges and hydrogen counts perceived from the
-    /// coordinates, with their evidence and the alternatives, when
-    /// [`XyzReadOptions::bond_orders`] asks for them. Atoms are dense
-    /// indices and a bond is its two atoms, lower index first.
-    pub bond_orders: Option<BondOrderAssignment<AtomIndex, [AtomIndex; 2]>>,
-    /// That the file states no bond orders or charges, or that they were
-    /// perceived with what perception reports, then fallback radii, close
-    /// contacts, long contacts left unbonded, exceeded valences, and
-    /// omitted columns, in that order.
-    pub issues: Vec<Issue>,
-}
-
-impl XyzInterpretationReport {
-    /// The distance added to the sum of covalent radii within which two
-    /// atoms other than a metal and a carbon always bond: 0.3 Å.
-    pub fn bond_tolerance(&self) -> Length {
-        Length::from_angstrom(FIRM_BOND_TOLERANCE_ANGSTROM)
-    }
-
-    /// The distance added to the sum of covalent radii within which two
-    /// non-metal atoms bond when their valences allow, and a metal and an
-    /// atom other than carbon bond: 0.45 Å.
-    pub fn long_bond_tolerance(&self) -> Length {
-        Length::from_angstrom(LONG_BOND_TOLERANCE_ANGSTROM)
-    }
-
-    /// The distance added to the sum of covalent radii within which a metal
-    /// and a carbon bond: 0.2 Å.
-    pub fn metal_carbon_bond_tolerance(&self) -> Length {
-        Length::from_angstrom(METAL_CARBON_BOND_TOLERANCE_ANGSTROM)
-    }
-
-    /// The distance at or below which atoms are too close to bond: 0.4 Å.
-    pub fn minimum_bond_distance(&self) -> Length {
-        Length::from_angstrom(MIN_COVALENT_BOND_DISTANCE_ANGSTROM)
-    }
-
-    /// The covalent radius assumed for an element without a tabulated one:
-    /// 0.77 Å.
-    pub fn fallback_covalent_radius(&self) -> Length {
-        Length::from_angstrom(FALLBACK_COVALENT_RADIUS_ANGSTROM)
-    }
-}
-
-/// One frame read as a structure, with what reading inferred and why.
-///
-/// Connectivity comes from distances alone, under the rules and tolerances
-/// [`XyzInterpretationReport`] states.
 #[derive(Debug, Clone, PartialEq)]
 pub struct XyzRead {
     /// The structure: atom `i` is atom line `i` of the frame.
@@ -564,41 +475,6 @@ impl XyzRead {
     }
 }
 
-/// Several frames interpreted as one unordered structure set, with one report
-/// per geometry.
-#[derive(Debug, Clone)]
-pub struct XyzStructureSetInterpretation {
-    set: StructureSet,
-    reports: Vec<XyzInterpretationReport>,
-}
-
-impl XyzStructureSetInterpretation {
-    /// The interpreted structure set, one geometry per selected frame.
-    pub fn structure_set(&self) -> &StructureSet {
-        &self.set
-    }
-
-    /// One report per geometry, in geometry order.
-    pub fn reports(&self) -> &[XyzInterpretationReport] {
-        &self.reports
-    }
-
-    /// The topology all geometries share.
-    pub fn topology(&self) -> &Topology {
-        self.set.topology()
-    }
-
-    /// The interpreted structure set, discarding the reports.
-    pub fn into_structure_set(self) -> StructureSet {
-        self.set
-    }
-
-    /// The structure set and its per-geometry reports.
-    pub fn into_parts(self) -> (StructureSet, Vec<XyzInterpretationReport>) {
-        (self.set, self.reports)
-    }
-}
-
 fn interpret_error(kind: DiagnosticKind, message: impl Into<String>) -> FormatError {
     FormatError::interpret(Format::Xyz, kind, message)
 }
@@ -619,30 +495,37 @@ fn no_frames() -> FormatError {
         .with_detail(FormatErrorDetail::NoCoordinateModels)
 }
 
+/// Interprets the frame of `parsed` that `options` selects, which parsing
+/// kept ([`XyzReadOptions::kept_frame`]).
 pub(crate) fn interpret_xyz(
-    document: &XyzDocument,
+    parsed: &ParsedXyz,
     options: &XyzReadOptions,
 ) -> Result<XyzRead, FormatError> {
     let common = options.common();
     common.check()?;
-    let frames = document.frames();
+    let frame_count = parsed.frame_count;
     let index = match options.frame {
-        _ if frames.is_empty() => return Err(no_frames()),
-        XyzFrameSelection::RequireSingle if frames.len() > 1 => {
+        _ if frame_count == 0 => return Err(no_frames()),
+        XyzFrameSelection::RequireSingle if frame_count > 1 => {
             return Err(interpret_error(
                 DiagnosticKind::Inconsistent,
-                format!("The input has {} frames, not one.", frames.len()),
+                format!("The input has {frame_count} frames, not one."),
             ))
         }
         XyzFrameSelection::RequireSingle | XyzFrameSelection::First => 0,
         XyzFrameSelection::Index(index) => {
-            if index >= frames.len() {
+            if index >= frame_count {
                 return Err(unknown_frame(index));
             }
             index
         }
     };
-    let frame = Frame::analyse(&frames[index], index, &common, options.bond_orders.as_ref())
+    // Parsing kept frame `index`, which the input holds.
+    let selected = parsed
+        .kept
+        .as_ref()
+        .expect("parsing keeps the selected frame of an input that holds it");
+    let frame = Frame::analyse(selected, index, &common, options.bond_orders.as_ref())
         .map_err(|error| in_frame(error, index))?;
     let structure = frame
         .build_structure(common.length_unit)
@@ -668,130 +551,9 @@ fn unknown_frame(index: usize) -> FormatError {
     })
 }
 
-/// The selected frames as an unordered structure set: an XYZ file states no
-/// weights or order.
-pub(crate) fn interpret_xyz_structure_set(
-    document: &XyzDocument,
-    options: &XyzStructureSetInterpretOptions,
-) -> Result<XyzStructureSetInterpretation, FormatError> {
-    if options.frames.as_ref().is_some_and(Vec::is_empty) {
-        return Err(interpret_error(
-            DiagnosticKind::Inconsistent,
-            "The frame selection is empty.",
-        )
-        .with_detail(FormatErrorDetail::EmptyModelSelection));
-    }
-    let common = &options.common();
-    common.check()?;
-    let frames = document.frames();
-    if frames.is_empty() {
-        return Err(no_frames());
-    }
-    let selected = options
-        .frames
-        .clone()
-        .unwrap_or_else(|| (0..frames.len()).collect());
-    let mut seen = BTreeSet::new();
-    for &index in &selected {
-        if !seen.insert(index) {
-            return Err(interpret_error(
-                DiagnosticKind::Inconsistent,
-                format!("Frame {index} is selected twice."),
-            )
-            .with_detail(FormatErrorDetail::DuplicateRequestedModel {
-                model_id: index.to_string(),
-            }));
-        }
-        if index >= frames.len() {
-            return Err(unknown_frame(index));
-        }
-    }
-    let first_index = selected[0];
-    let first = Frame::analyse(&frames[first_index], first_index, common, None)
-        .map_err(|error| in_frame(error, first_index))?;
-    let topology = first
-        .build_structure(common.length_unit)
-        .map_err(|error| in_frame(error, first_index))?
-        .shared_topology();
-    let mut set = StructureSet::new(topology);
-    let shared_bonds = bond_identity(&first.report.inferred_bonds);
-    let mut reports = Vec::with_capacity(selected.len());
-    push_geometry(&mut set, first.points, common.length_unit, first_index)?;
-    reports.push(first.report);
-    for &index in &selected[1..] {
-        let frame = &frames[index];
-        let mut same_atoms = frame.atoms().len() == first.elements.len();
-        for (atom, &element) in frame.atoms().iter().zip(&first.elements) {
-            let resolved = resolve_element(atom).map_err(|error| in_frame(error, index))?;
-            same_atoms &= resolved == element;
-        }
-        if !same_atoms {
-            return Err(interpret_error(
-                DiagnosticKind::Inconsistent,
-                format!("Frame {index} has different atoms from frame {first_index}."),
-            )
-            .at(frame.location())
-            .with_detail(FormatErrorDetail::InconsistentAtomSet {
-                model_id: index.to_string(),
-            }));
-        }
-        let analysed =
-            Frame::analyse(frame, index, common, None).map_err(|error| in_frame(error, index))?;
-        if bond_identity(&analysed.report.inferred_bonds) != shared_bonds {
-            return Err(interpret_error(
-                DiagnosticKind::Inconsistent,
-                format!(
-                    "The distances of frame {index} give different bonds from those of frame {first_index}."
-                ),
-            )
-            .at(frame.location())
-            .with_detail(FormatErrorDetail::InconsistentTopology {
-                model_id: index.to_string(),
-            }));
-        }
-        push_geometry(&mut set, analysed.points, common.length_unit, index)?;
-        reports.push(analysed.report);
-    }
-    Ok(XyzStructureSetInterpretation { set, reports })
-}
-
-fn bond_identity(bonds: &[XyzInferredBond]) -> Vec<([AtomIndex; 2], BondOrder)> {
-    bonds.iter().map(|bond| (bond.atoms, bond.order)).collect()
-}
-
-/// Appends one frame as a geometry of the set.
-fn push_geometry(
-    set: &mut StructureSet,
-    points: Vec<Point3>,
-    unit: LengthUnit,
-    frame: usize,
-) -> Result<(), FormatError> {
-    let factor = unit.nm_per_unit();
-    let positions =
-        Positions::from_scaled(points, factor).map_err(|error| geometry_error(error, frame))?;
-    set.push(Geometry::new(positions))
-        .map(|_| ())
-        .map_err(|error| geometry_error(error, frame))
-}
-
 /// A failure to build the structure of a frame, keeping its cause.
 fn structure_error(error: impl std::error::Error + Send + Sync + 'static) -> FormatError {
     interpret_error(DiagnosticKind::Chemistry, "Cannot build the structure.").with_source(error)
-}
-
-/// A failure to add `frame` to the structure set, keeping its cause.
-fn geometry_error(
-    error: impl std::error::Error + Send + Sync + 'static,
-    frame: usize,
-) -> FormatError {
-    in_frame(
-        interpret_error(
-            DiagnosticKind::Chemistry,
-            "Cannot add the frame to the structure set.",
-        )
-        .with_source(error),
-        frame,
-    )
 }
 
 /// The element an atom line names: a symbol in any letter case, or an
@@ -814,7 +576,16 @@ struct Frame {
     points: Vec<Point3>,
     /// The formal charge and implicit hydrogens of each atom.
     states: Vec<(i8, u8)>,
-    report: XyzInterpretationReport,
+    report: FrameReport,
+}
+
+/// What reading inferred from one frame, as [`XyzRead`] reports it.
+struct FrameReport {
+    frame: usize,
+    comment: String,
+    inferred_bonds: Vec<XyzInferredBond>,
+    bond_orders: Option<BondOrderAssignment<AtomIndex, [AtomIndex; 2]>>,
+    issues: Vec<Issue>,
 }
 
 impl Frame {
@@ -825,14 +596,6 @@ impl Frame {
         bond_orders: Option<&BondOrderOptions>,
     ) -> Result<Self, FormatError> {
         let scale = common.length_unit.angstrom_per_unit();
-        // Parsing rejects a count of zero; a host-built frame may be empty.
-        if frame.atoms().is_empty() {
-            return Err(interpret_error(
-                DiagnosticKind::InvalidValue,
-                XyzFault::ZeroAtoms.to_string(),
-            )
-            .at(frame.location()));
-        }
         let mut elements = Vec::with_capacity(frame.atoms().len());
         let mut points = Vec::with_capacity(frame.atoms().len());
         let mut fallback = Vec::new();
@@ -862,19 +625,8 @@ impl Frame {
                     }
                 }
             }
+            // Parsing admits only finite coordinates.
             let position = atom.position();
-            // Parsing admits only finite coordinates; a host-built atom may
-            // hold any.
-            if [position.x, position.y, position.z]
-                .into_iter()
-                .any(|value| !value.is_finite())
-            {
-                return Err(interpret_error(
-                    DiagnosticKind::InvalidValue,
-                    "A coordinate is not a finite number.",
-                )
-                .at(atom.location()));
-            }
             if [position.x, position.y, position.z]
                 .into_iter()
                 .any(|value| (value * scale).abs() > MAX_COORDINATE_ANGSTROM)
@@ -949,7 +701,7 @@ impl Frame {
             elements,
             points,
             states,
-            report: XyzInterpretationReport {
+            report: FrameReport {
                 frame: index,
                 comment: frame.comment().to_owned(),
                 inferred_bonds: bonds,

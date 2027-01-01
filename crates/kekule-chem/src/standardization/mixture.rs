@@ -108,7 +108,7 @@ pub struct Standardization {
 ///
 /// The molecules are treated together: a proton may move between them, and
 /// the charge that neutralizing balances is that of all. The result does not
-/// depend on installed perception. Hydrogen atoms are added and removed as
+/// depend on a perception the caller holds. Hydrogen atoms are added and removed as
 /// atoms in a molecule that states all its hydrogens so, and otherwise as
 /// implicit hydrogens.
 ///

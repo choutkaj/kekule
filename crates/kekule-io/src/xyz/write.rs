@@ -1,4 +1,4 @@
-//! XYZ writing: one frame per structure or per geometry of a structure set.
+//! XYZ writing: one structure as one frame, and a frame writer for streams.
 
 use kekule_chem::perception::check_perception;
 use kekule_chem::perception::{Perceived, Perception};
@@ -6,14 +6,14 @@ use std::borrow::Cow;
 use std::io::Write;
 use std::sync::Arc;
 
-use crate::formats::write_policy::{check_geometry_state, record_multi_model_structure_set};
-use kekule_core::diagnostics::{
-    unrepresentable_state, DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField,
-    LimitExceeded, Omissions, Resource, UnrepresentablePolicy, WriteOmission, WriteReport,
-};
+use crate::formats::write_policy::check_geometry_state;
 use kekule_core::diagnostics::{Carries, StatePolicies};
+use kekule_core::diagnostics::{
+    DiagnosticKind, Format, FormatError, LimitExceeded, Resource, UnrepresentablePolicy,
+    WriteOmission, WriteReport,
+};
 use kekule_core::math::Point3;
-use kekule_core::structure::{AsStructureView, Structure, StructureSet, StructureView};
+use kekule_core::structure::{AsStructureView, Structure, StructureView};
 use kekule_core::topology::Topology;
 use kekule_core::units::LengthUnit;
 
@@ -23,17 +23,6 @@ const MAX_WRITER_COMMENT_BYTES: usize = 1_048_576;
 /// occupancies and B factors, which are left out and reported under every
 /// policy.
 const STRUCTURE_CARRIES: Carries = Carries {
-    sites: true,
-    ..Carries::POSITIONS
-};
-
-/// What [`write_xyz_to`] checks of each geometry of a set: its cell and
-/// properties. The set checks the geometries' other state.
-const GEOMETRY_CARRIES: Carries = Carries {
-    time: true,
-    step: true,
-    velocities: true,
-    forces: true,
     sites: true,
     ..Carries::POSITIONS
 };
@@ -106,15 +95,13 @@ pub struct XyzWriteOptions {
     pub cell: UnrepresentablePolicy,
     /// The state of a geometry or frame beyond positions, cells, and
     /// properties, which XYZ cannot carry: its time, step, velocities, and
-    /// forces, and a frame's occupancies and B factors. By default one with
-    /// any of them fails to write. [`write()`](crate::xyz::write)
-    /// leaves the occupancies and B factors of structures and geometries out
+    /// forces. By default one with any of them fails to write. Occupancies
+    /// and B factors, for which XYZ has no column, are left out and reported
     /// under every policy.
     pub geometry_metadata: UnrepresentablePolicy,
     /// The atom, bond, and own properties of a structure, geometry, or frame,
     /// which XYZ cannot carry; by default one with any of them fails to
-    /// write. So do a structure set's own properties, which an omission
-    /// counts once per geometry.
+    /// write.
     pub properties: UnrepresentablePolicy,
 }
 
@@ -180,13 +167,12 @@ impl XyzWriteOptions {
     }
 }
 
-/// What [`write()`](crate::xyz::write) writes: one structure as one frame, or
-/// a structure set as one frame per geometry, in geometry order, and an
-/// optional perception of its topology that the report reads inferred
+/// What [`write()`](crate::xyz::write) writes: one structure as one frame,
+/// and an optional perception of its topology that the report reads inferred
 /// hydrogen counts from.
 #[derive(Debug, Clone, Copy)]
 pub struct XyzSource<'a> {
-    content: Content<'a>,
+    view: StructureView<'a>,
     /// A perception of the source's topology that inferred hydrogen counts
     /// are read from, so that [`WriteOmission::ImplicitHydrogens`] counts
     /// only the atoms that have hydrogens; `None` by default. Without one an
@@ -215,27 +201,16 @@ pub struct XyzSource<'a> {
     pub perception: Option<&'a Perception>,
 }
 
-#[derive(Debug, Clone, Copy)]
-enum Content<'a> {
-    Structure(StructureView<'a>),
-    StructureSet(&'a StructureSet),
-}
-
 impl<'a> XyzSource<'a> {
     /// One structure, or any borrowed structure view such as a geometry of a
     /// set, as one frame.
     pub fn structure(structure: &'a (impl AsStructureView + ?Sized)) -> Self {
-        Self::of(Content::Structure(structure.as_structure_view()))
+        Self::of(structure.as_structure_view())
     }
 
-    /// A structure set, one frame per geometry.
-    pub fn structure_set(set: &'a StructureSet) -> Self {
-        Self::of(Content::StructureSet(set))
-    }
-
-    const fn of(content: Content<'a>) -> Self {
+    const fn of(view: StructureView<'a>) -> Self {
         Self {
-            content,
+            view,
             perception: None,
         }
     }
@@ -247,15 +222,9 @@ impl<'a> From<&'a Structure> for XyzSource<'a> {
     }
 }
 
-impl<'a> From<&'a StructureSet> for XyzSource<'a> {
-    fn from(set: &'a StructureSet) -> Self {
-        Self::structure_set(set)
-    }
-}
-
 impl<'a> From<StructureView<'a>> for XyzSource<'a> {
     fn from(view: StructureView<'a>) -> Self {
-        Self::of(Content::Structure(view))
+        Self::of(view)
     }
 }
 
@@ -287,20 +256,6 @@ fn write_frame(
     write().map_err(|error| FormatError::sink(Format::Xyz, error))
 }
 
-/// The error for the `field` of geometry `geometry` (1-based) of a set,
-/// which XYZ cannot carry.
-fn unrepresentable(field: GeometryField, geometry: usize) -> FormatError {
-    let error = fail(
-        DiagnosticKind::Unsupported,
-        unrepresentable_state(Format::Xyz, field, None),
-    )
-    .with_detail(FormatErrorDetail::UnrepresentableState(field));
-    match field {
-        GeometryField::SetProperties => error,
-        _ => error.in_record(geometry),
-    }
-}
-
 /// Writes `source` to a string. See [`write_xyz_to`].
 pub(crate) fn write_xyz<'a>(
     source: impl Into<XyzSource<'a>>,
@@ -314,68 +269,22 @@ pub(crate) fn write_xyz<'a>(
     ))
 }
 
-/// Checks the whole source, then streams its frames into `writer`.
+/// Checks the whole source, then streams its frame into `writer`.
 pub(crate) fn write_xyz_to<'a>(
     writer: &mut impl Write,
     source: impl Into<XyzSource<'a>>,
     options: XyzWriteOptions,
 ) -> Result<WriteReport, FormatError> {
     let source = source.into();
-    let set = match source.content {
-        Content::Structure(view) => {
-            let frames = XyzFrameWriter::new(view.shared_topology(), options, source.perception)?;
-            let omitted = frames.write_frame(writer, view)?;
-            return Ok(frames
-                .topology_omissions()
-                .omissions
-                .iter()
-                .chain(&omitted.omissions)
-                .copied()
-                .collect());
-        }
-        Content::StructureSet(set) => set,
-    };
-    options.check()?;
-    require_atoms(set.topology())?;
-    check_perception(Format::Xyz, set.topology(), source.perception)?;
-    if set.is_empty() {
-        return Err(fail(
-            DiagnosticKind::Inconsistent,
-            "The structure set has no geometries.",
-        ));
-    }
-    // The set's properties fail or are left out once for the set.
-    let mut omitted = Vec::new();
-    if !set.properties().is_empty() {
-        if options.properties == UnrepresentablePolicy::Fail {
-            return Err(unrepresentable(GeometryField::SetProperties, 1));
-        }
-        omitted.push(WriteOmission::GeometryState {
-            field: GeometryField::SetProperties,
-            geometries: set.len(),
-        });
-    }
-    // The set-level check below decides about the rest.
-    for (record, view) in (1..).zip(set.iter()) {
-        omitted.extend(
-            check_geometry_state(Format::Xyz, view, options.state_policies(GEOMETRY_CARRIES))
-                .map_err(|error| error.in_record(record))?,
-        );
-        check_finite(view, &options).map_err(|error| error.in_record(record))?;
-    }
-    let mut state = Omissions::default();
-    record_multi_model_structure_set(set, options.geometry_metadata, &mut state)
-        .map_err(|(geometry, field)| unrepresentable(field, geometry))?;
-    let mut omissions = state.into_report().omissions;
-    omissions.extend(omitted);
-    omissions.extend(site_omissions(set.iter()));
-    for view in set.iter() {
-        write_frame(writer, view, &options)?;
-    }
-    Ok(topology_omissions(set.topology(), source.perception)
+    let view = source.view;
+    let frames = XyzFrameWriter::new(view.shared_topology(), options, source.perception)?;
+    let omitted = frames.write_frame(writer, view)?;
+    Ok(frames
+        .topology_omissions()
         .omissions
-        .into_iter()
-        .chain(omissions)
+        .iter()
+        .chain(&omitted.omissions)
+        .copied()
         .collect())
 }
 
@@ -407,16 +316,13 @@ fn check_finite(view: StructureView<'_>, options: &XyzWriteOptions) -> Result<()
     ))
 }
 
-/// The occupancies and B factors of `views`, which XYZ always leaves out.
-fn site_omissions<'v>(views: impl Iterator<Item = StructureView<'v>>) -> [WriteOmission; 2] {
+/// The occupancies and B factors of `view`, which XYZ always leaves out.
+fn site_omissions(view: StructureView<'_>) -> [WriteOmission; 2] {
     let stated = |values: Option<&[Option<f64>]>| {
         values.is_some_and(|values| values.iter().any(Option::is_some))
     };
-    let (mut occupancies, mut b_factors) = (0, 0);
-    for view in views {
-        occupancies += usize::from(stated(view.occupancies()));
-        b_factors += usize::from(stated(view.b_factors()));
-    }
+    let occupancies = usize::from(stated(view.occupancies()));
+    let b_factors = usize::from(stated(view.b_factors()));
     [
         WriteOmission::Occupancies {
             structures: occupancies,
@@ -532,7 +438,7 @@ impl XyzFrameWriter {
         let mut omitted =
             check_geometry_state(Format::Xyz, view, options.state_policies(STRUCTURE_CARRIES))?;
         check_finite(view, options)?;
-        omitted.extend(site_omissions(std::iter::once(view)));
+        omitted.extend(site_omissions(view));
         write_frame(writer, view, options)?;
         Ok(omitted.into_iter().collect())
     }

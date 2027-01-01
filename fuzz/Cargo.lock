@@ -125,6 +125,7 @@ dependencies = [
 name = "kekule-traj"
 version = "0.5.0"
 dependencies = [
+ "kekule-chem",
  "kekule-core",
  "kekule-io",
 ]

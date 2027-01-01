@@ -15,10 +15,10 @@ use kekule_mm::{
     CoulombCutoff, Dielectric, HarmonicBond, MmParameter, MmPotential, MmSystem, MmSystemErrorKind,
     ScaledPair, SigmaMixing, VdwCutoff,
 };
+use kekule_potentials::names::{components, terms};
 use kekule_potentials::{
-    minimize, ComponentKey, Energy, EnergyComponent, Evaluation, EvaluationError,
-    EvaluationErrorKind, MinimizationErrorKind, MinimizeOptions, Potential, SingularGeometry,
-    TermKey, Workspace,
+    minimize, Energy, EnergyComponent, Evaluation, EvaluationError, EvaluationErrorKind,
+    MinimizationErrorKind, MinimizeOptions, Potential, SingularGeometry, Workspace,
 };
 
 const COULOMB: f64 = 138.935_457_644_381_98;
@@ -71,9 +71,9 @@ fn pair(
 /// The van der Waals and electrostatics energies.
 fn energies(potential: &MmPotential, structure: &Structure) -> [f64; 2] {
     let energy = potential.energy(structure.as_structure_view()).unwrap();
-    [ComponentKey::VAN_DER_WAALS, ComponentKey::ELECTROSTATICS].map(|key| {
+    [components::VAN_DER_WAALS, components::ELECTROSTATICS].map(|name| {
         energy
-            .component(&key)
+            .component(name)
             .map_or(0.0, MolarEnergy::as_kj_per_mol)
     })
 }
@@ -147,7 +147,7 @@ fn coincident_atoms_fail_only_when_they_interact() {
             .energy(structure.as_structure_view())
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::InvalidGeometry {
-            term: TermKey::NONBONDED_PAIR,
+            term: terms::NONBONDED_PAIR,
             atoms,
             kind: SingularGeometry::CoincidentAtoms,
         })
@@ -397,16 +397,16 @@ impl Potential for Plain {
         self.system.topology()
     }
 
-    fn component_keys(&self) -> &[ComponentKey] {
-        static KEYS: [ComponentKey; 6] = [
-            ComponentKey::BONDS,
-            ComponentKey::ANGLES,
-            ComponentKey::PROPER_TORSIONS,
-            ComponentKey::IMPROPER_TORSIONS,
-            ComponentKey::VAN_DER_WAALS,
-            ComponentKey::ELECTROSTATICS,
+    fn component_names(&self) -> &[&'static str] {
+        static NAMES: [&str; 6] = [
+            components::BONDS,
+            components::ANGLES,
+            components::PROPER_TORSIONS,
+            components::IMPROPER_TORSIONS,
+            components::VAN_DER_WAALS,
+            components::ELECTROSTATICS,
         ];
-        &KEYS
+        &NAMES
     }
 
     fn compute(
@@ -492,10 +492,10 @@ impl Potential for Plain {
         let mut energies: Vec<_> = energies.collect();
         energies[4] = MolarEnergy::from_kj_per_mol(vdw);
         energies.push(MolarEnergy::from_kj_per_mol(coulomb));
-        let keys = self.component_keys().iter().cloned();
-        let components = keys
+        let names = self.component_names().iter().copied();
+        let components = names
             .zip(energies)
-            .map(|(key, e)| EnergyComponent::new(key, e));
+            .map(|(name, e)| EnergyComponent::new(name, e));
         workspace.begin(gradient.len()).copy_from_slice(&gradient);
         Energy::from_components(components)
     }
@@ -842,7 +842,7 @@ fn threads_name_the_first_coincident_pair() {
         assert_eq!(
             expected,
             EvaluationError::invalid_geometry(
-                TermKey::NONBONDED_PAIR,
+                terms::NONBONDED_PAIR,
                 atoms.to_vec(),
                 SingularGeometry::CoincidentAtoms,
             )

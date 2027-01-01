@@ -87,7 +87,7 @@ pub enum DraftHydrogenError {
 impl TopologyEditor {
     /// The implicit hydrogens `atom` would make explicit, with their origin:
     /// its fixed count, or the valence model's inference on the draft graph,
-    /// which needs no installed perception.
+    /// which needs no perception.
     #[doc(hidden)]
     pub fn materializable_hydrogens(
         &self,
@@ -322,8 +322,7 @@ impl TopologyEditor {
     /// its place: a lone pair takes its place among the carriers of `atom`'s
     /// stereo, as it does when an implicit hydrogen goes. The stereo check
     /// judges whether that lone pair makes a center.
-    #[doc(hidden)]
-    pub fn hand_carrier_to_lone_pair(
+    pub(crate) fn hand_carrier_to_lone_pair(
         &mut self,
         atom: AtomIndex,
         hydrogen: AtomIndex,

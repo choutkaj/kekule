@@ -1,3 +1,5 @@
+use kekule_core::named_enum;
+
 /// Stable identity for a trajectory file format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TrajectoryFormat {

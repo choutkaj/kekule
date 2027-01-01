@@ -292,8 +292,8 @@ impl RingPerceptionOptions {
 /// [`RingPerceptionOptions::for_molecule`] for the default profile's bounds,
 /// which grow with the molecule. Successful perception preserves valence and
 /// clears aromaticity and dependent stereo; membership-only perception also
-/// clears the ring set. Failure preserves the previously installed perception
-/// state, and bound failures never install partial state.
+/// clears the ring set. Failure leaves `perception` unchanged, and bound
+/// failures never store partial state.
 ///
 /// # Errors
 ///
@@ -1366,7 +1366,7 @@ impl Ring {
     }
 }
 
-/// A deterministic selected ring set installed in molecule perception state.
+/// A deterministic selected ring set, as a perception holds it.
 ///
 /// The RDKit-like model adds symmetric alternatives to its Figueras selection
 /// and may fall back to depth-first cycles. The result is not guaranteed to be

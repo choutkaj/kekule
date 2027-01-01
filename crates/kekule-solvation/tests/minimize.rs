@@ -9,7 +9,7 @@ use common::{golden, structure, Golden};
 use kekule_mm::openff::ForceField;
 use kekule_mm::MmPotential;
 use kekule_nagl::NaglModel;
-use kekule_potentials::{minimize, ComponentKey, MinimizationStatus, MinimizeOptions, Sum};
+use kekule_potentials::{minimize, MinimizationStatus, MinimizeOptions, Sum};
 use kekule_solvation::{AlpbParameters, AlpbPotential};
 
 /// The largest gradient norm of an atom at a stationary point, kJ/(mol nm).
@@ -53,10 +53,10 @@ fn reaches_a_minimum(golden: &Golden, force_field: &ForceField, ash: &NaglModel)
     let water = AlpbPotential::new(&charges, &AlpbParameters::ash(), Default::default()).unwrap();
     let potential = Sum::builder(Arc::clone(&topology))
         .with_part(
-            ComponentKey::from_static("test.solute"),
+            "test.solute",
             MmPotential::new(solute.to_mm_system().unwrap()),
         )
-        .with_part(ComponentKey::from_static("test.water"), water)
+        .with_part("test.water", water)
         .build()
         .unwrap();
     let start = structure(&topology, golden.points.clone());

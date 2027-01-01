@@ -354,6 +354,7 @@ fn encode_xyz(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dy
     let mut writer = XyzWriter::new(
         Cursor::new(Vec::new()),
         Arc::clone(topology),
+        None,
         TrajectoryWriteOptions {
             source_label: Some("bench.xyz".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)

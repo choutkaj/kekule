@@ -122,6 +122,7 @@ fn xyz(options: XyzWriteOptions, frames: &[Frame]) -> (Vec<u8>, WriteReport) {
     let writer = XyzWriter::new(
         Vec::new(),
         topology(),
+        None,
         TrajectoryWriteOptions {
             source_label: Some("state.xyz".into()),
             ..TrajectoryWriteOptions::from(options)
@@ -241,6 +242,7 @@ fn xyz_omits_and_reports_every_frame_state_it_cannot_carry() {
     let writer = XyzWriter::new(
         Vec::new(),
         topology(),
+        None,
         TrajectoryWriteOptions {
             source_label: Some("state.xyz".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
@@ -1011,24 +1013,21 @@ fn every_codec_refuses_occupancies_and_b_factors_or_reports_them() {
         .chain(sites)
         .collect();
     assert_eq!(report, expected_report);
-    for (frames, field) in [
-        (&sited, GeometryField::Occupancies),
-        (&b_only, GeometryField::BFactors),
-    ] {
-        let mut writer = XyzWriter::new(
-            Vec::new(),
-            topology(),
-            TrajectoryWriteOptions {
-                source_label: Some("state.xyz".into()),
-                ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
-            },
-        )
-        .unwrap();
-        assert_eq!(
-            writer.write_frame(view(&first(frames))).map_err(seen),
-            Err(refused(TrajectoryFormat::Xyz, "state.xyz", field))
-        );
-    }
+    // XYZ has no column for them, so, as `kekule::xyz::write` does, it
+    // leaves them out and reports them under the default policy too.
+    assert_eq!(
+        xyz(XyzWriteOptions::default(), &sited),
+        (expected.clone(), report)
+    );
+    let (bytes, report) = xyz(XyzWriteOptions::default(), &b_only);
+    assert_eq!(bytes, expected);
+    let expected_report: WriteReport = plain_report
+        .omissions
+        .iter()
+        .copied()
+        .chain([WriteOmission::BFactors { structures: 2 }])
+        .collect();
+    assert_eq!(report, expected_report);
 
     // DCD
     let stepped = |index: usize| {

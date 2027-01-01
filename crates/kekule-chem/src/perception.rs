@@ -181,7 +181,7 @@ impl Perception {
     }
 }
 
-/// A limit of installed perception that leaves it valid but incomplete, as
+/// A limit of perception that leaves it valid but incomplete, as
 /// [`Perception::warnings`] reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PerceptionWarning {

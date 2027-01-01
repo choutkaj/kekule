@@ -10,9 +10,10 @@ use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::Topology;
 use kekule_mm::uff::UffParameters;
 use kekule_mm::MmPotential;
+use kekule_potentials::names::{components, terms};
 use kekule_potentials::{
-    minimize, ComponentKey, EvaluationError, EvaluationErrorKind, MinimizationStatus,
-    MinimizeOptions, Potential, SingularGeometry, TermKey, Workspace,
+    minimize, EvaluationError, EvaluationErrorKind, MinimizationStatus, MinimizeOptions, Potential,
+    SingularGeometry, Workspace,
 };
 
 /// Acetaldehyde with explicit hydrogens: H0 C1 H2 H3 C4 H5 O6. It has every
@@ -166,17 +167,17 @@ fn energy_components_match_an_independent_uff_reference() {
         .unwrap();
     let reference = reference_energy(&parameters, &structure);
     let keys = [
-        ComponentKey::BONDS,
-        ComponentKey::ANGLES,
-        ComponentKey::PROPER_TORSIONS,
-        ComponentKey::IMPROPER_TORSIONS,
-        ComponentKey::VAN_DER_WAALS,
+        components::BONDS,
+        components::ANGLES,
+        components::PROPER_TORSIONS,
+        components::IMPROPER_TORSIONS,
+        components::VAN_DER_WAALS,
     ];
     assert_eq!(
         energy
             .components()
             .iter()
-            .map(|c| c.key.clone())
+            .map(|c| c.name)
             .collect::<Vec<_>>(),
         keys
     );
@@ -188,7 +189,7 @@ fn energy_components_match_an_independent_uff_reference() {
         );
         assert!(actual != 0.0, "{key:?} contributes nothing");
     }
-    assert_eq!(energy.component(&ComponentKey::ELECTROSTATICS), None);
+    assert_eq!(energy.component(components::ELECTROSTATICS), None);
 }
 
 #[test]
@@ -240,7 +241,7 @@ fn gradient_differentiates_energy_and_components_add_up() {
         assert!((sum - *total).norm() < 1e-9);
     }
     for (component, reported) in components.iter().zip(evaluation.energy().components()) {
-        assert_eq!(component.key(), &reported.key);
+        assert_eq!(component.name(), reported.name);
         assert_eq!(component.energy(), reported.energy);
     }
 }
@@ -314,7 +315,7 @@ fn singular_coordinates_name_the_qualified_atoms() {
     let carbon = structure.position(ids[1]).unwrap();
     structure.set_position(ids[13], carbon).unwrap();
     let expected = Err(EvaluationError::invalid_geometry(
-        TermKey::NONBONDED_PAIR,
+        terms::NONBONDED_PAIR,
         vec![ids[1], ids[13]],
         SingularGeometry::CoincidentAtoms,
     ));
@@ -352,7 +353,7 @@ fn singular_coordinates_name_the_qualified_atoms() {
                 term,
                 kind: SingularGeometry::DegenerateOutOfPlane,
                 ..
-            } if *term == TermKey::INVERSION
+            } if *term == terms::INVERSION
         ),
         "{error:?}"
     );
@@ -391,13 +392,13 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     let structure = structure(&topology);
     let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
     assert_eq!(
-        potential.component_keys(),
+        potential.component_names(),
         [
-            ComponentKey::BONDS,
-            ComponentKey::ANGLES,
-            ComponentKey::PROPER_TORSIONS,
-            ComponentKey::IMPROPER_TORSIONS,
-            ComponentKey::VAN_DER_WAALS,
+            components::BONDS,
+            components::ANGLES,
+            components::PROPER_TORSIONS,
+            components::IMPROPER_TORSIONS,
+            components::VAN_DER_WAALS,
         ]
     );
 
@@ -486,7 +487,7 @@ fn eeq_graph_charges_add_electrostatics_where_gasteiger_has_no_parameters() {
         .unwrap();
     let energy = MmPotential::new(system).energy(view).unwrap();
     // Each zinc lies nearest a chlorine of the other molecule.
-    let coulomb = energy.component(&ComponentKey::ELECTROSTATICS).unwrap();
+    let coulomb = energy.component(components::ELECTROSTATICS).unwrap();
     assert!(coulomb.as_kj_per_mol() < 0.0);
 }
 
@@ -508,7 +509,7 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
     assert_eq!(system.exclusions(), plain.exclusions());
     assert!(system.scaled_pairs().is_empty());
     let potential = MmPotential::new(system.clone());
-    assert_eq!(potential.component_keys().len(), 6);
+    assert_eq!(potential.component_names().len(), 6);
     let energy = potential.energy(structure.as_structure_view()).unwrap();
 
     let excluded: std::collections::BTreeSet<_> = system
@@ -533,7 +534,7 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
     // excluded, and the two molecules share 49 pairs.
     assert_eq!(pairs, 2 * (21 - 15) + 49);
     let actual = energy
-        .component(&ComponentKey::ELECTROSTATICS)
+        .component(components::ELECTROSTATICS)
         .unwrap()
         .as_kj_per_mol();
     assert!((actual - expected).abs() < 1e-10, "{actual} != {expected}");
@@ -541,7 +542,7 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
     let neutral = MmPotential::new(plain)
         .energy(structure.as_structure_view())
         .unwrap();
-    for key in &potential.component_keys()[..5] {
+    for key in &potential.component_names()[..5] {
         assert_eq!(energy.component(key), neutral.component(key));
     }
 }
@@ -572,7 +573,7 @@ fn van_der_waals_pairs_end_at_ten_minimum_distances() {
             .unwrap();
         let vdw = components
             .iter()
-            .find(|c| *c.key() == ComponentKey::VAN_DER_WAALS)
+            .find(|c| c.name() == components::VAN_DER_WAALS)
             .unwrap();
         (vdw.energy().as_kj_per_mol(), vdw.gradient()[2].norm())
     };
@@ -830,7 +831,7 @@ fn lowering_keeps_the_order_of_every_term_list() {
     }
     // No charges, so no electrostatics: UFF keeps five components.
     assert!(system.charges().is_none());
-    assert_eq!(MmPotential::new(system.clone()).component_keys().len(), 5);
+    assert_eq!(MmPotential::new(system.clone()).component_names().len(), 5);
     let masses = system.masses().unwrap();
     assert_eq!(masses.len(), topology.atom_count());
     assert!((masses[1] - 12.011).abs() < 1e-3, "carbon {}", masses[1]);
