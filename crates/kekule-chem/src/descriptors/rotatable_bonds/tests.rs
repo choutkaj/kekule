@@ -12,7 +12,7 @@ fn detected_with_options(smiles: &str, options: RotatableBondOptions) -> Vec<Bon
     let molecule = read_smiles(smiles).expect("rotatable-bond test SMILES should interpret");
     descriptors::rotatable_bonds_with(&molecule, &options)
         .unwrap()
-        .bond_ids()
+        .bond_indices()
         .to_vec()
 }
 
@@ -48,7 +48,7 @@ fn result_is_self_describing_ordered_and_searchable() {
 
     assert_eq!(result.options(), RotatableBondOptions::STRICT);
     assert_eq!(
-        result.bond_ids(),
+        result.bond_indices(),
         &[BondIndex::new(1), BondIndex::new(2), BondIndex::new(3),]
     );
     assert_eq!(result.len(), 3);
@@ -90,7 +90,7 @@ fn localized_aromatic_ring_bonds_do_not_create_false_resonance_exclusions() {
     assert_eq!(
         descriptors::rotatable_bonds_with(&graph, &RotatableBondOptions::STRICT)
             .unwrap()
-            .bond_ids(),
+            .bond_indices(),
         &expected
     );
 }
@@ -109,7 +109,7 @@ fn localized_five_member_aromatic_rings_do_not_hide_exocyclic_axes() {
     assert_eq!(
         descriptors::rotatable_bonds_with(&graph, &RotatableBondOptions::STRICT)
             .unwrap()
-            .bond_ids(),
+            .bond_indices(),
         &expected
     );
 }

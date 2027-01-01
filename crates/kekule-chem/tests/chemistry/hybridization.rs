@@ -144,7 +144,7 @@ fn implicit_and_explicit_hydrogens_count_alike() {
         let perception = Perception::of(&molecule).unwrap();
         assert!(
             molecule
-                .atom_ids()
+                .atom_indices()
                 .all(|atom| perception.implicit_hydrogens(atom) == Some(0)),
             "{text}"
         );
@@ -178,7 +178,7 @@ fn four_orbitals_and_four_neighbors_are_sp3_beside_a_conjugated_bond() {
     // Pyrrole's nitrogen donating to iron keeps its lone pair among four
     // orbitals but has four neighbors.
     let (molecule, perception) = with_metal_bonds("[Fe][NH]1C=CC=C1", BondOrder::Dative);
-    let nitrogen = molecule.atom_ids().nth(1).unwrap();
+    let nitrogen = molecule.atom_indices().nth(1).unwrap();
     let conjugation = perception.conjugation().unwrap();
     assert!(molecule
         .incident_bonds(nitrogen)

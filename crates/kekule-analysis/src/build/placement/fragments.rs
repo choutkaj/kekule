@@ -159,7 +159,7 @@ impl Fragment {
             }
         }
         self.topology
-            .atom_ids()
+            .atom_indices()
             .zip(self.positions.iter().copied())
             .filter(|(atom, _)| !removed.contains(atom))
             .collect()

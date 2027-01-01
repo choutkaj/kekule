@@ -128,7 +128,7 @@
 //! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.153, 0.0, 0.0), Point3::new(0.2, 0.135, 0.0)])?;
 //! let structure = Structure::new(topology, positions)?;
 //! let (mut draft, mut points) = placement::start(&structure);
-//! let atoms = draft.atom_ids().collect::<Vec<_>>();
+//! let atoms = draft.atom_indices().collect::<Vec<_>>();
 //! let report = Placement::new(&mut draft, &mut points)?
 //!     .add_hydrogens(atoms)?;
 //! assert_eq!(report.added.len(), 6);

@@ -2,6 +2,7 @@
 use crate::fixed_u32_id::FixedId;
 
 use super::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
+use crate::topology::Topology;
 
 /// The correspondence from the indices of one topology to those of another
 /// that an edit made from it.
@@ -32,6 +33,17 @@ pub struct EditMap {
     /// added ones.
     source_rest: [usize; 3],
     atom_count: usize,
+}
+
+/// A topology that an operation rewrote, with what it did.
+#[derive(Debug, Clone)]
+pub struct Rewrite<R> {
+    /// The new topology. It carries no perception.
+    pub topology: Topology,
+    /// The input's indices in [`Self::topology`].
+    pub edit_map: EditMap,
+    /// What the operation did.
+    pub report: R,
 }
 
 impl EditMap {

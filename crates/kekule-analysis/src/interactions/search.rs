@@ -264,7 +264,7 @@ impl<'a> Side<'a> {
         Self {
             features: side.features,
             topology: side.features.topology(),
-            positions: side.structure.payload().positions().values(),
+            positions: side.structure.geometry().positions().values(),
             mask: side.atoms.to_mask(),
             count: side.atoms.len(),
             lists: Default::default(),

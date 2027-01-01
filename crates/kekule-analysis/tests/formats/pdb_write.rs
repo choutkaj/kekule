@@ -490,7 +490,7 @@ fn interleaved_molecules_fail_until_put_in_hierarchy_order() {
     // Each methanol's atoms in atom order, the methanols in molecule order.
     let order = [0, 2, 3, 1, 4, 5];
     let read = topology
-        .atom_ids()
+        .atom_indices()
         .map(|atom| {
             let residue = topology.residue_of(atom).unwrap();
             (
@@ -533,8 +533,8 @@ fn interleaved_molecules_fail_until_put_in_hierarchy_order() {
         bonds(topology),
         BTreeSet::from([single(0, 1), single(1, 2), single(3, 4), single(4, 5)])
     );
-    let read_atoms = topology.atom_ids().collect::<Vec<_>>();
-    let source_atoms = structure.topology().atom_ids().collect::<Vec<_>>();
+    let read_atoms = topology.atom_indices().collect::<Vec<_>>();
+    let source_atoms = structure.topology().atom_indices().collect::<Vec<_>>();
     for (atom, &source) in order.iter().enumerate() {
         let [read_point, source_point] = [
             reread.positions().get(atom),
@@ -879,7 +879,7 @@ fn source_atom(
 ) -> AtomIndex {
     result
         .topology()
-        .atom_ids()
+        .atom_indices()
         .find(|&atom| holds(result.provenance().atom(atom).unwrap()))
         .unwrap()
 }
@@ -968,8 +968,8 @@ fn mmcif_metal_coordination_round_trips_through_pdb() {
         .unwrap();
     let (topology, map) = editor.finish().unwrap();
     let structure = source.structure().edited(topology, &map, &[]).unwrap();
-    let mut edited = PdbSource::structure(&structure);
-    edited.provenance = Some(std::slice::from_ref(source.provenance()));
+    let edited =
+        PdbSource::structure(&structure).with_provenance(std::slice::from_ref(source.provenance()));
     let (written, report) = pdb::write(edited).unwrap();
     assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     assert_eq!(records(&written, "LINK").len(), 2);
@@ -993,10 +993,9 @@ fn coordination_the_entry_cannot_state_is_reported() {
 
     // A partner the structure no longer has.
     let without_iron = edited(&|editor| {
-        editor.delete_atom(iron).unwrap();
+        editor.remove_atom(iron).unwrap();
     });
-    let mut pdb_source = PdbSource::structure(&without_iron);
-    pdb_source.provenance = Some(provenance);
+    let pdb_source = PdbSource::structure(&without_iron).with_provenance(provenance);
     let (written, report) = pdb::write(pdb_source).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
@@ -1008,8 +1007,7 @@ fn coordination_the_entry_cannot_state_is_reported() {
     let renamed = edited(&|editor| {
         editor.set_author_atom_name(cysteine_6, Some("SX")).unwrap();
     });
-    let mut pdb_source2 = PdbSource::structure(&renamed);
-    pdb_source2.provenance = Some(provenance);
+    let pdb_source2 = PdbSource::structure(&renamed).with_provenance(provenance);
     let (written, report) = pdb::write(pdb_source2).unwrap();
     assert_eq!(records(&written, "LINK").len(), 3);
     assert!(!written.contains("LINK         SG  CYS A   6"));
@@ -1030,8 +1028,7 @@ fn coordination_the_entry_cannot_state_is_reported() {
         chain_ids: PdbChainIdPolicy::SegmentId,
         ..PdbWriteOptions::default()
     };
-    let mut pdb_source3 = PdbSource::structure(&segmented);
-    pdb_source3.provenance = Some(provenance);
+    let pdb_source3 = PdbSource::structure(&segmented).with_provenance(provenance);
     let (written, report) = pdb::write_with(pdb_source3, &options).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
@@ -1087,8 +1084,7 @@ metalc1 metalc A ZN ZN B ZN ZN
     assert_eq!(interpretation(&written).topology().molecule_count(), 2);
 
     // One report per structure.
-    let mut pdb_source4 = PdbSource::structure(source.structure());
-    pdb_source4.provenance = Some(&[]);
+    let pdb_source4 = PdbSource::structure(source.structure()).with_provenance(&[]);
     let error = pdb::write(pdb_source4).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
@@ -1181,8 +1177,7 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
 
     // LINK records belong to the entry, so geometries that agree keep them all.
     let agreeing = [full.provenance().clone(), full.provenance().clone()];
-    let mut pdb_source = PdbSource::structure_set(&set);
-    pdb_source.provenance = Some(&agreeing);
+    let pdb_source = PdbSource::structure_set(&set).with_provenance(&agreeing);
     let (written, report) = pdb::write_with(pdb_source, &options).unwrap();
     assert_eq!(records(&written, "LINK").len(), 4);
     // They are the entry's own four records.
@@ -1201,8 +1196,7 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
 
     // A record one geometry does not state is left out of the entry.
     let differing = [full.provenance().clone(), partial.provenance().clone()];
-    let mut pdb_source2 = PdbSource::structure_set(&set);
-    pdb_source2.provenance = Some(&differing);
+    let pdb_source2 = PdbSource::structure_set(&set).with_provenance(&differing);
     let (written, report) = pdb::write_with(pdb_source2, &options).unwrap();
     assert_eq!(records(&written, "LINK").len(), 3);
     assert_eq!(records(&written, "LINK"), source_links[1..]);
@@ -1226,14 +1220,13 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
     }
     // The order of the provenance does not matter.
     let reversed = [partial.provenance().clone(), full.provenance().clone()];
-    let mut pdb_source3 = PdbSource::structure_set(&set);
-    pdb_source3.provenance = Some(&reversed);
+    let pdb_source3 = PdbSource::structure_set(&set).with_provenance(&reversed);
     let written = pdb::write_with(pdb_source3, &options).unwrap().0;
     assert_eq!(records(&written, "LINK").len(), 3);
     assert_eq!(written, differing_written);
 
-    let mut pdb_source4 = PdbSource::structure_set(&set);
-    pdb_source4.provenance = Some(std::slice::from_ref(full.provenance()));
+    let pdb_source4 =
+        PdbSource::structure_set(&set).with_provenance(std::slice::from_ref(full.provenance()));
     let error = pdb::write_with(pdb_source4, &options).unwrap_err();
     assert_eq!(
         issue(&error),

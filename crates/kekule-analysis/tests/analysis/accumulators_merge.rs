@@ -178,7 +178,7 @@ fn merged_rmsf_depends_on_the_split_alone_and_matches_serial_observation() {
 #[test]
 fn merged_contact_occupancy_depends_on_the_split_alone_and_matches_serial_observation() {
     let top = chain_topology();
-    let ids = top.atom_ids().collect::<Vec<_>>();
+    let ids = top.atom_indices().collect::<Vec<_>>();
     let pairs = (0..ATOMS)
         .flat_map(|a| (a + 1..ATOMS).map(move |b| (a, b)))
         .map(|(a, b)| (ids[a], ids[b]))
@@ -258,7 +258,7 @@ fn merged_contact_occupancy_depends_on_the_split_alone_and_matches_serial_observ
 #[test]
 fn contacts_near_the_cutoff_follow_the_distance() {
     let top = Arc::new(kekule_chem::smiles::read("CC").unwrap());
-    let ids = top.atom_ids().collect::<Vec<_>>();
+    let ids = top.atom_indices().collect::<Vec<_>>();
     let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
     for cutoff in [0.0, 1e-170, 0.3, 0.45, 2.0, 1e160] {
         let accumulator =
@@ -356,7 +356,7 @@ fn contact_state(contacts: &ContactOccupancyAccumulator) -> (usize, u64, Vec<u64
 #[test]
 fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing() {
     let top = chain_topology();
-    let ids = top.atom_ids().collect::<Vec<_>>();
+    let ids = top.atom_indices().collect::<Vec<_>>();
     let all = AtomSelection::all(Arc::clone(&top));
     let first = AtomSelection::from_atoms(Arc::clone(&top), [ids[0]]).unwrap();
     let other_layout = chain_topology();
@@ -424,7 +424,7 @@ fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing(
     let other_pairs = [(ids[0], ids[1]), (ids[2], ids[6])];
     let reordered = [pairs[1], pairs[0]];
     let reversed = [(ids[1], ids[0]), pairs[1]];
-    let other_ids = other_layout.atom_ids().collect::<Vec<_>>();
+    let other_ids = other_layout.atom_indices().collect::<Vec<_>>();
     for (other, mismatch) in [
         (
             contacts_of(&top, &other_pairs, 0.15, &rows),
@@ -504,7 +504,7 @@ fn merging_empty_accumulators_changes_nothing() {
     empty.merge(&observed).unwrap();
     assert_eq!(rmsf_state(&empty), rmsf_state(&observed));
 
-    let ids = top.atom_ids().collect::<Vec<_>>();
+    let ids = top.atom_indices().collect::<Vec<_>>();
     let pairs = [(ids[0], ids[1])];
     let observed = contacts_of(&top, &pairs, 0.15, &rows);
     let mut empty = contacts_of(&top, &pairs, 0.15, &[]);
@@ -568,7 +568,7 @@ fn moments_near_overflow_agree_with_moments_far_from_it() {
 }
 
 fn groups_of(top: &Arc<Topology>, members: &[&[usize]]) -> Vec<AtomSelection> {
-    let ids = top.atom_ids().collect::<Vec<_>>();
+    let ids = top.atom_indices().collect::<Vec<_>>();
     members
         .iter()
         .map(|members| {

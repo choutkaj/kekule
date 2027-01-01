@@ -7,6 +7,7 @@ use kekule_chem::stereo::cip::{assign_cip_descriptors, CipSkipped, CipSkippedRea
 use kekule_chem::stereo::cleanup::cleanup_stereo;
 use kekule_chem::tautomers::{canonical_tautomer, enumerate_tautomers};
 use kekule_core::stereo::StereoElementId;
+use kekule_core::topology::Rewrite;
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
 
 fn one_smiles(input: &str) -> Topology {
@@ -31,8 +32,8 @@ fn perception_is_reconstructible_and_not_part_of_represented_equality() {
 #[test]
 fn represented_equality_ignores_adjacency_history_but_not_bond_chemistry() {
     let molecule = kekule_chem::smiles::read("CCC").unwrap();
-    let atoms = molecule.atom_ids().collect::<Vec<_>>();
-    let bond = molecule.bond_ids().next().unwrap();
+    let atoms = molecule.atom_indices().collect::<Vec<_>>();
+    let bond = molecule.bond_indices().next().unwrap();
     let mut editor = molecule.edit();
     editor.set_bond_endpoints(bond, atoms[0], atoms[2]).unwrap();
     assert_ne!(editor.clone().finish().unwrap().0, molecule);
@@ -69,7 +70,11 @@ fn cut_center() -> (Topology, Topology) {
     let selection = AtomSelection::from_atoms(butanol.clone(), kept).unwrap();
     let (cut, _) = butanol.subset(&selection).unwrap();
     assert_eq!(cut.stereo_elements().count(), 1);
-    let (cleaned, _, report) = cleanup_stereo(&cut).unwrap();
+    let Rewrite {
+        topology: cleaned,
+        report,
+        ..
+    } = cleanup_stereo(&cut).unwrap();
     assert_eq!(report.removed_elements, [StereoElementId::new(0)]);
     (cut, cleaned)
 }

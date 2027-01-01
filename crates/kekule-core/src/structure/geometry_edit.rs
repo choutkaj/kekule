@@ -229,7 +229,11 @@ macro_rules! prepared_edit {
             }
 
             /// Measures the current geometry.
-            pub fn measure(&self, structure: StructureView<'_>) -> Result<$value, GeometryError> {
+            pub fn measure<'v>(
+                &self,
+                structure: impl Into<StructureView<'v>>,
+            ) -> Result<$value, GeometryError> {
+                let structure = structure.into();
                 self.0.measure(structure).map($value::$from)
             }
 

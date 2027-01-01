@@ -306,8 +306,8 @@ represented chemistry (kekulizing source aromaticity, decoding source stereo
 marks, normalizing source representations, assigning stereo from
 coordinates) is a public function that computes the rewrite, which readers
 apply through the editor as any caller does; one that takes a finished
-topology may apply the rewrite itself and return the new topology and its
-`EditMap`. `TopologyEditor::as_topology` lends a draft's working state to
+topology may apply the rewrite itself; it then returns
+`topology::Rewrite<R>`, the new topology, its `EditMap` and a report `R`. `TopologyEditor::as_topology` lends a draft's working state to
 kernels as a topology.
 
 A structure is edited by editing its topology and remapping its geometry:

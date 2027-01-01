@@ -266,7 +266,7 @@ fn lifted_conformation(molecule: &Topology) -> Positions {
     for lifts in 0..1_u32 << centers.len() {
         let positions = test_positions(
             molecule
-                .atom_ids()
+                .atom_indices()
                 .enumerate()
                 .map(|(index, atom)| {
                     let angle = std::f64::consts::TAU * index as f64 / count;

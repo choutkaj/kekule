@@ -199,7 +199,7 @@ fn valence_accepts_aromatic_input_localized_during_interpretation() {
 
     valence_api::perceive_valence(&molecule, &mut perception, &Default::default())
         .expect("localized benzene valence should succeed");
-    assert!(molecule.atom_ids().all(|atom| perception
+    assert!(molecule.atom_indices().all(|atom| perception
         .valence()
         .and_then(|valence| valence.inferred_hydrogen_count(atom))
         == Some(1)));
@@ -209,8 +209,8 @@ fn valence_accepts_aromatic_input_localized_during_interpretation() {
 fn localized_aromatic_valence_replaces_previous_valence_transactionally() {
     let molecule = read_smiles("c1ccccc1").expect("benzene should interpret");
     let mut perception = Perception::empty(&molecule);
-    let atom_ids = molecule.atom_ids().collect::<Vec<_>>();
-    let bond_ids = molecule.bond_ids().collect::<Vec<_>>();
+    let atom_ids = molecule.atom_indices().collect::<Vec<_>>();
+    let bond_ids = molecule.bond_indices().collect::<Vec<_>>();
     perception.install_valence(atom_ids.iter().copied().map(|atom| (atom, 2)).collect());
     perception.install_ring_membership(RingMembership::from_flags(
         vec![true; atom_ids.len()],
@@ -233,7 +233,7 @@ fn localized_aromatic_valence_replaces_previous_valence_transactionally() {
     )
     .expect("localized aromatic valence can be recomputed");
 
-    assert!(molecule.atom_ids().all(|atom| perception
+    assert!(molecule.atom_indices().all(|atom| perception
         .valence()
         .and_then(|valence| valence.inferred_hydrogen_count(atom))
         == Some(1)));
@@ -279,7 +279,7 @@ fn assert_aromatic_valence_pipeline_for_molecule(
     assert!(perception.aromaticity().is_none(), "{smiles}");
     assert_eq!(
         molecule
-            .atom_ids()
+            .atom_indices()
             .map(|atom| {
                 perception
                     .valence()
@@ -305,7 +305,7 @@ fn assert_aromatic_valence_pipeline_for_molecule(
     .unwrap_or_else(|error| panic!("aromaticity perception should succeed: {smiles}: {error}"));
     assert_eq!(
         molecule
-            .atom_ids()
+            .atom_indices()
             .filter(|atom| perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(*atom))
@@ -388,7 +388,7 @@ fn normalized_pyrrole_retains_represented_hydrogen_before_valence() {
     assert_eq!(represented_molecule_snapshot(&molecule), represented);
     assert_eq!(
         molecule
-            .atom_ids()
+            .atom_indices()
             .filter(|atom| perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(*atom))
@@ -426,8 +426,8 @@ fn valence_ignores_preinstalled_semantic_aromaticity() {
         .expect("benzene should normalize");
     let with_aromaticity = without_aromaticity.clone();
     let mut without_perception = Perception::empty(&without_aromaticity);
-    let aromatic_atoms = with_aromaticity.atom_ids().collect::<Vec<_>>();
-    let aromatic_bonds = with_aromaticity.bond_ids().collect::<Vec<_>>();
+    let aromatic_atoms = with_aromaticity.atom_indices().collect::<Vec<_>>();
+    let aromatic_bonds = with_aromaticity.bond_indices().collect::<Vec<_>>();
     let mut with_perception = Perception {
         aromaticity: Some(crate::perception::AromaticityPerception {
             atoms: aromatic_atoms.into_iter().collect(),
@@ -446,7 +446,7 @@ fn valence_ignores_preinstalled_semantic_aromaticity() {
         .expect("valence with preinstalled aromaticity");
 
     let without = without_aromaticity
-        .atom_ids()
+        .atom_indices()
         .map(|atom| {
             without_perception
                 .valence()
@@ -454,7 +454,7 @@ fn valence_ignores_preinstalled_semantic_aromaticity() {
         })
         .collect::<Vec<_>>();
     let with = with_aromaticity
-        .atom_ids()
+        .atom_indices()
         .map(|atom| {
             with_perception
                 .valence()
@@ -478,7 +478,7 @@ fn fused_aromatic_valence_comes_from_localized_bond_orders() {
 
     let mut peripheral = 0;
     let mut fused = 0;
-    for atom_id in molecule.atom_ids() {
+    for atom_id in molecule.atom_indices() {
         let degree = molecule
             .incident_bonds(atom_id)
             .expect("live atom")
@@ -516,7 +516,7 @@ fn fused_aromatic_valence_comes_from_localized_bond_orders() {
     .expect("naphthalene aromaticity");
     assert_eq!(
         molecule
-            .atom_ids()
+            .atom_indices()
             .filter(|atom| perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(*atom))

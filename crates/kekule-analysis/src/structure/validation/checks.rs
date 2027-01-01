@@ -31,10 +31,11 @@ use crate::diagnostics::AnalysisErrorKind;
 /// [`AnalysisErrorKind::InvalidValidationOption`] when a threshold of the options is
 /// outside its range, and [`AnalysisErrorKind::TopologyMismatch`] when `atoms`
 /// belongs to another topology layout.
-pub fn validate(
-    view: StructureView<'_>,
+pub fn validate<'v>(
+    view: impl Into<StructureView<'v>>,
     atoms: Option<&AtomSelection>,
 ) -> Result<ValidationReport, AnalysisError> {
+    let view = view.into();
     validate_with(view, atoms, &Default::default())
 }
 
@@ -43,11 +44,12 @@ pub fn validate(
 /// # Errors
 ///
 /// As [`validate()`].
-pub fn validate_with(
-    view: StructureView<'_>,
+pub fn validate_with<'v>(
+    view: impl Into<StructureView<'v>>,
     atoms: Option<&AtomSelection>,
     options: &ValidationOptions,
 ) -> Result<ValidationReport, AnalysisError> {
+    let view = view.into();
     options.check()?;
     let topology = view.topology();
     let count = topology.atom_count();

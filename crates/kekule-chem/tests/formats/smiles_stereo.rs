@@ -106,7 +106,7 @@ fn every_conjugated_diene_and_triene_configuration_round_trips() {
 
 fn mapped_polyene(source: &Topology, reverse: bool) -> Topology {
     let mut editor = TopologyEditor::new();
-    let mut atom_ids = source.atom_ids().collect::<Vec<_>>();
+    let mut atom_ids = source.atom_indices().collect::<Vec<_>>();
     let mut bonds = source.bonds().collect::<Vec<_>>();
     if reverse {
         atom_ids.reverse();
@@ -718,7 +718,7 @@ fn nitrogen_configurations_that_invert_or_exchange_are_dropped_and_reported() {
             smiles::read_record(source).unwrap_or_else(|error| panic!("{source}: {error}"));
         let molecule = &interpretation.topology;
         let nitrogens = molecule
-            .atom_ids()
+            .atom_indices()
             .filter(|&atom| molecule.atom(atom).unwrap().element().symbol() == "N")
             .collect::<Vec<_>>();
         let elements = molecule.stereo_elements().count();

@@ -251,7 +251,7 @@ fn mark_unwritable_bonds(editor: &mut TopologyEditor) {
         .collect::<Vec<_>>();
     let oganesson = Element::from_atomic_number(118).expect("element 118");
     for (id, a, b, order) in bonds {
-        editor.delete_bond(id).expect("live bond");
+        editor.remove_bond(id).expect("live bond");
         let marks: &[u16] = if order == BondOrder::Dative {
             &[1, 2]
         } else {

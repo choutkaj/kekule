@@ -349,7 +349,7 @@ fn every_provenance_field_round_trips() {
     assert_eq!(decoded_set.topology(), set.topology());
     assert_eq!(decoded_set.properties(), set.properties());
     for (decoded, original) in decoded_set.iter().zip(set.iter()) {
-        assert_eq!(decoded.payload(), original.payload());
+        assert_eq!(decoded.geometry(), original.geometry());
         assert_eq!(
             (decoded.time(), decoded.step()),
             (original.time(), original.step())

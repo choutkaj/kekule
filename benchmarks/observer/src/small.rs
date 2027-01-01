@@ -82,17 +82,20 @@ fn prepare(component: &mut Component) -> Result<(), Failure> {
     // Default perception of the source fails as "perception" before any
     // stereo work; the stereo edits below no longer read it.
     Perception::of(topology).map_err(|e| Failure::new("perception", e))?;
-    (*topology, _, _) =
-        stereo::cleanup::cleanup_stereo(topology).map_err(|e| Failure::new("stereo", e))?;
+    *topology = stereo::cleanup::cleanup_stereo(topology)
+        .map_err(|e| Failure::new("stereo", e))?
+        .topology;
     if let Some(positions) = &component.positions {
-        (*topology, _, _) = stereo::coordinates::materialize_coordinate_stereo(
+        *topology = stereo::coordinates::materialize_coordinate_stereo(
             topology,
             positions,
             &Default::default(),
         )
-        .map_err(|e| Failure::new("stereo", e))?;
-        (*topology, _, _) =
-            stereo::cleanup::cleanup_stereo(topology).map_err(|e| Failure::new("stereo", e))?;
+        .map_err(|e| Failure::new("stereo", e))?
+        .topology;
+        *topology = stereo::cleanup::cleanup_stereo(topology)
+            .map_err(|e| Failure::new("stereo", e))?
+            .topology;
     }
     // Stereo edits keep every atom, so atom indices still key `source`.
     component.perception = Perception::of(topology).map_err(|e| Failure::new("perception", e))?;
@@ -155,7 +158,7 @@ fn coordinates(components: &[Component], facts: &mut Facts) -> Result<(), Failur
         let Some(positions) = &component.positions else {
             continue;
         };
-        for id in component.topology.atom_ids() {
+        for id in component.topology.atom_indices() {
             let point = positions
                 .get(id.index())
                 .expect("indices are within the positions")
@@ -366,7 +369,7 @@ fn ring_facts(components: &mut [Component], facts: &mut Facts) -> Result<(), Fai
             *sizes.entry(ring.atoms().len()).or_default() += 1;
         }
         let topology = &component.topology;
-        for id in topology.atom_ids() {
+        for id in topology.atom_indices() {
             facts.push(json!([
                 "atom",
                 component.atom(id),
@@ -417,7 +420,7 @@ fn aromaticity_facts(
         }
         let topology = &component.topology;
         let perception = &component.perception;
-        for id in topology.atom_ids() {
+        for id in topology.atom_indices() {
             let aromatic = perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(id));
@@ -662,7 +665,7 @@ fn rotatable(components: &[Component], facts: &mut Facts) -> Result<(), Failure>
         let topology = &component.topology;
         let detected = descriptors::rotatable_bonds_with(topology, &RotatableBondOptions::STRICT)
             .map_err(|e| Failure::new("rotatable", e))?;
-        for &id in detected.bond_ids() {
+        for &id in detected.bond_indices() {
             let bond = topology
                 .bond(id)
                 .ok_or_else(|| Failure::new("rotatable", "missing bond"))?;
@@ -682,7 +685,7 @@ fn smarts(components: &[Component], options: &Value, facts: &mut Facts) -> Resul
     let combined = input::combine(components, "smarts")?;
     let sources = combined
         .topology
-        .atom_ids()
+        .atom_indices()
         .map(|atom| combined.source(components, atom))
         .collect::<Vec<_>>();
     let topology = Arc::new(combined.topology);

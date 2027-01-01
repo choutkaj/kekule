@@ -118,7 +118,7 @@ fn rings_and_aromatic_atoms(structure: &Structure) -> (Vec<usize>, usize) {
     sizes.sort_unstable();
     let aromaticity = perception.aromaticity().unwrap();
     let aromatic = molecule
-        .atom_ids()
+        .atom_indices()
         .filter(|atom| aromaticity.atom_is_aromatic(*atom))
         .count();
     (sizes, aromatic)
@@ -528,7 +528,7 @@ fn implicit_hydrogens_follow_the_fusion() {
         let mut editor = placed("benzene");
         let heavy = editor
             .topology()
-            .atom_ids()
+            .atom_indices()
             .filter(|atom| is_heavy(&editor, *atom))
             .collect::<Vec<_>>();
         editor.placement().remove_hydrogens(heavy.clone()).unwrap();
@@ -827,7 +827,7 @@ fn pyrrole_on_cyclohexane_turns_the_bond_double() {
         if fixed {
             let heavy = editor
                 .topology()
-                .atom_ids()
+                .atom_indices()
                 .filter(|atom| is_heavy(&editor, *atom))
                 .collect::<Vec<_>>();
             editor.placement().remove_hydrogens(heavy.clone()).unwrap();
@@ -904,7 +904,7 @@ fn a_ring_atom_takes_the_hydrogen_place_of_a_stereocenter() {
     assert_ne!(expected, canonical_of("F[C@@]1(Cl)C(C)(C)CCCC1"));
     for explicit in [false, true] {
         let mut editor = drafted("F[C@H](Cl)C(C)C", &points);
-        let ids = editor.topology().atom_ids().collect::<Vec<_>>();
+        let ids = editor.topology().atom_indices().collect::<Vec<_>>();
         if explicit {
             editor.placement().add_hydrogens(ids.clone()).unwrap();
         }
@@ -973,7 +973,7 @@ fn a_ring_fused_at_a_flat_center_takes_the_side_its_stereo_requires() {
         ("F[C@@H](Cl)C(C)C", "F[C@@]1(Cl)C(C)(C)CCCC1"),
     ] {
         let mut editor = drafted(text, &points);
-        let ids = editor.topology().atom_ids().collect::<Vec<_>>();
+        let ids = editor.topology().atom_indices().collect::<Vec<_>>();
         let bond = editor
             .topology()
             .bonds()

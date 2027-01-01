@@ -125,7 +125,7 @@ fn molecule_charges(molecule: Molecule<'_>) -> Result<Vec<f64>, ChemistryError> 
     let (prepared, _) = prepare(molecule, policy)?;
     let elements = element_parameters(molecule, &prepared)?;
     let neighbours: Vec<Vec<usize>> = prepared
-        .atom_ids()
+        .atom_indices()
         .map(|atom| {
             prepared
                 .neighbors(atom)

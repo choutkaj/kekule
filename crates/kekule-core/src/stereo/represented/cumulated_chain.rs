@@ -94,7 +94,7 @@ impl Graph {
     ///
     /// // Penta-2,3-diene, an allene.
     /// let molecule = smiles::read("CC=C=CC")?;
-    /// let atoms: Vec<_> = molecule.atom_ids().collect();
+    /// let atoms: Vec<_> = molecule.atom_indices().collect();
     /// let bond = molecule.bond_between(atoms[1], atoms[2]).unwrap();
     ///
     /// let chain = molecule.cumulated_chain(bond).unwrap();

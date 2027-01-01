@@ -106,7 +106,7 @@ fn in_small_cage(mol: Perceived<'_>, center: AtomIndex) -> bool {
         .rings()
         .map(|rings| rings.membership())
         .expect("prepared ring membership");
-    mol.atom_ids().any(|other| {
+    mol.atom_indices().any(|other| {
         other != center
             && mol
                 .incident_bonds(other)

@@ -131,7 +131,7 @@ impl AtomCorrespondence {
         Ok(Self {
             moving: Arc::clone(moving),
             reference: Arc::clone(reference),
-            pairs: moving.atom_ids().map(|atom| (atom, atom)).collect(),
+            pairs: moving.atom_indices().map(|atom| (atom, atom)).collect(),
         })
     }
 

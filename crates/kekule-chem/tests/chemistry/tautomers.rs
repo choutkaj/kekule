@@ -93,8 +93,8 @@ fn atom_maps_moved_hydrogens_and_steps_refer_to_the_input() {
         .find(|tautomer| canonical(&tautomer.topology) == canonical(&parse("CC(O)=NC")))
         .unwrap();
 
-    let identity = input.atom_ids().map(Some).collect::<Vec<_>>();
-    assert_eq!(imidic.atom_map, identity);
+    let identity = input.atom_indices().map(Some).collect::<Vec<_>>();
+    assert_eq!(imidic.edit_map.atoms(), identity);
     let [moved] = imidic.moved_hydrogens.as_slice() else {
         panic!("one hydrogen moved");
     };
@@ -119,17 +119,14 @@ fn a_hydrogen_atom_moves_as_an_atom() {
         assert_eq!(molecule.atom_count(), input.atom_count());
         for moved in &tautomer.moved_hydrogens {
             let removed = moved.hydrogen.expect("hydrogens are atoms");
-            assert!(!tautomer.atom_map.contains(&Some(removed)));
+            assert_eq!(tautomer.edit_map.atom(removed), None);
         }
-        let added = tautomer.atom_map.iter().filter(|atom| atom.is_none());
-        assert_eq!(added.count(), tautomer.moved_hydrogens.len());
+        let added = tautomer.edit_map.added_atom_count();
+        assert_eq!(added, tautomer.moved_hydrogens.len());
         // Every atom kept has its element.
-        for (id, source) in molecule.atom_ids().zip(&tautomer.atom_map) {
-            if let Some(source) = source {
-                assert_eq!(
-                    molecule.atom(id).unwrap().element(),
-                    input.atom(*source).unwrap().element()
-                );
+        for (source, atom) in input.atoms() {
+            if let Some(id) = tautomer.edit_map.atom(source) {
+                assert_eq!(molecule.atom(id).unwrap().element(), atom.element());
             }
         }
     }

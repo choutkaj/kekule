@@ -32,8 +32,8 @@ fn public_editor_builds_inspects_and_edits_without_a_molecule_view() {
     assert_eq!(editor.connected_components(), vec![vec![a], vec![b]]);
     let bond = editor.add_bond(a, b, BondOrder::Single).unwrap();
     assert!(editor.is_connected());
-    assert_eq!(editor.atom_ids().collect::<Vec<_>>(), vec![a, b]);
-    assert_eq!(editor.bond_ids().collect::<Vec<_>>(), vec![bond]);
+    assert_eq!(editor.atom_indices().collect::<Vec<_>>(), vec![a, b]);
+    assert_eq!(editor.bond_indices().collect::<Vec<_>>(), vec![bond]);
     assert_eq!(editor.atoms().count(), 2);
     assert_eq!(editor.bonds().count(), 1);
     assert_eq!(editor.neighbors(a).unwrap().collect::<Vec<_>>(), vec![b]);
@@ -70,8 +70,8 @@ fn public_editor_builds_inspects_and_edits_without_a_molecule_view() {
 #[test]
 fn rewiring_retains_ids_properties_and_checks_every_endpoint_before_mutation() {
     let mut editor = molecule("CCCC").into_editor();
-    let ids = editor.atom_ids().collect::<Vec<_>>();
-    let bonds = editor.bond_ids().collect::<Vec<_>>();
+    let ids = editor.atom_indices().collect::<Vec<_>>();
+    let bonds = editor.bond_indices().collect::<Vec<_>>();
     editor
         .properties_mut()
         .bonds_mut()
@@ -121,20 +121,20 @@ fn rewiring_retains_ids_properties_and_checks_every_endpoint_before_mutation() {
 #[test]
 fn batch_deletion_is_atomic_and_retains_surviving_identity() {
     let mut editor = molecule("CCCC").into_editor();
-    let ids = editor.atom_ids().collect::<Vec<_>>();
-    let bonds = editor.bond_ids().collect::<Vec<_>>();
+    let ids = editor.atom_indices().collect::<Vec<_>>();
+    let bonds = editor.bond_indices().collect::<Vec<_>>();
     let before = snapshot(&editor);
-    assert!(editor.delete_atoms([ids[0], AtomIndex::new(999)]).is_err());
+    assert!(editor.remove_atoms([ids[0], AtomIndex::new(999)]).is_err());
     assert!(editor
-        .delete_bonds([bonds[0], BondIndex::new(999)])
+        .remove_bonds([bonds[0], BondIndex::new(999)])
         .is_err());
     assert!(editor.retain_atoms([ids[0], AtomIndex::new(999)]).is_err());
     assert_eq!(snapshot(&editor), before);
-    assert_eq!(editor.delete_bonds([bonds[0], bonds[0]]).unwrap().len(), 1);
-    assert_eq!(editor.delete_atoms([ids[0], ids[0]]).unwrap().len(), 1);
+    assert_eq!(editor.remove_bonds([bonds[0], bonds[0]]).unwrap().len(), 1);
+    assert_eq!(editor.remove_atoms([ids[0], ids[0]]).unwrap().len(), 1);
     assert_eq!(editor.retain_atoms([ids[2], ids[3]]).unwrap().len(), 1);
-    assert_eq!(editor.atom_ids().collect::<Vec<_>>(), ids[2..]);
-    assert_eq!(editor.bond_ids().collect::<Vec<_>>(), vec![bonds[2]]);
+    assert_eq!(editor.atom_indices().collect::<Vec<_>>(), ids[2..]);
+    assert_eq!(editor.bond_indices().collect::<Vec<_>>(), vec![bonds[2]]);
     editor.validate().unwrap();
     editor.clear();
     assert!(editor.is_empty());
@@ -147,9 +147,9 @@ fn batch_deletion_is_atomic_and_retains_surviving_identity() {
 #[test]
 fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
     let mut editor = molecule("CCC").into_editor();
-    let ids = editor.atom_ids().collect::<Vec<_>>();
-    let bond = editor.bond_ids().last().unwrap();
-    editor.delete_atom(ids[0]).unwrap();
+    let ids = editor.atom_indices().collect::<Vec<_>>();
+    let bond = editor.bond_indices().last().unwrap();
+    editor.remove_atom(ids[0]).unwrap();
     // Draft rows are allocated atom IDs: a deleted atom keeps its row, which
     // must stay missing.
     assert_eq!(
@@ -319,8 +319,8 @@ fn grouped_fragment() -> Topology {
     editor
         .add_stereo_group(StereoGroup::new(StereoGroupKind::And, vec![stereo]))
         .unwrap();
-    let atom = editor.atom_ids().next().unwrap();
-    let bond = editor.bond_ids().next().unwrap();
+    let atom = editor.atom_indices().next().unwrap();
+    let bond = editor.bond_indices().next().unwrap();
     editor
         .properties_mut()
         .atoms_mut()
@@ -367,12 +367,12 @@ fn appended_element(
 fn append_preserves_fragment_stereo_groups_and_entity_properties() {
     let source = grouped_fragment();
     let mut editor = molecule("C").into_editor();
-    let existing = editor.atom_ids().next().unwrap();
+    let existing = editor.atom_indices().next().unwrap();
     let map = editor.append(&source).unwrap();
     assert_eq!(editor.connected_components().len(), 2);
     assert_eq!(map.atoms().iter().flatten().count(), source.atom_count());
     assert_eq!(map.bonds().iter().flatten().count(), source.bond_count());
-    let old_atom = source.atom_ids().next().unwrap();
+    let old_atom = source.atom_indices().next().unwrap();
     let new_atom = map.atom(old_atom).unwrap();
     assert_eq!(
         editor
@@ -382,7 +382,7 @@ fn append_preserves_fragment_stereo_groups_and_entity_properties() {
             .unwrap(),
         Some(PropertyValue::Int(5))
     );
-    let old_bond = source.bond_ids().next().unwrap();
+    let old_bond = source.bond_indices().next().unwrap();
     assert_eq!(
         editor
             .properties()
@@ -432,7 +432,7 @@ fn append_preserves_fragment_stereo_groups_and_entity_properties() {
 #[test]
 fn append_conflicts_roll_back_graph_properties_and_id_allocation() {
     let mut editor = molecule("C").into_editor();
-    let id = editor.atom_ids().next().unwrap();
+    let id = editor.atom_indices().next().unwrap();
     editor
         .properties_mut()
         .atoms_mut()
@@ -452,7 +452,7 @@ fn append_conflicts_roll_back_graph_properties_and_id_allocation() {
 #[test]
 fn append_remaps_double_bond_and_axis_stereo_across_sparse_ids() {
     let mut source = molecule("F/C=C/C=C").into_editor();
-    let atoms = source.atom_ids().collect::<Vec<_>>();
+    let atoms = source.atom_indices().collect::<Vec<_>>();
     let focus = source.bond_between(atoms[2], atoms[3]).unwrap();
     let double = source.stereo_element_ids().next().unwrap();
     let axis = source
@@ -465,11 +465,11 @@ fn append_remaps_double_bond_and_axis_stereo_across_sparse_ids() {
         )))
         .unwrap();
     let removed = source.add_atom(atom("H")).unwrap();
-    source.delete_atom(removed).unwrap();
+    source.remove_atom(removed).unwrap();
     let (source, _) = source.finish().unwrap();
     // The target's draft has a deleted slot before the appended atoms.
     let mut target = molecule("CC").into_editor();
-    target.delete_atom(AtomIndex::new(0)).unwrap();
+    target.remove_atom(AtomIndex::new(0)).unwrap();
     let map = target.append(&source).unwrap();
     assert_eq!(map.atom(removed), None);
     assert_eq!(map.atoms().len(), 5);
@@ -514,8 +514,8 @@ fn append_remaps_double_bond_and_axis_stereo_across_sparse_ids() {
 fn property_no_op_and_chemistry_edits_keep_properties() {
     let source = molecule("CC");
     let mut editor = source.into_editor();
-    let id = editor.atom_ids().next().unwrap();
-    let bond = editor.bond_ids().next().unwrap();
+    let id = editor.atom_indices().next().unwrap();
+    let bond = editor.bond_indices().next().unwrap();
     editor
         .properties_mut()
         .owner_mut()
@@ -556,7 +556,7 @@ fn forgetting_a_mutation_guard_keeps_owner_properties() {
         .insert(key("identity"), PropertyValue::Int(7))
         .unwrap();
     let mut editor = source.into_editor();
-    let id = editor.atom_ids().next().unwrap();
+    let id = editor.atom_indices().next().unwrap();
     let mut guard = editor.atom_mut(id).unwrap();
     guard.set_element(Element::from_symbol("N").unwrap());
     std::mem::forget(guard);
@@ -606,7 +606,7 @@ fn stereo_group_replacement_preserves_identity_and_rewiring_prunes_affected_ster
     };
     // Turn the iodine ligand into a second, distinct tetrahedral center.
     // Both assertions then depend on their shared bond for the rewiring check.
-    let center = editor.atom_ids().last().unwrap();
+    let center = editor.atom_indices().last().unwrap();
     editor.replace_atom(center, atom("C")).unwrap();
     let mut carriers = vec![StereoCarrier::Atom(original.center)];
     for symbol in ["F", "Cl", "Br"] {
@@ -682,7 +682,7 @@ fn failed_finish_returns_exact_draft_for_repair() {
 fn publication_compacts_every_id_space_and_carries_annotations() {
     let mut source = molecule("[2H]C[C@@H](F)Cl |&1:2|");
     let tag = key("source_atom");
-    for id in source.atom_ids().collect::<Vec<_>>() {
+    for id in source.atom_indices().collect::<Vec<_>>() {
         source
             .properties_mut()
             .atoms_mut()
@@ -694,7 +694,7 @@ fn publication_compacts_every_id_space_and_carries_annotations() {
 
     let mut editor = source.edit();
     // Leave deleted slots in every identifier space before the survivors.
-    editor.delete_atom(AtomIndex::new(0)).unwrap();
+    editor.remove_atom(AtomIndex::new(0)).unwrap();
     let kind = editor.remove_stereo_group(group).unwrap().kind;
     let regrouped = editor
         .add_stereo_group(StereoGroup::new(kind, vec![element]))
@@ -708,11 +708,11 @@ fn publication_compacts_every_id_space_and_carries_annotations() {
         assert_eq!(ids.atom(AtomIndex::new(raw)), Some(AtomIndex::new(raw - 1)));
     }
     assert_eq!(
-        published.atom_ids().collect::<Vec<_>>(),
+        published.atom_indices().collect::<Vec<_>>(),
         (0..4).map(AtomIndex::new).collect::<Vec<_>>()
     );
     assert_eq!(
-        published.bond_ids().collect::<Vec<_>>(),
+        published.bond_indices().collect::<Vec<_>>(),
         (0..3).map(BondIndex::new).collect::<Vec<_>>()
     );
     assert_eq!(published.properties().atoms().len(), published.atom_count());
@@ -781,7 +781,7 @@ fn editor_ids_are_stable_while_drafting_and_compact_on_publication() {
         .add_bond(first, tombstone, BondOrder::Single)
         .unwrap();
     editor.add_bond(tombstone, last, BondOrder::Single).unwrap();
-    editor.delete_atom(tombstone).unwrap();
+    editor.remove_atom(tombstone).unwrap();
     assert!(!editor.is_connected());
     // Draft IDs remain stable across deletion while the graph is edited.
     editor.add_bond(first, last, BondOrder::Single).unwrap();
@@ -789,7 +789,7 @@ fn editor_ids_are_stable_while_drafting_and_compact_on_publication() {
     let (molecule, ids) = editor.finish().expect("the graph publishes");
     // Publication drops the deleted slot and renumbers survivors densely.
     assert_eq!(
-        molecule.atom_ids().collect::<Vec<_>>(),
+        molecule.atom_indices().collect::<Vec<_>>(),
         [AtomIndex::new(0), AtomIndex::new(1)]
     );
     assert_eq!(ids.atom(first), Some(AtomIndex::new(0)));
@@ -911,7 +911,7 @@ fn deleting_a_bridge_splits_the_edit_and_leaves_the_source_unchanged() {
     let before = source.clone();
 
     let mut editor = source.edit();
-    editor.delete_bond(ab).unwrap();
+    editor.remove_bond(ab).unwrap();
     let (split, _) = editor.clone().finish().unwrap();
     assert_eq!(split.molecule_count(), 2);
     // Reconnecting through another edge before finishing leaves one molecule.
@@ -1142,8 +1142,8 @@ fn atom_and_bond_properties_follow_stable_ids_across_tombstones() {
             Some(PropertyValue::String("retained".into())),
         )
         .unwrap();
-    molecule.delete_bond(removed_bond).unwrap();
-    molecule.delete_atom(removed).unwrap();
+    molecule.remove_bond(removed_bond).unwrap();
+    molecule.remove_atom(removed).unwrap();
 
     assert!(molecule
         .properties_mut()

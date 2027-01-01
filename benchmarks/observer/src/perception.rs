@@ -248,7 +248,7 @@ fn fits(cache: &mut ValenceCache, element: Element, charge: i8, valence: u8) -> 
                 }
                 let (topology, _) = editor.finish().ok()?;
                 let perception = Perception::of(&topology).ok()?;
-                let atom = topology.atom_ids().next()?;
+                let atom = topology.atom_indices().next()?;
                 perception.implicit_hydrogens(atom)
             };
             probe() == Some(0)
@@ -440,7 +440,7 @@ fn assign(
     let assigned = assign_bond_orders_with(&molecule, &positions, &options);
     let seconds = (started.elapsed().as_secs_f64() * 1.0e6).round() / 1.0e6;
     let (assigned, assignment) = match assigned {
-        Ok((assigned, _, assignment)) => (assigned, assignment),
+        Ok(assigned) => (assigned.topology, assigned.report),
         Err(error) if matches!(error.kind(), ChemistryErrorKind::Limit(_)) => {
             return Ok(json!({"limit": true, "seconds": seconds}));
         }

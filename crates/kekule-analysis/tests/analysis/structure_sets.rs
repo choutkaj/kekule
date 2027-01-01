@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock};
 use kekule_analysis::alignment::RmsfResult;
 use kekule_analysis::alignment::{
     self, aligned_rmsd_with, fitted_rmsd, rmsd, rmsd_with, superpose, superpose_with,
-    AlignedRmsdOptions, AlignmentGeometry, AlignmentOptions, Geometries, Pair, Weighting,
+    AlignedRmsdOptions, AlignmentGeometry, AlignmentOptions, Geometries, Weighting,
 };
 use kekule_analysis::clustering::{
     cluster_by_radius, cluster_hierarchical, cluster_k_medoids, AllPairs, Clustering, Cut,
@@ -303,13 +303,13 @@ fn all(set_topology: Arc<Topology>) -> AtomSelection {
 }
 
 fn selection(topology: &Arc<Topology>, atoms: &[usize]) -> AtomSelection {
-    let ids = topology.atom_ids().collect::<Vec<_>>();
+    let ids = topology.atom_indices().collect::<Vec<_>>();
     AtomSelection::from_atoms(Arc::clone(topology), atoms.iter().map(|atom| ids[*atom])).unwrap()
 }
 
 fn geometries(set: &StructureSet) -> Vec<Geometry> {
     set.iter()
-        .map(|geometry| geometry.payload().clone())
+        .map(|geometry| geometry.geometry().clone())
         .collect()
 }
 
@@ -351,7 +351,7 @@ fn group_contact_values(result: &GroupContactOccupancyResult) -> impl Debug + Pa
 const CONTACT_PAIRS: [(usize, usize); 3] = [(0, 5), (1, 4), (0, 1)];
 
 fn contact_pairs(topology: &Topology) -> Vec<(AtomIndex, AtomIndex)> {
-    let ids = topology.atom_ids().collect::<Vec<_>>();
+    let ids = topology.atom_indices().collect::<Vec<_>>();
     CONTACT_PAIRS
         .iter()
         .map(|(first, second)| (ids[*first], ids[*second]))
@@ -583,7 +583,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         assert_close(rmsd[geometry].as_nm(), direct, 1.0e-12);
         assert_eq!(
             rmsd[geometry].as_nm(),
-            alignment::rmsd_with(Pair::new(&moving, &view), &case.fit, &case.options())
+            alignment::rmsd_with((moving, view), &case.fit, &case.options())
                 .unwrap()
                 .as_nm()
         );
@@ -591,7 +591,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         assert_eq!(
             aligned[geometry].as_nm(),
             alignment::aligned_rmsd_with(
-                Pair::new(&moving, &view),
+                (moving, view),
                 &case.fit,
                 &case.measured,
                 &case.aligned()

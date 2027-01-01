@@ -125,7 +125,7 @@ fn reference_energy(p: &ParameterizedTopology, structure: &Structure) -> [f64; 6
             }
         }
     }
-    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    let ids = structure.topology().atom_indices().collect::<Vec<_>>();
     let charges = p.charges();
     for i in 0..ids.len() {
         for j in i + 1..ids.len() {
@@ -225,9 +225,7 @@ fn gradient_differentiates_energy_and_components_add_up() {
         }
     }
 
-    let components = potential
-        .evaluate_components(structure.as_structure_view())
-        .unwrap();
+    let components = potential.evaluate_components(&structure).unwrap();
     for (atom, total) in gradient.iter().enumerate() {
         let mut sum = Vector3::zero();
         for c in &components {
@@ -341,7 +339,7 @@ fn singular_coordinates_name_the_qualified_atoms() {
     let topology = topology(2);
     let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let mut structure = structure(&topology);
-    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    let ids = structure.topology().atom_indices().collect::<Vec<_>>();
     // Place one molecule's oxygen onto the other molecule's methyl carbon.
     let carbon = structure.position(ids[1]).unwrap();
     structure.set_position(ids[13], carbon).unwrap();
@@ -436,7 +434,7 @@ fn minimization_reaches_a_stationary_point_without_changing_its_input() {
         max_iterations: 5_000,
         ..MinimizeOptions::default()
     };
-    let result = minimize_with(&potential, structure.as_structure_view(), &options).unwrap();
+    let result = minimize_with(&potential, &structure, &options).unwrap();
     assert_eq!(result.status, MinimizationStatus::Converged);
     assert_eq!(structure, original);
     let initial = result.initial_energy.total().as_kj_per_mol();
@@ -444,7 +442,7 @@ fn minimization_reaches_a_stationary_point_without_changing_its_input() {
     assert!(last.energy().total().as_kj_per_mol() < initial);
     assert!(last.max_gradient_norm() <= 1e-3);
 
-    let minimized = result.to_structure(structure.as_structure_view()).unwrap();
+    let minimized = result.to_structure(&structure).unwrap();
     assert!(Arc::ptr_eq(&minimized.shared_topology(), &topology));
     assert_eq!(minimized.positions(), &result.positions);
     assert_eq!(
@@ -460,7 +458,7 @@ fn minimization_reaches_a_stationary_point_without_changing_its_input() {
         assert!((r - 0.11).abs() < 0.01, "bond length {r}");
     }
     let unrelated = self::structure(&self::topology(2));
-    assert!(result.to_structure(unrelated.as_structure_view()).is_err());
+    assert!(result.to_structure(&unrelated).is_err());
 }
 
 #[test]
@@ -481,7 +479,7 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
         scope: Some(MinimizationScope::moving(moving.clone())),
         ..options.clone()
     };
-    let result = minimize_with(&potential, structure.as_structure_view(), &scoped).unwrap();
+    let result = minimize_with(&potential, &structure, &scoped).unwrap();
     assert_eq!(result.status, MinimizationStatus::Converged);
     assert!(result.max_gradient <= 1e-3);
     let before = structure.positions().values();
@@ -497,11 +495,11 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
     }
     // The moving atoms of the final evaluation are stationary; the fixed ones
     // carry the intermolecular forces.
-    let minimized = result.to_structure(structure.as_structure_view()).unwrap();
-    for atom in topology.atom_ids() {
+    let minimized = result.to_structure(&structure).unwrap();
+    for atom in topology.atom_indices() {
         let gradient = result
             .final_evaluation
-            .gradient_for(minimized.as_structure_view(), atom)
+            .gradient_for(&minimized, atom)
             .unwrap()
             .norm();
         if moving.contains(atom) {
@@ -516,7 +514,7 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
             .to_mm_system()
             .unwrap(),
     );
-    let isolated = minimize_with(&single, alone.as_structure_view(), &options).unwrap();
+    let isolated = minimize_with(&single, &alone, &options).unwrap();
     let shift = after[7..]
         .iter()
         .zip(isolated.positions.values())
@@ -546,7 +544,7 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     let other = self::structure(&other_topology);
     let other_potential = MmPotential::new(parameterize(&other_topology).to_mm_system().unwrap());
     let mut displaced = structure.clone();
-    let ids = displaced.topology().atom_ids().collect::<Vec<_>>();
+    let ids = displaced.topology().atom_indices().collect::<Vec<_>>();
     let shifted = displaced.position(ids[4]).unwrap() + Vector3::new(0.01, -0.02, 0.005);
     displaced.set_position(ids[4], shifted).unwrap();
     // One workspace serves both potentials and every structure, in any order.
@@ -638,7 +636,7 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
         Arc::clone(&interleaved),
         Positions::from_nm(
             interleaved
-                .atom_ids()
+                .atom_indices()
                 .map(|atom| reference.position(original(atom)).unwrap())
                 .collect::<Vec<_>>(),
         )
@@ -647,7 +645,7 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
     .unwrap();
 
     let (source, target) = (parameterize(&ordered), parameterize(&interleaved));
-    for (dense, atom) in interleaved.atom_ids().enumerate() {
+    for (dense, atom) in interleaved.atom_indices().enumerate() {
         let original = original(atom).index();
         assert_eq!(target.vdw()[dense].sigma(), source.vdw()[original].sigma());
         assert_eq!(

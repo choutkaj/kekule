@@ -112,10 +112,10 @@ fn assert_same_structure_set(decoded: &StructureSet, source: &StructureSet) {
     assert_eq!(decoded.len(), source.len());
     assert_eq!(decoded.properties(), source.properties());
     for (left, right) in decoded.iter().zip(source.iter()) {
-        assert_eq!(left.payload(), right.payload());
+        assert_eq!(left.geometry(), right.geometry());
         assert_eq!(
-            coordinate_bits(left.payload().positions().values()),
-            coordinate_bits(right.payload().positions().values())
+            coordinate_bits(left.geometry().positions().values()),
+            coordinate_bits(right.geometry().positions().values())
         );
     }
 }

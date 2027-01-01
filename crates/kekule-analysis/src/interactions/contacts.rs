@@ -315,7 +315,7 @@ const DIRECT_PAIRS: usize = 256;
 /// use kekule::units::Length;
 ///
 /// let topology = std::sync::Arc::new(kekule::smiles::read("CCCC")?);
-/// let atoms = topology.atom_ids().collect::<Vec<_>>();
+/// let atoms = topology.atom_indices().collect::<Vec<_>>();
 /// let group = |members: &[usize]| {
 ///     AtomSelection::from_atoms(topology.clone(), members.iter().map(|&atom| atoms[atom]))
 /// };
@@ -768,7 +768,7 @@ impl GroupContactOccupancyResult {
 /// }
 /// // The pair is within 0.2 nm only in the first geometry, carrying 3/4
 /// // of the weight.
-/// let atoms = topology.atom_ids().collect::<Vec<_>>();
+/// let atoms = topology.atom_indices().collect::<Vec<_>>();
 /// let cutoff = Length::from_nm(0.2);
 /// let log_weights = [Some(3.0_f64.ln()), Some(0.0)];
 /// let contacts = contact_occupancy(&set, [(atoms[0], atoms[1])], cutoff, Some(&log_weights))?;

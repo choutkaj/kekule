@@ -2,6 +2,7 @@
 //! host extensions, and a conformance suite whose expectations come from
 //! per-atom reference predicates independent of the evaluator.
 
+use kekule_core::topology::ResidueLabels;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -221,7 +222,7 @@ fn backbone_and_sidechain_take_force_field_terminal_oxygens() {
     let names = |o: &str, oxt: &str, expression: &str| {
         let topology = source.topology();
         let renames = topology
-            .atom_ids()
+            .atom_indices()
             .filter_map(|atom| {
                 let residue = topology.residue_of(atom)?;
                 let name = match topology.author_atom_name(atom)? {
@@ -292,7 +293,7 @@ fn reference_atoms<'a>(structure: &'a Structure, perception: &'a Perception) -> 
         .map(|molecule| unique.class_of(molecule).unwrap())
         .collect::<Arc<[usize]>>();
     topology
-        .atom_ids()
+        .atom_indices()
         .map(|atom| Atom {
             topology,
             perception,
@@ -1375,7 +1376,7 @@ fn hydrogen_terms_distinguish_polar_hydrogens() {
     // The selection and the topology agree on which hydrogens are polar.
     let selected = parse("polar_hydrogen").evaluate(topology.clone()).unwrap();
     let polar = topology
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| topology.is_polar_hydrogen(atom))
         .collect::<Vec<_>>();
     assert_eq!(polar.len(), 3);
@@ -2060,7 +2061,7 @@ fn within_on_a_million_atoms_takes_under_fifty_milliseconds() {
     let mut editor = source.edit();
     let chain = editor.add_chain("L", Some("L".into())).unwrap();
     let residue = editor
-        .add_residue(chain, "LIG", None, Some("1".into()), None)
+        .add_residue(chain, ResidueLabels::new("LIG").with_author_seq_id("1"))
         .unwrap();
     let ligand = source.molecule(0).unwrap();
     for &atom in ligand.atoms() {
@@ -2071,10 +2072,7 @@ fn within_on_a_million_atoms_takes_under_fifty_milliseconds() {
         let residue = editor
             .add_residue(
                 solvent,
-                "HOH",
-                None,
-                Some((water.index() - 1).to_string()),
-                None,
+                ResidueLabels::new("HOH").with_author_seq_id((water.index() - 1).to_string()),
             )
             .unwrap();
         for &atom in water.atoms() {

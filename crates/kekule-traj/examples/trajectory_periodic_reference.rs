@@ -157,15 +157,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut unwrapper = TrajectoryUnwrapper::new(topology.clone());
     for (index, frame) in source.iter().enumerate() {
         let expected = whole.get(index).unwrap();
-        let mut buffer = frame.payload().clone();
+        let mut buffer = frame.geometry().clone();
         imager.make_whole(index, &mut buffer)?;
-        assert_eq!(buffer, *expected.payload());
-        let mut buffer = frame.payload().clone();
+        assert_eq!(buffer, *expected.geometry());
+        let mut buffer = frame.geometry().clone();
         imager.image(index, &mut buffer, &anchors)?;
-        assert_eq!(buffer, *imaged.get(index).unwrap().payload());
-        let mut buffer = frame.payload().clone();
+        assert_eq!(buffer, *imaged.get(index).unwrap().geometry());
+        let mut buffer = frame.geometry().clone();
         unwrapper.unwrap(index, &mut buffer)?;
-        assert_eq!(buffer, *unwrapped.get(index).unwrap().payload());
+        assert_eq!(buffer, *unwrapped.get(index).unwrap().geometry());
         // Every non-position field survives each operation unchanged.
         for output in [
             expected,

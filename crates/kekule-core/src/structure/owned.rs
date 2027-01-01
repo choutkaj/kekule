@@ -109,6 +109,12 @@ impl Structure {
         (self.topology, self.geometry)
     }
 
+    /// The geometry of this structure: its positions, cell, velocities and
+    /// the other coordinate-side state.
+    pub fn geometry(&self) -> &Geometry {
+        &self.geometry
+    }
+
     /// Dimension-preserving mutable access to the geometry. A geometry whose
     /// storage is shared with a clone is copied when it is first written.
     pub fn geometry_mut(&mut self) -> GeometryMut<'_> {
@@ -132,7 +138,7 @@ impl Structure {
     ///
     /// let structure = Structure::new(smiles::read("CO")?, Positions::zeros(2))?;
     /// let mut editor = structure.topology().edit();
-    /// editor.delete_atom(structure.topology().atom_ids().next().unwrap())?;
+    /// editor.remove_atom(structure.topology().atom_indices().next().unwrap())?;
     /// let (water, map) = editor.finish()?;
     /// let water = structure.edited(water, &map, &[])?;
     /// assert_eq!(water.atom_count(), 1);

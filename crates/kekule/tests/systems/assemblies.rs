@@ -74,8 +74,8 @@ fn assert_copies_are_placed(
         built.atom_count(),
         "the count matches the build"
     );
-    let source = structure.topology().atom_ids().collect::<Vec<_>>();
-    let copies = built.topology().atom_ids().collect::<Vec<_>>();
+    let source = structure.topology().atom_indices().collect::<Vec<_>>();
+    let copies = built.topology().atom_indices().collect::<Vec<_>>();
     assert_eq!(correspondence.copies().len(), operations.len());
     for (index, operation) in operations.iter().enumerate() {
         let rotation = operation.rotation();
@@ -491,7 +491,7 @@ fn assert_correspondence_explains(assembly: &Assembly, source: &kekule::structur
     assert_eq!(correspondence.copy_indices().len(), target.atom_count());
 
     let mut held = vec![Vec::new(); correspondence.copies().len()];
-    for (index, atom) in target.atom_ids().enumerate() {
+    for (index, atom) in target.atom_indices().enumerate() {
         let (from, copy) = correspondence.atom(atom).unwrap();
         let dense = correspondence.source_atom_indices()[index];
         assert_eq!(dense, from);
@@ -543,7 +543,7 @@ fn assert_correspondence_explains(assembly: &Assembly, source: &kekule::structur
         let chains = assembly.generators()[copy.generator].chains();
         let topology = source.topology();
         let expected = topology
-            .atom_ids()
+            .atom_indices()
             .filter(|&atom| {
                 let chain = topology.chain_of(atom).unwrap();
                 chains.iter().any(|label| label == chain.label_id())

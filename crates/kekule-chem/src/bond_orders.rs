@@ -14,7 +14,7 @@
 //! use kekule::bond_orders::{assign_bond_orders, BondOrderOptions};
 //! use kekule::math::Point3;
 //! use kekule::molecule::{Atom, BondOrder, Element};
-//! use kekule::topology::TopologyEditor;
+//! use kekule::topology::{Rewrite, TopologyEditor};
 //! use kekule::structure::Positions;
 //!
 //! // Formaldehyde with its hydrogens, every bond drawn single.
@@ -34,7 +34,7 @@
 //!     ])?;
 //!
 //! let (molecule, _) = editor.finish()?;
-//! let (assigned, _, assignment) =
+//! let Rewrite { topology: assigned, report: assignment, .. } =
 //!     assign_bond_orders(&molecule, &positions)?;
 //! assert_eq!(assigned.bond(carbonyl).unwrap().order(), BondOrder::Double);
 //! assert!(assignment.issues.is_empty());

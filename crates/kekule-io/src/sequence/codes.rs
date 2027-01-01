@@ -181,7 +181,7 @@ fn links_to_monomer(sources: &CodeSources<'_>, residue: ResidueView<'_>) -> bool
 pub(super) fn covalent_components(topology: &Topology) -> (Vec<usize>, usize) {
     let mut components = vec![usize::MAX; topology.atom_count()];
     let mut count = 0;
-    for start in topology.atom_ids() {
+    for start in topology.atom_indices() {
         if components[start.index()] != usize::MAX {
             continue;
         }

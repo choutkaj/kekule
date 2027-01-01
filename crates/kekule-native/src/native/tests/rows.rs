@@ -2,6 +2,7 @@
 //! every residue and atom reads the labels it was written with. No
 //! truncation or corruption of a stored hierarchy panics.
 
+use kekule_core::topology::ResidueLabels;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -33,10 +34,12 @@ fn waters(count: usize) -> Topology {
         let residue = editor
             .add_residue(
                 chains[index % 2],
-                "HOH",
-                (index % 4 < 2).then_some(1),
-                Some((index % 4).to_string()),
-                (index % 3 == 0).then(|| "Å".to_owned()),
+                ResidueLabels {
+                    label_seq_id: (index % 4 < 2).then_some(1),
+                    author_seq_id: Some(Into::into((index % 4).to_string())),
+                    insertion_code: (index % 3 == 0).then(|| "Å".to_owned()).map(Into::into),
+                    ..ResidueLabels::new("HOH")
+                },
             )
             .unwrap();
         let labels = [Some("Oα"), Some(""), None];
@@ -70,7 +73,7 @@ fn decoded_residues_share_rows_of_equal_labels() {
         assert_eq!(decoded.chain().index(), written.chain().index());
         assert_eq!(decoded.atoms(), written.atoms());
     }
-    for atom in source.atom_ids() {
+    for atom in source.atom_indices() {
         assert_eq!(decoded.label_atom_name(atom), source.label_atom_name(atom));
         assert_eq!(
             decoded.author_atom_name(atom),

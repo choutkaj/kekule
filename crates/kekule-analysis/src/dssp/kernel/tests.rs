@@ -4,7 +4,7 @@ use super::*;
 fn one_chain() -> Topology {
     let mut editor = kekule_chem::smiles::read("C").unwrap().into_editor();
     let chain = editor.add_chain("A", None).unwrap();
-    let residue = editor.add_residue(chain, "GLY", None, None, None).unwrap();
+    let residue = editor.add_residue(chain, "GLY").unwrap();
     editor
         .set_atom_residue(AtomIndex::new(0), Some(residue))
         .unwrap();

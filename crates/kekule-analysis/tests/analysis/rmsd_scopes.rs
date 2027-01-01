@@ -2,7 +2,7 @@
 
 use kekule_analysis::alignment::{
     aligned_rmsd, aligned_rmsd_with, fit_with, fitted_rmsd_with, rmsd_with, AlignedRmsdOptions,
-    AtomCorrespondence, Geometries, Pair,
+    AtomCorrespondence, Geometries,
 };
 use kekule_analysis::clustering::AllPairs;
 use kekule_analysis::diagnostics::AnalysisErrorKind;
@@ -68,7 +68,7 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
     let options = Default::default();
     let aligned = AlignedRmsdOptions::default();
     let views = views(&set);
-    let pair = |moving: usize, reference: usize| Pair::new(&views[moving], &views[reference]);
+    let pair = |moving: usize, reference: usize| (views[moving], views[reference]);
 
     // One value per geometry against geometry 2.
     let direct = rmsd_with(Geometries::new(&set, 2), &all, &options).unwrap();
@@ -78,7 +78,7 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
     for index in 0..set.len() {
         let moving = views[index];
         let reference = views[2];
-        let pair = Pair::new(&views[index], &views[2]);
+        let pair = (moving, reference);
         assert_eq!(
             direct[index].as_nm(),
             rmsd_with(pair, &all, &options).unwrap().as_nm()
@@ -145,7 +145,7 @@ fn scopes_refuse_what_they_cannot_measure() {
 
     // A pairwise matrix must not depend on which member moves, for any
     // measure; a correspondence pairs atoms in one direction.
-    let ids = set.topology().atom_ids().collect::<Vec<_>>();
+    let ids = set.topology().atom_indices().collect::<Vec<_>>();
     let reversed = AtomCorrespondence::from_pairs(
         set.shared_topology(),
         set.shared_topology(),

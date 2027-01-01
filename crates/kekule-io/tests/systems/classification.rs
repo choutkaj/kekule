@@ -1,3 +1,4 @@
+use kekule_core::topology::ResidueLabels;
 use std::sync::Arc;
 
 use kekule_core::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
@@ -35,7 +36,10 @@ fn linear_residue_topology(
                 .unwrap();
         }
         let residue = editor
-            .add_residue(chain, name, Some(index as i32 + 1), None, None)
+            .add_residue(
+                chain,
+                ResidueLabels::new(name).with_label_seq_id(index as i32 + 1),
+            )
             .unwrap();
         for (atom, name) in [first, second]
             .into_iter()
@@ -59,9 +63,9 @@ fn one_residue_topology(molecule: &Topology, component: &str) -> (Topology, Resi
     let added = editor.append(molecule).unwrap();
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor
-        .add_residue(chain, component, Some(1), None, None)
+        .add_residue(chain, ResidueLabels::new(component).with_label_seq_id(1))
         .unwrap();
-    for (index, atom) in molecule.atom_ids().enumerate() {
+    for (index, atom) in molecule.atom_indices().enumerate() {
         let atom = added.atom(atom).unwrap();
         editor.set_atom_residue(atom, Some(residue)).unwrap();
         editor
@@ -166,7 +170,10 @@ fn copies_of_one_unique_molecule_take_the_class_of_their_own_evidence() {
         let chain = editor.add_chain(chain_name, None).unwrap();
         for (index, name) in residues.into_iter().enumerate() {
             let residue = editor
-                .add_residue(chain, name, Some(index as i32 + 1), None, None)
+                .add_residue(
+                    chain,
+                    ResidueLabels::new(name).with_label_seq_id(index as i32 + 1),
+                )
                 .unwrap();
             for (offset, atom_name) in names.into_iter().enumerate() {
                 let atom = map
@@ -227,7 +234,7 @@ fn subsets_group_complete_molecules_and_rederive_classes_of_cut_ones() {
     let second = editor.add_atom(atom("C")).unwrap();
     editor.add_bond(removed, first, BondOrder::Single).unwrap();
     let bond = editor.add_bond(first, second, BondOrder::Single).unwrap();
-    editor.delete_atom(removed).unwrap();
+    editor.remove_atom(removed).unwrap();
     let (molecule, ids) = editor.finish().unwrap();
     // Publication compacts the deleted leading slot.
     let (first, second, bond) = (
@@ -242,7 +249,7 @@ fn subsets_group_complete_molecules_and_rederive_classes_of_cut_ones() {
     for name in ["A", "B", "C"] {
         let copy = editor.append(&molecule).unwrap();
         let chain = editor.add_chain(name, None).unwrap();
-        let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+        let residue = editor.add_residue(chain, "UNL").unwrap();
         for atom in [first, second] {
             editor
                 .set_atom_residue(copy.atom(atom).unwrap(), Some(residue))

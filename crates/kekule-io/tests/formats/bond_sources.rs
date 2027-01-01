@@ -459,7 +459,7 @@ fn struct_conn_rows_without_orders_leave_onium_centres_neutral() {
     assert_eq!(issue.residues(), [residue]);
     let sulfur = unstated
         .topology()
-        .atom_ids()
+        .atom_indices()
         .find(|&atom| unstated.provenance().atom(atom).unwrap().atom_name() == "S")
         .unwrap();
     assert_eq!(issue.atoms(), [sulfur]);

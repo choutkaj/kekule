@@ -213,7 +213,7 @@ impl ForceField {
             .collect::<BTreeSet<_>>();
         let mut angles = BTreeSet::new();
         let mut propers = BTreeSet::new();
-        for center in m.atom_ids() {
+        for center in m.atom_indices() {
             let neighbors = m
                 .neighbors(center)
                 .expect("atom indices come from this topology")
@@ -239,7 +239,7 @@ impl ForceField {
                 }
             }
         }
-        let atoms = m.atom_ids().map(|a| [a]).collect();
+        let atoms = m.atom_indices().map(|a| [a]).collect();
         let unassigned = UnassignedInteractions {
             bonds: missing("bond", "bond", &bonds, &assigned.bonds, names)?,
             angles: missing("angle", "angle", &angles, &assigned.angles, names)?,
@@ -612,13 +612,13 @@ impl ForceField {
                     parameter: Arc::clone(parameter),
                 });
             }
-            for atom in a.molecule.atom_ids() {
+            for atom in a.molecule.atom_indices() {
                 atom_vdw[qualify(atom).index()] = Some(Arc::clone(&vdw[a.vdw[&[atom]]]));
             }
             if let Some(charges) = charges {
                 result.charge_origins.push(charges.origin.clone());
             }
-            for start in a.molecule.atom_ids() {
+            for start in a.molecule.atom_indices() {
                 let mut queue = VecDeque::from([(start, 0)]);
                 let mut visited = BTreeSet::from([start]);
                 while let Some((at, depth)) = queue.pop_front() {
@@ -742,7 +742,10 @@ impl ForceField {
             }
         }
         if charges.len() == molecule.atom_count() {
-            let values = molecule.atom_ids().map(|a| charges[&a]).collect::<Vec<_>>();
+            let values = molecule
+                .atom_indices()
+                .map(|a| charges[&a])
+                .collect::<Vec<_>>();
             if (values.iter().sum::<f64>() - molecule.formal_charge() as f64).abs() > 1e-6 {
                 return Err(ForceFieldError::new(
                     ForceFieldErrorKind::Charges,

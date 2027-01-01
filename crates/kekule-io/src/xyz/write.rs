@@ -173,9 +173,28 @@ impl XyzWriteOptions {
 #[derive(Debug, Clone, Copy)]
 pub struct XyzSource<'a> {
     view: StructureView<'a>,
+    pub(crate) perception: Option<&'a Perception>,
+}
+
+impl<'a> XyzSource<'a> {
+    /// One structure, or any borrowed structure view such as a geometry of a
+    /// set, as one frame.
+    pub fn structure(structure: &'a (impl AsStructureView + ?Sized)) -> Self {
+        Self::of(structure.as_structure_view())
+    }
+
+    const fn of(view: StructureView<'a>) -> Self {
+        Self {
+            view,
+            perception: None,
+        }
+    }
+
+    /// This source read with `perception`.
+    ///
     /// A perception of the source's topology that inferred hydrogen counts
     /// are read from, so that [`WriteOmission::ImplicitHydrogens`] counts
-    /// only the atoms that have hydrogens; `None` by default. Without one an
+    /// only the atoms that have hydrogens. Without one an
     /// inferred count is unknown and every atom with one is counted. The
     /// text written is the same either way. Writing fails when it was
     /// computed for another topology layout.
@@ -191,28 +210,16 @@ pub struct XyzSource<'a> {
     /// let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0); 2])?;
     /// let structure = Structure::new(topology, positions)?;
     /// let perception = Perception::of(structure.topology())?;
-    /// let mut source = XyzSource::structure(&structure);
-    /// source.perception = Some(&perception);
+    /// let source = XyzSource::structure(&structure).with_perception(&perception);
     /// let (_, report) = xyz::write(source)?;
     /// // Only the carbon has hydrogens.
     /// assert!(report.omissions.contains(&WriteOmission::ImplicitHydrogens { atoms: 1 }));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub perception: Option<&'a Perception>,
-}
-
-impl<'a> XyzSource<'a> {
-    /// One structure, or any borrowed structure view such as a geometry of a
-    /// set, as one frame.
-    pub fn structure(structure: &'a (impl AsStructureView + ?Sized)) -> Self {
-        Self::of(structure.as_structure_view())
-    }
-
-    const fn of(view: StructureView<'a>) -> Self {
-        Self {
-            view,
-            perception: None,
-        }
+    #[must_use]
+    pub const fn with_perception(mut self, perception: &'a Perception) -> Self {
+        self.perception = Some(perception);
+        self
     }
 }
 
@@ -378,7 +385,7 @@ pub struct XyzFrameWriter {
 impl XyzFrameWriter {
     /// A writer of frames of `topology` under `options`, reading inferred
     /// hydrogen counts for [`Self::topology_omissions`] from `perception`
-    /// when given, as [`XyzSource::perception`] does.
+    /// when given, as [`XyzSource::with_perception`] does.
     ///
     /// # Errors
     ///

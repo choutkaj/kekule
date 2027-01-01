@@ -331,12 +331,12 @@ fn correspondence_streaming_matches_loaded_superposition_and_refuses_degenerate_
         .unwrap(),
     )
     .unwrap();
-    let reference_ids = reference.topology().atom_ids().collect::<Vec<_>>();
+    let reference_ids = reference.topology().atom_indices().collect::<Vec<_>>();
     let correspondence = AtomCorrespondence::from_pairs(
         Arc::clone(&moving),
         reference.shared_topology(),
         [(0, 1), (1, 3), (2, 0)]
-            .map(|(a, b)| (moving.atom_ids().nth(a).unwrap(), reference_ids[b])),
+            .map(|(a, b)| (moving.atom_indices().nth(a).unwrap(), reference_ids[b])),
     )
     .unwrap();
     let options = AlignmentOptions {
@@ -361,7 +361,7 @@ fn correspondence_streaming_matches_loaded_superposition_and_refuses_degenerate_
         let (time, step) = (buffer.time(), buffer.step());
         let alignment = kekule::alignment::fit_with(
             buffer.view(&moving),
-            reference.as_structure_view(),
+            &reference,
             &correspondence,
             &options,
         )
@@ -385,7 +385,7 @@ fn correspondence_streaming_matches_loaded_superposition_and_refuses_degenerate_
     assert!(matches!(
         kekule::alignment::fit_with(
             collapsed.view(&moving),
-            reference.as_structure_view(),
+            &reference,
             &correspondence,
             &options
         )

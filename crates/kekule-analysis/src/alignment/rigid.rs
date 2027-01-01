@@ -154,11 +154,13 @@ fn check_selection(
 ///   coordinates do not span two dimensions.
 /// - [`AnalysisErrorKind::NumericalFailure`] or
 ///   [`AnalysisErrorKind::InvalidRigidTransform`] when the solution is not finite.
-pub fn fit<'a>(
-    moving: StructureView<'_>,
-    reference: StructureView<'_>,
+pub fn fit<'m, 'r, 'a>(
+    moving: impl Into<StructureView<'m>>,
+    reference: impl Into<StructureView<'r>>,
     atoms: impl Into<FitAtoms<'a>>,
 ) -> Result<RigidAlignment, AnalysisError> {
+    let moving = moving.into();
+    let reference = reference.into();
     fit_with(moving, reference, atoms, &Default::default())
 }
 
@@ -167,12 +169,14 @@ pub fn fit<'a>(
 /// # Errors
 ///
 /// As [`fit()`].
-pub fn fit_with<'a>(
-    moving: StructureView<'_>,
-    reference: StructureView<'_>,
+pub fn fit_with<'m, 'r, 'a>(
+    moving: impl Into<StructureView<'m>>,
+    reference: impl Into<StructureView<'r>>,
     atoms: impl Into<FitAtoms<'a>>,
     options: &AlignmentOptions<'_>,
 ) -> Result<RigidAlignment, AnalysisError> {
+    let moving = moving.into();
+    let reference = reference.into();
     let atoms = atoms.into();
     let sets = atoms.pair_sets(moving, reference)?;
     let weights = NormalizedWeights::new(options.weighting, atoms.pair_count())?;
@@ -193,7 +197,7 @@ pub(crate) struct Coordinates<'a> {
 impl<'a> From<StructureView<'a>> for Coordinates<'a> {
     fn from(view: StructureView<'a>) -> Self {
         Self {
-            points: view.payload().positions().values(),
+            points: view.geometry().positions().values(),
             periodic: view.cell().is_some(),
         }
     }

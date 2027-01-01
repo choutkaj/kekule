@@ -200,7 +200,7 @@ pub fn atom_hybridizations(
         }
     }
     let hydrogens = molecule
-        .atom_ids()
+        .atom_indices()
         .map(|atom| {
             molecule
                 .implicit_hydrogens(atom)
@@ -208,7 +208,7 @@ pub fn atom_hybridizations(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let atoms = molecule
-        .atom_ids()
+        .atom_indices()
         .map(|atom| rdkit_hybridization(&molecule, conjugation, atom, hydrogens[atom.index()]))
         .collect();
     Ok(AtomHybridizations { atoms })

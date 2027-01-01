@@ -5,6 +5,7 @@ use kekule_core::diagnostics::UnrepresentablePolicy;
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::structure::Structure;
+use kekule_core::topology::ResidueLabels;
 use kekule_core::topology::{AtomIndex, ResidueIndex, Topology, TopologyEditor};
 use kekule_core::units::Length;
 use kekule_io::formats::StructureInterpretation;
@@ -214,11 +215,11 @@ fn capped() -> (
     );
     let amide = draft
         .editor
-        .add_residue_after(left, "NME", None, Some("720".to_owned()), None)
+        .add_residue_after(left, ResidueLabels::new("NME").with_author_seq_id("720"))
         .unwrap();
     let acetyl = draft
         .editor
-        .add_residue_before(right, "ACE", None, Some("751".to_owned()), None)
+        .add_residue_before(right, ResidueLabels::new("ACE").with_author_seq_id("751"))
         .unwrap();
     let anchor = atom(&draft.editor, right, "N");
     fill_cap(
@@ -260,7 +261,7 @@ fn inserted_residues_take_their_place_among_the_chains_residues_and_atoms() {
     // Atoms keep their order, and the added ones follow in the order added.
     let topology = edited.topology();
     let atoms = topology
-        .atom_ids()
+        .atom_indices()
         .map(|atom| topology.residue_of(atom).unwrap().name().to_owned());
     let mut runs = atoms.collect::<Vec<_>>();
     runs.dedup();
@@ -273,8 +274,8 @@ fn two_caps_at_a_one_residue_gap_write_and_read_back_in_both_formats() {
     let provenance = std::slice::from_ref(&provenance);
     let bonds = edited.topology().bonds().len();
 
-    let mut block = MmcifBlockSource::structure(&edited);
-    block.entities = mmcif::MmcifEntities::Provenance(provenance);
+    let block = MmcifBlockSource::structure(&edited)
+        .with_entities(mmcif::MmcifEntities::Provenance(provenance));
     let (text, report) = mmcif::write([block]).unwrap();
     assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     let read = read_mmcif(&text);
@@ -293,8 +294,7 @@ fn two_caps_at_a_one_residue_gap_write_and_read_back_in_both_formats() {
         ]
     );
 
-    let mut pdb_source = PdbSource::structure(&edited);
-    pdb_source.provenance = Some(provenance);
+    let pdb_source = PdbSource::structure(&edited).with_provenance(provenance);
     let (text, _) = pdb::write(pdb_source).unwrap();
     let read = read_pdb(&text);
     assert_eq!(read.structure().topology().bonds().len(), bonds, "{text}");
@@ -326,7 +326,12 @@ fn a_residue_inserted_into_a_gap_reads_back_in_chain_order_in_hierarchy_order() 
     let left = residue(source.topology(), "719");
     let filled = draft
         .editor
-        .add_residue_after(left, "UNK", Some(2), Some("720".to_owned()), None)
+        .add_residue_after(
+            left,
+            ResidueLabels::new("UNK")
+                .with_label_seq_id(2)
+                .with_author_seq_id("720"),
+        )
         .unwrap();
     let anchor = atom(&draft.editor, left, "C");
     fill_cap(&mut draft, filled, anchor, &[("N", [-46.0, 2.6, 11.4])]);
@@ -350,7 +355,7 @@ fn a_residue_inserted_into_a_gap_reads_back_in_chain_order_in_hierarchy_order() 
     .map(|(name, author)| (name.to_owned(), author.to_owned()));
     assert_eq!(authors(&edited), in_chain_order);
     // The added atom is the last, so atom order puts its residue last.
-    let last = edited.topology().atom_ids().last().unwrap();
+    let last = edited.topology().atom_indices().last().unwrap();
     let residue_of = |structure: &Structure, atom| {
         let residue = structure.topology().residue_of(atom).unwrap();
         residue.author_seq_id().unwrap().to_owned()
@@ -360,14 +365,16 @@ fn a_residue_inserted_into_a_gap_reads_back_in_chain_order_in_hierarchy_order() 
     let (ordered, provenance) = in_hierarchy_order(&edited, &provenance);
     assert_eq!(authors(&ordered), in_chain_order);
     let topology = ordered.topology();
-    let runs = topology.atom_ids().map(|atom| residue_of(&ordered, atom));
+    let runs = topology
+        .atom_indices()
+        .map(|atom| residue_of(&ordered, atom));
     let mut runs = runs.collect::<Vec<_>>();
     runs.dedup();
     assert_eq!(runs, ["719", "720", "752", "753"]);
     assert_eq!(topology.bonds().len(), edited.topology().bonds().len());
 
-    let mut pdb_source = PdbSource::structure(&ordered);
-    pdb_source.provenance = Some(std::slice::from_ref(&provenance));
+    let pdb_source =
+        PdbSource::structure(&ordered).with_provenance(std::slice::from_ref(&provenance));
     let (text, _) = pdb::write(pdb_source).unwrap();
     let read = read_pdb(&text);
     // The sequence leaves no residue out, so the entry states no places.
@@ -391,10 +398,10 @@ fn a_residue_whose_atoms_another_residue_interleaves_fails_in_pdb_until_ordered(
         source
             .provenance()
             .follow_edit(source.topology(), edited.topology(), &correspondence);
-    let added = edited.topology().atom_ids().last().unwrap();
+    let added = edited.topology().atom_indices().last().unwrap();
 
-    let mut pdb_source = PdbSource::structure(&edited);
-    pdb_source.provenance = Some(std::slice::from_ref(&provenance));
+    let pdb_source =
+        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&provenance));
     let error = pdb::write(pdb_source).unwrap_err();
     assert_eq!(
         error.format_detail::<pdb::PdbWriteErrorKind>(),
@@ -411,8 +418,8 @@ fn a_residue_whose_atoms_another_residue_interleaves_fails_in_pdb_until_ordered(
     let (ordered, provenance) = in_hierarchy_order(&edited, &provenance);
     // `CG` is no atom of the alanine template, so readers do not fix the
     // count of its carbonyl carbon.
-    let mut pdb_source2 = PdbSource::structure(&ordered);
-    pdb_source2.provenance = Some(std::slice::from_ref(&provenance));
+    let pdb_source2 =
+        PdbSource::structure(&ordered).with_provenance(std::slice::from_ref(&provenance));
     let (text, _) = pdb::write_with(
         pdb_source2,
         &PdbWriteOptions {
@@ -435,20 +442,17 @@ fn an_inserted_residue_keeps_its_place_when_its_neighbour_is_deleted() {
     let topology = source.topology();
     let mut draft = Draft::of(source.structure());
     let last = residue(topology, "753");
-    let before = draft
-        .editor
-        .add_residue_before(last, "GLY", None, None, None)
-        .unwrap();
+    let before = draft.editor.add_residue_before(last, "GLY").unwrap();
     let anchor = atom(&draft.editor, last, "CB");
     fill_cap(&mut draft, before, anchor, &[("CA", [-36.0, -1.0, 15.0])]);
     let first = draft
         .editor
-        .add_residue_before(residue(topology, "719"), "SER", None, None, None)
+        .add_residue_before(residue(topology, "719"), "SER")
         .unwrap();
     let anchor = atom(&draft.editor, residue(topology, "719"), "CB");
     fill_cap(&mut draft, first, anchor, &[("CA", [-45.0, 5.0, 8.0])]);
     for (atom, _) in atoms(&draft.editor, residue(topology, "752")) {
-        draft.editor.delete_atom(atom).unwrap();
+        draft.editor.remove_atom(atom).unwrap();
     }
     let (edited, _) = draft.finish(source.structure());
     let order = names(&edited).into_iter().map(|(name, ..)| name);
@@ -525,8 +529,9 @@ fn a_renamed_residue_changes_its_labels_and_its_monomer() {
         Some(renamed.index())
     );
 
-    let mut block = MmcifBlockSource::structure(&edited);
-    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+    let block = MmcifBlockSource::structure(&edited).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(&provenance)),
+    );
     let (text, _) = mmcif::write_with(
         [block],
         &MmcifWriteOptions {
@@ -549,8 +554,9 @@ fn a_monomer_renamed_in_one_of_two_chains_keeps_the_other_as_an_alternative() {
     assert_eq!(monomer.component_id(), "MET");
     assert_eq!(monomer.alternatives(), ["MSE"]);
 
-    let mut block = MmcifBlockSource::structure(&edited);
-    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed));
+    let block = MmcifBlockSource::structure(&edited).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed)),
+    );
     let (written, _) = mmcif::write_with(
         [block],
         &MmcifWriteOptions {

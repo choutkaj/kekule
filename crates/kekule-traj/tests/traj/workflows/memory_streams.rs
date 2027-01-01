@@ -58,7 +58,7 @@ fn annotated() -> StructureSet {
 #[test]
 fn strided_frames_cut_to_atoms_keep_their_state() {
     let set = annotated();
-    let ids = set.topology().atom_ids().collect::<Vec<_>>();
+    let ids = set.topology().atom_indices().collect::<Vec<_>>();
     let atoms = AtomSelection::from_atoms(set.shared_topology(), [ids[0], ids[1]]).unwrap();
     let loaded = set
         .select((1..4).step_by(2))

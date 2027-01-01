@@ -49,7 +49,7 @@ fn descriptor(structure: &Structure) -> StereoDescriptor {
 }
 
 fn atom(editor: &Draft, index: usize) -> AtomIndex {
-    editor.topology().atom_ids().nth(index).unwrap()
+    editor.topology().atom_indices().nth(index).unwrap()
 }
 
 /// Bromochloro(methoxy)methane with its hydrogen, a stereocenter in 3D, its

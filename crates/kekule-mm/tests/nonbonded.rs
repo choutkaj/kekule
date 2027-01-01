@@ -294,7 +294,7 @@ fn parameterized(structure: &Structure) -> MmSystem {
     let topology = structure.topology();
     let x = structure.positions().values();
     let neighbors: Vec<Vec<usize>> = topology
-        .atom_ids()
+        .atom_indices()
         .map(|atom| {
             topology
                 .neighbors(atom)

@@ -4,6 +4,7 @@
 use kekule_chem::bond_orders::{
     covalent_bonding_radius, FALLBACK_COVALENT_RADIUS_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
 };
+use kekule_core::topology::ResidueLabels;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -735,10 +736,9 @@ impl Frame {
                 let residue = editor
                     .add_residue(
                         chain,
-                        "UNL",
-                        Some(sequence),
-                        Some(sequence.to_string()),
-                        None,
+                        ResidueLabels::new("UNL")
+                            .with_label_seq_id(sequence)
+                            .with_author_seq_id(sequence.to_string()),
                     )
                     .map_err(structure_error)?;
                 for &row in rows {

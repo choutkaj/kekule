@@ -22,7 +22,9 @@ fn bond(a: u32, b: u32) -> Bond {
 fn residue(chain: u32, name: &str) -> ResidueParts {
     ResidueParts {
         chain: ChainIndex::new(chain),
-        labels: ResidueLabels::new(name.to_owned(), Some(1), Some("1".to_owned()), None),
+        labels: ResidueLabels::new(name)
+            .with_label_seq_id(1)
+            .with_author_seq_id("1"),
     }
 }
 

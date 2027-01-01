@@ -128,7 +128,7 @@ pub fn read_record_with(text: &str, options: &XyzReadOptions) -> Result<XyzRead,
 /// [`DiagnosticKind::Inconsistent`](kekule_core::diagnostics::DiagnosticKind::Inconsistent),
 /// with
 /// [`TopologyMismatch::Perception`](kekule_core::diagnostics::TopologyMismatch::Perception)
-/// as its source, for an [`XyzSource::perception`] computed for another
+/// as its source, for an [`XyzSource::with_perception`] computed for another
 /// topology layout.
 pub fn write<'a>(source: impl Into<XyzSource<'a>>) -> Result<(String, WriteReport), FormatError> {
     write_with(source, &Default::default())

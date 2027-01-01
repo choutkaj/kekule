@@ -45,8 +45,8 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
         let entry = path.file_name().unwrap().to_string_lossy().into_owned();
         let (original, provenance) = interpret(&std::fs::read_to_string(&path).unwrap());
         let written = mmcif::write([{
-            let mut block = MmcifBlockSource::structure(&original);
-            block.entities = MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+            let block = MmcifBlockSource::structure(&original)
+                .with_entities(MmcifEntities::Provenance(std::slice::from_ref(&provenance)));
             block
         }])
         .map(|(text, _)| text)
@@ -56,8 +56,9 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
         // the same text and reads back with the same atoms, bonds, stereo and
         // hierarchy.
         let rewritten = mmcif::write([{
-            let mut block = MmcifBlockSource::structure(&reread);
-            block.entities = MmcifEntities::Provenance(std::slice::from_ref(&reread_provenance));
+            let block = MmcifBlockSource::structure(&reread).with_entities(
+                MmcifEntities::Provenance(std::slice::from_ref(&reread_provenance)),
+            );
             block
         }])
         .unwrap()
@@ -71,7 +72,7 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
         let atoms = |structure: &Structure| {
             structure
                 .topology()
-                .atom_ids()
+                .atom_indices()
                 .map(|id| {
                     let atom = structure.topology().atom(id).unwrap();
                     (atom.element().symbol(), atom.formal_charge())
@@ -197,8 +198,8 @@ fn mmcif_states_only_the_bonds_templates_and_polymer_linkage_do_not_imply() {
         let (structure, provenance) =
             interpret(&std::fs::read_to_string(fixture(&format!("mmcif/{entry}.cif"))).unwrap());
         let written = mmcif::write([{
-            let mut block = MmcifBlockSource::structure(&structure);
-            block.entities = MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+            let block = MmcifBlockSource::structure(&structure)
+                .with_entities(MmcifEntities::Provenance(std::slice::from_ref(&provenance)));
             block
         }])
         .unwrap()

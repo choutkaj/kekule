@@ -48,7 +48,7 @@ pub(crate) struct FusionOrders {
 /// higher bond.
 fn pi_atoms(molecule: &Topology) -> BTreeSet<AtomIndex> {
     molecule
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| {
             let orders = molecule
                 .incident_bonds(atom)
@@ -174,7 +174,7 @@ pub(crate) fn default_fusion_bond(
 ) -> Option<BondIndex> {
     let pi = pi_atoms(molecule);
     let edges = rebondable(molecule, &pi);
-    let order = molecule.atom_ids().collect::<Vec<_>>();
+    let order = molecule.atom_indices().collect::<Vec<_>>();
     let place = |atom: AtomIndex| order.iter().position(|id| *id == atom);
     let mut bonds = molecule
         .bonds()

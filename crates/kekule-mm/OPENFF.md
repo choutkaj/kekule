@@ -141,7 +141,7 @@ depend on: add `kekule-nagl` to use `NaglModel`, or charge with any other
 Call `parameterize(topology, charges)` with a `Topology` or an
 `Arc<Topology>`. Results retain that exact snapshot; each unique molecule is
 assigned once and expanded to every molecule like it. Dense charge and vdW arrays follow
-`topology.atom_ids()` order. Input molecules must already contain all hydrogen
+`topology.atom_indices()` order. Input molecules must already contain all hydrogen
 atoms. The engine neither adds atoms nor changes the input topology or its
 properties. `ForceField`, `NaglModel`, and results are `Send + Sync`, so one
 compiled force field and model can serve concurrent parameterizations.

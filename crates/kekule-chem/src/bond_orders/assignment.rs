@@ -1,6 +1,7 @@
 //! Bond orders, formal charges and hydrogen counts assigned from coordinates:
 //! options, the typed result, and the operations on a molecule and on a
 //! structure draft.
+use kekule_core::topology::Rewrite;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -14,7 +15,7 @@ use kekule_core::math::Point3;
 use kekule_core::molecule::valence_model::rdkit_hydrogens_at_valence;
 use kekule_core::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::structure::Positions;
-use kekule_core::topology::{AtomIndex, BondIndex, EditMap, Topology};
+use kekule_core::topology::{AtomIndex, BondIndex, Topology};
 use kekule_core::units::{Angle, Length, ANGSTROM_PER_NM};
 
 /// The [`Default`] bound of [`BondOrderOptions::max_search_states`].
@@ -825,8 +826,7 @@ pub fn infer_bond_orders_with(
 }
 
 /// Assigns bond orders, formal charges and hydrogen counts from coordinates
-/// to a molecule, as [`infer_bond_orders`] infers them: a new topology, its
-/// [`EditMap`] from `molecule`, and the assignment.
+/// to a molecule, as [`infer_bond_orders`] infers them, in a new topology.
 ///
 /// Uses the default options; [`assign_bond_orders_with()`] takes others.
 ///
@@ -845,7 +845,7 @@ pub fn infer_bond_orders_with(
 pub fn assign_bond_orders(
     molecule: &Topology,
     positions: &Positions,
-) -> Result<(Topology, EditMap, BondOrderAssignment), ChemistryError> {
+) -> Result<Rewrite<BondOrderAssignment>, ChemistryError> {
     assign_bond_orders_with(molecule, positions, &Default::default())
 }
 
@@ -858,7 +858,7 @@ pub fn assign_bond_orders_with(
     molecule: &Topology,
     positions: &Positions,
     options: &BondOrderOptions,
-) -> Result<(Topology, EditMap, BondOrderAssignment), ChemistryError> {
+) -> Result<Rewrite<BondOrderAssignment>, ChemistryError> {
     let sites = graph_sites(molecule, positions)?;
     let assignment = assign_sites(&sites.atoms, &sites.bonds, options)?;
     let mut staged = molecule.edit();
@@ -894,13 +894,17 @@ pub fn assign_bond_orders_with(
         |atom| sites.atom_ids[atom],
         |bond| sites.bond_ids[bond],
     );
-    Ok((published, map, report))
+    Ok(Rewrite {
+        topology: published,
+        edit_map: map,
+        report,
+    })
 }
 
 /// Assigns bond orders, formal charges and hydrogen counts from coordinates
 /// to the listed atoms of a topology, as [`infer_bond_orders`] infers them
-/// for a molecule: a new topology, its [`EditMap`] from `topology`, and the
-/// assignment, which names both topologies' atoms and bonds.
+/// for a molecule, in a new topology. The assignment names both topologies'
+/// atoms and bonds.
 ///
 /// Uses the default options; [`assign_listed_bond_orders_with()`] takes others.
 ///
@@ -925,7 +929,7 @@ pub fn assign_listed_bond_orders(
     topology: &Topology,
     positions: &Positions,
     atoms: &[AtomIndex],
-) -> Result<(Topology, EditMap, BondOrderAssignment<AtomIndex, BondIndex>), ChemistryError> {
+) -> Result<Rewrite<BondOrderAssignment>, ChemistryError> {
     assign_listed_bond_orders_with(topology, positions, atoms, &Default::default())
 }
 
@@ -939,7 +943,7 @@ pub fn assign_listed_bond_orders_with(
     positions: &Positions,
     atoms: &[AtomIndex],
     options: &BondOrderOptions,
-) -> Result<(Topology, EditMap, BondOrderAssignment<AtomIndex, BondIndex>), ChemistryError> {
+) -> Result<Rewrite<BondOrderAssignment>, ChemistryError> {
     let graph = topology;
     if positions.len() != graph.atom_count() {
         return Err(ChemistryError::length_mismatch(LengthMismatch::new(
@@ -948,7 +952,7 @@ pub fn assign_listed_bond_orders_with(
             positions.len(),
         )));
     }
-    let dense: BTreeMap<_, _> = (graph.atom_ids().enumerate())
+    let dense: BTreeMap<_, _> = (graph.atom_indices().enumerate())
         .map(|(dense, id)| (id, dense))
         .collect();
     let mut index = BTreeMap::new();
@@ -1029,5 +1033,9 @@ pub fn assign_listed_bond_orders_with(
     }
     let (published, map) = crate::normalization::finish_draft(staged).map_err(apply_failed)?;
     let report = assignment.report(&sites, &bonds, |atom| atom_ids[atom], |bond| bond_ids[bond]);
-    Ok((published, map, report))
+    Ok(Rewrite {
+        topology: published,
+        edit_map: map,
+        report,
+    })
 }

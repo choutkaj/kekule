@@ -27,9 +27,9 @@
 //!
 //! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.125, 0.0, 0.0)])?;
 //! let structure = Structure::new(smiles::read("CO")?, positions)?;
-//! let [c, o] = <[_; 2]>::try_from(structure.topology().atom_ids().collect::<Vec<_>>()).unwrap();
+//! let [c, o] = <[_; 2]>::try_from(structure.topology().atom_indices().collect::<Vec<_>>()).unwrap();
 //! let length = measure::distance(
-//!     structure.as_structure_view(), c, o, ConnectivityCheck::ConsecutiveBonds,
+//!     &structure, c, o, ConnectivityCheck::ConsecutiveBonds,
 //! )?;
 //! assert_eq!(length.as_nm(), 0.125);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -52,7 +52,7 @@
 //! );
 //! let candidates = AtomSelection::all(topology.clone()).difference(&hydrogen)?;
 //! let atoms = measure::within(
-//!     structure.as_structure_view(), &candidates, &reference, Length::from_angstrom(5.0),
+//!     structure, &candidates, &reference, Length::from_angstrom(5.0),
 //! )?.expand_to_residues();
 //! let pocket = structure.subset(&atoms)?;
 //! # Ok(pocket)

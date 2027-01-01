@@ -70,7 +70,9 @@ impl TopologyEditor {
     }
 
     /// Atom IDs in ascending order.
-    pub fn atom_ids(&self) -> impl ExactSizeIterator<Item = AtomIndex> + DoubleEndedIterator + '_ {
+    pub fn atom_indices(
+        &self,
+    ) -> impl ExactSizeIterator<Item = AtomIndex> + DoubleEndedIterator + '_ {
         self.atoms().map(|(id, _)| id)
     }
 
@@ -96,7 +98,9 @@ impl TopologyEditor {
     }
 
     /// Bond IDs in ascending order.
-    pub fn bond_ids(&self) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
+    pub fn bond_indices(
+        &self,
+    ) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
         self.bonds().map(|(id, _)| id)
     }
 

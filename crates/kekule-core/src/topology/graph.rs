@@ -90,7 +90,7 @@ impl Graph {
     }
 
     /// Atom IDs.
-    pub(crate) fn atom_ids(
+    pub(crate) fn atom_indices(
         &self,
     ) -> impl ExactSizeIterator<Item = AtomIndex> + DoubleEndedIterator + '_ {
         (0..self.atoms.len()).map(AtomIndex::from_index)
@@ -112,7 +112,7 @@ impl Graph {
     }
 
     /// Bond IDs.
-    pub(crate) fn bond_ids(
+    pub(crate) fn bond_indices(
         &self,
     ) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
         (0..self.bonds.len()).map(BondIndex::from_index)
@@ -197,7 +197,7 @@ impl Graph {
     pub(crate) fn connected_components(&self) -> Vec<Vec<AtomIndex>> {
         let mut seen = vec![false; self.atom_count()];
         let mut components = Vec::new();
-        for start in self.atom_ids() {
+        for start in self.atom_indices() {
             if seen[start.index()] {
                 continue;
             }
@@ -228,7 +228,7 @@ impl Graph {
     /// Whether the atoms form exactly one connected component, as
     /// `connected_components().len() == 1` without listing them.
     pub(crate) fn is_connected(&self) -> bool {
-        let Some(start) = self.atom_ids().next() else {
+        let Some(start) = self.atom_indices().next() else {
             return false;
         };
         let mut seen = vec![false; self.atom_count()];

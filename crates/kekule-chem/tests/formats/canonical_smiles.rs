@@ -96,6 +96,21 @@ fn canonical_smiles_rejects_a_perception_without_the_sections_it_reads() {
 }
 
 #[test]
+fn one_molecule_needs_valence_only_for_its_own_atoms() {
+    let mixture = smiles::read("[CH4].C").unwrap();
+    let perception = Perception::empty(&mixture);
+    let write = |index| {
+        let molecule = mixture.molecule(index).unwrap();
+        smiles::write(smiles::SmilesSource::molecule(molecule).with_perception(&perception))
+    };
+    assert_eq!(write(0).unwrap(), "C");
+    assert_eq!(
+        write(1).unwrap_err().kind(),
+        DiagnosticKind::MissingPerception
+    );
+}
+
+#[test]
 fn canonical_smiles_is_the_default_and_the_same_with_and_without_a_perception() {
     for (source, expected) in [
         ("OCC", "CCO"),

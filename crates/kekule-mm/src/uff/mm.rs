@@ -56,7 +56,7 @@ impl UffParameters {
     /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.092, 0.0, 0.0)];
     /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     ///
-    /// let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())?;
+    /// let parameters = kekule_mm::uff::parameterize(&structure)?;
     /// let q = charges::assign(&Gasteiger::default(), structure.shared_topology())?;
     /// let system = parameters.to_mm_system()?.with_electrostatics(q.charges().to_vec())?;
     /// let potential = MmPotential::new(system);
@@ -86,7 +86,7 @@ impl UffParameters {
     /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)];
     /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     ///
-    /// let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())?;
+    /// let parameters = kekule_mm::uff::parameterize(&structure)?;
     /// let potential = MmPotential::new(parameters.to_mm_system()?);
     /// let energy = potential.energy(structure.as_structure_view())?;
     ///

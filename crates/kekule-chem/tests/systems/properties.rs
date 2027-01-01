@@ -24,7 +24,7 @@ fn editor() -> TopologyEditor {
         .atom(AtomIndex::new(0))
         .unwrap();
     let chain = editor.add_chain("A", None).unwrap();
-    let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+    let residue = editor.add_residue(chain, "UNL").unwrap();
     editor.set_atom_residue(atom, Some(residue)).unwrap();
     editor
 }
@@ -110,11 +110,11 @@ fn structures_reject_mismatched_property_rows_transactionally() {
 
     let member = Geometry::new(Positions::zeros(2));
     let mut set = StructureSet::from_geometries(Arc::clone(&ethane), [member]).unwrap();
-    let mut replacement = set.get(0).unwrap().payload().clone();
+    let mut replacement = set.get(0).unwrap().geometry().clone();
     replacement.set_properties(bound.clone()).unwrap();
     set.replace(0, replacement).unwrap();
     assert_eq!(set.get(0).unwrap().properties(), &bound);
-    let mut wrong = set.get(0).unwrap().payload().clone();
+    let mut wrong = set.get(0).unwrap().geometry().clone();
     assert!(wrong.set_properties(original).is_err());
     assert_eq!(set.get(0).unwrap().properties(), &bound);
 }

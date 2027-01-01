@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::provenance::{EntityKind, SourcedStructure, SourcedStructureSet, StructureProvenance};
 
-use super::altloc::{AltLocDecision, AltLocPolicy, KeptAlternative, SourceResidueId};
+use super::altloc::{AltLocDecision, AltLocSelection, KeptAlternative, SourceResidueId};
 use super::crystal::CrystalFinding;
 use crate::components::{ComponentDictionary, ComponentLibrary};
 use kekule_core::diagnostics::{
@@ -231,8 +231,8 @@ pub struct StructureInterpretOptions {
     /// Whether atoms of the element symbol `X` are rejected or left out.
     pub unknown_elements: UnknownElementPolicy,
     /// Which alternate locations the selected model keeps;
-    /// [`AltLocPolicy::HighestOccupancy`] by default.
-    pub altloc_policy: AltLocPolicy,
+    /// [`AltLocPolicy::HighestOccupancy`](super::AltLocPolicy::HighestOccupancy) by default.
+    pub altlocs: AltLocSelection,
     /// Which coordinate model is interpreted; [`ModelSelection::RequireSingle`]
     /// by default.
     pub model_selection: ModelSelection,
@@ -258,7 +258,7 @@ impl Default for StructureInterpretOptions {
         Self {
             entity_metadata: EntityMetadataPolicy::InferMissing,
             unknown_elements: UnknownElementPolicy::Reject,
-            altloc_policy: AltLocPolicy::HighestOccupancy,
+            altlocs: AltLocSelection::default(),
             model_selection: ModelSelection::RequireSingle,
             connectivity: ConnectivityOptions::default(),
             cancellation: None,
@@ -2288,7 +2288,7 @@ pub(super) fn structure_set_error(
     FormatError::interpret(Format::Mmcif, kind, message).with_detail(detail)
 }
 
-/// Converts deposited coordinate models to geometries, applying `altloc_policy`
+/// Converts deposited coordinate models to geometries, applying `altlocs`
 /// within each model, or one geometry per selected model and
 /// [conformation](Self::conformations). Alternate locations never generate
 /// geometries the caller did not select, nor statistical weights. A single
@@ -2300,8 +2300,8 @@ pub struct StructureSetInterpretOptions {
     /// Whether atoms of the element symbol `X` are rejected or left out.
     pub unknown_elements: UnknownElementPolicy,
     /// Which alternate locations each member keeps;
-    /// [`AltLocPolicy::HighestOccupancy`] by default.
-    pub altloc_policy: AltLocPolicy,
+    /// [`AltLocPolicy::HighestOccupancy`](super::AltLocPolicy::HighestOccupancy) by default.
+    pub altlocs: AltLocSelection,
     /// How bonds the source does not state are resolved.
     pub connectivity: ConnectivityOptions,
     /// `None` selects all coordinate models in source order. `Some` must
@@ -2310,7 +2310,7 @@ pub struct StructureSetInterpretOptions {
     /// for `Some` of an empty list.
     pub model_ids: Option<Vec<String>>,
     /// Explicit alternate-location selections, each one geometry of every
-    /// selected coordinate model, in place of [`Self::altloc_policy`].
+    /// selected coordinate model, in place of [`Self::altlocs`].
     /// `None` by default: each model is one geometry. Geometries follow the
     /// models' order, and a model's conformations their order here;
     /// repeated selections are kept. Atom identities, chemistry and
@@ -2322,7 +2322,7 @@ pub struct StructureSetInterpretOptions {
     /// instead of its model. Interpretation fails with
     /// [`FormatErrorDetail::EmptyConformationSelection`](kekule_core::diagnostics::FormatErrorDetail::EmptyConformationSelection)
     /// for `Some` of an empty list.
-    pub conformations: Option<Vec<AltLocPolicy>>,
+    pub conformations: Option<Vec<AltLocSelection>>,
     /// The cancellation interpretation polls, if any; `None` by default.
     ///
     /// Interpretation polls it between its stages and periodically inside
@@ -2344,7 +2344,7 @@ impl Default for StructureSetInterpretOptions {
         Self {
             entity_metadata: EntityMetadataPolicy::InferMissing,
             unknown_elements: UnknownElementPolicy::Reject,
-            altloc_policy: AltLocPolicy::HighestOccupancy,
+            altlocs: AltLocSelection::default(),
             connectivity: ConnectivityOptions::default(),
             model_ids: None,
             conformations: None,

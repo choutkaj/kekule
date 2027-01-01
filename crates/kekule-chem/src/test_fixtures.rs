@@ -345,7 +345,7 @@ pub(crate) fn represented_molecule_snapshot(molecule: &Topology) -> RepresentedM
             })
             .collect(),
         adjacency: molecule
-            .atom_ids()
+            .atom_indices()
             .map(|atom| {
                 molecule
                     .incident_bonds(atom)

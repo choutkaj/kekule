@@ -52,10 +52,7 @@ fn read(text: &str, pdb: bool) -> Structure {
 }
 
 fn issues(structure: &Structure, atoms: Option<&AtomSelection>) -> Vec<ValidationIssue> {
-    validate(structure.as_structure_view(), atoms)
-        .unwrap()
-        .issues
-        .to_vec()
+    validate(structure, atoms).unwrap().issues.to_vec()
 }
 
 fn kinds(issues: &[ValidationIssue]) -> Vec<ValidationIssueKind> {
@@ -265,7 +262,7 @@ fn issues_touching_validated_atoms_are_reported() {
         .iter()
         .all(|issue| issue.atoms().iter().any(|atom| atom.index() == 4)));
     // Every issue, each once, from the whole structure.
-    let report = validate(both.as_structure_view(), None).unwrap();
+    let report = validate(&both, None).unwrap();
     assert_eq!(report.atom_count, 6);
     assert_eq!(report.issues_of(ValidationIssueKind::Clash).len(), 4);
     assert_eq!(report.issues_of(ValidationIssueKind::BondLength).len(), 1);
@@ -356,7 +353,7 @@ fn open_valences(structure: &Structure) -> Vec<(String, String, usize, Vec<u8>)>
         ..ValidationOptions::default()
     };
     assert!(options.open_polymer_valences_reported);
-    let report = validate_with(structure.as_structure_view(), None, &options).unwrap();
+    let report = validate_with(structure, None, &options).unwrap();
     let rest = |issues: &[ValidationIssue]| {
         issues
             .iter()
@@ -434,9 +431,8 @@ fn open_polymer_valences_are_reported_on_request() {
 #[test]
 fn options_and_selections_are_checked() {
     let methane = structure("C", &[[0.0, 0.0, 0.0]]);
-    let rejected = |options: ValidationOptions| {
-        validate_with(methane.as_structure_view(), None, &options).unwrap_err()
-    };
+    let rejected =
+        |options: ValidationOptions| validate_with(&methane, None, &options).unwrap_err();
     assert_eq!(
         rejected(ValidationOptions {
             clash_fraction: -0.1,
@@ -476,12 +472,12 @@ fn options_and_selections_are_checked() {
         bond_tolerance: 0.05,
         ..ValidationOptions::default()
     };
-    let report = validate_with(long.as_structure_view(), None, &strict).unwrap();
+    let report = validate_with(&long, None, &strict).unwrap();
     assert_eq!(kinds(&report.issues), [ValidationIssueKind::BondLength]);
 
     let other = structure("C", &[[0.0, 0.0, 0.0]]);
     let foreign = AtomSelection::all(other.shared_topology());
-    let error = validate(long.as_structure_view(), Some(&foreign)).unwrap_err();
+    let error = validate(&long, Some(&foreign)).unwrap_err();
     assert_eq!(
         error.to_string(),
         "The atom selection has a different topology layout."
@@ -539,7 +535,7 @@ fn with_allowance(angstroms: f64) -> ValidationOptions {
 }
 
 fn clashes(structure: &Structure, options: &ValidationOptions) -> Vec<(Vec<usize>, f64, f64)> {
-    validate_with(structure.as_structure_view(), None, options)
+    validate_with(structure, None, options)
         .unwrap()
         .issues
         .iter()
@@ -638,7 +634,7 @@ fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
         ..ValidationOptions::default()
     };
     let pairs = |options: &ValidationOptions| {
-        validate_with(zinc_finger.as_structure_view(), None, options)
+        validate_with(&zinc_finger, None, options)
             .unwrap()
             .issues_of(ValidationIssueKind::Clash)
             .iter()
@@ -688,13 +684,7 @@ fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
 #[test]
 fn the_hydrogen_bond_allowance_is_checked() {
     let methane = structure("C", &[[0.0, 0.0, 0.0]]);
-    let checked = |angstroms: f64| {
-        validate_with(
-            methane.as_structure_view(),
-            None,
-            &with_allowance(angstroms),
-        )
-    };
+    let checked = |angstroms: f64| validate_with(&methane, None, &with_allowance(angstroms));
     assert_eq!(
         checked(-0.1).unwrap_err().kind(),
         &AnalysisErrorKind::InvalidValidationOption(ValidationOption::HydrogenBondAllowance)

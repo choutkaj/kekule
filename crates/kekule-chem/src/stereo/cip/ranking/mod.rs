@@ -137,7 +137,7 @@ fn rank_elements(
     // Ligand expansion and mancude typing count implicit hydrogens: missing
     // valence perception is not zero H.
     let unknown_hydrogens = mol
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| mol.implicit_hydrogens(atom).is_none())
         .map(|atom| CipAssignmentFailure::UnknownHydrogenCount(UnknownHydrogenCount::new(atom)))
         .collect::<Vec<_>>();

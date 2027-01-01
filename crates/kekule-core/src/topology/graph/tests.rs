@@ -28,7 +28,7 @@ fn formal_charge_sums_only_live_atom_payloads() {
         .expect("atom identifier capacity");
 
     assert_eq!(mol.formal_charge(), 0);
-    mol.delete_atom(deleted)
+    mol.remove_atom(deleted)
         .expect("charged atom should delete");
     assert_eq!(mol.formal_charge(), 2);
 
@@ -55,7 +55,7 @@ fn atom_insertion_assigns_stable_typed_ids() {
         mol.atom(b).expect("second atom exists").element.symbol(),
         "O"
     );
-    assert_eq!(mol.atom_ids().collect::<Vec<_>>(), vec![a, b]);
+    assert_eq!(mol.atom_indices().collect::<Vec<_>>(), vec![a, b]);
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn bond_insertion_assigns_stable_typed_ids() {
         mol.bond(bond).expect("bond should exist").endpoints(),
         (a, b)
     );
-    assert_eq!(mol.bond_ids().collect::<Vec<_>>(), vec![bond]);
+    assert_eq!(mol.bond_indices().collect::<Vec<_>>(), vec![bond]);
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn invalid_atom_ids_are_rejected() {
     let atom = mol.add_atom(carbon()).expect("atom identifier capacity");
 
     assert!(mol.atom(AtomIndex::new(99)).is_none());
-    mol.delete_atom(atom).expect("atom should delete");
+    mol.remove_atom(atom).expect("atom should delete");
     assert!(mol.atom(atom).is_none());
     assert_eq!(
         mol.add_bond(atom, AtomIndex::new(99), BondOrder::Single)
@@ -101,10 +101,10 @@ fn invalid_bond_ids_are_rejected() {
         .expect("bond should be valid");
 
     assert!(mol.bond(BondIndex::new(99)).is_none());
-    mol.delete_bond(bond).expect("bond should delete");
+    mol.remove_bond(bond).expect("bond should delete");
     assert!(mol.bond(bond).is_none());
     assert_eq!(
-        mol.delete_bond(bond)
+        mol.remove_bond(bond)
             .expect_err("deleting bond twice should fail"),
         EditError::missing_bond(bond)
     );
@@ -187,7 +187,7 @@ fn incident_bond_iteration_reports_live_bonds() {
         vec![left_bond, right_bond]
     );
 
-    mol.delete_bond(left_bond).expect("left bond should delete");
+    mol.remove_bond(left_bond).expect("left bond should delete");
     assert_eq!(
         mol.incident_bonds(center)
             .expect("center still exists")
@@ -226,7 +226,7 @@ fn bond_deletion_preserves_remaining_ids_and_counts() {
         .add_bond(b, c, BondOrder::Double)
         .expect("second bond should be valid");
 
-    let removed = mol.delete_bond(first).expect("first bond should delete");
+    let removed = mol.remove_bond(first).expect("first bond should delete");
 
     assert_eq!(removed.a(), a);
     assert_eq!(mol.bond_count(), 1);
@@ -235,7 +235,7 @@ fn bond_deletion_preserves_remaining_ids_and_counts() {
         mol.bond(second).expect("second bond remains").order,
         BondOrder::Double
     );
-    assert_eq!(mol.bond_ids().collect::<Vec<_>>(), vec![second]);
+    assert_eq!(mol.bond_indices().collect::<Vec<_>>(), vec![second]);
     assert_eq!(
         mol.neighbors(b)
             .expect("middle atom exists")
@@ -257,7 +257,7 @@ fn atom_deletion_removes_incident_bonds_and_preserves_remaining_ids() {
         .add_bond(b, c, BondOrder::Double)
         .expect("second bond should be valid");
 
-    let removed = mol.delete_atom(b).expect("middle atom should delete");
+    let removed = mol.remove_atom(b).expect("middle atom should delete");
 
     assert_eq!(removed.element.symbol(), "C");
     assert_eq!(mol.atom_count(), 2);
@@ -273,7 +273,7 @@ fn atom_deletion_removes_incident_bonds_and_preserves_remaining_ids() {
     );
     assert_eq!(mol.bond(first), None);
     assert_eq!(mol.bond(second), None);
-    assert_eq!(mol.atom_ids().collect::<Vec<_>>(), vec![a, c]);
+    assert_eq!(mol.atom_indices().collect::<Vec<_>>(), vec![a, c]);
     assert_eq!(
         mol.neighbors(a)
             .expect("first atom exists")
@@ -290,8 +290,8 @@ fn adding_after_deletion_allocates_new_ids() {
     let first_bond = mol
         .add_bond(a, b, BondOrder::Single)
         .expect("bond should be valid");
-    mol.delete_bond(first_bond).expect("bond should delete");
-    mol.delete_atom(a).expect("atom should delete");
+    mol.remove_bond(first_bond).expect("bond should delete");
+    mol.remove_atom(a).expect("atom should delete");
 
     let c = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let second_bond = mol
@@ -300,8 +300,8 @@ fn adding_after_deletion_allocates_new_ids() {
 
     assert_eq!(c.raw(), 2);
     assert_eq!(second_bond.raw(), 1);
-    assert_eq!(mol.atom_ids().collect::<Vec<_>>(), vec![b, c]);
-    assert_eq!(mol.bond_ids().collect::<Vec<_>>(), vec![second_bond]);
+    assert_eq!(mol.atom_indices().collect::<Vec<_>>(), vec![b, c]);
+    assert_eq!(mol.bond_indices().collect::<Vec<_>>(), vec![second_bond]);
 }
 
 #[test]

@@ -68,7 +68,7 @@ pub fn canonical_atom_ranking(
     perception: &Perception,
 ) -> Result<CanonicalAtomRanking, ChemistryError> {
     let mol = Perceived::paired(topology, perception)?;
-    let atoms = mol.atom_ids().collect::<Vec<_>>();
+    let atoms = mol.atom_indices().collect::<Vec<_>>();
     let neighbors = bonded_neighbors(mol, &atoms);
     let mut ranks = ordinary_ranks(mol, &atoms, &neighbors);
 

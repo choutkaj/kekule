@@ -29,7 +29,7 @@ impl TopologyEditor {
     /// let removed = editor.add_atom(Atom::new(Element::C))?;
     /// let last = editor.add_atom(Atom::new(Element::C))?;
     /// editor.add_bond(first, last, BondOrder::Single)?;
-    /// editor.delete_atom(removed)?;
+    /// editor.remove_atom(removed)?;
     /// let (topology, map) = editor.finish()?;
     ///
     /// assert_eq!(map.atom(last), Some(AtomIndex::new(1)));

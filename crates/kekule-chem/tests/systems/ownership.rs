@@ -22,7 +22,7 @@ fn two_atom_small(distance: f64) -> (Topology, Positions, AtomIndex, AtomIndex, 
     let tombstone = graph
         .add_atom(Atom::new(carbon))
         .expect("atom identifier capacity");
-    graph.delete_atom(tombstone).unwrap();
+    graph.remove_atom(tombstone).unwrap();
     let b = graph
         .add_atom(Atom::new(carbon))
         .expect("atom identifier capacity");
@@ -195,7 +195,7 @@ fn structural_error_chains_wrap_the_array_error() {
 #[test]
 fn consuming_a_read_moves_its_storage() {
     let read = smiles::read_record("CC").unwrap();
-    let id = read.topology.atom_ids().next().unwrap();
+    let id = read.topology.atom_indices().next().unwrap();
     let atom_storage = read.topology.atom(id).unwrap() as *const _;
     let molecule = read.topology;
     assert_eq!(molecule.atom(id).unwrap() as *const _, atom_storage);
@@ -223,7 +223,7 @@ fn copy_view_materialization_retains_owner_and_creates_independent_geometry() {
         owned.positions().values().as_ptr(),
         source.positions().values().as_ptr()
     );
-    let atom = source.topology().atom_ids().next().unwrap();
+    let atom = source.topology().atom_indices().next().unwrap();
     owned
         .set_position(
             atom,

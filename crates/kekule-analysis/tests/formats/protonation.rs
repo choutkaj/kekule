@@ -300,7 +300,7 @@ fn sourced(
 ) -> impl Iterator<Item = (AtomIndex, &AtomProvenance)> + '_ {
     result
         .topology()
-        .atom_ids()
+        .atom_indices()
         .map(|atom| (atom, result.provenance().atom(atom).unwrap()))
 }
 
@@ -2416,11 +2416,11 @@ fn heavy_state(structure: &Structure, asym: &str, sequence: i32, name: &str) -> 
 fn deleting(structure: &Structure, doomed: impl Fn(&Topology, AtomIndex) -> bool) -> Structure {
     let topology = structure.topology();
     let atoms = topology
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| doomed(topology, atom))
         .collect::<Vec<_>>();
     let mut editor = topology.edit();
-    editor.delete_atoms(atoms).unwrap();
+    editor.remove_atoms(atoms).unwrap();
     let (edited, map) = editor.finish().unwrap();
     structure.edited(edited, &map, &[]).unwrap()
 }
@@ -2474,7 +2474,7 @@ fn stripping_hydrogens_from_a_read_protein_keeps_its_ph_7_states() {
     // The pH 7 states with their hydrogens as atoms, written and read back.
     let source = heavy_read.structure();
     let (mut editor, mut positions) = placement::start(source);
-    let atoms = source.topology().atom_ids().collect::<Vec<_>>();
+    let atoms = source.topology().atom_indices().collect::<Vec<_>>();
     Placement::new(&mut editor, &mut positions)
         .unwrap()
         .add_hydrogens(atoms)
@@ -2490,7 +2490,7 @@ fn stripping_hydrogens_from_a_read_protein_keeps_its_ph_7_states() {
     };
     let explicit = protein
         .topology()
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| hydrogen(protein.topology(), atom));
     let total = expected.values().map(|&(_, count)| count).sum::<usize>();
     assert_eq!(explicit.count(), total);
@@ -2498,7 +2498,7 @@ fn stripping_hydrogens_from_a_read_protein_keeps_its_ph_7_states() {
     assert_eq!(
         stripped
             .topology()
-            .atom_ids()
+            .atom_indices()
             .filter(|&atom| hydrogen(stripped.topology(), atom))
             .count(),
         0
@@ -2507,7 +2507,7 @@ fn stripping_hydrogens_from_a_read_protein_keeps_its_ph_7_states() {
 
     let heavy_atoms = protein
         .topology()
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| !hydrogen(protein.topology(), atom));
     let selection = AtomSelection::from_atoms(protein.shared_topology(), heavy_atoms).unwrap();
     assert_eq!(heavy_states(&protein.subset(&selection).unwrap()), expected);

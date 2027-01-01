@@ -11,6 +11,8 @@ use kekule_core::stereo::{
     TetrahedralOrientation,
 };
 use kekule_core::structure::{Positions, Structure};
+use kekule_core::topology::ResidueLabels;
+use kekule_core::topology::Rewrite;
 use kekule_core::topology::{
     AtomIndex, BondIndex, EditMap, MoleculeClass, Topology, TopologyEditor,
 };
@@ -52,7 +54,7 @@ fn structure(text: &str) -> Structure {
     Structure::new(topology, positions(&xs)).unwrap()
 }
 fn atoms(topology: &Topology) -> Vec<AtomIndex> {
-    topology.atom_ids().collect()
+    topology.atom_indices().collect()
 }
 /// `source` carried through the finished `editor`, a draft of its topology,
 /// with `added` positions for the added atoms.
@@ -76,17 +78,17 @@ fn split_then_merge_keeps_indices_geometry_and_hierarchy() {
     let mut editor = topology("CCC").edit();
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor
-        .add_residue(chain, "UNL", Some(1), None, None)
+        .add_residue(chain, ResidueLabels::new("UNL").with_label_seq_id(1))
         .unwrap();
-    for atom in editor.atom_ids().collect::<Vec<_>>() {
+    for atom in editor.atom_indices().collect::<Vec<_>>() {
         editor.set_atom_residue(atom, Some(residue)).unwrap();
     }
     let (built, _) = editor.finish().unwrap();
     let source = Structure::new(built, positions(&[1.0, 2.0, 3.0])).unwrap();
     let atoms = atoms(source.topology());
     let mut editor = source.topology().edit();
-    let removed = source.topology().bond_ids().next().unwrap();
-    editor.delete_bond(removed).unwrap();
+    let removed = source.topology().bond_indices().next().unwrap();
+    editor.remove_bond(removed).unwrap();
     editor.validate().unwrap();
     let (split, map) = edited(&source, editor.clone(), &[]);
     assert_eq!(split.topology().molecule_count(), 2);
@@ -117,7 +119,7 @@ fn split_then_merge_keeps_indices_geometry_and_hierarchy() {
 fn merging_fragments_of_two_split_molecules_keeps_their_annotations() {
     // Two H2 molecules with per-atom and per-bond annotations.
     let mut editor = topology("[H][H].[H][H]").edit();
-    let atoms = editor.atom_ids().collect::<Vec<_>>();
+    let atoms = editor.atom_indices().collect::<Vec<_>>();
     for (offset, &atom) in atoms.iter().enumerate() {
         editor
             .properties_mut()
@@ -129,7 +131,7 @@ fn merging_fragments_of_two_split_molecules_keeps_their_annotations() {
             )
             .unwrap();
     }
-    let bonds = editor.bond_ids().collect::<Vec<_>>();
+    let bonds = editor.bond_indices().collect::<Vec<_>>();
     for (&bond, first) in bonds.iter().zip([1, 3]) {
         editor
             .properties_mut()
@@ -140,8 +142,8 @@ fn merging_fragments_of_two_split_molecules_keeps_their_annotations() {
     let (source, _) = editor.finish().unwrap();
     let mut editor = source.edit();
     // Split both molecules, then join one fragment of each (H-H + H-H -> H + H-H + H).
-    for bond in source.bond_ids() {
-        editor.delete_bond(bond).unwrap();
+    for bond in source.bond_indices() {
+        editor.remove_bond(bond).unwrap();
     }
     editor
         .add_bond(atoms[1], atoms[2], BondOrder::Single)
@@ -184,7 +186,7 @@ fn a_bond_between_molecules_merges_them_but_keeps_distinct_chains() {
     let mut editor = topology("C.C").edit();
     for (atom, label) in atoms(&topology("C.C")).into_iter().zip(["A", "B"]) {
         let chain = editor.add_chain(label, None).unwrap();
-        let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+        let residue = editor.add_residue(chain, "UNL").unwrap();
         editor.set_atom_residue(atom, Some(residue)).unwrap();
     }
     let (built, _) = editor.finish().unwrap();
@@ -257,7 +259,7 @@ fn no_op_and_geometry_only_edits_keep_the_source_layout() {
     assert_eq!(no_op, source);
     assert!(no_op.topology().shares_layout(&topology));
     let mut editor = topology.edit();
-    let id = editor.atom_ids().next().unwrap();
+    let id = editor.atom_indices().next().unwrap();
     editor
         .replace_atom(id, editor.atom(id).unwrap().clone())
         .unwrap();
@@ -277,7 +279,7 @@ fn deletion_prunes_hierarchy_and_carries_properties_and_coordinates() {
     let mut editor = topology("C.C").edit();
     for (atom, label) in atoms(&topology("C.C")).into_iter().zip(["A", "B"]) {
         let chain = editor.add_chain(label, None).unwrap();
-        let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+        let residue = editor.add_residue(chain, "UNL").unwrap();
         editor.set_atom_residue(atom, Some(residue)).unwrap();
     }
     editor
@@ -305,7 +307,7 @@ fn deletion_prunes_hierarchy_and_carries_properties_and_coordinates() {
         .insert(key("live"), PropertyColumn::Int(vec![Some(7), Some(8)]))
         .unwrap();
     let mut editor = source.topology().edit();
-    editor.delete_atom(source_atoms[0]).unwrap();
+    editor.remove_atom(source_atoms[0]).unwrap();
     assert!(editor.atom(source_atoms[0]).is_none());
     let oxygen = editor.add_atom(atom("O")).unwrap();
     let (result, map) = edited(&source, editor, &[angstrom(5.0)]);
@@ -354,14 +356,14 @@ fn deletion_prunes_hierarchy_and_carries_properties_and_coordinates() {
 #[test]
 fn two_publications_of_one_draft_have_equal_content_and_their_own_layouts() {
     let source = structure("CCC");
-    let bonds = source.topology().bond_ids().collect::<Vec<_>>();
+    let bonds = source.topology().bond_indices().collect::<Vec<_>>();
     let mut editor = source.topology().edit();
     editor
         .properties_mut()
         .bonds_mut()
         .set_value(key("static"), bonds[1], Some(PropertyValue::Int(23)))
         .unwrap();
-    editor.delete_bond(bonds[0]).unwrap();
+    editor.remove_bond(bonds[0]).unwrap();
     let (first, first_map) = editor.clone().finish().unwrap();
     let (second, second_map) = editor.finish().unwrap();
     assert_eq!(first, second);
@@ -397,7 +399,7 @@ fn failures_leave_the_draft_unchanged_and_a_failed_publication_is_recoverable() 
     let mut editor = source.topology().edit();
     let invalid = AtomIndex::new(9);
     let before = format!("{editor:?}");
-    assert!(editor.delete_atoms([atoms[0], invalid]).is_err());
+    assert!(editor.remove_atoms([atoms[0], invalid]).is_err());
     assert!(editor
         .add_bond(atoms[0], atoms[1], BondOrder::Single)
         .is_err());
@@ -428,7 +430,7 @@ fn failures_leave_the_draft_unchanged_and_a_failed_publication_is_recoverable() 
 
     // An empty topology publishes.
     let mut emptied = editor.clone();
-    emptied.delete_atoms(atoms.clone()).unwrap();
+    emptied.remove_atoms(atoms.clone()).unwrap();
     let (empty, map) = emptied.finish().unwrap();
     assert_eq!(empty.atom_count(), 0);
     assert!(map.atoms().iter().all(Option::is_none));
@@ -461,18 +463,18 @@ fn failures_leave_the_draft_unchanged_and_a_failed_publication_is_recoverable() 
 #[test]
 fn append_keeps_source_indices_and_order() {
     let mut ethane = topology("CCC").edit();
-    ethane.delete_atom(AtomIndex::new(0)).unwrap();
+    ethane.remove_atom(AtomIndex::new(0)).unwrap();
     let (ethane, _) = ethane.finish().unwrap();
     let source = Structure::new(ethane, positions(&[3.0, 7.0])).unwrap();
     let mut editor = source.topology().edit();
     let appended = editor.append(&topology("O")).unwrap();
     let oxygen = appended.atom(AtomIndex::new(0)).unwrap();
     let (result, map) = edited(&source, editor, &[angstrom(8.0)]);
-    for id in source.topology().atom_ids() {
+    for id in source.topology().atom_indices() {
         assert_eq!(map.atom(id), Some(id));
         assert_eq!(result.position(id), source.position(id));
     }
-    for id in source.topology().bond_ids() {
+    for id in source.topology().bond_indices() {
         assert_eq!(map.bond(id), Some(id));
     }
     assert_eq!(result.atom_count(), 3);
@@ -523,8 +525,8 @@ fn append_property_conflicts_roll_back_and_stereo_survives_unrelated_append() {
 fn draft_columns_round_trip() {
     let source = topology("CCC");
     let mut editor = source.edit();
-    let deleted = editor.atom_ids().next().unwrap();
-    editor.delete_atom(deleted).unwrap();
+    let deleted = editor.atom_indices().next().unwrap();
+    editor.remove_atom(deleted).unwrap();
     // Draft rows are atom slots; the deleted atom keeps an allocated, missing row.
     assert_eq!(
         editor
@@ -573,9 +575,9 @@ fn draft_columns_round_trip() {
 #[test]
 fn rewiring_keeps_bond_identity_and_properties() {
     let source = structure("CC.O");
-    let bond = source.topology().bond_ids().next().unwrap();
+    let bond = source.topology().bond_indices().next().unwrap();
     let mut editor = source.topology().edit();
-    let atoms = editor.atom_ids().collect::<Vec<_>>();
+    let atoms = editor.atom_indices().collect::<Vec<_>>();
     editor
         .properties_mut()
         .bonds_mut()
@@ -620,8 +622,8 @@ fn rewiring_keeps_bond_identity_and_properties() {
 fn bond_replacement_rolls_back_failures_and_keeps_the_index() {
     let source = structure("CC.O");
     let mut editor = source.topology().edit();
-    let atoms = editor.atom_ids().collect::<Vec<_>>();
-    let bond = editor.bond_ids().next().unwrap();
+    let atoms = editor.atom_indices().collect::<Vec<_>>();
+    let bond = editor.bond_indices().next().unwrap();
     editor
         .properties_mut()
         .bonds_mut()
@@ -660,7 +662,7 @@ fn bond_replacement_rolls_back_failures_and_keeps_the_index() {
 #[test]
 fn geometry_property_batch_recreation_preserves_signed_zero() {
     let mut structure = structure("C");
-    let atom = structure.topology().atom_ids().next().unwrap();
+    let atom = structure.topology().atom_indices().next().unwrap();
     structure
         .geometry_mut()
         .properties_mut()
@@ -831,7 +833,10 @@ fn property_batches_are_transactional_and_follow_ordered_update_semantics() {
         .owner_mut()
         .insert(key("owner"), PropertyValue::String("retained".into()))
         .unwrap();
-    let (atoms, bonds) = (editor.atom_ids().collect(), editor.bond_ids().collect());
+    let (atoms, bonds) = (
+        editor.atom_indices().collect(),
+        editor.bond_indices().collect(),
+    );
     check_atom_batches!(editor.properties(), editor.properties_mut(), atoms);
     check_bond_batches!(editor.properties(), editor.properties_mut(), bonds);
     assert_eq!(
@@ -849,7 +854,7 @@ fn property_batches_are_transactional_and_follow_ordered_update_semantics() {
     check_atom_batches!(
         source.properties(),
         source.geometry_mut().properties_mut(),
-        source.topology().atom_ids().collect()
+        source.topology().atom_indices().collect()
     );
     assert_eq!(
         source.properties().owner().get(&key("owner")),
@@ -857,7 +862,7 @@ fn property_batches_are_transactional_and_follow_ordered_update_semantics() {
     );
     // Generic geometry keys are unreserved: "occupancy" is independent of
     // the typed occupancy state.
-    let atom = source.topology().atom_ids().next().unwrap();
+    let atom = source.topology().atom_indices().next().unwrap();
     source
         .geometry_mut()
         .properties_mut()
@@ -870,7 +875,7 @@ fn property_batches_are_transactional_and_follow_ordered_update_semantics() {
 #[test]
 fn an_added_atom_takes_a_new_index_and_missing_geometry_rows() {
     let mut source = Structure::new(topology("C"), positions(&[3.0])).unwrap();
-    let id = source.topology().atom_ids().next().unwrap();
+    let id = source.topology().atom_indices().next().unwrap();
     source.geometry_mut().set_occupancy(id, Some(0.5)).unwrap();
     source
         .set_atom_positions([(id, Point3::new(0.4, 0.0, 0.0))])
@@ -895,7 +900,7 @@ fn an_added_atom_takes_a_new_index_and_missing_geometry_rows() {
         Some(PropertyValue::Int(7))
     );
     let mut editor = source.topology().edit();
-    editor.delete_atom(id).unwrap();
+    editor.remove_atom(id).unwrap();
     let replacement = editor.add_atom(atom("N")).unwrap();
     assert_ne!(id, replacement);
     assert!(editor.atom(id).is_none());
@@ -917,13 +922,13 @@ fn an_added_atom_takes_a_new_index_and_missing_geometry_rows() {
 #[test]
 fn extending_a_structure_keeps_its_state_and_gives_new_atoms_missing_rows() {
     let mut draft = topology("NCC").edit();
-    draft.delete_atom(AtomIndex::new(0)).unwrap();
+    draft.remove_atom(AtomIndex::new(0)).unwrap();
     let (carbon, _) = draft.finish().unwrap();
     let mut editor = TopologyEditor::new();
     let first = editor.append(&carbon).unwrap();
     editor.append(&carbon).unwrap();
     let chain = editor.add_chain("A", None).unwrap();
-    let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+    let residue = editor.add_residue(chain, "UNL").unwrap();
     let a = first.atom(AtomIndex::new(0)).unwrap();
     editor.set_atom_residue(a, Some(residue)).unwrap();
     editor
@@ -965,10 +970,10 @@ fn extending_a_structure_keeps_its_state_and_gives_new_atoms_missing_rows() {
     let (result, map) = edited(&source, extended, positions(&[8.0, 9.0]).values());
     assert_eq!(map.added_atom_count(), 2);
     assert_eq!(result.topology().unique_molecules().len(), 1);
-    for atom in source.topology().atom_ids() {
+    for atom in source.topology().atom_indices() {
         assert_eq!(map.atom(atom), Some(atom));
     }
-    for bond in source.topology().bond_ids() {
+    for bond in source.topology().bond_indices() {
         assert_eq!(map.bond(bond), Some(bond));
     }
     assert_eq!(
@@ -1052,7 +1057,7 @@ fn sparse_batches_are_atomic_and_deleted_rows_do_not_poison_new_values() {
         .atoms_mut()
         .set_value(key("tag"), ids[0], Some(PropertyValue::Int(5)))
         .unwrap();
-    editor.delete_atom(ids[0]).unwrap();
+    editor.remove_atom(ids[0]).unwrap();
     editor
         .properties_mut()
         .atoms_mut()
@@ -1085,8 +1090,8 @@ fn sparse_batches_are_atomic_and_deleted_rows_do_not_poison_new_values() {
 #[test]
 fn unchanged_setters_keep_the_layout() {
     let carbon = topology("CC");
-    let a = carbon.atom_ids().next().unwrap();
-    let b = carbon.bond_ids().next().unwrap();
+    let a = carbon.atom_indices().next().unwrap();
+    let b = carbon.bond_indices().next().unwrap();
     let mut editor = carbon.edit();
     editor
         .replace_atom(a, editor.atom(a).unwrap().clone())
@@ -1116,7 +1121,7 @@ fn split_publication_keeps_surviving_stereo_and_prunes_changed_centers() {
         .unwrap()
         .0;
     let cut = editor.incident_bonds(terminal).unwrap().next().unwrap().0;
-    editor.delete_bond(cut).unwrap();
+    editor.remove_bond(cut).unwrap();
     let (result, _) = editor.clone().finish().unwrap();
     assert_eq!(result.molecule_count(), 2);
     assert_eq!(result.stereo_elements().count(), 1);
@@ -1126,7 +1131,7 @@ fn split_publication_keeps_surviving_stereo_and_prunes_changed_centers() {
         .filter(|(_, a)| ["F", "Cl"].contains(&a.element().symbol()))
         .map(|(id, _)| id)
         .collect::<Vec<_>>();
-    editor.delete_atoms(halogens).unwrap();
+    editor.remove_atoms(halogens).unwrap();
     let (result, _) = editor.finish().unwrap();
     assert_eq!(result.stereo_elements().count(), 0);
 }
@@ -1134,7 +1139,7 @@ fn split_publication_keeps_surviving_stereo_and_prunes_changed_centers() {
 #[test]
 fn branches_and_cleared_drafts_never_reuse_indices() {
     let source = topology("C");
-    let a = source.atom_ids().next().unwrap();
+    let a = source.atom_indices().next().unwrap();
     let mut first = source.edit();
     // Drafts of one topology name its atoms alike.
     assert_eq!(source.edit().atom(a), first.atom(a));
@@ -1166,7 +1171,7 @@ fn the_edit_map_tracks_deletion_added_atoms_and_bonds() {
     let b = editor.add_atom(bare_atom(8)).unwrap();
     let c = editor.add_atom(bare_atom(7)).unwrap();
     let removed = editor.add_atom(bare_atom(1)).unwrap();
-    editor.delete_atom(removed).unwrap();
+    editor.remove_atom(removed).unwrap();
     let bond = editor.add_bond(a, c, BondOrder::Single).unwrap();
     let bohr = |x: f64| Point3::new(x, 0.0, 0.0).scaled(Length::from_bohr(1.0).as_nm());
     let (structure, map) = edited(&source, editor, &[bohr(1.0), bohr(2.0), bohr(3.0)]);
@@ -1189,7 +1194,7 @@ fn the_edit_map_tracks_deletion_added_atoms_and_bonds() {
     let id = map.bond(bond).unwrap();
     assert_eq!(id, BondIndex::new(0));
     let mut next = structure.topology().edit();
-    next.delete_bond(id).unwrap();
+    next.remove_bond(id).unwrap();
     let (split, second) = edited(&structure, next, &[]);
     assert!(second.bond(id).is_none());
     assert_eq!(split.topology().molecule_count(), 3);
@@ -1200,7 +1205,7 @@ fn a_no_op_publication_keeps_the_layout_and_maps_only_source_atoms() {
     let mut editor = TopologyEditor::new();
     editor.add_atom(bare_atom(2)).unwrap();
     let (helium, _) = editor.finish().unwrap();
-    let atom = helium.atom_ids().next().unwrap();
+    let atom = helium.atom_indices().next().unwrap();
     let (topology, map) = helium.edit().finish().unwrap();
     assert!(topology.shares_layout(&helium));
     assert_eq!(map.atom(atom), Some(atom));
@@ -1369,12 +1374,15 @@ fn editor_property_guards_reject_deleted_rows_with_the_typed_error() {
     let value = Some(PropertyValue::Int(1));
     let mut editor = source.topology().edit();
     let chain = editor.add_chain("A", None).unwrap();
-    let [carbon, oxygen]: [AtomIndex; 2] =
-        editor.atom_ids().collect::<Vec<_>>().try_into().unwrap();
-    let bond = editor.bond_ids().next().unwrap();
-    editor.delete_bond(bond).unwrap();
-    editor.delete_atom(oxygen).unwrap();
-    editor.delete_chain(chain).unwrap();
+    let [carbon, oxygen]: [AtomIndex; 2] = editor
+        .atom_indices()
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    let bond = editor.bond_indices().next().unwrap();
+    editor.remove_bond(bond).unwrap();
+    editor.remove_atom(oxygen).unwrap();
+    editor.remove_chain(chain).unwrap();
     let mut properties = editor.properties_mut();
     assert_eq!(
         properties
@@ -1488,8 +1496,11 @@ fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
         .collect::<Vec<_>>();
     let positions = Positions::from_angstrom(points.clone()).unwrap();
     // The molecule alone, restated.
-    let (stated, _, statement) =
-        state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
+    let Rewrite {
+        topology: stated,
+        report: statement,
+        ..
+    } = state_coordinate_stereo(&molecule, &positions, &Default::default()).unwrap();
     let groups = groups_of(&stated);
     let [(kind, members)] = &groups[..] else {
         panic!("expected the AND group, got {groups:?}");
@@ -1511,15 +1522,22 @@ fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
         Positions::from_angstrom([points.clone(), points].concat()).unwrap(),
     )
     .unwrap();
-    let (once, first, _) = state_coordinate_stereo(
+    let Rewrite {
+        topology: once,
+        edit_map: first,
+        ..
+    } = state_coordinate_stereo(
         original.topology(),
         original.positions(),
         &Default::default(),
     )
     .unwrap();
     // Restating again changes nothing.
-    let (twice, second, _) =
-        state_coordinate_stereo(&once, original.positions(), &Default::default()).unwrap();
+    let Rewrite {
+        topology: twice,
+        edit_map: second,
+        ..
+    } = state_coordinate_stereo(&once, original.positions(), &Default::default()).unwrap();
     assert!(first.is_identity());
     assert!(second.is_identity());
     let (result, map) = edited(&original, twice.into_editor(), &[]);
@@ -1556,7 +1574,7 @@ fn appended_copies_join_their_unique_molecule() {
     let chain = editor.add_chain("S", None).unwrap();
     for _ in 0..5 {
         let added = editor.append(&water).unwrap();
-        let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
+        let residue = editor.add_residue(chain, "HOH").unwrap();
         for &atom in added.atoms().iter().flatten() {
             editor.set_atom_residue(atom, Some(residue)).unwrap();
         }

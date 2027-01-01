@@ -24,7 +24,7 @@ fuzz_target!(|data: &[u8]| {
         ..StructureInterpretOptions::default()
     };
     if let Ok(interpreted) = document.interpret_with(&options) {
-        for atom in interpreted.structure().topology().atom_ids() {
+        for atom in interpreted.structure().topology().atom_indices() {
             let _ = interpreted.structure().topology().atom(atom);
             let _ = interpreted.structure().position(atom);
         }
@@ -41,7 +41,7 @@ fuzz_target!(|data: &[u8]| {
     }
     if let Ok(interpreted) = document.interpret_structure_set() {
         for view in interpreted.structure_set().iter() {
-            for atom in view.topology().atom_ids() {
+            for atom in view.topology().atom_indices() {
                 let _ = view.topology().atom(atom);
                 let _ = view.position(atom);
             }

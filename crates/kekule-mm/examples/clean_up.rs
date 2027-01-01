@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 .into_structure();
             appended(&environment, &ligand)?
         }
-        None => (ligand.clone(), ligand.topology().atom_ids().collect()),
+        None => (ligand.clone(), ligand.topology().atom_indices().collect()),
     };
     let ligand_atoms = AtomSelection::from_atoms(system.shared_topology(), ligand_ids)?;
 
@@ -148,7 +148,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let cancel = Arc::new(AtomicBool::new(false));
     let result = minimize_with(
         &potential,
-        molecule.as_structure_view(),
+        &molecule,
         // Whole drug-like ligands from ideal geometries can take over 1000 steps.
         &MinimizeOptions {
             max_iterations: 5_000,
@@ -173,7 +173,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let unchanged = system
         .topology()
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| !targets.contains(atom))
         .all(|atom| bits(system.position(atom).unwrap()) == bits(edited.position(atom).unwrap()));
 
@@ -207,12 +207,12 @@ fn appended(
     let draft = editor.append(ligand.topology())?;
     let (topology, published) = editor.finish()?;
     let mut points = vec![None; topology.atom_count()];
-    for atom in environment.topology().atom_ids() {
+    for atom in environment.topology().atom_indices() {
         let merged = published.atom(atom).ok_or("an atom was not kept")?;
         points[merged.index()] = environment.position(atom);
     }
     let mut atoms = Vec::with_capacity(ligand.atom_count());
-    for atom in ligand.topology().atom_ids() {
+    for atom in ligand.topology().atom_indices() {
         let merged = draft
             .atom(atom)
             .and_then(|draft| published.atom(draft))
@@ -241,7 +241,7 @@ fn check_gradient(potential: &MmPotential, structure: &Structure) -> Result<(), 
     let mut worst: f64 = 0.0;
     let mut largest: f64 = 0.0;
     let mut trial = structure.clone();
-    for (index, id) in structure.topology().atom_ids().enumerate() {
+    for (index, id) in structure.topology().atom_indices().enumerate() {
         let p = structure.position(id).unwrap();
         let g = analytic.gradient()[index];
         for (axis, step) in [

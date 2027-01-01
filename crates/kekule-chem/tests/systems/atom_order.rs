@@ -73,7 +73,7 @@ fn interleaved() -> (Structure, [AtomIndex; 3]) {
 fn atom_order_maps_rows_and_positions() {
     let (structure, order) = interleaved();
     let topology = structure.topology();
-    assert_eq!(topology.atom_ids().collect::<Vec<_>>(), order);
+    assert_eq!(topology.atom_indices().collect::<Vec<_>>(), order);
     // The one bond joins the methanol atoms across the water.
     assert_eq!(topology.bond_count(), 1);
     let bond = topology.bonds().next().unwrap().1;
@@ -142,7 +142,7 @@ fn editors_keep_surviving_atoms_in_source_order_and_append_new_atoms() {
     }
 
     let mut editor = structure.topology().edit();
-    editor.delete_atom(water_oxygen).unwrap();
+    editor.remove_atom(water_oxygen).unwrap();
     let (topology, map) = editor.finish().unwrap();
     let removed = structure.edited(topology, &map, &[]).unwrap();
     assert_eq!(xs(&removed), [0.0, 2.0]);
@@ -156,7 +156,7 @@ fn appending_a_topology_keeps_its_atom_order_and_positions() {
     let appended = editor.append(source.topology()).unwrap();
     let (topology, map) = editor.finish().unwrap();
     let mut points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
-    for atom in source.topology().atom_ids() {
+    for atom in source.topology().atom_indices() {
         let new = map.atom(appended.atom(atom).unwrap()).unwrap();
         assert_eq!(new, atom, "atom {atom}");
         points[new.index()] = source.position(atom).unwrap();

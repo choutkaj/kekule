@@ -360,7 +360,7 @@ pub fn enumerate_resonance_with<'a>(
     if options.max_structures == 1 && !groups.is_empty() {
         return Err(crate::perception::error::invalid_structure_limit());
     }
-    for id in mol.atom_ids() {
+    for id in mol.atom_indices() {
         if mol.implicit_hydrogens(id).is_none() {
             return Err(PerceptionStep::ResonanceStructures.unknown_hydrogens(id));
         }

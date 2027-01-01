@@ -61,7 +61,7 @@
 //! let topology = smiles::read("[H]O[H]")?;
 //! let positions = Positions::from_angstrom([Point3::new(0.96, 0.0, 0.0), Point3::origin(), Point3::new(-0.5, 1.9, 0.0)])?;
 //! let structure = Structure::new(topology, positions)?;
-//! let report = validate(structure.as_structure_view(), None)?;
+//! let report = validate(&structure, None)?;
 //! assert_eq!(report.issues.len(), 1);
 //! let ValidationIssue::BondLength { atoms, length, ideal, .. } = &report.issues[0] else {
 //!     panic!("a bond length issue");

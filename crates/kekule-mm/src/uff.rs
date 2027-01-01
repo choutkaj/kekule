@@ -15,7 +15,7 @@
 //! let topology = smiles::read("[H]C([H])=O")?;
 //! let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
 //! let structure = Structure::new(topology, Positions::from_nm(points)?)?;
-//! let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())?;
+//! let parameters = kekule_mm::uff::parameterize(&structure)?;
 //! let labels: Vec<_> = parameters.atom_types().iter().map(|t| t.label()).collect();
 //! assert_eq!(labels, ["H_", "C_2", "H_", "O_2"]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())

@@ -336,7 +336,11 @@ impl Minimization {
     /// [`MinimizationErrorKind::TopologyMismatch`] if `source` does not share
     /// the minimized topology layout, and [`MinimizationErrorKind::Geometry`] if
     /// the coordinates cannot be stored.
-    pub fn to_structure(&self, source: StructureView<'_>) -> Result<Structure, MinimizationError> {
+    pub fn to_structure<'v>(
+        &self,
+        source: impl Into<StructureView<'v>>,
+    ) -> Result<Structure, MinimizationError> {
+        let source = source.into();
         if !self
             .final_evaluation
             .topology()
@@ -390,10 +394,11 @@ impl Minimization {
 ///   trial coordinates cannot be stored.
 /// - [`MinimizationErrorKind::Cancelled`] once the options' cancellation is
 ///   requested.
-pub fn minimize<P: Potential + ?Sized>(
+pub fn minimize<'v, P: Potential + ?Sized>(
     potential: &P,
-    structure: StructureView<'_>,
+    structure: impl Into<StructureView<'v>>,
 ) -> Result<Minimization, MinimizationError> {
+    let structure = structure.into();
     minimize_with(potential, structure, &Default::default())
 }
 
@@ -402,11 +407,12 @@ pub fn minimize<P: Potential + ?Sized>(
 /// # Errors
 ///
 /// As [`minimize()`].
-pub fn minimize_with<P: Potential + ?Sized>(
+pub fn minimize_with<'v, P: Potential + ?Sized>(
     potential: &P,
-    structure: StructureView<'_>,
+    structure: impl Into<StructureView<'v>>,
     options: &MinimizeOptions,
 ) -> Result<Minimization, MinimizationError> {
+    let structure = structure.into();
     let limits = validate(options)?;
     let all;
     let scope = match &options.scope {

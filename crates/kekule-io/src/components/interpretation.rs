@@ -3,6 +3,7 @@
 //! configurations the entry states.
 
 use kekule_chem::perception::Perception;
+use kekule_core::topology::ResidueLabels;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -505,7 +506,7 @@ fn build_molecule(
         Ok(_) => {
             materialize_coordinate_stereo(&molecule, &positions, &Default::default())
                 .map_err(|error| failed().with_source(error))?
-                .0
+                .topology
         }
     };
     Ok((molecule, positions))
@@ -642,7 +643,12 @@ fn build_structure(
         .add_chain(CHAIN, Some(CHAIN.to_owned()))
         .map_err(|error| failed().with_source(error))?;
     let residue = editor
-        .add_residue(chain, component.id(), Some(1), Some("1".to_owned()), None)
+        .add_residue(
+            chain,
+            ResidueLabels::new(component.id())
+                .with_label_seq_id(1)
+                .with_author_seq_id("1"),
+        )
         .map_err(|error| failed().with_source(error))?;
     editor
         .set_residue_component_ids(
@@ -651,7 +657,7 @@ fn build_structure(
             Some(component.id().to_owned()),
         )
         .map_err(|error| failed().with_source(error))?;
-    let atoms = editor.atom_ids().collect::<Vec<_>>();
+    let atoms = editor.atom_indices().collect::<Vec<_>>();
     for (template, atom) in component.atoms.iter().zip(atoms) {
         editor
             .set_atom_residue(atom, Some(residue))

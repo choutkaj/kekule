@@ -178,7 +178,7 @@ fn merged_copies(path: &str, copies: usize) -> Result<Structure, Box<dyn Error>>
     let mut occupancies = copy.occupancies().map(|_| vec![None; count]);
     let mut b_factors = copy.b_factors().map(|_| vec![None; count]);
     for map in &appended {
-        for atom in source.atom_ids() {
+        for atom in source.atom_indices() {
             let merged = map
                 .atom(atom)
                 .and_then(|draft| published.atom(draft))

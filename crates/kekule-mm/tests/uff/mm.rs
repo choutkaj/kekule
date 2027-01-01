@@ -50,7 +50,7 @@ fn structure(topology: &Arc<Topology>) -> Structure {
 }
 
 fn parameterize(structure: &Structure) -> UffParameters {
-    kekule_mm::uff::parameterize(structure.as_structure_view()).unwrap()
+    kekule_mm::uff::parameterize(structure).unwrap()
 }
 
 fn sub(a: Point3, b: Point3) -> [f64; 3] {
@@ -123,7 +123,7 @@ fn reference_energy(p: &UffParameters, structure: &Structure) -> [f64; 5] {
         let [c0, c1, c2] = i.coefficients();
         e[3] += i.k().as_kj_per_mol() * (c0 + c1 * omega.cos() + c2 * (2.0 * omega).cos());
     }
-    let ids = p.topology().atom_ids().collect::<Vec<_>>();
+    let ids = p.topology().atom_indices().collect::<Vec<_>>();
     let types = p.atom_types();
     for i in 0..ids.len() {
         for j in i + 1..ids.len() {
@@ -228,9 +228,7 @@ fn gradient_differentiates_energy_and_components_add_up() {
         }
     }
 
-    let components = potential
-        .evaluate_components(structure.as_structure_view())
-        .unwrap();
+    let components = potential.evaluate_components(&structure).unwrap();
     for (atom, total) in gradient.iter().enumerate() {
         let sum = components.iter().fold(Vector3::zero(), |sum, c| {
             let g = c.gradient()[atom];
@@ -308,7 +306,7 @@ fn singular_coordinates_name_the_qualified_atoms() {
     let topology = topology(2);
     let mut structure = structure(&topology);
     let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
-    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    let ids = structure.topology().atom_indices().collect::<Vec<_>>();
     // Place one molecule's oxygen onto the other molecule's methyl carbon.
     let carbon = structure.position(ids[1]).unwrap();
     structure.set_position(ids[13], carbon).unwrap();
@@ -368,13 +366,13 @@ fn minimization_relaxes_bonds_toward_their_rest_lengths() {
         max_iterations: 5_000,
         ..MinimizeOptions::default()
     };
-    let result = minimize_with(&potential, structure.as_structure_view(), &options).unwrap();
+    let result = minimize_with(&potential, &structure, &options).unwrap();
     assert_eq!(result.status, MinimizationStatus::Converged);
     assert!(
         result.final_evaluation.energy().total().as_kj_per_mol()
             < result.initial_energy.total().as_kj_per_mol()
     );
-    let minimized = result.to_structure(structure.as_structure_view()).unwrap();
+    let minimized = result.to_structure(&structure).unwrap();
     for b in parameters.bonds() {
         let r = norm(sub(
             minimized.position(b.atoms()[0]).unwrap(),
@@ -404,7 +402,7 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     let other = self::structure(&other_topology);
     let other_potential = MmPotential::new(parameterize(&other).to_mm_system().unwrap());
     let mut displaced = structure.clone();
-    let ids = displaced.topology().atom_ids().collect::<Vec<_>>();
+    let ids = displaced.topology().atom_indices().collect::<Vec<_>>();
     let shifted = displaced.position(ids[4]).unwrap() + Vector3::new(0.01, -0.02, 0.005);
     displaced.set_position(ids[4], shifted).unwrap();
     // One workspace serves both potentials and every structure, in any order.
@@ -560,9 +558,7 @@ fn van_der_waals_pairs_end_at_ten_minimum_distances() {
         let structure =
             Structure::new(Arc::clone(&topology), Positions::from_nm(points).unwrap()).unwrap();
         let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
-        let components = potential
-            .evaluate_components(structure.as_structure_view())
-            .unwrap();
+        let components = potential.evaluate_components(&structure).unwrap();
         let vdw = components
             .iter()
             .find(|c| c.name() == components::VAN_DER_WAALS)
@@ -598,7 +594,7 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
         kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
         let mut points: Vec<[f64; 3]> = heavy.to_vec();
         let mut placed = vec![0; molecule.atom_count()];
-        for atom in molecule.atom_ids().skip(heavy.len()) {
+        for atom in molecule.atom_indices().skip(heavy.len()) {
             let parent = molecule.neighbors(atom).unwrap().next().unwrap();
             let origin = points[parent.index()];
             // Away from the parent's heavy neighbors.
@@ -646,13 +642,13 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
         max_iterations: 5_000,
         ..MinimizeOptions::default()
     };
-    let result = minimize_with(&potential, structure.as_structure_view(), &options).unwrap();
+    let result = minimize_with(&potential, &structure, &options).unwrap();
     assert_eq!(result.status, MinimizationStatus::Converged);
     assert!(
         result.final_evaluation.energy().total().as_kj_per_mol()
             < result.initial_energy.total().as_kj_per_mol()
     );
-    let minimized = result.to_structure(structure.as_structure_view()).unwrap();
+    let minimized = result.to_structure(&structure).unwrap();
     (parameters, minimized)
 }
 
@@ -678,7 +674,7 @@ fn approximated_centers_minimize_to_the_geometry_of_their_hybridization() {
         "C[Zn]C",
         &[[-0.19, 0.0, 0.0], [0.0, 0.04, 0.0], [0.19, 0.0, 0.0]],
     )]);
-    let ids = parameters.topology().atom_ids().collect::<Vec<_>>();
+    let ids = parameters.topology().atom_indices().collect::<Vec<_>>();
     assert_eq!(parameters.approximated_atoms(), [ids[1]]);
     let angle = degrees(&structure, [ids[0], ids[1], ids[2]]);
     assert!(angle > 178.0, "C-Zn-C {angle}");
@@ -696,7 +692,7 @@ fn approximated_centers_minimize_to_the_geometry_of_their_hybridization() {
             [-0.03, 0.01, -0.155],
         ],
     )]);
-    let ids = parameters.topology().atom_ids().collect::<Vec<_>>();
+    let ids = parameters.topology().atom_indices().collect::<Vec<_>>();
     assert_eq!(parameters.approximated_atoms(), [ids[1]]);
     let fluorines = [0, 2, 3, 4, 5, 6];
     let (mut right, mut straight) = (0, 0);
@@ -845,7 +841,7 @@ fn distorted(length: f64, directions: &[[f64; 3]]) -> Vec<[f64; 3]> {
 
 /// The sorted angles at atom 1 between atoms 0 and 2 to `neighbors`.
 fn angles_at_center(structure: &Structure, neighbors: usize) -> Vec<f64> {
-    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    let ids = structure.topology().atom_indices().collect::<Vec<_>>();
     let ends: Vec<_> = (0..=neighbors).filter(|&n| n != 1).collect();
     let mut angles = Vec::new();
     for (n, &a) in ends.iter().enumerate() {

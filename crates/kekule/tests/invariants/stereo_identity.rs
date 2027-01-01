@@ -7,6 +7,7 @@ use kekule::smiles;
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::stereo::cleanup::cleanup_stereo;
 use kekule::tautomers::canonical_tautomer;
+use kekule::topology::Rewrite;
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule_chem::stereo::cleanup::{identity_plan, plan_stereo_cleanup};
 use std::collections::BTreeMap;
@@ -173,7 +174,12 @@ fn identity_outputs_do_not_depend_on_stereo_cleanup() {
             )
             .unwrap();
             let (subset, _) = molecule.subset(&selection).unwrap();
-            let Ok((cleaned, _, report)) = cleanup_stereo(&subset) else {
+            let Ok(Rewrite {
+                topology: cleaned,
+                report,
+                ..
+            }) = cleanup_stereo(&subset)
+            else {
                 continue;
             };
             if report.removed_elements.is_empty() {

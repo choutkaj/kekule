@@ -349,7 +349,7 @@ impl ResonanceGraph {
 /// fragment.
 pub(crate) fn average_charges(input: &Prepared) -> Result<Vec<f32>> {
     let molecule = normalize(&input.topology)?;
-    let ids: Vec<_> = molecule.atom_ids().collect();
+    let ids: Vec<_> = molecule.atom_indices().collect();
     let indices: BTreeMap<_, _> = ids.iter().enumerate().map(|(i, &a)| (a, i)).collect();
     let mut elements = Vec::with_capacity(ids.len());
     let mut charges = Vec::with_capacity(ids.len());
@@ -588,7 +588,7 @@ fn check_categories(prepared: &Prepared, specifications: &[Feature]) -> Result<(
                 .count()
         };
         let local: Vec<_> = molecule
-            .atom_ids()
+            .atom_indices()
             .filter(|&id| !categories.contains(&degree(id)))
             .collect();
         let atoms = prepared.named(local.iter().copied());
@@ -717,12 +717,12 @@ pub(super) fn features(
 
 pub(crate) fn adjacency(molecule: &Topology) -> Result<Vec<Vec<usize>>> {
     let ids: BTreeMap<AtomIndex, usize> = molecule
-        .atom_ids()
+        .atom_indices()
         .enumerate()
         .map(|(i, a)| (a, i))
         .collect();
     molecule
-        .atom_ids()
+        .atom_indices()
         .map(|a| {
             Ok(molecule
                 .neighbors(a)

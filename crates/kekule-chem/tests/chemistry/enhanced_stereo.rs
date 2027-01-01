@@ -1,4 +1,5 @@
 use kekule_chem::{perception::Perception, smiles};
+use kekule_core::topology::Rewrite;
 use kekule_core::{
     diagnostics::FormatError,
     stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind},
@@ -200,7 +201,7 @@ fn topology_edits_keep_correlated_groups_across_separated_molecules() {
         let cut = original
             .bond_between(AtomIndex::new(3), AtomIndex::new(4))
             .unwrap();
-        edit.delete_bond(cut).unwrap();
+        edit.remove_bond(cut).unwrap();
         // Groups may span molecules, so separating the centers keeps them.
         let (restored, _) = edit.finish().unwrap();
         assert_eq!(restored.molecule_count(), 2);
@@ -209,7 +210,7 @@ fn topology_edits_keep_correlated_groups_across_separated_molecules() {
         assert_eq!(*source, original);
         let selected = kekule_core::topology::AtomSelection::from_atoms(
             Arc::clone(&source),
-            source.atom_ids().filter(|a| a.index() != 4),
+            source.atom_indices().filter(|a| a.index() != 4),
         )
         .unwrap();
         // Removing the bridge atom leaves both stereo reference frames intact.
@@ -232,7 +233,11 @@ fn group_aware_symmetry_cleanup_compares_whole_relationships() {
         // the arms' relationship makes it redundant, and cleanup agrees.
         let source = molecule(&format!("[C@]([C@H](F)Cl)([C@@H](F)Cl)(Br)I |{fields}|"));
         assert_eq!(source.stereo_elements().count(), count, "{fields}");
-        let (cleaned, _, report) = kekule_chem::stereo::cleanup::cleanup_stereo(&source).unwrap();
+        let Rewrite {
+            topology: cleaned,
+            report,
+            ..
+        } = kekule_chem::stereo::cleanup::cleanup_stereo(&source).unwrap();
         assert!(report.removed_elements.is_empty(), "{fields}");
         assert_eq!(cleaned.stereo_elements().count(), count);
         assert_eq!(
@@ -301,7 +306,7 @@ fn topology_matching_does_not_correlate_equal_molecules() {
 fn renumber(source: &Topology, shift: usize) -> Topology {
     use std::collections::BTreeMap;
     let mut edit = TopologyEditor::new();
-    let mut order = source.atom_ids().collect::<Vec<_>>();
+    let mut order = source.atom_indices().collect::<Vec<_>>();
     let len = order.len();
     order.rotate_left(shift % len);
     if shift % 2 == 1 {

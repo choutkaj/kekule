@@ -251,7 +251,7 @@ fn metal_bonds_of_a_residue_without_hydrogens_are_covalent_and_reported() {
     let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let hydrogens = perceived
         .topology()
-        .atom_ids()
+        .atom_indices()
         .map(|atom| perceived.implicit_hydrogens(atom))
         .collect::<Vec<_>>();
     assert_eq!(hydrogens[3..], [Some(0), Some(0)]);
@@ -381,7 +381,7 @@ fn explicit_hydrogens_tell_dative_metal_bonds_from_covalent_ones() {
     let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let implicit = perceived
         .topology()
-        .atom_ids()
+        .atom_indices()
         .take(5)
         .map(|atom| perceived.implicit_hydrogens(atom))
         .collect::<Vec<_>>();

@@ -13,43 +13,82 @@ pub(crate) struct ChainLabels {
     pub(crate) author_id: Option<Arc<str>>,
 }
 
-/// The source labels of one residue.
+/// The labels of one residue, as [`TopologyEditor::add_residue`](super::TopologyEditor::add_residue) takes
+/// them: a name, and the sequence position and component identifiers a
+/// source states. A bare name converts into labels without the rest.
+///
+/// ```
+/// use kekule::topology::ResidueLabels;
+///
+/// let labels = ResidueLabels::new("ALA")
+///     .with_label_seq_id(12)
+///     .with_author_seq_id("52")
+///     .with_insertion_code("A");
+/// assert_eq!(labels.label_comp_id.as_deref(), Some("ALA"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[doc(hidden)]
 pub struct ResidueLabels {
-    #[doc(hidden)]
+    /// The residue name.
     pub name: Arc<str>,
-    #[doc(hidden)]
+    /// The label component identifier (mmCIF `label_comp_id`).
     pub label_comp_id: Option<Arc<str>>,
-    #[doc(hidden)]
+    /// The author component identifier (mmCIF `auth_comp_id`).
     pub author_comp_id: Option<Arc<str>>,
-    #[doc(hidden)]
+    /// The position in the sequence (mmCIF `label_seq_id`).
     pub label_seq_id: Option<i32>,
-    #[doc(hidden)]
+    /// The author's residue number (mmCIF `auth_seq_id`).
     pub author_seq_id: Option<Arc<str>>,
-    #[doc(hidden)]
+    /// The insertion code (mmCIF `pdbx_PDB_ins_code`).
     pub insertion_code: Option<Arc<str>>,
 }
 
+impl From<&str> for ResidueLabels {
+    fn from(name: &str) -> Self {
+        Self::new(name)
+    }
+}
+
+impl From<String> for ResidueLabels {
+    fn from(name: String) -> Self {
+        Self::new(name)
+    }
+}
+
 impl ResidueLabels {
-    /// The labels of a new residue, whose name is also its label component
-    /// identifier until [`Self::with_component_ids`] replaces it.
-    #[doc(hidden)]
-    pub fn new(
-        name: String,
-        label_seq_id: Option<i32>,
-        author_seq_id: Option<String>,
-        insertion_code: Option<String>,
-    ) -> Self {
-        let name = Arc::<str>::from(name);
+    /// The labels of a residue named `name`, which is also its label
+    /// component identifier. It has no sequence position, author number or
+    /// insertion code.
+    pub fn new(name: impl Into<Arc<str>>) -> Self {
+        let name = name.into();
         Self {
             label_comp_id: Some(Arc::clone(&name)),
             name,
             author_comp_id: None,
-            label_seq_id,
-            author_seq_id: author_seq_id.map(Arc::from),
-            insertion_code: insertion_code.map(Arc::from),
+            label_seq_id: None,
+            author_seq_id: None,
+            insertion_code: None,
         }
+    }
+
+    /// These labels at position `label_seq_id` of the sequence.
+    #[must_use]
+    pub fn with_label_seq_id(mut self, label_seq_id: i32) -> Self {
+        self.label_seq_id = Some(label_seq_id);
+        self
+    }
+
+    /// These labels with the author's residue number, such as `"52"`.
+    #[must_use]
+    pub fn with_author_seq_id(mut self, author_seq_id: impl Into<Arc<str>>) -> Self {
+        self.author_seq_id = Some(author_seq_id.into());
+        self
+    }
+
+    /// These labels with an insertion code, such as `"A"`.
+    #[must_use]
+    pub fn with_insertion_code(mut self, insertion_code: impl Into<Arc<str>>) -> Self {
+        self.insertion_code = Some(insertion_code.into());
+        self
     }
 
     /// These labels with other label and author component identifiers.

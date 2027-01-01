@@ -98,7 +98,7 @@ const KNOWN: [(&str, &str); 61] = [
 
 impl Part {
     fn hydrogen_atoms(&self) -> usize {
-        (self.molecule.atom_ids())
+        (self.molecule.atom_indices())
             .filter(|&atom| self.is_attached_hydrogen(atom))
             .count()
     }

@@ -318,7 +318,7 @@ fn v3000_preserves_fixed_zero_hydrogens_without_changing_inferred_or_nonzero_cou
         // MOL represents these atom states without a radical assertion; it cannot
         // preserve the unspecified spin of under-coordinated bracket atoms.
         let original = molecule(source);
-        let ids = original.atom_ids().collect::<Vec<_>>();
+        let ids = original.atom_indices().collect::<Vec<_>>();
         let mut editor = original.edit();
         for id in ids {
             editor.atom_mut(id).unwrap().set_radical(None);

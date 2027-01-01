@@ -74,7 +74,7 @@ fn charge_adjusted_candidate_valence_does_not_change_carbocation_electron_count(
         let molecule = crate::test_fixtures::read_smiles(smiles).expect("carbocation parses");
         let perception = Perception::of(&molecule).expect("carbocation perceives");
         assert!(
-            molecule.atom_ids().all(|atom_id| {
+            molecule.atom_indices().all(|atom_id| {
                 perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.atom_is_aromatic(atom_id))
@@ -103,7 +103,7 @@ fn rdkit_candidate_elements_include_light_main_group_and_heavy_chalcogens() {
         let molecule = crate::test_fixtures::read_smiles(source).expect(source);
         let perception = Perception::of(&molecule).expect(source);
         assert!(
-            molecule.atom_ids().all(|atom| {
+            molecule.atom_indices().all(|atom| {
                 perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.atom_is_aromatic(atom))
@@ -112,7 +112,7 @@ fn rdkit_candidate_elements_include_light_main_group_and_heavy_chalcogens() {
             "atom mask for {source}"
         );
         assert!(
-            molecule.bond_ids().all(|bond| {
+            molecule.bond_indices().all(|bond| {
                 perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
@@ -140,7 +140,7 @@ fn exocyclic_electron_withdrawal_uses_all_neighbor_elements() {
     ] {
         let molecule = crate::test_fixtures::read_smiles(source).expect(source);
         let perception = Perception::of(&molecule).expect(source);
-        for atom in molecule.atom_ids() {
+        for atom in molecule.atom_indices() {
             assert_eq!(
                 perception
                     .aromaticity()
@@ -200,7 +200,7 @@ fn zero_electron_carbon_with_exocyclic_multiple_bond_is_vacant() {
     // radical count to one, then SetAromaticity in RDKit 2026.03.3.
     perceive_aromaticity(&molecule, &mut perception, &AromaticityOptions::default())
         .expect("aromaticity");
-    for atom in molecule.atom_ids() {
+    for atom in molecule.atom_indices() {
         assert_eq!(
             perception
                 .aromaticity()
@@ -236,7 +236,7 @@ fn zero_bond_contributes_to_rdkit_unsaturation_degree() {
     // RDKit's raw graph degree includes the zero-order bond. The resulting
     // explicit-valence-minus-degree is one, so the two double bonds do not
     // trigger the multiple-unsaturation exclusion and donate two electrons.
-    for atom in molecule.atom_ids() {
+    for atom in molecule.atom_indices() {
         assert_eq!(
             perception
                 .aromaticity()
@@ -244,7 +244,7 @@ fn zero_bond_contributes_to_rdkit_unsaturation_degree() {
             Some(atom != helium)
         );
     }
-    for bond in molecule.bond_ids() {
+    for bond in molecule.bond_indices() {
         assert_eq!(
             perception
                 .aromaticity()

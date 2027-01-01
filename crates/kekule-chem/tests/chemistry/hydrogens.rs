@@ -63,7 +63,7 @@ fn fixed_counts_are_known_without_perception_and_unknown_is_not_zero() {
     ] {
         let molecule = parse(source);
         let p = Perception::empty(&molecule);
-        let atom = molecule.atom_ids().next().unwrap();
+        let atom = molecule.atom_indices().next().unwrap();
         assert_eq!(p.implicit_hydrogens(atom), expected, "{source}");
         assert_eq!(p.total_hydrogens(atom), expected, "{source}");
         assert_eq!(molecule.explicit_hydrogens(atom).unwrap(), 0);
@@ -81,7 +81,7 @@ fn edits_invalidate_inference_and_preserve_fixed_counts() {
     for (source, after_edit, after_perception) in [("CC", None, 2), ("[CH3]C", Some(2), 2)] {
         let molecule = parse(source);
         let c = carbon(&molecule);
-        let bond = molecule.bond_ids().next().unwrap();
+        let bond = molecule.bond_indices().next().unwrap();
         let mut editor = molecule.into_editor();
         editor.set_bond_order(bond, BondOrder::Double).unwrap();
         assert_eq!(editor.explicit_hydrogens(c).unwrap(), 0);

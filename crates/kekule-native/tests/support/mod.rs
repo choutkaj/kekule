@@ -167,7 +167,7 @@ pub(crate) fn hierarchy_record(topology: &Topology) -> HierarchyRecord {
         chains: topology.chains().map(chain_record).collect(),
         residues: topology.residues().map(residue_record).collect(),
         atoms: topology
-            .atom_ids()
+            .atom_indices()
             .map(|atom| atom_record(topology, atom))
             .collect(),
     }

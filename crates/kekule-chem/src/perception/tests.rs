@@ -63,8 +63,8 @@ fn ring_membership_empty_and_linear_molecules_have_no_rings() {
         .map(|rings| rings.membership())
         .expect("rings installed")
         .clone();
-    assert!(empty_membership.ring_atom_ids().next().is_none());
-    assert!(empty_membership.ring_bond_ids().next().is_none());
+    assert!(empty_membership.ring_atom_indices().next().is_none());
+    assert!(empty_membership.ring_bond_indices().next().is_none());
 
     let mut chain = kekule_core::topology::TopologyEditor::new();
     let a = chain.add_atom(carbon()).expect("atom identifier capacity");
@@ -215,9 +215,12 @@ fn ring_membership_marks_triangle_atoms_and_bonds() {
         .expect("rings installed")
         .clone();
 
-    assert_eq!(sorted_atom_ids(membership.ring_atom_ids()), vec![a, b, c]);
     assert_eq!(
-        sorted_bond_ids(membership.ring_bond_ids()),
+        sorted_atom_ids(membership.ring_atom_indices()),
+        vec![a, b, c]
+    );
+    assert_eq!(
+        sorted_bond_ids(membership.ring_bond_indices()),
         vec![ab, bc, ca]
     );
 }
@@ -248,9 +251,12 @@ fn ring_membership_excludes_tail_from_ring() {
         .expect("rings installed")
         .clone();
 
-    assert_eq!(sorted_atom_ids(membership.ring_atom_ids()), vec![a, b, c]);
     assert_eq!(
-        sorted_bond_ids(membership.ring_bond_ids()),
+        sorted_atom_ids(membership.ring_atom_indices()),
+        vec![a, b, c]
+    );
+    assert_eq!(
+        sorted_bond_ids(membership.ring_bond_indices()),
         vec![ab, bc, ca]
     );
     assert!(!membership.atom_in_ring(tail));
@@ -293,11 +299,11 @@ fn ring_membership_handles_fused_rings_with_an_acyclic_tail() {
         .clone();
 
     assert_eq!(
-        sorted_atom_ids(membership.ring_atom_ids()),
+        sorted_atom_ids(membership.ring_atom_indices()),
         vec![a, b, c, d]
     );
     assert_eq!(
-        sorted_bond_ids(membership.ring_bond_ids()),
+        sorted_bond_ids(membership.ring_bond_indices()),
         vec![ab, bc, ca, cd, da]
     );
     assert!(!membership.bond_in_ring(linker));
@@ -313,7 +319,7 @@ fn ring_membership_ignores_deleted_bonds() {
     let ab = mol.add_bond(a, b, BondOrder::Single).expect("bond");
     let bc = mol.add_bond(b, c, BondOrder::Single).expect("bond");
     let ca = mol.add_bond(c, a, BondOrder::Single).expect("bond");
-    mol.delete_bond(ca).expect("bond should delete");
+    mol.remove_bond(ca).expect("bond should delete");
 
     let mol = mol.into_unchecked();
     let mut perception = Perception::empty(&mol);
@@ -361,9 +367,9 @@ fn discrete_chemical_perception_changes_only_perception_state() {
     let mut molecule =
         read_smiles("F[C@](Cl)(Br)c1cc[nH]c1").expect("heteroaromatic stereo fixture should parse");
 
-    let atom_ids = molecule.atom_ids().collect::<Vec<_>>();
+    let atom_ids = molecule.atom_indices().collect::<Vec<_>>();
     let annotated_atom = atom_ids[0];
-    let annotated_bond = molecule.bond_ids().next().expect("fixture bond");
+    let annotated_bond = molecule.bond_indices().next().expect("fixture bond");
     molecule
         .properties_mut()
         .owner_mut()

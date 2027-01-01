@@ -41,8 +41,8 @@ impl Structure {
     /// )?;
     /// let (pair, maps) = water.appended(&[moved.as_structure_view()])?;
     /// assert_eq!(pair.atom_count(), 2);
-    /// let atom = maps[0].atom(moved.topology().atom_ids().next().unwrap()).unwrap();
-    /// assert_eq!(pair.position(atom), moved.position(moved.topology().atom_ids().next().unwrap()));
+    /// let atom = maps[0].atom(moved.topology().atom_indices().next().unwrap()).unwrap();
+    /// assert_eq!(pair.position(atom), moved.position(moved.topology().atom_indices().next().unwrap()));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///

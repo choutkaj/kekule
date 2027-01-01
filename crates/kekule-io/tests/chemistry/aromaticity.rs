@@ -31,7 +31,7 @@ fn default_perception_matches_reference_aromaticity_regressions() {
                 == Some(true)
         };
         let atoms = molecule
-            .atom_ids()
+            .atom_indices()
             .filter(|&atom| aromatic(atom))
             .map(|atom| atom.index())
             .collect::<Vec<_>>();
@@ -101,7 +101,7 @@ fn standalone_aromaticity_uses_the_same_charged_hydrogen_rules_as_default_percep
     // This equivalent represented graph permits the sulfur hydrogen to be inferred.
     let standalone = protonated_thiophene_with_inferred_hydrogen();
     let represented = standalone.clone();
-    let sulfur = standalone.atom_ids().next().unwrap();
+    let sulfur = standalone.atom_indices().next().unwrap();
     let complete = Perception::of(&standalone).unwrap();
     assert_eq!(
         complete
@@ -229,7 +229,7 @@ fn aromatic_masks(
 ) -> (Vec<usize>, Vec<(usize, usize)>) {
     let aromaticity = perception.aromaticity().unwrap();
     let atoms = molecule
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| aromaticity.atom_is_aromatic(atom))
         .map(|atom| atom.index())
         .collect();

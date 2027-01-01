@@ -7,6 +7,7 @@ use crate::test_fixtures::{
 };
 use kekule_core::math::Point3;
 use kekule_core::topology::AtomIndex;
+use kekule_core::topology::Rewrite;
 use kekule_core::{
     molecule::{BondOrder, ImplicitHydrogens},
     stereo::{
@@ -50,7 +51,11 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_tetrahedral_stereo(
         other => panic!("expected tetrahedral stereo, found {other:?}"),
     }
 
-    let (mol, _, report) = crate::stereo::coordinates::materialize_coordinate_stereo(
+    let Rewrite {
+        topology: mol,
+        report,
+        ..
+    } = crate::stereo::coordinates::materialize_coordinate_stereo(
         &mol,
         &positions,
         &Default::default(),
@@ -108,7 +113,11 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_double_bond_stereo(
         other => panic!("expected double-bond stereo, found {other:?}"),
     }
 
-    let (mol, _, report) = crate::stereo::coordinates::materialize_coordinate_stereo(
+    let Rewrite {
+        topology: mol,
+        report,
+        ..
+    } = crate::stereo::coordinates::materialize_coordinate_stereo(
         &mol.snapshot().0,
         &positions,
         &Default::default(),
@@ -201,7 +210,11 @@ fn coordinate_stereo_does_not_duplicate_existing_represented_stereo() {
     )
     .expect("represented stereo should make coordinate inference a no-op");
     assert!(inferred.elements.is_empty());
-    let (mol, _, report) = crate::stereo::coordinates::materialize_coordinate_stereo(
+    let Rewrite {
+        topology: mol,
+        report,
+        ..
+    } = crate::stereo::coordinates::materialize_coordinate_stereo(
         &mol.snapshot().0,
         &positions,
         &Default::default(),
@@ -360,7 +373,11 @@ fn coordinate_stereo_reports_asserted_configurations_the_coordinates_contradict(
         ),
         ("axis", axis, axis_positions, axis_options),
     ] {
-        let (molecule, _, report) = crate::stereo::coordinates::materialize_coordinate_stereo(
+        let Rewrite {
+            topology: molecule,
+            report,
+            ..
+        } = crate::stereo::coordinates::materialize_coordinate_stereo(
             &molecule, &positions, &options,
         )
         .unwrap();

@@ -13,6 +13,7 @@ use kekule_core::diagnostics::EditErrorKind;
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::structure::Structure;
+use kekule_core::topology::ResidueLabels;
 use kekule_core::topology::{AtomIndex, ResidueIndex, Topology, TopologyEditor};
 use kekule_core::units::Length;
 use kekule_io::formats::StructureInterpretation;
@@ -105,10 +106,12 @@ fn add_backbone(draft: &mut Draft, added: Added<'_>) -> (ResidueIndex, AtomIndex
     let residue = editor
         .add_residue_after(
             added.previous,
-            added.name,
-            added.label,
-            Some(added.author.to_owned()),
-            added.insertion.map(str::to_owned),
+            ResidueLabels {
+                label_seq_id: added.label,
+                author_seq_id: Some(Into::into(added.author.to_owned())),
+                insertion_code: added.insertion.map(str::to_owned).map(Into::into),
+                ..ResidueLabels::new(added.name)
+            },
         )
         .unwrap();
     let [x, y, z] = added.place;
@@ -379,7 +382,7 @@ fn a_deleted_residue_leaves_its_position_unobserved_until_another_replaces_it() 
     let delete = |draft: &mut Draft| {
         let deleted = atoms(&draft.editor, threonine).into_iter();
         let deleted = deleted.map(|(atom, _)| atom).collect::<Vec<_>>();
-        draft.editor.delete_atoms(deleted).unwrap();
+        draft.editor.remove_atoms(deleted).unwrap();
     };
 
     let mut draft = Draft::of(source.structure());
@@ -437,7 +440,7 @@ fn selenomethionine(rebuilt: &[&str]) -> (Structure, StructureProvenance, i32) {
     let nitrogen = nitrogen.scaled(Length::from_nm(1.0).as_angstrom());
     let deleted = atoms(editor, other).into_iter().map(|(atom, _)| atom);
     let deleted = deleted.collect::<Vec<_>>();
-    editor.delete_atoms(deleted).unwrap();
+    editor.remove_atoms(deleted).unwrap();
     let mut previous = residue(source.topology(), "B", number - 1);
     for (name, shift) in rebuilt.iter().zip(0..) {
         let added = Added {
@@ -537,7 +540,7 @@ fn a_chain_built_anew_stays_its_instances_chain() {
     add_backbone(&mut draft, added);
     let deleted = atoms(&draft.editor, old).into_iter().map(|(atom, _)| atom);
     let deleted = deleted.collect::<Vec<_>>();
-    draft.editor.delete_atoms(deleted).unwrap();
+    draft.editor.remove_atoms(deleted).unwrap();
     let (edited, followed) = publish(&source, draft);
 
     let topology = edited.topology();
@@ -557,7 +560,7 @@ fn a_chain_built_anew_stays_its_instances_chain() {
     let old = residue(source.topology(), "B", 15);
     let deleted = atoms(&draft.editor, old).into_iter().map(|(atom, _)| atom);
     let deleted = deleted.collect::<Vec<_>>();
-    draft.editor.delete_atoms(deleted).unwrap();
+    draft.editor.remove_atoms(deleted).unwrap();
     let (_, followed) = publish(&source, draft);
     let entity = &followed.polymer_entities()[0];
     assert_eq!(entity.instances()[1].chain(), None);
@@ -646,7 +649,7 @@ fn a_provenance_that_names_what_a_structure_lacks_does_not_join_it() {
     let water = topology.molecules().last().unwrap();
     assert_eq!(water.class(), kekule_core::topology::MoleculeClass::Water);
     let fewer = edited(source.structure(), |editor| {
-        editor.delete_atoms(water.atoms().iter().copied()).unwrap();
+        editor.remove_atoms(water.atoms().iter().copied()).unwrap();
     });
     let error = SourcedStructure::from_parts(fewer, provenance.clone()).unwrap_err();
     assert_eq!(error.kind(), &EditErrorKind::MissingAtom(water.atoms()[0]));
@@ -666,7 +669,7 @@ fn a_provenance_that_names_what_a_structure_lacks_does_not_join_it() {
     let kept = topology.residue(kept).unwrap().chain().index();
     let dropped = residue(topology, "A", 141);
     let shorter = edited(source.structure(), |editor| {
-        for atom in topology.atom_ids() {
+        for atom in topology.atom_indices() {
             let Some(residue) = topology.residue_of(atom) else {
                 continue;
             };
@@ -685,7 +688,7 @@ fn a_provenance_that_names_what_a_structure_lacks_does_not_join_it() {
 
     // With every atom, and no chain.
     let bare = edited(source.structure(), |editor| {
-        for atom in topology.atom_ids() {
+        for atom in topology.atom_indices() {
             editor.set_atom_residue(atom, None).unwrap();
         }
     });

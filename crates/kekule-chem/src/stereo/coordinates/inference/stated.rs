@@ -12,7 +12,8 @@ use kekule_core::stereo::StereoElementKind;
 use kekule_core::stereo::StereoGroupId;
 use kekule_core::stereo::StereoGroupKind;
 use kekule_core::structure::Positions;
-use kekule_core::topology::{EditMap, Topology};
+use kekule_core::topology::Rewrite;
+use kekule_core::topology::Topology;
 
 /// What [`state_coordinate_stereo`] changed: inverted elements and
 /// contradicted groups by their IDs in the source molecule, created elements
@@ -39,7 +40,7 @@ pub struct CoordinateStereoStatement {
 }
 
 /// Restates the represented stereo of `molecule` as the coordinates show it,
-/// in a new topology returned with its [`EditMap`] from `molecule`,
+/// in a new topology,
 /// keeping every assertion and enhanced stereo group:
 ///
 /// - A specified element the coordinates contradict is inverted when it is
@@ -70,7 +71,7 @@ pub fn state_coordinate_stereo(
     molecule: &Topology,
     positions: &Positions,
     options: &CoordinateStereoOptions,
-) -> Result<(Topology, EditMap, CoordinateStereoStatement), ChemistryError> {
+) -> Result<Rewrite<CoordinateStereoStatement>, ChemistryError> {
     // Validates the molecule and the positions.
     let inferred = infer_coordinate_stereo(molecule, positions, options)?;
     let source = MoleculePositions::new(molecule, positions);
@@ -138,15 +139,15 @@ pub fn state_coordinate_stereo(
         .validate_stereo()
         .map_err(crate::stereo::cleanup::error::invalid_stereo)?;
     let (published, map, ids) = publish_stereo_edit(staged)?;
-    Ok((
-        published,
-        map,
-        CoordinateStereoStatement {
+    Ok(Rewrite {
+        topology: published,
+        edit_map: map,
+        report: CoordinateStereoStatement {
             inverted_elements: inverted,
             created_elements: created_elements.into_iter().filter_map(ids).collect(),
             contradicted_groups,
         },
-    ))
+    })
 }
 
 /// `kind` with the opposite configuration; `None` when it has none.

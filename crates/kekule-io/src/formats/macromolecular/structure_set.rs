@@ -64,7 +64,7 @@ pub(super) fn interpret_models(
             None => in_model(error, selected[0].clone()),
         };
         let source = source(&options).map_err(failed)?;
-        let policy = policy.unwrap_or(&options.altloc_policy);
+        let policy = policy.unwrap_or(&options.altlocs);
         prepared.push(
             PreparedSource::new(source, policy, options.cancellation.clone()).map_err(failed)?,
         );

@@ -340,7 +340,7 @@ fn unique_molecule_charges_expand_to_interleaved_molecules() {
     };
     let charges = charges::assign(&model, Arc::clone(&topology)).unwrap();
     assert_eq!(model.calls.get(), 2);
-    for atom in topology.atom_ids() {
+    for atom in topology.atom_indices() {
         let molecule = topology.molecule_of(atom).unwrap();
         let size = molecule.atom_count();
         let mean = (0..size).map(|i| i as f64).sum::<f64>() / size as f64 / 1000.0;

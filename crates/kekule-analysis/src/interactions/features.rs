@@ -567,7 +567,7 @@ impl Local {
     fn classify(molecule: Perceived<'_>, perceived: bool) -> Self {
         let aromaticity = molecule.perception().aromaticity();
         let sites = molecule
-            .atom_ids()
+            .atom_indices()
             .map(|id| {
                 let atom = molecule.atom(id).expect("listed atoms are live");
                 let mut heavy = Vec::new();

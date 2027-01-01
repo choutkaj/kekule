@@ -49,7 +49,7 @@ fn descriptors(
     let molecule = interpretation.topology();
     assert_eq!(molecule.molecule_count(), 1, "one molecule");
     let names = molecule
-        .atom_ids()
+        .atom_indices()
         .map(|atom| (atom, molecule.label_atom_name(atom).unwrap().to_owned()))
         .collect::<BTreeMap<_, _>>();
     let mut perception = Perception::of(molecule).unwrap();
@@ -342,7 +342,7 @@ fn the_structure_is_one_residue_with_dictionary_names() {
     assert_eq!(residue.name(), "ATP");
     assert_eq!(residue.label_seq_id(), Some(1));
     assert_eq!(residue.atoms().len(), component.atoms().len());
-    for (site, atom) in topology.atom_ids().zip(component.atoms()) {
+    for (site, atom) in topology.atom_indices().zip(component.atoms()) {
         assert_eq!(topology.residue_of(site).unwrap().index(), residue.index());
         assert_eq!(topology.label_atom_name(site), Some(atom.name()));
         assert_eq!(topology.author_atom_name(site), Some(atom.name()));
@@ -360,7 +360,7 @@ fn the_structure_is_one_residue_with_dictionary_names() {
     assert_eq!(hydrogens, 16);
     let perception = Perception::of(molecule).unwrap();
     assert!(molecule
-        .atom_ids()
+        .atom_indices()
         .all(|atom| perception.implicit_hydrogens(atom) == Some(0)));
 }
 
@@ -376,7 +376,7 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
     let issues = seen(&atp, &model);
     assert_eq!(issues.len(), phosphorus.len());
     assert!(phosphorus.iter().all(|issue| issues.contains(issue)));
-    let first = model.topology().atom_ids().next().unwrap();
+    let first = model.topology().atom_indices().next().unwrap();
     assert_close(
         model.structure().position(first),
         atp.atoms()[0].position(ComponentCoordinates::Model),
@@ -443,7 +443,12 @@ fn heme_is_one_molecule_with_dative_iron_bonds() {
     assert_eq!(topology.molecule_count(), 1);
     let molecule = topology;
     assert_eq!(molecule.atom_count(), 75);
-    let atom_id = |name: &str| molecule.atom_ids().nth(heme.atom(name).unwrap().0).unwrap();
+    let atom_id = |name: &str| {
+        molecule
+            .atom_indices()
+            .nth(heme.atom(name).unwrap().0)
+            .unwrap()
+    };
     for nitrogen in ["NA", "NB", "NC", "ND"] {
         let bond = molecule
             .bond_between(atom_id("FE"), atom_id(nitrogen))

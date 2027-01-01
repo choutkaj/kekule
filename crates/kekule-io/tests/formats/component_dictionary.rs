@@ -828,7 +828,7 @@ fn a_ketone_bound_to_a_serine_is_a_hemiketal() {
     let perception = Perception::of(structure.topology()).unwrap();
     let topology = Perceived::new(structure.topology(), &perception).unwrap();
     let hydroxyl = topology
-        .atom_ids()
+        .atom_indices()
         .find(|&atom| {
             name_of(&topology, atom) == "O" && topology.residue_of(atom).unwrap().name() == "ACN"
         })

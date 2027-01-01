@@ -17,7 +17,7 @@ fn detected_with_options(smiles: &str, options: RotatableBondOptions) -> Vec<Bon
     let molecule = read_smiles(smiles).expect("rotatable-bond test SMILES should interpret");
     descriptors::rotatable_bonds_with(&molecule, &options)
         .unwrap()
-        .bond_ids()
+        .bond_indices()
         .to_vec()
 }
 
@@ -75,7 +75,7 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
     assert_eq!(
         descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT)
             .unwrap()
-            .bond_ids(),
+            .bond_indices(),
         expected
     );
 
@@ -85,7 +85,7 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
     assert_eq!(
         descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT)
             .unwrap()
-            .bond_ids(),
+            .bond_indices(),
         expected
     );
 }

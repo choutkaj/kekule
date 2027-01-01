@@ -127,7 +127,7 @@ fn add_hydrogens_is_transactional_for_missing_perception_and_resource_limits() {
 #[test]
 fn add_and_remove_hydrogens_round_trip_methane_semantics() {
     let (mut molecule, perception) = perceived_smiles("C");
-    let carbon = molecule.atom_ids().next().expect("carbon");
+    let carbon = molecule.atom_indices().next().expect("carbon");
     let added =
         kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).expect("add hydrogens");
     let perception = perceive(&molecule).expect("re-perceive explicit methane");
@@ -367,7 +367,7 @@ fn hydrogen_collapse_preserves_a_double_bond_with_only_hydrogen_references() {
 #[test]
 fn add_hydrogens_materializes_perceived_counts() {
     let (mut molecule, perception) = perceived_smiles("C");
-    let carbon = molecule.atom_ids().next().expect("carbon");
+    let carbon = molecule.atom_indices().next().expect("carbon");
     assert_eq!(perception.implicit_hydrogens(carbon), Some(4));
 
     let report = kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception)
@@ -453,7 +453,7 @@ fn added_hydrogens_use_ordinary_atom_defaults_and_do_not_expand_again() {
 #[test]
 fn fixed_only_materializes_bracket_counts_without_inferred_hydrogens() {
     let (mut molecule, perception) = perceived_smiles("[CH3]");
-    let carbon = molecule.atom_ids().next().expect("carbon");
+    let carbon = molecule.atom_indices().next().expect("carbon");
     let report = kekule_chem::hydrogens::add_hydrogens_with(
         &mut molecule,
         &perception,

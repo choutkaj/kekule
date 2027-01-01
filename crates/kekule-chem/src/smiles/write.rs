@@ -70,7 +70,7 @@ pub(super) fn write_source_order_emission(
     let order_neighbors = |neighbors: &mut [(BondIndex, SmilesBondOrder, AtomIndex)]| {
         neighbors.sort_by_key(|&(bond, order, atom)| (continuation_key(&rings, bond, order), atom));
     };
-    let root = mol.atom_ids().next().expect("a molecule is nonempty");
+    let root = mol.atom_indices().next().expect("a molecule is nonempty");
     let plan = plan_smiles_component(mol, root, style, order_neighbors)?;
     let stereo = (mode == StereoWriteMode::Encode)
         .then(|| SmilesStereoWriteContext::new(&mol, AtomIndex::index))
