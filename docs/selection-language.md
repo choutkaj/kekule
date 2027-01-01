@@ -10,6 +10,20 @@ structure into a `topology::AtomSelection`.
 The API lives in [`kekule::select`](../crates/kekule-analysis/src/select/mod.rs); the
 implementation is in [`select`](../crates/kekule-analysis/src/select/mod.rs).
 
+`select::atoms` does it in one call, and perceives the topology when a term
+reads chemistry (`aromatic`, `ring`, `smarts`). It takes a topology, or a
+structure, geometry, or frame when terms read coordinates:
+
+```rust
+use kekule::select;
+
+let alpha_carbons = select::atoms(&topology, "protein and name CA")?;
+let pocket = select::atoms(&structure, "protein and within 5 of ligand")?;
+```
+
+Parse once and evaluate with options to reuse an expression, supply a
+perception or a host resolver:
+
 ```rust
 use kekule::select::{self, SelectEvaluateOptions, SelectParseOptions};
 

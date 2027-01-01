@@ -104,9 +104,7 @@ pub fn assemble(
         if chains.is_empty() || generator.operations.is_empty() {
             continue;
         }
-        let selection =
-            AtomSelection::for_chains(Arc::clone(&topology), chains.iter().map(|(id, _)| *id))
-                .map_err(|source| error::build_failure(&assembly.id, source))?;
+        let selection = topology.select_chains(|chain| listed.contains(chain.label_id()));
         if selection.is_empty() {
             continue;
         }

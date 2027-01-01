@@ -9,7 +9,7 @@ use kekule::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::{Geometry, StructureSet};
 use kekule::structure::{Positions, Structure, StructureView};
-use kekule::topology::{AtomIndex, AtomSelection, Topology};
+use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Time;
 use kekule_mm::openff::{ForceField, ParameterizedTopology};
 use kekule_mm::{ForceFieldErrorKind, MmPotential, MmSystemErrorKind};
@@ -451,9 +451,7 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
     let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let structure = structure(&topology);
     // The second molecule moves; the first stays fixed but still interacts.
-    let moving = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
-        topology.molecule_of(atom).unwrap().index() == 1
-    });
+    let moving = topology.select_atoms(|atom, _| topology.molecule_of(atom).unwrap().index() == 1);
     let options = MinimizeOptions {
         gradient_tolerance: 1e-3,
         max_iterations: 5_000,

@@ -61,8 +61,110 @@ use kekule_core::topology::{AtomSelection, Topology};
 
 pub use ast::HostTermKind;
 
-#[cfg(doc)]
 use crate::diagnostics::AnalysisErrorKind;
+
+/// What [`atoms`] selects in: a topology, whose terms read only it, or a
+/// structure, a geometry of a set, or a trajectory frame, whose spatial and
+/// site terms read its coordinates too.
+pub trait SelectionSource: sealed::Sealed {}
+
+impl SelectionSource for Topology {}
+impl SelectionSource for Arc<Topology> {}
+impl SelectionSource for kekule_core::structure::Structure {}
+impl SelectionSource for StructureView<'_> {}
+
+mod sealed {
+    use kekule_core::structure::{Structure, StructureView};
+    use kekule_core::topology::Topology;
+    use std::sync::Arc;
+
+    /// The topology a source selects in, and its coordinates when it has them.
+    pub trait Sealed {
+        fn selection_target(&self) -> (&Topology, Option<StructureView<'_>>);
+    }
+
+    impl Sealed for Topology {
+        fn selection_target(&self) -> (&Topology, Option<StructureView<'_>>) {
+            (self, None)
+        }
+    }
+
+    impl Sealed for Arc<Topology> {
+        fn selection_target(&self) -> (&Topology, Option<StructureView<'_>>) {
+            (self, None)
+        }
+    }
+
+    impl Sealed for Structure {
+        fn selection_target(&self) -> (&Topology, Option<StructureView<'_>>) {
+            (self.topology(), Some(self.as_structure_view()))
+        }
+    }
+
+    impl Sealed for StructureView<'_> {
+        fn selection_target(&self) -> (&Topology, Option<StructureView<'_>>) {
+            (self.topology(), Some(*self))
+        }
+    }
+}
+
+/// The atoms of `source` that `text` selects, in one call: it parses the
+/// text, perceives the topology when a term reads chemistry (`aromatic`,
+/// `ring`, `smarts`), and evaluates. `source` is a topology, or a structure
+/// or other view for terms that read coordinates (`within`, `bfactor`,
+/// `occupancy`).
+///
+/// [`parse`] and [`SelectionExpr::evaluate_with`] do the same in steps, for
+/// text evaluated many times, host terms, or a perception the caller keeps.
+///
+/// ```
+/// use kekule::select;
+/// let topology = kekule::smiles::read("c1ccccc1CO.O")?;
+/// let ring = select::atoms(&topology, "aromatic and not water")?;
+/// assert_eq!(ring.len(), 6);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// [`AnalysisErrorKind::SelectionText`] when the text does not parse, with
+/// the parse error as the source; [`AnalysisErrorKind::Perception`] when the
+/// text reads chemistry and perceiving the topology fails; and the errors of
+/// [`SelectionExpr::evaluate_structure`], including
+/// [`AnalysisErrorKind::RequiresStructure`] for a coordinate term on a
+/// topology.
+pub fn atoms(
+    source: &(impl SelectionSource + ?Sized),
+    text: &str,
+) -> Result<AtomSelection, AnalysisError> {
+    let expression = parse(text).map_err(|error| {
+        AnalysisError::new(
+            AnalysisErrorKind::SelectionText,
+            "Cannot read the selection text.",
+        )
+        .with_source(error)
+    })?;
+    let (topology, view) = sealed::Sealed::selection_target(source);
+    let perception = if expression.reads_chemistry() {
+        Some(Perception::perceive(topology).map_err(|error| {
+            AnalysisError::new(
+                AnalysisErrorKind::Perception,
+                "Cannot perceive the chemistry the selection reads.",
+            )
+            .with_source(error)
+        })?)
+    } else {
+        None
+    };
+    let options = SelectEvaluateOptions {
+        perception: perception.as_ref(),
+        ..SelectEvaluateOptions::default()
+    };
+    match view {
+        Some(view) => expression.evaluate_structure_with(&view, &options),
+        None => expression.evaluate_with(topology, &options),
+    }
+}
 
 /// Default [`SelectParseOptions::max_input_bytes`]: 64 KiB.
 const DEFAULT_SELECT_MAX_INPUT_BYTES: usize = 64 * 1024;
@@ -198,6 +300,26 @@ impl SelectionExpr {
         let view = structure.as_structure_view();
         let topology = view.shared_topology();
         eval::Evaluator::new(self, &topology, Some(view), options).run()
+    }
+
+    /// Whether a term reads perceived chemistry: `aromatic`, `ring`, or
+    /// `smarts`.
+    fn reads_chemistry(&self) -> bool {
+        fn visit(node: &ast::Node) -> bool {
+            match &node.kind {
+                ast::NodeKind::Flag(flag) => matches!(flag, ast::Flag::Aromatic | ast::Flag::Ring),
+                ast::NodeKind::Smarts(_) => true,
+                ast::NodeKind::And(operands) | ast::NodeKind::Or(operands) => {
+                    operands.iter().any(visit)
+                }
+                ast::NodeKind::Not(inner)
+                | ast::NodeKind::Bonded(inner)
+                | ast::NodeKind::Expand { inner, .. } => visit(inner),
+                ast::NodeKind::Within { reference, .. } => visit(&reference.root),
+                _ => false,
+            }
+        }
+        visit(&self.root)
     }
 
     /// The host terms of the expression in text order, for applications that

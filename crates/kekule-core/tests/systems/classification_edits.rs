@@ -14,7 +14,8 @@ fn molecule_subset(
     source: &Arc<Topology>,
     molecules: impl IntoIterator<Item = usize>,
 ) -> Result<Topology, Box<dyn std::error::Error>> {
-    let selection = AtomSelection::for_molecules(Arc::clone(source), molecules)?;
+    let molecules = molecules.into_iter().collect::<Vec<_>>();
+    let selection = source.select_molecules(|molecule| molecules.contains(&molecule.index()));
     Ok(source.subset(&selection)?.0)
 }
 
@@ -23,7 +24,8 @@ fn molecule_complement(
     source: &Arc<Topology>,
     molecules: impl IntoIterator<Item = usize>,
 ) -> Result<Topology, Box<dyn std::error::Error>> {
-    let selection = AtomSelection::for_molecules(Arc::clone(source), molecules)?.complement();
+    let molecules = molecules.into_iter().collect::<Vec<_>>();
+    let selection = source.select_molecules(|molecule| !molecules.contains(&molecule.index()));
     Ok(source.subset(&selection)?.0)
 }
 

@@ -359,9 +359,7 @@ fn predicates_and_graph_expansion_respect_membership_and_molecule_boundaries() {
     let top = topology();
     let first =
         |topology: &Topology, atom: AtomIndex| topology.molecule_of(atom).unwrap().index() == 0;
-    let oxygen = AtomSelection::from_predicate(Arc::clone(&top), |_, _, atom| {
-        atom.element().symbol() == "O"
-    });
+    let oxygen = top.select_atoms(|_, atom| atom.element().symbol() == "O");
     assert_eq!(oxygen, atoms(&top, 0b100100));
     assert_eq!(
         oxygen.filter(|topology, atom, _| first(topology, atom)),

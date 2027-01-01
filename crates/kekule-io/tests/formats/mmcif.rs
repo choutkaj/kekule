@@ -1173,10 +1173,9 @@ fn mmcif_1ake_preserves_declared_sequence_and_polymer_connectivity() {
     assert_eq!(a.topology(), b.topology());
     assert_eq!(a.structure().positions(), b.structure().positions());
     assert_eq!(a.structure().properties(), b.structure().properties());
-    let protein = kekule_core::topology::AtomSelection::for_molecule_classes(
-        a.structure().shared_topology(),
-        [kekule_core::topology::MoleculeClass::Protein],
-    );
+    let protein = a.structure().topology().select_molecules(|molecule| {
+        molecule.class() == kekule_core::topology::MoleculeClass::Protein
+    });
     assert_eq!(protein.indices().len(), 3312);
     assert_eq!(a.structure().occupancies(), b.structure().occupancies());
     assert_eq!(a.structure().b_factors(), b.structure().b_factors());

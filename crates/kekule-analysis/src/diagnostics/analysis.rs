@@ -142,8 +142,12 @@ pub enum AnalysisErrorKind {
         /// The side without a polymer chain.
         side: CorrespondenceSide,
     },
-    /// Perceiving the hydrogen counts a symmetry search needs failed; see the source.
+    /// Perceiving the topology failed: the hydrogen counts a symmetry search
+    /// needs, or the chemistry that selection text reads; see the source.
     Perception,
+    /// Selection text does not parse; the source is the parse error, with
+    /// its place in the text.
+    SelectionText,
     /// An atom's hydrogen count is unknown even after perception.
     UnknownHydrogenCount(UnknownHydrogenCount),
     /// Fewer atoms were selected than a rigid fit needs.

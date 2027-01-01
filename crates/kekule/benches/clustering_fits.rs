@@ -19,7 +19,6 @@ use kekule::clustering::{
 use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::structure::{Geometry, Positions, StructureSet};
-use kekule::topology::AtomSelection;
 use kekule::units::Length;
 
 /// Geometries when none are requested.
@@ -49,7 +48,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .interpret()?
         .into_structure();
     let topology = structure.shared_topology();
-    let atoms = AtomSelection::for_label_atom_names(topology.clone(), ["CA"]);
+    let atoms = topology.select_atoms(|atom, _| topology.label_atom_name(atom) == Some("CA"));
     let points = structure
         .positions()
         .values()

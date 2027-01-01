@@ -274,9 +274,7 @@ fn a_dative_bond_to_a_metal_keeps_hydrogen_counts() {
     let mut editor = source.edit();
     editor.remove_atom(handle(&editor, 1)).unwrap();
     assert_eq!(fixed_counts(&published(editor)), ligands);
-    let without_metal = AtomSelection::from_predicate(Arc::clone(&source), |_, _, atom| {
-        atom.element().symbol() != "Pt"
-    });
+    let without_metal = source.select_atoms(|_, atom| atom.element().symbol() != "Pt");
     let (subset, _) = source.subset(&without_metal).unwrap();
     assert_eq!(fixed_counts(&subset), ligands);
     Perception::perceive(&subset).unwrap();

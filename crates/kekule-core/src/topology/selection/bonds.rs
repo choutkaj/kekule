@@ -119,10 +119,16 @@ impl BondSelection {
         topology: impl Into<Arc<Topology>>,
         molecules: impl IntoIterator<Item = usize>,
     ) -> Result<Self, EditError> {
-        Ok(
-            AtomSelection::for_molecules(topology, molecules)?
-                .to_bonds(BondSelectionMode::Internal),
-        )
+        let topology = topology.into();
+        let mut selected = vec![false; topology.molecule_count()];
+        for molecule in molecules {
+            *selected
+                .get_mut(molecule)
+                .ok_or_else(|| EditError::molecule_not_in_topology(molecule))? = true;
+        }
+        Ok(topology
+            .select_molecules(|molecule| selected[molecule.index()])
+            .to_bonds(BondSelectionMode::Internal))
     }
 
     /// Selects bonds satisfying a predicate, in order. The predicate sees the
