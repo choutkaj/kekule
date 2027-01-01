@@ -605,3 +605,45 @@ fn v3000_repeated_group_ids_preserve_one_relation() {
         }
     }
 }
+
+#[test]
+fn stereo_read_from_coordinates_writes_where_hydrogens_are_inferred() {
+    use kekule_chem::stereo::coordinates::{
+        materialize_coordinate_stereo, CoordinateStereoOptions,
+    };
+
+    // A structure source states no hydrogens, so its stereocenter keeps an
+    // inferred count after its configuration is read from the coordinates.
+    let points = [
+        Point3::new(0.14, 0.0, 0.0),
+        Point3::new(0.0, 0.0, 0.05),
+        Point3::new(-0.07, 0.12, 0.0),
+        Point3::new(-0.07, -0.12, 0.0),
+    ];
+    let source = Structure::new(
+        read_smiles("NC(C)O").unwrap(),
+        kekule_core::structure::Positions::from_nm(points).unwrap(),
+    )
+    .unwrap();
+    let rewrite = materialize_coordinate_stereo(
+        source.topology(),
+        source.positions(),
+        &CoordinateStereoOptions::default(),
+    )
+    .unwrap();
+    let stereo = source
+        .edited(rewrite.topology, &rewrite.edit_map, &[])
+        .unwrap();
+    let center = stereo.topology().atom(AtomIndex::new(1)).unwrap();
+    assert!(center.hydrogens().is_inferred());
+    assert_eq!(stereo.topology().stereo_elements().count(), 1);
+
+    let (written, _) = molfile::write(&stereo).expect("the center is written");
+    let read = read_molfile(&written).unwrap();
+    let (_, expected) = stereo.topology().stereo_elements().next().unwrap();
+    let (_, actual) = read
+        .stereo_elements()
+        .next()
+        .expect("the stereo is read back");
+    assert_eq!(actual.kind, expected.kind);
+}

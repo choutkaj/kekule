@@ -28,12 +28,12 @@ pub(super) fn residue_class(residue: ResidueView<'_>) -> ResidueClass {
     let atoms = residue
         .atoms()
         .iter()
-        .filter_map(|&atom| topology.atom(atom))
+        .filter_map(|&atom| topology.atom(atom).map(|value| (atom, value)))
         .collect::<Vec<_>>();
-    if atoms.len() == 1 && (atoms[0].formal_charge != 0 || is_ion(&component)) {
+    if atoms.len() == 1 && (atoms[0].1.formal_charge != 0 || is_ion(&component)) {
         return ResidueClass::Ion;
     }
-    if is_explicit_water_atoms(&atoms) {
+    if is_water_atoms(topology, &atoms, false) {
         return ResidueClass::Water;
     }
     ResidueClass::Other
@@ -74,12 +74,14 @@ fn infer_molecule_class(molecule: Molecule<'_>) -> Option<MoleculeClass> {
     }
     let payloads = atoms
         .iter()
-        .map(|&atom| topology.atom(atom).expect("molecule atoms are live"))
+        .map(|&atom| (atom, topology.atom(atom).expect("molecule atoms are live")))
         .collect::<Vec<_>>();
-    if is_explicit_water_atoms(&payloads) {
+    // A molecule outside any hierarchy, as a SMILES record builds, states
+    // its hydrogens by declaration or by valence alone.
+    if is_water_atoms(topology, &payloads, touched_residues.is_empty()) {
         return Some(MoleculeClass::Water);
     }
-    if payloads.len() == 1 && payloads[0].formal_charge != 0 {
+    if payloads.len() == 1 && payloads[0].1.formal_charge != 0 {
         return Some(MoleculeClass::Ion);
     }
     // A metal ion with the waters it coordinates, as in hexaaquamagnesium,
@@ -162,25 +164,45 @@ fn infer_molecule_class(molecule: Molecule<'_>) -> Option<MoleculeClass> {
     None
 }
 
-fn is_explicit_water_atoms(atoms: &[&Atom]) -> bool {
+/// Whether these atoms are one water: one oxygen, hydrogen atoms or
+/// hydrogens the oxygen declares, and nothing else. With `infer_hydrogens`,
+/// the hydrogens the valence model infers for the oxygen count too, so `O`
+/// from SMILES is water, as `[OH2]` and `[H]O[H]` are. Atoms placed in a
+/// residue are classed by its component identifier instead, so inferring
+/// there would make every lone oxygen of a structure water.
+fn is_water_atoms(
+    topology: &super::Topology,
+    atoms: &[(AtomIndex, &Atom)],
+    infer_hydrogens: bool,
+) -> bool {
     let oxygen_count = atoms
         .iter()
-        .filter(|atom| atom.element.atomic_number() == 8)
+        .filter(|(_, atom)| atom.element.atomic_number() == 8)
         .count();
     let graph_hydrogens = atoms
         .iter()
-        .filter(|atom| atom.element.atomic_number() == 1)
+        .filter(|(_, atom)| atom.element.atomic_number() == 1)
         .count();
-    let declared_hydrogens = atoms
+    let oxygen_hydrogens = atoms
         .iter()
-        .filter(|atom| atom.element.atomic_number() == 8)
-        .map(|atom| usize::from(atom.hydrogens.represented_count()))
+        .filter(|(_, atom)| atom.element.atomic_number() == 8)
+        .map(|&(index, atom)| usize::from(hydrogen_count(topology, index, atom, infer_hydrogens)))
         .sum::<usize>();
     oxygen_count == 1
         && atoms
             .iter()
-            .all(|atom| matches!(atom.element.atomic_number(), 1 | 8))
-        && graph_hydrogens + declared_hydrogens == 2
+            .all(|(_, atom)| matches!(atom.element.atomic_number(), 1 | 8))
+        && graph_hydrogens + oxygen_hydrogens == 2
+}
+
+/// An atom's implicit hydrogens: its fixed count, else, where the caller
+/// infers, the count the valence model gives it without a perception.
+fn hydrogen_count(topology: &super::Topology, index: AtomIndex, atom: &Atom, infer: bool) -> u8 {
+    if infer && atom.hydrogens.is_inferred() {
+        crate::molecule::valence_model::rdkit_inferred_hydrogen_count(topology, index, atom)
+    } else {
+        atom.hydrogens.represented_count()
+    }
 }
 
 fn component_has_at_least(

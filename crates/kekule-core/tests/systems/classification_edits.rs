@@ -130,6 +130,13 @@ fn oxygen() -> Topology {
     editor.finish().unwrap().0
 }
 
+/// One carbon atom, in no hierarchy: a small molecule by any evidence.
+fn carbon() -> Topology {
+    let mut editor = TopologyEditor::new();
+    editor.add_atom(atom("C")).unwrap();
+    editor.finish().unwrap().0
+}
+
 /// Appends an oxygen, in a residue of its own named `component` when one is
 /// given, and returns its atom.
 fn add_oxygen(editor: &mut TopologyEditor, component: Option<&str>) -> AtomIndex {
@@ -159,6 +166,8 @@ fn copies_of_one_unique_molecule_are_classed_by_their_own_evidence() {
         vec![ResidueClass::Water, ResidueClass::Ion]
     );
 
+    // An oxygen in no residue states its hydrogens by valence, so it is
+    // water by its atoms alone, as the one named `HOH` is by its name.
     let mut editor = TopologyEditor::new();
     add_oxygen(&mut editor, None);
     add_oxygen(&mut editor, Some("HOH"));
@@ -166,7 +175,16 @@ fn copies_of_one_unique_molecule_are_classed_by_their_own_evidence() {
     assert_eq!(result.unique_molecules().len(), 1);
     assert_eq!(
         classes(&result),
-        [MoleculeClass::SmallMolecule, MoleculeClass::Water]
+        [MoleculeClass::Water, MoleculeClass::Water]
+    );
+
+    let mut editor = TopologyEditor::new();
+    editor.append(&carbon()).unwrap();
+    add_oxygen(&mut editor, Some("NA"));
+    let (result, _) = editor.finish().unwrap();
+    assert_eq!(
+        classes(&result),
+        [MoleculeClass::SmallMolecule, MoleculeClass::Ion]
     );
 }
 
@@ -228,7 +246,7 @@ fn no_op_property_and_append_edits_keep_untouched_classes() {
         water_classes(&source)
     );
     let mut editor = source.edit();
-    editor.append(&oxygen()).unwrap();
+    editor.append(&carbon()).unwrap();
     let (appended, _) = editor.finish().unwrap();
     assert_eq!(water_classes(&appended), water_classes(&source));
     assert_eq!(
@@ -239,7 +257,7 @@ fn no_op_property_and_append_edits_keep_untouched_classes() {
 
 #[test]
 fn hierarchy_edits_reinfer_source_molecule_classes_and_preserve_shared_snapshot() {
-    let source = Arc::new(oxygen());
+    let source = Arc::new(carbon());
     let mut editor = source.edit();
     let atom = editor.atom_indices().next().unwrap();
     let chain = editor.add_chain("A", None).unwrap();
@@ -260,7 +278,29 @@ fn hierarchy_edits_reinfer_source_molecule_classes_and_preserve_shared_snapshot(
     editor
         .set_residue_component_ids(residue, Some("UNK".into()), None)
         .unwrap();
-    assert_eq!(editor.finish().unwrap().0, water("UNK"));
+    let renamed = editor.finish().unwrap().0;
+    assert_eq!(
+        water_classes(&renamed),
+        (MoleculeClass::SmallMolecule, ResidueClass::Other)
+    );
+    assert_eq!(renamed, carbon_in_residue("HOH", "UNK"));
+}
+
+/// One carbon in a residue named `name`, whose label component is `label`.
+fn carbon_in_residue(name: &str, label: &str) -> Topology {
+    let mut editor = TopologyEditor::new();
+    let atom = editor
+        .append(&carbon())
+        .unwrap()
+        .atom(AtomIndex::new(0))
+        .unwrap();
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor.add_residue(chain, name).unwrap();
+    editor.set_atom_residue(atom, Some(residue)).unwrap();
+    editor
+        .set_residue_component_ids(residue, Some(label.into()), None)
+        .unwrap();
+    editor.finish().unwrap().0
 }
 
 #[test]

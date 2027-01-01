@@ -109,3 +109,36 @@ fn per_class_values_expand_to_every_atom_in_atom_order() {
     let error = unique.expand_atom_values(&topology, &missing).unwrap_err();
     assert_eq!(error.to_string(), "There is 1 molecule instead of 2.");
 }
+
+#[test]
+fn water_is_classified_as_water_however_its_hydrogens_are_written() {
+    use kekule_core::topology::MoleculeClass;
+
+    for smiles in ["O", "[OH2]", "[H]O[H]", "[2H]O[2H]"] {
+        let topology = kekule_chem::smiles::read(smiles).unwrap();
+        assert_eq!(
+            topology.molecule(0).unwrap().class(),
+            MoleculeClass::Water,
+            "{smiles}"
+        );
+    }
+    // Neither a hydroxide nor an oxygen that carries something else is water.
+    for smiles in ["[OH-]", "[O]", "CO", "OO"] {
+        let topology = kekule_chem::smiles::read(smiles).unwrap();
+        assert_ne!(
+            topology.molecule(0).unwrap().class(),
+            MoleculeClass::Water,
+            "{smiles}"
+        );
+    }
+    // In a mixture each component is classed on its own.
+    let mixture = kekule_chem::smiles::read("CC(=O)Oc1ccccc1C(=O)O.O.[Na+]").unwrap();
+    assert_eq!(
+        mixture.molecules().map(|m| m.class()).collect::<Vec<_>>(),
+        [
+            MoleculeClass::SmallMolecule,
+            MoleculeClass::Water,
+            MoleculeClass::Ion
+        ]
+    );
+}

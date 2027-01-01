@@ -1,8 +1,8 @@
 use kekule_core::molecule::{Atom, Element};
 use kekule_core::topology::ResidueLabels;
 use kekule_core::topology::{
-    AtomIndex, ChainIndex, ChainView, HierarchyIdKind, MoleculeClass, ResidueIndex, ResidueView,
-    TopologyEditor,
+    AtomIndex, ChainIndex, ChainView, HierarchyIdKind, MoleculeClass, ResidueClass, ResidueIndex,
+    ResidueView, TopologyEditor,
 };
 
 fn atom(symbol: &str) -> Atom {
@@ -93,10 +93,19 @@ fn editor_hierarchy_membership_stays_aligned_during_bulk_assembly_and_membership
     };
     assert_eq!(placed(&topology), 256);
     assert_eq!(topology.residues().count(), 256);
+    // Every oxygen is a water by its atoms alone; those still placed are
+    // also waters by their residue.
     assert_eq!(
         topology
             .molecules()
             .filter(|m| m.class() == MoleculeClass::Water)
+            .count(),
+        512
+    );
+    assert_eq!(
+        topology
+            .residues()
+            .filter(|residue| residue.class() == ResidueClass::Water)
             .count(),
         256
     );

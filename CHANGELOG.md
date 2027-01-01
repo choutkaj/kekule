@@ -2332,6 +2332,20 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Fixed
 
+- A water written without hydrogens, as `O` in SMILES, is classed as
+  `MoleculeClass::Water`, as `[OH2]` and `[H]O[H]` already were, so the
+  selection term `water` and removing water by class find it. An oxygen in a
+  residue is still classed by the residue's name.
+- Molfile and SDF read element symbols in any case, as the wwPDB ligand files
+  write `CL` and `FE`, and `D` and `T` as hydrogen with mass number 2 and 3.
+  Each such atom is reported by a note. Symbols that name no element in any
+  case are still refused.
+- Writing a Molfile or SDF no longer fails with "Molfile cannot encode stereo
+  element" for a stereocenter whose hydrogen count is inferred, as after
+  `materialize_coordinate_stereo` on a structure read from mmCIF or PDB.
+- The tautomers guide warns that finding duplicates by canonical tautomer
+  merges enantiomers whose centre tautomerizes, and shows how to keep them
+  apart.
 - Canonical SMILES and canonical tautomers (`tautomers::canonical_tautomer`,
   `enumerate_tautomers`) no longer depend on whether the caller ran
   `stereo::cleanup::cleanup_stereo`. They read stereo without what cleanup

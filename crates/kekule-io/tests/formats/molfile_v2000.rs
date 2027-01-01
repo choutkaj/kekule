@@ -590,3 +590,53 @@ fn edit<R>(molecule: &mut Topology, edit: impl FnOnce(&mut TopologyEditor) -> R)
     *molecule = editor.into_unchecked();
     result
 }
+
+#[test]
+fn v2000_element_symbols_read_in_any_case_and_as_hydrogen_isotopes() {
+    // The wwPDB ligand files write symbols in capitals, as `CL` and `FE`.
+    let input = v2000_ctab(
+        &[
+            "CL  0  0  0  0  0  0",
+            "FE  0  0  0  0  0  0",
+            "D   0  0  0  0  0  0",
+            "C   0  0  0  0  0  0",
+        ],
+        &["  1  4  1  0", "  3  4  1  0"],
+        &["M  CHG  1   2   2"],
+    );
+    let read = molfile::read_record(&input).expect("capital symbols read");
+    let topology = read.structure.topology();
+    let elements = topology
+        .atoms()
+        .map(|(_, atom)| atom.element().symbol())
+        .collect::<Vec<_>>();
+    assert_eq!(elements, ["Cl", "Fe", "H", "C"]);
+    let deuterium = topology.atom(AtomIndex::new(2)).unwrap();
+    assert_eq!(deuterium.isotope(), NonZeroU16::new(2));
+    let notes = read
+        .issues
+        .iter()
+        .map(|issue| issue.message().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        notes,
+        [
+            "The atom at line 5 states the element symbol \"CL\", which is read as \"Cl\".",
+            "The atom at line 6 states the element symbol \"FE\", which is read as \"Fe\".",
+            "The atom at line 7 states the element symbol \"D\", which is read as \"H\".",
+        ]
+    );
+    // A stated mass number still wins over the one the symbol implies.
+    let tritium = v2000_ctab(&["D   0  0  0  0  0  0"], &[], &["M  ISO  1   1   3"]);
+    let atom = read_molfile(&tritium).unwrap();
+    assert_eq!(
+        atom.atom(AtomIndex::new(0)).unwrap().isotope(),
+        NonZeroU16::new(3)
+    );
+    // Writing states the IUPAC symbol.
+    let (written, _) = molfile::write(&read.structure).expect("the record writes");
+    assert!(written.contains(" Cl  ") && written.contains(" Fe  "));
+    // A symbol that is no element in any case is still refused.
+    let error = molfile::read(&v2000_ctab(&["XX  0  0  0  0  0  0"], &[], &[])).unwrap_err();
+    assert_eq!(error.message(), "Element symbol \"XX\" is unknown.");
+}
