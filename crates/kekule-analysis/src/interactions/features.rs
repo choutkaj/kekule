@@ -179,7 +179,7 @@ impl InteractionFeatures {
     /// assert_eq!(features.acceptors().len(), 2);
     ///
     /// let topology = kekule::smiles::read("c1ccccc1O")?;
-    /// let perception = Perception::of(&topology)?;
+    /// let perception = Perception::perceive(&topology)?;
     /// let features = InteractionFeatures::new(topology, Some(&perception))?;
     /// assert_eq!(features.aromatic_rings().len(), 1);
     /// # Ok::<(), Box<dyn std::error::Error>>(())

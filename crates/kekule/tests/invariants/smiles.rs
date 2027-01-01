@@ -102,7 +102,7 @@ fn canonical_smiles_and_cip_labels_are_invariant_under_atom_renumbering() {
                     identities += 1;
                 }
             }
-            let mut copy_perception = Perception::of(&copy)
+            let mut copy_perception = Perception::perceive(&copy)
                 .unwrap_or_else(|error| panic!("{} seed {seed}: {error}", sample.label));
             let copy_canonical =
                 smiles::write_with((&copy, &copy_perception), &SmilesWriteOptions::canonical())
@@ -144,7 +144,7 @@ fn canonical_topology_smiles_is_invariant_under_component_order() {
             continue;
         }
         for component in &components {
-            Perception::of(component).unwrap();
+            Perception::perceive(component).unwrap();
         }
         let canonical = |molecules: Vec<Topology>| {
             let mut editor = TopologyEditor::new();
@@ -152,7 +152,7 @@ fn canonical_topology_smiles_is_invariant_under_component_order() {
                 editor.append(molecule).unwrap();
             }
             let (topology, _) = editor.finish().unwrap();
-            let perception = Perception::of(&topology).unwrap();
+            let perception = Perception::perceive(&topology).unwrap();
             smiles::write_with((&topology, &perception), &SmilesWriteOptions::canonical()).unwrap()
         };
         let expected = canonical(components.clone());

@@ -193,7 +193,7 @@ fn read(path: &Path, text: &str, connectivity: ConnectivityOptions) -> Result<Re
         (document.interpret_with(&options)?, start.elapsed())
     };
     let (structure, provenance, report) = interpretation.into_parts();
-    let perception = Perception::of(structure.topology());
+    let perception = Perception::perceive(structure.topology());
     let perceived = perception.is_ok();
     // Without perception, no atom has a number of hydrogens.
     let perception = perception.unwrap_or_else(|_| Perception::empty(structure.topology()));

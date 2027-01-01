@@ -19,7 +19,7 @@ fuzz_target!(|data: &[u8]| {
             // Larger records still exercise the parsing/plain-writing path above.
             if molecule.atom_count() <= 32 && molecule.bonds().len() <= 48 {
                 let (copy, _) = molecule.to_topology();
-                if let Ok(perception) = kekule::perception::Perception::of(&copy) {
+                if let Ok(perception) = kekule::perception::Perception::perceive(&copy) {
                     let perceived = kekule::perception::Perceived::new(&copy, &perception)
                         .expect("its own perception");
                     contract::check_molecule(perceived);

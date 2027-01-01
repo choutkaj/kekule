@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         phases[1].push(start.elapsed());
         let structure = interpretation.into_structure();
         let start = Instant::now();
-        let perceived = Perception::of(structure.topology()).map(|perception| {
+        let perceived = Perception::perceive(structure.topology()).map(|perception| {
             black_box(perception);
         });
         phases[2].push(start.elapsed());

@@ -20,11 +20,11 @@ fn one_smiles(input: &str) -> Topology {
 fn perception_is_reconstructible_and_not_part_of_represented_equality() {
     let represented = one_smiles("c1ccccc1");
     let perceived = represented.clone();
-    let exported = Perception::of(&perceived).expect("benzene perceives");
+    let exported = Perception::perceive(&perceived).expect("benzene perceives");
     assert_ne!(exported, Perception::empty(&perceived));
     assert_eq!(perceived, represented);
     assert_eq!(
-        Perception::of(&perceived).expect("benzene perceives again"),
+        Perception::perceive(&perceived).expect("benzene perceives again"),
         exported
     );
 }
@@ -58,7 +58,7 @@ fn represented_equality_ignores_adjacency_history_but_not_bond_chemistry() {
 
 /// The canonical SMILES of `topology` under its default perception.
 fn canonical_smiles(topology: &Topology) -> String {
-    let perception = Perception::of(topology).expect("the molecule perceives");
+    let perception = Perception::perceive(topology).expect("the molecule perceives");
     smiles::write((topology, &perception)).expect("canonical SMILES writes")
 }
 
@@ -94,7 +94,7 @@ fn canonical_smiles_reads_only_stereo_that_is_chemistry() {
 #[test]
 fn cip_labels_no_center_a_cut_made_nonstereogenic() {
     let (cut, cleaned) = cut_center();
-    let mut perception = Perception::of(&cut).unwrap();
+    let mut perception = Perception::perceive(&cut).unwrap();
     let report = assign_cip_descriptors(&cut, &mut perception).unwrap();
     assert!(report.assigned.is_empty());
     assert_eq!(
@@ -105,7 +105,7 @@ fn cip_labels_no_center_a_cut_made_nonstereogenic() {
         }]
     );
     assert_eq!(perception.cip().unwrap().cip_descriptors().count(), 0);
-    let mut perception = Perception::of(&cleaned).unwrap();
+    let mut perception = Perception::perceive(&cleaned).unwrap();
     let report = assign_cip_descriptors(&cleaned, &mut perception).unwrap();
     assert!(report.assigned.is_empty() && report.skipped.is_empty());
 }

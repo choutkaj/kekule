@@ -135,7 +135,7 @@ fn metal_valence_incomplete(index: usize, valence: u8) -> Seen {
 
 /// Each atom's symbol, formal charge, and total hydrogens after perception.
 fn perceived(molecule: &Topology) -> Vec<(String, i8, usize)> {
-    let perception = Perception::of(molecule).unwrap();
+    let perception = Perception::perceive(molecule).unwrap();
     counts(molecule, &perception)
 }
 

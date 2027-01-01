@@ -90,7 +90,7 @@ pub(crate) fn normalize(input: &Topology) -> Result<Topology> {
         .as_ref()
         .map_err(Clone::clone)?;
     let mut molecule = input.clone();
-    let mut perception = Perception::of(&molecule)
+    let mut perception = Perception::perceive(&molecule)
         .map_err(|e| Error::chemistry("Cannot perceive the molecule.", e))?;
     for rule in rules {
         let pattern = format!("the normalization rule {:?}", rule.data.query);
@@ -202,7 +202,7 @@ pub(crate) fn normalize(input: &Topology) -> Result<Topology> {
                 .finish()
                 .map_err(|e| Error::chemistry(format!("Cannot apply {pattern}."), e))?
                 .0;
-            perception = Perception::of(&molecule)
+            perception = Perception::perceive(&molecule)
                 .map_err(|e| Error::chemistry("Cannot perceive the normalized molecule.", e))?;
         }
         if !converged {

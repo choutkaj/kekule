@@ -22,7 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if molecule.molecule_count() != 1 {
         return Err("supply one connected molecule".into());
     }
-    let perception = kekule::perception::Perception::of(&molecule)?;
+    let perception = kekule::perception::Perception::perceive(&molecule)?;
     kekule::hydrogens::add_hydrogens(&mut molecule, &perception)?;
     let atoms = molecule.atom_count();
     let model = match directory {

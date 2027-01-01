@@ -16,7 +16,7 @@ use crate::corpus::{assert_invariant, molecules};
 
 /// The canonical SMILES of `topology`, or why it has none.
 fn canonical_smiles(topology: &Topology) -> String {
-    let perception = match Perception::of(topology) {
+    let perception = match Perception::perceive(topology) {
         Ok(perception) => perception,
         Err(error) => return format!("perception error: {error}"),
     };
@@ -37,7 +37,7 @@ fn identity(topology: &Topology) -> String {
 
 /// The CIP descriptors of `topology` by stereo focus, or why it has none.
 fn cip(topology: &Topology) -> Result<BTreeMap<String, String>, String> {
-    let mut perception = Perception::of(topology).map_err(|error| error.to_string())?;
+    let mut perception = Perception::perceive(topology).map_err(|error| error.to_string())?;
     let report =
         assign_cip_descriptors(topology, &mut perception).map_err(|error| error.to_string())?;
     Ok((report.assigned.iter())

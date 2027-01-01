@@ -183,7 +183,7 @@ pub enum RingPerceptionScope {
 /// bond scans, and ring comparisons during pruning and symmetrization.
 ///
 /// [`Default`] gives fixed bounds. The default perception profile, which
-/// [`Perception::of`](crate::perception::Perception::of) installs, uses [`Self::for_molecule`], whose bounds
+/// [`Perception::perceive`](crate::perception::Perception::perceive) installs, uses [`Self::for_molecule`], whose bounds
 /// grow with the molecule.
 pub struct RingPerceptionOptions {
     /// The ring state to install.

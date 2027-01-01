@@ -10,7 +10,7 @@ use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
 
 fn canonical(molecule: &Topology) -> String {
-    let perception = Perception::of(molecule).unwrap();
+    let perception = Perception::perceive(molecule).unwrap();
     smiles::write_with((molecule, &perception), &SmilesWriteOptions::canonical()).unwrap()
 }
 

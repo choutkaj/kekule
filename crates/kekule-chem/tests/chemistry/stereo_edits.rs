@@ -375,7 +375,7 @@ fn constructed_stereo_values_are_validated_after_their_fields_change() {
 
 /// Canonical isomeric SMILES of `molecule`, perceived.
 fn canonical(molecule: &Topology) -> String {
-    let perception = Perception::of(molecule).unwrap();
+    let perception = Perception::perceive(molecule).unwrap();
     kekule_chem::smiles::write_with(
         (molecule, &perception),
         &kekule_chem::smiles::SmilesWriteOptions::canonical(),
@@ -759,13 +759,16 @@ fn hydrogen_transforms_keep_stereo() {
     ] {
         let source = molecule(text);
         let mut explicit = source.clone();
-        kekule_chem::hydrogens::add_hydrogens(&mut explicit, &Perception::of(&source).unwrap())
-            .unwrap();
+        kekule_chem::hydrogens::add_hydrogens(
+            &mut explicit,
+            &Perception::perceive(&source).unwrap(),
+        )
+        .unwrap();
         assert_eq!(canonical(&explicit), canonical(&source), "{text}");
         let mut implicit = explicit.clone();
         kekule_chem::hydrogens::remove_hydrogens(
             &mut implicit,
-            &Perception::of(&explicit).unwrap(),
+            &Perception::perceive(&explicit).unwrap(),
         )
         .unwrap();
         assert_eq!(canonical(&implicit), canonical(&source), "{text}");
@@ -1432,7 +1435,7 @@ fn a_cutting_subset_keeps_a_degenerate_center_for_cleanup_to_remove() {
     assert_eq!(cleaned.stereo_elements().count(), 0);
 
     let canonical = |topology: &Topology| {
-        let perception = Perception::of(topology).unwrap();
+        let perception = Perception::perceive(topology).unwrap();
         let perceived = (topology, &perception);
         kekule_chem::smiles::write_with(perceived, &SmilesWriteOptions::canonical()).unwrap()
     };

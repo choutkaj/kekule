@@ -799,7 +799,7 @@ fn perception_owned_chemistry_edits_invalidate_dependent_state() {
         .add_atom(carbon())
         .expect("atom identifier capacity");
     let methane = published(methane);
-    let mut perception = Perception::of(&methane).expect("test topology perceives");
+    let mut perception = Perception::perceive(&methane).expect("test topology perceives");
     assert_perceived(&perception);
 
     let report = perceive_valence(&methane, &mut perception, &Default::default());
@@ -821,7 +821,7 @@ fn perception_owned_chemistry_edits_invalidate_dependent_state() {
             BondOrder::Single,
         ],
     );
-    let mut perception = Perception::of(&benzene).expect("benzene perceives");
+    let mut perception = Perception::perceive(&benzene).expect("benzene perceives");
     assert_perceived(&perception);
 
     perceive_aromaticity(&benzene, &mut perception, &AromaticityOptions::default())

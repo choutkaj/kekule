@@ -41,7 +41,7 @@ fn with_caps() -> ConnectivityOptions {
 /// heavy atom of the residues named `residue`, in file order.
 fn states(result: StructureInterpretation, residue: &str) -> Vec<(String, i8, usize)> {
     let structure = result.into_structure();
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let topology = Perceived::new(structure.topology(), &perception).unwrap();
     topology
         .atoms()

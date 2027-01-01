@@ -86,7 +86,7 @@ impl SymmetricSelection {
             Ok(search) => search,
             // Inferred hydrogen counts are known only after perception.
             Err(_) => {
-                let perception = Perception::of(topology).map_err(|error| {
+                let perception = Perception::perceive(topology).map_err(|error| {
                     AnalysisError::new(
                         AnalysisErrorKind::Perception,
                         "Cannot perceive hydrogen counts.",

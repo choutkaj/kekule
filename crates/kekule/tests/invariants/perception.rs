@@ -21,7 +21,7 @@ fn perception_is_idempotent_and_never_rewrites_represented_chemistry() {
         if perception == Perception::empty(molecule) {
             fail("perception installed nothing");
         }
-        if Perception::of(molecule).unwrap() != perception {
+        if Perception::perceive(molecule).unwrap() != perception {
             fail("reperception differs");
         }
         let labels = cip_labels(molecule, &mut perception);
@@ -52,11 +52,11 @@ fn explicit_hydrogen_round_trip_preserves_identity() {
         let mut explicit = original.clone();
         kekule::hydrogens::add_hydrogens(&mut explicit, &original_perception)
             .unwrap_or_else(|error| panic!("{}: {error}", sample.label));
-        let mut explicit_perception = Perception::of(&explicit).unwrap();
+        let mut explicit_perception = Perception::perceive(&explicit).unwrap();
         let mut collapsed = explicit.clone();
         let removal = kekule::hydrogens::remove_hydrogens(&mut collapsed, &explicit_perception)
             .unwrap_or_else(|error| panic!("{}: {error}", sample.label));
-        let mut collapsed_perception = Perception::of(&collapsed).unwrap();
+        let mut collapsed_perception = Perception::perceive(&collapsed).unwrap();
         let collapsed_labels = labels
             .iter()
             .map(|(focus, label)| {

@@ -162,7 +162,7 @@ mod ash {
         let ash = NaglModel::ash().unwrap();
         let explicit = |text: &str| {
             let mut molecule = molecule(text);
-            let perception = kekule::perception::Perception::of(&molecule).unwrap();
+            let perception = kekule::perception::Perception::perceive(&molecule).unwrap();
             kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
             molecule
         };

@@ -214,7 +214,7 @@ fn exocyclic_carbonyl_duplicates_keep_oxygen() {
 
 fn perceived(source: &str) -> (Topology, Perception) {
     let molecule = smiles::read(source).unwrap();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     (molecule, perception)
 }
 
@@ -357,7 +357,7 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
         .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(center)))
         .unwrap();
     let (molecule, _) = editor.finish().unwrap();
-    let mut perception = Perception::of(&molecule).unwrap();
+    let mut perception = Perception::perceive(&molecule).unwrap();
     let report = assign_rankable_cip_descriptors(&molecule, &mut perception).unwrap();
     assert!(report.unranked.is_empty());
     let [skipped] = report.skipped.as_slice() else {
@@ -378,7 +378,7 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
 fn symmetric_stereo_assertions_do_not_create_cip_centers() {
     let smiles = "C1[C@H]2C[C@H]3C[C@@H]1C[C@@H](C2)C3";
     let molecule = smiles::read(smiles).expect("SMILES");
-    let mut perception = Perception::of(&molecule).expect("perceive");
+    let mut perception = Perception::perceive(&molecule).expect("perceive");
     let report = assign_cip_descriptors(&molecule, &mut perception).expect("CIP");
     assert!(
         report.assigned.is_empty(),
@@ -418,7 +418,7 @@ fn read_smiles_asserting(
 }
 
 fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
-    Ok(Perception::of(molecule)?)
+    Ok(Perception::perceive(molecule)?)
 }
 
 fn element_atom(symbol: &str) -> Atom {

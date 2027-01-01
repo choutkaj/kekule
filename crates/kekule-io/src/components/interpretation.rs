@@ -488,7 +488,7 @@ fn build_molecule(
     let positions =
         Positions::from_angstrom(points).map_err(|error| failed().with_source(error))?;
     let (molecule, _) = finish_draft(editor).map_err(|error| failed().with_source(error))?;
-    let molecule = match Perception::of(&molecule) {
+    let molecule = match Perception::perceive(&molecule) {
         Err(error) => match error.kind() {
             ChemistryErrorKind::InvalidValence(violations) => {
                 let atom = violations
@@ -558,7 +558,7 @@ fn stereo_mismatches(
     molecule: &Topology,
 ) -> Result<Vec<ComponentFinding>, FormatError> {
     let failed = || failed(component, "stereo");
-    let mut ranked = Perception::of(molecule).map_err(|error| failed().with_source(error))?;
+    let mut ranked = Perception::perceive(molecule).map_err(|error| failed().with_source(error))?;
     assign_cip_descriptors(molecule, &mut ranked).map_err(|error| failed().with_source(error))?;
     let cip = ranked.cip();
     // Configurations by dictionary atom index: one index for a center, two

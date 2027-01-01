@@ -9,7 +9,7 @@ use kekule_core::topology::Topology;
 use kekule_io::molfile;
 
 fn canonical(molecule: Topology) -> String {
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     let perceived = (&molecule, &perception);
     smiles::write_with(perceived, &smiles::SmilesWriteOptions::canonical()).unwrap()
 }

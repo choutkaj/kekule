@@ -18,7 +18,7 @@ use crate::molecule::BondOrder;
 /// the connected components of its bonds, are derived on request
 /// ([`Self::molecules`]). [`TopologyProperties`] annotations live beside the
 /// represented chemistry and never change it. Perception is a separate value
-/// computed from a topology (`kekule::perception::Perception::of`).
+/// computed from a topology (`kekule::perception::Perception::perceive`).
 ///
 /// [`TopologyEditor`] builds and changes topologies ([`Self::edit`]). Each
 /// build or chemical edit mints a new layout token; perception, property

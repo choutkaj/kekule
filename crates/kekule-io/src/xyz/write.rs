@@ -209,7 +209,7 @@ impl<'a> XyzSource<'a> {
     /// let topology = kekule::smiles::read("C=O")?;
     /// let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0); 2])?;
     /// let structure = Structure::new(topology, positions)?;
-    /// let perception = Perception::of(structure.topology())?;
+    /// let perception = Perception::perceive(structure.topology())?;
     /// let source = XyzSource::structure(&structure).with_perception(&perception);
     /// let (_, report) = xyz::write(source)?;
     /// // Only the carbon has hydrogens.

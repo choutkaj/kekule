@@ -225,7 +225,7 @@ fn assignment_is_deterministic_and_every_assigned_atom_has_a_valence() {
             assert_eq!(assignment.unresolved_atoms().count(), 0, "{}", case.name);
             assert!(assignment.penalty.is_finite(), "{}", case.name);
             // The valence model accepts what was assigned.
-            Perception::of(structure.topology()).unwrap_or_else(|error| {
+            Perception::perceive(structure.topology()).unwrap_or_else(|error| {
                 panic!("{}: {error}", case.name);
             });
         }
@@ -1004,7 +1004,7 @@ fn hydrogens_of(source: &str) -> usize {
         .split('.')
         .map(|part| {
             let molecule = read_smiles(part).unwrap();
-            let perception = Perception::of(&molecule).unwrap();
+            let perception = Perception::perceive(&molecule).unwrap();
             molecule
                 .atoms()
                 .map(|(id, _)| perception.implicit_hydrogens(id).unwrap())

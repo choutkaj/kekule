@@ -144,7 +144,7 @@ impl AtomHybridizations {
 /// chemical edit leaves an earlier result stale.
 /// It needs conjugation and a known
 /// implicit hydrogen count at every atom: a fixed count, or an inferred one
-/// from valence perception. [`Perception::of`](crate::perception::Perception::of) perceives both.
+/// from valence perception. [`Perception::perceive`](crate::perception::Perception::perceive) perceives both.
 /// Explicit and implicit hydrogens count alike, so a molecule assigns the
 /// same hybridizations to its atoms before and after
 /// [`hydrogens::add_hydrogens`](crate::hydrogens::add_hydrogens).
@@ -153,7 +153,7 @@ impl AtomHybridizations {
 /// use kekule::perception::hybridization::{atom_hybridizations, Hybridization};
 ///
 /// let acid = kekule::smiles::read("CC(=O)O")?;
-/// let perception = kekule::perception::Perception::of(&acid)?;
+/// let perception = kekule::perception::Perception::perceive(&acid)?;
 /// let hybridizations = atom_hybridizations(&acid, &perception)?;
 /// let all: Vec<_> = hybridizations.iter().map(|(_, h)| h).collect();
 /// // The hydroxyl oxygen's lone pair is conjugated with the carbonyl.

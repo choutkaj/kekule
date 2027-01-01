@@ -36,7 +36,7 @@ use kekule_core::structure::measure::{dihedral, ConnectivityCheck};
 /// use kekule::structure::{measure::BondDihedral, Structure};
 /// # fn example(structure: &Structure) -> Result<(), Box<dyn std::error::Error>> {
 /// let topology = structure.shared_topology();
-/// let perception = kekule::perception::Perception::of(&topology)?;
+/// let perception = kekule::perception::Perception::perceive(&topology)?;
 /// let definitions = topology.bond_indices()
 ///     .map(|bond| BondDihedral::new(topology.clone(), &perception, bond))
 ///     .collect::<Result<Vec<_>, _>>()?;

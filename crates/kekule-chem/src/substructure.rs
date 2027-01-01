@@ -10,7 +10,7 @@
 //! use kekule::{smarts, smiles};
 //!
 //! let toluene = smiles::read("Cc1ccccc1")?;
-//! let perception = kekule::perception::Perception::of(&toluene)?;
+//! let perception = kekule::perception::Perception::perceive(&toluene)?;
 //! let aromatic_carbon = smarts::parse("c")?;
 //! let target = PreparedTarget::new(&toluene, &perception)?;
 //! let matches = target.all(&aromatic_carbon)?;

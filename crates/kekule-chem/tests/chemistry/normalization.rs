@@ -164,7 +164,7 @@ fn oxohalogen_cleanup_matches_rdkit_for_ester_and_declared_hydrogen_forms() {
             .bonds()
             .all(|(_, bond)| bond.order() == BondOrder::Single));
         let represented = molecule.clone();
-        let perception = Perception::of(&molecule).expect(source);
+        let perception = Perception::perceive(&molecule).expect(source);
         assert_eq!(
             molecule
                 .atom_indices()
@@ -207,7 +207,7 @@ fn oxohalogen_cleanup_requires_only_oxygen_neighbors_and_odd_modeled_valence() {
             double_bonds,
             "{source}"
         );
-        Perception::of(&molecule).expect(source);
+        Perception::perceive(&molecule).expect(source);
     }
 }
 

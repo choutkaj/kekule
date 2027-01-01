@@ -159,7 +159,7 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
         ),
     ] {
         let molecule = crate::smiles::read(smiles).expect("auxiliary ligand regression");
-        let perception = Perception::of(&molecule).expect("perceive");
+        let perception = Perception::perceive(&molecule).expect("perceive");
         let view = Perceived::unchecked(&molecule, &perception);
         let (element, stereo) = molecule
             .stereo_elements()
@@ -218,7 +218,7 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
 #[test]
 fn auxiliary_traversal_visits_each_occurrence_once_from_every_root() {
     let molecule = crate::smiles::read("CC1=CCC(C)CC1").expect("cyclic branched ligand");
-    let perception = Perception::of(&molecule).expect("perceive");
+    let perception = Perception::perceive(&molecule).expect("perceive");
     let view = Perceived::unchecked(&molecule, &perception);
     let fractions = cip_mancude_atoms(view);
     let graph = build_auxiliary_graph(
@@ -263,7 +263,7 @@ fn trogers_base_retains_the_published_bridged_nitrogen_configuration() {
     // Hanson validation suite VS132 specifies 6S,14S (one-based atom numbers).
     let molecule =
         crate::smiles::read("CC=1C=CC=2[N@@]3CC=4C=C(C=CC4[N@](CC2C1)C3)C").expect("SMILES");
-    let mut perception = Perception::of(&molecule).expect("perceive");
+    let mut perception = Perception::perceive(&molecule).expect("perceive");
     for (element, stereo) in molecule.stereo_elements() {
         let StereoElementKind::Tetrahedral(stereo) = &stereo.kind else {
             panic!("VS132 has only tetrahedral nitrogen configurations");
@@ -1268,7 +1268,7 @@ fn a_ranking_rests_on_unranked_elements_without_auxiliary_descriptors() {
             .unwrap();
     }
     let molecule = editor.finish().unwrap().0;
-    let mut perception = Perception::of(&molecule).unwrap();
+    let mut perception = Perception::perceive(&molecule).unwrap();
     let options = CipAssignmentOptions::default();
     let report = assign_cip_descriptors(&molecule, &mut perception, options).unwrap();
     let view = Perceived::unchecked(&molecule, &perception);

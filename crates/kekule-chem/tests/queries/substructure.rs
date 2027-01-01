@@ -49,7 +49,7 @@ fn connected_query_extensions_scale_with_local_adjacency() {
 /// The molecule of `source` and its perception.
 fn molecule(source: &str) -> (Topology, Perception) {
     let m = smiles::read(source).unwrap();
-    let perception = Perception::of(&m).unwrap();
+    let perception = Perception::perceive(&m).unwrap();
     (m, perception)
 }
 /// A matching target over a molecule and its perception.
@@ -64,7 +64,7 @@ fn combined(sources: &[&str]) -> (Arc<Topology>, Perception) {
         editor.append(&smiles::read(source).unwrap()).unwrap();
     }
     let (topology, _) = editor.finish().unwrap();
-    let perception = Perception::of(&topology).unwrap();
+    let perception = Perception::perceive(&topology).unwrap();
     (Arc::new(topology), perception)
 }
 fn options() -> SubstructureMatchOptions {
@@ -143,7 +143,7 @@ fn hydrogen_valence_and_ring_primitives_are_distinct() {
     }
     let (mut m, perception) = molecule("C");
     kekule_chem::hydrogens::add_hydrogens(&mut m, &perception).unwrap();
-    let perception = Perception::of(&m).unwrap();
+    let perception = Perception::perceive(&m).unwrap();
     let m = (m, perception);
     for (q, n) in [("[h0]", 5), ("[H4]", 1), ("[H:1]", 4), ("[v4]", 1)] {
         assert_eq!(
@@ -434,7 +434,7 @@ fn incompatible_ring_models_fail_and_mdl_failure_is_transactional() {
         }
     }
     let (topology, _) = editor.finish().unwrap();
-    let mut perception = Perception::of(&topology).unwrap();
+    let mut perception = Perception::perceive(&topology).unwrap();
     assert!(perception
         .rings()
         .and_then(|rings| rings.basis())

@@ -45,7 +45,7 @@ fn inferred_hydrogens_are_counted_or_the_formula_fails() {
         Err(ChemistryErrorKind::UnknownHydrogenCount(_))
     ));
 
-    let perception = Perception::of(&molecule).expect("methane perceives");
+    let perception = Perception::perceive(&molecule).expect("methane perceives");
     assert_eq!(
         molecular_formula(&molecule, &perception)
             .expect("perceived formula")
@@ -72,7 +72,7 @@ fn fixed_counts_need_no_perception_and_inferred_ones_do() {
             UnknownHydrogenCount::new(inferred)
         ))
     );
-    let perception = Perception::of(&molecule).expect("ethane perceives");
+    let perception = Perception::perceive(&molecule).expect("ethane perceives");
     assert_eq!(
         molecular_formula(&molecule, &perception)
             .expect("complete formula")
@@ -124,7 +124,7 @@ fn no_carbon_formula_and_charge_are_reported_per_connected_entity() {
 #[test]
 fn average_and_monoisotopic_mass_use_pinned_tables() {
     let water = read_smiles("O").expect("water parses");
-    let perception = Perception::of(&water).expect("water perceives");
+    let perception = Perception::perceive(&water).expect("water perceives");
     let water = Perceived::new(&water, &perception).unwrap();
     let average = average_mass(water.topology(), water.perception()).expect("average mass");
     let monoisotopic =
@@ -166,7 +166,7 @@ fn carbon() -> Atom {
 }
 
 fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
-    Ok(Perception::of(molecule)?)
+    Ok(Perception::perceive(molecule)?)
 }
 
 #[test]

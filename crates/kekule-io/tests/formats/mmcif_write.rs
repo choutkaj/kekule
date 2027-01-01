@@ -361,7 +361,7 @@ fn component_bond_aromatic_flags_come_from_a_supplied_perception() {
     // The aromatic flag is the fifth value.
     assert!(rows.iter().all(|row| row[4] == "?"), "{unperceived}");
 
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let source = MmcifBlockSource::structure(&structure).with_perception(&perception);
     let (perceived, _) = mmcif::write_with([source], &options).unwrap();
     let rows = component_bond_rows(&perceived);

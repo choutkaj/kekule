@@ -29,7 +29,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     for (target, _) in topology.molecules().map(|molecule| molecule.to_topology()) {
-        let Ok(perception) = Perception::of(&target) else {
+        let Ok(perception) = Perception::perceive(&target) else {
             continue;
         };
         let target = PreparedTarget::new(&target, &perception).expect("its own perception");

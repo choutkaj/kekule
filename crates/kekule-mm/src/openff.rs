@@ -12,7 +12,7 @@
 //! use kekule_mm::openff::ForceField;
 //!
 //! let mut topology = smiles::read("CCO")?;
-//! let perception = kekule::perception::Perception::of(&topology)?;
+//! let perception = kekule::perception::Perception::perceive(&topology)?;
 //! kekule::hydrogens::add_hydrogens(&mut topology, &perception)?;
 //! let atoms = topology.atom_count();
 //! let model = NaglModel::ash()?;

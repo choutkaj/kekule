@@ -82,14 +82,14 @@ fn canonical(structure: &Structure) -> String {
     assert_eq!(structure.topology().molecule_count(), 1);
     let (mut molecule, perception) = perceived_molecule(structure);
     kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception).unwrap();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     let perceived = (&molecule, &perception);
     smiles::write_with(perceived, &SmilesWriteOptions::canonical()).unwrap()
 }
 
 fn canonical_of(text: &str) -> String {
     let molecule = smiles::read(text).unwrap();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     let perceived = (&molecule, &perception);
     smiles::write_with(perceived, &SmilesWriteOptions::canonical()).unwrap()
 }
@@ -99,7 +99,7 @@ fn canonical_of(text: &str) -> String {
 fn perceived_molecule(structure: &Structure) -> (Topology, Perception) {
     assert_eq!(structure.topology().molecule_count(), 1);
     let molecule = structure.topology().clone();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     (molecule, perception)
 }
 

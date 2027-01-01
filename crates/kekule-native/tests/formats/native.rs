@@ -76,8 +76,8 @@ fn assert_same_topology(decoded: &Topology, source: &Topology) {
 /// Asserts that perceiving `decoded` gives the perception of `source`.
 fn assert_same_perception(decoded: &Topology, source: &Topology) {
     assert_eq!(
-        Perception::of(decoded).unwrap(),
-        Perception::of(source).unwrap()
+        Perception::perceive(decoded).unwrap(),
+        Perception::perceive(source).unwrap()
     );
 }
 
@@ -333,7 +333,7 @@ fn real_values_take_trailing_fields() {
 #[test]
 fn cip_resonance_and_fixed_hydrogens_are_derived_again() {
     let assign = |molecule: &Topology| {
-        let mut perception = Perception::of(molecule).unwrap();
+        let mut perception = Perception::perceive(molecule).unwrap();
         kekule_chem::stereo::cip::assign_cip_descriptors(molecule, &mut perception).unwrap();
         perception
     };

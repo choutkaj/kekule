@@ -139,7 +139,7 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
                 continue;
             }
             let actual = molecules.pop().unwrap();
-            let mut perception = Perception::of(&actual).unwrap();
+            let mut perception = Perception::perceive(&actual).unwrap();
             let actual_chemistry = chemistry(Perceived::new(&actual, &perception).unwrap());
             if actual_chemistry != expected_chemistry {
                 fail(format!(

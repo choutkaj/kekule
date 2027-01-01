@@ -590,7 +590,7 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
     let mut coordinates = Vec::new();
     for &(text, heavy) in molecules {
         let mut molecule = kekule::smiles::read(text).unwrap();
-        let perception = kekule::perception::Perception::of(&molecule).unwrap();
+        let perception = kekule::perception::Perception::perceive(&molecule).unwrap();
         kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
         let mut points: Vec<[f64; 3]> = heavy.to_vec();
         let mut placed = vec![0; molecule.atom_count()];

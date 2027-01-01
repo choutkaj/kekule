@@ -48,7 +48,7 @@ pub(crate) fn read_smiles_asserting(
 }
 
 pub(crate) fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
-    Ok(Perception::of(molecule)?)
+    Ok(Perception::perceive(molecule)?)
 }
 
 pub(crate) trait CanonicalizeFixture {

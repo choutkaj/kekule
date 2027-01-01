@@ -3500,7 +3500,7 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
         "[o+]1ccccc1",
     ] {
         let original = molecule(source);
-        let perception = Perception::of(&original).unwrap();
+        let perception = Perception::perceive(&original).unwrap();
         let original = Perceived::new(&original, &perception).unwrap();
         for options in [
             SmilesWriteOptions::ordinary(),
@@ -3511,7 +3511,7 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
                 smiles::write_with((original.topology(), original.perception()), &options).unwrap();
             let restored = smiles::read(&written)
                 .unwrap_or_else(|error| panic!("{source} -> {written}: {error}"));
-            let perception = Perception::of(&restored).unwrap();
+            let perception = Perception::perceive(&restored).unwrap();
             let restored = Perceived::new(&restored, &perception).unwrap();
             assert_eq!(
                 profile(restored),

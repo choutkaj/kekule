@@ -46,7 +46,7 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
                 AtomRadical::new(electrons, spin),
                 "{source}"
             );
-            let perception = Perception::of(&molecule).unwrap();
+            let perception = Perception::perceive(&molecule).unwrap();
             assert_eq!(
                 molecule
                     .atom(AtomIndex::new(0))
@@ -370,7 +370,7 @@ fn cxsmiles_radicals_override_inference_without_overwriting_source_assertions() 
         molecule.atom(AtomIndex::new(0)).unwrap().hydrogens(),
         ImplicitHydrogens::Fixed(4)
     );
-    Perception::of(&molecule).unwrap();
+    Perception::perceive(&molecule).unwrap();
     assert_eq!(
         molecule.atom(AtomIndex::new(0)).unwrap().radical(),
         AtomRadical::new(1, None)

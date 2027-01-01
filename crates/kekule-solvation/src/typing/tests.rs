@@ -9,7 +9,7 @@ use super::atom_types;
 /// with its neighbor's index.
 fn typed(smiles: &str) -> (Vec<String>, Vec<(usize, String)>) {
     let mut molecule = kekule_chem::smiles::read(smiles).unwrap();
-    let perception = kekule_chem::perception::Perception::of(&molecule).unwrap();
+    let perception = kekule_chem::perception::Perception::perceive(&molecule).unwrap();
     kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
     let mut heavy = Vec::new();
     let mut hydrogens = Vec::new();
@@ -28,7 +28,7 @@ fn typed(smiles: &str) -> (Vec<String>, Vec<(usize, String)>) {
 }
 
 fn types(molecule: &mut Topology) -> Vec<String> {
-    let mut perception = kekule_chem::perception::Perception::of(molecule).unwrap();
+    let mut perception = kekule_chem::perception::Perception::perceive(molecule).unwrap();
     let options = AromaticityOptions::for_molecule(molecule);
     perceive_aromaticity(
         molecule,

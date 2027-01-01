@@ -310,7 +310,7 @@ fn assert_perceived_as_molecules(topology: &Topology, perception: &Perception, c
     let rings = perception.rings().unwrap().membership();
     for molecule in topology.molecules() {
         let (alone, map) = molecule.to_topology();
-        let alone_perception = Perception::of(&alone).unwrap();
+        let alone_perception = Perception::perceive(&alone).unwrap();
         let alone_rings = alone_perception.rings().unwrap().membership();
         for &atom in molecule.atoms() {
             let local = map.atom(atom).unwrap();
@@ -344,7 +344,7 @@ fn assert_perceived_as_molecules(topology: &Topology, perception: &Perception, c
 #[test]
 fn perception_after_an_edit_equals_perceiving_each_molecule_alone() {
     let system = Arc::new(system());
-    let perception = Perception::of(&system).unwrap();
+    let perception = Perception::perceive(&system).unwrap();
     assert_perceived_as_molecules(&system, &perception, "the system");
 
     let mut editor = system.edit();
@@ -353,7 +353,7 @@ fn perception_after_an_edit_equals_perceiving_each_molecule_alone() {
         .add_bond(AtomIndex::new(3), added, BondOrder::Single)
         .unwrap();
     let (edited, _) = editor.finish().unwrap();
-    let reperceived = Perception::of(&edited).unwrap();
+    let reperceived = Perception::perceive(&edited).unwrap();
     // Toluene among the others, as each perceives alone.
     assert_perceived_as_molecules(&edited, &reperceived, "the edited system");
     let toluene = edited.molecule(1).unwrap();
@@ -811,7 +811,7 @@ fn perceived_kras() -> Structure {
     .interpret()
     .unwrap()
     .into_structure();
-    Perception::of(structure.topology()).unwrap();
+    Perception::perceive(structure.topology()).unwrap();
     structure
 }
 
@@ -968,7 +968,7 @@ fn publish_checked(source: &Structure, draft: Draft, edit: &str) -> Structure {
         topology.bond_count(),
         "{edit}: bond map"
     );
-    let perception = Perception::of(topology).unwrap();
+    let perception = Perception::perceive(topology).unwrap();
     assert_perceived_as_molecules(topology, &perception, edit);
     published
 }
@@ -1013,7 +1013,7 @@ const N_END_CA: usize = 11;
 /// inhibitor's end, a cysteine's sulfur, a water, atoms inside the chain,
 /// and the first residue's alpha carbon.
 fn kras_atoms(topology: &Topology) -> [AtomIndex; 12] {
-    let perception = Perception::of(topology).unwrap();
+    let perception = Perception::perceive(topology).unwrap();
     let find = |test: &dyn Fn(AtomIndex) -> bool| {
         topology.atom_indices().find(|&atom| test(atom)).unwrap()
     };
@@ -1304,12 +1304,12 @@ fn a_member_with_rewired_neighbor_lists_perceives_as_it_does_alone() {
     let published = topology.neighbors(atom(8)).unwrap().collect::<Vec<_>>();
     assert_eq!(published, rewired, "publication keeps adjacency order");
     assert_eq!(topology.unique_molecules().classes().len(), 1);
-    let perception = Perception::of(&topology).unwrap();
+    let perception = Perception::perceive(&topology).unwrap();
     assert_perceived_as_molecules(&topology, &perception, "rewired phenols");
     let [rings, groups] = ring_and_resonance_atoms(&perception);
     for molecule in topology.molecules() {
         let (alone, map) = molecule.to_topology();
-        let alone = Perception::of(&alone).unwrap();
+        let alone = Perception::perceive(&alone).unwrap();
         let [alone_rings, alone_groups] = ring_and_resonance_atoms(&alone);
         assert_eq!(
             local_groups(&rings, &groups, |atom| map.atom(atom)),

@@ -52,7 +52,7 @@ fn descriptors(
         .atom_indices()
         .map(|atom| (atom, molecule.label_atom_name(atom).unwrap().to_owned()))
         .collect::<BTreeMap<_, _>>();
-    let mut perception = Perception::of(molecule).unwrap();
+    let mut perception = Perception::perceive(molecule).unwrap();
     cip::assign_cip_descriptors(molecule, &mut perception).unwrap();
     let ranked = perception.cip().unwrap();
     molecule
@@ -358,7 +358,7 @@ fn the_structure_is_one_residue_with_dictionary_names() {
         .filter(|(_, atom)| atom.element().atomic_number() == 1)
         .count();
     assert_eq!(hydrogens, 16);
-    let perception = Perception::of(molecule).unwrap();
+    let perception = Perception::perceive(molecule).unwrap();
     assert!(molecule
         .atom_indices()
         .all(|atom| perception.implicit_hydrogens(atom) == Some(0)));
@@ -483,7 +483,7 @@ fn heme_is_one_molecule_with_dative_iron_bonds() {
             changed("O2D"),
         ]
     );
-    Perception::of(molecule).unwrap();
+    Perception::perceive(molecule).unwrap();
 }
 
 #[test]

@@ -25,7 +25,7 @@ fn molecule(source: &str) -> Topology {
 
 /// Canonical SMILES of `molecule` under its default perception.
 fn canonical(molecule: &Topology) -> String {
-    let perception = Perception::of(molecule).unwrap();
+    let perception = Perception::perceive(molecule).unwrap();
     smiles_api::write_with(
         (molecule, &perception),
         &smiles_api::SmilesWriteOptions::canonical(),

@@ -11,7 +11,7 @@ use kekule_core::topology::{AtomIndex, Molecule, RepeatedSeparation, Topology};
 ///
 /// The default separates the charges of pentavalent nitrogen and phosphorus
 /// once ([`RepeatedSeparation::Skip`]), perceives the molecule as
-/// [`Perception::of`](crate::perception::Perception::of) does, and accepts radicals.
+/// [`Perception::perceive`](crate::perception::Perception::perceive) does, and accepts radicals.
 ///
 /// ```
 /// use kekule::topology::RepeatedSeparation;
@@ -36,7 +36,7 @@ pub struct PreparationPolicy {
     /// radical, whatever its unpaired electrons.
     pub radicals_rejected: bool,
     /// Whether only valence is perceived, with permissive validation,
-    /// instead of everything [`Perception::of`](crate::perception::Perception::of) perceives.
+    /// instead of everything [`Perception::perceive`](crate::perception::Perception::perceive) perceives.
     ///
     /// Permissive valence accepts the valences the strict model rejects, as
     /// of metal complexes or ClF3, so it suits models that read only the
@@ -103,7 +103,7 @@ pub fn prepare(
         let mut perception = Perception::empty(&copy);
         perceive_valence(&copy, &mut perception, &options).map(|()| perception)
     } else {
-        Perception::of(&copy)
+        Perception::perceive(&copy)
     };
     let perception = perceived.map_err(|error| error.mapped(atoms, molecule.bonds()))?;
     let implicit: Vec<AtomIndex> = copy

@@ -486,7 +486,7 @@ fn perceive_for_writing(
         }
         return Ok(perception);
     }
-    if let Ok(perception) = Perception::of(topology) {
+    if let Ok(perception) = Perception::perceive(topology) {
         return Ok(perception);
     }
     let mut perception = Perception::empty(topology);

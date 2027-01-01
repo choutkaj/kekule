@@ -117,7 +117,7 @@ fn ring_rich_polymers_perceive_with_default_bounds() {
         .expect("rings installed")
         .clone();
     assert_eq!(rings.rings().len(), 1000);
-    Perception::of(&molecule).unwrap();
+    Perception::perceive(&molecule).unwrap();
 }
 
 // Regression: each ring that two degree-two roots find again was recovered

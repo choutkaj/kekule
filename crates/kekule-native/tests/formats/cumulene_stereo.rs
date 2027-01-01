@@ -21,7 +21,7 @@ fn molecule(source: &str) -> Topology {
 
 /// Writes `molecule` with its default perception.
 fn write(molecule: &Topology, options: smiles_api::SmilesWriteOptions) -> String {
-    let perception = Perception::of(molecule).unwrap();
+    let perception = Perception::perceive(molecule).unwrap();
     smiles_api::write_with((molecule, &perception), &options).unwrap()
 }
 

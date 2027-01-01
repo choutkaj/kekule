@@ -36,7 +36,7 @@ fn resonance_restriction_does_not_require_a_neutral_double_bond_partner() {
             .expect("valid atoms");
         for materialize in [false, true] {
             if materialize {
-                let perception = Perception::of(&molecule).expect("valid valence");
+                let perception = Perception::perceive(&molecule).expect("valid valence");
                 kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception)
                     .expect("materialize hydrogens");
             }
@@ -69,7 +69,7 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
     let expected = detected("CCOCC");
     assert_eq!(expected, vec![BondIndex::new(1), BondIndex::new(2)]);
 
-    let perception = Perception::of(&molecule).expect("ether should perceive");
+    let perception = Perception::perceive(&molecule).expect("ether should perceive");
     kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception)
         .expect("ether hydrogens should materialize");
     assert_eq!(
@@ -79,7 +79,7 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
         expected
     );
 
-    let perception = Perception::of(&molecule).expect("materialized ether should reperceive");
+    let perception = Perception::perceive(&molecule).expect("materialized ether should reperceive");
     kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception)
         .expect("ether hydrogens should collapse");
     assert_eq!(

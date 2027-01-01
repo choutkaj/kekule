@@ -26,7 +26,7 @@ use crate::errors::{assert_geometry_error, geometry_kind, ranking_failure};
 fn make_structure(smiles: &str, perceive: bool) -> (Structure, Perception) {
     let molecule = smiles::read(smiles).unwrap();
     let perception = if perceive {
-        Perception::of(&molecule).unwrap()
+        Perception::perceive(&molecule).unwrap()
     } else {
         Perception::empty(&molecule)
     };
@@ -153,7 +153,7 @@ fn id_ties_ignore_bond_insertion_order_and_endpoint_orientation() {
             .unwrap();
     }
     let (molecule, _) = editor.finish().unwrap();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     let structure = Structure::new(molecule, Positions::zeros(6)).unwrap();
     let ids = structure.topology().atom_indices().collect::<Vec<_>>();
     assert_eq!(
@@ -433,7 +433,7 @@ fn references_stay_in_their_molecule_and_work_on_ensemble_views() {
         editor.append(source.topology()).unwrap();
     }
     let (topology, _) = editor.finish().unwrap();
-    let perception = Perception::of(&topology).unwrap();
+    let perception = Perception::perceive(&topology).unwrap();
     let points = [source.positions().values(), source.positions().values()].concat();
     let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
     let [first, second] =

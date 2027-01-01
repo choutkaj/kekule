@@ -199,7 +199,7 @@ fn solvated_systems_export_their_solvent_chains_through_every_writer() {
     assert_eq!(solvent, ["SOL1", "ION1", "ION2"]);
     // Solvent counts no implicit hydrogen, as PDB and mmCIF readers infer:
     // its counts are inferred, so valence perception gives them.
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let topology = Perceived::new(structure.topology(), &perception).unwrap();
     for molecule in topology.molecules().skip(1) {
         for &atom in molecule.atoms() {

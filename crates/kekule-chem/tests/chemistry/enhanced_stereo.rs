@@ -8,13 +8,13 @@ use kekule_core::{
 
 fn molecule(text: &str) -> Topology {
     let mol = smiles::read(text).unwrap();
-    Perception::of(&mol).unwrap();
+    Perception::perceive(&mol).unwrap();
     mol
 }
 
 /// `molecule` written as SMILES under its default perception.
 fn write(molecule: &Topology, options: smiles::SmilesWriteOptions) -> Result<String, FormatError> {
-    let perception = Perception::of(molecule).unwrap();
+    let perception = Perception::perceive(molecule).unwrap();
     smiles::write_with((molecule, &perception), &options)
 }
 
@@ -118,7 +118,7 @@ fn matches(target: &str, query: &str) -> bool {
     use kekule_chem::substructure::{PreparedTarget, SubstructureMatchOptions};
     let query = kekule_chem::smarts::parse(query).unwrap();
     let target = molecule(target);
-    let perception = Perception::of(&target).unwrap();
+    let perception = Perception::perceive(&target).unwrap();
     !PreparedTarget::new(&target, &perception)
         .unwrap()
         .all_with(
@@ -258,7 +258,7 @@ fn hydrogen_transforms_preserve_membership_and_configuration() {
             .stereo_groups()
             .map(|(id, g)| (id, g.clone()))
             .collect::<Vec<_>>();
-        let perception = Perception::of(&mol).unwrap();
+        let perception = Perception::perceive(&mol).unwrap();
         kekule_chem::hydrogens::add_hydrogens(&mut mol, &perception).unwrap();
         assert_eq!(
             write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap(),
@@ -270,7 +270,7 @@ fn hydrogen_transforms_preserve_membership_and_configuration() {
                 .collect::<Vec<_>>(),
             groups
         );
-        let perception = Perception::of(&mol).unwrap();
+        let perception = Perception::perceive(&mol).unwrap();
         kekule_chem::hydrogens::remove_hydrogens(&mut mol, &perception).unwrap();
         assert_eq!(
             write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap(),
@@ -285,7 +285,7 @@ fn topology_matching_does_not_correlate_equal_molecules() {
     use std::sync::Arc;
     let mol = molecule("F[C@H](Cl)Br |o1:1|");
     let topology = Arc::new(combined(&[&mol, &mol]));
-    let perception = Perception::of(&topology).unwrap();
+    let perception = Perception::perceive(&topology).unwrap();
     // Each molecule can choose its own orientation even though the two are
     // one unique molecule with equal groups.
     assert_eq!(topology.unique_molecules().len(), 1);
@@ -350,7 +350,7 @@ fn renumber(source: &Topology, shift: usize) -> Topology {
         .unwrap();
     }
     let (mol, _) = edit.finish().unwrap();
-    Perception::of(&mol).unwrap();
+    Perception::perceive(&mol).unwrap();
     mol
 }
 
@@ -451,7 +451,7 @@ fn enhanced_matching_respects_boolean_and_partial_carrier_queries() {
     assert!(!matches(target, "N[C@,C@@](F)(Cl)Br |&1:1|"));
     let query = kekule_chem::smarts::parse("N[C@@](F)(Cl)Br").unwrap();
     let target = molecule(target);
-    let perception = Perception::of(&target).unwrap();
+    let perception = Perception::perceive(&target).unwrap();
     assert!(
         kekule_chem::substructure::PreparedTarget::new(&target, &perception)
             .unwrap()

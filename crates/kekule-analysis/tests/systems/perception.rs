@@ -27,7 +27,7 @@ fn key() -> String {
 }
 
 fn assert_default_perception(topology: &Topology, perception: &Perception) {
-    let expected = Perception::of(topology).unwrap();
+    let expected = Perception::perceive(topology).unwrap();
     assert_eq!(perception, &expected);
     assert!(perception.valence().is_some());
     assert!(perception.rings().is_some());
@@ -41,7 +41,7 @@ fn assert_default_perception(topology: &Topology, perception: &Perception) {
 /// which publication permits but the default valence model rejects.
 fn failing_topology() -> Arc<Topology> {
     let good = smiles::read("c1ccccc1[C@H](F)Cl").unwrap();
-    let mut good_perception = Perception::of(&good).unwrap();
+    let mut good_perception = Perception::perceive(&good).unwrap();
     kekule_chem::stereo::cip::assign_cip_descriptors(&good, &mut good_perception).unwrap();
     assert!(good_perception
         .cip()
@@ -121,7 +121,7 @@ fn perception_of_appended_copies_follows_their_edited_indices() {
         .insert(key(), PropertyColumn::Int(vec![Some(5); 4]))
         .unwrap();
     let source = editor.finish().unwrap().0;
-    let perception = Perception::of(&source).unwrap();
+    let perception = Perception::perceive(&source).unwrap();
 
     assert_eq!(
         source.properties().bonds().get(&key()),
@@ -165,7 +165,7 @@ fn perception_of_appended_copies_follows_their_edited_indices() {
 #[test]
 fn failure_names_the_failing_molecule_step_and_violations() {
     let topology = failing_topology();
-    let error = Perception::of(&topology).unwrap_err();
+    let error = Perception::perceive(&topology).unwrap_err();
     assert_eq!(failed_molecule(&error), Some(1));
     assert!(
         error.to_string().starts_with("Cannot perceive valence"),
@@ -183,7 +183,7 @@ fn publications_create_new_layouts_and_selections_bind_to_one() {
     use kekule_chem::substructure::PreparedTarget;
 
     let source = Arc::new(smiles::read("c1ccccc1.[Na+]").unwrap());
-    let perception = Perception::of(&source).unwrap();
+    let perception = Perception::perceive(&source).unwrap();
 
     // Publication always creates a new layout, even with equal contents.
     let rebuilt = Arc::new(smiles::read("c1ccccc1.[Na+]").unwrap());
@@ -303,16 +303,20 @@ fn perception_on_several_threads_equals_one_thread() {
     assert!(unique > 20, "{unique} unique molecules to perceive");
     assert!(unique < topology.molecule_count());
     let options = PerceptionOptions::default();
-    let serial = on_threads(1, || Perception::of_with(&topology, &options).unwrap());
-    let parallel = on_threads(4, || Perception::of_with(&topology, &options).unwrap());
+    let serial = on_threads(1, || {
+        Perception::perceive_with(&topology, &options).unwrap()
+    });
+    let parallel = on_threads(4, || {
+        Perception::perceive_with(&topology, &options).unwrap()
+    });
     assert_eq!(parallel, serial);
     assert_default_perception(&topology, &parallel);
 
     let topology = twelve_ions_two_failing();
-    let serial = on_threads(1, || Perception::of(&topology).unwrap_err());
+    let serial = on_threads(1, || Perception::perceive(&topology).unwrap_err());
     assert_eq!(failed_molecule(&serial), Some(5));
     for threads in 2..=6 {
-        let error = on_threads(threads, || Perception::of(&topology).unwrap_err());
+        let error = on_threads(threads, || Perception::perceive(&topology).unwrap_err());
         assert_eq!(error, serial, "{threads} threads");
     }
 }
@@ -324,7 +328,7 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
 
     let smiles = "C[C@H](N)C(=O)O";
     let topology = smiles::read(smiles).unwrap();
-    let perception = Perception::of(&topology).unwrap();
+    let perception = Perception::perceive(&topology).unwrap();
     // A clone keeps the layout, so the perception still fits it.
     let clone = topology.clone();
     assert!(perception.fits(&clone));
@@ -436,7 +440,7 @@ fn analyses_given_a_perception_equal_those_that_perceive_their_own() {
         "OC(=O)[C@@H]1CCCN1C(=O)c1ccc(Br)cc1.[Na+]",
     ] {
         let topology = Arc::new(smiles::read(smiles).unwrap());
-        let perception = Perception::of(&topology).unwrap();
+        let perception = Perception::perceive(&topology).unwrap();
 
         let given = StereoDetectionOptions {
             perception: Some(&perception),

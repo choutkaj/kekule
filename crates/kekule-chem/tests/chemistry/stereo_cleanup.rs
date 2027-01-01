@@ -135,7 +135,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
         })
         .unwrap();
     let molecule = trimmed.finish().unwrap().0;
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     assert_eq!(
         molecule.stereo_elements().count(),
         2,
@@ -188,7 +188,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
     assert_eq!(kept.group(), Some(group_id));
     assert_eq!(group.kind, StereoGroupKind::And);
     assert_eq!(group.members, vec![survivor]);
-    let cleaned_perception = Perception::of(&cleaned).unwrap();
+    let cleaned_perception = Perception::perceive(&cleaned).unwrap();
     assert!(cleaned_perception.valence().is_some());
     for id in before.atom_indices() {
         assert_eq!(

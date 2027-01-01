@@ -56,7 +56,7 @@ fn zero_bond_contributes_to_rdkit_unsaturation_degree() {
             .unwrap();
         (helium, zero)
     });
-    let perception = Perception::of(&molecule).expect("zero bond model");
+    let perception = Perception::perceive(&molecule).expect("zero bond model");
 
     // RDKit's raw graph degree includes the zero-order bond. The resulting
     // explicit-valence-minus-degree is one, so the two double bonds do not

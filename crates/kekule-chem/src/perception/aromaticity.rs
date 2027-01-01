@@ -44,7 +44,7 @@ const LARGE_FUSED_RING_SYSTEM_SEARCH_LIMIT: usize = 300;
 ///
 /// [`Default`] gives the RDKit-like model and fixed bounds. The default
 /// perception profile, which
-/// [`Perception::of`](crate::perception::Perception::of) installs, uses
+/// [`Perception::perceive`](crate::perception::Perception::perceive) installs, uses
 /// [`Self::for_molecule`], whose bounds grow with the molecule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AromaticityOptions {

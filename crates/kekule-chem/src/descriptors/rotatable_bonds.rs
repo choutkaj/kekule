@@ -138,7 +138,7 @@ impl RotatableBondSet {
 ///
 /// // Ethyl acetate: the ester C-O bond is resonance restricted.
 /// let topology = kekule::smiles::read("CC(=O)OCC")?;
-/// let perception = Perception::of(&topology)?;
+/// let perception = Perception::perceive(&topology)?;
 /// let options = RotatableBondOptions {
 ///     perception: Some(&perception),
 ///     ..RotatableBondOptions::default()
@@ -189,7 +189,7 @@ pub fn rotatable_bonds_with(
         }
         Some(perception) => perception,
         None => {
-            computed = Perception::of(topology)?;
+            computed = Perception::perceive(topology)?;
             &computed
         }
     };

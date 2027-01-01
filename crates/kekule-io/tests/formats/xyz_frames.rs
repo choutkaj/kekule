@@ -532,7 +532,7 @@ fn a_supplied_perception_makes_inferred_hydrogen_omissions_exact() {
 
     // Perceived counts are known: only the methyl carbon has hydrogens, and
     // the text is the same.
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let source = XyzSource::structure(&structure).with_perception(&perception);
     let (perceived_text, perceived) = xyz::write(source).unwrap();
     assert_eq!(perceived.omissions, omissions(1));
@@ -549,7 +549,7 @@ fn a_supplied_perception_makes_inferred_hydrogen_omissions_exact() {
 
     // The perception of an equal topology built again does not fit.
     let rebuilt = smiles::read("[13CH3]C(=O)[O-]").unwrap();
-    let foreign = Perception::of(&rebuilt).unwrap();
+    let foreign = Perception::perceive(&rebuilt).unwrap();
     let mismatch = |error: &kekule_core::diagnostics::FormatError| {
         assert_eq!(
             error.kind(),

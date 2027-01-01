@@ -52,7 +52,7 @@ Only charged atoms start a search, and the search reads only the atoms and bonds
 
 ## Perception sections
 
-Resonance is a section of a `Perception`, computed by the steps above or by `Perception::of`; no public constructor installs one. Perceiving valence, rings or aromaticity again clears the sections that read it, conjugation and resonance among them. Resonance does not depend on conjugation, so perceiving conjugation again keeps it. Standalone conjugation, resonance perception and enumeration keep the perception's CIP section. `Perception::of` perceives each unique molecule once and fails as a whole; coordinates and trajectory frames are not involved.
+Resonance is a section of a `Perception`, computed by the steps above or by `Perception::perceive`; no public constructor installs one. Perceiving valence, rings or aromaticity again clears the sections that read it, conjugation and resonance among them. Resonance does not depend on conjugation, so perceiving conjugation again keeps it. Standalone conjugation, resonance perception and enumeration keep the perception's CIP section. `Perception::perceive` perceives each unique molecule once and fails as a whole; coordinates and trajectory frames are not involved.
 
 ## Contributor enumeration
 

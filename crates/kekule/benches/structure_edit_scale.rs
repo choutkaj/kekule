@@ -110,7 +110,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let (published, map) = placement::finish(&structure, editor, &positions)?;
             let finished = start.elapsed();
             let start = Instant::now();
-            let perception = Perception::of(published.topology())?;
+            let perception = Perception::perceive(published.topology())?;
             let perceived = start.elapsed();
             // A host's remap of one per-atom column from old to new atom
             // indices.

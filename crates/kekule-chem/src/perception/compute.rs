@@ -9,8 +9,8 @@ use crate::{
 };
 use kekule_core::topology::Topology;
 
-/// The models [`Perception::of_with`] perceives under. [`Default`] is the
-/// profile [`Perception::of`] computes: RDKit-like valence with strict
+/// The models [`Perception::perceive_with`] perceives under. [`Default`] is the
+/// profile [`Perception::perceive`] computes: RDKit-like valence with strict
 /// validation, the RDKit-like Figueras ring set, and RDKit-like aromaticity.
 /// Conjugation and resonance have one model each, which every profile uses.
 ///
@@ -22,7 +22,7 @@ use kekule_core::topology::Topology;
 ///     aromaticity: AromaticityModel::Mdl,
 ///     ..PerceptionOptions::default()
 /// };
-/// let mdl = Perception::of_with(&azulene, &options)?;
+/// let mdl = Perception::perceive_with(&azulene, &options)?;
 /// assert!(mdl.aromaticity().is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -37,7 +37,7 @@ pub struct PerceptionOptions {
 }
 
 /// The default discrete perception of canonical chemistry, as
-/// [`Perception::of`] computes it for one molecule.
+/// [`Perception::perceive`] computes it for one molecule.
 #[doc(hidden)]
 pub fn perceive_molecule(molecule: &Topology) -> Result<Perception, ChemistryError> {
     perceive_molecule_under(molecule, &PerceptionOptions::default())

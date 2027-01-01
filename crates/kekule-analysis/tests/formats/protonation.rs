@@ -340,7 +340,7 @@ fn charged(rows: &[(&str, &str, i8)]) -> Vec<(String, String, i8)> {
 /// The total hydrogens of each named atom of chain `asym` after perception.
 fn hydrogens(result: &StructureInterpretation, asym: &str, name: &str) -> usize {
     let structure = result.structure();
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let atom = find_atom(result, |atom| {
         atom.asym_id() == asym && atom.atom_name() == name
@@ -447,7 +447,7 @@ fn terminal_hydrogen_names_keep_the_fixed_counts_a_reader_gives() {
     let result = read(&rows, "");
     let carbon = |result: &StructureInterpretation| {
         let structure = result.structure();
-        let perception = Perception::of(structure.topology()).unwrap();
+        let perception = Perception::perceive(structure.topology()).unwrap();
         let perceived = Perceived::new(structure.topology(), &perception).unwrap();
         let atom = find_atom(result, |atom| atom.atom_name() == "C").unwrap();
         perceived.total_hydrogens(atom).unwrap()
@@ -741,7 +741,7 @@ fn heme_carboxylates_without_their_hydrogens_stay_single_anions() {
         .filter(|(_, name, _)| name.starts_with('O'))
         .collect::<Vec<_>>();
     assert_eq!(oxygens, []);
-    Perception::of(result.structure().topology()).unwrap();
+    Perception::perceive(result.structure().topology()).unwrap();
     assert!(has_issue(&result, |message| is_protonation_from_hydrogens(
         message
     ) && message
@@ -756,7 +756,7 @@ fn heme_carboxylates_without_their_hydrogens_stay_single_anions() {
             .filter(|(_, name, _)| name.starts_with('O'))
             .collect::<Vec<_>>();
         assert_eq!(oxygens, charged(&[("A", "O2A", -1), ("A", "O2D", -1)]));
-        Perception::of(result.structure().topology()).unwrap();
+        Perception::perceive(result.structure().topology()).unwrap();
     }
 }
 
@@ -859,7 +859,7 @@ pub(super) fn state_at(
     name: &str,
 ) -> (i8, usize) {
     let structure = result.structure();
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let atom = find_atom(result, |atom| {
         atom.asym_id() == asym
@@ -1537,7 +1537,7 @@ fn modelled_residues_elsewhere_make_no_gap() {
             );
             // Each N is a terminal amine or ammonium, not an open amide.
             let structure = result.structure();
-            let perception = Perception::of(structure.topology()).unwrap();
+            let perception = Perception::perceive(structure.topology()).unwrap();
             let perceived = Perceived::new(structure.topology(), &perception).unwrap();
             let amines = sourced(&result)
                 .filter(|(_, atom)| atom.atom_name() == "N")
@@ -1581,7 +1581,7 @@ fn orders(
 fn stated_charges_hold_where_valence_allows_them() {
     // Each input reads to a structure that perception accepts.
     let perceives = |result: &StructureInterpretation| {
-        Perception::of(result.structure().topology())
+        Perception::perceive(result.structure().topology())
             .map(|_| ())
             .map_err(|error| error.to_string())
     };
@@ -1796,7 +1796,7 @@ pub(super) fn separate_residues(components: &[&str], first: i32) -> Vec<Site> {
 /// of the PDB residue numbered `number`.
 fn pdb_state_at(result: &StructureInterpretation, number: i32, name: &str) -> (i8, usize) {
     let structure = result.structure();
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let number = number.to_string();
     let atom = find_atom(result, |atom| {
@@ -1957,7 +1957,7 @@ fn lower_numbers_and_other_linkages_start_a_molecule() {
     for result in [read, read_pdb(&text)] {
         assert_eq!(result.structure().topology().molecule_count(), 3);
         let structure = result.structure();
-        let perception = Perception::of(structure.topology()).unwrap();
+        let perception = Perception::perceive(structure.topology()).unwrap();
         let topology = Perceived::new(structure.topology(), &perception).unwrap();
         let amines = sourced(&result)
             .filter(|(_, atom)| atom.author_sequence_id() == Some("1") && atom.atom_name() == "N")
@@ -2385,7 +2385,7 @@ fn a_chain_without_its_first_residues_keeps_its_places() {
 /// its author number where it states no place, as a non-polymer residue
 /// written to mmCIF does.
 fn heavy_states(structure: &Structure) -> BTreeMap<(String, Option<i32>, String), (i8, usize)> {
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let topology = Perceived::new(structure.topology(), &perception).unwrap();
     topology
         .atoms()
@@ -2518,7 +2518,7 @@ fn stripping_hydrogens_from_a_read_protein_keeps_its_ph_7_states() {
 /// Kekulé form of one molecule.
 fn perceived_atoms(result: &StructureInterpretation) -> Vec<(String, i8, Option<usize>, usize)> {
     let structure = result.structure();
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let topology = Perceived::new(structure.topology(), &perception).unwrap();
     sourced(result)
         .map(|(id, provenance)| {
@@ -2634,5 +2634,5 @@ fn an_amidine_with_one_hydrogen_more_is_the_cation() {
         .unwrap();
     assert_eq!(charges(&result), charged(&[("A", "NH2", 1)]));
     assert_eq!(hydrogens(&result, "A", "NH2"), 2);
-    assert!(Perception::of(result.structure().topology()).is_ok());
+    assert!(Perception::perceive(result.structure().topology()).is_ok());
 }
