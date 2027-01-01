@@ -536,7 +536,7 @@ fn valid_wedge_geometry_is_scale_and_reflection_consistent() {
                     let source = wedge_drawing(&points, scale, mirror, v3000);
                     let (molecule, report) = read_with_report(&source);
                     assert!(report.issues.is_empty(), "{source}");
-                    let mut perception = Perception::of(&molecule).unwrap();
+                    let mut perception = Perception::perceive(&molecule).unwrap();
                     let assignment = kekule_chem::stereo::cip::assign_cip_descriptors(
                         &molecule,
                         &mut perception,

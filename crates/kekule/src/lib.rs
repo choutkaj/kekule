@@ -229,7 +229,7 @@ pub mod hydrogens {
     //! use kekule::{hydrogens::add_hydrogens, perception::Perception, smiles};
     //!
     //! let mut ethanol = smiles::read("CCO")?;
-    //! let perception = Perception::of(&ethanol)?;
+    //! let perception = Perception::perceive(&ethanol)?;
     //! add_hydrogens(&mut ethanol, &perception)?;
     //! assert_eq!(ethanol.atom_count(), 9);
     //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -303,7 +303,7 @@ pub mod stereo {
     //! use kekule::{perception::Perception, smiles};
     //!
     //! let alanine = smiles::read("C[C@H](N)C(=O)O")?;
-    //! let mut perception = Perception::of(&alanine)?;
+    //! let mut perception = Perception::perceive(&alanine)?;
     //! let report = cip::assign_cip_descriptors(&alanine, &mut perception)?;
     //! assert_eq!(report.assigned[0].descriptor, StereoDescriptor::S);
     //! # Ok::<(), Box<dyn std::error::Error>>(())

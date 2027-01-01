@@ -20,7 +20,7 @@ fn parse(source: &str) -> Topology {
 }
 
 fn canonical(molecule: &Topology) -> String {
-    let perception = Perception::of(molecule).unwrap();
+    let perception = Perception::perceive(molecule).unwrap();
     smiles::write_with((molecule, &perception), &SmilesWriteOptions::canonical()).unwrap()
 }
 

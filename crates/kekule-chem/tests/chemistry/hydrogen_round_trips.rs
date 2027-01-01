@@ -37,7 +37,7 @@ fn element_atom(symbol: &str) -> Atom {
 }
 
 fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
-    Ok(Perception::of(molecule)?)
+    Ok(Perception::perceive(molecule)?)
 }
 
 fn perceived_smiles(input: &str) -> (Topology, Perception) {

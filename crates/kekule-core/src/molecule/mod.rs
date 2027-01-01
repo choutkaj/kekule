@@ -21,7 +21,7 @@
 //! assert_eq!(phenol.atom(AtomIndex::new(0)).unwrap().element(), Element::O);
 //! assert_eq!(phenol.bond(BondIndex::new(0)).unwrap().order(), BondOrder::Single);
 //! // Aromaticity is perceived state, not a represented bond order.
-//! let perception = kekule::perception::Perception::of(&phenol)?;
+//! let perception = kekule::perception::Perception::perceive(&phenol)?;
 //! assert_eq!(perception.atom_is_aromatic(AtomIndex::new(1)), Some(true));
 //! assert_eq!(perception.implicit_hydrogens(AtomIndex::new(0)), Some(1));
 //! # Ok::<(), Box<dyn std::error::Error>>(())

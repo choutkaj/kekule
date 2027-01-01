@@ -5,7 +5,7 @@ use kekule::{smiles, topology::Topology};
 
 fn molecule(input: &str) -> (Topology, Perception) {
     let result = smiles::read(input).unwrap();
-    let perception = Perception::of(&result).unwrap();
+    let perception = Perception::perceive(&result).unwrap();
     (result, perception)
 }
 

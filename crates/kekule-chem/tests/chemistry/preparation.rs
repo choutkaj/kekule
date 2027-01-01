@@ -72,7 +72,7 @@ fn phosphorus_ylide_oxides_are_charge_separated() {
     assert_eq!(changed_orders(&ylide, &prepared), [(4, BondOrder::Single)]);
     // An already separated or ordinary molecule is only perceived.
     let water = molecule("[H]O[H]");
-    Perception::of(&water).unwrap();
+    Perception::perceive(&water).unwrap();
     assert_eq!(
         prepare_molecule(&water, PreparationPolicy::default())
             .unwrap()
@@ -195,7 +195,7 @@ fn same_graph(prepared: &Topology, expected: &str) -> bool {
             editor.atom_mut(id).unwrap().set_atom_map(None);
         }
         let (unmapped, _) = editor.finish().unwrap();
-        let perception = Perception::of(&unmapped).unwrap();
+        let perception = Perception::perceive(&unmapped).unwrap();
         smiles::write_with(
             (&unmapped, &perception),
             &smiles::SmilesWriteOptions::canonical(),

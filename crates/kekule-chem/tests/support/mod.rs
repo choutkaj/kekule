@@ -47,7 +47,7 @@ pub(crate) fn read_smiles_with_report(
 /// The molecule of one SMILES record and its perception.
 pub(crate) fn perceived_smiles(source: &str) -> (Topology, Perception) {
     let molecule = read_smiles(source).unwrap_or_else(|error| panic!("{source} reads: {error}"));
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     (molecule, perception)
 }
 
@@ -515,7 +515,7 @@ pub(crate) fn selection_failure(
 }
 
 pub(crate) fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
-    Ok(Perception::of(molecule)?)
+    Ok(Perception::perceive(molecule)?)
 }
 
 pub(crate) fn ring_molecule(

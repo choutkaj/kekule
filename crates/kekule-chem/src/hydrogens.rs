@@ -13,12 +13,12 @@
 //! use kekule::{perception::Perception, smiles};
 //!
 //! let mut ethanol = smiles::read("CCO")?;
-//! let perception = Perception::of(&ethanol)?;
+//! let perception = Perception::perceive(&ethanol)?;
 //! let added = add_hydrogens(&mut ethanol, &perception)?;
 //! assert_eq!(added.added.len(), 6);
 //! assert_eq!(ethanol.atom_count(), 9);
 //!
-//! let perception = Perception::of(&ethanol)?;
+//! let perception = Perception::perceive(&ethanol)?;
 //! let removed = remove_hydrogens(&mut ethanol, &perception)?;
 //! assert_eq!(removed.removed.len(), 6);
 //! assert_eq!(ethanol.atom_count(), 3);

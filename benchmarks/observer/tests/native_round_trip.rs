@@ -62,8 +62,8 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
 
 /// Perceiving the decoded topology gives the source's perception.
 fn assert_same_perception(decoded: &Topology, source: &Topology) {
-    if let Ok(expected) = Perception::of(source) {
-        let perceived = Perception::of(decoded).expect("the source perceives");
+    if let Ok(expected) = Perception::perceive(source) {
+        let perceived = Perception::perceive(decoded).expect("the source perceives");
         assert_eq!(perceived, expected);
     }
 }

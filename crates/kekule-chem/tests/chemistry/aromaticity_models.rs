@@ -6,7 +6,7 @@ use kekule_chem::perception::Perception;
 fn charge_adjusted_candidate_valence_does_not_change_carbocation_electron_count() {
     for smiles in ["C1=C[C+]=CC(=C1)N", "C1=C[C+]=CC(=C1)C=O"] {
         let molecule = crate::support::read_smiles(smiles).expect("carbocation parses");
-        let perception = Perception::of(&molecule).expect("carbocation perceives");
+        let perception = Perception::perceive(&molecule).expect("carbocation perceives");
         assert!(
             molecule.atom_indices().all(|atom_id| {
                 perception
@@ -35,7 +35,7 @@ fn rdkit_candidate_elements_include_light_main_group_and_heavy_chalcogens() {
         ("[AsH]1C=CC=C1", false),
     ] {
         let molecule = crate::support::read_smiles(source).expect(source);
-        let perception = Perception::of(&molecule).expect(source);
+        let perception = Perception::perceive(&molecule).expect(source);
         assert!(
             molecule.atom_indices().all(|atom| {
                 perception
@@ -73,7 +73,7 @@ fn exocyclic_electron_withdrawal_uses_all_neighbor_elements() {
         ("C1(=[SiH2])C=CC=CC=C1", false),
     ] {
         let molecule = crate::support::read_smiles(source).expect(source);
-        let perception = Perception::of(&molecule).expect(source);
+        let perception = Perception::perceive(&molecule).expect(source);
         for atom in molecule.atom_indices() {
             assert_eq!(
                 perception

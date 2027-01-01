@@ -17,7 +17,7 @@ fuzz_target!(|data: &[u8]| {
         if mol.atom_count() > 32 || mol.bond_count() > 48 {
             continue;
         }
-        let Ok(mut perception) = Perception::of(&mol) else {
+        let Ok(mut perception) = Perception::perceive(&mol) else {
             continue;
         };
         let source = mol.clone();

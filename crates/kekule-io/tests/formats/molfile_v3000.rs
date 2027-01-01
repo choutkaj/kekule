@@ -56,7 +56,7 @@ fn oxygen() -> Atom {
 }
 
 fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
-    Ok(Perception::of(molecule)?)
+    Ok(Perception::perceive(molecule)?)
 }
 
 trait SdfRecordTestExt {

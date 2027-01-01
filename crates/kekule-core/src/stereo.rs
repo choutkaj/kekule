@@ -16,7 +16,7 @@
 //! let alanine = smiles::read("C[C@H](N)C(=O)O")?;
 //! assert_eq!(alanine.stereo_elements().count(), 1);
 //!
-//! let mut perception = kekule::perception::Perception::of(&alanine)?;
+//! let mut perception = kekule::perception::Perception::perceive(&alanine)?;
 //! cip::assign_cip_descriptors(&alanine, &mut perception)?;
 //! let (center, _) = alanine.stereo_elements().next().unwrap();
 //! let cip_state = perception.cip().expect("assigned");

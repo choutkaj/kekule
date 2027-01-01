@@ -970,7 +970,7 @@ messages are sentences, and breaking changes run through the workspace.
   a `&`. Steps of a larger operation, such as
   `perception::rings::perceive_rings`, and stream writers that must be told
   their format keep one form that takes `&options`. `Perception::new` is
-  `Perception::of_with`. The trajectory codecs take
+  `Perception::perceive_with`. The trajectory codecs take
   `&TrajectoryOpenOptions` and `&TrajectoryWriteOptions`; pass a codec's own
   options as `&options.into()`.
 - **Breaking:** `read(text)` returns the topology or structure itself in every
@@ -1127,8 +1127,7 @@ messages are sentences, and breaking changes run through the workspace.
   option. Cancelling fails with the operation's error for
   `diagnostics::Cancelled` and leaves its receiver unchanged.
   `diagnostics::Progress` is plain data (`completed`, `total`, `items`).
-  Removed: `Perception::of_with` (now `Perception::of_with(&topology,
-  &options)`), `tautomers::enumerate_tautomers_with`, `rmsd_with`,
+  Removed: `tautomers::enumerate_tautomers_with`, `rmsd_with`,
   `fitted_rmsd_with`, `aligned_rmsd_with`,
   `StructureSet::cluster_by_radius_with`, `dssp::assign_with`,
   `DsspPlan::new_with`, `DsspPlan::assign_with`,
@@ -1217,8 +1216,9 @@ messages are sentences, and breaking changes run through the workspace.
   `MmSystem`, prepared potentials, documents, readers and writers) keep
   private fields and checked constructors.
 - **Breaking:** Perception is a value beside the topology, never stored on
-  it. `Perception::of(&topology)` and `Perception::of_with(&topology,
-  &PerceptionOptions)` compute it, and every analysis that reads
+  it. `Perception::perceive(&topology)` and
+  `Perception::perceive_with(&topology, &PerceptionOptions)` compute it, and
+  every analysis that reads
   derived chemistry takes it: `perceive_valence`, `perceive_rings`,
   `perceive_aromaticity`, `perceive_conjugation` and `perceive_resonance`
   take `(&Topology, &mut Perception, ...)`; `hydrogens::add_hydrogens` and

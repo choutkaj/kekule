@@ -247,7 +247,7 @@ fn fits(cache: &mut ValenceCache, element: Element, charge: i8, valence: u8) -> 
                     editor.add_bond(atom, hydrogen, BondOrder::Single).ok()?;
                 }
                 let (topology, _) = editor.finish().ok()?;
-                let perception = Perception::of(&topology).ok()?;
+                let perception = Perception::perceive(&topology).ok()?;
                 let atom = topology.atom_indices().next()?;
                 perception.implicit_hydrogens(atom)
             };

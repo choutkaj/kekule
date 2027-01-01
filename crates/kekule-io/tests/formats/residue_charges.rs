@@ -115,7 +115,7 @@ fn onium_centres_without_template_charges_take_a_charge_not_a_hydrogen() {
         ]
     );
     let structure = result.structure();
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let topology = Perceived::new(structure.topology(), &perception).unwrap();
     for (id, atom) in topology.atoms() {
         if atom.element().atomic_number() != 6 {
@@ -179,7 +179,7 @@ fn onium_oxides_and_boranes_without_template_charges_separate_charges() {
         pairs.map(|(centre, partner)| vec![(centre.to_owned(), 1), (partner.to_owned(), -1)]);
     assert_eq!(charges(&result), separated.concat());
     let structure = result.structure();
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let topology = Perceived::new(structure.topology(), &perception).unwrap();
     let hydrogens = topology
         .atoms()
@@ -237,7 +237,7 @@ fn metals_without_templates_report_valences_their_element_does_not_allow() {
     ));
     assert_eq!(charges(&result), []);
     let structure = result.structure();
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let topology = Perceived::new(structure.topology(), &perception).unwrap();
     for (id, atom) in topology.atoms() {
         if atom.element().atomic_number() != 6 {

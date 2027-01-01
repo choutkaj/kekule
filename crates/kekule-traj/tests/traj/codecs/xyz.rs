@@ -1054,7 +1054,7 @@ fn xyz_writer_reads_inferred_hydrogens_from_its_perception() {
     // A perception gives the counts: the oxygen has no hydrogens. The text
     // and the report are those of `kekule::xyz::write` with the same
     // perception.
-    let perception = Perception::of(&topology).unwrap();
+    let perception = Perception::perceive(&topology).unwrap();
     let (perceived_text, perceived) = write(Some(&perception)).unwrap();
     assert_eq!(perceived.omissions, omissions(2));
     assert_eq!(perceived_text, text);
@@ -1065,7 +1065,7 @@ fn xyz_writer_reads_inferred_hydrogens_from_its_perception() {
     // The perception of another topology does not fit, and nothing is
     // written.
     let other = structure("CC=O");
-    let foreign = Perception::of(other.topology()).unwrap();
+    let foreign = Perception::perceive(other.topology()).unwrap();
     let mut sink = Vec::new();
     let error = XyzWriter::new_with(
         &mut sink,

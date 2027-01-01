@@ -36,7 +36,7 @@ fn deleting_a_substituent_gives_its_fixed_neighbor_a_hydrogen() {
     let mut editor = source.edit();
     editor.remove_atom(handle(&editor, 0)).unwrap();
     let edited = editor.finish().unwrap().0;
-    let perception = Perception::of(&edited).unwrap();
+    let perception = Perception::perceive(&edited).unwrap();
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Fixed(1));
     for index in 0..6 {
         let atom = AtomIndex::new(index);
@@ -167,7 +167,7 @@ fn canonical(molecule: &Topology) -> String {
 
 /// The canonical SMILES of `molecule` with its default perception.
 fn canonical_perceived(molecule: &Topology) -> String {
-    let perception = Perception::of(molecule).unwrap();
+    let perception = Perception::perceive(molecule).unwrap();
     let perceived = (molecule, &perception);
     kekule_chem::smiles::write_with(
         perceived,
@@ -185,7 +185,7 @@ fn deleted_and_collapsed(text: &str, hydrogen: usize) -> (Topology, Topology) {
     let edited = editor.finish().unwrap().0;
     let deleted = edited;
     let mut collapsed = molecule(text);
-    let perception = Perception::of(&collapsed).unwrap();
+    let perception = Perception::perceive(&collapsed).unwrap();
     kekule_chem::hydrogens::remove_hydrogens(&mut collapsed, &perception).unwrap();
     (deleted, collapsed)
 }
@@ -226,7 +226,7 @@ fn fixed_counts(topology: &Topology) -> Vec<ImplicitHydrogens> {
 /// The published draft, which must perceive.
 fn published(editor: TopologyEditor) -> Topology {
     let topology = editor.finish().unwrap().0;
-    Perception::of(&topology).unwrap();
+    Perception::perceive(&topology).unwrap();
     topology
 }
 
@@ -277,7 +277,7 @@ fn a_dative_bond_to_a_metal_keeps_hydrogen_counts() {
     });
     let (subset, _) = source.subset(&without_metal).unwrap();
     assert_eq!(fixed_counts(&subset), ligands);
-    Perception::of(&subset).unwrap();
+    Perception::perceive(&subset).unwrap();
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn attaching_lithium_to_ethane_gives_ethyllithium() {
         .unwrap();
     let (ethyllithium, _) = placement::finish(&methane, editor, &points).unwrap();
     let topology = ethyllithium.topology().clone();
-    Perception::of(&topology).unwrap();
+    Perception::perceive(&topology).unwrap();
     assert_eq!(
         fixed_counts(&topology),
         [2, 3, 0].map(ImplicitHydrogens::Fixed)
@@ -429,7 +429,7 @@ fn deleting_atoms_and_taking_the_rest_as_a_subset_agree() {
             .map(AtomIndex::new);
         let selection = AtomSelection::from_atoms(Arc::clone(&source), kept).unwrap();
         let (subset, _) = source.subset(&selection).unwrap();
-        Perception::of(&subset).unwrap();
+        Perception::perceive(&subset).unwrap();
         let counts = |topology: &Topology| {
             let mut counts = topology
                 .atoms()
@@ -538,7 +538,7 @@ fn random_edits_of_molecules_with_metals_publish_only_what_perceives() {
             }
             if let Ok((topology, _)) = editor.finish() {
                 published_count += 1;
-                if let Err(error) = Perception::of(&topology) {
+                if let Err(error) = Perception::perceive(&topology) {
                     panic!("{text}: {error}");
                 }
             }
@@ -721,7 +721,7 @@ fn a_deleted_hydrogen_carrier_leaves_its_parent_count_as_settled() {
     prune_ineligible_stereo(&mut editor);
     let edited = published(editor);
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Inferred);
-    let perception = Perception::of(&edited).unwrap();
+    let perception = Perception::perceive(&edited).unwrap();
     assert_eq!(perception.total_hydrogens(AtomIndex::new(0)), Some(1));
     assert_eq!(edited.stereo_elements().count(), 1);
 
@@ -835,7 +835,7 @@ fn published_step(
 fn collapsed(structure: &Structure) -> String {
     assert_eq!(structure.topology().molecule_count(), 1);
     let mut molecule = structure.topology().clone();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception).unwrap();
     canonical_perceived(&molecule)
 }

@@ -223,7 +223,7 @@ fn structure(name: &str) -> Structure {
 
 /// The default perception of `structure`'s topology.
 fn perception(structure: &Structure) -> Perception {
-    Perception::of(structure.topology()).unwrap()
+    Perception::perceive(structure.topology()).unwrap()
 }
 
 #[test]
@@ -1352,7 +1352,7 @@ fn boolean_terms_skip_nothing_that_could_fail() {
 #[test]
 fn chemistry_terms_read_supplied_perception() {
     let topology = Arc::new(smiles::read("c1ccccc1CC(=O)[OH].[Na+]").unwrap());
-    let perception = Perception::of(&topology).unwrap();
+    let perception = Perception::perceive(&topology).unwrap();
     let count = |text: &str| {
         parse(text)
             .evaluate_with(

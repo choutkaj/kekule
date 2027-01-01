@@ -27,7 +27,7 @@ pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::E
 }
 
 pub(crate) fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
-    Ok(Perception::of(molecule)?)
+    Ok(Perception::perceive(molecule)?)
 }
 
 pub(crate) fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {

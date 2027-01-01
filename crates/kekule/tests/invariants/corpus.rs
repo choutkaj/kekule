@@ -25,7 +25,8 @@ pub(crate) struct Sample {
 impl Sample {
     /// The default perception of the molecule.
     pub(crate) fn perception(&self) -> Perception {
-        Perception::of(&self.molecule).unwrap_or_else(|error| panic!("{}: {error}", self.label))
+        Perception::perceive(&self.molecule)
+            .unwrap_or_else(|error| panic!("{}: {error}", self.label))
     }
 
     /// SMILES cannot encode atropisomeric axes yet; writers must reject a

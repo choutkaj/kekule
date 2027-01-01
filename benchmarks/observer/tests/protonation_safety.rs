@@ -436,7 +436,7 @@ fn curated_structures_perceive_with_and_without_hydrogens() {
                     continue;
                 }
             };
-            if let Err(error) = Perception::of(result.structure().topology()) {
+            if let Err(error) = Perception::perceive(result.structure().topology()) {
                 failures.push(format!("{label} {version}: does not perceive: {error}"));
             }
             if version == "as is"

@@ -22,8 +22,8 @@ fn default_perception_matches_reference_aromaticity_regressions() {
     let mut failures = Vec::new();
     for case in aromaticity_cases() {
         let molecule = case.molecule();
-        let perception =
-            Perception::of(&molecule).unwrap_or_else(|error| panic!("{}: {error}", case.label));
+        let perception = Perception::perceive(&molecule)
+            .unwrap_or_else(|error| panic!("{}: {error}", case.label));
         let aromatic = |atom| {
             perception
                 .aromaticity()
@@ -102,7 +102,7 @@ fn standalone_aromaticity_uses_the_same_charged_hydrogen_rules_as_default_percep
     let standalone = protonated_thiophene_with_inferred_hydrogen();
     let represented = standalone.clone();
     let sulfur = standalone.atom_indices().next().unwrap();
-    let complete = Perception::of(&standalone).unwrap();
+    let complete = Perception::perceive(&standalone).unwrap();
     assert_eq!(
         complete
             .valence()
@@ -131,7 +131,7 @@ fn aromaticity_work_failures_restore_both_missing_and_installed_perception() {
     let unperceived = molecule("F[C@H](Cl)c1ccccc1-c1ccccc1");
     let missing = Perception::empty(&unperceived);
     let perceived = molecule("F[C@H](Cl)c1ccccc1-c1ccccc1");
-    let mut installed = Perception::of(&perceived).unwrap();
+    let mut installed = Perception::perceive(&perceived).unwrap();
     assign_cip_descriptors(&perceived, &mut installed).unwrap();
     for (original, original_perception) in [(unperceived, missing), (perceived, installed)] {
         let mut failures = 0;
@@ -196,7 +196,7 @@ fn aromaticity_work_failures_restore_both_missing_and_installed_perception() {
 #[test]
 fn installed_rings_skip_enumeration_limits_but_not_aromaticity_limits() {
     let actual = molecule("c1ccccc1");
-    let mut perception = Perception::of(&actual).unwrap();
+    let mut perception = Perception::perceive(&actual).unwrap();
     let options = AromaticityOptions {
         ring_options: RingPerceptionOptions {
             max_atoms: 0,
@@ -367,7 +367,7 @@ fn fused_aromatic_systems_are_aromatic_whole() {
     ];
     for &(label, source, atoms, except) in cases {
         let molecule = molecule(source);
-        let perception = Perception::of(&molecule).unwrap();
+        let perception = Perception::perceive(&molecule).unwrap();
         let expected = (
             atoms.to_vec(),
             ring_bonds_among(&molecule, &perception, atoms, except),
@@ -377,7 +377,7 @@ fn fused_aromatic_systems_are_aromatic_whole() {
 
     // The MDL model marks only perimeters, as RDKit's does.
     let azulene = molecule("C1=CC=C2C=CC=C2C=C1");
-    let mut perception = Perception::of(&azulene).unwrap();
+    let mut perception = Perception::perceive(&azulene).unwrap();
     perceive_aromaticity(
         &azulene,
         &mut perception,
@@ -412,12 +412,15 @@ fn a_depth_first_ring_basis_is_a_perception_warning() {
     }
     let (cage, _) = editor.finish().unwrap();
     assert_eq!(
-        Perception::of(&cage).unwrap().warnings(),
+        Perception::perceive(&cage).unwrap().warnings(),
         [kekule_chem::perception::PerceptionWarning::RingBasisFallback]
     );
 
     let benzene = smiles::read("c1ccccc1").unwrap();
-    assert!(Perception::of(&benzene).unwrap().warnings().is_empty());
+    assert!(Perception::perceive(&benzene)
+        .unwrap()
+        .warnings()
+        .is_empty());
 
     // A topology holding both molecules reports the cage's warning once.
     let mut editor = TopologyEditor::new();
@@ -425,7 +428,7 @@ fn a_depth_first_ring_basis_is_a_perception_warning() {
     editor.append(&benzene).unwrap();
     let (topology, _) = editor.finish().unwrap();
     assert_eq!(
-        Perception::of(&topology).unwrap().warnings(),
+        Perception::perceive(&topology).unwrap().warnings(),
         [kekule_chem::perception::PerceptionWarning::RingBasisFallback]
     );
 }

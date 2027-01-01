@@ -559,7 +559,7 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
 
     // The protein, GDP, the ion, and the inhibitor are separate molecules.
     let structure = interpreted.structure();
-    Perception::of(structure.topology()).unwrap();
+    Perception::perceive(structure.topology()).unwrap();
     let molecule_of = |component: &str| {
         let molecules = structure
             .topology()
@@ -578,7 +578,7 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
     };
     let formula = |component: &str| {
         let (copy, _) = molecule_of(component).to_topology();
-        let perception = Perception::of(&copy).unwrap();
+        let perception = Perception::perceive(&copy).unwrap();
         molecular_formula(&copy, &perception).unwrap().to_string()
     };
     let protein = molecule_of("SER");
@@ -905,7 +905,7 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     // Default perception runs once per unique molecule and serves every
     // water.
     let structure = interpreted.structure();
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let oxygen =
         |topology: &Topology, molecule: usize| topology.molecule(molecule).unwrap().atoms()[0];

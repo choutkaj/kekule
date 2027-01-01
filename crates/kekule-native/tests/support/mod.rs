@@ -50,7 +50,7 @@ pub(crate) fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
 /// The molecule of one SMILES record and its perception.
 pub(crate) fn perceived_smiles(source: &str) -> (Topology, Perception) {
     let molecule = read_smiles(source).unwrap_or_else(|error| panic!("{source} reads: {error}"));
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     (molecule, perception)
 }
 

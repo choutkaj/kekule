@@ -113,7 +113,7 @@ fn a_disulfide_to_a_symmetry_mate_bonds_the_copies() {
     assert_eq!(disulfides(&built), [["A".to_owned(), "A-2".to_owned()]]);
     // Neither sulfur keeps a hydrogen.
     let topology = built.topology();
-    let perception = Perception::of(topology).unwrap();
+    let perception = Perception::perceive(topology).unwrap();
     for (index, atom) in topology.atoms() {
         if atom.element().symbol() == "S" {
             assert_eq!(perception.total_hydrogens(index), Some(0));

@@ -83,7 +83,7 @@ type Signature = (
 
 fn signature(structure: &Structure) -> Signature {
     let topology = structure.topology();
-    let perception = Perception::of(topology).unwrap();
+    let perception = Perception::perceive(topology).unwrap();
     let mut rank = BTreeMap::new();
     let mut atoms = Vec::new();
     for (index, atom) in topology.atoms() {
@@ -199,7 +199,7 @@ fn completed_hydrogens_agree_with_valence_and_collapse_back() {
         }
         let completed = editor.clone().finish();
         assert_eq!(signature(&completed), original, "{name}");
-        Perception::of(completed.topology()).unwrap();
+        Perception::perceive(completed.topology()).unwrap();
 
         editor.placement().remove_hydrogens(heavy).unwrap();
         assert_eq!(signature(&editor.finish()), stripped, "{name}");
@@ -885,7 +885,7 @@ fn every_fragment_places_alone_with_its_ideal_geometry() {
         }) / placed.atoms.len() as f64;
         assert!((centroid - Vector3::new(10.0, 20.0, 30.0)).norm() < 1e-9);
         let structure = editor.finish();
-        Perception::of(structure.topology()).unwrap();
+        Perception::perceive(structure.topology()).unwrap();
         assert_unique_names(&structure);
         assert_eq!(
             structure.topology().residues().next().unwrap().name(),
@@ -984,7 +984,7 @@ fn every_fragment_attaches_to_every_other_without_clashes() {
             }
             let structure = editor.finish();
             assert_eq!(structure.topology().molecule_count(), 1, "{label}");
-            Perception::of(structure.topology()).unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            Perception::perceive(structure.topology()).unwrap_or_else(|e| panic!("{label}: {e:?}"));
             assert_unique_names(&structure);
         }
     }
@@ -1013,7 +1013,7 @@ fn fragments_attach_toward_directions_and_through_other_atoms() {
     assert!((direction.norm() - ideal(element("C"), element("C"), BondOrder::Single)).abs() < 1e-9);
     editor.placement().add_hydrogens([carbon]).unwrap();
     let structure = editor.finish();
-    Perception::of(structure.topology()).unwrap();
+    Perception::perceive(structure.topology()).unwrap();
     assert_eq!(structure.atom_count(), 15);
 
     // Pyridine through a carbon next to the nitrogen.
@@ -1092,7 +1092,7 @@ fn cyclopentadiene_attaches_through_its_sp3_carbon() {
     assert_eq!(doubles.len(), 2);
     assert!(doubles.iter().all(|pair| !pair.contains(&carbon)));
     let structure = editor.finish();
-    Perception::of(structure.topology()).unwrap();
+    Perception::perceive(structure.topology()).unwrap();
     // 5-Phenylcyclopenta-1,3-diene, C11H10.
     assert_eq!(structure.atom_count(), 21);
 }
@@ -1536,7 +1536,7 @@ $$$$
 /// How many stored stereo elements of `structure`'s one molecule its
 /// coordinates contradict.
 pub(crate) fn coordinate_disagreements(structure: &Structure) -> usize {
-    Perception::of(structure.topology()).unwrap();
+    Perception::perceive(structure.topology()).unwrap();
     let molecule = structure.topology();
     assert_eq!(molecule.molecule_count(), 1);
     assert_eq!(molecule.stereo_elements().count(), 1);

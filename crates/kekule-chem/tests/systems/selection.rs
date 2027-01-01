@@ -404,7 +404,7 @@ fn predicates_and_graph_expansion_respect_membership_and_molecule_boundaries() {
 #[test]
 fn topology_query_match_conversion_checks_provenance_before_selecting() {
     let top = topology();
-    let perception = Perception::of(&top).unwrap();
+    let perception = Perception::perceive(&top).unwrap();
     let query = smarts::parse("[#6]=[#8]").unwrap();
     let matches = PreparedTarget::new(&top, &perception)
         .unwrap()

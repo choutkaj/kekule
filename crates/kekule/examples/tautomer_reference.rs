@@ -176,7 +176,7 @@ fn standard_forms(source: &str) -> Observed {
         let mut parts = Vec::new();
         for part in standard.topology.molecules() {
             let (molecule, _) = part.to_topology();
-            let perception = Perception::of(&molecule)?;
+            let perception = Perception::perceive(&molecule)?;
             let written =
                 smiles::write_with((&molecule, &perception), &SmilesWriteOptions::canonical())?;
             // Radicals follow in an extension that RDKit does not write.

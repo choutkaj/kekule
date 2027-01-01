@@ -68,7 +68,7 @@ pub struct StereoDetectionOptions<'a> {
 
 /// The default profile's perception of `mol`, which stereo perception reads.
 pub(crate) fn prepared(mol: &Topology) -> Result<Perception, ChemistryError> {
-    Perception::of(mol).map_err(crate::stereo::cleanup::error::perception)
+    Perception::perceive(mol).map_err(crate::stereo::cleanup::error::perception)
 }
 
 /// Finds tetrahedral and double-bond candidates using exact symmetry checks
@@ -78,7 +78,7 @@ pub(crate) fn prepared(mol: &Topology) -> Result<Perception, ChemistryError> {
 ///
 /// Valence, rings and aromaticity are read from
 /// [`StereoDetectionOptions::perception`], or perceived with
-/// [`Perception::of`] for the analysis and then dropped. Graph hydrogens and
+/// [`Perception::perceive`] for the analysis and then dropped. Graph hydrogens and
 /// known non-graph hydrogens are equivalent in the analysis. Atom maps are ignored.
 ///
 /// Neutral, closed-shell three-coordinate nitrogen requires three single-bond,
@@ -303,7 +303,7 @@ pub fn plan_stereo_cleanup(
 /// the report lists no removals, even where the search would have exceeded
 /// its bounds; an error of the plan likewise removes nothing.
 ///
-/// `perception` is read when [`Perception::of`] computed it for `molecule`,
+/// `perception` is read when [`Perception::perceive`] computed it for `molecule`,
 /// the profile the plan perceives; otherwise the plan perceives.
 pub(crate) fn plan_for_identity(
     molecule: &Topology,
@@ -317,7 +317,8 @@ pub(crate) fn plan_for_identity(
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn identity_plan(molecule: &Topology) -> Result<(StereoCleanupReport, bool), ChemistryError> {
-    let perception = Perception::of(molecule).map_err(crate::stereo::cleanup::error::perception)?;
+    let perception =
+        Perception::perceive(molecule).map_err(crate::stereo::cleanup::error::perception)?;
     let report = plan_for_identity(molecule, Some(&perception))?;
     let analysed = Perceived::unchecked(molecule, &perception);
     let settled = settled_without_search(analysed, StereoSearchOptions::default())?.is_some();

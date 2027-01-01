@@ -502,7 +502,7 @@ fn five_character_components_apply_to_mmcif_residues() {
     let with = read_mmcif(&text, with_dictionary());
     // Three of the phenyl ring and two of the tetrazole.
     assert_eq!(chemistry(&with).1.len(), 5);
-    assert!(Perception::of(with.structure().topology()).is_ok());
+    assert!(Perception::perceive(with.structure().topology()).is_ok());
 }
 
 #[test]
@@ -804,7 +804,7 @@ fn a_boronic_acid_bound_to_a_serine_is_a_borate() {
         chemistry(&read_pdb(&text, with_dictionary())),
         chemistry(&read)
     );
-    assert!(Perception::of(read.structure().topology()).is_ok());
+    assert!(Perception::perceive(read.structure().topology()).is_ok());
 }
 
 #[test]
@@ -825,7 +825,7 @@ fn a_ketone_bound_to_a_serine_is_a_hemiketal() {
         chemistry(&read)
     );
     let structure = read.into_structure();
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let topology = Perceived::new(structure.topology(), &perception).unwrap();
     let hydroxyl = topology
         .atom_indices()

@@ -160,7 +160,7 @@ fn failures_without_particular_atoms_name_none() {
     let error = ForceField::from_offxml("<SMIRNOFF").unwrap_err();
     assert!(error.atoms().is_empty());
     let mut water = molecule("O");
-    let perception = kekule::perception::Perception::of(&water).unwrap();
+    let perception = kekule::perception::Perception::perceive(&water).unwrap();
     kekule::hydrogens::add_hydrogens(&mut water, &perception).unwrap();
     let error = ForceField::from_offxml(WATER)
         .unwrap()

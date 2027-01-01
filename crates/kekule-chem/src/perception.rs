@@ -3,9 +3,9 @@
 //!
 //! A [`Perception`] is a value beside the topology it was computed for: it
 //! records that topology's layout and is read only with a topology of that
-//! layout. [`Perception::of`](crate::perception::Perception::of) computes
+//! layout. [`Perception::perceive`](crate::perception::Perception::perceive) computes
 //! the default profile once per unique molecule, and
-//! [`Perception::of_with`] the profile of explicit [`PerceptionOptions`];
+//! [`Perception::perceive_with`] the profile of explicit [`PerceptionOptions`];
 //! the submodules run single steps. A [`Perception`] holds one optional
 //! section per step. Hybridization is no section:
 //! [`hybridization::atom_hybridizations`] reads perceived sections and
@@ -17,7 +17,7 @@
 //! let phenol = smiles::read("Oc1ccccc1")?;
 //! assert!(Perception::empty(&phenol).aromaticity().is_none());
 //!
-//! let perception = Perception::of(&phenol)?;
+//! let perception = Perception::perceive(&phenol)?;
 //! let rings = perception.rings().and_then(|rings| rings.ring_set());
 //! assert_eq!(rings.map(|rings| rings.len()), Some(1));
 //! let aromaticity = perception.aromaticity().expect("perceived");
@@ -67,7 +67,7 @@ pub(crate) use valence::{ValenceModel, ValencePerception, ValenceValidation};
 
 /// Reconstructible chemistry derived from a molecule's represented graph.
 ///
-/// A perception is computed from a topology ([`Self::of`]) and kept beside
+/// A perception is computed from a topology ([`Self::perceive`]) and kept beside
 /// it. It records the layout of that topology
 /// ([`Topology::shares_layout`](kekule_core::topology::Topology::shares_layout))
 /// and is read only with a topology of that layout ([`Self::fits`]); it
@@ -82,7 +82,7 @@ pub(crate) use valence::{ValenceModel, ValencePerception, ValenceValidation};
 /// ```
 /// use kekule::{perception::Perception, smiles};
 /// let benzene = smiles::read("c1ccccc1")?;
-/// let perception = Perception::of(&benzene)?;
+/// let perception = Perception::perceive(&benzene)?;
 /// let aromaticity = perception.aromaticity().expect("perceived");
 /// assert_eq!(aromaticity.atoms().len(), 6);
 /// assert_eq!(perception.rings().and_then(|rings| rings.ring_set()).map(|set| set.len()), Some(1));
@@ -108,8 +108,8 @@ pub struct Perception {
     pub(crate) resonance: Option<ResonancePerception>,
     pub(crate) cip: Option<CipPerception>,
     /// That the valence, ring, aromaticity, conjugation and resonance
-    /// sections are those [`Self::of`] computes for the topology: set by
-    /// [`Self::of`] and cleared by every change to those sections. Stereo
+    /// sections are those [`Self::perceive`] computes for the topology: set by
+    /// [`Self::perceive`] and cleared by every change to those sections. Stereo
     /// cleanup reads that profile, so it may read this perception rather
     /// than perceive again. Equality leaves it out.
     pub(crate) default_profile: bool,

@@ -29,7 +29,7 @@ impl Perception {
     /// use kekule::perception::Perception;
     ///
     /// let topology = kekule::smiles::read("c1ccccc1.c1ccccc1.[Na+]")?;
-    /// let perception = Perception::of(&topology)?;
+    /// let perception = Perception::perceive(&topology)?;
     /// let aromaticity = perception.aromaticity().expect("perceived");
     /// assert_eq!(aromaticity.atoms().len(), 12);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -39,20 +39,20 @@ impl Perception {
     ///
     /// A [`ChemistryError`] naming the step, and the first failing molecule
     /// by its index when the topology has several.
-    pub fn of(topology: &Topology) -> Result<Self, ChemistryError> {
-        let mut perception = Self::of_with(topology, &PerceptionOptions::default())?;
+    pub fn perceive(topology: &Topology) -> Result<Self, ChemistryError> {
+        let mut perception = Self::perceive_with(topology, &PerceptionOptions::default())?;
         perception.default_profile = true;
         Ok(perception)
     }
 
-    /// The perception of `topology` under `options`, as [`Self::of`] computes
+    /// The perception of `topology` under `options`, as [`Self::perceive`] computes
     /// the default profile. Unique molecules may be perceived in parallel;
     /// the result and the error are those of perceiving them in order.
     ///
     /// # Errors
     ///
-    /// As [`Self::of`].
-    pub fn of_with(
+    /// As [`Self::perceive`].
+    pub fn perceive_with(
         topology: &Topology,
         options: &PerceptionOptions,
     ) -> Result<Self, ChemistryError> {

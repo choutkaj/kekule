@@ -36,7 +36,7 @@ fn counts_describe_representation_independently_of_how_implicit_h_were_specified
         ("[2H][CH3]", 1, 3),
     ] {
         let molecule = parse(source);
-        let p = Perception::of(&molecule).unwrap();
+        let p = Perception::perceive(&molecule).unwrap();
         let c = carbon(&molecule);
         assert_eq!(
             molecule.explicit_hydrogens(c).unwrap(),
@@ -98,7 +98,7 @@ fn edits_invalidate_inference_and_preserve_fixed_counts() {
                 ImplicitHydrogens::Fixed(2)
             );
         }
-        let p = Perception::of(&molecule).unwrap();
+        let p = Perception::perceive(&molecule).unwrap();
         assert_eq!(p.implicit_hydrogens(c), Some(after_perception));
     }
 }
@@ -112,7 +112,7 @@ fn topology_counts_follow_each_equal_molecule_and_reject_foreign_atoms() {
     editor.append(&molecule).unwrap();
     editor.append(&molecule).unwrap();
     let (topology, _) = editor.finish().unwrap();
-    let p = Perception::of(&topology).unwrap();
+    let p = Perception::perceive(&topology).unwrap();
     assert_eq!(topology.unique_molecules().len(), 1);
     for member in topology.molecules() {
         let atom = member.atoms()[local];
@@ -129,7 +129,7 @@ fn topology_counts_follow_each_equal_molecule_and_reject_foreign_atoms() {
 fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
     for source in ["C", "[CH4]", "[H][CH3]", "[2H][CH3]", "[H:7][CH3]"] {
         let mut molecule = parse(source);
-        let p = Perception::of(&molecule).unwrap();
+        let p = Perception::perceive(&molecule).unwrap();
         let c = carbon(&molecule);
         let formula = molecular_formula(&molecule, &p).unwrap();
         let original_implicit = p.implicit_hydrogens(c).unwrap();
@@ -140,7 +140,7 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
                 .len(),
             original_implicit
         );
-        let p = Perception::of(&molecule).unwrap();
+        let p = Perception::perceive(&molecule).unwrap();
         assert_eq!(molecule.explicit_hydrogens(c).unwrap(), 4);
         assert_eq!(p.implicit_hydrogens(c), Some(0));
         let report = kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &p).unwrap();
@@ -150,7 +150,7 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
         assert_eq!(report.adjustments[0].implicit_hydrogens, 4 - retained);
         // Removal renumbers atoms that followed a removed hydrogen.
         let c = report.edit_map.atom(c).unwrap();
-        let p = Perception::of(&molecule).unwrap();
+        let p = Perception::perceive(&molecule).unwrap();
         assert_eq!(p.total_hydrogens(c), Some(4));
         assert_eq!(molecular_formula(&molecule, &p).unwrap(), formula);
     }
@@ -185,16 +185,16 @@ fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail_atomic
 fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
     for source in ["[C]", "[CH3]", "[NH4+]", "c1cc[nH]c1", "F[C@H](Cl)Br"] {
         let mut molecule = parse(source);
-        let mut p = Perception::of(&molecule).unwrap();
+        let mut p = Perception::perceive(&molecule).unwrap();
         let formula = molecular_formula(&molecule, &p).unwrap();
         let cip = kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut p)
             .unwrap()
             .assigned
             .to_vec();
         kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p).unwrap();
-        let p = Perception::of(&molecule).unwrap();
+        let p = Perception::perceive(&molecule).unwrap();
         kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &p).unwrap();
-        let mut p = Perception::of(&molecule).unwrap();
+        let mut p = Perception::perceive(&molecule).unwrap();
         assert_eq!(
             kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut p)
                 .unwrap()
@@ -207,7 +207,7 @@ fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
         ] {
             let text = smiles::write_with((&molecule, &p), &options).unwrap();
             let restored = parse(&text);
-            let restored_perception = Perception::of(&restored).unwrap();
+            let restored_perception = Perception::perceive(&restored).unwrap();
             assert_eq!(
                 molecular_formula(&restored, &restored_perception).unwrap(),
                 formula,
@@ -236,7 +236,7 @@ fn hydrogens_on_zero_order_and_dative_bonds_are_not_counted() {
         let expected = usize::from(order == BondOrder::Single);
         assert_eq!(editor.explicit_hydrogens(iron), Some(expected), "{order:?}");
         let (molecule, _) = editor.finish().unwrap();
-        let p = Perception::of(&molecule).unwrap();
+        let p = Perception::perceive(&molecule).unwrap();
         assert_eq!(
             molecule.explicit_hydrogens(iron),
             Some(expected),
@@ -288,7 +288,7 @@ fn valence_infers_no_hydrides_on_main_group_metals() {
             ))
             .unwrap();
         let (molecule, _) = editor.finish().unwrap();
-        let p = Perception::of(&molecule)
+        let p = Perception::perceive(&molecule)
             .unwrap_or_else(|error| panic!("neutral {symbol} perceives: {error}"));
         assert_eq!(
             p.total_hydrogens(atom),
@@ -306,7 +306,7 @@ fn unperceived(input: &str) -> Topology {
 #[test]
 fn remove_and_add_hydrogens_round_trip_graph_methane() {
     let mut molecule = unperceived("[H]C([H])([H])[H]");
-    let p = Perception::of(&molecule).unwrap();
+    let p = Perception::perceive(&molecule).unwrap();
     let carbon = carbon(&molecule);
 
     let removed = kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &p)
@@ -319,7 +319,7 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
         ImplicitHydrogens::Inferred
     );
 
-    let p = Perception::of(&molecule).expect("collapsed methane perceives");
+    let p = Perception::perceive(&molecule).expect("collapsed methane perceives");
     let added =
         kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p).expect("methane materializes");
     assert_eq!(added.added.len(), 4);

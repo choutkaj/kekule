@@ -2202,7 +2202,7 @@ fn residues_with_unstated_bond_orders_keep_onium_centres_neutral() {
         let donors = containing(&["as a donor and takes", "as donors and take"]);
         assert_eq!(donors, uncharged(expected_donors), "{text}");
         let structure = interpretation.into_structure();
-        let perception = Perception::of(structure.topology()).unwrap();
+        let perception = Perception::perceive(structure.topology()).unwrap();
         let perceived = Perceived::new(structure.topology(), &perception).unwrap();
         let total = perceived
             .atom_indices()

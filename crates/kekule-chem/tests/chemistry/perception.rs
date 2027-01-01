@@ -141,7 +141,7 @@ fn perceive_does_not_infer_or_materialize_coordinate_stereo() {
     ]);
     let molecule = graph.finish().expect("coordinate fixture publishes").0;
 
-    Perception::of(&molecule).expect("ordinary workflow should succeed");
+    Perception::perceive(&molecule).expect("ordinary workflow should succeed");
 
     assert!(molecule.stereo_elements().next().is_none());
     assert_eq!(
@@ -392,7 +392,7 @@ fn discrete_chemical_perception_changes_only_perception_state() {
 
     let represented_before = represented_molecule_snapshot(&molecule);
 
-    let perception = Perception::of(&molecule).expect("default perception");
+    let perception = Perception::perceive(&molecule).expect("default perception");
 
     assert_eq!(represented_molecule_snapshot(&molecule), represented_before);
     assert!(perception.valence().is_some());
@@ -406,7 +406,7 @@ fn discrete_chemical_perception_changes_only_perception_state() {
 fn interpretation_and_default_perception_are_separate() {
     let small = read_smiles("CCO").expect("smiles should parse");
 
-    let perception = Perception::of(&small).expect("ethanol perception");
+    let perception = Perception::perceive(&small).expect("ethanol perception");
 
     assert!(perception.valence().is_some());
     assert!(perception.rings().is_some());
@@ -422,7 +422,7 @@ fn interpretation_and_default_perception_are_separate() {
 #[test]
 fn default_perception_installs_one_ring_basis_for_aromaticity() {
     let molecule = read_smiles("c1ccccc1").expect("benzene should parse");
-    let perception = Perception::of(&molecule).expect("benzene perception");
+    let perception = Perception::perceive(&molecule).expect("benzene perception");
 
     let ring_set = perception
         .rings()
@@ -560,7 +560,8 @@ fn failed_default_valence_perception_is_transactional() {
     let molecule = mol.into_unchecked();
     let before = molecule.clone();
 
-    let error = Perception::of(&molecule).expect_err("pentavalent carbon should fail valence");
+    let error =
+        Perception::perceive(&molecule).expect_err("pentavalent carbon should fail valence");
 
     assert!(matches!(
         error.kind(),
@@ -588,9 +589,9 @@ fn successful_default_perception_is_idempotent() {
         .canonicalize_fixture()
         .expect("ethanol normalization");
     let before = molecule.clone();
-    let once = Perception::of(&molecule).expect("first perception should succeed");
+    let once = Perception::perceive(&molecule).expect("first perception should succeed");
 
-    let twice = Perception::of(&molecule).expect("second perception should succeed");
+    let twice = Perception::perceive(&molecule).expect("second perception should succeed");
 
     assert_eq!(twice, once);
     assert_eq!(molecule, before);
@@ -1146,8 +1147,8 @@ fn ring_membership_ignores_deleted_bonds() {
 fn default_perception_accepts_aromatic_source_localized_by_interpretation() {
     let molecule = read_smiles("c1ccccc1").expect("benzene should parse");
 
-    let perception =
-        Perception::of(&molecule).expect("localized aromatic source should perceive directly");
+    let perception = Perception::perceive(&molecule)
+        .expect("localized aromatic source should perceive directly");
 
     assert!(perception.valence().is_some());
     assert!(perception.rings().is_some());
@@ -1178,7 +1179,8 @@ fn default_perception_rolls_back_when_ring_perception_fails_after_valence() {
     let molecule = molecule.into_unchecked();
     let original = molecule.clone();
 
-    let error = Perception::of(&molecule).expect_err("default ring cycle-size limit must fail");
+    let error =
+        Perception::perceive(&molecule).expect_err("default ring cycle-size limit must fail");
 
     assert!(
         error
@@ -1198,7 +1200,7 @@ fn default_perception_rolls_back_when_ring_perception_fails_after_valence() {
 fn default_perceive_installs_only_valence_rings_and_aromaticity() {
     let molecule = read_smiles("CCO").expect("ethanol should parse");
 
-    let perception = Perception::of(&molecule).expect("ethanol should perceive");
+    let perception = Perception::perceive(&molecule).expect("ethanol should perceive");
 
     assert!(perception.valence().is_some());
     assert!(perception.rings().is_some());
@@ -1240,8 +1242,8 @@ fn perceive_rolls_back_failure_without_rewriting_canonical_representation() {
     let molecule = molecule.into_unchecked();
     let before = molecule.clone();
 
-    let error =
-        Perception::of(&molecule).expect_err("default perception should reject pentavalent carbon");
+    let error = Perception::perceive(&molecule)
+        .expect_err("default perception should reject pentavalent carbon");
 
     assert!(
         error.to_string().starts_with("Cannot perceive valence"),

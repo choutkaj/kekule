@@ -21,7 +21,7 @@ use kekule_mm::{ForceFieldError, ForceFieldErrorKind};
 /// The first molecule of a SMILES string, with hydrogens made explicit.
 fn explicit(text: &str) -> Topology {
     let mut molecule = smiles::read(text).unwrap();
-    let perception = kekule::perception::Perception::of(&molecule).unwrap();
+    let perception = kekule::perception::Perception::perceive(&molecule).unwrap();
     kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
     molecule
 }

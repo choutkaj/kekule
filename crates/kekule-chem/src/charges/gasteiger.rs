@@ -141,7 +141,7 @@ impl GasteigerCharges {
 ///
 /// It reads the molecule's perception and changes nothing. Like
 /// [`atom_hybridizations`], it needs perceived conjugation and a known
-/// implicit hydrogen count at every atom, which [`Perception::of`](crate::perception::Perception::of)
+/// implicit hydrogen count at every atom, which [`Perception::perceive`](crate::perception::Perception::perceive)
 /// computes. Implicit and explicit hydrogens are both charged; an atom's
 /// implicit hydrogens share one total, which
 /// [`GasteigerCharges::implicit_hydrogen_charges`] gives.
@@ -207,7 +207,7 @@ impl GasteigerCharges {
 /// // One iteration of methane by hand: carbon's 7.98 V against hydrogen's
 /// // 7.17 V, over hydrogen's ionization term of 20.02 V, damped by half.
 /// let methane = kekule::smiles::read("C")?;
-/// let perception = kekule::perception::Perception::of(&methane)?;
+/// let perception = kekule::perception::Perception::perceive(&methane)?;
 /// let charges = gasteiger_charges_with(&methane, &perception, &GasteigerOptions { iterations: 1 })?;
 /// let carbon = -4.0 * 0.81 / 20.02 * 0.5;
 /// assert!((charges.atom_charges[0] - carbon).abs() < 1e-12);
@@ -423,7 +423,7 @@ fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> 
 /// perceived copy of each molecule, whose hydrogens must all be atoms.
 ///
 /// Each molecule is copied out ([`Molecule::to_topology`]) and perceived
-/// with [`Perception::of`](crate::perception::Perception::of), so the input needs no perception
+/// with [`Perception::perceive`](crate::perception::Perception::perceive), so the input needs no perception
 /// and is not changed. A molecule with implicit hydrogens fails, so every
 /// molecule's charges sum over its own atoms. Origins record the
 /// [`GasteigerOptions`] as detail.
@@ -457,7 +457,7 @@ impl Gasteiger {
         let atoms = molecule.atoms();
         let (copy, _) = molecule.to_topology();
         let perception =
-            Perception::of(&copy).map_err(|error| error.mapped(atoms, molecule.bonds()))?;
+            Perception::perceive(&copy).map_err(|error| error.mapped(atoms, molecule.bonds()))?;
         let implicit: Vec<_> = copy
             .atom_indices()
             .filter(|&atom| perception.implicit_hydrogens(atom) != Some(0))

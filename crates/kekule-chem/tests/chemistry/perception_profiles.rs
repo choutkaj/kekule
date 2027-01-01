@@ -33,7 +33,8 @@ fn default_perception_does_not_assign_coordinate_only_stereo() {
     .unwrap();
     let molecule = mol.finish().expect("valid molecule").0;
 
-    Perception::of(&molecule).expect("coordinate-only molecule should perceive discrete chemistry");
+    Perception::perceive(&molecule)
+        .expect("coordinate-only molecule should perceive discrete chemistry");
 
     assert_eq!(molecule.stereo_elements().count(), 0);
 

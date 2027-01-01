@@ -9,7 +9,7 @@ use kekule_io::molfile;
 use std::sync::Arc;
 
 fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
-    Ok(Perception::of(molecule)?)
+    Ok(Perception::perceive(molecule)?)
 }
 
 fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {

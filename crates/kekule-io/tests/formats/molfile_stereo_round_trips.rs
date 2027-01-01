@@ -38,7 +38,7 @@ fn read_molfile_with_report(
 }
 
 fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
-    Ok(Perception::of(molecule)?)
+    Ok(Perception::perceive(molecule)?)
 }
 
 /// A V2000 tetrahedron of `symbol` with V2000 charge code `charge_code`,

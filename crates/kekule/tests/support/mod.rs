@@ -69,7 +69,7 @@ pub(crate) fn read_smiles_with_report(
 /// The molecule of one SMILES record and its perception.
 pub(crate) fn perceived_smiles(source: &str) -> (Topology, Perception) {
     let molecule = read_smiles(source).unwrap_or_else(|error| panic!("{source} reads: {error}"));
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     (molecule, perception)
 }
 
@@ -700,9 +700,9 @@ pub(crate) fn coordinate_case(name: &str) -> CoordinateCase {
 /// assigned from coordinates compare by their chemistry alone.
 pub(crate) fn stated_hydrogen_smiles(molecule: &Topology) -> String {
     let mut molecule = molecule.clone();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     kekule::hydrogens::remove_hydrogens(&mut molecule, &perception).unwrap();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     let counts = molecule
         .atoms()
         .map(|(id, _)| (id, perception.implicit_hydrogens(id).unwrap()))
@@ -715,7 +715,7 @@ pub(crate) fn stated_hydrogen_smiles(molecule: &Topology) -> String {
             .set_hydrogens(ImplicitHydrogens::Fixed(u8::try_from(count).unwrap()));
     }
     let molecule = editor.finish().unwrap().0;
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     let perceived = (&molecule, &perception);
     smiles::write_with(perceived, &smiles::SmilesWriteOptions::canonical()).unwrap()
 }

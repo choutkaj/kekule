@@ -10,7 +10,7 @@
 //! use kekule::{smarts, smiles, substructure::PreparedTarget};
 //!
 //! let succinic_acid = smiles::read("OC(=O)CCC(=O)O")?;
-//! let perception = kekule::perception::Perception::of(&succinic_acid)?;
+//! let perception = kekule::perception::Perception::perceive(&succinic_acid)?;
 //! let carboxylic_acid = smarts::parse("C(=O)[OX2H1]")?;
 //! let target = PreparedTarget::new(&succinic_acid, &perception)?;
 //! let matches = target.all(&carboxylic_acid)?;

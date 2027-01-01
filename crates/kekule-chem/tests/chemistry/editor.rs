@@ -1073,7 +1073,7 @@ fn editor_publication_leaves_out_of_model_oxohalogens_for_valence_validation() {
         .iter()
         .all(|&bond| edited.bond(bond).unwrap().order() == BondOrder::Double));
     assert!(
-        Perception::of(&edited).is_err(),
+        Perception::perceive(&edited).is_err(),
         "valence must reject this graph"
     );
     assert_eq!(topology, before);

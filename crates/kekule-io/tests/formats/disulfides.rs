@@ -121,7 +121,7 @@ fn disulfides(result: &StructureInterpretation) -> Vec<BondEvidence> {
 /// The structure, its perception, and each charged atom's formal charge.
 fn perceived(result: &StructureInterpretation) -> (&Structure, Perception, Vec<i8>) {
     let structure = result.structure();
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let charges = structure
         .topology()
         .atoms()

@@ -247,7 +247,7 @@ fn metal_bonds_of_a_residue_without_hydrogens_are_covalent_and_reported() {
         ]
     );
     // The chlorides bond platinum, so they carry no hydrogen.
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let hydrogens = perceived
         .topology()
@@ -377,7 +377,7 @@ fn explicit_hydrogens_tell_dative_metal_bonds_from_covalent_ones() {
         ]
     );
     assert!(charges(structure).iter().all(|&charge| charge == 0));
-    let perception = Perception::of(structure.topology()).unwrap();
+    let perception = Perception::perceive(structure.topology()).unwrap();
     let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let implicit = perceived
         .topology()

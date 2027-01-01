@@ -23,7 +23,7 @@ use Hybridization::{Sp, Sp2, Sp3, Sp3d, Sp3d2, Unspecified, S};
 
 fn perceived(text: &str) -> (Topology, Perception) {
     let molecule = smiles::read(text).unwrap();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     (molecule, perception)
 }
 
@@ -67,7 +67,7 @@ fn with_bonds(
         }
     }
     let (molecule, _) = editor.finish().unwrap();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     (molecule, perception)
 }
 
@@ -141,7 +141,7 @@ fn implicit_and_explicit_hydrogens_count_alike() {
         let (mut molecule, perception) = perceived(text);
         let implicit = of(&molecule, &perception);
         kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
-        let perception = Perception::of(&molecule).unwrap();
+        let perception = Perception::perceive(&molecule).unwrap();
         assert!(
             molecule
                 .atom_indices()
@@ -280,7 +280,7 @@ fn radicals_are_read_as_represented() {
         .unwrap()
         .set_hydrogens(ImplicitHydrogens::Fixed(0));
     let (molecule, _) = editor.finish().unwrap();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     assert_eq!(of(&molecule, &perception), [Sp3, Sp2, Sp3, Sp3]);
 }
 

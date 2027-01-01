@@ -209,7 +209,7 @@ impl fmt::Display for CipAssignmentFailure {
 ///
 /// Ligand expansion counts every implicit hydrogen, so every atom's implicit
 /// hydrogen count must be known: fixed, or inferred by valence perception
-/// (`Perception::of` or the valence facade). Otherwise assignment reports
+/// (`Perception::perceive` or the valence facade). Otherwise assignment reports
 /// [`CipAssignmentFailure::UnknownHydrogenCount`] for each such atom, ranks
 /// nothing, and leaves perception unchanged.
 ///
@@ -272,7 +272,7 @@ pub fn assign_cip_descriptors_with(
 ///
 /// // The chains of the second center first differ at their third carbons.
 /// let molecule = smiles::read("F[C@H](Cl)CC[C@H](O)CCCF")?;
-/// let mut perception = kekule::perception::Perception::of(&molecule)?;
+/// let mut perception = kekule::perception::Perception::perceive(&molecule)?;
 /// let shallow = CipAssignmentOptions {
 ///     max_depth: 1,
 ///     ..CipAssignmentOptions::default()

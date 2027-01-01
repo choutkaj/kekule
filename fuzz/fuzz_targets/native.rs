@@ -49,7 +49,7 @@ fn exercise(molecule: &Topology) {
         );
     }
     let _ = cleanup::detect_stereo_candidates(molecule);
-    if let Ok(mut perception) = Perception::of(molecule) {
+    if let Ok(mut perception) = Perception::perceive(molecule) {
         let _ = cip::assign_cip_descriptors(molecule, &mut perception);
         let perceived = (molecule, &perception);
         let _ = kekule::smiles::write_with(perceived, &SmilesWriteOptions::isomeric());
@@ -60,7 +60,7 @@ fn exercise(molecule: &Topology) {
 
 /// Sends a restored topology through perception and an editor round trip.
 fn exercise_topology(topology: &Topology) {
-    let _ = Perception::of(topology);
+    let _ = Perception::perceive(topology);
     let _ = topology.edit().finish();
 }
 

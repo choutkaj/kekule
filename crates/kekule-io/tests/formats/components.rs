@@ -229,7 +229,7 @@ fn common_ions_take_their_bundled_charges_without_a_charge_column() {
             "is a metal atom with valence"
         ));
         let structure = interpretation.into_structure();
-        let perception = Perception::of(structure.topology()).unwrap();
+        let perception = Perception::perceive(structure.topology()).unwrap();
         let topology = Perceived::new(structure.topology(), &perception).unwrap();
         let (atom, chemistry) = topology.atoms().next().unwrap();
         assert_eq!(

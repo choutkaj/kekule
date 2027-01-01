@@ -36,7 +36,7 @@ fn read(atoms: &[(&str, [f64; 3])], bonds: &[(usize, usize, u8)]) -> Draft {
 fn molecule(structure: &Structure) -> (Topology, Perception) {
     assert_eq!(structure.topology().molecule_count(), 1);
     let molecule = structure.topology().clone();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     (molecule, perception)
 }
 

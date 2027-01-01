@@ -28,7 +28,7 @@
 //! let error = molecular_formula(&ethanol, &unperceived).unwrap_err();
 //! assert!(matches!(error.kind(), ChemistryErrorKind::UnknownHydrogenCount(_)));
 //!
-//! let perception = Perception::of(&ethanol)?;
+//! let perception = Perception::perceive(&ethanol)?;
 //! assert_eq!(molecular_formula(&ethanol, &perception)?.to_string(), "C2H6O");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

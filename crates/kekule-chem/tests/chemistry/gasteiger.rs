@@ -16,7 +16,7 @@ use kekule_core::topology::Topology;
 
 fn perceived(text: &str) -> (Topology, Perception) {
     let molecule = smiles::read(text).unwrap();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     (molecule, perception)
 }
 
@@ -24,7 +24,7 @@ fn perceived(text: &str) -> (Topology, Perception) {
 fn explicit(text: &str) -> (Topology, Perception) {
     let (mut molecule, perception) = perceived(text);
     kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
-    let perception = Perception::of(&molecule).unwrap();
+    let perception = Perception::perceive(&molecule).unwrap();
     (molecule, perception)
 }
 

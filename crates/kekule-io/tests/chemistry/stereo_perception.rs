@@ -56,13 +56,13 @@ fn unit(a: V) -> V {
 fn smiles(text: &str) -> Topology {
     let molecule =
         kekule_chem::smiles::read(text).unwrap_or_else(|error| panic!("{text}: {error}"));
-    Perception::of(&molecule).unwrap();
+    Perception::perceive(&molecule).unwrap();
     molecule
 }
 
 /// Canonical SMILES of `molecule` under its default perception.
 fn canonical_smiles(molecule: &Topology) -> String {
-    let perception = Perception::of(molecule).unwrap();
+    let perception = Perception::perceive(molecule).unwrap();
     kekule_chem::smiles::write_with(
         (molecule, &perception),
         &kekule_chem::smiles::SmilesWriteOptions::canonical(),
@@ -93,7 +93,7 @@ fn from_coordinates_with(
     let out = materialize_coordinate_stereo(molecule, &positions(points), &options)
         .unwrap()
         .topology;
-    Perception::of(&out).unwrap();
+    Perception::perceive(&out).unwrap();
     out
 }
 
@@ -115,7 +115,7 @@ fn focus(molecule: &Topology, kind: &StereoElementKind) -> String {
 /// CIP labels by focus; `-` for an element CIP leaves unlabelled.
 fn labels(molecule: &Topology) -> BTreeMap<String, String> {
     let ranked = molecule.clone();
-    let mut perception = Perception::of(&ranked).unwrap();
+    let mut perception = Perception::perceive(&ranked).unwrap();
     let report = assign_cip_descriptors(&ranked, &mut perception).unwrap();
     ranked
         .stereo_elements()
@@ -250,7 +250,7 @@ fn first_molecule(structure: &kekule_core::structure::Structure) -> (Topology, V
         })
         .collect();
     let (molecule, _) = first.to_topology();
-    Perception::of(&molecule).unwrap();
+    Perception::perceive(&molecule).unwrap();
     (molecule, points)
 }
 
@@ -261,7 +261,7 @@ fn without_stereo(molecule: &Topology) -> Topology {
         editor.remove_stereo_element(id).unwrap();
     }
     let (out, _) = editor.finish().unwrap();
-    Perception::of(&out).unwrap();
+    Perception::perceive(&out).unwrap();
     out
 }
 
@@ -348,9 +348,9 @@ fn hydrogen_storage_does_not_change_heteroatom_stereogenicity() {
         ("CC1C[NH+]1C", "N", 1),
     ] {
         let mut molecule = smiles(source);
-        let perception = Perception::of(&molecule).unwrap();
+        let perception = Perception::perceive(&molecule).unwrap();
         kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
-        Perception::of(&molecule).unwrap();
+        Perception::perceive(&molecule).unwrap();
         let count = candidates(&molecule)
             .iter()
             .filter(|name| name.starts_with(element) && !name.contains('='))
@@ -779,7 +779,7 @@ fn strained_centers_read_from_3d_with_and_without_hydrogens() {
         assert!(!expected.is_empty(), "{name} {variant} {hydrogens}");
         assert_eq!(labels(&read), expected, "{name} {variant} {hydrogens}");
         let mut heavy = read.clone();
-        kekule_chem::hydrogens::remove_hydrogens(&mut heavy, &Perception::of(&read).unwrap())
+        kekule_chem::hydrogens::remove_hydrogens(&mut heavy, &Perception::perceive(&read).unwrap())
             .unwrap();
         forms
             .entry((name, variant))
@@ -853,7 +853,7 @@ fn candidate_counts(source: &str) -> [(usize, usize, usize); 2] {
     let mut molecule = read(source);
     [false, true].map(|expanded| {
         if expanded {
-            let perception = Perception::of(&molecule).unwrap();
+            let perception = Perception::perceive(&molecule).unwrap();
             kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
         }
         let before = molecule.clone();
@@ -1074,8 +1074,11 @@ const CAGE_FAMILIES: &str = include_str!("../../../kekule/tests/fixtures/stereo/
 fn cage_stereoisomers_have_one_canonical_smiles_by_every_route() {
     let canonical = |molecule: &Topology| {
         let mut heavy = molecule.clone();
-        kekule_chem::hydrogens::remove_hydrogens(&mut heavy, &Perception::of(molecule).unwrap())
-            .unwrap();
+        kekule_chem::hydrogens::remove_hydrogens(
+            &mut heavy,
+            &Perception::perceive(molecule).unwrap(),
+        )
+        .unwrap();
         canonical_smiles(&heavy)
     };
     let mut forms: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
@@ -1120,7 +1123,7 @@ fn interpretation_owns_source_stereo_before_default_perception() {
     assert_eq!(report.created_stereo_elements.len(), 1);
     assert_eq!(molecule.stereo_elements().count(), 1);
 
-    let perception = Perception::of(molecule).expect("directional perception");
+    let perception = Perception::perceive(molecule).expect("directional perception");
 
     assert_eq!(molecule.stereo_elements().count(), 1);
     assert!(perception.cip().is_none());
@@ -1137,7 +1140,7 @@ fn interpretation_canonicalizes_source_stereo_before_perception() {
         .all(|(_, bond)| matches!(bond.order(), BondOrder::Single | BondOrder::Double)));
 
     let represented_before = molecule.clone();
-    let perception = Perception::of(&molecule).expect("default perception succeeds");
+    let perception = Perception::perceive(&molecule).expect("default perception succeeds");
     assert_eq!(
         molecule.atoms().collect::<Vec<_>>(),
         represented_before.atoms().collect::<Vec<_>>()

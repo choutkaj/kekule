@@ -127,7 +127,7 @@ fn complete_ring_set_rejects_fallbacks() {
     use crate::perception::{RingBasisState, RingPerception};
 
     let perceived = read_smiles("c1ccccc1O").expect("smiles should parse");
-    let perception = Perception::of(&perceived).expect("phenol perception");
+    let perception = Perception::perceive(&perceived).expect("phenol perception");
     assert!(complete_ring_set(&perception).is_some());
 
     let rings = perception.rings().expect("rings perceived");

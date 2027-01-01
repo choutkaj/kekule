@@ -237,10 +237,10 @@ properties.
 
 `Perception` is a value derived from a topology under explicit
 `PerceptionOptions`: valence, rings, aromaticity, conjugation, resonance
-delocalization, and CIP descriptors. `Perception::of(&topology)` computes the
-default profile; the options choose a model where there are several
-(`AromaticityModel`), and a model with one implementation is a defaulted field,
-not an argument. A perception records the layout it was computed for and is
+delocalization, and CIP descriptors. `Perception::perceive(&topology)`
+computes the default profile, and `perceive_with` takes the options. They
+choose a model where there are several (`AromaticityModel`), and a model with
+one implementation is a defaulted field, not an argument. A perception records the layout it was computed for and is
 used only with a topology of that layout; it records no model revision,
 because whoever holds it computed it. Two perceptions of one topology may
 coexist. An operation that reads a perception takes `(&topology, &perception)`

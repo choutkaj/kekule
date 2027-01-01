@@ -30,7 +30,7 @@
 //! use kekule::{smarts, smiles, substructure};
 //!
 //! let target = smiles::read("CCO")?;
-//! let perception = kekule::perception::Perception::of(&target)?;
+//! let perception = kekule::perception::Perception::perceive(&target)?;
 //! let parsed = smarts::parse("[#6]-[#8]")?;
 //!
 //! let mut builder = QueryGraph::builder();

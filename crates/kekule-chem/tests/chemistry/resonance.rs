@@ -13,7 +13,7 @@ use kekule_core::{
 
 fn molecule(smi: &str) -> (Topology, Perception) {
     let m = smiles::read(smi).unwrap();
-    let p = Perception::of(&m).unwrap();
+    let p = Perception::perceive(&m).unwrap();
     (m, p)
 }
 
@@ -358,7 +358,7 @@ fn explicit_hydrogens_and_atom_renumbering_preserve_membership() {
             .contributors()
             .len();
         kekule_chem::hydrogens::add_hydrogens(&mut explicit, &p).unwrap();
-        let p = Perception::of(&explicit).unwrap();
+        let p = Perception::perceive(&explicit).unwrap();
         assert_eq!(
             p.conjugation().unwrap().bonds().collect::<Vec<_>>(),
             original
@@ -415,8 +415,8 @@ fn edited_ids_compact_before_reconstruction_and_enumeration() {
     assert_eq!((ids.atom(dead), ids.bond(removed)), (None, None));
     let [a, b, c, d] = [a, b, c, d].map(|atom| ids.atom(atom).unwrap());
     assert_eq!([a, b, c, d], [0, 1, 2, 3].map(AtomIndex::new));
-    let state = Perception::of(&m).unwrap();
-    let p = Perception::of(&m).unwrap();
+    let state = Perception::perceive(&m).unwrap();
+    let p = Perception::perceive(&m).unwrap();
     assert_eq!(p, state);
     let forms = enumerate_resonance(&m, &p).unwrap();
     assert_eq!(

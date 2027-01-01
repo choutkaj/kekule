@@ -52,7 +52,8 @@ pub(crate) fn assert_output(source: Perceived<'_>, written: &str, canonical: Opt
         restored.is_connected(),
         "one molecule must remain one component"
     );
-    let perception = Perception::of(&restored).expect("writer output must remain perceivable");
+    let perception =
+        Perception::perceive(&restored).expect("writer output must remain perceivable");
     let restored = Perceived::new(&restored, &perception).unwrap();
     assert_eq!(
         composition(source),

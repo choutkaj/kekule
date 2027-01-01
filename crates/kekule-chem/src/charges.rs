@@ -22,7 +22,7 @@
 //! use kekule::charges::{self, Gasteiger};
 //!
 //! let mut ethanol = kekule::smiles::read("CCO")?;
-//! let perception = kekule::perception::Perception::of(&ethanol)?;
+//! let perception = kekule::perception::Perception::perceive(&ethanol)?;
 //! kekule::hydrogens::add_hydrogens(&mut ethanol, &perception)?;
 //!
 //! let charges = charges::assign(&Gasteiger::default(), ethanol)?;
