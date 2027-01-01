@@ -1190,7 +1190,7 @@ impl LigandNode {
         let bond_duplicate_atomic_number = mancude.map(|mancude| mancude.duplicate_atomic_number);
         let adds_bond_duplicates = previous.is_some() || atropisomer_mode;
         for (_, bond) in incident {
-            let neighbor = bond.other_atom(*atom);
+            let neighbor = bond.other_atom(*atom).expect("the bond joins the atom");
             if Some(neighbor) == *previous {
                 if path.first().copied() != Some(neighbor) || atropisomer_mode {
                     for _ in 0..bond_order_duplicate_count(cip_bond_order(bond.order())) {

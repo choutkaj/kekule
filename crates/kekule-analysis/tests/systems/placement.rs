@@ -92,7 +92,7 @@ fn signature(structure: &Structure) -> Signature {
             atoms.push((
                 atom.element().atomic_number(),
                 atom.formal_charge(),
-                perception.total_hydrogens(topology, index).unwrap(),
+                perception.total_hydrogens(index).unwrap(),
             ));
         }
     }

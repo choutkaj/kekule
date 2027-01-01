@@ -249,7 +249,7 @@ fn fits(cache: &mut ValenceCache, element: Element, charge: i8, valence: u8) -> 
                 let (topology, _) = editor.finish().ok()?;
                 let perception = Perception::of(&topology).ok()?;
                 let atom = topology.atom_ids().next()?;
-                perception.implicit_hydrogens(&topology, atom)
+                perception.implicit_hydrogens(atom)
             };
             probe() == Some(0)
         })

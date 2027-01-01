@@ -138,8 +138,7 @@ enum AromaticElectronDonorType {
 /// assignment itself,
 /// including fused-ring search; pass [`AromaticityOptions::for_molecule`] for
 /// the default profile's bounds, which grow with the molecule. The operation
-/// is transactional: on failure, all previously installed perception and
-/// represented chemistry are preserved.
+/// is transactional: on failure, `perception` is unchanged.
 ///
 /// # Errors
 ///
@@ -375,7 +374,7 @@ fn atom_noncyclic_pi_neighbor(mol: Perceived<'_>, atom_id: AtomIndex) -> Option<
                 bond.order(),
                 BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple
             ))
-        .then_some(bond.other_atom(atom_id))
+        .then_some(bond.other_atom(atom_id).expect("the bond joins the atom"))
     })
 }
 

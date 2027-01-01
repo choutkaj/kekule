@@ -92,13 +92,13 @@ fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_orde
     assert_eq!(topology.unique_molecules().len(), 2);
 
     assert_eq!(
-        smiles::write(&water, SmilesWriteOptions::default())
+        smiles::write(&water, SmilesWriteOptions::ordinary())
             .map(|(text, _)| text)
             .unwrap(),
         "O"
     );
     assert_eq!(
-        smiles::write(&topology, SmilesWriteOptions::default())
+        smiles::write(&topology, SmilesWriteOptions::ordinary())
             .map(|(text, _)| text)
             .unwrap(),
         "O.O.[Na+]"
@@ -2385,7 +2385,7 @@ fn streaming_writers_report_structured_io_failures() {
             smiles::write_to(
                 &mut FailingWriter,
                 &molecule("C"),
-                SmilesWriteOptions::default()
+                SmilesWriteOptions::ordinary()
             )
             .unwrap_err()
         ),
@@ -2448,7 +2448,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
 
     let mut named = smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap());
     named.name = Some("ethanol 1");
-    let line = smiles::write(named, SmilesWriteOptions::default())
+    let line = smiles::write(named, SmilesWriteOptions::ordinary())
         .map(|(text, _)| text)
         .unwrap();
     assert_eq!(line, "CCO ethanol 1");
@@ -2458,7 +2458,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
     let mut named2 = smiles::SmilesSource::topology(&topology);
     named2.name = Some("solution");
     assert_eq!(
-        smiles::write(named2, SmilesWriteOptions::default())
+        smiles::write(named2, SmilesWriteOptions::ordinary())
             .map(|(text, _)| text)
             .unwrap(),
         "CCO.O solution"
@@ -2473,7 +2473,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
                         source.name = Some(name);
                         source
                     },
-                    SmilesWriteOptions::default()
+                    SmilesWriteOptions::ordinary()
                 )
                 .map(|(text, _)| text)
                 .unwrap_err()
@@ -3386,7 +3386,6 @@ fn sdf_and_molfile_refuse_or_report_set_properties() {
 #[test]
 fn writers_refuse_or_report_own_geometry_properties() {
     use kekule_core::properties::PropertyColumn;
-    use kekule_io::xyz::{self, XyzWriteOptions};
     let omit = UnrepresentablePolicy::Omit;
     // Geometry 0 alone has an own value.
     let properties = [WriteOmission::GeometryState {
@@ -3397,7 +3396,6 @@ fn writers_refuse_or_report_own_geometry_properties() {
     let mut set = methane_set(2);
     let bare_sdf = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
     let bare_pdb = pdb::write(&set, PdbWriteOptions::default()).unwrap().0;
-    let (bare_xyz, bare_report) = xyz::write(&set, XyzWriteOptions::default()).unwrap();
     insert_column(
         &mut set,
         "bias",
@@ -3483,37 +3481,12 @@ fn writers_refuse_or_report_own_geometry_properties() {
     assert_eq!(text, bare_pdb);
     assert_eq!(report.omissions, properties);
 
-    // XYZ fails once at the first geometry with own values, or omits them
-    // from every geometry.
-    let error = xyz::write(&set, XyzWriteOptions::default()).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Cannot write the XYZ output in record 1. The geometry properties of the structure \
-         have no XYZ representation."
-    );
-    assert_eq!(error.detail(), detail.as_ref());
-    let (text, report) = xyz::write(
-        &set,
-        XyzWriteOptions {
-            properties: omit,
-            ..XyzWriteOptions::default()
-        },
-    )
-    .unwrap();
-    assert_eq!(text, bare_xyz);
-    assert_eq!(
-        report.omissions,
-        [bare_report.omissions.as_slice(), &properties[..]].concat()
-    );
-
     // The writers name the last geometry when it alone has own values; the
-    // trajectory XYZ writer's tests check it frame by frame.
+    // trajectory XYZ writer's tests check the frames of a set.
     let mut last = methane_set(2);
     insert_column(&mut last, "bias", &PropertyColumn::Int(vec![None, Some(2)]));
     let error = pdb::write(&last, PdbWriteOptions::default()).unwrap_err();
     assert!(error.to_string().contains("of geometry 2"), "{error}");
-    let error = xyz::write(&last, XyzWriteOptions::default()).unwrap_err();
-    assert!(error.to_string().contains("in record 2"), "{error}");
 }
 
 #[test]

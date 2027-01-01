@@ -108,7 +108,7 @@ pub struct Standardization {
 ///
 /// The molecules are treated together: a proton may move between them, and
 /// the charge that neutralizing balances is that of all. The result does not
-/// depend on installed perception. Hydrogen atoms are added and removed as
+/// depend on a perception the caller holds. Hydrogen atoms are added and removed as
 /// atoms in a molecule that states all its hydrogens so, and otherwise as
 /// implicit hydrogens.
 ///
@@ -316,8 +316,9 @@ impl Part {
     pub(super) fn is_attached_hydrogen(&self, atom: AtomIndex) -> bool {
         let element = |atom| self.molecule.atom(atom).expect("live atom").element();
         element(atom) == Element::H
-            && (self.molecule.incident_bonds(atom).into_iter().flatten())
-                .any(|(_, bond)| element(bond.other_atom(atom)) != Element::H)
+            && (self.molecule.incident_bonds(atom).into_iter().flatten()).any(|(_, bond)| {
+                element(bond.other_atom(atom).expect("the bond joins the atom")) != Element::H
+            })
     }
 
     /// `None` for a molecule SMILES cannot state.
@@ -446,7 +447,7 @@ impl Part {
                     };
                     // An isotope goes only when no ordinary hydrogen is left.
                     let (_, last) = (editor.incident_bonds(atom).into_iter().flatten())
-                        .map(|(_, bond)| bond.other_atom(atom))
+                        .map(|(_, bond)| bond.other_atom(atom).expect("the bond joins the atom"))
                         .filter_map(|other| hydrogen(other).map(|plain| (plain, other)))
                         .max()
                         .expect("a hydrogen to remove");

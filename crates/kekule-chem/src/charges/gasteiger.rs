@@ -139,10 +139,10 @@ impl GasteigerCharges {
 /// hydrogens of every molecule of `topology`, as RDKit's
 /// `computeGasteigerCharges` of Release_2026_03_3 does.
 ///
-/// It reads installed perception and changes nothing. Like
-/// [`atom_hybridizations`], it needs installed conjugation and a known
+/// It reads the molecule's perception and changes nothing. Like
+/// [`atom_hybridizations`], it needs perceived conjugation and a known
 /// implicit hydrogen count at every atom, which [`Perception::of`](crate::perception::Perception::of)
-/// installs. Implicit and explicit hydrogens are both charged; an atom's
+/// computes. Implicit and explicit hydrogens are both charged; an atom's
 /// implicit hydrogens share one total, which
 /// [`GasteigerCharges::implicit_hydrogen_charges`] gives.
 ///
@@ -191,7 +191,7 @@ impl GasteigerCharges {
 /// - The molecule is read as drawn, without RDKit's sanitization, and the
 ///   caveats of [`atom_hybridizations`] carry over, including the
 ///   failure of a dative bond without exactly one metal endpoint.
-/// - Conjugation comes from Kekule's installed perception, so its
+/// - Conjugation comes from Kekule's perception, so its
 ///   differences from RDKit's carry over into rule 4 and the hybridizations.
 /// - When rule 4 collects an atom twice, as for two opposite atoms of a
 ///   four-membered conjugated ring, the charges need not sum to the formal
@@ -287,7 +287,10 @@ pub fn gasteiger_charges(
                 .incident_bonds(atom)
                 .expect("atom indices come from this topology")
             {
-                let neighbour = bond.other_atom(atom).index();
+                let neighbour = bond
+                    .other_atom(atom)
+                    .expect("the bond joins the atom")
+                    .index();
                 let dx = electronegativity[neighbour] - electronegativity[index];
                 let sign = if dx < 0.0 { 0.0 } else { 1.0 };
                 let (_, other) = parameters(neighbour);
@@ -374,7 +377,7 @@ fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> 
             if !conjugation.bond_is_conjugated(first) {
                 continue;
             }
-            let middle = bond.other_atom(atom);
+            let middle = bond.other_atom(atom).expect("the bond joins the atom");
             for (second, bond) in molecule
                 .incident_bonds(middle)
                 .expect("bonds join atoms of the topology")
@@ -382,7 +385,7 @@ fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> 
                 if second == first || !conjugation.bond_is_conjugated(second) {
                     continue;
                 }
-                let end = bond.other_atom(middle);
+                let end = bond.other_atom(middle).expect("the bond joins the atom");
                 let end_data = molecule
                     .atom(end)
                     .expect("bonds join atoms of the topology");
@@ -404,7 +407,7 @@ fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> 
 /// perceived copy of each molecule, whose hydrogens must all be atoms.
 ///
 /// Each molecule is copied out ([`Molecule::to_topology`]) and perceived
-/// with [`Perception::of`](crate::perception::Perception::of), so the input needs no installed perception
+/// with [`Perception::of`](crate::perception::Perception::of), so the input needs no perception
 /// and is not changed. A molecule with implicit hydrogens fails, so every
 /// molecule's charges sum over its own atoms. Origins record the
 /// [`GasteigerOptions`] as detail.

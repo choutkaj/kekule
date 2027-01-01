@@ -84,7 +84,12 @@ pub(crate) fn bond_in_ring_smaller_than(
         };
         for (next_bond, next) in incident
             .filter(|(_, edge)| !matches!(edge.order(), BondOrder::Zero | BondOrder::Dative))
-            .map(|(next_bond, edge)| (next_bond, edge.other_atom(atom)))
+            .map(|(next_bond, edge)| {
+                (
+                    next_bond,
+                    edge.other_atom(atom).expect("the bond joins the atom"),
+                )
+            })
         {
             if next_bond == bond_id || seen.get(next.index()).copied().unwrap_or(true) {
                 continue;
@@ -287,8 +292,8 @@ impl RingPerceptionOptions {
 /// [`RingPerceptionOptions::for_molecule`] for the default profile's bounds,
 /// which grow with the molecule. Successful perception preserves valence and
 /// clears aromaticity and dependent stereo; membership-only perception also
-/// clears the ring set. Failure preserves the previously installed perception
-/// state, and bound failures never install partial state.
+/// clears the ring set. Failure leaves `perception` unchanged, and bound
+/// failures never store partial state.
 ///
 /// # Errors
 ///
@@ -1361,7 +1366,7 @@ impl Ring {
     }
 }
 
-/// A deterministic selected ring set installed in molecule perception state.
+/// A deterministic selected ring set, as a perception holds it.
 ///
 /// The RDKit-like model adds symmetric alternatives to its Figueras selection
 /// and may fall back to depth-first cycles. The result is not guaranteed to be

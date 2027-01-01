@@ -125,8 +125,8 @@ fn direct_rmsd_does_not_fit_and_explicit_weights_follow_pair_order() {
     let all = AtomSelection::all(Arc::clone(&topology));
 
     let uniform = rmsd(Geometries::new(&trajectory, 0), &all, Default::default()).unwrap();
-    assert_close(uniform[0], 0.0, 1.0e-14);
-    assert_close(uniform[1], 5.0_f64.sqrt(), 1.0e-14);
+    assert_close(uniform[0].as_nm(), 0.0, 1.0e-14);
+    assert_close(uniform[1].as_nm(), 5.0_f64.sqrt(), 1.0e-14);
 
     let weighted = rmsd(
         Geometries::new(&trajectory, 0),
@@ -137,7 +137,7 @@ fn direct_rmsd_does_not_fit_and_explicit_weights_follow_pair_order() {
         },
     )
     .unwrap();
-    assert_close(weighted[1], 3.0_f64.sqrt(), 1.0e-14);
+    assert_close(weighted[1].as_nm(), 3.0_f64.sqrt(), 1.0e-14);
     let scaled = rmsd(
         Geometries::new(&trajectory, 0),
         &all,
@@ -169,8 +169,8 @@ fn split_and_fused_fit_measure_workflows_agree_for_distinct_selections() {
         Default::default(),
     )
     .unwrap();
-    assert_close(fused[0], 0.0, 1.0e-12);
-    assert_close(fused[1], 2.0, 2.0e-12);
+    assert_close(fused[0].as_nm(), 0.0, 1.0e-12);
+    assert_close(fused[1].as_nm(), 2.0, 2.0e-12);
     // The single-view form computes each collection value exactly.
     let first = trajectory.get(0).unwrap();
     for (frame, fused) in trajectory.iter().zip(&fused) {
@@ -181,7 +181,7 @@ fn split_and_fused_fit_measure_workflows_agree_for_distinct_selections() {
             AlignedRmsdOptions::default(),
         )
         .unwrap();
-        assert_eq!(single.as_nm(), *fused);
+        assert_eq!(single.as_nm(), fused.as_nm());
     }
 
     let mut split = trajectory.clone();
@@ -191,7 +191,7 @@ fn split_and_fused_fit_measure_workflows_agree_for_distinct_selections() {
     assert_close(report.alignment(1).unwrap().rmsd.as_nm(), 0.0, 1.0e-12);
     let split = rmsd(Geometries::new(&split, 0), &measured, Default::default()).unwrap();
     for (split, fused) in split.iter().zip(&fused) {
-        assert_close(*split, *fused, 2.0e-12);
+        assert_close(split.as_nm(), fused.as_nm(), 2.0e-12);
     }
 }
 
@@ -408,7 +408,7 @@ fn rmsd_reports_reference_selection_weight_and_periodic_failures() {
     );
     assert_eq!(
         rmsd(Geometries::new(&trajectory, 0), &all, Default::default()).unwrap(),
-        &[0.0]
+        &[kekule::units::Length::from_nm(0.0)]
     );
 }
 
@@ -471,7 +471,7 @@ fn split_and_fused_workflows_keep_collection_and_item_properties() {
         ..AlignmentOptions::default()
     };
 
-    assert!(rmsd(Geometries::new(&trajectory, 0), &all, reject).unwrap()[1] > 0.4);
+    assert!(rmsd(Geometries::new(&trajectory, 0), &all, reject).unwrap()[1].as_nm() > 0.4);
     let fused = aligned_rmsd(
         Geometries::new(&trajectory, 0),
         &all,
@@ -482,13 +482,16 @@ fn split_and_fused_workflows_keep_collection_and_item_properties() {
         },
     )
     .unwrap();
-    assert!(fused[1] < 1.0e-12);
+    assert!(fused[1].as_nm() < 1.0e-12);
 
     superpose(&mut trajectory, 0, &all, Default::default()).unwrap();
     assert!(Arc::ptr_eq(&topology, &trajectory.shared_topology()));
     assert_eq!(trajectory.properties(), &owner_properties);
     assert_eq!(trajectory.get(1).unwrap().properties(), &item_properties);
-    assert!(rmsd(Geometries::new(&trajectory, 0), &all, Default::default()).unwrap()[1] < 1.0e-12);
+    assert!(
+        rmsd(Geometries::new(&trajectory, 0), &all, Default::default()).unwrap()[1].as_nm()
+            < 1.0e-12
+    );
 }
 
 #[test]
@@ -506,7 +509,9 @@ fn superposition_uses_stored_periodic_coordinates_and_explicit_weights() {
     let original =
         StructureSet::from_geometries(Arc::clone(&topology), [reference, moving]).unwrap();
     let all = AtomSelection::all(Arc::clone(&topology));
-    assert!(rmsd(Geometries::new(&original, 0), &all, Default::default()).unwrap()[1] > 0.3);
+    assert!(
+        rmsd(Geometries::new(&original, 0), &all, Default::default()).unwrap()[1].as_nm() > 0.3
+    );
 
     let mut weighted = original.clone();
     superpose(
@@ -519,7 +524,9 @@ fn superposition_uses_stored_periodic_coordinates_and_explicit_weights() {
         },
     )
     .unwrap();
-    assert!(rmsd(Geometries::new(&weighted, 0), &all, Default::default()).unwrap()[1] < 1.0e-12);
+    assert!(
+        rmsd(Geometries::new(&weighted, 0), &all, Default::default()).unwrap()[1].as_nm() < 1.0e-12
+    );
 
     let mut rejected = original.clone();
     assert!(superpose(
@@ -572,6 +579,7 @@ fn sets_share_the_collection_contract() {
             Default::default()
         )
         .unwrap()[0]
+            .as_nm()
             > 1.0
     );
     let report = superpose(&mut ensemble, &structure, &all, Default::default()).unwrap();
@@ -583,6 +591,7 @@ fn sets_share_the_collection_contract() {
             Default::default()
         )
         .unwrap()[0]
+            .as_nm()
             < 1.0e-12
     );
 
@@ -776,8 +785,8 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
         Default::default(),
     )
     .unwrap();
-    assert!(fused[0].abs() < 1.0e-12);
-    assert!((fused[1] - 1.0).abs() < 1.0e-12);
+    assert!(fused[0].as_nm().abs() < 1.0e-12);
+    assert!((fused[1].as_nm() - 1.0).abs() < 1.0e-12);
     let mut loaded = trajectory.clone();
     superpose(&mut loaded, &reference, &fit, Default::default()).unwrap();
     let split = rmsd(
@@ -787,7 +796,7 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
     )
     .unwrap();
     for (a, b) in fused.iter().zip(split) {
-        assert!((a - b).abs() < 1.0e-12);
+        assert!((*a - b).abs().as_nm() < 1.0e-12);
     }
 
     let top = trajectory.shared_topology();
@@ -811,7 +820,7 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
         },
     )
     .unwrap();
-    assert!((weighted[1] - 0.75_f64.sqrt()).abs() < 1.0e-12);
+    assert!((weighted[1].as_nm() - 0.75_f64.sqrt()).abs() < 1.0e-12);
     let single = aligned_rmsd(
         Pair::new(&trajectory.get(1).unwrap(), &reference),
         &fit,
@@ -822,7 +831,7 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
         },
     )
     .unwrap();
-    assert_eq!(single.as_nm(), weighted[1]);
+    assert_eq!(single.as_nm(), weighted[1].as_nm());
     let direct = rmsd(
         Geometries::new(&trajectory, &reference),
         &measured,
@@ -839,9 +848,9 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
             })
             .sum::<f64>()
             / 2.0;
-        assert!((actual - expected.sqrt()).abs() < 1.0e-12);
+        assert!((actual.as_nm() - expected.sqrt()).abs() < 1.0e-12);
     }
-    assert!(direct[0] > 1.0);
+    assert!(direct[0].as_nm() > 1.0);
 }
 
 #[test]
@@ -1055,8 +1064,8 @@ fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
         Default::default(),
     )
     .unwrap();
-    assert_close(plain_oxygens[0], 0.0, 1.0e-12);
-    assert_close(plain_oxygens[1], 0.25, 1.0e-12);
+    assert_close(plain_oxygens[0].as_nm(), 0.0, 1.0e-12);
+    assert_close(plain_oxygens[1].as_nm(), 0.25, 1.0e-12);
     let corrected = aligned_rmsd(
         Geometries::new(&ensemble, 0),
         &symmetric,
@@ -1064,8 +1073,8 @@ fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
         Default::default(),
     )
     .unwrap();
-    assert_close(corrected[0], 0.0, 1.0e-12);
-    assert_close(corrected[1], 0.0, 1.0e-12);
+    assert_close(corrected[0].as_nm(), 0.0, 1.0e-12);
+    assert_close(corrected[1].as_nm(), 0.0, 1.0e-12);
 
     superpose(&mut ensemble, 0, &symmetric, Default::default()).unwrap();
     let superposed = nanometers(ensemble.get(1).unwrap().positions());
@@ -1078,8 +1087,8 @@ fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
         Default::default(),
     )
     .unwrap();
-    assert_eq!(direct[0], 0.0);
-    assert_close(direct[1], 0.0, 1.0e-12);
+    assert_eq!(direct[0].as_nm(), 0.0);
+    assert_close(direct[1].as_nm(), 0.0, 1.0e-12);
 
     // Sets of frames share the kernels and report each fit.
     let mut trajectory = StructureSet::from_geometries(

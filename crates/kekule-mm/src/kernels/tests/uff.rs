@@ -1,4 +1,5 @@
 use super::*;
+use kekule_potentials::names::terms;
 
 fn energy_of(f: impl Fn(&[Point3], &mut Gradients) -> Result<f64, Singular>, x: &[Point3]) -> f64 {
     f(x, &mut Gradients::None).unwrap()
@@ -108,7 +109,7 @@ fn periodic_angles_penalize_collapse_below_thirty_degrees() {
     let error = f(&folded, &mut Gradients::Total(&mut [Vector3::zero(); 3])).unwrap_err();
     assert_eq!(
         (error.interaction, error.kind),
-        (TermKey::COSINE_ANGLE, SingularGeometry::LinearAngle)
+        (terms::COSINE_ANGLE, SingularGeometry::LinearAngle)
     );
 }
 
@@ -191,7 +192,7 @@ fn inversions_reject_undefined_planes() {
     let error = inversions(&term, &collinear, &mut Gradients::None).unwrap_err();
     assert_eq!(
         (error.interaction, error.kind),
-        (TermKey::INVERSION, SingularGeometry::DegenerateOutOfPlane)
+        (terms::INVERSION, SingularGeometry::DegenerateOutOfPlane)
     );
     // A bond perpendicular to the plane has an energy but no gradient.
     let upright = [

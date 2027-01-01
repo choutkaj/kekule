@@ -117,7 +117,7 @@ impl Atom {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ImplicitHydrogens {
     /// The valence model supplies the complete implicit count. It is unknown
-    /// until valence perception is installed.
+    /// without a valence perception.
     #[default]
     Inferred,
     /// Exactly this many non-graph hydrogens, known without perception and
@@ -268,13 +268,15 @@ impl Bond {
         (self.a == a && self.b == b) || (self.a == b && self.b == a)
     }
 
-    /// The end of the bond that is not `atom`; the first end, `a`, when
-    /// `atom` is not an end.
-    pub fn other_atom(&self, atom: AtomIndex) -> AtomIndex {
+    /// The end of the bond that is not `atom`; `None` when `atom` is not an
+    /// end.
+    pub fn other_atom(&self, atom: AtomIndex) -> Option<AtomIndex> {
         if self.a == atom {
-            self.b
+            Some(self.b)
+        } else if self.b == atom {
+            Some(self.a)
         } else {
-            self.a
+            None
         }
     }
 }

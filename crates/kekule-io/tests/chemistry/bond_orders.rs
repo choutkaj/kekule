@@ -1002,7 +1002,7 @@ fn hydrogens_of(source: &str) -> usize {
             let perception = Perception::of(&molecule).unwrap();
             molecule
                 .atoms()
-                .map(|(id, _)| perception.implicit_hydrogens(&molecule, id).unwrap())
+                .map(|(id, _)| perception.implicit_hydrogens(id).unwrap())
                 .sum::<usize>()
         })
         .sum()

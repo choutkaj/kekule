@@ -31,7 +31,7 @@ use sealed::Token;
 ///
 /// - [`Pair`]: one moving view against one reference, one value.
 /// - [`Geometries`]: listed geometries of a set against one reference, one
-///   value in nm per geometry in list order.
+///   `Length` per geometry in list order.
 /// - [`AllPairs`](crate::clustering::AllPairs): every unordered pair of
 ///   listed geometries, a [`DistanceMatrix`](crate::clustering::DistanceMatrix).
 ///
@@ -224,7 +224,7 @@ impl<'a> Geometries<'a> {
         self
     }
 
-    fn measure(self, measured: Measured<'_, '_>) -> Result<Vec<f64>, AnalysisError> {
+    fn measure(self, measured: Measured<'_, '_>) -> Result<Vec<Length>, AnalysisError> {
         let indices = self.indices.unwrap_or_else(|| Box::new(0..self.set.len()));
         geometry_values(self.set, indices, self.reference, measured)
     }
@@ -243,7 +243,7 @@ impl std::fmt::Debug for Geometries<'_> {
 impl sealed::Sealed for Geometries<'_> {}
 
 impl<'a> RmsdScope<'a> for Geometries<'a> {
-    type Output = Vec<f64>;
+    type Output = Vec<Length>;
     type Error = AnalysisError;
 
     fn direct(
@@ -251,7 +251,7 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
         _: Token,
-    ) -> Result<Vec<f64>, AnalysisError> {
+    ) -> Result<Vec<Length>, AnalysisError> {
         self.measure(Measured::Direct(atoms, options))
     }
 
@@ -260,7 +260,7 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
         _: Token,
-    ) -> Result<Vec<f64>, AnalysisError> {
+    ) -> Result<Vec<Length>, AnalysisError> {
         self.measure(Measured::Fitted(atoms, options))
     }
 
@@ -270,7 +270,7 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
         measurement: FitAtoms<'a>,
         options: AlignedRmsdOptions<'_>,
         _: Token,
-    ) -> Result<Vec<f64>, AnalysisError> {
+    ) -> Result<Vec<Length>, AnalysisError> {
         self.measure(Measured::Aligned(fit, measurement, options))
     }
 }
@@ -399,7 +399,7 @@ pub trait Superpose<'a>: sealed::Sealed {
 /// let report = superpose(&mut set, 0, &atoms, Default::default())?;
 /// assert_eq!(report.len(), 2);
 /// let after = rmsd(Geometries::new(&set, 0), &atoms, Default::default())?;
-/// assert!(after[1] < 1.0e-12);
+/// assert!(after[1].as_nm() < 1.0e-12);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///

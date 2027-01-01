@@ -577,16 +577,16 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
 
         // The RMSD is measured as stored, without fitting.
         let direct = direct_rmsd(&before, &reference_points, &[0, 1, 2, 3]);
-        assert_close(rmsd[geometry], direct, 1.0e-12);
+        assert_close(rmsd[geometry].as_nm(), direct, 1.0e-12);
         assert_eq!(
-            rmsd[geometry],
+            rmsd[geometry].as_nm(),
             alignment::rmsd(Pair::new(&moving, &view), &case.fit, case.options())
                 .unwrap()
                 .as_nm()
         );
         // The aligned RMSD is the free kernel's, geometry by geometry.
         assert_eq!(
-            aligned[geometry],
+            aligned[geometry].as_nm(),
             alignment::aligned_rmsd(
                 Pair::new(&moving, &view),
                 &case.fit,
@@ -619,7 +619,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         );
         assert_close(
             direct_rmsd(&after, &reference_points, &[2, 3, 4, 5]),
-            aligned[geometry],
+            aligned[geometry].as_nm(),
             1.0e-12,
         );
         // Velocities rotate with the frames.
@@ -634,8 +634,8 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         }
     }
     if let Some(index) = index {
-        assert_eq!(rmsd[index], 0.0);
-        assert_close(aligned[index], 0.0, 1.0e-12);
+        assert_eq!(rmsd[index].as_nm(), 0.0);
+        assert_close(aligned[index].as_nm(), 0.0, 1.0e-12);
         assert_close(report.alignment(index).unwrap().rmsd.as_nm(), 0.0, 1.0e-12);
     }
     // The times, steps, and own properties are kept.

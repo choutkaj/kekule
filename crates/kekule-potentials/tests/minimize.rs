@@ -14,7 +14,7 @@ use kekule_potentials::{
     minimize, Energy, EvaluationError, EvaluationErrorKind, MinimizationError,
     MinimizationErrorKind, MinimizationObserver, MinimizationScope, MinimizationStatus,
     MinimizeOption, MinimizeOptions, PositionRestraint, Potential, RestraintProblem,
-    SingularGeometry, TermKey, Workspace,
+    SingularGeometry, Workspace,
 };
 
 /// `sum_i sum_axis k_axis * scale * (x - center_i)^2`, optionally singular
@@ -57,7 +57,7 @@ impl Potential for Bowl {
         for (index, (p, c)) in x.iter().zip(&self.centers).enumerate() {
             if p.x > self.wall {
                 return Err(EvaluationError::invalid_geometry(
-                    TermKey::new("test.wall").unwrap(),
+                    "test.wall",
                     vec![AtomIndex::new(u32::try_from(index).unwrap())],
                     SingularGeometry::CoincidentAtoms,
                 ));

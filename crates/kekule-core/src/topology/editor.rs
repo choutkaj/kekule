@@ -428,7 +428,7 @@ impl TopologyEditor {
         let mut changes = ValenceChanges::default();
         for &atom in &atoms {
             for (_, bond) in self.require_incident_bonds(atom)? {
-                let other = bond.other_atom(atom);
+                let other = bond.other_atom(atom).expect("the bond joins the atom");
                 if !atoms.contains(&other) {
                     changes.change(other, Some(bond.order), None);
                 }
@@ -1092,10 +1092,10 @@ use crate::fixed_u32_id::FixedId;
 /// Setters for one live atom of a draft, from [`TopologyEditor::atom_mut`].
 ///
 /// Read the atom through `Deref`. Each setter call applies the change and its
-/// consequences at once: it drops installed perception, even when the value
-/// is unchanged, and keeps fixed hydrogen counts consistent. Use
-/// [`TopologyEditor::replace_atom`] to keep perception for an identical
-/// replacement. A changed element, isotope, charge, radical, or
+/// consequences at once: it marks the draft's chemistry changed, even when
+/// the value is unchanged, and keeps fixed hydrogen counts consistent. Use
+/// [`TopologyEditor::replace_atom`] to leave the draft untouched by an
+/// identical replacement. A changed element, isotope, charge, radical, or
 /// implicit-hydrogen count rechecks stored stereo at `finish`.
 pub struct AtomMut<'a> {
     editor: &'a mut TopologyEditor,

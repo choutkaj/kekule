@@ -9,7 +9,6 @@ use std::sync::Arc;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::AtomIndex;
 use kekule_mm::MmPotential;
-use kekule_potentials::ComponentKey;
 use serde_json::json;
 
 use crate::input::{self, Component};
@@ -87,7 +86,7 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     // would leave no precision for the bonded energy in a difference.
     let (mut bonded, mut vdw) = (0.0, 0.0);
     for component in energy.components() {
-        if component.key == ComponentKey::VAN_DER_WAALS {
+        if component.name == kekule_potentials::names::components::VAN_DER_WAALS {
             vdw += component.energy.as_kj_per_mol();
         } else {
             bonded += component.energy.as_kj_per_mol();

@@ -278,7 +278,7 @@ impl Scope<'_> {
         for &target in self.targets {
             let atom = index(target);
             for (_, bond) in bonds_of(self.topology, atom) {
-                let other = bond.other_atom(atom);
+                let other = bond.other_atom(atom).expect("the bond joins the atom");
                 let other_index = other.index();
                 // Each bond once: a bond of two targets from its lower atom.
                 // Coordination's length depends on the metal's environment.
@@ -402,7 +402,11 @@ impl Scope<'_> {
             let atom = index(center);
             let arms: Vec<usize> = bonds_of(self.topology, atom)
                 .filter(|(_, bond)| !matches!(bond.order(), BondOrder::Zero | BondOrder::Dative))
-                .map(|(_, bond)| bond.other_atom(atom).index())
+                .map(|(_, bond)| {
+                    bond.other_atom(atom)
+                        .expect("the bond joins the atom")
+                        .index()
+                })
                 .collect();
             if arms.len() < 2 {
                 continue;

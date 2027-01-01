@@ -7,7 +7,8 @@
 //!
 //! - [`topology::Topology`] is the represented chemistry of a system: atoms,
 //!   bonds, represented stereo, an optional residue and chain hierarchy,
-//!   topology properties, and installed [`perception::Perception`]. A SMILES
+//!   and topology properties; a [`perception::Perception`] is a value beside
+//!   it, never inside it. A SMILES
 //!   string, a salt, and a solvated protein are each one topology. Atoms and
 //!   bonds are addressed by dense index.
 //! - [`topology::Molecule`] is a borrowed view of one connected component of

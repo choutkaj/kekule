@@ -92,7 +92,7 @@ pub struct AtomDomains {
 /// atom: from its element, formal charge, radical electrons, bond orders,
 /// neighbors, and implicit hydrogens, by the rules placement applies to a
 /// draft atom. An atom whose hydrogens are inferred counts those the valence
-/// model infers from its bonds, whether or not perception is installed.
+/// model infers from its bonds, with or without a perception.
 /// An atom of more than six domains has no [shape](AtomDomains::shape).
 /// It reads only the atom and its neighbors.
 ///
@@ -116,9 +116,12 @@ pub fn atom_domains(topology: &Topology, atom: AtomIndex) -> Option<AtomDomains>
     let graph = topology;
     let value = graph.atom(atom)?;
     let implicit = implicit_hydrogen_count(graph, atom)?;
-    let bonds = graph
-        .incident_bonds(atom)?
-        .map(|(_, bond)| (bond.order(), bond.other_atom(atom)));
+    let bonds = graph.incident_bonds(atom)?.map(|(_, bond)| {
+        (
+            bond.order(),
+            bond.other_atom(atom).expect("the bond joins the atom"),
+        )
+    });
     let Ok(input) = domain_input::<std::convert::Infallible>(
         value,
         DomainCounts {

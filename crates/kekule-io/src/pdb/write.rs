@@ -1444,7 +1444,10 @@ fn listed_metal_bond(
     let mut bonds = DonorBonds::default();
     let donor_id = AtomIndex::from_index(donor);
     for (_, bond) in topology.incident_bonds(donor_id).into_iter().flatten() {
-        let partner = bond.other_atom(donor_id).index();
+        let partner = bond
+            .other_atom(donor_id)
+            .expect("the bond joins the atom")
+            .index();
         let order = bond.order();
         if let Some(bond) = in_template(donor, partner) {
             bonds.add_template(bond);

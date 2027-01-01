@@ -163,7 +163,7 @@ fn counts(molecule: &Topology, perception: &Perception) -> Vec<(String, i8, usiz
             (
                 atom.element().symbol().to_owned(),
                 atom.formal_charge(),
-                perception.total_hydrogens(molecule, id).unwrap(),
+                perception.total_hydrogens(id).unwrap(),
             )
         })
         .collect()

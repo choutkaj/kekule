@@ -278,7 +278,7 @@ fn chemistry(
         chemistry.charges.insert(name.clone(), atom.formal_charge());
         chemistry
             .hydrogens
-            .insert(name, perception.total_hydrogens(topology, id));
+            .insert(name, perception.total_hydrogens(id));
     }
     residues
 }

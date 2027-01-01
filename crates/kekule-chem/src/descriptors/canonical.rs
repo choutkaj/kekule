@@ -108,7 +108,10 @@ fn bonded_neighbors(mol: Perceived<'_>, atoms: &[AtomIndex]) -> Vec<Vec<((u8, bo
                 .map(|(bond_id, bond)| {
                     (
                         bond_code(mol, bond_id, bond),
-                        dense[bond.other_atom(*atom).index()],
+                        dense[bond
+                            .other_atom(*atom)
+                            .expect("the bond joins the atom")
+                            .index()],
                     )
                 })
                 .collect()
@@ -296,7 +299,7 @@ fn ring_topology_signature(
                 continue;
             }
             for (_, bond) in mol.incident_bonds(atom).expect("ring atom should be live") {
-                let neighbor = bond.other_atom(atom);
+                let neighbor = bond.other_atom(atom).expect("the bond joins the atom");
                 if !visited[neighbor.index()] {
                     visited[neighbor.index()] = true;
                     next_level.push(neighbor);
@@ -314,7 +317,7 @@ fn ring_topology_signature(
                 .incident_bonds(*atom)
                 .expect("ring-neighbor atom should be live")
             {
-                let neighbor = bond.other_atom(*atom);
+                let neighbor = bond.other_atom(*atom).expect("the bond joins the atom");
                 if current_flags[neighbor.index()] || next_flags[neighbor.index()] {
                     revisits[neighbor.index()] += 1;
                 }

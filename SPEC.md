@@ -10,14 +10,6 @@ belongs in Rustdoc beside the code and is stated there once.
 Change this document in the same change that alters a crate boundary, an
 owner, the vocabulary, or a rule below.
 
-> **Status (30 Dec 2026).** This is the target architecture of the
-> refactor that moves perception out of the topology, keeps one graph type,
-> makes options and reports plain data, and splits `kekule` into crates by
-> dependency direction. Code that still has the old shape (installed
-> perception, the tombstoned draft graph, the single `kekule` crate) is
-> being migrated to it; new code
-> follows this document. Remove this note when the migration is done.
-
 ## Principles
 
 - **One concept, one type.** No owned/borrowed twins of one concept, no
@@ -47,7 +39,7 @@ owner, the vocabulary, or a rule below.
 | `kekule-analysis` | Work on coordinates: building (placement, hydrogens, solvent and ion boxes, assemblies), alignment and RMSD, sequence alignment, clustering, DSSP, interactions, structure validation, the selection language | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule-native` | The native format, and format detection, which names every format and reads the native format's magic | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule` | Re-exports the crates above under one path per module, and `prelude` | the crates above |
-| `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, unwrapping | `kekule-core`, `kekule-io` |
+| `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, unwrapping | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule-potentials` | The potential contract and geometry optimization | `kekule-core` |
 | `kekule-mm` | Molecular-mechanics systems and the force fields that lower to them (OpenFF, UFF) | `kekule-core`, `kekule-chem`, `kekule-potentials` |
 | `kekule-solvation` | Implicit-solvent potentials (ALPB, GBSA) | `kekule-core`, `kekule-chem`, `kekule-potentials` |

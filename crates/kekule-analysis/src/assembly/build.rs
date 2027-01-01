@@ -457,7 +457,7 @@ impl ChainLinks {
                     .incident_bonds(atom)?
                     .filter(|(_, bond)| bond.order() != BondOrder::Dative)
                     .all(|(_, bond)| {
-                        let neighbor = bond.other_atom(atom);
+                        let neighbor = bond.other_atom(atom).expect("the bond joins the atom");
                         topology
                             .atom(neighbor)
                             .is_some_and(|value| value.element().atomic_number() != 1)

@@ -319,7 +319,7 @@ fn assemble_tetrahedral_wedges(
         };
         marks.push(TetrahedralWedgeMark {
             center: mark.from,
-            carrier: bond.other_atom(mark.from),
+            carrier: bond.other_atom(mark.from).expect("the bond joins the atom"),
             mark,
         });
     }
@@ -412,7 +412,9 @@ pub fn source_tetrahedral_carriers(
         if matches!(bond.order(), BondOrder::Zero | BondOrder::Dative) {
             return None;
         }
-        carriers.push(StereoCarrier::Atom(bond.other_atom(center)));
+        carriers.push(StereoCarrier::Atom(
+            bond.other_atom(center).expect("the bond joins the atom"),
+        ));
     }
     carriers.sort_by_key(|carrier| carrier.canonical_order_key());
 
@@ -661,7 +663,7 @@ pub fn allene_end_substituents(
         .into_iter()
         .flatten()
         .filter(|(_, bond)| bond.order() == BondOrder::Single)
-        .map(|(id, bond)| (id, bond.other_atom(end)))
+        .map(|(id, bond)| (id, bond.other_atom(end).expect("the bond joins the atom")))
         .filter(|(_, atom)| *atom != inner)
         .collect()
 }
@@ -889,7 +891,9 @@ fn atropisomeric_axis_candidates(
         return Vec::new();
     };
     let near = mark.from;
-    let marked_carrier = marked_bond.other_atom(mark.from);
+    let marked_carrier = marked_bond
+        .other_atom(mark.from)
+        .expect("the bond joins the atom");
     let mut candidates = molecule
         .incident_bonds(near)
         .into_iter()
@@ -931,7 +935,7 @@ fn atropisomeric_axis_candidate(
     if axis_bond.order() != BondOrder::Single || has_axis_stereo(molecule, axis) {
         return None;
     }
-    let other = axis_bond.other_atom(near);
+    let other = axis_bond.other_atom(near).expect("the bond joins the atom");
     let is_trigonal = |atom| {
         atom_is_atropisomeric_sp2_endpoint(
             molecule,
@@ -1402,7 +1406,7 @@ fn source_double_bond_endpoint_carriers(
             if bond_id == focus_bond || bond.order() != BondOrder::Single {
                 continue;
             }
-            let other = bond.other_atom(endpoint);
+            let other = bond.other_atom(endpoint).expect("the bond joins the atom");
             if other != other_endpoint {
                 carriers.push(StereoCarrier::Atom(other));
             }
@@ -1576,7 +1580,7 @@ fn directional_marks_for_endpoint(
         ) {
             marks.push(EndpointMark {
                 bond: bond_id,
-                carrier: bond.other_atom(endpoint),
+                carrier: bond.other_atom(endpoint).expect("the bond joins the atom"),
                 direction: directional_mark_at_endpoint(mark.kind, mark.from, endpoint),
             });
         }

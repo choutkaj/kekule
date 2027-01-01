@@ -122,6 +122,7 @@ fn xyz(options: XyzWriteOptions, frames: &[Frame]) -> (Vec<u8>, WriteReport) {
     let writer = XyzWriter::new(
         Vec::new(),
         topology(),
+        None,
         TrajectoryWriteOptions {
             source_label: Some("state.xyz".into()),
             ..TrajectoryWriteOptions::from(options)
@@ -241,6 +242,7 @@ fn xyz_omits_and_reports_every_frame_state_it_cannot_carry() {
     let writer = XyzWriter::new(
         Vec::new(),
         topology(),
+        None,
         TrajectoryWriteOptions {
             source_label: Some("state.xyz".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
@@ -1012,6 +1014,7 @@ fn every_codec_refuses_occupancies_and_b_factors_or_reports_them() {
         let mut writer = XyzWriter::new(
             Vec::new(),
             topology(),
+            None,
             TrajectoryWriteOptions {
                 source_label: Some("state.xyz".into()),
                 ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
