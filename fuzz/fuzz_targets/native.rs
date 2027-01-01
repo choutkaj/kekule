@@ -3,7 +3,7 @@ use kekule::mmcif::MmcifBlockSource;
 use kekule::molfile::{MolfileWriteOptions, MolfileWriteVersion};
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
 use kekule::pdb::PdbSource;
-use kekule::perception::{Perceived, Perception};
+use kekule::perception::Perception;
 use kekule::smiles::SmilesWriteOptions;
 use kekule::stereo::{cip, cleanup};
 use kekule::structure::{Positions, Structure};
@@ -51,7 +51,7 @@ fn exercise(molecule: &Topology) {
     let _ = cleanup::detect_stereo_candidates(molecule);
     if let Ok(mut perception) = Perception::of(molecule) {
         let _ = cip::assign_cip_descriptors(molecule, &mut perception);
-        let perceived = Perceived::new(molecule, &perception).expect("its own perception");
+        let perceived = (molecule, &perception);
         let _ = kekule::smiles::write_with(perceived, &SmilesWriteOptions::isomeric());
         let _ = kekule::smiles::write_with(perceived, &SmilesWriteOptions::canonical());
     }

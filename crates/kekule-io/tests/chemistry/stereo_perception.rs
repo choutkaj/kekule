@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::stereo::cip::assign_cip_descriptors;
 use kekule_chem::stereo::cleanup::{
     cleanup_stereo, detect_stereo_candidates, detect_stereo_candidates_with, StereoCandidate,
@@ -63,7 +63,7 @@ fn smiles(text: &str) -> Topology {
 fn canonical_smiles(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
     kekule_chem::smiles::write_with(
-        Perceived::new(molecule, &perception).unwrap(),
+        (molecule, &perception),
         &kekule_chem::smiles::SmilesWriteOptions::canonical(),
     )
     .unwrap()

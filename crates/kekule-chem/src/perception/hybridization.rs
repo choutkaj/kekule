@@ -9,8 +9,8 @@
 // BSD 3-Clause; see LICENSE-RDKit in the crate root.
 
 use crate::diagnostics::ChemistryError;
-use crate::perception::Perceived;
 use crate::perception::{ConjugationPerception, PerceptionStep};
+use crate::perception::{Perceived, Perception};
 use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::molecule::valence_model::rdkit_outer_electrons;
 use kekule_core::molecule::{Bond, BondOrder};
@@ -154,8 +154,7 @@ impl AtomHybridizations {
 ///
 /// let acid = kekule::smiles::read("CC(=O)O")?;
 /// let perception = kekule::perception::Perception::of(&acid)?;
-/// let acid = kekule::perception::Perceived::new(&acid, &perception)?;
-/// let hybridizations = atom_hybridizations(acid)?;
+/// let hybridizations = atom_hybridizations(&acid, &perception)?;
 /// let all: Vec<_> = hybridizations.iter().map(|(_, h)| h).collect();
 /// // The hydroxyl oxygen's lone pair is conjugated with the carbonyl.
 /// assert_eq!(
@@ -167,6 +166,9 @@ impl AtomHybridizations {
 ///
 /// # Errors
 ///
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
+/// topology. Otherwise:
+///
 /// A [`ChemistryError`] of step
 /// [`Hybridization`](PerceptionStep::Hybridization):
 /// [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception) when conjugation is not installed,
@@ -174,7 +176,11 @@ impl AtomHybridizations {
 /// in bond order, without exactly one metal endpoint, and
 /// [`ChemistryErrorKind::UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for the first atom whose
 /// implicit hydrogen count is unknown.
-pub fn atom_hybridizations(molecule: Perceived<'_>) -> Result<AtomHybridizations, ChemistryError> {
+pub fn atom_hybridizations(
+    topology: &Topology,
+    perception: &Perception,
+) -> Result<AtomHybridizations, ChemistryError> {
+    let molecule = Perceived::paired(topology, perception)?;
     let conjugation = molecule
         .perception()
         .conjugation()

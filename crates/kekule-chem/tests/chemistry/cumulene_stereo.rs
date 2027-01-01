@@ -1,7 +1,7 @@
 //! Allene and cumulene stereo: CIP descriptors, which chains are
 //! stereogenic, the stereo that coordinates give them, and edits.
 
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::smiles as smiles_api;
 use kekule_chem::stereo::cleanup::prune_ineligible_stereo;
 use kekule_chem::stereo::coordinates::state_coordinate_stereo;
@@ -26,7 +26,7 @@ fn molecule(source: &str) -> Topology {
 fn canonical(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
     smiles_api::write_with(
-        Perceived::new(molecule, &perception).unwrap(),
+        (molecule, &perception),
         &smiles_api::SmilesWriteOptions::canonical(),
     )
     .unwrap()

@@ -879,6 +879,24 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** Perception is one value and one step. The operations that took
+  a `Perceived` take the topology and its perception and check that they
+  belong together: `molecular_formula(&topology, &perception)`,
+  `average_mass`, `monoisotopic_mass`, `canonical_atom_ranking` (now a
+  `Result`), `atom_hybridizations`, `gasteiger_charges` and
+  `enumerate_resonance`. `SmilesSource` converts from
+  `(&topology, &perception)`, so write
+  `smiles::write((&topology, &perception))`. `perception::Perceived` is no
+  longer public API.
+- **Breaking:** `substructure::PreparedTarget` serves one molecule and whole
+  systems: `PreparedTarget::new(&topology, &perception)?`. It searches each
+  unique molecule once, as `PreparedTopologyTarget` did, which is gone.
+  Matches of a query within one molecule come unique molecule by unique
+  molecule, and the search bounds count per unique molecule. `QueryMatch`
+  replaces `TopologyQueryMatch` and records the layout it was found in;
+  `TaggedQuery::project` replaces `TopologyQueryMatch::tagged_atoms`.
+  `selection_of_matches(topology, &matches)` replaces both former functions
+  and fails for matches of another topology.
 - **Breaking:** Functions with options have a short form. `name(..)` runs
   with the default options and `name_with(.., &options)` takes them, last and
   by reference: `mmcif::parse(text)?.interpret()?`,

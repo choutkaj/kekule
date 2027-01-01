@@ -10,7 +10,7 @@ use kekule_core::{
     },
 };
 
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 
 fn molecule(text: &str) -> Topology {
     kekule_chem::smiles::read(text).unwrap()
@@ -376,7 +376,7 @@ fn constructed_stereo_values_are_validated_after_their_fields_change() {
 fn canonical(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
     kekule_chem::smiles::write_with(
-        Perceived::new(molecule, &perception).unwrap(),
+        (molecule, &perception),
         &kekule_chem::smiles::SmilesWriteOptions::canonical(),
     )
     .unwrap()
@@ -1420,7 +1420,7 @@ fn a_cutting_subset_keeps_a_degenerate_center_for_cleanup_to_remove() {
 
     let canonical = |topology: &Topology| {
         let perception = Perception::of(topology).unwrap();
-        let perceived = Perceived::new(topology, &perception).unwrap();
+        let perceived = (topology, &perception);
         kekule_chem::smiles::write_with(perceived, &SmilesWriteOptions::canonical()).unwrap()
     };
     assert_eq!(canonical(&cleaned), canonical(&molecule("CC(C)O")));

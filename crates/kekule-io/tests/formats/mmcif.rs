@@ -574,9 +574,7 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
     let formula = |component: &str| {
         let (copy, _) = molecule_of(component).to_topology();
         let perception = Perception::of(&copy).unwrap();
-        molecular_formula(Perceived::new(&copy, &perception).unwrap())
-            .unwrap()
-            .to_string()
+        molecular_formula(&copy, &perception).unwrap().to_string()
     };
     let protein = molecule_of("SER");
     assert_eq!(protein.class(), MoleculeClass::Protein);

@@ -2,19 +2,17 @@
 //!
 //! Matching consumes [`query::QueryGraph`](crate::query::QueryGraph) and current target perception state;
 //! it never invokes parsing, interpretation, or perception implicitly.
-//! [`PreparedTarget`] borrows one molecule and
-//! answers repeated queries against it;
-//! [`PreparedTopologyTarget`] does the
-//! same for every molecule instance of a topology.
+//! [`PreparedTarget`] borrows a topology and its perception and answers
+//! repeated queries against them.
 //!
 //! ```
-//! use kekule::substructure::{PreparedTarget, SubstructureMatchOptions};
+//! use kekule::substructure::PreparedTarget;
 //! use kekule::{smarts, smiles};
 //!
 //! let toluene = smiles::read("Cc1ccccc1")?;
 //! let perception = kekule::perception::Perception::of(&toluene)?;
 //! let aromatic_carbon = smarts::parse("c")?;
-//! let target = PreparedTarget::new(kekule::perception::Perceived::new(&toluene, &perception)?);
+//! let target = PreparedTarget::new(&toluene, &perception)?;
 //! let matches = target.all(&aromatic_carbon)?;
 //! assert_eq!(matches.len(), 6);
 //! let nitrogen = smarts::parse("N")?;
@@ -24,9 +22,8 @@
 
 mod matching;
 
-pub use matching::{selection_of_matches, selection_of_topology_matches};
 pub use matching::{
-    MatchCompletion, PreparedTarget, PreparedTopologyTarget, QueryMatch, QueryPerception,
-    SubstructureMatchOptions, SubstructureMatchWork, TaggedQuery, TopologyQueryMatch, TupleMode,
+    selection_of_matches, MatchCompletion, PreparedTarget, QueryMatch, QueryPerception,
+    SubstructureMatchOptions, SubstructureMatchWork, TaggedQuery, TupleMode,
     MAX_SUBSTRUCTURE_QUERY_ATOMS,
 };

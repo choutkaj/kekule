@@ -12,7 +12,7 @@ use kekule_core::{
 
 use kekule_chem::{
     perception::Perception,
-    substructure::PreparedTopologyTarget,
+    substructure::PreparedTarget,
     {smarts, smiles},
 };
 
@@ -406,22 +406,21 @@ fn topology_query_match_conversion_checks_provenance_before_selecting() {
     let top = topology();
     let perception = Perception::of(&top).unwrap();
     let query = smarts::parse("[#6]=[#8]").unwrap();
-    let matches = PreparedTopologyTarget::new(&top, &perception)
+    let matches = PreparedTarget::new(&top, &perception)
         .unwrap()
         .all(&query)
         .unwrap();
     assert_eq!(
-        kekule_chem::substructure::selection_of_topology_matches(Arc::clone(&top), &matches)
-            .unwrap(),
+        kekule_chem::substructure::selection_of_matches(Arc::clone(&top), &matches).unwrap(),
         atoms(&top, 0b110110)
     );
     assert_eq!(
-        kekule_chem::substructure::selection_of_topology_matches(Arc::clone(&top), &[]).unwrap(),
+        kekule_chem::substructure::selection_of_matches(Arc::clone(&top), &[]).unwrap(),
         AtomSelection::empty(Arc::clone(&top))
     );
     let foreign = topology();
     assert_eq!(
-        edit_result(kekule_chem::substructure::selection_of_topology_matches(
+        edit_result(kekule_chem::substructure::selection_of_matches(
             Arc::clone(&foreign),
             &matches
         )),

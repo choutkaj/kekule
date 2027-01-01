@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use kekule::perception::{Perceived, Perception};
+use kekule::perception::Perception;
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::topology::AtomIndex;
 
@@ -43,7 +43,7 @@ fn explicit_hydrogen_round_trip_preserves_identity() {
         let original = &sample.molecule;
         let mut original_perception = sample.perception();
         let canonical = smiles::write_with(
-            Perceived::new(original, &original_perception).unwrap(),
+            (original, &original_perception),
             &SmilesWriteOptions::canonical(),
         )
         .ok();
@@ -95,7 +95,7 @@ fn explicit_hydrogen_round_trip_preserves_identity() {
             }
         }
         let collapsed_canonical = smiles::write_with(
-            Perceived::new(&collapsed, &collapsed_perception).unwrap(),
+            (&collapsed, &collapsed_perception),
             &SmilesWriteOptions::canonical(),
         )
         .ok();

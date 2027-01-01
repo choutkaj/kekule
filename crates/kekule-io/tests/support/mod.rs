@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::smiles;
 use kekule_core::{
     math::Point3,
@@ -340,7 +340,7 @@ pub(crate) fn stated_hydrogen_smiles(molecule: &Topology) -> String {
     }
     let molecule = editor.finish().unwrap().0;
     let perception = Perception::of(&molecule).unwrap();
-    let perceived = Perceived::new(&molecule, &perception).unwrap();
+    let perceived = (&molecule, &perception);
     smiles::write_with(perceived, &smiles::SmilesWriteOptions::canonical()).unwrap()
 }
 

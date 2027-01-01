@@ -337,7 +337,7 @@ impl Part {
         let mut plain = self.molecule.clone();
         remove_hydrogens_keeping(&mut plain, &self.perception, &BTreeSet::new()).ok()?;
         let perception = perceive(&plain, self.source).ok()?;
-        smiles::write(Perceived::unchecked(&plain, &perception)).ok()
+        smiles::write((&plain, &perception)).ok()
     }
 
     /// The canonical rank of every atom, by index. A hydrogen atom that
@@ -349,7 +349,8 @@ impl Part {
         let Ok(perception) = perceive(&plain, self.source) else {
             return ranks;
         };
-        let ranking = canonical_atom_ranking(Perceived::unchecked(&plain, &perception));
+        let ranking =
+            canonical_atom_ranking(&plain, &perception).expect("the perception is of this copy");
         for (atom, rank) in ranks.iter_mut().enumerate() {
             let id = AtomIndex::new(atom as u32);
             let kept = match &removal {
@@ -368,7 +369,8 @@ impl Part {
         query: &QueryGraph,
         unique: bool,
     ) -> Result<Vec<Vec<AtomIndex>>, ChemistryError> {
-        PreparedTarget::new(self.perceived())
+        PreparedTarget::new(&self.molecule, &self.perception)
+            .expect("the perception is of this copy")
             .all_with(
                 query,
                 &SubstructureMatchOptions {

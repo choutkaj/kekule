@@ -2,7 +2,7 @@
 //! its stereo cleanup give one canonical SMILES and one canonical tautomer,
 //! and every stereo element cleanup keeps has one CIP descriptor.
 
-use kekule::perception::{Perceived, Perception};
+use kekule::perception::Perception;
 use kekule::smiles;
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::stereo::cleanup::cleanup_stereo;
@@ -19,8 +19,7 @@ fn canonical_smiles(topology: &Topology) -> String {
         Ok(perception) => perception,
         Err(error) => return format!("perception error: {error}"),
     };
-    let perceived = Perceived::new(topology, &perception).expect("its own perception");
-    smiles::write(perceived).unwrap_or_else(|error| format!("error: {error}"))
+    smiles::write((topology, &perception)).unwrap_or_else(|error| format!("error: {error}"))
 }
 
 /// What identifies `topology`: its canonical SMILES and the canonical SMILES

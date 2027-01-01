@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use kekule::perception::{Perceived, Perception};
+use kekule::perception::Perception;
 use kekule::{
     math::Point3,
     molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
@@ -716,7 +716,7 @@ pub(crate) fn stated_hydrogen_smiles(molecule: &Topology) -> String {
     }
     let molecule = editor.finish().unwrap().0;
     let perception = Perception::of(&molecule).unwrap();
-    let perceived = Perceived::new(&molecule, &perception).unwrap();
+    let perceived = (&molecule, &perception);
     smiles::write_with(perceived, &smiles::SmilesWriteOptions::canonical()).unwrap()
 }
 

@@ -182,7 +182,7 @@ pub(super) fn canonical_key(
         restore_aromaticity(&projected, &mut perception, &ends);
     }
     let write = |molecule: &Topology, perception: &Perception| {
-        smiles::write(Perceived::unchecked(molecule, perception)).map_err(error::identity)
+        smiles::write((molecule, perception)).map_err(error::identity)
     };
     let has_directions = (projected.stereo_elements())
         .any(|(_, element)| matches!(element.kind, StereoElementKind::DoubleBond(_)));

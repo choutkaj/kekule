@@ -6,7 +6,7 @@ use kekule_analysis::build::placement::{
     ideal_bond_length, AttachmentSite, FragmentKind, Placement,
 };
 use kekule_analysis::diagnostics::AnalysisErrorKind;
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::smiles::{self, SmilesWriteOptions};
 use kekule_core::math::{Point3, Vector3};
 use kekule_core::molecule::{BondOrder, ImplicitHydrogens};
@@ -83,14 +83,14 @@ fn canonical(structure: &Structure) -> String {
     let (mut molecule, perception) = perceived_molecule(structure);
     kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception).unwrap();
     let perception = Perception::of(&molecule).unwrap();
-    let perceived = Perceived::new(&molecule, &perception).unwrap();
+    let perceived = (&molecule, &perception);
     smiles::write_with(perceived, &SmilesWriteOptions::canonical()).unwrap()
 }
 
 fn canonical_of(text: &str) -> String {
     let molecule = smiles::read(text).unwrap();
     let perception = Perception::of(&molecule).unwrap();
-    let perceived = Perceived::new(&molecule, &perception).unwrap();
+    let perceived = (&molecule, &perception);
     smiles::write_with(perceived, &SmilesWriteOptions::canonical()).unwrap()
 }
 

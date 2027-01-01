@@ -1,39 +1,139 @@
 use super::*;
-use crate::perception::Perceived;
+use crate::perception::{Perceived, Perception};
+use kekule_core::diagnostics::TopologyMismatch;
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
+use std::sync::OnceLock;
 
-/// Reusable facts borrowed from one exact molecule and its perception.
-/// The borrow prevents chemical edits while this prepared target is live.
-/// A parsed or built `QueryGraph` is already a reusable compiled query.
+/// A topology and its perception prepared for repeated queries. The borrow
+/// prevents edits while it is live. A parsed or built [`QueryGraph`] is
+/// already a reusable compiled query.
+///
+/// Matches name atoms of the topology. A query that can only match within
+/// one molecule is searched once per unique molecule
+/// ([`Topology::unique_molecules`]) and each match is copied to every member;
+/// dot-separated fragments can map to the same or different molecules.
 #[derive(Debug)]
 pub struct PreparedTarget<'a> {
-    data: engine::TargetData<'a>,
+    target: Perceived<'a>,
+    /// Every atom, for queries that can span molecules.
+    whole: OnceLock<engine::TargetData<'a>>,
+    /// Per unique molecule: the representative's target and every member's
+    /// atoms in molecule order.
+    classes: Vec<(engine::TargetData<'a>, Vec<Vec<AtomIndex>>)>,
 }
 impl<'a> PreparedTarget<'a> {
-    /// Prepares `target` for repeated queries. No perception is run.
-    pub fn new(target: Perceived<'a>) -> Self {
-        Self {
-            data: engine::TargetData::new(target),
-        }
+    /// Prepares `topology` for repeated queries, reading derived chemistry
+    /// from `perception`. No perception is run.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyMismatch::Perception`] when `perception` was computed for
+    /// another topology layout.
+    pub fn new(
+        topology: &'a Topology,
+        perception: &'a Perception,
+    ) -> Result<Self, TopologyMismatch> {
+        let target = Perceived::new(topology, perception)?;
+        let unique = topology.unique_molecules();
+        let classes = unique
+            .classes()
+            .iter()
+            .map(|class| {
+                let members = class
+                    .members()
+                    .iter()
+                    .map(|member| member.atoms().to_vec())
+                    .collect::<Vec<_>>();
+                (engine::TargetData::of_atoms(target, &members[0]), members)
+            })
+            .collect();
+        Ok(Self {
+            target,
+            whole: OnceLock::new(),
+            classes,
+        })
     }
 
     pub(super) fn visit_atoms(
         &self,
         query: &QueryGraph,
         options: SubstructureMatchOptions,
-        complete: bool,
         visitor: &mut dyn FnMut(&[AtomIndex]) -> bool,
     ) -> Result<MatchCompletion, ChemistryError> {
         options.check()?;
-        engine::visit(&self.data, query, options, complete, &mut |indices| {
+        if query.is_component_local() {
+            return self.visit_per_molecule(query, options, visitor);
+        }
+        let whole = (self.whole).get_or_init(|| engine::TargetData::new(self.target));
+        engine::visit(whole, query, options, true, &mut |indices| {
             let atoms = indices
                 .iter()
-                .map(|&i| self.data.atoms[i].local)
+                .map(|&i| whole.atoms[i].local)
                 .collect::<Vec<_>>();
             visitor(&atoms)
         })
     }
+
+    /// Searches each unique molecule's representative once and copies its
+    /// matches to every member. The search bounds count per unique molecule;
+    /// the match cap counts every copied match.
+    fn visit_per_molecule(
+        &self,
+        query: &QueryGraph,
+        options: SubstructureMatchOptions,
+        visitor: &mut dyn FnMut(&[AtomIndex]) -> bool,
+    ) -> Result<MatchCompletion, ChemistryError> {
+        let mut count = 0usize;
+        let mut work = SubstructureMatchWork::started(query.atom_count(), self.target.atom_count());
+        for (data, members) in &self.classes {
+            let representative = &members[0];
+            let completion = engine::visit_with_work(
+                data,
+                query,
+                SubstructureMatchOptions {
+                    max_matches: usize::MAX,
+                    ..options
+                },
+                true,
+                &mut |indices| {
+                    for member in members {
+                        count = count.saturating_add(1);
+                        if count > options.max_matches {
+                            return false;
+                        }
+                        // Representative atom `data.atoms[i].local` is at the
+                        // same molecule position as the member's atom.
+                        let atoms = indices.iter().map(|&i| member[i]).collect::<Vec<_>>();
+                        debug_assert!(indices
+                            .iter()
+                            .all(|&i| representative[i] == data.atoms[i].local));
+                        if !visitor(&atoms) {
+                            return false;
+                        }
+                    }
+                    true
+                },
+                &mut work,
+            )?;
+            if count > options.max_matches {
+                work.matches = count;
+                return Err(search_limit(
+                    kekule_core::diagnostics::LimitExceeded::new(
+                        kekule_core::diagnostics::Resource::Matches,
+                        options.max_matches,
+                        count,
+                    ),
+                    work,
+                ));
+            }
+            if completion == MatchCompletion::Stopped {
+                return Ok(completion);
+            }
+        }
+        Ok(MatchCompletion::Complete)
+    }
+
     /// The first match in search order, if any.
     ///
     /// Uses the default options; [`Self::first_with`] takes others.
@@ -108,8 +208,9 @@ impl<'a> PreparedTarget<'a> {
     ) -> Result<Vec<QueryMatch>, ChemistryError> {
         let options = *options;
         let mut matches = Vec::new();
-        self.visit_atoms(query, options, true, &mut |atoms| {
+        self.visit_atoms(query, options, &mut |atoms| {
             matches.push(QueryMatch {
+                layout: self.target.topology().layout_id(),
                 atoms: atoms.to_vec(),
             });
             true
@@ -140,8 +241,9 @@ impl<'a> PreparedTarget<'a> {
         mut visitor: impl FnMut(&QueryMatch) -> ControlFlow<()>,
     ) -> Result<MatchCompletion, ChemistryError> {
         let options = *options;
-        self.visit_atoms(query, options, true, &mut |atoms| {
+        self.visit_atoms(query, options, &mut |atoms| {
             visitor(&QueryMatch {
+                layout: self.target.topology().layout_id(),
                 atoms: atoms.to_vec(),
             })
             .is_continue()
@@ -253,7 +355,7 @@ impl<'a> TaggedQuery<'a> {
         options.uniquify = false;
         let mut result = Vec::new();
         let mut seen = BTreeSet::new();
-        target.visit_atoms(self.query, options, true, &mut |atoms| {
+        target.visit_atoms(self.query, options, &mut |atoms| {
             let tuple = self
                 .tags
                 .iter()

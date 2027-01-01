@@ -259,7 +259,8 @@ pub struct SmilesRead {
 /// with `.`, or one molecule of it, with an optional record name written
 /// after the SMILES as `.smi` files carry it.
 ///
-/// Convert from `&Topology`, `&Arc<Topology>`, or a [`Molecule`], or build
+/// Convert from `&Topology`, `&Arc<Topology>`, `(&Topology, &Perception)`, or
+/// a [`Molecule`], or build
 /// one with [`Self::topology`] or [`Self::molecule`] to add a name.
 ///
 /// ```
@@ -327,11 +328,11 @@ impl<'a> From<&'a Arc<Topology>> for SmilesSource<'a> {
     }
 }
 
-impl<'a> From<Perceived<'a>> for SmilesSource<'a> {
-    fn from(perceived: Perceived<'a>) -> Self {
+impl<'a> From<(&'a Topology, &'a Perception)> for SmilesSource<'a> {
+    fn from((topology, perception): (&'a Topology, &'a Perception)) -> Self {
         Self {
-            content: SmilesContent::Topology(perceived.topology()),
-            perception: Some(perceived.perception()),
+            content: SmilesContent::Topology(topology),
+            perception: Some(perception),
             name: None,
         }
     }

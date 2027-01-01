@@ -25,7 +25,7 @@ fn smiles_writers_round_trip_every_corpus_molecule() {
                 SmilesWriteOptions::isomeric(),
                 SmilesWriteOptions::canonical(),
             ] {
-                match smiles::write_with(molecule, &options) {
+                match smiles::write_with((molecule.topology(), molecule.perception()), &options) {
                     Err(error) if error.kind() == DiagnosticKind::Unsupported => {}
                     other => fail(format!(
                         "axial stereo must be rejected explicitly, got {other:?}"
@@ -34,7 +34,10 @@ fn smiles_writers_round_trip_every_corpus_molecule() {
             }
             continue;
         }
-        let canonical = match smiles::write_with(molecule, &SmilesWriteOptions::canonical()) {
+        let canonical = match smiles::write_with(
+            (molecule.topology(), molecule.perception()),
+            &SmilesWriteOptions::canonical(),
+        ) {
             Ok(canonical) => canonical,
             Err(error) => {
                 fail(format!("canonical writer failed: {error}"));
@@ -47,20 +50,21 @@ fn smiles_writers_round_trip_every_corpus_molecule() {
             ("isomeric", SmilesWriteOptions::isomeric()),
             ("ordinary", SmilesWriteOptions::ordinary()),
         ] {
-            let written = match smiles::write_with(molecule, &options) {
-                Ok(written) => written,
-                Err(error)
-                    if writer == "ordinary"
-                        && has_stereo
-                        && error.kind() == DiagnosticKind::Unsupported =>
-                {
-                    continue
-                }
-                Err(error) => {
-                    fail(format!("{writer} writer failed: {error}"));
-                    continue;
-                }
-            };
+            let written =
+                match smiles::write_with((molecule.topology(), molecule.perception()), &options) {
+                    Ok(written) => written,
+                    Err(error)
+                        if writer == "ordinary"
+                            && has_stereo
+                            && error.kind() == DiagnosticKind::Unsupported =>
+                    {
+                        continue
+                    }
+                    Err(error) => {
+                        fail(format!("{writer} writer failed: {error}"));
+                        continue;
+                    }
+                };
             let checked = std::panic::catch_unwind(|| {
                 contract::assert_output(molecule, &written, Some(&canonical))
             });
@@ -81,7 +85,7 @@ fn canonical_smiles_and_cip_labels_are_invariant_under_atom_renumbering() {
     for sample in molecules() {
         let mut perception = sample.perception();
         let canonical = smiles::write_with(
-            Perceived::new(&sample.molecule, &perception).unwrap(),
+            (&sample.molecule, &perception),
             &SmilesWriteOptions::canonical(),
         )
         .ok();
@@ -100,11 +104,9 @@ fn canonical_smiles_and_cip_labels_are_invariant_under_atom_renumbering() {
             }
             let mut copy_perception = Perception::of(&copy)
                 .unwrap_or_else(|error| panic!("{} seed {seed}: {error}", sample.label));
-            let copy_canonical = smiles::write_with(
-                Perceived::new(&copy, &copy_perception).unwrap(),
-                &SmilesWriteOptions::canonical(),
-            )
-            .ok();
+            let copy_canonical =
+                smiles::write_with((&copy, &copy_perception), &SmilesWriteOptions::canonical())
+                    .ok();
             if copy_canonical != canonical {
                 failures.push((
                     sample.label.clone(),
@@ -151,11 +153,7 @@ fn canonical_topology_smiles_is_invariant_under_component_order() {
             }
             let (topology, _) = editor.finish().unwrap();
             let perception = Perception::of(&topology).unwrap();
-            smiles::write_with(
-                Perceived::new(&topology, &perception).unwrap(),
-                &SmilesWriteOptions::canonical(),
-            )
-            .unwrap()
+            smiles::write_with((&topology, &perception), &SmilesWriteOptions::canonical()).unwrap()
         };
         let expected = canonical(components.clone());
         components.reverse();

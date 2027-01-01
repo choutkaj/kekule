@@ -1,6 +1,6 @@
 //! Standard forms of records. The parity with RDKit is measured on external
 //! molecules by `tools/tautomer-reference`.
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::smiles::{self, SmilesWriteOptions};
 use kekule_chem::standardization::{
     standardize, standardize_with, NormalizationRule, Standardization, StandardizationChange,
@@ -11,11 +11,7 @@ use kekule_core::topology::Topology;
 
 fn canonical(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
-    smiles::write_with(
-        Perceived::new(molecule, &perception).unwrap(),
-        &SmilesWriteOptions::canonical(),
-    )
-    .unwrap()
+    smiles::write_with((molecule, &perception), &SmilesWriteOptions::canonical()).unwrap()
 }
 
 fn text(source: &str) -> String {

@@ -2,9 +2,9 @@
 ## Molecular SMARTS dialect
 
 `QueryGraph` is the reusable compiled query: parse once and match many targets.
-`substructure::PreparedTarget` caches target facts behind an immutable borrow.
-`PreparedTopologyTarget` also reuses connected, component-local searches once per
-molecule definition and expands their mappings to instances. Queries with
+`substructure::PreparedTarget` caches target facts behind an immutable borrow,
+runs connected, component-local searches once per unique molecule, and copies
+their mappings to the others. Queries with
 disconnected outer or recursive graphs search the full topology instead.
 
 The practical reference is RDKit **2026.03.3**, with OpenFF Toolkit **0.18.0**
@@ -102,14 +102,14 @@ assignment. SMIRNOFF uses MDL aromaticity and explicit hydrogen vertices:
 
 ```rust
 use kekule::{smarts, smiles, substructure::*};
-use kekule::perception::{aromaticity::{self, AromaticityModel, AromaticityOptions}, Perceived, Perception};
+use kekule::perception::{aromaticity::{self, AromaticityModel, AromaticityOptions}, Perception};
 let mut molecule = smiles::read("CO")?;
 let perception = Perception::of(&molecule)?;
 kekule::hydrogens::add_hydrogens(&mut molecule, &perception)?;
 let mut perception = Perception::of(&molecule)?;
 let mdl = AromaticityOptions { model: AromaticityModel::Mdl, ..AromaticityOptions::default() };
 aromaticity::perceive_aromaticity(&molecule, &mut perception, &mdl)?;
-let target = PreparedTarget::new(Perceived::new(&molecule, &perception)?);
+let target = PreparedTarget::new(&molecule, &perception)?;
 let query = smarts::parse("[#6:1]-[#8:2]")?;
 let tagged = TaggedQuery::new(&query)?;
 let options = SubstructureMatchOptions {

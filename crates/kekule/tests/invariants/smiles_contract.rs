@@ -45,8 +45,11 @@ fn fuzz_contract_detects_invalid_output_composition_connectivity_and_stereo_loss
     ] {
         let (original, perception) = molecule(source);
         let original = Perceived::new(&original, &perception).unwrap();
-        let canonical =
-            smiles::write_with(original, &smiles::SmilesWriteOptions::canonical()).unwrap();
+        let canonical = smiles::write_with(
+            (original.topology(), original.perception()),
+            &smiles::SmilesWriteOptions::canonical(),
+        )
+        .unwrap();
         assert!(
             std::panic::catch_unwind(|| contract::assert_output(
                 original,

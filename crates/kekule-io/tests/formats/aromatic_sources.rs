@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::smiles;
 use kekule_core::molecule::BondOrder;
 use kekule_core::topology::Topology;
@@ -10,7 +10,7 @@ use kekule_io::molfile;
 
 fn canonical(molecule: Topology) -> String {
     let perception = Perception::of(&molecule).unwrap();
-    let perceived = Perceived::new(&molecule, &perception).unwrap();
+    let perceived = (&molecule, &perception);
     smiles::write_with(perceived, &smiles::SmilesWriteOptions::canonical()).unwrap()
 }
 

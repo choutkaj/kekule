@@ -103,14 +103,14 @@ fn smiles_rejects_directional_projection_that_invents_an_alkene_assertion() {
     let perception = perceive(&mol).unwrap();
     assert_eq!(mol.stereo_elements().count(), 2);
     assert!(smiles_api::write_with(
-        Perceived::new(&mol, &perception).unwrap(),
+        (&mol, &perception),
         &smiles_api::SmilesWriteOptions::isomeric()
     )
     .unwrap_err()
     .message()
     .contains("would add or lose double-bond stereo"));
     assert!(smiles_api::write_with(
-        Perceived::new(&mol, &perception).unwrap(),
+        (&mol, &perception),
         &smiles_api::SmilesWriteOptions::canonical()
     )
     .unwrap_err()
@@ -160,7 +160,7 @@ fn phosphine_smiles_preserve_bracket_hydrogen_and_lone_pair() {
         assert_eq!(assigned.assigned[0].descriptor, expected, "{source}");
 
         let written = smiles_api::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::isomeric(),
         )
         .expect("phosphine writes");
@@ -575,7 +575,7 @@ fn canonical_smiles_preserves_stereo_and_isotopes() {
             .filter_map(|(_, atom)| atom.isotope())
             .collect::<Vec<_>>();
         let written = smiles_api::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::canonical(),
         )
         .unwrap();
@@ -595,7 +595,7 @@ fn canonical_smiles_preserves_stereo_and_isotopes() {
         );
         assert_eq!(
             smiles_api::write_with(
-                Perceived::new(&restored, &restored_perception).unwrap(),
+                (&restored, &restored_perception),
                 &smiles_api::SmilesWriteOptions::canonical()
             )
             .unwrap(),
@@ -606,7 +606,7 @@ fn canonical_smiles_preserves_stereo_and_isotopes() {
         let mol = read_smiles(source).unwrap();
         let perception = perceive(&mol).unwrap();
         smiles_api::write_with(
-            Perceived::new(&mol, &perception).unwrap(),
+            (&mol, &perception),
             &smiles_api::SmilesWriteOptions::canonical(),
         )
         .unwrap()
@@ -628,7 +628,7 @@ fn source_order_smiles_retains_branch_order_and_omits_kekule_single_bonds() {
         let molecule = read_smiles(source).unwrap();
         let perception = perceive(&molecule).unwrap();
         let written = smiles_api::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::isomeric(),
         )
         .unwrap();
@@ -637,12 +637,12 @@ fn source_order_smiles_retains_branch_order_and_omits_kekule_single_bonds() {
         let round_trip_perception = perceive(&round_trip).unwrap();
         assert_eq!(
             smiles_api::write_with(
-                Perceived::new(&round_trip, &round_trip_perception).unwrap(),
+                (&round_trip, &round_trip_perception),
                 &smiles_api::SmilesWriteOptions::canonical()
             )
             .unwrap(),
             smiles_api::write_with(
-                Perceived::new(&molecule, &perception).unwrap(),
+                (&molecule, &perception),
                 &smiles_api::SmilesWriteOptions::canonical()
             )
             .unwrap()
@@ -652,7 +652,7 @@ fn source_order_smiles_retains_branch_order_and_omits_kekule_single_bonds() {
     let branched_perception = perceive(&branched).unwrap();
     assert_eq!(
         smiles_api::write_with(
-            Perceived::new(&branched, &branched_perception).unwrap(),
+            (&branched, &branched_perception),
             &smiles_api::SmilesWriteOptions::ordinary()
         )
         .unwrap(),
@@ -662,13 +662,13 @@ fn source_order_smiles_retains_branch_order_and_omits_kekule_single_bonds() {
     let biphenyl = read_smiles("c1ccccc1-c1ccccc1").unwrap();
     let biphenyl_perception = perceive(&biphenyl).unwrap();
     assert!(smiles_api::write_with(
-        Perceived::new(&biphenyl, &biphenyl_perception).unwrap(),
+        (&biphenyl, &biphenyl_perception),
         &smiles_api::SmilesWriteOptions::ordinary()
     )
     .unwrap()
     .contains('-'));
     assert!(!smiles_api::write_with(
-        Perceived::new(&biphenyl, &biphenyl_perception).unwrap(),
+        (&biphenyl, &biphenyl_perception),
         &smiles_api::SmilesWriteOptions::isomeric()
     )
     .unwrap()
@@ -682,7 +682,7 @@ fn canonical_smiles_prefers_clean_simple_ring_closure() {
     let perception = perceive(&molecule).expect("cyclohexadiene perceives");
 
     let written = smiles_api::write_with(
-        Perceived::new(&molecule, &perception).unwrap(),
+        (&molecule, &perception),
         &smiles_api::SmilesWriteOptions::canonical(),
     )
     .expect("canonical SMILES should write");
@@ -698,12 +698,12 @@ fn canonical_smiles_converges_after_aromaticity_perception() {
     let kekule_perception = perceive(&kekule).expect("Kekule benzene perceives");
 
     let aromatic_written = smiles_api::write_with(
-        Perceived::new(&aromatic, &aromatic_perception).unwrap(),
+        (&aromatic, &aromatic_perception),
         &smiles_api::SmilesWriteOptions::canonical(),
     )
     .expect("aromatic benzene canonicalizes");
     let kekule_written = smiles_api::write_with(
-        Perceived::new(&kekule, &kekule_perception).unwrap(),
+        (&kekule, &kekule_perception),
         &smiles_api::SmilesWriteOptions::canonical(),
     )
     .expect("perceived Kekule benzene canonicalizes");
@@ -794,7 +794,7 @@ fn aromatic_smiles_omitted_bonds_perceive_with_expected_hydrogens() {
                 panic!("supported aromatic component should perceive: {smiles}")
             });
             let written = smiles_api::write_with(
-                Perceived::new(molecule, &perception).unwrap(),
+                (molecule, &perception),
                 &smiles_api::SmilesWriteOptions::ordinary(),
             )
             .unwrap_or_else(|_| panic!("supported aromatic component should write: {smiles}"));
@@ -1025,15 +1025,24 @@ fn a_supplied_perception_without_valence_fails_and_none_is_perceived() {
     for (writer, result) in [
         (
             "regular",
-            smiles_api::write_with(unperceived, &smiles_api::SmilesWriteOptions::ordinary()),
+            smiles_api::write_with(
+                (unperceived.topology(), unperceived.perception()),
+                &smiles_api::SmilesWriteOptions::ordinary(),
+            ),
         ),
         (
             "canonical",
-            smiles_api::write_with(unperceived, &smiles_api::SmilesWriteOptions::canonical()),
+            smiles_api::write_with(
+                (unperceived.topology(), unperceived.perception()),
+                &smiles_api::SmilesWriteOptions::canonical(),
+            ),
         ),
         (
             "isomeric",
-            smiles_api::write_with(unperceived, &smiles_api::SmilesWriteOptions::isomeric()),
+            smiles_api::write_with(
+                (unperceived.topology(), unperceived.perception()),
+                &smiles_api::SmilesWriteOptions::isomeric(),
+            ),
         ),
     ] {
         let error = match result {
@@ -1080,15 +1089,15 @@ fn all_smiles_writers_preserve_implicit_hydrogen_counts() {
         let before = molecule.clone();
         for written in [
             smiles_api::write_with(
-                Perceived::new(&molecule, &perception).unwrap(),
+                (&molecule, &perception),
                 &smiles_api::SmilesWriteOptions::ordinary(),
             ),
             smiles_api::write_with(
-                Perceived::new(&molecule, &perception).unwrap(),
+                (&molecule, &perception),
                 &smiles_api::SmilesWriteOptions::isomeric(),
             ),
             smiles_api::write_with(
-                Perceived::new(&molecule, &perception).unwrap(),
+                (&molecule, &perception),
                 &smiles_api::SmilesWriteOptions::canonical(),
             ),
         ] {
@@ -1148,18 +1157,18 @@ fn bracket_radicals_are_consistent_across_aromatic_and_localized_notation() {
                 "{source}"
             );
             let expected = smiles_api::write_with(
-                Perceived::new(&molecule, &perception).unwrap(),
+                (&molecule, &perception),
                 &smiles_api::SmilesWriteOptions::canonical(),
             )
             .unwrap();
             for written in [
                 smiles_api::write_with(
-                    Perceived::new(&molecule, &perception).unwrap(),
+                    (&molecule, &perception),
                     &smiles_api::SmilesWriteOptions::ordinary(),
                 )
                 .unwrap(),
                 smiles_api::write_with(
-                    Perceived::new(&molecule, &perception).unwrap(),
+                    (&molecule, &perception),
                     &smiles_api::SmilesWriteOptions::isomeric(),
                 )
                 .unwrap(),
@@ -1169,7 +1178,7 @@ fn bracket_radicals_are_consistent_across_aromatic_and_localized_notation() {
                 let restored_perception = perceive(&restored).unwrap();
                 assert_eq!(
                     smiles_api::write_with(
-                        Perceived::new(&restored, &restored_perception).unwrap(),
+                        (&restored, &restored_perception),
                         &smiles_api::SmilesWriteOptions::canonical()
                     )
                     .unwrap(),
@@ -1295,12 +1304,12 @@ fn isomeric_smiles_materializes_required_tetrahedral_hydrogen_without_mutating_s
     let before = assigned_descriptors(&molecule, &mut perception);
     for written in [
         smiles_api::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::isomeric(),
         )
         .unwrap(),
         smiles_api::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::canonical(),
         )
         .unwrap(),
@@ -1387,7 +1396,7 @@ fn isomeric_smiles_accepts_interpreted_source_stereo_and_leaves_unknown_stereo_u
         let unknown_perception = perceive(&unknown).expect("molecule perceives");
         assert_eq!(
             smiles_api::write_with(
-                Perceived::new(&unknown, &unknown_perception).unwrap(),
+                (&unknown, &unknown_perception),
                 &smiles_api::SmilesWriteOptions::isomeric()
             )
             .unwrap(),
@@ -1395,7 +1404,7 @@ fn isomeric_smiles_accepts_interpreted_source_stereo_and_leaves_unknown_stereo_u
         );
         assert_eq!(
             smiles_api::write_with(
-                Perceived::new(&unknown, &unknown_perception).unwrap(),
+                (&unknown, &unknown_perception),
                 &smiles_api::SmilesWriteOptions::canonical()
             )
             .unwrap(),
@@ -1418,7 +1427,7 @@ fn isomeric_smiles_writes_directional_double_bond_elements() {
         let perception = perceive(&molecule).expect("directional alkene should perceive");
 
         let written = smiles_api::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::isomeric(),
         )
         .expect("double-bond stereo should write");
@@ -1450,7 +1459,7 @@ fn isomeric_smiles_preserves_pubchem_fused_quaternary_center() {
     assert_eq!(report.assigned[0].descriptor, StereoDescriptor::S);
 
     let written = smiles_api::write_with(
-        Perceived::new(&molecule, &perception).unwrap(),
+        (&molecule, &perception),
         &smiles_api::SmilesWriteOptions::isomeric(),
     )
     .expect("fused quaternary center should write");
@@ -1519,7 +1528,7 @@ fn isomeric_smiles_writes_implicit_carrier_double_bond_elements() {
         perception.set_inferred_hydrogens(right, 1);
 
         let written = smiles_api::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::isomeric(),
         )
         .expect("implicit-carrier stereo should write");
@@ -1578,12 +1587,12 @@ fn smiles_directional_carrier_search_preserves_partial_branched_polyene_stereo()
     let expected = assigned_descriptors(&molecule, &mut perception);
     for written in [
         smiles_api::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::isomeric(),
         )
         .unwrap(),
         smiles_api::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::canonical(),
         )
         .unwrap(),
@@ -1605,12 +1614,12 @@ fn smiles_aromatic_arsenic_round_trip() {
     let perception = perceive(&molecule).unwrap();
     for written in [
         smiles_api::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::isomeric(),
         )
         .unwrap(),
         smiles_api::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &smiles_api::SmilesWriteOptions::canonical(),
         )
         .unwrap(),

@@ -10,7 +10,7 @@ use kekule_core::{
 };
 
 use kekule_chem::{
-    perception::{Perceived, Perception},
+    perception::Perception,
     query::QueryGraph,
     smarts,
     substructure::{PreparedTarget, TaggedQuery, TupleMode},
@@ -106,10 +106,8 @@ pub(crate) fn normalize(input: &Topology) -> Result<Topology> {
         for _ in 0..applications {
             let matches = query
                 .find_matches(
-                    &PreparedTarget::new(
-                        Perceived::new(&molecule, &perception)
-                            .expect("the perception is recomputed after every edit"),
-                    ),
+                    &PreparedTarget::new(&molecule, &perception)
+                        .expect("the perception is recomputed after every edit"),
                     &crate::search::options(molecule.atom_count()),
                     TupleMode::Distinct,
                 )

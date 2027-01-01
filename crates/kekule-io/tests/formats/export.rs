@@ -15,7 +15,7 @@ fn molecule(source: &str) -> Topology {
 /// The molecular formula of `molecule` under its default perception.
 fn formula(molecule: &Topology) -> impl PartialEq + std::fmt::Debug {
     let perception = Perception::of(molecule).unwrap();
-    molecular_formula(Perceived::new(molecule, &perception).unwrap()).unwrap()
+    molecular_formula(molecule, &perception).unwrap()
 }
 
 /// The atoms, bonds, and stereo of a topology, without its hierarchy, which
@@ -44,7 +44,7 @@ fn isomeric_export_preserves_aromatic_carbon_and_nitrogen_isotopes() {
             let perception = Perception::of(&original).unwrap();
             let written = if perceive_first {
                 smiles::write_with(
-                    Perceived::new(&original, &perception).unwrap(),
+                    (&original, &perception),
                     &smiles::SmilesWriteOptions::isomeric(),
                 )
             } else {
@@ -88,7 +88,7 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
         editor.add_atom(atom).unwrap();
         let (original, _) = editor.finish().unwrap();
         let empty = Perception::empty(&original);
-        let unperceived = Perceived::new(&original, &empty).unwrap();
+        let unperceived = (&original, &empty);
         for options in [
             smiles::SmilesWriteOptions::ordinary(),
             smiles::SmilesWriteOptions::isomeric(),
@@ -108,7 +108,7 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
             );
         }
         let perception = Perception::of(&original).unwrap();
-        let perceived = Perceived::new(&original, &perception).unwrap();
+        let perceived = (&original, &perception);
         for options in [
             smiles::SmilesWriteOptions::ordinary(),
             smiles::SmilesWriteOptions::isomeric(),
@@ -138,7 +138,7 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
 fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
     let inferred = molecule("[H]C");
     let empty = Perception::empty(&inferred);
-    let unperceived = Perceived::new(&inferred, &empty).unwrap();
+    let unperceived = (&inferred, &empty);
     let error =
         smiles::write_with(unperceived, &smiles::SmilesWriteOptions::canonical()).unwrap_err();
     assert_eq!(
@@ -158,15 +158,18 @@ fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
         (&fixed, &fixed_perception),
     ] {
         let original = Perceived::new(original, perception).unwrap();
-        let written =
-            smiles::write_with(original, &smiles::SmilesWriteOptions::canonical()).unwrap();
+        let written = smiles::write_with(
+            (original.topology(), original.perception()),
+            &smiles::SmilesWriteOptions::canonical(),
+        )
+        .unwrap();
         assert_eq!(written, "C");
         let restored = molecule(&written);
         let perception = Perception::of(&restored).unwrap();
         let restored = Perceived::new(&restored, &perception).unwrap();
         assert_eq!(
-            molecular_formula(original).unwrap(),
-            molecular_formula(restored).unwrap()
+            molecular_formula(original.topology(), original.perception()).unwrap(),
+            molecular_formula(restored.topology(), restored.perception()).unwrap()
         );
     }
 }
@@ -178,21 +181,23 @@ fn canonical_bracket_hydrogens_are_materialized_after_explicit_perception() {
     editor.add_atom(carbon).unwrap();
     let (methane, _) = editor.finish().unwrap();
     let empty = Perception::empty(&methane);
-    assert!(smiles::write_with(
-        Perceived::new(&methane, &empty).unwrap(),
-        &smiles::SmilesWriteOptions::canonical()
-    )
-    .is_err());
+    assert!(
+        smiles::write_with((&methane, &empty), &smiles::SmilesWriteOptions::canonical()).is_err()
+    );
     let perception = Perception::of(&methane).unwrap();
     let methane = Perceived::new(&methane, &perception).unwrap();
-    let written = smiles::write_with(methane, &smiles::SmilesWriteOptions::canonical()).unwrap();
+    let written = smiles::write_with(
+        (methane.topology(), methane.perception()),
+        &smiles::SmilesWriteOptions::canonical(),
+    )
+    .unwrap();
     assert_eq!(written, "[CH4:7]");
     let restored = molecule(&written);
     let perception = Perception::of(&restored).unwrap();
     let restored = Perceived::new(&restored, &perception).unwrap();
     assert_eq!(
-        molecular_formula(methane).unwrap(),
-        molecular_formula(restored).unwrap()
+        molecular_formula(methane.topology(), methane.perception()).unwrap(),
+        molecular_formula(restored.topology(), restored.perception()).unwrap()
     );
 }
 
