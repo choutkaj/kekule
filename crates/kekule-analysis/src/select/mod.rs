@@ -1,5 +1,5 @@
 //! The atom selection language: text such as `protein and name CA` or
-//! `within 5 of resname LIG and not water`, evaluated to an
+//! `not water and within 5 of resname LIG`, evaluated to an
 //! [`AtomSelection`].
 //!
 //! The keyword grammar follows VMD, PyMOL and MDAnalysis where they agree:

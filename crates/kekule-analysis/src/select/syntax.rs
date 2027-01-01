@@ -508,7 +508,7 @@ impl Parser<'_> {
                 self.position += 1;
                 let (distance, unit) = self.distance()?;
                 self.expect_keyword("of")?;
-                let reference = self.unary()?;
+                let reference = self.prefix_operand(start)?;
                 let end = reference.span.0.end;
                 Node {
                     kind: NodeKind::Within {
@@ -552,7 +552,7 @@ impl Parser<'_> {
             Some("bonded") => {
                 self.position += 1;
                 self.expect_keyword("to")?;
-                let inner = self.unary()?;
+                let inner = self.prefix_operand(start)?;
                 let end = inner.span.0.end;
                 Node {
                     kind: NodeKind::Bonded(Box::new(inner)),
@@ -566,7 +566,7 @@ impl Parser<'_> {
     }
 
     fn expand(&mut self, start: usize, level: Level) -> Result<Node, FormatError> {
-        let inner = self.unary()?;
+        let inner = self.prefix_operand(start)?;
         let end = inner.span.0.end;
         Ok(Node {
             kind: NodeKind::Expand {
@@ -575,6 +575,40 @@ impl Parser<'_> {
             },
             span: Span(start..end),
         })
+    }
+
+    /// The operand of a prefix operator that starts at `start`: one term.
+    ///
+    /// Other tools let `byres`, `within … of` and the like reach across a
+    /// following `and` or `or`, so an operand that is not in parentheses
+    /// and is followed by one is refused rather than read one way.
+    fn prefix_operand(&mut self, start: usize) -> Result<Node, FormatError> {
+        let grouped = matches!(
+            self.peek(),
+            Some(Token {
+                kind: TokenKind::Open,
+                ..
+            })
+        );
+        let operand = self.unary()?;
+        if grouped {
+            return Ok(operand);
+        }
+        let Some(joiner @ ("and" | "or")) = self.peek_keyword() else {
+            return Ok(operand);
+        };
+        let joiner = joiner.to_owned();
+        let joiner_span = self.tokens[self.position].span.clone();
+        let operator = self.input[start..operand.span.0.start].trim_end();
+        let term = &self.input[operand.span.0.clone()];
+        Err(syntax(
+            self.input,
+            start..joiner_span.end,
+            format!(
+                "Parenthesize what \"{operator}\" applies to before \"{joiner}\": \
+                 write \"{operator} ({term}) {joiner} …\" or \"{operator} ({term} {joiner} …)\"."
+            ),
+        ))
     }
 
     fn distance(&mut self) -> Result<(f64, DistanceUnit), FormatError> {
@@ -819,6 +853,7 @@ impl Parser<'_> {
                 ));
             }
             let (text, quoted, value_span) = self.word("a value after the comparison")?;
+            self.refuse_comma(&text, quoted, &value_span)?;
             let value = self.literal(&field, &text, quoted, value_span.clone())?;
             self.refuse_unit(&value)?;
             return Ok(Node {
@@ -829,6 +864,7 @@ impl Parser<'_> {
         let mut values = Vec::new();
         while self.at_value() || self.at_class_name(&field) {
             let (text, quoted, span) = self.word("a value")?;
+            self.refuse_comma(&text, quoted, &span)?;
             if field.is_ordered()
                 && !quoted
                 && self.peek_keyword() != Some("to")
@@ -847,6 +883,7 @@ impl Parser<'_> {
                     )
                 {
                     self.refuse_unit(&high)?;
+                    self.refuse_empty_range(&low, &high, span)?;
                     values.push(ValueMatch::Range(low, high));
                     continue;
                 }
@@ -864,8 +901,10 @@ impl Parser<'_> {
                 }
                 self.position += 1;
                 let (high_text, high_quoted, high_span) = self.word("the end of a range")?;
-                let high = self.literal(&field, &high_text, high_quoted, high_span)?;
+                self.refuse_comma(&high_text, high_quoted, &high_span)?;
+                let high = self.literal(&field, &high_text, high_quoted, high_span.clone())?;
                 self.refuse_unit(&high)?;
+                self.refuse_empty_range(&low, &high, span.start..high_span.end)?;
                 values.push(ValueMatch::Range(low, high));
                 continue;
             }
@@ -888,6 +927,54 @@ impl Parser<'_> {
             .checked_sub(1)
             .and_then(|index| self.tokens.get(index))
             .map_or(0, |token| token.span.end)
+    }
+
+    /// Refuses a bare value with a comma: values are separated by spaces.
+    fn refuse_comma(
+        &self,
+        text: &str,
+        quoted: bool,
+        span: &Range<usize>,
+    ) -> Result<(), FormatError> {
+        if quoted || !text.contains(',') {
+            return Ok(());
+        }
+        Err(syntax(
+            self.input,
+            span.clone(),
+            "Values are separated by spaces, not commas. Quote a value that contains a comma.",
+        ))
+    }
+
+    /// Refuses a range whose start lies above its end, which would match
+    /// nothing.
+    fn refuse_empty_range(
+        &self,
+        low: &Literal,
+        high: &Literal,
+        span: Range<usize>,
+    ) -> Result<(), FormatError> {
+        let empty = match (low, high) {
+            (Literal::Real(low), Literal::Real(high)) => low > high,
+            (
+                Literal::Property {
+                    number: Some(low), ..
+                },
+                Literal::Property {
+                    number: Some(high), ..
+                },
+            ) => low > high,
+            _ => super::eval::order(low, high) == Some(std::cmp::Ordering::Greater),
+        };
+        if !empty {
+            return Ok(());
+        }
+        let text = &self.input[span.clone()];
+        Err(invalid(
+            self.input,
+            span,
+            format!("The range {text:?} matches nothing, because its start lies above its end."),
+        ))
     }
 
     /// Refuses a unit after a property number: property values have none.
@@ -940,6 +1027,10 @@ impl Parser<'_> {
                     .filter(|value| value.is_finite())
                     .ok_or_else(|| fail("a finite number"))?,
             ),
+            // Bare text with `*` or `?` is a pattern; quoted text is literal.
+            FieldType::Text if !quoted && text.contains(['*', '?']) => {
+                Literal::Pattern(text.to_owned())
+            }
             FieldType::Text => Literal::Text(text.to_owned()),
             FieldType::Element => {
                 Literal::Element(element(text).ok_or_else(|| fail("an element symbol"))?)

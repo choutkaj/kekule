@@ -898,6 +898,22 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** The selection language refuses text that other tools read
+  differently instead of picking one reading. A bare value with a comma
+  (`resname ALA, GLY`) is a parse error, since values are separated by
+  spaces; quote a value that contains a comma. A range whose start lies
+  above its end (`resid 30-10`) is a parse error instead of matching
+  nothing. The operand of `within … of`, `byres`, `bychain`, `bymolecule`,
+  `same … as` or `bonded to` that is not in parentheses and is followed by
+  `and` or `or` is a parse error, since MDAnalysis and VMD let these
+  operators reach across it: write `within 5 of (resname LIG) and not water`
+  or `within 5 of (resname LIG and not water)`. Canonical printing puts such
+  operands in parentheses.
+- **Breaking:** In a bare value of `name`, `label_name`, `resname`, `chain`
+  or `label_chain`, `*` matches any run of characters and `?` any one
+  character, as in MDAnalysis: `name C*` selects atoms whose names start
+  with `C`. Quoted values stay literal, so `name "C1*"` matches only the
+  atom name `C1*`.
 - **Breaking:** `hydrogens::add_hydrogens`, `add_hydrogens_with` and
   `remove_hydrogens` take `&Topology` and return `topology::Rewrite`, the new
   topology with its `EditMap` and the report, instead of changing their input.

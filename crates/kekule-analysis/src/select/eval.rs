@@ -997,6 +997,12 @@ fn compare(value: Value<'_>, literal: &Literal, factor: f64) -> Option<Ordering>
         (Value::Integer(value), Literal::Integer(literal)) => Some(value.cmp(literal)),
         (Value::Real(value), Literal::Real(literal)) => value.partial_cmp(&(literal * factor)),
         (Value::Text(value), Literal::Text(literal)) => Some(value.cmp(literal.as_str())),
+        // A pattern has no order: a match is equal, anything else unequal.
+        (Value::Text(value), Literal::Pattern(pattern)) => Some(if glob(pattern, value) {
+            Ordering::Equal
+        } else {
+            Ordering::Less
+        }),
         (Value::Element(value), Literal::Element(literal)) => Some(value.cmp(literal)),
         (
             Value::ResId(number, code),
@@ -1025,6 +1031,37 @@ fn compare(value: Value<'_>, literal: &Literal, factor: f64) -> Option<Ordering>
         }
         _ => None,
     }
+}
+
+/// Whether `text` matches `pattern`, where `*` matches any run of
+/// characters and `?` any one character.
+fn glob(pattern: &str, text: &str) -> bool {
+    let pattern = pattern.chars().collect::<Vec<_>>();
+    let text = text.chars().collect::<Vec<_>>();
+    let (mut p, mut t) = (0, 0);
+    // The last `*` seen and the text position it was tried at.
+    let mut star = None;
+    while t < text.len() {
+        match pattern.get(p) {
+            Some('*') => {
+                star = Some((p, t));
+                p += 1;
+            }
+            Some(&character) if character == '?' || character == text[t] => {
+                p += 1;
+                t += 1;
+            }
+            _ => match star {
+                Some((star_p, star_t)) => {
+                    p = star_p + 1;
+                    t = star_t + 1;
+                    star = Some((star_p, star_t + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    pattern[p..].iter().all(|&character| character == '*')
 }
 
 /// Whether the value `compare` orders matches one value of a list.
@@ -1139,7 +1176,7 @@ impl<'n> ValueRanges<'n> {
 
 /// The order of two literals of a totally ordered kind, the order that
 /// [`compare`] places values in; `None` for other kinds or mixed kinds.
-fn order(a: &Literal, b: &Literal) -> Option<Ordering> {
+pub(crate) fn order(a: &Literal, b: &Literal) -> Option<Ordering> {
     match (a, b) {
         (Literal::Integer(a), Literal::Integer(b)) => Some(a.cmp(b)),
         (Literal::Text(a), Literal::Text(b)) => Some(a.cmp(b)),

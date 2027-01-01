@@ -176,6 +176,8 @@ pub(crate) enum Literal {
     /// A number in the fixed unit of its field.
     Real(f64),
     Text(String),
+    /// A text pattern: `*` stands for any run of characters, `?` for one.
+    Pattern(String),
     Element(Element),
     ResId {
         number: i64,

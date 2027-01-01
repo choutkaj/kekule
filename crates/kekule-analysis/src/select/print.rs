@@ -18,18 +18,30 @@ fn strength(node: &Node) -> u8 {
 }
 
 pub(crate) fn node(formatter: &mut fmt::Formatter<'_>, node: &Node, required: u8) -> fmt::Result {
+    followed_node(formatter, node, required, false)
+}
+
+/// Writes `node`; `followed` says an `and` or `or` follows it unenclosed,
+/// where the operand of a prefix operator must be in parentheses.
+fn followed_node(
+    formatter: &mut fmt::Formatter<'_>,
+    node: &Node,
+    required: u8,
+    followed: bool,
+) -> fmt::Result {
     let parenthesize = strength(node) < required;
+    let followed = followed && !parenthesize;
     if parenthesize {
         formatter.write_char('(')?;
     }
     match &node.kind {
         NodeKind::All => formatter.write_str("all")?,
         NodeKind::None => formatter.write_str("none")?,
-        NodeKind::Or(operands) => operator(formatter, operands, " or ", 2)?,
-        NodeKind::And(operands) => operator(formatter, operands, " and ", 3)?,
+        NodeKind::Or(operands) => operator(formatter, operands, " or ", 2, followed)?,
+        NodeKind::And(operands) => operator(formatter, operands, " and ", 3, followed)?,
         NodeKind::Not(inner) => {
             formatter.write_str("not ")?;
-            self::node(formatter, inner, 3)?;
+            followed_node(formatter, inner, 3, followed)?;
         }
         NodeKind::Within {
             distance,
@@ -44,7 +56,7 @@ pub(crate) fn node(formatter: &mut fmt::Formatter<'_>, node: &Node, required: u8
                 DistanceUnit::Bohr => formatter.write_str(" bohr")?,
             }
             formatter.write_str(" of ")?;
-            self::node(formatter, &reference.root, 3)?;
+            prefix_operand(formatter, &reference.root, followed)?;
         }
         NodeKind::Expand { level, inner } => {
             formatter.write_str(match level {
@@ -52,11 +64,11 @@ pub(crate) fn node(formatter: &mut fmt::Formatter<'_>, node: &Node, required: u8
                 Level::Chain => "bychain ",
                 Level::Molecule => "bymolecule ",
             })?;
-            self::node(formatter, inner, 3)?;
+            prefix_operand(formatter, inner, followed)?;
         }
         NodeKind::Bonded(inner) => {
             formatter.write_str("bonded to ")?;
-            self::node(formatter, inner, 3)?;
+            prefix_operand(formatter, inner, followed)?;
         }
         NodeKind::Flag(flag) => formatter.write_str(flag_name(*flag))?,
         NodeKind::Match { field, values } => {
@@ -107,14 +119,32 @@ fn operator(
     operands: &[Node],
     separator: &str,
     required: u8,
+    followed: bool,
 ) -> fmt::Result {
     for (index, operand) in operands.iter().enumerate() {
         if index > 0 {
             formatter.write_str(separator)?;
         }
-        node(formatter, operand, required)?;
+        let followed = followed || index + 1 < operands.len();
+        followed_node(formatter, operand, required, followed)?;
     }
     Ok(())
+}
+
+/// Writes the operand of a prefix operator, in parentheses where an `and`
+/// or `or` follows it.
+fn prefix_operand(
+    formatter: &mut fmt::Formatter<'_>,
+    operand: &Node,
+    followed: bool,
+) -> fmt::Result {
+    if followed && strength(operand) >= 3 {
+        formatter.write_char('(')?;
+        node(formatter, operand, 0)?;
+        formatter.write_char(')')
+    } else {
+        followed_node(formatter, operand, 3, followed)
+    }
 }
 
 pub(crate) const fn flag_name(flag: Flag) -> &'static str {
@@ -174,6 +204,8 @@ fn literal(formatter: &mut fmt::Formatter<'_>, literal: &Literal) -> fmt::Result
         Literal::Integer(value) => write!(formatter, "{value}"),
         Literal::Real(value) => write!(formatter, "{value}"),
         Literal::Text(text) => word(formatter, text),
+        // A pattern reads back as itself only bare.
+        Literal::Pattern(pattern) => formatter.write_str(pattern),
         Literal::Element(element) => formatter.write_str(element.symbol()),
         Literal::ResId {
             number,
@@ -231,7 +263,10 @@ fn word(formatter: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result {
         && !text.starts_with(['\'', '#', '$'])
         && text.chars().all(|character| {
             !character.is_whitespace()
-                && !matches!(character, '(' | ')' | '"' | '<' | '>' | '=' | '!' | '\\')
+                && !matches!(
+                    character,
+                    '(' | ')' | '"' | '<' | '>' | '=' | '!' | '\\' | ',' | '*' | '?'
+                )
         });
     if safe {
         formatter.write_str(text)
