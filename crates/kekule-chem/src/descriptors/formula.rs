@@ -1,6 +1,6 @@
 //! Hill-ordered molecular formulas.
+use super::input::{DescriptorInput, Scope};
 use crate::perception::{Perceived, Perception};
-use kekule_core::topology::Topology;
 
 use super::error::count_overflow;
 use crate::diagnostics::ChemistryError;
@@ -101,23 +101,25 @@ impl fmt::Display for MolecularFormula {
     }
 }
 
-/// The molecular formula, every hydrogen included.
+/// The molecular formula of a topology or one of its molecules
+/// ([`DescriptorInput`]), every hydrogen included.
 ///
 /// # Errors
 ///
 /// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
-/// topology. Otherwise:
+/// topology than the input's. Otherwise:
 ///
 /// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for an inferred count
 /// whose valence the perception lacks, and
 /// [`CountOverflow`](crate::diagnostics::ChemistryErrorKind::CountOverflow) when a count exceeds `u64`.
-pub fn molecular_formula(
-    topology: &Topology,
+pub fn molecular_formula<'a>(
+    input: impl DescriptorInput<'a>,
     perception: &Perception,
 ) -> Result<MolecularFormula, ChemistryError> {
-    let molecule = Perceived::paired(topology, perception)?;
+    let scope = Scope::of(input);
+    let molecule = Perceived::paired(scope.topology, perception)?;
     let mut counts = BTreeMap::new();
-    visit_constituents(molecule, |_, element, isotope, count| {
+    visit_constituents(molecule, scope, |_, element, isotope, count| {
         add_count(&mut counts, element, isotope, count)
     })?;
 
@@ -134,7 +136,7 @@ pub fn molecular_formula(
 
     Ok(MolecularFormula {
         terms,
-        formal_charge: molecule.formal_charge(),
+        formal_charge: scope.formal_charge(),
     })
 }
 
@@ -176,11 +178,15 @@ pub(super) fn hill_element_key(element: Element, contains_carbon: bool) -> (u8, 
 
 pub(super) fn visit_constituents(
     molecule: Perceived<'_>,
+    scope: Scope<'_>,
     mut visit: impl FnMut(AtomIndex, Element, Option<u16>, u64) -> Result<(), ChemistryError>,
 ) -> Result<(), ChemistryError> {
     let graph = molecule;
     let hydrogen = Element::from_atomic_number(1).expect("hydrogen is a supported element");
     for (atom_id, atom) in graph.atoms() {
+        if !scope.contains_atom(atom_id) {
+            continue;
+        }
         visit(
             atom_id,
             atom.element(),

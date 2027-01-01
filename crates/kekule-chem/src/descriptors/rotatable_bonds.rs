@@ -1,3 +1,4 @@
+use super::input::{DescriptorInput, Scope};
 use crate::diagnostics::ChemistryError;
 use crate::perception::Perceived;
 use crate::perception::Perception;
@@ -124,7 +125,8 @@ impl RotatableBondSet {
     }
 }
 
-/// Detects rotatable bonds, the configurable represented single-bond axes of
+/// Detects the rotatable bonds of a topology or one of its molecules
+/// ([`DescriptorInput`]), the configurable represented single-bond axes of
 /// canonical chemistry, without mutating the molecule or installing perception.
 ///
 /// Resonance exclusions read [`RotatableBondOptions::perception`], or compute
@@ -157,8 +159,10 @@ impl RotatableBondSet {
 /// and, when resonance exclusions apply without a complete perception, the
 /// [`ChemistryError`](crate::diagnostics::ChemistryError) of strict valence validation or of the default
 /// perception profile.
-pub fn rotatable_bonds(topology: &Topology) -> Result<RotatableBondSet, ChemistryError> {
-    rotatable_bonds_with(topology, &Default::default())
+pub fn rotatable_bonds<'a>(
+    input: impl DescriptorInput<'a>,
+) -> Result<RotatableBondSet, ChemistryError> {
+    rotatable_bonds_with(input, &Default::default())
 }
 
 /// [`rotatable_bonds()`] under `options`.
@@ -166,10 +170,12 @@ pub fn rotatable_bonds(topology: &Topology) -> Result<RotatableBondSet, Chemistr
 /// # Errors
 ///
 /// As [`rotatable_bonds()`].
-pub fn rotatable_bonds_with(
-    topology: &Topology,
+pub fn rotatable_bonds_with<'a>(
+    input: impl DescriptorInput<'a>,
     options: &RotatableBondOptions<'_>,
 ) -> Result<RotatableBondSet, ChemistryError> {
+    let scope = Scope::of(input);
+    let topology = scope.topology;
     let options = *options;
     if let Some(perception) = options.perception {
         perception.check_fits(topology, PerceptionStep::Valence)?;
@@ -209,6 +215,7 @@ pub fn rotatable_bonds_with(
     let profiles = atom_profiles(molecule, ring_membership, options);
     let bonds = molecule
         .bonds()
+        .filter(|&(bond_id, _)| scope.contains_bond(bond_id))
         .filter_map(|(bond_id, bond)| {
             let rotatable = rotatable_bond(bond_id, bond, ring_membership, &profiles, options);
             rotatable.then_some(bond_id)

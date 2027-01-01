@@ -4,6 +4,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod appending;
 mod classification_edits;
 mod dense_storage;
 mod geometry_edits;

@@ -34,6 +34,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod append;
 mod classes;
 mod classification;
 pub use classification::is_ion;
@@ -54,6 +55,7 @@ mod selection;
 mod subset;
 mod system;
 
+pub use append::{TopologyPart, TopologySources};
 pub use classes::{MoleculeClass, ResidueClass};
 #[doc(hidden)]
 pub use editor::oxohalogen_oxo_bonds;

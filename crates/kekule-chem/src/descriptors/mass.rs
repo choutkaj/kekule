@@ -1,6 +1,6 @@
 //! Atomic and molecular masses.
+use super::input::{DescriptorInput, Scope};
 use crate::perception::{Perceived, Perception};
-use kekule_core::topology::Topology;
 
 use super::data::{exact_isotope_mass, most_abundant_isotope, standard_atomic_weight};
 use super::error::{
@@ -23,12 +23,13 @@ pub fn atomic_mass(element: Element, isotope: Option<u16>) -> Option<f64> {
     }
 }
 
-/// Calculates the average molecular mass in daltons, every hydrogen included.
+/// Calculates the average molecular mass in daltons of a topology or one of
+/// its molecules ([`DescriptorInput`]), every hydrogen included.
 ///
 /// # Errors
 ///
 /// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
-/// topology. Otherwise:
+/// topology than the input's. Otherwise:
 ///
 /// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for an inferred count
 /// whose valence the perception lacks,
@@ -37,17 +38,22 @@ pub fn atomic_mass(element: Element, isotope: Option<u16>) -> Option<f64> {
 /// [`MissingStandardAtomicWeight`](crate::diagnostics::ChemistryErrorKind::MissingStandardAtomicWeight) for an
 /// unlabeled element without a standard atomic weight, and
 /// [`MassOverflow`](crate::diagnostics::ChemistryErrorKind::MassOverflow) when the mass is not finite.
-pub fn average_mass(topology: &Topology, perception: &Perception) -> Result<f64, ChemistryError> {
-    let molecule = Perceived::paired(topology, perception)?;
-    molecular_mass(molecule, MassKind::Average)
+pub fn average_mass<'a>(
+    input: impl DescriptorInput<'a>,
+    perception: &Perception,
+) -> Result<f64, ChemistryError> {
+    let scope = Scope::of(input);
+    let molecule = Perceived::paired(scope.topology, perception)?;
+    molecular_mass(molecule, scope, MassKind::Average)
 }
 
-/// Calculates the monoisotopic molecular mass in daltons, every hydrogen included.
+/// Calculates the monoisotopic molecular mass in daltons of a topology or one
+/// of its molecules ([`DescriptorInput`]), every hydrogen included.
 ///
 /// # Errors
 ///
 /// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
-/// topology. Otherwise:
+/// topology than the input's. Otherwise:
 ///
 /// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for an inferred count
 /// whose valence the perception lacks,
@@ -56,12 +62,13 @@ pub fn average_mass(topology: &Topology, perception: &Perception) -> Result<f64,
 /// [`MissingNaturalIsotope`](crate::diagnostics::ChemistryErrorKind::MissingNaturalIsotope) for an
 /// unlabeled element without a naturally occurring isotope, and
 /// [`MassOverflow`](crate::diagnostics::ChemistryErrorKind::MassOverflow) when the mass is not finite.
-pub fn monoisotopic_mass(
-    topology: &Topology,
+pub fn monoisotopic_mass<'a>(
+    input: impl DescriptorInput<'a>,
     perception: &Perception,
 ) -> Result<f64, ChemistryError> {
-    let molecule = Perceived::paired(topology, perception)?;
-    molecular_mass(molecule, MassKind::Monoisotopic)
+    let scope = Scope::of(input);
+    let molecule = Perceived::paired(scope.topology, perception)?;
+    molecular_mass(molecule, scope, MassKind::Monoisotopic)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -72,10 +79,11 @@ pub(super) enum MassKind {
 
 pub(super) fn molecular_mass(
     molecule: Perceived<'_>,
+    scope: Scope<'_>,
     kind: MassKind,
 ) -> Result<f64, ChemistryError> {
     let mut mass = 0.0;
-    visit_constituents(molecule, |atom, element, isotope, count| {
+    visit_constituents(molecule, scope, |atom, element, isotope, count| {
         let constituent_mass = match (kind, isotope) {
             (_, Some(mass_number)) => exact_isotope_mass(element, mass_number)
                 .ok_or_else(|| unknown_isotope(atom, element, mass_number))?,
@@ -91,7 +99,7 @@ pub(super) fn molecular_mass(
         mass += constituent_mass * count as f64;
         Ok(())
     })?;
-    mass -= molecule.formal_charge() as f64 * super::data::ELECTRON_MASS_DA;
+    mass -= scope.formal_charge() as f64 * super::data::ELECTRON_MASS_DA;
     if !mass.is_finite() {
         return Err(mass_overflow());
     }

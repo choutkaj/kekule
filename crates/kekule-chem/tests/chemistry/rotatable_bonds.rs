@@ -142,3 +142,21 @@ fn unsupported_focus_bond_orders_are_never_rotatable() {
         );
     }
 }
+
+#[test]
+fn rotatable_bonds_of_one_molecule_are_its_share_of_the_topology() {
+    let mixture = read_smiles("CCCC.CC(=O)OCC").unwrap();
+    let whole = descriptors::rotatable_bonds(&mixture).unwrap();
+    let mut shares = Vec::new();
+    for molecule in mixture.molecules() {
+        let share = descriptors::rotatable_bonds(molecule).unwrap();
+        assert!(share
+            .bond_indices()
+            .iter()
+            .all(|bond| molecule.bonds().contains(bond)));
+        shares.extend_from_slice(share.bond_indices());
+    }
+    assert_eq!(shares, whole.bond_indices());
+    let butane = mixture.molecules().next().unwrap();
+    assert_eq!(descriptors::rotatable_bonds(butane).unwrap().len(), 1);
+}
