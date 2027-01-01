@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::super::atom_site::AtomRow;
 use super::super::{Finding, StructureInterpretationReport};
 use super::{
-    AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
-    AltLocSelectionReason, KeptAlternative, SourceResidueId,
+    AltLocDecision, AltLocPolicy, AltLocResidue, AltLocSelection, AltLocSelectionReason,
+    KeptAlternative, SourceResidueId,
 };
 use crate::formats::residue_bonds::{share_hydrogen_site, HydrogenSite};
 
@@ -100,20 +100,6 @@ pub(in crate::formats::macromolecular) fn inventory(
             labels: residue.labels.into_iter().collect(),
         })
         .collect())
-}
-
-fn configuration(policy: &AltLocPolicy) -> AltLocSelection {
-    let default = match policy {
-        AltLocPolicy::HighestOccupancy => AltLocPreference::HighestOccupancy,
-        AltLocPolicy::SelectLabel(label) => AltLocPreference::SelectLabel(label.clone()),
-        AltLocPolicy::PreferLabel(label) => AltLocPreference::PreferLabel(label.clone()),
-        AltLocPolicy::ErrorOnAlternateLocations => AltLocPreference::ErrorOnAlternateLocations,
-        AltLocPolicy::Configured(selection) => return selection.clone(),
-    };
-    AltLocSelection {
-        default_preference: default,
-        ..AltLocSelection::default()
-    }
 }
 
 fn selection_error(
@@ -339,7 +325,7 @@ impl Candidate<'_> {
 pub(in crate::formats::macromolecular) fn select_alt_locations(
     rows: &[AtomRow],
     conformations: &BTreeMap<String, BTreeSet<String>>,
-    policy: &AltLocPolicy,
+    selection: &AltLocSelection,
     report: &mut StructureInterpretationReport,
     cancellation: Option<&Cancellation>,
 ) -> Result<Vec<(usize, usize)>, FormatError> {
@@ -348,19 +334,18 @@ pub(in crate::formats::macromolecular) fn select_alt_locations(
         .enumerate()
         .all(|(position, row)| row.row_index == position));
     let residues = residues(rows, cancellation)?;
-    let selection = configuration(policy);
-    if let Some(id) = &selection.source_conformation {
-        if !conformations.contains_key(id) {
-            return Err(structure_error(
-                DiagnosticKind::Inconsistent,
-                None,
-                format!("Source conformation {id:?} does not exist."),
-            ));
-        }
+    if let Some(id) = &selection.source_conformation
+        && !conformations.contains_key(id)
+    {
+        return Err(structure_error(
+            DiagnosticKind::Inconsistent,
+            None,
+            format!("Source conformation {id:?} does not exist."),
+        ));
     }
-    let grouped = groups(&residues, &selection, !conformations.is_empty())?;
+    let grouped = groups(&residues, selection, !conformations.is_empty())?;
     poll(cancellation)?;
-    let whole = whole_residue_alternatives(&residues, &selection, !conformations.is_empty());
+    let whole = whole_residue_alternatives(&residues, selection, !conformations.is_empty());
     let left_out = if whole.contains(&true) {
         // The choices of the other residues say which places are taken.
         let mut scratch = StructureInterpretationReport::empty();
@@ -373,14 +358,14 @@ pub(in crate::formats::macromolecular) fn select_alt_locations(
             let chosen = choose(
                 &residues,
                 group,
-                &selection,
+                selection,
                 &alternatives,
                 false,
                 &mut scratch,
             )?;
             kept.extend(chosen.rows.into_iter().flatten());
         }
-        residue_alternatives_left_out(&residues, &whole, &kept, &selection)
+        residue_alternatives_left_out(&residues, &whole, &kept, selection)
     } else {
         BTreeMap::new()
     };
@@ -403,10 +388,8 @@ pub(in crate::formats::macromolecular) fn select_alt_locations(
             }
             selected.extend(candidate_rows(residue, &BTreeSet::new())?);
         } else {
-            if matches!(
-                selection.default_preference,
-                AltLocPreference::ErrorOnAlternateLocations
-            ) && !selection.overrides.contains_key(&residue.id)
+            if matches!(selection.policy, AltLocPolicy::ErrorOnAlternateLocations)
+                && !selection.overrides.contains_key(&residue.id)
             {
                 return Err(selection_error(
                     residue,
@@ -473,7 +456,7 @@ pub(in crate::formats::macromolecular) fn select_alt_locations(
         let chosen = choose(
             &residues,
             &group,
-            &selection,
+            selection,
             &alternatives,
             !conformations.is_empty(),
             report,
@@ -512,13 +495,10 @@ pub(in crate::formats::macromolecular) fn select_alt_locations(
                     id: chosen.id.clone(),
                 }
             } else if selection.overrides.contains_key(&residue.id)
-                || matches!(
-                    selection.default_preference,
-                    AltLocPreference::SelectLabel(_)
-                )
+                || matches!(selection.policy, AltLocPolicy::SelectLabel(_))
             {
                 AltLocSelectionReason::ExactSelection
-            } else if let AltLocPreference::PreferLabel(label) = &selection.default_preference {
+            } else if let AltLocPolicy::PreferLabel(label) = &selection.policy {
                 if labels.contains(label) {
                     AltLocSelectionReason::PreferredLabel
                 } else {
@@ -721,8 +701,8 @@ fn residue_alternatives_left_out(
             sites.entry(joined.find(index)).or_default().push(index);
         }
     }
-    let preferred = match &selection.default_preference {
-        AltLocPreference::SelectLabel(label) | AltLocPreference::PreferLabel(label) => Some(label),
+    let preferred = match &selection.policy {
+        AltLocPolicy::SelectLabel(label) | AltLocPolicy::PreferLabel(label) => Some(label),
         _ => None,
     };
     for site in sites.into_values().filter(|site| site.len() > 1) {
@@ -974,29 +954,28 @@ fn candidates_of<'a>(
                 break;
             }
             let selected_labels = labels_of(&retained);
-            let exact =
-                selection
-                    .overrides
-                    .get(&residue.id)
-                    .or(match &selection.default_preference {
-                        AltLocPreference::SelectLabel(label) => Some(label),
-                        _ => None,
-                    });
+            let exact = selection
+                .overrides
+                .get(&residue.id)
+                .or(match &selection.policy {
+                    AltLocPolicy::SelectLabel(label) => Some(label),
+                    _ => None,
+                });
             if let Some(label) = exact {
                 if selected_labels.len() != 1 || !selected_labels.contains(label) {
                     valid = false;
                     break;
                 }
             } else {
-                match &selection.default_preference {
-                    AltLocPreference::ErrorOnAlternateLocations => {
+                match &selection.policy {
+                    AltLocPolicy::ErrorOnAlternateLocations => {
                         return Err(selection_error(
                             residue,
                             DiagnosticKind::Unsupported,
                             "has alternate locations.",
                         ))
                     }
-                    AltLocPreference::PreferLabel(label) if selected_labels.contains(label) => {
+                    AltLocPolicy::PreferLabel(label) if selected_labels.contains(label) => {
                         candidate.preferred += 1
                     }
                     _ => {}

@@ -79,9 +79,9 @@ none.
 `SelectLabel("A".into())` requires A at every residue with alternatives, while
 retaining shared atoms. `PreferLabel("A".into())` falls back to occupancy ranking
 where A cannot be used. `ErrorOnAlternateLocations` rejects even a single labelled
-site. For more control, use `Configured(AltLocSelection { ... })`:
+site. For more control, set the other fields of `AltLocSelection`:
 
-- `default_preference` applies to residues without an override.
+- `policy` applies to residues without an override.
 - `overrides` maps source residue identities to exact labels.
 - `groups` links residues that must use one common label. Overlapping groups are
   united; contradictory exact choices fail.

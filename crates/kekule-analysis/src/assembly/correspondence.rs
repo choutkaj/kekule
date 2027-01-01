@@ -27,7 +27,7 @@ use kekule_io::assembly::AssemblyOperation;
 ///     .iter()
 ///     .map(|source| colors[source.index()])
 ///     .collect::<Vec<_>>();
-/// for atom in built.structure().topology().atom_ids() {
+/// for atom in built.structure().topology().atom_indices() {
 ///     let (source, copy) = correspondence.atom(atom).expect("an assembly atom");
 ///     println!("{atom} is {source} moved by {}", copy.operation.name());
 /// }

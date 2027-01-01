@@ -7,6 +7,7 @@ use kekule_chem::bond_orders::{
     covalent_bonding_radius, COVALENT_BOND_TOLERANCE_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
 };
 use kekule_core::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use kekule_core::topology::ResidueLabels;
 use std::collections::{BTreeMap, HashMap};
 
 use kekule_chem::normalization::{canonicalize_molecule_for_publication, finish_draft};
@@ -884,10 +885,12 @@ fn build_hierarchy(
             let residue = editor
                 .add_residue(
                     chain,
-                    metadata.component_id.clone(),
-                    metadata.label_sequence_id,
-                    metadata.author_sequence_id.clone(),
-                    metadata.insertion_code.clone(),
+                    ResidueLabels {
+                        label_seq_id: metadata.label_sequence_id,
+                        author_seq_id: metadata.author_sequence_id.clone().map(Into::into),
+                        insertion_code: metadata.insertion_code.clone().map(Into::into),
+                        ..ResidueLabels::new(metadata.component_id.clone())
+                    },
                 )
                 .map_err(hierarchy_error)?;
             editor

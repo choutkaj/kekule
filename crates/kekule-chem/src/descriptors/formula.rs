@@ -1,5 +1,6 @@
 //! Hill-ordered molecular formulas.
-use crate::perception::Perceived;
+use crate::perception::{Perceived, Perception};
+use kekule_core::topology::Topology;
 
 use super::error::count_overflow;
 use crate::diagnostics::ChemistryError;
@@ -104,10 +105,17 @@ impl fmt::Display for MolecularFormula {
 ///
 /// # Errors
 ///
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
+/// topology. Otherwise:
+///
 /// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for an inferred count
 /// whose valence the perception lacks, and
 /// [`CountOverflow`](crate::diagnostics::ChemistryErrorKind::CountOverflow) when a count exceeds `u64`.
-pub fn molecular_formula(molecule: Perceived<'_>) -> Result<MolecularFormula, ChemistryError> {
+pub fn molecular_formula(
+    topology: &Topology,
+    perception: &Perception,
+) -> Result<MolecularFormula, ChemistryError> {
+    let molecule = Perceived::paired(topology, perception)?;
     let mut counts = BTreeMap::new();
     visit_constituents(molecule, |_, element, isotope, count| {
         add_count(&mut counts, element, isotope, count)

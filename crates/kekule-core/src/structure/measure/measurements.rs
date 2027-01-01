@@ -85,12 +85,13 @@ fn no_direction(vectors: &[Vector3]) -> GeometryError {
 ///
 /// `connectivity` selects whether a bond A-B is required. Connectivity
 /// validation precedes geometric calculation; cells are ignored.
-pub fn distance(
-    view: StructureView<'_>,
+pub fn distance<'v>(
+    view: impl Into<StructureView<'v>>,
     a: AtomIndex,
     b: AtomIndex,
     connectivity: ConnectivityCheck,
 ) -> Result<Length, GeometryError> {
+    let view = view.into();
     check_connectivity(view, &[a, b], connectivity)?;
     Ok(Length::from_nm(norm(point(view, b)? - point(view, a)?)?))
 }
@@ -100,13 +101,14 @@ pub fn distance(
 ///
 /// `connectivity` selects whether bonds A-B and B-C are required.
 /// Connectivity validation precedes geometric calculation; cells are ignored.
-pub fn angle(
-    view: StructureView<'_>,
+pub fn angle<'v>(
+    view: impl Into<StructureView<'v>>,
     a: AtomIndex,
     b: AtomIndex,
     c: AtomIndex,
     connectivity: ConnectivityCheck,
 ) -> Result<Angle, GeometryError> {
+    let view = view.into();
     check_connectivity(view, &[a, b, c], connectivity)?;
     Ok(Angle::from_radians(angle_points(
         point(view, a)?,
@@ -131,14 +133,15 @@ pub(in crate::structure) fn angle_points(
 ///
 /// `connectivity` selects whether bonds A-B, B-C, and C-D are required.
 /// Connectivity validation precedes geometric calculation; cells are ignored.
-pub fn dihedral(
-    view: StructureView<'_>,
+pub fn dihedral<'v>(
+    view: impl Into<StructureView<'v>>,
     a: AtomIndex,
     b: AtomIndex,
     c: AtomIndex,
     d: AtomIndex,
     connectivity: ConnectivityCheck,
 ) -> Result<Angle, GeometryError> {
+    let view = view.into();
     check_connectivity(view, &[a, b, c, d], connectivity)?;
     let [a, b, c, d] = [
         point(view, a)?,
@@ -169,12 +172,13 @@ pub(in crate::structure) fn dihedral_points(
 ///
 /// Whole-residue expansion is separate: call [`AtomSelection::expand_to_residues`]
 /// on the result. Candidate restrictions apply before expansion.
-pub fn within(
-    view: StructureView<'_>,
+pub fn within<'v>(
+    view: impl Into<StructureView<'v>>,
     candidates: &AtomSelection,
     reference: &AtomSelection,
     cutoff: Length,
 ) -> Result<AtomSelection, GeometryError> {
+    let view = view.into();
     let topology = view.shared_topology();
     for selection in [candidates, reference] {
         selection

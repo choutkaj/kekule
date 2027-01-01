@@ -103,7 +103,7 @@ fn fragment_of(record: &Record) -> Fragment {
     for (slot, locant) in locants.iter_mut().zip(record.locants) {
         *slot = Some(Box::from(*locant));
     }
-    let ring = (topology.atom_ids())
+    let ring = (topology.atom_indices())
         .take(record.locants.len())
         .collect::<BTreeSet<_>>();
     let fusion = (record.kind == FragmentKind::Ring).then(|| {

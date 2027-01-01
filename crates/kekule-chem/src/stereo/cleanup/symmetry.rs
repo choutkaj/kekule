@@ -33,7 +33,7 @@ impl AnalysisGraph {
     fn new(mol: Perceived<'_>, options: StereoSearchOptions) -> Result<Self, ChemistryError> {
         let size = mol.atom_count()
             + mol
-                .atom_ids()
+                .atom_indices()
                 .map(|id| usize::from(atom_hydrogen_count(mol, id)))
                 .sum::<usize>();
         if size > options.max_atoms {
@@ -49,7 +49,7 @@ impl AnalysisGraph {
             element.symbol() == "H" || element.is_metal()
         };
         let mut interchangeable = vec![None; mol.atom_count()];
-        for id in mol.atom_ids() {
+        for id in mol.atom_indices() {
             let mut heavy = mol
                 .neighbors(id)
                 .expect("live atom")
@@ -105,7 +105,7 @@ impl AnalysisGraph {
             adjacency[b].push((a, if order == 5 { 6 } else { order }));
         }
         let mut hydrogens = vec![None; atoms.len()];
-        for id in mol.atom_ids() {
+        for id in mol.atom_indices() {
             for _ in 0..atom_hydrogen_count(mol, id) {
                 let hydrogen = signatures.len();
                 hydrogens[id.index()].get_or_insert(hydrogen);
@@ -121,15 +121,15 @@ impl AnalysisGraph {
         // Holding their explicit reference frame fixed is conservative.
         let mut anchors = Vec::new();
         for (_, element) in mol.stereo_elements() {
-            if let StereoElementKind::Tetrahedral(stereo) = &element.kind {
-                if unclassified_tetrahedral_geometry(mol, stereo.center) {
-                    anchors.push(atoms[stereo.center.index()]);
-                    anchors.extend(stereo.carriers.iter().filter_map(|carrier| match carrier {
-                        StereoCarrier::Atom(id) => Some(atoms[id.index()]),
-                        StereoCarrier::ImplicitHydrogen => hydrogens[stereo.center.index()],
-                        StereoCarrier::ImplicitLonePair => None,
-                    }));
-                }
+            if let StereoElementKind::Tetrahedral(stereo) = &element.kind
+                && unclassified_tetrahedral_geometry(mol, stereo.center)
+            {
+                anchors.push(atoms[stereo.center.index()]);
+                anchors.extend(stereo.carriers.iter().filter_map(|carrier| match carrier {
+                    StereoCarrier::Atom(id) => Some(atoms[id.index()]),
+                    StereoCarrier::ImplicitHydrogen => hydrogens[stereo.center.index()],
+                    StereoCarrier::ImplicitLonePair => None,
+                }));
             }
             if let StereoElementKind::Axis(axis) = &element.kind {
                 let bond = mol.bond(axis.axis).expect("validated axis");
@@ -779,14 +779,13 @@ impl<'a> Search<'a> {
                 {
                     return false;
                 }
-                if let Some((id, _)) = site.group {
-                    if groups
+                if let Some((id, _)) = site.group
+                    && (groups
                         .insert(id, (id, false))
                         .is_some_and(|v| v != (id, false))
-                        || inverse_groups.insert(id, id).is_some_and(|v| v != id)
-                    {
-                        return false;
-                    }
+                        || inverse_groups.insert(id, id).is_some_and(|v| v != id))
+                {
+                    return false;
                 }
             } else {
                 let Some(target) = self.sites.iter().enumerate().find_map(|(j, target)| {

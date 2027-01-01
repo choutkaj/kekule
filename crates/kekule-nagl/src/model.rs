@@ -502,7 +502,8 @@ impl NaglModel {
             )
             .with_atoms(atoms));
         }
-        let target = PreparedTarget::new(prepared.perceived());
+        let target = PreparedTarget::new(&prepared.topology, &prepared.perception)
+            .expect("preparation perceives the copy it returns");
         for pattern in &self.forbidden {
             let Some(first) = target
                 .first(pattern)

@@ -40,7 +40,7 @@ pub(super) struct TargetData<'a> {
 
 impl<'a> TargetData<'a> {
     pub(crate) fn new(target: Perceived<'a>) -> Self {
-        Self::of_atoms(target, &target.atom_ids().collect::<Vec<_>>())
+        Self::of_atoms(target, &target.atom_indices().collect::<Vec<_>>())
     }
 
     /// The target of `atoms` of `target`, which must be closed under bonds,

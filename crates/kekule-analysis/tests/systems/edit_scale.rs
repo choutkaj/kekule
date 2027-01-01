@@ -2,6 +2,7 @@
 //! from the source's atoms, bonds, residues, and chains to the published
 //! ones.
 
+use kekule_core::topology::ResidueLabels;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -30,7 +31,10 @@ fn system() -> Arc<Topology> {
     for (index, (molecule, name)) in molecules.molecules().zip(names).enumerate() {
         let chain = chains[usize::from(index >= 3)];
         let residue = editor
-            .add_residue(chain, name, Some(index as i32 + 1), None, None)
+            .add_residue(
+                chain,
+                ResidueLabels::new(name).with_label_seq_id(index as i32 + 1),
+            )
             .unwrap();
         for (local, &atom) in molecule.atoms().iter().enumerate() {
             let atom = map.atom(atom).unwrap();
@@ -53,14 +57,14 @@ fn assert_maps_agree(source: &Topology, published: &Topology, map: &EditMap) {
     assert!(map.atoms().len() >= source.atom_count());
     assert_eq!(map.atom_count(), published.atom_count());
     let survivors = source
-        .atom_ids()
+        .atom_indices()
         .filter_map(|atom| map.atom(atom))
         .collect::<Vec<_>>();
     let dense = (0..survivors.len() as u32)
         .map(AtomIndex::new)
         .collect::<Vec<_>>();
     assert_eq!(survivors, dense, "surviving source atoms keep their order");
-    for atom in source.atom_ids() {
+    for atom in source.atom_indices() {
         let Some(target) = map.atom(atom) else {
             continue;
         };
@@ -144,12 +148,12 @@ fn edit_maps_agree_with_the_published_topology_through_structural_edits() {
     type Edit = fn(&mut TopologyEditor, &dyn Fn(u32) -> AtomIndex);
     let edits: [(&str, Edit); 6] = [
         ("delete a terminal atom", |editor, atom| {
-            editor.delete_atom(atom(2)).unwrap();
+            editor.remove_atom(atom(2)).unwrap();
         }),
         (
             "delete a bridging atom, splitting ethanol",
             |editor, atom| {
-                editor.delete_atom(atom(1)).unwrap();
+                editor.remove_atom(atom(1)).unwrap();
             },
         ),
         ("add an atom bonded to benzene", |editor, atom| {
@@ -165,11 +169,11 @@ fn edit_maps_agree_with_the_published_topology_through_structural_edits() {
                 .unwrap();
         }),
         ("delete the ion, emptying its residue", |editor, atom| {
-            editor.delete_atom(atom(11)).unwrap();
+            editor.remove_atom(atom(11)).unwrap();
         }),
         ("delete a whole chain's molecules", |editor, atom| {
             for index in 9..12 {
-                editor.delete_atom(atom(index)).unwrap();
+                editor.remove_atom(atom(index)).unwrap();
             }
         }),
     ];
@@ -187,7 +191,7 @@ fn edit_maps_name_deleted_residues_and_chains() {
     let source = system();
     let mut editor = source.edit();
     for index in 10..12 {
-        editor.delete_atom(AtomIndex::new(index)).unwrap();
+        editor.remove_atom(AtomIndex::new(index)).unwrap();
     }
     let (published, map) = editor.finish().unwrap();
     assert_maps_agree(&source, &published, &map);
@@ -267,7 +271,7 @@ fn structure_edits_remap_columns_through_the_edit_map() {
     .unwrap();
     let structure = Structure::new(Arc::clone(&source), positions).unwrap();
     let mut editor = source.edit();
-    editor.delete_atom(AtomIndex::new(3)).unwrap();
+    editor.remove_atom(AtomIndex::new(3)).unwrap();
     let nitrogen = editor
         .add_atom(Atom::new(Element::from_symbol("N").unwrap()))
         .unwrap();
@@ -371,7 +375,7 @@ fn untouched_residues_keep_their_source_atoms_in_a_draft() {
         .unwrap();
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor
-        .add_residue(chain, "EOH", Some(1), None, None)
+        .add_residue(chain, ResidueLabels::new("EOH").with_label_seq_id(1))
         .unwrap();
     for (atom, name) in map.atoms().iter().flatten().zip(["C1", "C2", "O3"]) {
         editor.set_atom_residue(*atom, Some(residue)).unwrap();
@@ -443,7 +447,7 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
     )
     .unwrap();
     let mut structure = Structure::new(Arc::clone(&source), positions).unwrap();
-    for atom in source.atom_ids() {
+    for atom in source.atom_indices() {
         structure
             .geometry_mut()
             .set_occupancy(atom, Some(0.5))
@@ -459,7 +463,7 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
     type Edit = fn(&mut TopologyEditor) -> Vec<Point3>;
     let edits: [(&str, Edit); 11] = [
         ("delete an atom", |editor| {
-            editor.delete_atom(AtomIndex::new(2)).unwrap();
+            editor.remove_atom(AtomIndex::new(2)).unwrap();
             Vec::new()
         }),
         ("attach an atom", |editor| {
@@ -493,7 +497,7 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
             Vec::new()
         }),
         ("split a molecule", |editor| {
-            editor.delete_bond(BondIndex::new(0)).unwrap();
+            editor.remove_bond(BondIndex::new(0)).unwrap();
             Vec::new()
         }),
         ("rename a residue's component", |editor| {
@@ -509,17 +513,17 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
             Vec::new()
         }),
         ("delete a residue", |editor| {
-            editor.delete_residue(ResidueIndex::new(2)).unwrap();
+            editor.remove_residue(ResidueIndex::new(2)).unwrap();
             Vec::new()
         }),
         ("delete a chain", |editor| {
-            editor.delete_chain(ChainIndex::new(1)).unwrap();
+            editor.remove_chain(ChainIndex::new(1)).unwrap();
             Vec::new()
         }),
         ("add hierarchy", |editor| {
             let chain = editor.add_chain("C", None).unwrap();
             let residue = editor
-                .add_residue(chain, "ION", Some(1), None, None)
+                .add_residue(chain, ResidueLabels::new("ION").with_label_seq_id(1))
                 .unwrap();
             editor
                 .set_atom_residue(AtomIndex::new(11), Some(residue))
@@ -635,11 +639,11 @@ fn split_fragments_equal_the_molecules_they_publish_as_alone() {
         .collect::<BTreeSet<_>>();
     let deleted = |atoms: &BTreeSet<AtomIndex>| {
         let mut editor = topology.edit();
-        editor.delete_atoms(atoms.iter().copied()).unwrap();
+        editor.remove_atoms(atoms.iter().copied()).unwrap();
         let (edited, map) = editor.finish().unwrap();
         // The source atoms of each published molecule.
         let mut sources = BTreeMap::<usize, Vec<AtomIndex>>::new();
-        for atom in topology.atom_ids() {
+        for atom in topology.atom_indices() {
             if let Some(published) = map.atom(atom) {
                 let molecule = edited.molecule_of(published).unwrap().index();
                 sources.entry(molecule).or_default().push(atom);
@@ -693,7 +697,7 @@ fn split_fragments_equal_hand_built_molecules() {
 
     // Atoms by SMILES position: H0 C1 F2 Cl3 C4 S5 C6 C7 H8 Br9 O10.
     let parsed = kekule_chem::smiles::read("[H][C@](F)(Cl)[CH2]SC[C@@]([H])(Br)O").unwrap();
-    let atoms = parsed.atom_ids().collect::<Vec<_>>();
+    let atoms = parsed.atom_indices().collect::<Vec<_>>();
     assert_eq!(atoms.len(), 11);
     let hydrogens = |index: usize| parsed.atom(atoms[index]).unwrap().hydrogens();
     assert_eq!(hydrogens(4), ImplicitHydrogens::Fixed(2));
@@ -779,7 +783,7 @@ fn split_fragments_equal_hand_built_molecules() {
             symbol
         );
     }
-    editor.delete_atoms([atoms[5], atoms[8]]).unwrap();
+    editor.remove_atoms([atoms[5], atoms[8]]).unwrap();
     let (split, _) = editor.finish().unwrap();
     let published = split
         .molecules()
@@ -842,7 +846,7 @@ impl Draft {
 /// the order they were added.
 fn documented_order(editor: &TopologyEditor, source_atoms: usize) -> Vec<AtomIndex> {
     let (source, added): (Vec<_>, Vec<_>) = editor
-        .atom_ids()
+        .atom_indices()
         .partition(|atom| atom.index() < source_atoms);
     source.into_iter().chain(added).collect()
 }
@@ -904,7 +908,7 @@ fn publish_checked(source: &Structure, draft: Draft, edit: &str) -> Structure {
         .bonds()
         .map(|(id, bond)| (id, bond.clone()))
         .collect::<Vec<(BondIndex, Bond)>>();
-    let live = draft.editor.atom_ids().collect::<BTreeSet<_>>();
+    let live = draft.editor.atom_indices().collect::<BTreeSet<_>>();
     let slots = draft.positions.len();
     let (published, map) = placement::finish(source, draft.editor, &draft.positions).unwrap();
     let published_order = order
@@ -1010,8 +1014,9 @@ const N_END_CA: usize = 11;
 /// and the first residue's alpha carbon.
 fn kras_atoms(topology: &Topology) -> [AtomIndex; 12] {
     let perception = Perception::of(topology).unwrap();
-    let find =
-        |test: &dyn Fn(AtomIndex) -> bool| topology.atom_ids().find(|&atom| test(atom)).unwrap();
+    let find = |test: &dyn Fn(AtomIndex) -> bool| {
+        topology.atom_indices().find(|&atom| test(atom)).unwrap()
+    };
     let chain_a = topology
         .residues()
         .filter(|residue| residue.chain().label_id() == "A")
@@ -1070,10 +1075,10 @@ const KRAS_EDITS: [(&str, KrasEdit); 17] = [
         draft.positions[atoms[PHE_RING].index()] = point;
     }),
     ("delete the inhibitor's end", |draft, atoms| {
-        draft.editor.delete_atom(atoms[LIGAND_END]).unwrap();
+        draft.editor.remove_atom(atoms[LIGAND_END]).unwrap();
     }),
     ("delete an atom inside a chain", |draft, atoms| {
-        draft.editor.delete_atom(atoms[CA_40]).unwrap();
+        draft.editor.remove_atom(atoms[CA_40]).unwrap();
     }),
     ("add an atom without a residue", |draft, atoms| {
         let point = (Point3::new(9.0, 9.0, 9.0)).scaled(Length::from_angstrom(1.0).as_nm());
@@ -1113,7 +1118,7 @@ const KRAS_EDITS: [(&str, KrasEdit); 17] = [
             .next()
             .unwrap()
             .0;
-        editor.delete_bond(cut).unwrap();
+        editor.remove_bond(cut).unwrap();
         editor.set_bond_order(carbonyl, BondOrder::Single).unwrap();
     }),
     ("attach at both ends of a chain", |draft, atoms| {
@@ -1148,12 +1153,12 @@ const KRAS_EDITS: [(&str, KrasEdit); 17] = [
                 .unwrap();
             let own = draft
                 .editor
-                .atom_ids()
+                .atom_indices()
                 .rfind(|&atom| {
                     atom != atoms[CB_41] && draft.editor.atom_residue(atom) == Some(residue)
                 })
                 .unwrap();
-            draft.editor.delete_atom(own).unwrap();
+            draft.editor.remove_atom(own).unwrap();
             attach_carbon(draft, atoms[CA_40]);
             attach_carbon(draft, atoms[CB_41]);
         },
@@ -1163,7 +1168,7 @@ const KRAS_EDITS: [(&str, KrasEdit); 17] = [
         attach_carbon(draft, placed);
         attach_carbon(draft, atoms[LIGAND_RING]);
         attach_carbon(draft, placed);
-        draft.editor.delete_atom(placed).unwrap();
+        draft.editor.remove_atom(placed).unwrap();
     }),
     (
         "attach, then move the atom to another residue",
@@ -1175,7 +1180,7 @@ const KRAS_EDITS: [(&str, KrasEdit); 17] = [
         },
     ),
     ("attach after deleting the first atom", |draft, atoms| {
-        draft.editor.delete_atom(atoms[N_END]).unwrap();
+        draft.editor.remove_atom(atoms[N_END]).unwrap();
         attach_carbon(draft, atoms[N_END_CA]);
     }),
     ("attach and settle the hydrogens", |draft, atoms| {
@@ -1204,9 +1209,9 @@ fn publication_keeps_the_documented_atom_order_through_every_kind_of_edit() {
         let published = publish_checked(&kras, draft, name);
         // The next edit starts from the published order.
         let mut again = Draft::new(&published);
-        let first = again.editor.atom_ids().next().unwrap();
-        again.editor.delete_atom(first).unwrap();
-        let next = again.editor.atom_ids().next().unwrap();
+        let first = again.editor.atom_indices().next().unwrap();
+        again.editor.remove_atom(first).unwrap();
+        let next = again.editor.atom_indices().next().unwrap();
         attach_carbon(&mut again, next);
         publish_checked(&published, again, name);
     }
@@ -1228,7 +1233,7 @@ fn a_draft_without_a_source_publishes_in_the_documented_order() {
         })
         .collect();
     let placed = [place_carbon(&mut draft, 0.0), place_carbon(&mut draft, 9.0)];
-    let first = draft.editor.atom_ids().next().unwrap();
+    let first = draft.editor.atom_indices().next().unwrap();
     for parent in [placed[0], first, placed[1], placed[0]] {
         attach_carbon(&mut draft, parent);
     }

@@ -15,7 +15,7 @@
 //!
 //! assert_eq!(other.canonical_smiles.as_deref(), Some("Cc1ccn[nH]1"));
 //! // Atom by atom, the input's atoms, and the hydrogen that moved.
-//! assert!(other.atom_map.iter().copied().eq(input.atom_ids().map(Some)));
+//! assert!(other.edit_map.atoms().iter().copied().eq(input.atom_indices().map(Some)));
 //! let moved = other.moved_hydrogens[0];
 //! assert_eq!((moved.from.index(), moved.to.index()), (4, 5));
 //! # Ok::<(), Box<dyn std::error::Error>>(())

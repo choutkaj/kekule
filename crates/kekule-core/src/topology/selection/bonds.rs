@@ -38,7 +38,7 @@ pub enum BondSelectionMode {
 /// let topology = smiles::read("CCC")?;
 /// let selected = BondSelection::from_bonds(topology.clone(), [BondIndex::new(0)])?;
 /// let mut editor = topology.edit();
-/// editor.delete_bonds(selected.indices().iter().copied())?;
+/// editor.remove_bonds(selected.indices().iter().copied())?;
 /// let (edited, _) = editor.finish()?;
 /// assert_eq!(edited.molecule_count(), 2);
 /// assert_eq!(edited.bond_count(), 1);

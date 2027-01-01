@@ -587,9 +587,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
         create_trajectory_writer_with(&streamed_output, topology.clone(), &options).unwrap();
     let mut index = 0;
     loop {
-        let alignment =
-            kekule::alignment::fit(frame.view(&topology), reference.as_structure_view(), &atoms)
-                .unwrap();
+        let alignment = kekule::alignment::fit(frame.view(&topology), &reference, &atoms).unwrap();
         frame.apply_rigid_transform(&alignment.transform).unwrap();
         writer.write_frame(frame.view(&topology)).unwrap();
         index += 1;

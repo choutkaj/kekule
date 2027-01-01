@@ -76,7 +76,7 @@ fn structure_atom_reads_join_topology_chemistry_with_geometry_state() {
         topology.neighbors(oxygen).unwrap().collect::<Vec<_>>(),
         [carbon]
     );
-    assert_eq!(topology.atom_ids().collect::<Vec<_>>(), [ATOM0, oxygen]);
+    assert_eq!(topology.atom_indices().collect::<Vec<_>>(), [ATOM0, oxygen]);
     let missing = AtomIndex::new(2);
     assert!(topology.atom(missing).is_none());
     assert!(structure.position(missing).is_none());

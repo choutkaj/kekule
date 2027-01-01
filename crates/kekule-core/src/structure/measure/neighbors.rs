@@ -62,11 +62,12 @@ impl NeighborSearch {
     ///
     /// [`TopologyMismatch`]: crate::diagnostics::GeometryErrorKind::TopologyMismatch
     /// [`InvalidCutoff`]: crate::diagnostics::GeometryErrorKind::InvalidCutoff
-    pub fn new(
-        view: StructureView<'_>,
+    pub fn new<'v>(
+        view: impl Into<StructureView<'v>>,
         atoms: Option<&AtomSelection>,
         cutoff: Length,
     ) -> Result<Self, GeometryError> {
+        let view = view.into();
         let cutoff = cutoff.as_nm();
         if !cutoff.is_finite() || cutoff < 0.0 {
             return Err(GeometryError::invalid_distance_cutoff());
@@ -144,10 +145,10 @@ impl NeighborSearch {
         let mut found = Vec::new();
         for (slot, &(atom, point)) in self.atoms.iter().enumerate() {
             self.grid.for_each_near(&point, |other, other_slot| {
-                if other_slot as usize > slot {
-                    if let Some(distance) = self.within(point, *other) {
-                        found.push(([atom, self.atoms[other_slot as usize].0], distance));
-                    }
+                if other_slot as usize > slot
+                    && let Some(distance) = self.within(point, *other)
+                {
+                    found.push(([atom, self.atoms[other_slot as usize].0], distance));
                 }
             });
         }

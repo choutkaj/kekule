@@ -129,7 +129,7 @@ impl SymmetryMates {
         editor
             .append(&topology)
             .map_err(GeometryError::mate_structure)?;
-        let mut sources = topology.atom_ids().collect::<Vec<_>>();
+        let mut sources = topology.atom_indices().collect::<Vec<_>>();
         let mut atom_copies = vec![None; topology.atom_count()];
         let mut parts = Vec::with_capacity(self.copies().len());
         let operations = self.crystal().space_group().operations();
@@ -152,7 +152,7 @@ impl SymmetryMates {
             let selection = AtomSelection::from_sorted_indices(
                 Arc::clone(&topology),
                 topology
-                    .atom_ids()
+                    .atom_indices()
                     .filter(|atom| wanted[owners[atom.index()]])
                     .collect(),
             )

@@ -533,8 +533,7 @@ fn a_supplied_perception_makes_inferred_hydrogen_omissions_exact() {
     // Perceived counts are known: only the methyl carbon has hydrogens, and
     // the text is the same.
     let perception = Perception::of(structure.topology()).unwrap();
-    let mut source = XyzSource::structure(&structure);
-    source.perception = Some(&perception);
+    let source = XyzSource::structure(&structure).with_perception(&perception);
     let (perceived_text, perceived) = xyz::write(source).unwrap();
     assert_eq!(perceived.omissions, omissions(1));
     assert_eq!(perceived_text, text);
@@ -560,8 +559,7 @@ fn a_supplied_perception_makes_inferred_hydrogen_omissions_exact() {
             .and_then(|source| source.downcast_ref::<TopologyMismatch>())
             .copied()
     };
-    let mut source = XyzSource::structure(&structure);
-    source.perception = Some(&foreign);
+    let source = XyzSource::structure(&structure).with_perception(&foreign);
     assert_eq!(
         mismatch(&xyz::write(source).unwrap_err()),
         Some(TopologyMismatch::Perception)

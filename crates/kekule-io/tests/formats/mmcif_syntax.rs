@@ -1,7 +1,10 @@
-//! Focused regressions for the CIF source-syntax boundary.
-use crate::mmcif::{self, MmcifParseOptions};
-use crate::test_fixtures::{error_detail, singleton_loops_as_scalars, token};
+//! mmCIF tokens, values, and syntax errors.
+
 use kekule_core::diagnostics::FormatErrorDetail;
+use kekule_io::mmcif;
+use kekule_io::mmcif::MmcifParseOptions;
+
+use crate::support::{error_detail, singleton_loops_as_scalars, token};
 
 const SINGLE_SITE: &str = "data_x\nloop_\n_entity.id\n_entity.type\n1 water\nloop_\n_struct_asym.id\n_struct_asym.entity_id\nA 1\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n_atom_site.label_entity_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\nO O HOH A 1 1.0 2.0 3.0\n";
 
@@ -25,19 +28,19 @@ fn mmcif_present_categories_missing_required_fields_reject_in_both_encodings() {
             let doc = mmcif::parse(SINGLE_SITE).unwrap();
             let mut s = String::from("data_x\n");
             for entry in doc.blocks()[0].entries() {
-                if let mmcif::MmcifEntry::Loop(table) = entry {
-                    if !table.tags()[0].starts_with(&format!("{category}.")) {
-                        s.push_str(&format!(
-                            "loop_\n{}\n{}\n",
-                            table.tags().join("\n"),
-                            table
-                                .row(0)
-                                .unwrap()
-                                .map(token)
-                                .collect::<Vec<_>>()
-                                .join(" ")
-                        ));
-                    }
+                if let mmcif::MmcifEntry::Loop(table) = entry
+                    && !table.tags()[0].starts_with(&format!("{category}."))
+                {
+                    s.push_str(&format!(
+                        "loop_\n{}\n{}\n",
+                        table.tags().join("\n"),
+                        table
+                            .row(0)
+                            .unwrap()
+                            .map(token)
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    ));
                 }
             }
             s

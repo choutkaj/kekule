@@ -567,7 +567,7 @@ impl Local {
     fn classify(molecule: Perceived<'_>, perceived: bool) -> Self {
         let aromaticity = molecule.perception().aromaticity();
         let sites = molecule
-            .atom_ids()
+            .atom_indices()
             .map(|id| {
                 let atom = molecule.atom(id).expect("listed atoms are live");
                 let mut heavy = Vec::new();
@@ -666,16 +666,15 @@ impl Local {
             }
         }
 
-        if perceived {
-            if let Some(rings) = molecule
+        if perceived
+            && let Some(rings) = molecule
                 .perception()
                 .rings()
                 .and_then(|rings| rings.ring_set())
-            {
-                for ring in rings.rings() {
-                    if ring.atoms().iter().all(|&atom| site(atom).aromatic) {
-                        local.rings.push(ring.atoms().to_vec());
-                    }
+        {
+            for ring in rings.rings() {
+                if ring.atoms().iter().all(|&atom| site(atom).aromatic) {
+                    local.rings.push(ring.atoms().to_vec());
                 }
             }
         }

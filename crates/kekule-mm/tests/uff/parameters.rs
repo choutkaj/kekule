@@ -55,7 +55,7 @@ fn parameterize_molecule(
         })
         .collect::<Vec<_>>();
     let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
-    kekule_mm::uff::parameterize(structure.as_structure_view()).unwrap()
+    kekule_mm::uff::parameterize(&structure).unwrap()
 }
 
 fn at(index: u32) -> AtomIndex {

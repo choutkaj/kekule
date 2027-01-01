@@ -898,6 +898,66 @@ messages are sentences, and breaking changes run through the workspace.
   quotes every key that is no identifier. A unit after a property value,
   such as `property q < -0.5 e`, is a parse error: a property number is in
   the property's own unit. `within` keeps its length units.
+- The crates use Rust edition 2024. The minimum supported Rust version stays
+  1.89.
+- **Breaking:** `charges::ChargeModel` and `select::SelectionResolver` are
+  `Send + Sync`, so one model or resolver serves several threads.
+- `AtomIndex`, `BondIndex`, `ResidueIndex`, `ChainIndex` and the other
+  identifiers convert from a position with `TryFrom<usize>`.
+- **Breaking:** Helpers that only the workspace's crates share left the
+  documented API: the `rdkit_*` functions of `molecule::valence_model`,
+  `xyz::frame`, `hydrogens::removable_hydrogen` and `stereo_hydrogen_*`, and
+  the stereo recheck of `TopologyEditor`.
+- **Breaking:** An operation that rewrites a topology and reports what it did
+  returns `topology::Rewrite { topology, edit_map, report }` instead of a
+  tuple: `cleanup_stereo`, `materialize_coordinate_stereo`,
+  `state_coordinate_stereo`, `assign_bond_orders` and
+  `assign_listed_bond_orders`. `Tautomer::edit_map`, an `EditMap`, replaces
+  `Tautomer::atom_map`.
+- **Breaking:** Coordinate functions take a structure or a view:
+  `measure::distance(&structure, a, b, check)`, `alignment::fit(&moving, &reference,
+  &atoms)`, `validate(&structure)`, `minimize(&potential, &structure)`. The scope of
+  an RMSD between two structures is a tuple, `rmsd((&moving, &reference),
+  &atoms)`; `alignment::Pair` is gone.
+- `Structure::geometry` borrows a structure's geometry.
+- **Breaking:** `StructureView::geometry` was `StructureView::payload`.
+- **Breaking:** `TopologyEditor::add_residue`, `add_residue_before` and
+  `add_residue_after` take a residue name or `topology::ResidueLabels`
+  instead of three optional arguments:
+  `ResidueLabels::new("ALA").with_label_seq_id(1)`.
+- **Breaking:** Everything the editor takes out is removed, not deleted:
+  `remove_atom`, `remove_atoms`, `remove_bond`, `remove_bonds`,
+  `remove_residue` and `remove_chain` were `delete_*`.
+- **Breaking:** What returns an `AtomIndex` or `BondIndex` is named for it:
+  `atom_indices`, `bond_indices`, `RingSet::ring_atom_indices` and
+  `ring_bond_indices` were `*_ids`.
+- **Breaking:** `AltLocPolicy` is the one choice of an alternate location;
+  `AltLocPreference` and `AltLocPolicy::Configured` are gone. The read options'
+  `altlocs`, formerly `altloc_policy`, is an `AltLocSelection`, which a policy
+  converts into; its `policy` was `default_preference`.
+- **Breaking:** `SmilesSource`, `MolfileSource`, `PdbSource`, `XyzSource` and
+  `MmcifBlockSource` are set through `with_*` methods, such as
+  `SmilesSource::topology(&topology).with_name("ethanol")`, not fields.
+- **Breaking:** `AtomSelection::for_chain_label` fails when no chain has the
+  label, instead of selecting nothing.
+- **Breaking:** Perception is one value and one step. The operations that took
+  a `Perceived` take the topology and its perception and check that they
+  belong together: `molecular_formula(&topology, &perception)`,
+  `average_mass`, `monoisotopic_mass`, `canonical_atom_ranking` (now a
+  `Result`), `atom_hybridizations`, `gasteiger_charges` and
+  `enumerate_resonance`. `SmilesSource` converts from
+  `(&topology, &perception)`, so write
+  `smiles::write((&topology, &perception))`. `perception::Perceived` is no
+  longer public API.
+- **Breaking:** `substructure::PreparedTarget` serves one molecule and whole
+  systems: `PreparedTarget::new(&topology, &perception)?`. It searches each
+  unique molecule once, as `PreparedTopologyTarget` did, which is gone.
+  Matches of a query within one molecule come unique molecule by unique
+  molecule, and the search bounds count per unique molecule. `QueryMatch`
+  replaces `TopologyQueryMatch` and records the layout it was found in;
+  `TaggedQuery::project` replaces `TopologyQueryMatch::tagged_atoms`.
+  `selection_of_matches(topology, &matches)` replaces both former functions
+  and fails for matches of another topology.
 - **Breaking:** Functions with options have a short form. `name(..)` runs
   with the default options and `name_with(.., &options)` takes them, last and
   by reference: `mmcif::parse(text)?.interpret()?`,

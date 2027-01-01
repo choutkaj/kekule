@@ -180,7 +180,7 @@ fn cycles_and_membership_match_an_independent_oracle_under_numbering_changes() {
 #[test]
 fn ring_limits_bound_compact_storage_after_deletions() {
     let mut editor = graph(4, &[(0, 1), (1, 2), (2, 0), (0, 3)]).into_editor();
-    editor.delete_atom(AtomIndex::new(3)).unwrap();
+    editor.remove_atom(AtomIndex::new(3)).unwrap();
     let molecule = editor.finish().unwrap().0;
     // Publication drops the deleted slots, so scratch storage equals live counts.
     assert_eq!(molecule.atom_count(), 3);
@@ -402,7 +402,7 @@ fn high_degree_graph_uses_rdkit_depth_first_fallback() {
     );
     let membership = perception.rings().unwrap().membership();
     assert!(molecule
-        .bond_ids()
+        .bond_indices()
         .all(|bond| membership.bond_in_ring(bond)));
 }
 
@@ -462,7 +462,7 @@ fn fallback_preserves_coverage_when_rdkit_selected_rings_omit_a_cyclic_bond() {
         .rings()
         .map(|rings| rings.membership())
         .unwrap()
-        .ring_bond_ids()
+        .ring_bond_indices()
     {
         assert!(rings.rings().iter().any(|ring| ring.bonds.contains(&bond)));
     }

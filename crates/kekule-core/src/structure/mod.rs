@@ -59,7 +59,7 @@
 //! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.125, 0.0, 0.0)])?;
 //! let structure = Structure::new(smiles::read("CO")?, positions)?;
 //! assert_eq!(structure.atom_count(), 2);
-//! let oxygen = structure.topology().atom_ids().nth(1).unwrap();
+//! let oxygen = structure.topology().atom_indices().nth(1).unwrap();
 //! let position = structure.position(oxygen).unwrap();
 //! assert_eq!(position, Point3::new(0.125, 0.0, 0.0));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -79,7 +79,7 @@
 //!     Point3::new(1.5, 0.0, 0.0), Point3::new(1.5, 1.0, 1.0),
 //! ])?;
 //! let mut structure = Structure::new(topology, positions)?;
-//! let [a, b, c, d] = structure.topology().atom_ids().collect::<Vec<_>>().try_into().unwrap();
+//! let [a, b, c, d] = structure.topology().atom_indices().collect::<Vec<_>>().try_into().unwrap();
 //! structure.set_distance(b, c, Length::from_angstrom(1.6))?;
 //! let edit = DihedralEdit::new(structure.shared_topology(), [a, b, c, d])?;
 //! for degrees in [-180.0, -60.0, 60.0, 180.0] {
@@ -95,7 +95,7 @@
 //! use kekule::{structure::{AngleEdit, Structure}, topology::AtomSelection,
 //!     units::Angle};
 //! # fn example(structure: &mut Structure) -> Result<(), Box<dyn std::error::Error>> {
-//! let atoms = structure.topology().atom_ids().collect::<Vec<_>>();
+//! let atoms = structure.topology().atom_indices().collect::<Vec<_>>();
 //! let [a, b, c] = atoms[..3].try_into().unwrap();
 //! let topology = structure.shared_topology();
 //! let moving = AtomSelection::from_atoms(topology.clone(), [c])?;

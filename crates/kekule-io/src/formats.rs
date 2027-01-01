@@ -28,10 +28,9 @@ pub(crate) mod staged_coordinates;
 pub(crate) mod write_policy;
 
 pub use macromolecular::{
-    AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
-    AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions,
-    CoordinationReading, EntityMetadataPolicy, ModelSelection, SourceResidueId,
-    SourceResiduePosition, StructureInterpretOptions, StructureInterpretation,
-    StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
-    UnknownElementPolicy,
+    AltLocDecision, AltLocPolicy, AltLocResidue, AltLocSelection, AltLocSelectionReason,
+    BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions, CoordinationReading,
+    EntityMetadataPolicy, ModelSelection, SourceResidueId, SourceResiduePosition,
+    StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
+    StructureSetInterpretOptions, StructureSetInterpretation, UnknownElementPolicy,
 };

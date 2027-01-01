@@ -29,7 +29,7 @@ use crate::ForceFieldError;
 /// let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
 /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 ///
-/// let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())?;
+/// let parameters = kekule_mm::uff::parameterize(&structure)?;
 /// let labels: Vec<_> = parameters.atom_types().iter().map(|t| t.label()).collect();
 /// assert_eq!(labels, ["H_", "C_3", "H_", "H_", "O_3", "H_"]);
 /// assert_eq!(parameters.bonds().len(), 5);
@@ -53,7 +53,10 @@ use crate::ForceFieldError;
 /// [`ForceFieldErrorKind::Chemistry`]: crate::ForceFieldErrorKind::Chemistry
 /// [`ForceFieldErrorKind::UnsupportedBond`]: crate::ForceFieldErrorKind::UnsupportedBond
 /// [`ForceFieldErrorKind::Unparameterized`]: crate::ForceFieldErrorKind::Unparameterized
-pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, ForceFieldError> {
+pub fn parameterize<'v>(
+    structure: impl Into<StructureView<'v>>,
+) -> Result<UffParameters, ForceFieldError> {
+    let structure = structure.into();
     let topology = structure.shared_topology();
     let unique = topology.unique_molecules();
     let mut classes = Vec::with_capacity(unique.len());
@@ -152,7 +155,7 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, Force
                 .iter()
                 .map(|&parameters| UffAtomType { parameters });
             let approximated = terms
-                .atom_ids()
+                .atom_indices()
                 .map(|atom| terms.approximated.contains(&atom));
             (types.collect(), approximated.collect())
         })
@@ -164,7 +167,7 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, Force
         .expand_atom_values(&topology, &approximated)
         .expect("every class has one flag per atom");
     result.approximated = topology
-        .atom_ids()
+        .atom_indices()
         .zip(approximated)
         .filter_map(|(atom, approximate)| approximate.then_some(atom))
         .collect();

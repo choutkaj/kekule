@@ -50,7 +50,7 @@ fn same_structure_set(
             .structure_set()
             .iter()
             .zip(right.structure_set().iter())
-            .all(|(left, right)| left.payload() == right.payload())
+            .all(|(left, right)| left.geometry() == right.geometry())
 }
 
 /// Asserts that the structure set interpretation of a one-model entry is

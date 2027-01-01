@@ -1,6 +1,7 @@
 use super::neighbors::Neighbors;
 use super::*;
 use kekule_core::diagnostics::Countable;
+use kekule_core::topology::ResidueLabels;
 use kekule_core::{
     math::{Lattice, PeriodicCell, Vector3},
     molecule::{Atom, BondOrder, Element, VanDerWaalsRadiusSource},
@@ -428,14 +429,11 @@ fn append(
     let residue = editor
         .add_residue(
             chain,
-            residue_name,
-            None,
-            Some((index + 1).to_string()),
-            None,
+            ResidueLabels::new(residue_name).with_author_seq_id((index + 1).to_string()),
         )
         .map_err(build_failure)?;
     let map = editor.append(species).map_err(build_failure)?;
-    for (atom, &name) in species.atom_ids().zip(names) {
+    for (atom, &name) in species.atom_indices().zip(names) {
         let atom = map.atom(atom).expect("appended atoms survive");
         editor
             .set_atom_residue(atom, Some(residue))

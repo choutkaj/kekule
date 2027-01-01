@@ -93,7 +93,7 @@ pub enum StereoCandidate {
 }
 
 fn tetrahedral_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
-    (mol.atom_ids())
+    (mol.atom_indices())
         .filter_map(|center| tetrahedral_candidate(mol, center))
         .collect()
 }

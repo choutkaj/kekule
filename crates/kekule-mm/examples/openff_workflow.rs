@@ -49,13 +49,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     }
 
-    let result = minimize(&potential, structure.as_structure_view())?;
+    let result = minimize(&potential, &structure)?;
     let final_energy = result.final_evaluation.energy().total().as_kj_per_mol();
     println!(
         "minimized energy: {final_energy:.4} kJ/mol after {} iterations ({:?})",
         result.iterations, result.status
     );
-    let minimized = result.to_structure(structure.as_structure_view())?;
+    let minimized = result.to_structure(&structure)?;
     println!("minimized structure has {} atoms", minimized.atom_count());
     Ok(())
 }

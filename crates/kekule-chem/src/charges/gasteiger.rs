@@ -208,8 +208,7 @@ impl GasteigerCharges {
 /// // 7.17 V, over hydrogen's ionization term of 20.02 V, damped by half.
 /// let methane = kekule::smiles::read("C")?;
 /// let perception = kekule::perception::Perception::of(&methane)?;
-/// let methane = kekule::perception::Perceived::new(&methane, &perception)?;
-/// let charges = gasteiger_charges_with(methane, &GasteigerOptions { iterations: 1 })?;
+/// let charges = gasteiger_charges_with(&methane, &perception, &GasteigerOptions { iterations: 1 })?;
 /// let carbon = -4.0 * 0.81 / 20.02 * 0.5;
 /// assert!((charges.atom_charges[0] - carbon).abs() < 1e-12);
 /// assert!((charges.implicit_hydrogen_charges[0] + carbon).abs() < 1e-12);
@@ -218,14 +217,20 @@ impl GasteigerCharges {
 ///
 /// # Errors
 ///
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
+/// topology. Otherwise:
+///
 /// A [`ChemistryError`]:
 /// - the failure of [`atom_hybridizations`] when conjugation or an implicit
 ///   hydrogen count is not perceived, or for a dative bond without exactly
 ///   one metal endpoint.
 /// - [`Unparameterized`](crate::diagnostics::ChemistryErrorKind::Unparameterized)
 ///   for atoms without a row, as above.
-pub fn gasteiger_charges(molecule: Perceived<'_>) -> Result<GasteigerCharges, ChemistryError> {
-    gasteiger_charges_with(molecule, &Default::default())
+pub fn gasteiger_charges(
+    topology: &Topology,
+    perception: &Perception,
+) -> Result<GasteigerCharges, ChemistryError> {
+    gasteiger_charges_with(topology, perception, &Default::default())
 }
 
 /// [`gasteiger_charges()`] under `options`.
@@ -234,10 +239,12 @@ pub fn gasteiger_charges(molecule: Perceived<'_>) -> Result<GasteigerCharges, Ch
 ///
 /// As [`gasteiger_charges()`].
 pub fn gasteiger_charges_with(
-    molecule: Perceived<'_>,
+    topology: &Topology,
+    perception: &Perception,
     options: &GasteigerOptions,
 ) -> Result<GasteigerCharges, ChemistryError> {
-    let hybridizations = atom_hybridizations(molecule)?;
+    let molecule = Perceived::paired(topology, perception)?;
+    let hybridizations = atom_hybridizations(topology, perception)?;
     let conjugation = molecule
         .perception()
         .conjugation()
@@ -288,7 +295,7 @@ pub fn gasteiger_charges_with(
             let q = charges[index];
             *chi = a + q * (b + c * q);
         }
-        for atom in molecule.atom_ids() {
+        for atom in molecule.atom_indices() {
             let index = atom.index();
             let (_, ionization) = parameters(index);
             let mut dq = 0.0;
@@ -451,16 +458,15 @@ impl Gasteiger {
         let (copy, _) = molecule.to_topology();
         let perception =
             Perception::of(&copy).map_err(|error| error.mapped(atoms, molecule.bonds()))?;
-        let copy = Perceived::unchecked(&copy, &perception);
         let implicit: Vec<_> = copy
-            .atom_ids()
-            .filter(|&atom| copy.implicit_hydrogens(atom) != Some(0))
+            .atom_indices()
+            .filter(|&atom| perception.implicit_hydrogens(atom) != Some(0))
             .map(|atom| atoms[atom.index()])
             .collect();
         if !implicit.is_empty() {
             return Err(implicit_hydrogens(implicit.into_boxed_slice()));
         }
-        gasteiger_charges_with(copy, &self.options)
+        gasteiger_charges_with(&copy, &perception, &self.options)
             .map(|charges| charges.atom_charges)
             .map_err(|error| error.mapped(atoms, molecule.bonds()))
     }

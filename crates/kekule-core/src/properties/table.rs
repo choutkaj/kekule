@@ -190,10 +190,10 @@ impl<R> PropertyTable<R> {
             self.populated.remove(&key);
             return Ok(self.columns.remove(&key));
         }
-        if let Some(existing) = self.columns.get(&key) {
-            if std::mem::discriminant(existing) != std::mem::discriminant(&column) {
-                return Err(EditError::property_type_mismatch(&key));
-            }
+        if let Some(existing) = self.columns.get(&key)
+            && std::mem::discriminant(existing) != std::mem::discriminant(&column)
+        {
+            return Err(EditError::property_type_mismatch(&key));
         }
         self.populated.insert(key.clone(), column.populated_len());
         Ok(self.columns.insert(key, column))

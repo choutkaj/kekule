@@ -91,8 +91,8 @@ pub struct PrunedAlignment {
 /// let pairs = AtomCorrespondence::from_same_layout(topology.clone(), topology.clone())?;
 ///
 /// let pruned = fit_pruned(
-///     moving.as_structure_view(),
-///     reference.as_structure_view(),
+///     &moving,
+///     &reference,
 ///     &pairs,
 /// )?;
 /// assert_eq!(pruned.kept_pairs, [0, 1, 2, 3]);
@@ -100,11 +100,13 @@ pub struct PrunedAlignment {
 /// assert!((pruned.all_pairs_rmsd.as_angstrom() - 5.0 / 5.0_f64.sqrt()).abs() < 1.0e-9);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn fit_pruned<'a>(
-    moving: StructureView<'_>,
-    reference: StructureView<'_>,
+pub fn fit_pruned<'m, 'r, 'a>(
+    moving: impl Into<StructureView<'m>>,
+    reference: impl Into<StructureView<'r>>,
     atoms: impl Into<FitAtoms<'a>>,
 ) -> Result<PrunedAlignment, AnalysisError> {
+    let moving = moving.into();
+    let reference = reference.into();
     fit_pruned_with(moving, reference, atoms, &Default::default())
 }
 
@@ -113,12 +115,14 @@ pub fn fit_pruned<'a>(
 /// # Errors
 ///
 /// As [`fit_pruned()`].
-pub fn fit_pruned_with<'a>(
-    moving: StructureView<'_>,
-    reference: StructureView<'_>,
+pub fn fit_pruned_with<'m, 'r, 'a>(
+    moving: impl Into<StructureView<'m>>,
+    reference: impl Into<StructureView<'r>>,
     atoms: impl Into<FitAtoms<'a>>,
     options: &PruningOptions<'_>,
 ) -> Result<PrunedAlignment, AnalysisError> {
+    let moving = moving.into();
+    let reference = reference.into();
     if !(options.cutoff.is_finite() && options.cutoff > Length::ZERO) {
         return Err(AnalysisError::new(
             AnalysisErrorKind::InvalidOption,

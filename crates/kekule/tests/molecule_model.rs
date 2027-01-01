@@ -676,13 +676,13 @@ fn topology_deletions_prune_referencing_stereo_state() {
         .expect("double-bond element");
     mol.add_stereo_group(StereoGroup::new(StereoGroupKind::Relative, vec![element]))
         .expect("group");
-    mol.delete_bond(ab).expect("delete double bond");
+    mol.remove_bond(ab).expect("delete double bond");
     assert!(mol.stereo_element(element).is_none());
     assert!(mol
         .stereo_groups()
         .all(|(_, group)| group.members.is_empty()));
 
-    mol.delete_bond(ac).expect("delete bond");
+    mol.remove_bond(ac).expect("delete bond");
 
     let fluorine = mol.add_atom(element_atom("F")).unwrap();
     let chlorine = mol.add_atom(element_atom("Cl")).unwrap();
@@ -702,7 +702,7 @@ fn topology_deletions_prune_referencing_stereo_state() {
             ),
         )))
         .expect("atom element");
-    mol.delete_atom(c).expect("delete atom");
+    mol.remove_atom(c).expect("delete atom");
     assert!(mol.stereo_element(atom_element).is_none());
     assert!(mol.bond(bc).is_none());
 }

@@ -124,12 +124,12 @@ fn a_molecule_crossing_the_boundary_is_imaged_onto_references_before_and_after_i
         let streamed = imaged(&set, index, 0).unwrap();
         assert_eq!(
             streamed.clone(),
-            loaded.get(index).unwrap().payload().clone()
+            loaded.get(index).unwrap().geometry().clone()
         );
     }
     // Imaging is idempotent: a frame imaged onto itself is unchanged.
     let itself = imaged(&set, 1, 1).unwrap();
-    assert_eq!(itself.clone(), set.get(1).unwrap().payload().clone());
+    assert_eq!(itself.clone(), set.get(1).unwrap().geometry().clone());
 }
 
 #[test]

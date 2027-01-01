@@ -4,7 +4,7 @@ use crate::openff::{
     ChargeAssignment, LibraryCharges, Result, NAGL,
 };
 use crate::{ForceFieldError, ForceFieldErrorKind};
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::{
     charges::{ChargeModel, PartialCharges},
     diagnostics::{ChemistryError, ChemistryErrorKind},
@@ -187,9 +187,8 @@ impl ForceField {
         .map_err(|e| {
             ForceFieldError::chemistry("Cannot perceive the aromaticity of the molecule.", e)
         })?;
-        let perceived =
-            Perceived::new(&molecule, &perception).expect("the perception is of this copy");
-        let target = PreparedTarget::new(perceived);
+        let target =
+            PreparedTarget::new(&molecule, &perception).expect("the perception is of this copy");
         let options = options(molecule.atom_count());
         let mut assigned = Assigned {
             bonds: assignments(&target, &self.bonds, false, options)?,
@@ -214,7 +213,7 @@ impl ForceField {
             .collect::<BTreeSet<_>>();
         let mut angles = BTreeSet::new();
         let mut propers = BTreeSet::new();
-        for center in m.atom_ids() {
+        for center in m.atom_indices() {
             let neighbors = m
                 .neighbors(center)
                 .expect("atom indices come from this topology")
@@ -240,7 +239,7 @@ impl ForceField {
                 }
             }
         }
-        let atoms = m.atom_ids().map(|a| [a]).collect();
+        let atoms = m.atom_indices().map(|a| [a]).collect();
         let unassigned = UnassignedInteractions {
             bonds: missing("bond", "bond", &bonds, &assigned.bonds, names)?,
             angles: missing("angle", "angle", &angles, &assigned.angles, names)?,
@@ -470,13 +469,13 @@ impl ForceField {
         charges: ChargeMethod<'_>,
         partially: bool,
     ) -> Result<(ParameterizedTopology, UnassignedInteractions<AtomIndex>)> {
-        if let ChargeMethod::Supplied(supplied) = charges {
-            if !supplied.topology().shares_layout(&topology) {
-                return Err(ForceFieldError::new(
-                    ForceFieldErrorKind::Charges,
-                    "The supplied charges are for another topology.",
-                ));
-            }
+        if let ChargeMethod::Supplied(supplied) = charges
+            && !supplied.topology().shares_layout(&topology)
+        {
+            return Err(ForceFieldError::new(
+                ForceFieldErrorKind::Charges,
+                "The supplied charges are for another topology.",
+            ));
         }
         self.parameterize_with(topology, partially, charges)
     }
@@ -613,13 +612,13 @@ impl ForceField {
                     parameter: Arc::clone(parameter),
                 });
             }
-            for atom in a.molecule.atom_ids() {
+            for atom in a.molecule.atom_indices() {
                 atom_vdw[qualify(atom).index()] = Some(Arc::clone(&vdw[a.vdw[&[atom]]]));
             }
             if let Some(charges) = charges {
                 result.charge_origins.push(charges.origin.clone());
             }
-            for start in a.molecule.atom_ids() {
+            for start in a.molecule.atom_indices() {
                 let mut queue = VecDeque::from([(start, 0)]);
                 let mut visited = BTreeSet::from([start]);
                 while let Some((at, depth)) = queue.pop_front() {
@@ -683,9 +682,7 @@ impl ForceField {
             ChargeMethod::Model(model) => Some(model),
             ChargeMethod::LibraryOnly => None,
         };
-        let perceived = Perceived::new(&assigned.molecule, &assigned.perception)
-            .expect("the perception is of this copy");
-        if let Some(charges) = self.library_charges(perceived)? {
+        if let Some(charges) = self.library_charges(&assigned.molecule, &assigned.perception)? {
             return Ok(Some(charges));
         }
         let Some(model) = model else {
@@ -705,24 +702,30 @@ impl ForceField {
             )
         })?;
         let (charges, origin) = charges.into_parts();
-        if let Some(declared) = &self.charge_model {
-            if origin.model() == &NAGL && origin.model_id() != Some(declared.model_id()) {
-                return Err(ForceFieldError::new(
-                    ForceFieldErrorKind::ModelMismatch,
-                    format!(
-                        "The force field requires NAGL model {:?}. The charges are from {:?}.",
-                        declared.model_id(),
-                        origin.model_id().unwrap_or("an unnamed model")
-                    ),
-                ));
-            }
+        if let Some(declared) = &self.charge_model
+            && origin.model() == &NAGL
+            && origin.model_id() != Some(declared.model_id())
+        {
+            return Err(ForceFieldError::new(
+                ForceFieldErrorKind::ModelMismatch,
+                format!(
+                    "The force field requires NAGL model {:?}. The charges are from {:?}.",
+                    declared.model_id(),
+                    origin.model_id().unwrap_or("an unnamed model")
+                ),
+            ));
         }
         Ok(Some(ChargeAssignment { charges, origin }))
     }
     /// Complete library charges of a prepared molecule, or `None` if the
     /// rules leave an atom uncharged.
-    fn library_charges(&self, molecule: Perceived<'_>) -> Result<Option<ChargeAssignment>> {
-        let target = PreparedTarget::new(molecule);
+    fn library_charges(
+        &self,
+        molecule: &Topology,
+        perception: &Perception,
+    ) -> Result<Option<ChargeAssignment>> {
+        let target =
+            PreparedTarget::new(molecule, perception).expect("the perception is of this copy");
         let options = options(molecule.atom_count());
         let mut charges = BTreeMap::new();
         let mut sources = BTreeMap::new();
@@ -740,7 +743,10 @@ impl ForceField {
             }
         }
         if charges.len() == molecule.atom_count() {
-            let values = molecule.atom_ids().map(|a| charges[&a]).collect::<Vec<_>>();
+            let values = molecule
+                .atom_indices()
+                .map(|a| charges[&a])
+                .collect::<Vec<_>>();
             if (values.iter().sum::<f64>() - molecule.formal_charge() as f64).abs() > 1e-6 {
                 return Err(ForceFieldError::new(
                     ForceFieldErrorKind::Charges,

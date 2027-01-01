@@ -14,8 +14,8 @@ use crate::stereo::cleanup::{chemical_stereo, mapped_stereo_elements, ChemicalSt
 use kekule_core::diagnostics::Cancellation;
 use kekule_core::diagnostics::EditError;
 use kekule_core::molecule::valence_model::{explicit_valence, explicit_valence_of};
-use kekule_core::topology::Topology;
 use kekule_core::topology::{AtomIndex, BondIndex};
+use kekule_core::topology::{EditMap, Topology};
 use kekule_core::{
     molecule::{BondOrder, ImplicitHydrogens},
     stereo::StereoElement,
@@ -65,10 +65,9 @@ pub struct MovedHydrogen {
 pub struct Tautomer {
     /// The tautomer. It carries no perception.
     pub topology: Topology,
-    /// The input atom of each atom of [`Self::topology`], by atom index.
-    /// `None` is a hydrogen atom that replaces a removed one. Every other
-    /// atom of the input is present once.
-    pub atom_map: Vec<Option<AtomIndex>>,
+    /// The input's indices in [`Self::topology`]. An input atom without one
+    /// is a hydrogen atom that moved: another replaces it as an added atom.
+    pub edit_map: EditMap,
     /// The canonical SMILES, which identifies the tautomer whatever input it
     /// was made from. `None` when SMILES cannot state it: for zero-order and
     /// dative bonds, and for a double bond without a configuration between two
@@ -326,10 +325,10 @@ impl<'a> Publisher<'a> {
         let members = &self.closure.members;
         let member = &members[index];
         let moved = self.moved_hydrogens(&member.state);
-        let (molecule, atom_map) = self.build(index, &moved).map_err(error::publication)?;
+        let (molecule, edit_map) = self.build(index, &moved).map_err(error::publication)?;
         Ok(Tautomer {
             topology: molecule,
-            atom_map,
+            edit_map,
             canonical_smiles: member.key.is_smiles.then(|| member.key.text.clone()),
             score: score(&self.closure.frame, &member.state),
             moved_hydrogens: moved,
@@ -381,7 +380,7 @@ impl<'a> Publisher<'a> {
         &self,
         index: usize,
         moved: &[MovedHydrogen],
-    ) -> Result<(Topology, Vec<Option<AtomIndex>>), EditError> {
+    ) -> Result<(Topology, EditMap), EditError> {
         let input = &self.closure.members[0].state;
         let state = &self.closure.members[index].state;
         let mut editor = self.input.edit();
@@ -403,7 +402,7 @@ impl<'a> Publisher<'a> {
                 let Some(hydrogen) = step.hydrogen else {
                     continue;
                 };
-                let atom = editor.delete_atom(hydrogen).expect("an input hydrogen");
+                let atom = editor.remove_atom(hydrogen).expect("an input hydrogen");
                 editor
                     .add_atom(atom.with_atom_map(None))
                     .and_then(|added| editor.add_bond(step.to, added, BondOrder::Single))
@@ -438,13 +437,6 @@ impl<'a> Publisher<'a> {
                 }
             }
         }
-        let (molecule, map) = crate::normalization::finish_draft(editor)?;
-        let mut atom_map = vec![None; molecule.atom_count()];
-        for (source, published) in map.atoms().iter().enumerate() {
-            if let (Some(published), true) = (published, source < self.input.atom_count()) {
-                atom_map[published.index()] = Some(AtomIndex::new(source as u32));
-            }
-        }
-        Ok((molecule, atom_map))
+        crate::normalization::finish_draft(editor)
     }
 }

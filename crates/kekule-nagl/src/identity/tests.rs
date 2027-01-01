@@ -33,7 +33,7 @@ fn mapping_relaxes_charges_and_orders_then_stereo() {
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        elements(&query.topology, query.topology.atom_ids().collect()),
+        elements(&query.topology, query.topology.atom_indices().collect()),
         elements(&entry.topology, map)
     );
     let other = prepared("[H]N([H])F");

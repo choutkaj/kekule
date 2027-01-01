@@ -24,7 +24,7 @@ fn chain() -> Structure {
 fn ids(structure: &Structure) -> [AtomIndex; 4] {
     structure
         .topology()
-        .atom_ids()
+        .atom_indices()
         .collect::<Vec<_>>()
         .try_into()
         .unwrap()
@@ -46,19 +46,14 @@ fn dihedral_scan_uses_current_coordinates_and_matches_measurement_sign() {
     let [a, b, c, d] = ids(&structure);
     let edit = DihedralEdit::new(structure.shared_topology(), [a, b, c, d]).unwrap();
     assert_eq!(edit.atoms(), [a, b, c, d]);
-    close(
-        edit.measure(structure.as_structure_view())
-            .unwrap()
-            .as_degrees(),
-        45.0,
-    );
+    close(edit.measure(&structure).unwrap().as_degrees(), 45.0);
     for target in [
         -180.0, -179.0, -90.0, 0.0, 120.0, 179.0, 180.0, 540.0, -720.0,
     ] {
         edit.apply(&mut structure, Angle::from_degrees(target))
             .unwrap();
         let actual = measure::dihedral(
-            structure.as_structure_view(),
+            &structure,
             a,
             b,
             c,
@@ -102,7 +97,7 @@ fn dihedral_scan_uses_current_coordinates_and_matches_measurement_sign() {
         .unwrap();
     close(
         measure::dihedral(
-            reversed.as_structure_view(),
+            &reversed,
             a,
             b,
             c,
@@ -127,12 +122,7 @@ fn half_turn_ties_and_large_finite_targets_wrap_without_overflow() {
         edit.apply(&mut structure, Angle::from_radians(target))
             .unwrap();
         close(
-            signed_angle(
-                edit.measure(structure.as_structure_view())
-                    .unwrap()
-                    .as_radians()
-                    - signed_angle(target),
-            ),
+            signed_angle(edit.measure(&structure).unwrap().as_radians() - signed_angle(target)),
             0.0,
         );
     }
@@ -141,7 +131,7 @@ fn half_turn_ties_and_large_finite_targets_wrap_without_overflow() {
 #[test]
 fn automatic_fragments_may_contain_a_ring_on_the_moving_side() {
     let structure = fixture("CCC1CC1", &[Point3::origin(); 5]);
-    let atoms = structure.topology().atom_ids().collect::<Vec<_>>();
+    let atoms = structure.topology().atom_indices().collect::<Vec<_>>();
     let edit = AngleEdit::new(structure.shared_topology(), [atoms[0], atoms[1], atoms[2]]).unwrap();
     assert_eq!(edit.moving_atoms().indices(), &atoms[2..]);
 }

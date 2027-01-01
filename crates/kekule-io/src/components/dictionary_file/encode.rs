@@ -135,10 +135,10 @@ impl<W: Write> ComponentDictionaryWriter<W> {
                 ),
             ));
         }
-        if let Some(modified) = entry.details().modified() {
-            if modified > self.release.as_str() {
-                modified.clone_into(&mut self.release);
-            }
+        if let Some(modified) = entry.details().modified()
+            && modified > self.release.as_str()
+        {
+            modified.clone_into(&mut self.release);
         }
         let mut crc = Crc32::new();
         crc.update(&record);

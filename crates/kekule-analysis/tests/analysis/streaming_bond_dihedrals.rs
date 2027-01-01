@@ -20,16 +20,16 @@ fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry()
     ];
     let structure = Structure::new(molecule, Positions::from_nm(points).unwrap()).unwrap();
     let topology = structure.shared_topology();
-    let axis = structure.topology().bond_ids().nth(2).unwrap();
+    let axis = structure.topology().bond_indices().nth(2).unwrap();
     let definition = BondDihedral::new(topology.clone(), &perception, axis).unwrap();
     let atoms = definition.atoms().unwrap();
     assert_eq!(
         atoms,
         [
-            structure.topology().atom_ids().next().unwrap(),
-            structure.topology().atom_ids().nth(1).unwrap(),
-            structure.topology().atom_ids().nth(3).unwrap(),
-            structure.topology().atom_ids().nth(4).unwrap()
+            structure.topology().atom_indices().next().unwrap(),
+            structure.topology().atom_indices().nth(1).unwrap(),
+            structure.topology().atom_indices().nth(3).unwrap(),
+            structure.topology().atom_indices().nth(4).unwrap()
         ]
     );
     let mut degenerate = points;

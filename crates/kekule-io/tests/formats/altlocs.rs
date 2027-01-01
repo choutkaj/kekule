@@ -42,10 +42,10 @@ const CROSSED: &str = "\
 
 fn selected(
     document: &MmcifDocument,
-    policy: AltLocPolicy,
+    policy: impl Into<AltLocSelection>,
 ) -> Result<StructureInterpretation, FormatError> {
     document.interpret_with(&StructureInterpretOptions {
-        altloc_policy: policy,
+        altlocs: policy.into(),
         ..StructureInterpretOptions::default()
     })
 }
@@ -269,11 +269,11 @@ fn mmcif_altloc_local_overrides_and_linked_groups() {
     );
     let result = selected(
         &source,
-        AltLocPolicy::Configured(AltLocSelection {
-            default_preference: AltLocPreference::SelectLabel("A".into()),
+        AltLocSelection {
+            policy: AltLocPolicy::SelectLabel("A".into()),
             overrides: BTreeMap::from([(ids[1].clone(), "B".into())]),
             ..AltLocSelection::default()
-        }),
+        },
     )
     .unwrap();
     assert_eq!(choices(&result), [vec!["A"], vec!["B"]]);
@@ -282,7 +282,7 @@ fn mmcif_altloc_local_overrides_and_linked_groups() {
         ..AltLocSelection::default()
     };
     assert_eq!(
-        choices(&selected(&source, AltLocPolicy::Configured(group.clone())).unwrap()),
+        choices(&selected(&source, group.clone()).unwrap()),
         [vec!["A"], vec!["A"]]
     );
     let forced = AltLocSelection {
@@ -290,14 +290,14 @@ fn mmcif_altloc_local_overrides_and_linked_groups() {
         ..group.clone()
     };
     assert_eq!(
-        choices(&selected(&source, AltLocPolicy::Configured(forced)).unwrap()),
+        choices(&selected(&source, forced).unwrap()),
         [vec!["B"], vec!["B"]]
     );
     let conflicting = AltLocSelection {
         overrides: BTreeMap::from([(ids[0].clone(), "A".into()), (ids[1].clone(), "B".into())]),
         ..group
     };
-    assert!(selected(&source, AltLocPolicy::Configured(conflicting)).is_err());
+    assert!(selected(&source, conflicting).is_err());
 }
 
 #[test]
@@ -337,7 +337,7 @@ fn mmcif_altloc_invalid_selectors_and_groups_fail() {
             ..AltLocSelection::default()
         },
     ] {
-        assert!(selected(&source, AltLocPolicy::Configured(selection)).is_err());
+        assert!(selected(&source, selection).is_err());
     }
 }
 
@@ -442,10 +442,10 @@ fn mmcif_altloc_source_combinations_constrain_default_and_exact_selection() {
     );
     let second = selected(
         &source,
-        AltLocPolicy::Configured(AltLocSelection {
+        AltLocSelection {
             source_conformation: Some("second".into()),
             ..AltLocSelection::default()
-        }),
+        },
     )
     .unwrap();
     assert_eq!(choices(&second), [vec!["B"], vec!["D"]]);
@@ -458,7 +458,7 @@ fn mmcif_altloc_source_combinations_constrain_default_and_exact_selection() {
         ]),
         ..AltLocSelection::default()
     };
-    assert!(selected(&source, AltLocPolicy::Configured(conflict)).is_err());
+    assert!(selected(&source, conflict).is_err());
     let interpreted = source.interpret_structure_set().unwrap();
     assert_eq!(interpreted.structure_set().len(), 1);
     // The default source conformation, "first", selects A at 0 Å and C at 5 Å.
@@ -506,10 +506,10 @@ fn mmcif_altloc_invalid_source_combinations_fail() {
     }
     assert!(selected(
         &document(CROSSED),
-        AltLocPolicy::Configured(AltLocSelection {
+        AltLocSelection {
             source_conformation: Some("absent".into()),
             ..AltLocSelection::default()
-        })
+        }
     )
     .is_err());
 }
@@ -571,10 +571,10 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
         .collect::<Vec<_>>();
     let result = source
         .interpret_structure_set_with(&StructureSetInterpretOptions {
-            altloc_policy: AltLocPolicy::Configured(AltLocSelection {
+            altlocs: AltLocSelection {
                 overrides: BTreeMap::from([(ids[1].clone(), "A".into())]),
                 ..AltLocSelection::default()
-            }),
+            },
             ..StructureSetInterpretOptions::default()
         })
         .unwrap();
@@ -596,10 +596,10 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
     );
     assert!(source
         .interpret_structure_set_with(&StructureSetInterpretOptions {
-            altloc_policy: AltLocPolicy::Configured(AltLocSelection {
+            altlocs: AltLocSelection {
                 groups: vec![ids],
                 ..AltLocSelection::default()
-            }),
+            },
             ..StructureSetInterpretOptions::default()
         })
         .is_err());
@@ -633,7 +633,7 @@ fn mmcif_altloc_structure_set_rejects_changed_chemistry_and_keeps_single_plain_m
 fn conformations(labels: &[&str]) -> StructureSetInterpretOptions {
     let policies = labels
         .iter()
-        .map(|&label| AltLocPolicy::SelectLabel(label.into()))
+        .map(|&label| AltLocPolicy::SelectLabel(label.into()).into())
         .collect();
     StructureSetInterpretOptions {
         conformations: Some(policies),
@@ -698,7 +698,7 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
         .iter()
         .zip(result.structure_set().iter())
     {
-        assert_eq!(block.payload(), document.payload());
+        assert_eq!(block.geometry(), document.geometry());
     }
     assert_eq!(
         block.structure_set().topology(),
@@ -758,10 +758,10 @@ fn mmcif_altloc_source_combinations_respect_user_group_constraints() {
         .collect();
     assert!(selected(
         &source,
-        AltLocPolicy::Configured(AltLocSelection {
+        AltLocSelection {
             groups: vec![ids],
             ..AltLocSelection::default()
-        })
+        }
     )
     .is_err());
 }
@@ -777,10 +777,10 @@ fn mmcif_altloc_overlapping_groups_are_transitive() {
         .collect::<Vec<_>>();
     let result = selected(
         &source,
-        AltLocPolicy::Configured(AltLocSelection {
+        AltLocSelection {
             groups: vec![ids[..2].to_vec(), ids[1..].to_vec()],
             ..AltLocSelection::default()
-        }),
+        },
     )
     .unwrap();
     assert_eq!(choices(&result), [vec!["B"], vec!["B"], vec!["B"]]);

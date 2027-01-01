@@ -85,7 +85,7 @@ impl Geometry {
     /// let topology = smiles::read("C")?;
     /// let geometry = Geometry::new(Positions::zeros(1));
     /// let mut editor = topology.edit();
-    /// let carbon = topology.atom_ids().next().unwrap();
+    /// let carbon = topology.atom_indices().next().unwrap();
     /// let oxygen = editor.add_atom(Atom::new(Element::O))?;
     /// editor.add_bond(carbon, oxygen, BondOrder::Single)?;
     /// let (methanol, map) = editor.finish()?;
@@ -449,12 +449,11 @@ impl GeometryMut<'_> {
     /// for an own value of another type than the key has in the other
     /// geometries; nothing changes.
     pub fn set_properties(&mut self, properties: GeometryProperties) -> Result<(), EditError> {
-        if let Some(kinds) = self.kinds.as_deref() {
-            if let Some(key) =
+        if let Some(kinds) = self.kinds.as_deref()
+            && let Some(key) =
                 kinds.mismatch(properties.owner(), Some(self.geometry.properties().owner()))
-            {
-                return Err(EditError::set_property_type_mismatch(key));
-            }
+        {
+            return Err(EditError::set_property_type_mismatch(key));
         }
         let previous = self.geometry.properties().owner().clone();
         self.geometry.set_properties(properties)?;

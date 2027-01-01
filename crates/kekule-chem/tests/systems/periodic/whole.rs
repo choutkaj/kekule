@@ -41,8 +41,8 @@ fn whole_as_set(structure: &Structure) -> Vec<Point3> {
         Geometry::new(structure.positions().clone()).with_cell(*structure.cell().unwrap());
     let mut set = StructureSet::from_geometries(structure.shared_topology(), [geometry]).unwrap();
     periodic::make_molecules_whole(&mut set).unwrap();
-    let whole = set.get(0).unwrap().positions().values().to_vec();
-    whole
+
+    set.get(0).unwrap().positions().values().to_vec()
 }
 
 #[test]

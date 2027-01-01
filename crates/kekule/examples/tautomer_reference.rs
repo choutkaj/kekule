@@ -5,7 +5,7 @@
 //! OUTPUT.jsonl THREADS. Each input line is an identifier, a tab and a SMILES.
 //! This is a scientific development check, not a routine CI or release gate.
 
-use kekule::perception::{Perceived, Perception};
+use kekule::perception::Perception;
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::standardization::{
     standardize_with, StandardizationOptions, StandardizationStep as Step,
@@ -177,10 +177,8 @@ fn standard_forms(source: &str) -> Observed {
         for part in standard.topology.molecules() {
             let (molecule, _) = part.to_topology();
             let perception = Perception::of(&molecule)?;
-            let written = smiles::write_with(
-                Perceived::new(&molecule, &perception)?,
-                &SmilesWriteOptions::canonical(),
-            )?;
+            let written =
+                smiles::write_with((&molecule, &perception), &SmilesWriteOptions::canonical())?;
             // Radicals follow in an extension that RDKit does not write.
             let plain = written.split(' ').next().unwrap_or_default();
             parts.push(plain.to_owned());

@@ -1,5 +1,6 @@
 use kekule_chem::stereo::cleanup::prune_ineligible_stereo;
 use kekule_core::diagnostics::EditErrorKind;
+use kekule_core::topology::Rewrite;
 use kekule_core::topology::{AtomIndex, BondIndex, PrunedStereo, Topology};
 
 use kekule_core::{
@@ -10,7 +11,7 @@ use kekule_core::{
     },
 };
 
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 
 fn molecule(text: &str) -> Topology {
     kekule_chem::smiles::read(text).unwrap()
@@ -185,7 +186,7 @@ fn bond_edits_prune_exactly_the_stereo_they_invalidate() {
             .add_bond(AtomIndex::new(anchor), oxygen, BondOrder::Single)
             .unwrap();
         if let Some(bond) = deleted {
-            editor.delete_bond(BondIndex::new(bond)).unwrap();
+            editor.remove_bond(BondIndex::new(bond)).unwrap();
         }
         let row = format!("bond to {anchor}, delete {deleted:?}");
         let expected = pruned(&source, expected);
@@ -242,9 +243,9 @@ fn ring_bond_deletion_prunes_invalid_carriers_and_preserves_unrelated_stereo_gro
     for batch in [false, true] {
         let mut editor = source.edit();
         if batch {
-            editor.delete_bonds([removed]).unwrap();
+            editor.remove_bonds([removed]).unwrap();
         } else {
-            editor.delete_bond(removed).unwrap();
+            editor.remove_bond(removed).unwrap();
         }
         assert!(editor.stereo_element(elements[0]).is_none());
         assert_eq!(editor.pruned_stereo(), pruned(&source, [elements[0]]));
@@ -281,7 +282,7 @@ fn ring_bond_deletion_prunes_invalid_carriers_and_preserves_unrelated_stereo_gro
 #[test]
 fn checked_stereo_boundaries_reject_nonadjacent_carriers_transactionally() {
     let mut axis = molecule("FCCF").into_editor();
-    let atoms = axis.atom_ids().collect::<Vec<_>>();
+    let atoms = axis.atom_indices().collect::<Vec<_>>();
     axis.add_stereo_element(StereoElement::new(StereoElementKind::Axis(
         AxisStereo::new(
             axis.bond_between(atoms[1], atoms[2]).unwrap(),
@@ -376,7 +377,7 @@ fn constructed_stereo_values_are_validated_after_their_fields_change() {
 fn canonical(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
     kekule_chem::smiles::write_with(
-        Perceived::new(molecule, &perception).unwrap(),
+        (molecule, &perception),
         &kekule_chem::smiles::SmilesWriteOptions::canonical(),
     )
     .unwrap()
@@ -705,7 +706,7 @@ fn opening_an_aziridine_prunes_its_nitrogen_center() {
         .bond_between(AtomIndex::new(2), AtomIndex::new(3))
         .unwrap();
     let mut editor = source.edit();
-    editor.delete_bond(ring).unwrap();
+    editor.remove_bond(ring).unwrap();
     prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
@@ -786,7 +787,7 @@ fn restated_after_deletion(text: &str, deleted: u32) -> Topology {
         .into_iter()
         .map(|id| (id, editor.remove_stereo_element(id).unwrap()))
         .collect();
-    editor.delete_atom(AtomIndex::new(deleted)).unwrap();
+    editor.remove_atom(AtomIndex::new(deleted)).unwrap();
     let mut renamed = std::collections::BTreeMap::new();
     for (old, element) in elements {
         let element = StereoElement::new(element.kind);
@@ -806,7 +807,7 @@ fn symmetry_cleanup_removes_a_center_an_edit_made_symmetric() {
     // edit's own check prunes it, and cleanup removes the same center stated
     // again after the edit.
     let mut editor = molecule("CCC[C@H](O)CC").edit();
-    editor.delete_atom(AtomIndex::new(0)).unwrap();
+    editor.remove_atom(AtomIndex::new(0)).unwrap();
     let asserted = editor
         .stereo_elements()
         .map(|(_, element)| match &element.kind {
@@ -823,7 +824,11 @@ fn symmetry_cleanup_removes_a_center_an_edit_made_symmetric() {
     let restated = restated_after_deletion("CCC[C@H](O)CC", 0);
     let asserted = restated.stereo_element_ids().collect::<Vec<_>>();
     assert_eq!(asserted.len(), 1);
-    let (cleaned, _, report) = kekule_chem::stereo::cleanup::cleanup_stereo(&restated).unwrap();
+    let Rewrite {
+        topology: cleaned,
+        report,
+        ..
+    } = kekule_chem::stereo::cleanup::cleanup_stereo(&restated).unwrap();
 
     assert_eq!(report.removed_elements, asserted);
     assert_eq!(report.unclassified_elements, []);
@@ -849,7 +854,11 @@ fn symmetry_cleanup_keeps_a_group_without_its_redundant_member() {
             })
             .map(|(_, element)| element.kind.clone())
             .unwrap();
-        let (cleaned, _, report) = kekule_chem::stereo::cleanup::cleanup_stereo(&source).unwrap();
+        let Rewrite {
+            topology: cleaned,
+            report,
+            ..
+        } = kekule_chem::stereo::cleanup::cleanup_stereo(&source).unwrap();
 
         assert_eq!(report.removed_elements.len(), 1, "{tag}");
         let elements = cleaned.stereo_elements().collect::<Vec<_>>();
@@ -956,7 +965,7 @@ fn edits_prune_a_center_their_symmetry_removes_however_far() {
                 .set_isotope(None);
         }),
         ("[2H]C[C@H](C)O", "D deleted", |editor| {
-            editor.delete_atom(AtomIndex::new(0)).unwrap();
+            editor.remove_atom(AtomIndex::new(0)).unwrap();
         }),
         ("[2H]C[C@H](C)O", "D replaced by H", |editor| {
             editor
@@ -1164,7 +1173,7 @@ fn a_deleted_substituent_hands_its_place_to_the_hydrogen_it_leaves() {
         ("fixed", &fixed, Some(Fixed(1))),
     ] {
         let mut editor = source.edit();
-        editor.delete_atom(AtomIndex::new(2)).unwrap();
+        editor.remove_atom(AtomIndex::new(2)).unwrap();
         if let Some(count) = count {
             editor
                 .atom_mut(AtomIndex::new(1))
@@ -1177,7 +1186,7 @@ fn a_deleted_substituent_hands_its_place_to_the_hydrogen_it_leaves() {
         assert_eq!(canonical(&editor.finish().unwrap().0), expected, "{name}");
     }
     let mut editor = fixed.edit();
-    editor.delete_atom(AtomIndex::new(2)).unwrap();
+    editor.remove_atom(AtomIndex::new(2)).unwrap();
     assert_eq!(
         editor.atom(AtomIndex::new(1)).unwrap().hydrogens(),
         Fixed(1)
@@ -1194,8 +1203,8 @@ fn a_deleted_substituent_hands_its_place_to_the_hydrogen_it_leaves() {
         pruned(&fixed, [StereoElementId::new(0)])
     );
     let mut editor = inferred.edit();
-    editor.delete_atom(AtomIndex::new(2)).unwrap();
-    editor.delete_atom(AtomIndex::new(3)).unwrap();
+    editor.remove_atom(AtomIndex::new(2)).unwrap();
+    editor.remove_atom(AtomIndex::new(3)).unwrap();
     prune_ineligible_stereo(&mut editor);
     assert_eq!(
         editor.take_pruned_stereo(),
@@ -1414,13 +1423,17 @@ fn a_cutting_subset_keeps_a_degenerate_center_for_cleanup_to_remove() {
     let plan = plan_stereo_cleanup(&subset, &Default::default()).unwrap();
     assert_eq!(plan.removed_elements, [id]);
     assert!(plan.unclassified_elements.is_empty());
-    let (cleaned, _, report) = cleanup_stereo(&subset).unwrap();
+    let Rewrite {
+        topology: cleaned,
+        report,
+        ..
+    } = cleanup_stereo(&subset).unwrap();
     assert_eq!(report, plan);
     assert_eq!(cleaned.stereo_elements().count(), 0);
 
     let canonical = |topology: &Topology| {
         let perception = Perception::of(topology).unwrap();
-        let perceived = Perceived::new(topology, &perception).unwrap();
+        let perceived = (topology, &perception);
         kekule_chem::smiles::write_with(perceived, &SmilesWriteOptions::canonical()).unwrap()
     };
     assert_eq!(canonical(&cleaned), canonical(&molecule("CC(C)O")));

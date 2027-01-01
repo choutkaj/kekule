@@ -73,7 +73,7 @@ fn chain() -> Structure {
 fn ids(structure: &Structure) -> [AtomIndex; 4] {
     structure
         .topology()
-        .atom_ids()
+        .atom_indices()
         .collect::<Vec<_>>()
         .try_into()
         .unwrap()
@@ -103,7 +103,7 @@ fn distance_moves_entire_branched_fragment_and_preserves_other_instances() {
             Point3::new(3.0, 4.0, 5.0),
         ],
     );
-    let atoms = structure.topology().atom_ids().collect::<Vec<_>>();
+    let atoms = structure.topology().atom_indices().collect::<Vec<_>>();
     let baseline = structure.clone();
     let edit = DistanceEdit::new(structure.shared_topology(), [atoms[0], atoms[1]]).unwrap();
     assert_eq!(edit.moving_atoms().indices(), &atoms[1..4]);
@@ -111,10 +111,7 @@ fn distance_moves_entire_branched_fragment_and_preserves_other_instances() {
     structure
         .set_distance(atoms[0], atoms[1], Length::from_angstrom(15.0))
         .unwrap();
-    close(
-        edit.measure(structure.as_structure_view()).unwrap().as_nm(),
-        1.5,
-    );
+    close(edit.measure(&structure).unwrap().as_nm(), 1.5);
     for &atom in &atoms[1..4] {
         close_point(
             point(&structure, atom),
@@ -141,12 +138,7 @@ fn angle_moves_fragment_rigidly_and_reversal_moves_opposite_side() {
         structure
             .set_angle(a, b, c, Angle::from_degrees(target))
             .unwrap();
-        close(
-            edit.measure(structure.as_structure_view())
-                .unwrap()
-                .as_degrees(),
-            target,
-        );
+        close(edit.measure(&structure).unwrap().as_degrees(), target);
         assert_eq!(point(&structure, a), point(&baseline, a));
         assert_eq!(point(&structure, b), point(&baseline, b));
         close(
@@ -197,10 +189,7 @@ fn rings_reject_automatic_edits_but_explicit_edits_can_deform_them() {
         assert_eq!(point(&ring, atom), point(&baseline, atom));
     }
     close((point(&ring, d) - point(&ring, a)).norm(), 3.0_f64.sqrt());
-    close(
-        edit.measure(ring.as_structure_view()).unwrap().as_degrees(),
-        90.0,
-    );
+    close(edit.measure(&ring).unwrap().as_degrees(), 90.0);
 }
 
 #[test]
@@ -225,24 +214,12 @@ fn explicit_distance_and_angle_allow_disconnected_atoms_and_keep_pivots() {
     for atom in [a, b, d] {
         assert_eq!(point(&structure, atom), point(&baseline, atom));
     }
-    close(
-        angle
-            .measure(structure.as_structure_view())
-            .unwrap()
-            .as_degrees(),
-        45.0,
-    );
+    close(angle.measure(&structure).unwrap().as_degrees(), 45.0);
     let distance = DistanceEdit::with_moving_atoms(topology.clone(), [a, c], &moving).unwrap();
     distance
         .apply(&mut structure, Length::from_nm(2.0))
         .unwrap();
-    close(
-        distance
-            .measure(structure.as_structure_view())
-            .unwrap()
-            .as_nm(),
-        2.0,
-    );
+    close(distance.measure(&structure).unwrap().as_nm(), 2.0);
     assert_ne!(point(&structure, b), point(&baseline, b));
     assert_eq!(point(&structure, d), point(&baseline, d));
 }
@@ -255,7 +232,7 @@ fn prepared_edits_reject_independently_equal_topologies_atomically() {
     let mut other = chain();
     let baseline = other.clone();
     assert_eq!(
-        described_result(edit.measure(other.as_structure_view())),
+        described_result(edit.measure(&other)),
         Err(coordinate_error(Kind::TopologyMismatch(
             TopologyMismatch::Structure
         )))
@@ -344,7 +321,7 @@ fn finite_but_unachievable_distance_returns_numerical_failure() {
     );
     let [a, b] = structure
         .topology()
-        .atom_ids()
+        .atom_indices()
         .collect::<Vec<_>>()
         .try_into()
         .unwrap();
@@ -506,7 +483,7 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
             .unwrap();
         close(
             kekule_core::structure::measure::distance(
-                structure.as_structure_view(),
+                &structure,
                 b,
                 c,
                 kekule_core::structure::measure::ConnectivityCheck::Unrestricted,
@@ -521,7 +498,7 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
             .unwrap();
         close(
             kekule_core::structure::measure::angle(
-                structure.as_structure_view(),
+                &structure,
                 a,
                 b,
                 c,
@@ -536,7 +513,7 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
             .unwrap();
         close(
             kekule_core::structure::measure::dihedral(
-                structure.as_structure_view(),
+                &structure,
                 a,
                 b,
                 c,
@@ -574,7 +551,7 @@ fn preparation_validates_references_connectivity_and_selections() {
         coordinate_error(Kind::NotBonded { a: b, b: d })
     );
     let larger = fixture("CCCCC", &[Point3::origin(); 5]);
-    let invalid = larger.topology().atom_ids().nth(4).unwrap();
+    let invalid = larger.topology().atom_indices().nth(4).unwrap();
     assert_eq!(
         described(&DistanceEdit::new(topology.clone(), [a, invalid]).unwrap_err()),
         coordinate_error(Kind::MissingAtom(invalid))
@@ -721,7 +698,7 @@ fn prepared_selection_is_a_snapshot_and_repeated_definitions_stay_independent() 
     )
     .unwrap();
     let topology = structure.shared_topology();
-    let atoms = structure.topology().atom_ids().collect::<Vec<_>>();
+    let atoms = structure.topology().atom_indices().collect::<Vec<_>>();
     let [a, b, c, d] = atoms[..4].try_into().unwrap();
     let mut moving = AtomSelection::from_atoms(topology.clone(), [d]).unwrap();
     let edit = DihedralEdit::with_moving_atoms(topology.clone(), [a, b, c, d], &moving).unwrap();

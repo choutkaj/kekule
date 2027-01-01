@@ -12,7 +12,7 @@ use kekule_core::{
 
 use kekule_chem::{
     perception::Perception,
-    substructure::PreparedTopologyTarget,
+    substructure::PreparedTarget,
     {smarts, smiles},
 };
 
@@ -24,7 +24,7 @@ fn topology() -> Arc<Topology> {
 fn atoms(top: &Arc<Topology>, mask: u32) -> AtomSelection {
     AtomSelection::from_atoms(
         Arc::clone(top),
-        top.atom_ids()
+        top.atom_indices()
             .enumerate()
             .filter(|(index, _)| mask & (1 << index) != 0)
             .map(|(_, id)| id),
@@ -35,7 +35,7 @@ fn atoms(top: &Arc<Topology>, mask: u32) -> AtomSelection {
 fn bonds(top: &Arc<Topology>, mask: u32) -> BondSelection {
     BondSelection::from_bonds(
         Arc::clone(top),
-        top.bond_ids()
+        top.bond_indices()
             .enumerate()
             .filter(|(index, _)| mask & (1 << index) != 0)
             .map(|(_, id)| id),
@@ -83,8 +83,8 @@ fn set_algebra_matches_independent_bitset_oracle() {
 #[test]
 fn construction_and_click_mutations_validate_sort_and_deduplicate() {
     let top = topology();
-    let a = top.atom_ids().collect::<Vec<_>>();
-    let b = top.bond_ids().collect::<Vec<_>>();
+    let a = top.atom_indices().collect::<Vec<_>>();
+    let b = top.bond_indices().collect::<Vec<_>>();
     let mut selected = AtomSelection::empty(Arc::clone(&top));
     let mut selected_bonds = BondSelection::empty(Arc::clone(&top));
     assert!(selected.is_empty());
@@ -334,7 +334,7 @@ fn bond_endpoint_rules_keep_molecules_distinct_and_cover_boundary_edges() {
 #[test]
 fn bond_to_atom_round_trip_may_add_unselected_ring_bonds() {
     let top = Arc::new(smiles::read("C1CC1").unwrap());
-    let selected = BondSelection::from_bonds(Arc::clone(&top), top.bond_ids().take(2)).unwrap();
+    let selected = BondSelection::from_bonds(Arc::clone(&top), top.bond_indices().take(2)).unwrap();
     assert_eq!(selected.len(), 2);
     assert_eq!(selected.to_atoms().len(), 3);
     assert_eq!(
@@ -406,22 +406,21 @@ fn topology_query_match_conversion_checks_provenance_before_selecting() {
     let top = topology();
     let perception = Perception::of(&top).unwrap();
     let query = smarts::parse("[#6]=[#8]").unwrap();
-    let matches = PreparedTopologyTarget::new(&top, &perception)
+    let matches = PreparedTarget::new(&top, &perception)
         .unwrap()
         .all(&query)
         .unwrap();
     assert_eq!(
-        kekule_chem::substructure::selection_of_topology_matches(Arc::clone(&top), &matches)
-            .unwrap(),
+        kekule_chem::substructure::selection_of_matches(Arc::clone(&top), &matches).unwrap(),
         atoms(&top, 0b110110)
     );
     assert_eq!(
-        kekule_chem::substructure::selection_of_topology_matches(Arc::clone(&top), &[]).unwrap(),
+        kekule_chem::substructure::selection_of_matches(Arc::clone(&top), &[]).unwrap(),
         AtomSelection::empty(Arc::clone(&top))
     );
     let foreign = topology();
     assert_eq!(
-        edit_result(kekule_chem::substructure::selection_of_topology_matches(
+        edit_result(kekule_chem::substructure::selection_of_matches(
             Arc::clone(&foreign),
             &matches
         )),
@@ -445,7 +444,7 @@ fn all_selects_every_atom_across_copies_of_a_unique_molecule_and_binds_the_layou
     );
     assert_eq!(
         all,
-        AtomSelection::from_atoms(Arc::clone(&topology), topology.atom_ids()).unwrap()
+        AtomSelection::from_atoms(Arc::clone(&topology), topology.atom_indices()).unwrap()
     );
     assert!(std::ptr::eq(all.topology(), topology.as_ref()));
     assert!(all.ensure_compatible(&topology).is_ok());
@@ -477,7 +476,7 @@ fn indices_masks_and_ranges_round_trip() {
             .collect::<Vec<_>>();
         let expected = AtomSelection::from_atoms(
             Arc::clone(&top),
-            top.atom_ids()
+            top.atom_indices()
                 .filter(|atom| raw.contains(&(atom.index() as u32))),
         )
         .unwrap();

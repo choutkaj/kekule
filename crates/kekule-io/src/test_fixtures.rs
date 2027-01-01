@@ -16,13 +16,6 @@ use kekule_core::structure::Positions;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use std::sync::Arc;
 
-/// The typed detail of a failed format operation.
-pub(crate) fn error_detail<T>(
-    result: Result<T, kekule_core::diagnostics::FormatError>,
-) -> Option<kekule_core::diagnostics::FormatErrorDetail> {
-    result.err()?.detail().cloned()
-}
-
 /// The mmCIF writer issue of a failed format operation.
 pub(crate) fn mmcif_issue<T>(
     result: Result<T, kekule_core::diagnostics::FormatError>,

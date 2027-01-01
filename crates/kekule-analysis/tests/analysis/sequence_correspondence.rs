@@ -1,6 +1,7 @@
 //! Atom pairs between different proteins: by aligned sequences, and the
 //! residue-name guard of label pairs.
 
+use kekule_core::topology::ResidueLabels;
 use std::sync::Arc;
 
 use kekule_analysis::alignment::{
@@ -217,7 +218,12 @@ fn carbons(names: &[&str], atoms_in_second: usize) -> Arc<Topology> {
     for (index, name) in names.iter().enumerate() {
         let number = index as i32 + 1;
         let residue = editor
-            .add_residue(chain, *name, Some(number), Some(number.to_string()), None)
+            .add_residue(
+                chain,
+                ResidueLabels::new(*name)
+                    .with_label_seq_id(number)
+                    .with_author_seq_id(number.to_string()),
+            )
             .unwrap();
         let atoms = if number == 2 { atoms_in_second } else { 1 };
         for _ in 0..atoms {
@@ -334,7 +340,7 @@ fn abl_superposes_onto_src_by_sequence() {
     assert_eq!(partner(382), (405, "PHE".to_owned()));
     assert_eq!(partner(383), (406, "GLY".to_owned()));
 
-    let pruned = fit_pruned(abl.as_structure_view(), src.as_structure_view(), &paired).unwrap();
+    let pruned = fit_pruned(&abl, &src, &paired).unwrap();
     let kept = pruned.kept_pairs.len();
     let total = pruned.pair_count;
     let rmsd = pruned.alignment.rmsd.as_angstrom();

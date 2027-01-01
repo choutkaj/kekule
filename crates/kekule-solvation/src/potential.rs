@@ -136,7 +136,7 @@ impl AlpbPotential {
             .expect("every unique molecule has one type per atom");
         let values = types
             .iter()
-            .zip(topology.atom_ids())
+            .zip(topology.atom_indices())
             .map(|(atom_type, atom)| {
                 parameters.resolve(atom_type).ok_or_else(|| {
                     SolvationError::from(SolvationErrorKind::MissingParameter {
@@ -182,10 +182,11 @@ impl AlpbPotential {
     /// # Errors
     ///
     /// As [`Potential::evaluate`].
-    pub fn evaluate_components(
+    pub fn evaluate_components<'v>(
         &self,
-        structure: StructureView<'_>,
+        structure: impl Into<StructureView<'v>>,
     ) -> Result<Vec<ComponentEvaluation>, EvaluationError> {
+        let structure = structure.into();
         check_structure(&self.topology, structure)?;
         let mut gradients: [Vec<Vector3>; TERMS] =
             std::array::from_fn(|_| vec![Vector3::zero(); structure.atom_count()]);

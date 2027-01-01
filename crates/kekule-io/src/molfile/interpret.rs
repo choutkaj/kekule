@@ -7,6 +7,7 @@ use kekule_core::diagnostics::{
     CapacityExceeded, Count, Countable, DiagnosticKind, Format, FormatError, Issue, Severity,
     SourceLocation,
 };
+use kekule_core::topology::ResidueLabels;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::num::{NonZeroU16, NonZeroU32};
@@ -251,7 +252,7 @@ fn assign_implicit_charges(
     document: &MolfileDocument,
 ) -> BTreeMap<AtomIndex, Vec<ImplicitCharge>> {
     let atoms = editor
-        .atom_ids()
+        .atom_indices()
         .zip(document.atoms().iter().map(MolfileAtom::location))
         .collect::<Vec<_>>();
     let mut found = BTreeMap::<AtomIndex, Vec<ImplicitCharge>>::new();
@@ -807,10 +808,9 @@ fn add_synthetic_hierarchy(editor: &mut TopologyEditor) -> Result<(), FormatErro
         let residue = editor
             .add_residue(
                 chain,
-                "UNL",
-                Some(sequence),
-                Some(sequence.to_string()),
-                None,
+                ResidueLabels::new("UNL")
+                    .with_label_seq_id(sequence)
+                    .with_author_seq_id(sequence.to_string()),
             )
             .map_err(chemistry)?;
         for atom in atoms {
@@ -824,7 +824,7 @@ fn add_synthetic_hierarchy(editor: &mut TopologyEditor) -> Result<(), FormatErro
 
 /// Interprets a document: its graph, its stereo marks and parities, and the
 /// configurations its 3D coordinates specify, leaving explicitly unknown ones
-/// unknown. No perception is computed for the result. A valence outside the
+/// unknown. A valence outside the
 /// coordinate-stereo model keeps the graph and is reported.
 pub(crate) fn interpret_molfile_document(
     document: &MolfileDocument,
@@ -859,7 +859,7 @@ pub(crate) fn interpret_molfile_document(
         .map(|bond| bond.location())
         .collect::<Vec<_>>();
     let atom_cfg = editor
-        .atom_ids()
+        .atom_indices()
         .zip(document.atoms())
         .filter_map(|(id, atom)| atom.parity.map(|parity| (id, parity, atom.location)))
         .collect::<Vec<_>>();
@@ -920,7 +920,7 @@ pub(crate) fn interpret_molfile_document(
         )?);
     // Coordinates specify the configurations of a conformation, so only a
     // drawing's wedges and parities depend on the chiral flag.
-    let drawing = molfile_coordinates_are_flat(&molfile_points(editor.atom_ids(), &geometry)?);
+    let drawing = molfile_coordinates_are_flat(&molfile_points(editor.atom_indices(), &geometry)?);
     let (inferred, unsupported_valence) =
         match molfile_coordinate_stereo(working_topology(&mut editor), &geometry)? {
             Ok(inferred) => (inferred, None),
@@ -1074,11 +1074,11 @@ pub(crate) fn interpret_molfile_document(
         }
     }
     let atom_lines = topology
-        .atom_ids()
+        .atom_indices()
         .map(|atom| atom_lines[atom.index()])
         .collect();
     let bond_lines = topology
-        .bond_ids()
+        .bond_indices()
         .map(|bond| bond_lines[bond.index()])
         .collect();
     let issues = warnings
@@ -1371,7 +1371,7 @@ pub(super) fn molfile_coordinate_double_bonds(
     molecule: &Topology,
     geometry: &dyn kekule_chem::stereo::marks::AtomPositionSource,
 ) -> Result<Option<BTreeSet<BondIndex>>, FormatError> {
-    let flat = molfile_coordinates_are_flat(&molfile_points(molecule.atom_ids(), geometry)?);
+    let flat = molfile_coordinates_are_flat(&molfile_points(molecule.atom_indices(), geometry)?);
     match kekule_chem::stereo::cleanup::locally_eligible_double_bonds(molecule) {
         Ok(bonds) => Ok(Some(bonds)),
         Err(error) if invalid_valence(&error).is_some() => Ok(None),
@@ -1393,7 +1393,7 @@ pub(super) fn molfile_coordinate_stereo(
     molecule: &Topology,
     geometry: &dyn kekule_chem::stereo::marks::AtomPositionSource,
 ) -> Result<Result<Vec<StereoElement>, ChemistryError>, FormatError> {
-    let points = molfile_points(molecule.atom_ids(), geometry)?;
+    let points = molfile_points(molecule.atom_indices(), geometry)?;
     if molfile_coordinates_are_flat(&points) {
         return Ok(Ok(Vec::new()));
     }

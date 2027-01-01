@@ -285,7 +285,7 @@ fn unsupported_structures_are_rejected() {
     periodic.geometry_mut().set_cell(Some(cell));
     assert!(matches!(
         potential
-            .evaluate_components(periodic.as_structure_view())
+            .evaluate_components(&periodic)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     ));

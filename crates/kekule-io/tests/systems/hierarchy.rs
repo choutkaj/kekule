@@ -1,4 +1,5 @@
 use kekule_core::molecule::{Atom, Element};
+use kekule_core::topology::ResidueLabels;
 use kekule_core::topology::{
     AtomIndex, ChainIndex, ChainView, HierarchyIdKind, MoleculeClass, ResidueIndex, ResidueView,
     TopologyEditor,
@@ -14,7 +15,7 @@ fn hierarchy_views_read_what_the_editor_staged() {
     let carbon = editor.add_atom(atom("C")).unwrap();
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor
-        .add_residue(chain, "GLY", Some(1), None, None)
+        .add_residue(chain, ResidueLabels::new("GLY").with_label_seq_id(1))
         .unwrap();
     editor.set_atom_residue(carbon, Some(residue)).unwrap();
     assert_eq!(
@@ -62,7 +63,7 @@ fn editor_hierarchy_membership_stays_aligned_during_bulk_assembly_and_membership
     let mut atoms = Vec::new();
     for _ in 0..512 {
         let oxygen = editor.add_atom(atom("O")).unwrap();
-        let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
+        let residue = editor.add_residue(chain, "HOH").unwrap();
         editor.set_atom_residue(oxygen, Some(residue)).unwrap();
         atoms.push(oxygen);
         residues.push(residue);
@@ -86,7 +87,7 @@ fn editor_hierarchy_membership_stays_aligned_during_bulk_assembly_and_membership
     assert_eq!(topology.atom_count(), 512);
     let placed = |topology: &kekule_core::topology::Topology| {
         topology
-            .atom_ids()
+            .atom_indices()
             .filter(|&atom| topology.residue_of(atom).is_some())
             .count()
     };
@@ -101,7 +102,7 @@ fn editor_hierarchy_membership_stays_aligned_during_bulk_assembly_and_membership
     );
     let mut imported = topology.edit();
     let first_placed = topology
-        .atom_ids()
+        .atom_indices()
         .find(|&atom| topology.residue_of(atom).is_some())
         .unwrap();
     imported.set_atom_residue(first_placed, None).unwrap();
@@ -153,7 +154,7 @@ fn hierarchy_walks_over_a_million_atoms_cost_what_they_return() {
         }),
         ("atoms with a residue", &|| {
             topology
-                .atom_ids()
+                .atom_indices()
                 .filter(|&atom| topology.residue_of(atom).is_some())
                 .count()
         }),
@@ -165,7 +166,7 @@ fn hierarchy_walks_over_a_million_atoms_cost_what_they_return() {
         }),
         ("residue of every atom", &|| {
             topology
-                .atom_ids()
+                .atom_indices()
                 .filter_map(|atom| topology.residue_of(atom))
                 .map(|residue| residue.index().index())
                 .sum()

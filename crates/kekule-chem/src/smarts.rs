@@ -12,7 +12,7 @@
 //! let succinic_acid = smiles::read("OC(=O)CCC(=O)O")?;
 //! let perception = kekule::perception::Perception::of(&succinic_acid)?;
 //! let carboxylic_acid = smarts::parse("C(=O)[OX2H1]")?;
-//! let target = PreparedTarget::new(kekule::perception::Perceived::new(&succinic_acid, &perception)?);
+//! let target = PreparedTarget::new(&succinic_acid, &perception)?;
 //! let matches = target.all(&carboxylic_acid)?;
 //! assert_eq!(matches.len(), 2);
 //! # Ok::<(), Box<dyn std::error::Error>>(())

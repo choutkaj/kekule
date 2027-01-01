@@ -73,7 +73,7 @@ fn read_pdb(text: &str) -> StructureInterpretation {
 fn charge(result: &StructureInterpretation, component: &str, name: &str) -> i8 {
     let topology = result.topology();
     let atom = topology
-        .atom_ids()
+        .atom_indices()
         .find(|&atom| {
             let source = result.provenance().atom(atom).unwrap();
             source.component_id() == component && source.atom_name() == name

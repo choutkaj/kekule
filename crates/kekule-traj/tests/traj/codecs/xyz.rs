@@ -1058,8 +1058,7 @@ fn xyz_writer_reads_inferred_hydrogens_from_its_perception() {
     let (perceived_text, perceived) = write(Some(&perception)).unwrap();
     assert_eq!(perceived.omissions, omissions(2));
     assert_eq!(perceived_text, text);
-    let mut source = XyzSource::structure(&acetaldehyde);
-    source.perception = Some(&perception);
+    let source = XyzSource::structure(&acetaldehyde).with_perception(&perception);
     let (structure_text, structure_report) = kekule::xyz::write(source).unwrap();
     assert_eq!((structure_text, structure_report), (text, perceived));
 
@@ -1080,8 +1079,7 @@ fn xyz_writer_reads_inferred_hydrogens_from_its_perception() {
         Some(TrajectoryIoErrorKind::InvalidFrame)
     );
     assert_eq!(error.operation(), Some(TrajectoryIoOperation::Open));
-    let mut source = XyzSource::structure(&acetaldehyde);
-    source.perception = Some(&foreign);
+    let source = XyzSource::structure(&acetaldehyde).with_perception(&foreign);
     let structure_error = kekule::xyz::write(source).unwrap_err();
     assert_eq!(structure_error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(

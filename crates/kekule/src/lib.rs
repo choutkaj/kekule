@@ -7,9 +7,7 @@
 //!
 //! - [`topology::Topology`] is the represented chemistry of a system: atoms,
 //!   bonds, represented stereo, an optional residue and chain hierarchy,
-//!   and topology properties; a [`perception::Perception`] is a value beside
-//!   it, never inside it. A SMILES
-//!   string, a salt, and a solvated protein are each one topology. Atoms and
+//!   and topology properties. A SMILES string, a salt, and a solvated protein are each one topology. Atoms and
 //!   bonds are addressed by dense index.
 //! - [`topology::Molecule`] is a borrowed view of one connected component of
 //!   a topology. Molecules are derived, never stored:
@@ -122,9 +120,23 @@ pub use kekule_analysis::alignment;
 pub use kekule_core::fixed_u32_id;
 
 pub mod assembly {
-    //! Biological assemblies: the items of [`kekule_io::assembly`] and
-    //! [`kekule_analysis::assembly`], re-exported here by name. Those modules
-    //! document them.
+    //! Biological assemblies: the copies of chains that make the molecule at work,
+    //! such as a dimer or a virus capsid.
+    //!
+    //! An mmCIF or PDB file states its [`Assembly`] definitions, which
+    //! [`StructureProvenance::assemblies`](crate::provenance::StructureProvenance::assemblies)
+    //! lists. [`assemble`] builds one from the structure they were read with.
+    //!
+    //! ```no_run
+    //! use kekule::{assembly::assemble, mmcif};
+    //!
+    //! let read = mmcif::parse(&std::fs::read_to_string("entry.cif")?)?.interpret()?;
+    //! for assembly in read.provenance().assemblies() {
+    //!     let built = assemble(assembly, read.structure())?;
+    //!     println!("{}: {} atoms", assembly.id(), built.structure().atom_count());
+    //! }
+    //! # Ok::<(), Box<dyn std::error::Error>>(())
+    //! ```
 
     pub use kekule_analysis::assembly::{
         assemble, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyReport,
@@ -141,10 +153,22 @@ pub use kekule_core::crystal;
 pub use kekule_io::components;
 
 pub mod diagnostics {
-    //! Errors, reports, cancellation and progress: the items of
-    //! [`kekule_core::diagnostics`], [`kekule_chem::diagnostics`], and
-    //! [`kekule_analysis::diagnostics`], re-exported here by name. Those
-    //! modules document them.
+    //! Errors, reports, cancellation and progress.
+    //!
+    //! Each area has one error type with a `kind()` to match on: [`FormatError`]
+    //! for reading and writing, [`ChemistryError`] for perception and chemistry,
+    //! [`EditError`] for edits of a topology or structure, [`GeometryError`] for
+    //! coordinates, and [`AnalysisError`] for alignment, building and analysis. The
+    //! `Display` text is the message, and `source()` is the cause. Reports, such as
+    //! [`WriteReport`], list what an operation that succeeded left out.
+    //!
+    //! ```
+    //! use kekule::diagnostics::{DiagnosticKind, FormatStage};
+    //!
+    //! let error = kekule::smiles::read("C1CC").unwrap_err();
+    //! assert_eq!(error.stage(), FormatStage::Parse);
+    //! assert_eq!(error.kind(), DiagnosticKind::Syntax);
+    //! ```
 
     pub use kekule_analysis::diagnostics::{AnalysisError, AnalysisErrorKind};
     pub use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
@@ -166,15 +190,26 @@ pub mod diagnostics {
 pub use kekule_analysis::dssp;
 
 pub mod formats {
-    //! What structure readers share: the items of [`kekule_io::formats`] and
-    //! [`kekule_native::formats`], re-exported here by name. Those modules
-    //! document them.
+    //! What the mmCIF and PDB readers share, and detection of a file's format.
+    //!
+    //! [`detect_structure_format`] names the format of a file from its name and
+    //! content. [`StructureInterpretOptions`] choose the coordinate model, the
+    //! alternate locations and the source of bonds, and a
+    //! [`StructureInterpretation`] holds the structure with its provenance and a
+    //! report of what was decided.
+    //!
+    //! ```
+    //! use kekule::formats::{detect_structure_format, StructureFormat};
+    //!
+    //! let text = "HEADER    HYDROLASE\nATOM      1  N   GLY A   1      0.000   0.000   0.000  1.00  0.00           N\n";
+    //! assert_eq!(detect_structure_format("", text.as_bytes()), Some(StructureFormat::Pdb));
+    //! ```
 
     pub use kekule_io::formats::{
-        AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
-        AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector,
-        ConnectivityOptions, CoordinationReading, EntityMetadataPolicy, ModelSelection,
-        SourceResidueId, SourceResiduePosition, StructureInterpretOptions, StructureInterpretation,
+        AltLocDecision, AltLocPolicy, AltLocResidue, AltLocSelection, AltLocSelectionReason,
+        BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions,
+        CoordinationReading, EntityMetadataPolicy, ModelSelection, SourceResidueId,
+        SourceResiduePosition, StructureInterpretOptions, StructureInterpretation,
         StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
         UnknownElementPolicy,
     };
@@ -182,16 +217,29 @@ pub mod formats {
 }
 
 pub mod hydrogens {
-    //! Implicit and explicit hydrogens: the items of [`kekule_core::hydrogens`]
-    //! and [`kekule_chem::hydrogens`], re-exported here by name. Those modules
-    //! document them.
+    //! Turning implicit hydrogens into atoms and back.
+    //!
+    //! [`add_hydrogens`] makes every implicit hydrogen an atom, and
+    //! [`remove_hydrogens`] folds hydrogen atoms into their parents' counts. Both
+    //! edit the topology in place, read hydrogen counts from its perception, and
+    //! keep the protonation. The perception describes the topology before the edit,
+    //! so compute another one after it.
+    //!
+    //! ```
+    //! use kekule::{hydrogens::add_hydrogens, perception::Perception, smiles};
+    //!
+    //! let mut ethanol = smiles::read("CCO")?;
+    //! let perception = Perception::of(&ethanol)?;
+    //! add_hydrogens(&mut ethanol, &perception)?;
+    //! assert_eq!(ethanol.atom_count(), 9);
+    //! # Ok::<(), Box<dyn std::error::Error>>(())
+    //! ```
 
     pub use kekule_chem::hydrogens::{
         add_hydrogens, add_hydrogens_with, remove_hydrogens, AddHydrogensOptions,
         AddHydrogensReport, AddHydrogensScope, AddedHydrogen,
     };
     pub use kekule_core::hydrogens::{
-        removable_hydrogen, stereo_hydrogen_is_collapsible, stereo_hydrogen_parents,
         AddedHydrogenOrigin, HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen,
         RetainedHydrogen, RetainedHydrogenReason,
     };
@@ -215,9 +263,20 @@ pub use kekule_io::sdf;
 pub use kekule_native::native;
 
 pub mod sequence {
-    //! Residue codes and chain sequences: the items of [`kekule_io::sequence`]
-    //! and [`kekule_analysis::sequence`], re-exported here by name. Those
-    //! modules document them.
+    //! One-letter codes of residues, sequences of chains, and their alignment.
+    //!
+    //! [`chain_sequences`] gives the sequence of each polymer chain of a topology,
+    //! [`component_code`] the letter of one chemical component, and [`align`] pairs
+    //! the residues of two chains.
+    //!
+    //! ```
+    //! use kekule::sequence::component_code;
+    //!
+    //! // Phosphothreonine reads as the threonine it was made from.
+    //! let code = component_code("TPO").expect("a peptide component");
+    //! assert_eq!(code.as_str(), "T");
+    //! assert!(code.is_modified());
+    //! ```
 
     pub use kekule_analysis::sequence::{align, SequenceAlignment, SequenceScoring};
     pub use kekule_io::sequence::{
@@ -230,9 +289,25 @@ pub use kekule_chem::smiles;
 pub use kekule_chem::standardization;
 
 pub mod stereo {
-    //! Represented stereo and the algorithms on it: the items of
-    //! [`kekule_core::stereo`] and [`kekule_chem::stereo`], re-exported here by
-    //! name. Those modules document them.
+    //! Stereochemistry: the elements a topology represents, and the algorithms on
+    //! them.
+    //!
+    //! A [`StereoElement`] is a tetrahedral center, a double bond, an allene or an
+    //! axis with a configuration; a [`StereoGroup`] relates several, as enhanced
+    //! stereo does. [`cip`] assigns R, S, E and Z, [`coordinates`] reads stereo from
+    //! a 3D structure, and [`cleanup`] finds stereocenters and removes stereo from
+    //! atoms and bonds that cannot carry it.
+    //!
+    //! ```
+    //! use kekule::stereo::{cip, StereoDescriptor};
+    //! use kekule::{perception::Perception, smiles};
+    //!
+    //! let alanine = smiles::read("C[C@H](N)C(=O)O")?;
+    //! let mut perception = Perception::of(&alanine)?;
+    //! let report = cip::assign_cip_descriptors(&alanine, &mut perception)?;
+    //! assert_eq!(report.assigned[0].descriptor, StereoDescriptor::S);
+    //! # Ok::<(), Box<dyn std::error::Error>>(())
+    //! ```
 
     pub use kekule_chem::stereo::cip;
     pub use kekule_chem::stereo::cleanup;
@@ -250,15 +325,43 @@ pub mod stereo {
 }
 
 pub mod structure {
-    //! Structures, structure sets and their geometry: the items of
-    //! [`kekule_core::structure`] and [`kekule_analysis::structure`],
-    //! re-exported here by name. Those modules document them.
+    //! Topologies with coordinates.
+    //!
+    //! A [`Structure`] is a topology with one [`Geometry`]: positions, and an
+    //! optional periodic cell, velocities and more. A [`StructureSet`] holds many
+    //! geometries of one topology, such as conformers. A [`StructureView`] borrows
+    //! either, and functions on coordinates take `&structure` or a view.
+    //! [`measure`] reads distances and angles, [`periodic`] makes molecules whole,
+    //! and [`validation`] checks bond lengths and clashes.
+    //!
+    //! ```
+    //! use kekule::structure::{Positions, Structure};
+    //! use kekule::{math::Point3, smiles};
+    //!
+    //! let positions = Positions::from_angstrom([Point3::origin(), Point3::new(1.43, 0.0, 0.0)])?;
+    //! let methanol = Structure::new(smiles::read("CO")?, positions)?;
+    //! assert_eq!(methanol.atom_count(), 2);
+    //! # Ok::<(), Box<dyn std::error::Error>>(())
+    //! ```
 
     pub mod measure {
-        //! Geometric measurements: the items of
-        //! [`kekule_core::structure::measure`] and
-        //! [`kekule_chem::structure::measure`], re-exported here by name. Those
-        //! modules document them.
+        //! Distances, angles, dihedrals and neighbor searches.
+        //!
+        //! Values are typed: a [`Length`](crate::units::Length) or an
+        //! [`Angle`](crate::units::Angle). Cells are ignored, so image a periodic
+        //! structure first with [`periodic`](super::periodic).
+        //!
+        //! ```
+        //! use kekule::structure::{measure::{self, ConnectivityCheck}, Positions, Structure};
+        //! use kekule::{math::Point3, smiles, topology::AtomIndex};
+        //!
+        //! let positions = Positions::from_angstrom([Point3::origin(), Point3::new(1.43, 0.0, 0.0)])?;
+        //! let methanol = Structure::new(smiles::read("CO")?, positions)?;
+        //! let (carbon, oxygen) = (AtomIndex::new(0), AtomIndex::new(1));
+        //! let length = measure::distance(&methanol, carbon, oxygen, ConnectivityCheck::ConsecutiveBonds)?;
+        //! assert!((length.as_angstrom() - 1.43).abs() < 1.0e-12);
+        //! # Ok::<(), Box<dyn std::error::Error>>(())
+        //! ```
 
         pub use kekule_chem::structure::measure::{bond_dihedral, bond_dihedrals, BondDihedral};
         pub use kekule_core::structure::measure::{

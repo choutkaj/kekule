@@ -29,7 +29,7 @@ fn canonical_export_bounds_compact_graph_storage_before_scratch_allocation() {
     editor.add_atom(carbon.clone()).unwrap();
     for _ in 0..8 {
         let deleted = editor.add_atom(carbon.clone()).unwrap();
-        editor.delete_atom(deleted).unwrap();
+        editor.remove_atom(deleted).unwrap();
     }
     let (molecule, _) = editor.finish().unwrap();
     // Deleted draft slots do not survive publication into scratch sizing.

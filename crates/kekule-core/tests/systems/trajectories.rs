@@ -92,7 +92,7 @@ fn frame_selection_retains_exact_state_order_duplicates_and_empty_topology_bindi
     assert_eq!(selected.properties(), original.properties());
     for (actual, index) in selected.iter().zip([3, 1, 1, 0]) {
         let expected = original.get(index).unwrap();
-        assert_eq!(actual.payload(), expected.payload());
+        assert_eq!(actual.geometry(), expected.geometry());
     }
     // Each frame keeps its own time, whatever the order of selection.
     assert_eq!(place(&selected.geometries()[1]), timed(0.5, 10));
@@ -117,10 +117,10 @@ fn frame_selection_retains_exact_state_order_duplicates_and_empty_topology_bindi
 #[test]
 fn owned_frames_are_complete_and_independent_and_replacement_is_transactional() {
     let mut original = annotated();
-    let old = original.get(1).unwrap().payload().clone();
+    let old = original.get(1).unwrap().geometry().clone();
     let mut owned = old.clone();
     owned.set_positions(&[Point3::origin(); 3]).unwrap();
-    assert_eq!(original.get(1).unwrap().payload(), &old);
+    assert_eq!(original.get(1).unwrap().geometry(), &old);
     assert_eq!(owned.properties(), old.properties());
     assert_eq!(owned.velocities(), old.velocities());
     assert_eq!(owned.forces(), old.forces());
@@ -131,7 +131,7 @@ fn owned_frames_are_complete_and_independent_and_replacement_is_transactional() 
     owned.set_step(None);
     let replaced = original.replace(1, owned.clone()).unwrap();
     assert_eq!(replaced, old);
-    assert_eq!(original.get(1).unwrap().payload(), &owned);
+    assert_eq!(original.get(1).unwrap().geometry(), &owned);
     assert_eq!(
         place(&original.geometries()[1]),
         (Some(Time::from_ps(9.0)), None)
@@ -151,7 +151,7 @@ fn owned_frames_are_complete_and_independent_and_replacement_is_transactional() 
 fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_forgotten() {
     let mut set = annotated();
     let key = String::from("atom");
-    let before = set.get(0).unwrap().payload().clone();
+    let before = set.get(0).unwrap().geometry().clone();
     let short = String::from("short");
     {
         let mut geometry = set.get_mut(0).unwrap();
@@ -165,7 +165,7 @@ fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_fo
             .is_err());
         assert!(geometry.set_time(Some(Time::from_ps(f64::NAN))).is_err());
     }
-    assert_eq!(set.get(0).unwrap().payload(), &before);
+    assert_eq!(set.get(0).unwrap().geometry(), &before);
     assert_eq!(place(&set.geometries()[0]), timed(0.0, 0));
     {
         let mut geometry = set.get_mut(0).unwrap();
@@ -191,7 +191,7 @@ fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_fo
     }
     assert_eq!(place(&set.geometries()[0]), timed(0.0, 500));
     let topology = set.shared_topology();
-    let edited = set.get(0).unwrap().payload().clone();
+    let edited = set.get(0).unwrap().geometry().clone();
     StructureView::new(&topology, &edited).unwrap();
     assert!(set.get_mut(10).is_none());
 }

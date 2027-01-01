@@ -140,13 +140,13 @@ impl ForceField {
                 "Cannot combine the force fields. Their nonbonded settings differ.",
             ));
         }
-        if let (Some(a), Some(b)) = (self.charge_model(), other.charge_model()) {
-            if a != b {
-                return Err(ForceFieldError::new(
-                    ForceFieldErrorKind::Composition,
-                    "Cannot combine the force fields. They declare different NAGL models.",
-                ));
-            }
+        if let (Some(a), Some(b)) = (self.charge_model(), other.charge_model())
+            && a != b
+        {
+            return Err(ForceFieldError::new(
+                ForceFieldErrorKind::Composition,
+                "Cannot combine the force fields. They declare different NAGL models.",
+            ));
         }
         self.bonds.extend_from_slice(&other.bonds);
         self.angles.extend_from_slice(&other.angles);
@@ -658,14 +658,13 @@ impl ForceField {
                             .name()
                             .strip_prefix(prefix)
                             .and_then(|s| s.parse::<usize>().ok())
+                            && (index == 0 || index > terms.len())
                         {
-                            if index == 0 || index > terms.len() {
-                                return Err(error(format!(
-                                    "{} has {:?} without a matching periodicity.",
-                                    subject(n),
-                                    a.name()
-                                )));
-                            }
+                            return Err(error(format!(
+                                "{} has {:?} without a matching periodicity.",
+                                subject(n),
+                                a.name()
+                            )));
                         }
                     }
                 }

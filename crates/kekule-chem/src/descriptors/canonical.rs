@@ -1,3 +1,4 @@
+use crate::diagnostics::ChemistryError;
 use crate::perception::Perceived;
 use crate::perception::Perception;
 use std::collections::{BTreeMap, VecDeque};
@@ -57,8 +58,17 @@ impl CanonicalAtomRanking {
 /// equal totals are equivalent regardless of how the counts are stored.
 /// Run valence perception first to include inferred hydrogens. Without it,
 /// only declared hydrogens contribute. Source declarations remain unchanged.
-pub fn canonical_atom_ranking(mol: Perceived<'_>) -> CanonicalAtomRanking {
-    let atoms = mol.atom_ids().collect::<Vec<_>>();
+///
+/// # Errors
+///
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology.
+pub fn canonical_atom_ranking(
+    topology: &Topology,
+    perception: &Perception,
+) -> Result<CanonicalAtomRanking, ChemistryError> {
+    let mol = Perceived::paired(topology, perception)?;
+    let atoms = mol.atom_indices().collect::<Vec<_>>();
     let neighbors = bonded_neighbors(mol, &atoms);
     let mut ranks = ordinary_ranks(mol, &atoms, &neighbors);
 
@@ -84,13 +94,13 @@ pub fn canonical_atom_ranking(mol: Perceived<'_>) -> CanonicalAtomRanking {
         });
     }
 
-    CanonicalAtomRanking {
+    Ok(CanonicalAtomRanking {
         ranks: atoms
             .into_iter()
             .zip(ranks)
             .map(|(atom, rank)| (atom, u32::try_from(rank).expect("a rank fits in u32")))
             .collect(),
-    }
+    })
 }
 
 /// Each of `atoms`' bonds as its bond code and the neighbor's position in

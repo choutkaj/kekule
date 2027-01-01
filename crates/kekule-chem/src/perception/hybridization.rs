@@ -9,8 +9,8 @@
 // BSD 3-Clause; see LICENSE-RDKit in the crate root.
 
 use crate::diagnostics::ChemistryError;
-use crate::perception::Perceived;
 use crate::perception::{ConjugationPerception, PerceptionStep};
+use crate::perception::{Perceived, Perception};
 use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::molecule::valence_model::rdkit_outer_electrons;
 use kekule_core::molecule::{Bond, BondOrder};
@@ -139,10 +139,10 @@ impl AtomHybridizations {
 /// hydrogens and conjugation come from the perception, so the
 /// documented differences of their models from RDKit carry over.
 ///
-/// Hybridization reads the perception and stores nothing in it: it is not
+/// Hybridization reads the perception and adds nothing to it: it is not
 /// a perception section, and the result is not tied to the molecule, so a
 /// chemical edit leaves an earlier result stale.
-/// It needs installed conjugation and a known
+/// It needs conjugation and a known
 /// implicit hydrogen count at every atom: a fixed count, or an inferred one
 /// from valence perception. [`Perception::of`](crate::perception::Perception::of) perceives both.
 /// Explicit and implicit hydrogens count alike, so a molecule assigns the
@@ -154,8 +154,7 @@ impl AtomHybridizations {
 ///
 /// let acid = kekule::smiles::read("CC(=O)O")?;
 /// let perception = kekule::perception::Perception::of(&acid)?;
-/// let acid = kekule::perception::Perceived::new(&acid, &perception)?;
-/// let hybridizations = atom_hybridizations(acid)?;
+/// let hybridizations = atom_hybridizations(&acid, &perception)?;
 /// let all: Vec<_> = hybridizations.iter().map(|(_, h)| h).collect();
 /// // The hydroxyl oxygen's lone pair is conjugated with the carbonyl.
 /// assert_eq!(
@@ -167,14 +166,21 @@ impl AtomHybridizations {
 ///
 /// # Errors
 ///
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
+/// topology. Otherwise:
+///
 /// A [`ChemistryError`] of step
 /// [`Hybridization`](PerceptionStep::Hybridization):
-/// [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception) when conjugation is not installed,
+/// [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception) when the perception has no conjugation,
 /// [`ChemistryErrorKind::UndirectedDativeBond`](crate::diagnostics::ChemistryErrorKind::UndirectedDativeBond) for the first dative bond,
 /// in bond order, without exactly one metal endpoint, and
 /// [`ChemistryErrorKind::UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for the first atom whose
 /// implicit hydrogen count is unknown.
-pub fn atom_hybridizations(molecule: Perceived<'_>) -> Result<AtomHybridizations, ChemistryError> {
+pub fn atom_hybridizations(
+    topology: &Topology,
+    perception: &Perception,
+) -> Result<AtomHybridizations, ChemistryError> {
+    let molecule = Perceived::paired(topology, perception)?;
     let conjugation = molecule
         .perception()
         .conjugation()
@@ -194,7 +200,7 @@ pub fn atom_hybridizations(molecule: Perceived<'_>) -> Result<AtomHybridizations
         }
     }
     let hydrogens = molecule
-        .atom_ids()
+        .atom_indices()
         .map(|atom| {
             molecule
                 .implicit_hydrogens(atom)
@@ -202,7 +208,7 @@ pub fn atom_hybridizations(molecule: Perceived<'_>) -> Result<AtomHybridizations
         })
         .collect::<Result<Vec<_>, _>>()?;
     let atoms = molecule
-        .atom_ids()
+        .atom_indices()
         .map(|atom| rdkit_hybridization(&molecule, conjugation, atom, hydrogens[atom.index()]))
         .collect();
     Ok(AtomHybridizations { atoms })

@@ -44,7 +44,7 @@ use kekule_core::{
 /// Which implicit hydrogen counts [`add_hydrogens`] materializes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AddHydrogensScope {
-    /// Fixed and inferred counts; inferred counts need installed valence.
+    /// Fixed and inferred counts; inferred counts are read from the perception.
     #[default]
     All,
     /// Only fixed counts, leaving inferred counts implicit; this needs no

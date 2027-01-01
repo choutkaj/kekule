@@ -58,6 +58,7 @@
 // frame grammar that the trajectory codecs of `kekule-traj` share.
 mod document;
 pub(crate) mod entry_points;
+#[doc(hidden)]
 pub mod frame;
 pub(crate) mod interpret;
 pub(crate) mod write;

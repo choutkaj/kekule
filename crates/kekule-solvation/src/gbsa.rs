@@ -162,7 +162,7 @@ impl GbsaPotential {
             scale: 1.0,
         };
         let mut approximated = Vec::new();
-        for (atom, values) in topology.atom_ids().zip(atoms::values(&topology)) {
+        for (atom, values) in topology.atom_indices().zip(atoms::values(&topology)) {
             let values = values.ok_or_else(|| {
                 let data = topology
                     .atom(atom)
@@ -215,10 +215,11 @@ impl GbsaPotential {
     /// # Errors
     ///
     /// As [`Potential::evaluate`].
-    pub fn evaluate_components(
+    pub fn evaluate_components<'v>(
         &self,
-        structure: StructureView<'_>,
+        structure: impl Into<StructureView<'v>>,
     ) -> Result<Vec<ComponentEvaluation>, EvaluationError> {
+        let structure = structure.into();
         check_structure(&self.topology, structure)?;
         let mut gradients: [Vec<Vector3>; TERMS] =
             std::array::from_fn(|_| vec![Vector3::zero(); structure.atom_count()]);

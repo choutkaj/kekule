@@ -17,7 +17,7 @@ model, and `kekule_mm::uff`, Universal Force Field typing and parameters
 following RDKit.
 
 ```rust,ignore
-let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())?;
+let parameters = kekule_mm::uff::parameterize(&structure)?;
 let potential = kekule_mm::MmPotential::new(parameters.to_mm_system()?);
 ```
 

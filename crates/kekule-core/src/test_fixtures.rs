@@ -33,12 +33,6 @@ pub(crate) fn aromatic_carbon_no_hydrogens() -> Atom {
     atom
 }
 
-pub(crate) fn charged_atom(symbol: &str, formal_charge: i8) -> Atom {
-    let mut atom = element_atom(symbol);
-    atom = atom.with_formal_charge(formal_charge);
-    atom
-}
-
 pub(crate) fn coordinate_axis_graph(three_dimensional: bool) -> (Topology, Positions, BondIndex) {
     // Explicit sp2 endpoints: Br-C(=O)-C(=S)-Cl. This tests the opted-in
     // coordinate axis geometry without inventing aromatic perception flags.
@@ -94,12 +88,6 @@ pub(crate) fn coordinate_axis_graph(three_dimensional: bool) -> (Topology, Posit
 }
 
 pub(crate) fn sorted_atom_ids(ids: impl IntoIterator<Item = AtomIndex>) -> Vec<AtomIndex> {
-    let mut ids = ids.into_iter().collect::<Vec<_>>();
-    ids.sort();
-    ids
-}
-
-pub(crate) fn sorted_bond_ids(ids: impl IntoIterator<Item = BondIndex>) -> Vec<BondIndex> {
     let mut ids = ids.into_iter().collect::<Vec<_>>();
     ids.sort();
     ids

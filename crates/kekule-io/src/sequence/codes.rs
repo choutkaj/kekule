@@ -165,10 +165,11 @@ fn links_to_monomer(sources: &CodeSources<'_>, residue: ResidueView<'_>) -> bool
             if !seen.insert(neighbour) {
                 continue;
             }
-            if let Some(other) = topology.residue_of(neighbour) {
-                if checked.insert(other.index()) && candidate_code(sources, other).is_some() {
-                    return true;
-                }
+            if let Some(other) = topology.residue_of(neighbour)
+                && checked.insert(other.index())
+                && candidate_code(sources, other).is_some()
+            {
+                return true;
             }
             pending.push(neighbour);
         }
@@ -181,7 +182,7 @@ fn links_to_monomer(sources: &CodeSources<'_>, residue: ResidueView<'_>) -> bool
 pub(super) fn covalent_components(topology: &Topology) -> (Vec<usize>, usize) {
     let mut components = vec![usize::MAX; topology.atom_count()];
     let mut count = 0;
-    for start in topology.atom_ids() {
+    for start in topology.atom_indices() {
         if components[start.index()] != usize::MAX {
             continue;
         }

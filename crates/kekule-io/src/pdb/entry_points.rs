@@ -122,7 +122,7 @@ pub fn parse_reader_with(
 /// record of its provenance
 /// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)),
 /// written as `LINK` records when the source has provenance
-/// ([`PdbSource::provenance`]). Records the entry cannot state are
+/// ([`PdbSource::with_provenance`]). Records the entry cannot state are
 /// counted as
 /// [`WriteOmission::Coordination`](kekule_core::diagnostics::WriteOmission::Coordination).
 ///
@@ -168,7 +168,7 @@ pub fn parse_reader_with(
 /// ```
 ///
 /// An interpretation keeps its provenance, and so its coordination; a
-/// structure or a structure set takes provenance from [`PdbSource::provenance`]:
+/// structure or a structure set takes provenance from [`PdbSource::with_provenance`]:
 ///
 /// ```no_run
 /// use kekule::pdb::{self, PdbSource};
@@ -176,8 +176,7 @@ pub fn parse_reader_with(
 /// #     set: &kekule::formats::StructureSetInterpretation)
 /// #     -> Result<(), kekule::diagnostics::FormatError> {
 /// let (entry, _) = pdb::write(interpretation)?;
-/// let mut source = PdbSource::structure_set(set.structure_set());
-/// source.provenance = Some(set.provenance());
+/// let source = PdbSource::structure_set(set.structure_set()).with_provenance(set.provenance());
 /// let (set_entry, _) = pdb::write(source)?;
 /// # let _ = (entry, set_entry);
 /// # Ok(())

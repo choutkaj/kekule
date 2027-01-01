@@ -829,25 +829,26 @@ impl Parser<'_> {
         let mut values = Vec::new();
         while self.at_value() || self.at_class_name(&field) {
             let (text, quoted, span) = self.word("a value")?;
-            if field.is_ordered() && !quoted && self.peek_keyword() != Some("to") {
-                if let Some((low, high)) = range_halves(&text) {
-                    let split = low.len();
-                    let low_span = span.start..span.start + split;
-                    let high_span = span.start + split + 1..span.end;
-                    // A property range needs numbers on both sides; `a-b` is
-                    // otherwise one text value.
-                    let splits =
-                        field.value_type() != FieldType::Property || is_property_range(&text);
-                    if splits {
-                        if let (Ok(low), Ok(high)) = (
-                            self.literal(&field, low, false, low_span),
-                            self.literal(&field, high, false, high_span),
-                        ) {
-                            self.refuse_unit(&high)?;
-                            values.push(ValueMatch::Range(low, high));
-                            continue;
-                        }
-                    }
+            if field.is_ordered()
+                && !quoted
+                && self.peek_keyword() != Some("to")
+                && let Some((low, high)) = range_halves(&text)
+            {
+                let split = low.len();
+                let low_span = span.start..span.start + split;
+                let high_span = span.start + split + 1..span.end;
+                // A property range needs numbers on both sides; `a-b` is
+                // otherwise one text value.
+                let splits = field.value_type() != FieldType::Property || is_property_range(&text);
+                if splits
+                    && let (Ok(low), Ok(high)) = (
+                        self.literal(&field, low, false, low_span),
+                        self.literal(&field, high, false, high_span),
+                    )
+                {
+                    self.refuse_unit(&high)?;
+                    values.push(ValueMatch::Range(low, high));
+                    continue;
                 }
             }
             // The value, then possibly `to` and the range's end.

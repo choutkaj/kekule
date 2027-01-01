@@ -104,7 +104,7 @@ impl RotatableBondSet {
     }
 
     /// Returns detected bonds in ascending stable-ID order.
-    pub fn bond_ids(&self) -> &[BondIndex] {
+    pub fn bond_indices(&self) -> &[BondIndex] {
         &self.bonds
     }
 
@@ -283,7 +283,7 @@ fn atom_profiles(
     options: RotatableBondOptions<'_>,
 ) -> BTreeMap<AtomIndex, AtomProfile> {
     let mut profiles = molecule
-        .atom_ids()
+        .atom_indices()
         .map(|atom| {
             let mut profile = AtomProfile {
                 is_hydrogen: molecule
@@ -311,7 +311,7 @@ fn atom_profiles(
         })
         .collect::<BTreeMap<_, _>>();
 
-    for atom in molecule.atom_ids() {
+    for atom in molecule.atom_indices() {
         let Some(value) = molecule.atom(atom) else {
             continue;
         };
@@ -433,7 +433,7 @@ fn resonance_restricted_atoms(
     include_ring_bonds: bool,
 ) -> BTreeSet<AtomIndex> {
     let mut restricted = BTreeSet::new();
-    for center in molecule.atom_ids() {
+    for center in molecule.atom_indices() {
         let Some(center_atom) = molecule.atom(center) else {
             continue;
         };

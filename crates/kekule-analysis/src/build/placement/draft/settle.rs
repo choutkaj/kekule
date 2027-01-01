@@ -825,18 +825,18 @@ impl Placement<'_> {
         };
         // Hydrogens beside neighbors drawn flat take the side the stored
         // configuration requires.
-        if let Some(stored) = &plan.center {
+        if let Some(stored) = &plan.center
+            && self.settled_contradicts(stored, center, moves, &result)
+        {
+            let normal =
+                neighbor_plane(center, &neighbors).ok_or_else(|| stereo_placement(atom))?;
+            let mirrored = used
+                .iter()
+                .map(|site| reflect(*site, normal))
+                .collect::<Vec<_>>();
+            result = self.assign_hydrogens(plan, center, &mirrored, moves);
             if self.settled_contradicts(stored, center, moves, &result) {
-                let normal =
-                    neighbor_plane(center, &neighbors).ok_or_else(|| stereo_placement(atom))?;
-                let mirrored = used
-                    .iter()
-                    .map(|site| reflect(*site, normal))
-                    .collect::<Vec<_>>();
-                result = self.assign_hydrogens(plan, center, &mirrored, moves);
-                if self.settled_contradicts(stored, center, moves, &result) {
-                    return Err(stereo_placement(atom));
-                }
+                return Err(stereo_placement(atom));
             }
         }
         Ok(result)

@@ -75,10 +75,10 @@ impl Bits {
     }
 
     fn trim(&mut self) {
-        if !self.len.is_multiple_of(64) {
-            if let Some(last) = self.words.last_mut() {
-                *last &= (1u64 << (self.len % 64)) - 1;
-            }
+        if !self.len.is_multiple_of(64)
+            && let Some(last) = self.words.last_mut()
+        {
+            *last &= (1u64 << (self.len % 64)) - 1;
         }
     }
 
@@ -403,13 +403,13 @@ impl<'a> Evaluator<'a> {
         let value = resolver
             .resolve(&HostTerm { kind, text }, self.request(role))
             .map_err(|source| host_error(&term, span.clone(), source))?;
-        if let HostValue::Atoms(selection) = &value {
-            if selection.ensure_compatible(self.topology).is_err() {
-                return Err(AnalysisError::new(
-                    AnalysisErrorKind::HostTopologyMismatch { span },
-                    format!("The term {term:?} resolved to atoms of another topology layout."),
-                ));
-            }
+        if let HostValue::Atoms(selection) = &value
+            && selection.ensure_compatible(self.topology).is_err()
+        {
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::HostTopologyMismatch { span },
+                format!("The term {term:?} resolved to atoms of another topology layout."),
+            ));
         }
         Ok(value)
     }
@@ -700,9 +700,8 @@ impl<'a> Evaluator<'a> {
         };
         // The perception was filtered to fit the topology, and an empty one
         // is the topology's own.
-        let target =
-            kekule_chem::substructure::PreparedTopologyTarget::new(self.topology, perception)
-                .expect("the perception fits the topology");
+        let target = kekule_chem::substructure::PreparedTarget::new(self.topology, perception)
+            .expect("the perception fits the topology");
         let mut bits = Bits::empty(self.len());
         target
             .visit(&query, &self.options.smarts, |matched| {
@@ -856,7 +855,7 @@ impl<'a> Evaluator<'a> {
         let topology: &'a Topology = self.topology;
         let structure_column = self
             .structure
-            .and_then(|view| view.payload().properties().atoms().get(key));
+            .and_then(|view| view.geometry().properties().atoms().get(key));
         let topology_column = topology.properties().atoms().get(key);
         let (term, span) = self.term(node);
         let column = match (structure_column, topology_column) {

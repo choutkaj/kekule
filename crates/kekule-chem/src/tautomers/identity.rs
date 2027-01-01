@@ -182,7 +182,7 @@ pub(super) fn canonical_key(
         restore_aromaticity(&projected, &mut perception, &ends);
     }
     let write = |molecule: &Topology, perception: &Perception| {
-        smiles::write(Perceived::unchecked(molecule, perception)).map_err(error::identity)
+        smiles::write((molecule, perception)).map_err(error::identity)
     };
     let has_directions = (projected.stereo_elements())
         .any(|(_, element)| matches!(element.kind, StereoElementKind::DoubleBond(_)));
@@ -251,7 +251,7 @@ fn mark_unwritable_bonds(editor: &mut TopologyEditor) {
         .collect::<Vec<_>>();
     let oganesson = Element::from_atomic_number(118).expect("element 118");
     for (id, a, b, order) in bonds {
-        editor.delete_bond(id).expect("live bond");
+        editor.remove_bond(id).expect("live bond");
         let marks: &[u16] = if order == BondOrder::Dative {
             &[1, 2]
         } else {

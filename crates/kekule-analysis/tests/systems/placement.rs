@@ -245,7 +245,7 @@ fn selections_with_hydrogens_and_no_changes_are_safe() {
     let unchanged = editor.clone().finish();
     assert!(unchanged.properties().owner().get(&energy).is_some());
     // Selecting every atom reports the hydrogens under their parent only.
-    let all = editor.topology().atom_ids().collect::<Vec<_>>();
+    let all = editor.topology().atom_indices().collect::<Vec<_>>();
     let report = editor.placement().remove_hydrogens(all).unwrap();
     assert_eq!(report.adjustments.len(), 1);
     assert_eq!(report.adjustments[0].parent, carbon);
@@ -495,7 +495,7 @@ fn hypervalent_atoms_take_bipyramidal_and_octahedral_sites() {
     let z = Vector3::new(0.0, 0.0, 1.0);
     // Five-coordinate sulfur with one implicit hydrogen: octahedral.
     let mut editor = star("S(F)(F)(F)(F)F", &[x, -x, y, -y, z]);
-    let sulfur = editor.topology().atom_ids().next().unwrap();
+    let sulfur = editor.topology().atom_indices().next().unwrap();
     assert_eq!(
         editor.placement().atom_domains(sulfur).unwrap().shape,
         Some(AtomShape::Octahedral)
@@ -510,7 +510,7 @@ fn hypervalent_atoms_take_bipyramidal_and_octahedral_sites() {
     let (sin, cos) = (2.0 * std::f64::consts::FRAC_PI_3).sin_cos();
     let equatorial = [x, Vector3::new(cos, sin, 0.0)];
     let mut editor = star("P(F)(F)(F)F", &[z, -z, equatorial[0], equatorial[1]]);
-    let phosphorus = editor.topology().atom_ids().next().unwrap();
+    let phosphorus = editor.topology().atom_indices().next().unwrap();
     assert_eq!(
         editor.placement().atom_domains(phosphorus).unwrap().shape,
         Some(AtomShape::TrigonalBipyramidal)
@@ -534,7 +534,7 @@ fn atoms_over_their_valence_are_named() {
             Vector3::new(0.0, 0.0, 1.0),
         ],
     );
-    let atoms = editor.topology().atom_ids().collect::<Vec<_>>();
+    let atoms = editor.topology().atom_indices().collect::<Vec<_>>();
     let before = editor.topology().atom_count();
     assert_eq!(
         editor
@@ -567,7 +567,7 @@ fn attaching_replaces_hydrogens_and_keeps_stereo() {
         )
         .unwrap(),
     );
-    let ids = editor.topology().atom_ids().collect::<Vec<_>>();
+    let ids = editor.topology().atom_indices().collect::<Vec<_>>();
     let center = ids[1];
     let report = editor.placement().add_hydrogens(ids.clone()).unwrap();
     let alpha_hydrogen = report.hydrogens_of(ids[1]).next().unwrap();
@@ -593,7 +593,7 @@ fn attaching_replaces_hydrogens_and_keeps_stereo() {
 
     // A heavy atom is not a replaceable hydrogen.
     let mut editor = Draft::of(&structure);
-    let ids = editor.topology().atom_ids().collect::<Vec<_>>();
+    let ids = editor.topology().atom_indices().collect::<Vec<_>>();
     assert!(matches!(
         editor
             .placement()
@@ -643,7 +643,7 @@ fn fixed_counts_are_materialized_and_restored() {
         )
         .unwrap(),
     );
-    let ids = editor.topology().atom_ids().collect::<Vec<_>>();
+    let ids = editor.topology().atom_indices().collect::<Vec<_>>();
     let none = editor
         .placement()
         .add_hydrogens_with(
@@ -950,12 +950,12 @@ fn every_fragment_attaches_to_every_other_without_clashes() {
                     .into_keys()
                     .filter(|atom| *atom != parent)
                     .collect::<Vec<_>>();
-                editor.topology.delete_atoms(branch).unwrap();
+                editor.topology.remove_atoms(branch).unwrap();
                 AttachmentSite::Toward(toward)
             };
             let host_atoms = editor
                 .topology()
-                .atom_ids()
+                .atom_indices()
                 .filter(|atom| *atom != leaving)
                 .collect::<Vec<_>>();
             let attached = editor
@@ -1255,7 +1255,7 @@ fn ring_fragments_follow_their_numbering() {
     ];
     for fragment in fragments() {
         let molecule = fragment.topology();
-        let order = molecule.atom_ids().collect::<Vec<_>>();
+        let order = molecule.atom_indices().collect::<Vec<_>>();
         let heavy = |atom| molecule.atom(atom).unwrap().element().atomic_number() != 1;
         let ring = order.iter().take_while(|atom| heavy(**atom)).count();
         // Hydrogens follow the heavy atoms, in their parents' order.
@@ -1554,7 +1554,7 @@ pub(crate) fn coordinate_disagreements(structure: &Structure) -> usize {
 fn a_hydrogen_added_to_a_flat_center_stands_where_its_stereo_puts_it() {
     for (wedge, side) in [(1, -1.0), (6, 1.0)] {
         let mut editor = Draft::of(&flat_chfclbr(wedge, false));
-        let center = editor.topology().atom_ids().next().unwrap();
+        let center = editor.topology().atom_indices().next().unwrap();
         let report = editor.placement().add_hydrogens([center]).unwrap();
         let hydrogen = report.hydrogens_of(center).next().unwrap();
         let height = point(&editor, hydrogen).z - point(&editor, center).z;
@@ -1569,7 +1569,7 @@ fn an_atom_attached_to_a_flat_center_takes_the_side_its_stereo_requires() {
     // The stored configuration outranks the requested direction.
     for (wedge, side) in [(1, -1.0), (6, 1.0)] {
         let mut editor = Draft::of(&flat_chfclbr(wedge, false));
-        let center = editor.topology().atom_ids().next().unwrap();
+        let center = editor.topology().atom_indices().next().unwrap();
         let attached = editor
             .placement()
             .attach_atom(
@@ -1607,9 +1607,7 @@ fn added_hydrogens_take_the_names_of_a_supplied_template() {
             .add_bond(carbon, nitrogen, BondOrder::Single)
             .unwrap();
         let chain = topology.add_chain("A", None).unwrap();
-        let residue = topology
-            .add_residue(chain, "TRS", None, None, None)
-            .unwrap();
+        let residue = topology.add_residue(chain, "TRS").unwrap();
         for (atom, name) in [(carbon, "C1"), (nitrogen, "N")] {
             topology.set_atom_residue(atom, Some(residue)).unwrap();
             topology.set_label_atom_name(atom, Some(name)).unwrap();
@@ -1622,7 +1620,7 @@ fn added_hydrogens_take_the_names_of_a_supplied_template() {
         let edited = editor.finish();
         let topology = edited.topology();
         topology
-            .atom_ids()
+            .atom_indices()
             .map(|atom| topology.label_atom_name(atom).unwrap().to_owned())
             .collect::<Vec<_>>()
     };

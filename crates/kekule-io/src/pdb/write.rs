@@ -5,7 +5,7 @@
 //!   or that a chain break opens inside, naming the residues the source's
 //!   entity gives and `UNK` elsewhere;
 //! - `LINK` for the metal coordination of the source's provenance
-//!   ([`PdbSource::provenance`]);
+//!   ([`PdbSource::with_provenance`]);
 //! - `CRYST1` for a representable cell;
 //! - `MODEL` and `ENDMDL` around each geometry of a structure set;
 //! - `ATOM` and `HETATM` in atom order, with a `TER` after the last
@@ -175,11 +175,39 @@ fn fail(issue: PdbWriteErrorKind) -> FormatError {
 /// `&SourcedStructure`, `&SourcedStructureSet`, `&StructureInterpretation`,
 /// or `&StructureSetInterpretation`; all but the first three keep their
 /// provenance. [`Self::structure`] accepts any structure view, such as a
-/// geometry of a set or a trajectory frame. Set [`Self::provenance`] on the
-/// value a constructor or conversion gives.
+/// geometry of a set or a trajectory frame, and [`Self::with_provenance`] gives
+/// a source its provenance.
 #[derive(Debug, Clone, Copy)]
 pub struct PdbSource<'a> {
     content: Content<'a>,
+    pub(crate) provenance: Option<&'a [StructureProvenance]>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Content<'a> {
+    Structure(StructureView<'a>),
+    StructureSet(&'a StructureSet),
+}
+
+impl<'a> PdbSource<'a> {
+    /// One structure, written without `MODEL` records.
+    pub fn structure(structure: &'a (impl AsStructureView + ?Sized)) -> Self {
+        Self {
+            content: Content::Structure(structure.as_structure_view()),
+            provenance: None,
+        }
+    }
+
+    /// A structure set, one `MODEL` per geometry in geometry order.
+    pub fn structure_set(set: &'a StructureSet) -> Self {
+        Self {
+            content: Content::StructureSet(set),
+            provenance: None,
+        }
+    }
+
+    /// This source with provenance.
+    ///
     /// The provenance whose metal coordination the entry states as `LINK`
     /// records: one provenance for a structure, one per geometry for a
     /// structure set. Without provenance, as for a source made by
@@ -204,30 +232,10 @@ pub struct PdbSource<'a> {
     /// - a partner's identifiers also name another atom: readers take a blank
     ///   chain or insertion code in a `LINK` for any, so residue `10` also
     ///   names residue `10A`.
-    pub provenance: Option<&'a [StructureProvenance]>,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum Content<'a> {
-    Structure(StructureView<'a>),
-    StructureSet(&'a StructureSet),
-}
-
-impl<'a> PdbSource<'a> {
-    /// One structure, written without `MODEL` records.
-    pub fn structure(structure: &'a (impl AsStructureView + ?Sized)) -> Self {
-        Self {
-            content: Content::Structure(structure.as_structure_view()),
-            provenance: None,
-        }
-    }
-
-    /// A structure set, one `MODEL` per geometry in geometry order.
-    pub fn structure_set(set: &'a StructureSet) -> Self {
-        Self {
-            content: Content::StructureSet(set),
-            provenance: None,
-        }
+    #[must_use]
+    pub const fn with_provenance(mut self, provenance: &'a [StructureProvenance]) -> Self {
+        self.provenance = Some(provenance);
+        self
     }
 }
 
@@ -1152,7 +1160,7 @@ impl<'o> Plan<'o> {
 
     /// The coordination of the provenance that the entry states, as pairs of
     /// dense indices in the first one's record order; see
-    /// [`PdbSource::provenance`] for what is left out.
+    /// [`PdbSource::with_provenance`] for what is left out.
     fn links(
         &self,
         views: &[StructureView<'_>],

@@ -568,19 +568,19 @@ fn add_smiles_chirality_elements(
             atoms,
             &program.neighbor_orders[pending.center],
         );
-        if carriers.len() < 4 {
-            if let Some(partner) = multiple_bond_partner(working_topology(editor), center) {
-                // OpenSMILES 6.3 proposes marks at both ends as cis/trans.
-                if marked.contains(&partner) {
-                    return Err(interpret_error(
+        if carriers.len() < 4
+            && let Some(partner) = multiple_bond_partner(working_topology(editor), center)
+        {
+            // OpenSMILES 6.3 proposes marks at both ends as cis/trans.
+            if marked.contains(&partner) {
+                return Err(interpret_error(
                         DiagnosticKind::Unsupported,
                         atom_offset,
                         "Both atoms of the multiple bond have chirality. Write cis and trans with / and \\.",
                     ));
-                }
-                omitted_centers.push(center);
-                continue;
             }
+            omitted_centers.push(center);
+            continue;
         }
         let carriers = editor
             .tetrahedral_carriers(center, carriers)

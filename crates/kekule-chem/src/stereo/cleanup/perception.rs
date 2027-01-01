@@ -4,6 +4,7 @@ use crate::perception::Perception;
 use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::stereo::StereoElementId;
 use kekule_core::stereo::StereoElementKind;
+use kekule_core::topology::Rewrite;
 
 /// Bounds for exact graph-symmetry searches used by stereo perception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,8 +210,7 @@ pub struct StereoCleanupReport {
 }
 
 /// Removes chemically ineligible or symmetry-degenerate tetrahedral,
-/// double-bond and allene assertions: a new topology without them, its
-/// [`EditMap`] from `molecule`, and what was removed.
+/// double-bond and allene assertions, into a new topology.
 ///
 /// Uses the default options; [`cleanup_stereo_with()`] takes others.
 ///
@@ -224,9 +224,7 @@ pub struct StereoCleanupReport {
 /// The errors of [`detect_stereo_candidates`] for `molecule`, and
 /// [`ChemistryErrorKind::Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when the topology without the removed
 /// assertions cannot be finished.
-pub fn cleanup_stereo(
-    molecule: &Topology,
-) -> Result<(Topology, EditMap, StereoCleanupReport), ChemistryError> {
+pub fn cleanup_stereo(molecule: &Topology) -> Result<Rewrite<StereoCleanupReport>, ChemistryError> {
     cleanup_stereo_with(molecule, &Default::default())
 }
 
@@ -238,11 +236,15 @@ pub fn cleanup_stereo(
 pub fn cleanup_stereo_with(
     molecule: &Topology,
     options: &StereoSearchOptions,
-) -> Result<(Topology, EditMap, StereoCleanupReport), ChemistryError> {
+) -> Result<Rewrite<StereoCleanupReport>, ChemistryError> {
     options.check()?;
     let report = plan_stereo_cleanup(molecule, options)?;
     let (published, map) = apply_stereo_cleanup(molecule, &report)?;
-    Ok((published, map, report))
+    Ok(Rewrite {
+        topology: published,
+        edit_map: map,
+        report,
+    })
 }
 
 /// `molecule` without the elements `report` removes, as [`cleanup_stereo`]

@@ -31,7 +31,7 @@ fn make_structure(smiles: &str, perceive: bool) -> (Structure, Perception) {
         Perception::empty(&molecule)
     };
     let points = molecule
-        .atom_ids()
+        .atom_indices()
         .enumerate()
         .map(|(i, _)| {
             let t = i as f64;
@@ -43,7 +43,7 @@ fn make_structure(smiles: &str, perceive: bool) -> (Structure, Perception) {
 }
 
 fn bond(structure: &Structure, b: usize, c: usize) -> BondIndex {
-    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    let ids = structure.topology().atom_indices().collect::<Vec<_>>();
     structure.topology().bond_between(ids[b], ids[c]).unwrap()
 }
 
@@ -70,17 +70,17 @@ fn references_follow_cip_elements_isotopes_deep_ligands_and_rings() {
         let (structure, perception) = make_structure(smiles, true);
         let topology = structure.shared_topology();
         let selected = definition(&structure, &perception, b, c);
-        let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+        let ids = structure.topology().atom_indices().collect::<Vec<_>>();
         assert_eq!(
             selected.atoms(),
             Some([ids[a], ids[b], ids[c], ids[d]]),
             "{smiles}"
         );
         assert_eq!(
-            selected.measure(structure.as_structure_view()).unwrap(),
+            selected.measure(&structure).unwrap(),
             Some(
                 kekule_core::structure::measure::dihedral(
-                    structure.as_structure_view(),
+                    &structure,
                     ids[a],
                     ids[b],
                     ids[c],
@@ -98,7 +98,7 @@ fn references_follow_cip_elements_isotopes_deep_ligands_and_rings() {
 fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
     let (mut structure, perception) = make_structure("CC(C)C(C)C", true);
     let selected = definition(&structure, &perception, 1, 3);
-    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    let ids = structure.topology().atom_indices().collect::<Vec<_>>();
     assert_eq!(selected.atoms(), Some([ids[0], ids[1], ids[3], ids[4]]));
     // The alternative methyl reference stays off axis, while the chosen one
     // becomes collinear. It must not be substituted just to obtain an angle.
@@ -111,7 +111,7 @@ fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
         structure.set_position(id, point).unwrap();
     }
     assert!(kekule_core::structure::measure::dihedral(
-        structure.as_structure_view(),
+        &structure,
         ids[2],
         ids[1],
         ids[3],
@@ -119,31 +119,20 @@ fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
         ConnectivityCheck::Unrestricted
     )
     .is_ok());
-    assert_eq!(
-        selected.measure(structure.as_structure_view()).unwrap(),
-        None
-    );
+    assert_eq!(selected.measure(&structure).unwrap(), None);
     assert_eq!(
         definition(&structure, &perception, 1, 3).atoms(),
         selected.atoms()
     );
     assert_eq!(
-        kekule_chem::structure::measure::bond_dihedral(
-            structure.as_structure_view(),
-            &perception,
-            selected.bond()
-        )
-        .unwrap(),
+        kekule_chem::structure::measure::bond_dihedral(&structure, &perception, selected.bond())
+            .unwrap(),
         None
     );
     structure
         .set_position(ids[0], Point3::new(1.0, 0.0, 0.0))
         .unwrap();
-    let angle = selected
-        .measure(structure.as_structure_view())
-        .unwrap()
-        .unwrap()
-        .as_degrees();
+    let angle = selected.measure(&structure).unwrap().unwrap().as_degrees();
     assert!((angle + 90.0).abs() < 1e-10);
 }
 
@@ -166,7 +155,7 @@ fn id_ties_ignore_bond_insertion_order_and_endpoint_orientation() {
     let (molecule, _) = editor.finish().unwrap();
     let perception = Perception::of(&molecule).unwrap();
     let structure = Structure::new(molecule, Positions::zeros(6)).unwrap();
-    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    let ids = structure.topology().atom_indices().collect::<Vec<_>>();
     assert_eq!(
         definition(&structure, &perception, 1, 3).atoms(),
         Some([ids[0], ids[1], ids[3], ids[4]])
@@ -190,7 +179,7 @@ fn iterator_retains_all_bonds_and_none_is_not_a_rotatability_filter() {
         let values = iter.collect::<Vec<_>>();
         assert_eq!(
             values.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
-            structure.topology().bond_ids().collect::<Vec<_>>()
+            structure.topology().bond_indices().collect::<Vec<_>>()
         );
         assert_eq!(
             values
@@ -213,7 +202,7 @@ fn iterator_retains_all_bonds_and_none_is_not_a_rotatability_filter() {
 fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
     let (mut structure, perception) = make_structure("CCCC", true);
     let selected = definition(&structure, &perception, 1, 2);
-    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    let ids = structure.topology().atom_indices().collect::<Vec<_>>();
     structure
         .set_position(ids[0], Point3::new(f64::MAX, 0.0, 0.0))
         .unwrap();
@@ -221,26 +210,23 @@ fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
         .set_position(ids[1], Point3::new(-f64::MAX, 0.0, 0.0))
         .unwrap();
     assert_geometry_error(
-        selected.measure(structure.as_structure_view()),
+        selected.measure(&structure),
         GeometryErrorKind::NumericalFailure,
         "The coordinates exceed the numerical range or precision.",
     );
     for &id in &ids {
         structure.set_position(id, Point3::origin()).unwrap();
     }
-    assert_eq!(
-        selected.measure(structure.as_structure_view()).unwrap(),
-        None
-    );
+    assert_eq!(selected.measure(&structure).unwrap(), None);
     let (foreign, _) = make_structure("CCCC", true);
     assert_eq!(
-        geometry_kind(selected.measure(foreign.as_structure_view())),
+        geometry_kind(selected.measure(&foreign)),
         GeometryErrorKind::TopologyMismatch(TopologyMismatch::Structure)
     );
     let absent = definition(&structure, &perception, 0, 1);
     assert_eq!(absent.atoms(), None);
     assert_eq!(
-        geometry_kind(absent.measure(foreign.as_structure_view())),
+        geometry_kind(absent.measure(&foreign)),
         GeometryErrorKind::TopologyMismatch(TopologyMismatch::Structure)
     );
     {
@@ -261,7 +247,7 @@ fn losing_reference_ties_do_not_exhaust_ranking_bounds() {
         ("CCC(C)(C)CO", 2, 1),
     ] {
         let (structure, perception) = make_structure(smiles, true);
-        let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+        let ids = structure.topology().atom_indices().collect::<Vec<_>>();
         for options in [
             CipAssignmentOptions {
                 max_depth: 1,
@@ -285,7 +271,7 @@ fn losing_reference_ties_do_not_exhaust_ranking_bounds() {
     // Losing branches may also extend beyond the default depth limit.
     let chain = "C".repeat(70);
     let (structure, perception) = make_structure(&format!("C({chain})({chain})(C(F)F)CO"), true);
-    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    let ids = structure.topology().atom_indices().collect::<Vec<_>>();
     assert_eq!(
         definition(&structure, &perception, 0, 144).atoms(),
         Some([ids[141], ids[0], ids[144], ids[145]])
@@ -299,7 +285,7 @@ fn only_possible_maxima_consume_further_ranking_budget() {
     // within that budget and must use the smaller atom ID.
     let (structure, perception) = make_structure("C(C(C)(C)C)(C(F)C)(C(F)C)CO", true);
     let axis = bond(&structure, 0, 11);
-    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    let ids = structure.topology().atom_indices().collect::<Vec<_>>();
     let selected = BondDihedral::new_with(
         structure.shared_topology(),
         &perception,
@@ -457,7 +443,7 @@ fn references_stay_in_their_molecule_and_work_on_ensemble_views() {
     assert_eq!(selected.atoms().unwrap(), [4, 5, 6, 7].map(AtomIndex::new));
     assert_eq!(second.atoms(), [4, 5, 6, 7].map(AtomIndex::new));
     assert_ne!(first.atoms(), second.atoms());
-    let expected = selected.measure(structure.as_structure_view()).unwrap();
+    let expected = selected.measure(&structure).unwrap();
     let member = Geometry::new(structure.positions().clone())
         .with_cell(PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap());
     let ensemble = StructureSet::from_geometries(structure.shared_topology(), [member]).unwrap();
@@ -516,7 +502,7 @@ fn embedded_alkene_stereo_uses_sequence_priority_before_atom_ids() {
             atoms[0],
             structure
                 .topology()
-                .atom_ids()
+                .atom_indices()
                 .nth(expected_reference)
                 .unwrap(),
             "{smiles}"

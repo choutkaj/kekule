@@ -67,7 +67,7 @@ fn unread_charge(structure: &Structure) -> [(i8, i8); 2] {
 /// The atom named `name` of the only residue of chain `asym`.
 fn atom(topology: &Topology, asym: &str, name: &str) -> AtomIndex {
     topology
-        .atom_ids()
+        .atom_indices()
         .find(|&atom| {
             let residue = topology.residue_of(atom).unwrap();
             residue.chain().label_id() == asym && topology.label_atom_name(atom) == Some(name)
@@ -126,7 +126,7 @@ fn a_link_of_another_order_than_a_reader_makes_is_refused() {
     let source = read(&rows, "").into_structure();
     let topology = source.topology();
     let bond = topology
-        .bond_ids()
+        .bond_indices()
         .find(|&bond| {
             let ends: [_; 2] = topology.bond(bond).unwrap().endpoints().into();
             let residues = ends.map(|atom| topology.residue_of(atom).unwrap().index());
@@ -264,7 +264,7 @@ fn an_open_end_beside_terminal_hydrogens_is_written() {
 #[test]
 fn hydrogens_a_reader_drops_support_no_charge() {
     let mut source = read(&sites("HIS"), "").into_structure();
-    let atoms = source.topology().atom_ids().collect::<Vec<_>>();
+    let atoms = source.topology().atom_indices().collect::<Vec<_>>();
     let hydrogen = atom(source.topology(), "A", "HD1");
     let mut geometry = source.geometry_mut();
     for atom in atoms {

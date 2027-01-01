@@ -8,6 +8,7 @@ use kekule_core::stereo::{
     DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind,
     StereoGroupKind,
 };
+use kekule_core::topology::Rewrite;
 use kekule_core::topology::TopologyEditor;
 use kekule_core::topology::{AtomIndex, BondIndex};
 
@@ -118,7 +119,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
         .into_iter()
         .map(|id| trimmed.remove_stereo_element(id).unwrap())
         .collect();
-    trimmed.delete_atom(AtomIndex::new(6)).unwrap();
+    trimmed.remove_atom(AtomIndex::new(6)).unwrap();
     let members = stated
         .into_iter()
         .map(|element| {
@@ -172,7 +173,11 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
         );
         assert_eq!(&molecule, &before);
     }
-    let (cleaned, _, report) = kekule_chem::stereo::cleanup::cleanup_stereo(&molecule).unwrap();
+    let Rewrite {
+        topology: cleaned,
+        report,
+        ..
+    } = kekule_chem::stereo::cleanup::cleanup_stereo(&molecule).unwrap();
     assert_eq!(report.removed_elements, vec![elements[0].0]);
     assert_eq!(cleaned.stereo_elements().count(), 1);
     // The removed element's slot is dropped; the survivor is renumbered.
@@ -185,7 +190,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
     assert_eq!(group.members, vec![survivor]);
     let cleaned_perception = Perception::of(&cleaned).unwrap();
     assert!(cleaned_perception.valence().is_some());
-    for id in before.atom_ids() {
+    for id in before.atom_indices() {
         assert_eq!(
             cleaned_perception
                 .valence()
@@ -216,7 +221,11 @@ fn stereo_cleanup_removes_assertions_on_perceived_aromatic_bonds() {
         .unwrap();
     let molecule = editor.finish().unwrap().0;
     assert!(molecule.stereo_element(id).is_some());
-    let (cleaned, _, report) = kekule_chem::stereo::cleanup::cleanup_stereo(&molecule).unwrap();
+    let Rewrite {
+        topology: cleaned,
+        report,
+        ..
+    } = kekule_chem::stereo::cleanup::cleanup_stereo(&molecule).unwrap();
     assert_eq!(report.removed_elements, vec![id]);
     assert_eq!(cleaned.stereo_elements().count(), 0);
     assert_eq!(molecule.stereo_elements().count(), 1);
@@ -226,7 +235,11 @@ fn stereo_cleanup_removes_assertions_on_perceived_aromatic_bonds() {
 fn stereo_cleanup_preserves_and_reports_unclassified_geometry() {
     let molecule = read_smiles("C([Sb@](F)Cl)([Sb@@](F)Cl)(Br)I").unwrap();
     let before = molecule.clone();
-    let (cleaned, _, result) = kekule_chem::stereo::cleanup::cleanup_stereo(&molecule).unwrap();
+    let Rewrite {
+        topology: cleaned,
+        report: result,
+        ..
+    } = kekule_chem::stereo::cleanup::cleanup_stereo(&molecule).unwrap();
     assert!(result.removed_elements.is_empty());
     assert_eq!(result.unclassified_elements.len(), 2);
     assert_eq!(cleaned, before);

@@ -169,7 +169,7 @@ pub(crate) fn combine(components: &[Component], kind: &'static str) -> Result<Co
     let perception = Perception::of(&topology).map_err(|e| Failure::new("perception", e))?;
     let mut origins = vec![(0, AtomIndex::new(0)); topology.atom_count()];
     for (index, (component, map)) in components.iter().zip(&appended).enumerate() {
-        for local in component.topology.atom_ids() {
+        for local in component.topology.atom_indices() {
             let atom = map
                 .atom(local)
                 .and_then(|draft| published.atom(draft))

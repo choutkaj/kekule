@@ -9,6 +9,7 @@ use kekule_core::properties::{PropertyColumn, PropertyDomain, PropertyTable, Pro
 use kekule_core::structure::{
     Forces, Positions, Structure, StructureSet, StructureView, Velocities,
 };
+use kekule_core::topology::ResidueLabels;
 use kekule_core::topology::{
     AtomIndex, BondIndex, ChainIndex, EditMap, ResidueIndex, Topology, TopologyEditor,
 };
@@ -78,7 +79,7 @@ fn appended(
     let mut added = BTreeMap::new();
     for source in sources {
         let map = editor.append(source.topology()).unwrap();
-        for atom in source.topology().atom_ids() {
+        for atom in source.topology().atom_indices() {
             added.insert(map.atom(atom).unwrap(), source.position(atom).unwrap());
         }
         maps.push(map);
@@ -185,13 +186,19 @@ fn annotated(conflict: Option<&str>) -> Structure {
         .collect::<Vec<_>>();
     let chain = editor.add_chain("A", Some("source-A".into())).unwrap();
     let residue = editor
-        .add_residue(chain, "LIG", Some(9), Some("42".into()), Some("B".into()))
+        .add_residue(
+            chain,
+            ResidueLabels::new("LIG")
+                .with_label_seq_id(9)
+                .with_author_seq_id("42")
+                .with_insertion_code("B"),
+        )
         .unwrap();
     editor
         .set_residue_component_ids(residue, Some("ALA".into()), Some("ALT".into()))
         .unwrap();
     for copy in &copies {
-        for id in molecule.atom_ids() {
+        for id in molecule.atom_indices() {
             let atom = copy.atom(id).unwrap();
             editor.set_atom_residue(atom, Some(residue)).unwrap();
             editor
@@ -299,7 +306,7 @@ fn assert_same_rows<R>(source: &PropertyTable<R>, target: &PropertyTable<R>) {
 fn assert_import(source: &Structure, target: &Structure, landing: &Landing) {
     let (from, to) = (source.topology(), target.topology());
     let atoms = from
-        .atom_ids()
+        .atom_indices()
         .map(|id| {
             let other = landing.atoms[id.index()];
             assert_eq!(from.atom(id).unwrap(), to.atom(other).unwrap());
@@ -394,7 +401,7 @@ fn complete_import_preserves_every_topology_scope_and_shares_unique_molecules() 
     assert_same_rows(from.bonds(), to.bonds());
     assert_same_rows(from.chains(), to.chains());
     assert_same_rows(from.residues(), to.residues());
-    for id in source.topology().atom_ids() {
+    for id in source.topology().atom_indices() {
         assert_eq!(target.position(id).unwrap(), source.position(id).unwrap());
         assert_eq!(target.occupancy(id), source.occupancy(id));
         assert_eq!(target.b_factor(id), source.b_factor(id));
@@ -415,7 +422,7 @@ fn append_composes_with_generic_atom_bond_edits_and_preserves_geometry_through_s
     let source_bond = BondIndex::new(0);
     let mut editor = receptor.topology().edit();
     // Existing deleted slots must not shift imported coordinates or property rows.
-    editor.delete_atom(AtomIndex::new(1)).unwrap();
+    editor.remove_atom(AtomIndex::new(1)).unwrap();
     let imported = editor.append(ligand.topology()).unwrap();
     let left = imported.atom(AtomIndex::new(0)).unwrap();
     let right = imported.atom(AtomIndex::new(1)).unwrap();
@@ -456,7 +463,7 @@ fn append_composes_with_generic_atom_bond_edits_and_preserves_geometry_through_s
     let h = find(&linked, "H");
     assert_eq!(linked.position(h).unwrap(), hydrogen_position);
     let removed = imported.bond(source_bond).unwrap();
-    editor.delete_bond(removed).unwrap();
+    editor.remove_bond(removed).unwrap();
     assert!(editor.bond(removed).is_none());
     let (split, _) = publish(&receptor, editor.clone(), &added);
     assert_eq!(split.topology().molecule_count(), 2);
@@ -471,8 +478,8 @@ fn append_composes_with_generic_atom_bond_edits_and_preserves_geometry_through_s
         split.position(oxygen).unwrap(),
         ligand.position(AtomIndex::new(1)).unwrap()
     );
-    editor.delete_atom(left).unwrap();
-    editor.delete_atom(right).unwrap();
+    editor.remove_atom(left).unwrap();
+    editor.remove_atom(right).unwrap();
     assert!(editor.atom(left).is_none());
     assert!(editor.atom(right).is_none());
     let (deleted, _) = publish(&receptor, editor, &added);
@@ -506,12 +513,12 @@ fn appended_indices_stay_invalid_after_clearing_the_draft() {
     assert!(imported.atom(AtomIndex::new(999)).is_none());
     editor.clear();
     assert!(editor.atom(imported_atom).is_none());
-    assert!(editor.delete_atom(imported_atom).is_err());
+    assert!(editor.remove_atom(imported_atom).is_err());
     let sodium = editor.add_atom(atom("Na")).unwrap();
     // Cleared slots are never reused.
     assert_ne!(sodium, imported_atom);
     assert!(editor.atom(imported_atom).is_none());
-    assert!(editor.delete_atom(imported_atom).is_err());
+    assert!(editor.remove_atom(imported_atom).is_err());
     let (result, map) = publish(
         &source,
         editor,
@@ -519,7 +526,7 @@ fn appended_indices_stay_invalid_after_clearing_the_draft() {
     );
     assert!(source
         .topology()
-        .atom_ids()
+        .atom_indices()
         .all(|atom| map.atom(atom).is_none()));
     assert_eq!(result.atom_count(), 1);
     assert_eq!(result.topology().molecule_count(), 1);
@@ -573,7 +580,7 @@ fn all_property_domain_conflicts_roll_back_and_can_be_retried() {
         let second = editor.append(destination.topology()).unwrap();
         let mut added = BTreeMap::new();
         for map in [&first, &second] {
-            for atom in destination.topology().atom_ids() {
+            for atom in destination.topology().atom_indices() {
                 added.insert(map.atom(atom).unwrap(), destination.position(atom).unwrap());
             }
         }
@@ -697,7 +704,7 @@ fn editing_one_appended_molecule_leaves_the_others() {
         .unwrap();
     let added = source
         .topology()
-        .atom_ids()
+        .atom_indices()
         .map(|atom| (imported.atom(atom).unwrap(), source.position(atom).unwrap()))
         .collect();
     let (result, _) = publish(&empty(), editor, &added);
@@ -725,11 +732,11 @@ fn editing_one_appended_molecule_leaves_the_others() {
 #[test]
 fn appending_after_a_deletion_keeps_every_row_with_its_atom() {
     let mut edit = kekule_chem::smiles::read("CCO").unwrap().edit();
-    edit.delete_atom(AtomIndex::new(0)).unwrap();
+    edit.remove_atom(AtomIndex::new(0)).unwrap();
     let (fragment, _) = edit.finish().unwrap();
     // Publication renumbers the surviving atoms densely.
     assert_eq!(
-        fragment.atom_ids().collect::<Vec<_>>(),
+        fragment.atom_indices().collect::<Vec<_>>(),
         [AtomIndex::new(0), AtomIndex::new(1)]
     );
     let sodium = kekule_chem::smiles::read("[Na+]").unwrap();
@@ -752,7 +759,7 @@ fn appending_after_a_deletion_keeps_every_row_with_its_atom() {
     let source = Structure::new(topology, positions(5)).unwrap();
     let destination = structure("CCC");
     let (mut editor, maps, added) = appended(&destination, &[source.as_structure_view()]);
-    editor.delete_atom(AtomIndex::new(0)).unwrap();
+    editor.remove_atom(AtomIndex::new(0)).unwrap();
     let (result, published) = publish(&destination, editor, &added);
     assert_import(&source, &result, &Landing::new(&maps[0], &published));
     assert_eq!(result.topology().unique_molecules().len(), 3);
@@ -852,7 +859,7 @@ fn renamed_copies_keep_their_labels_and_atom_names() {
             })
             .collect::<Vec<_>>();
         let atoms = topology
-            .atom_ids()
+            .atom_indices()
             .map(|atom| {
                 (
                     topology.label_atom_name(atom).map(str::to_owned),
@@ -869,7 +876,7 @@ fn renamed_copies_keep_their_labels_and_atom_names() {
     let mut added = BTreeMap::new();
     for copy in 0..copies {
         let appended = editor.append(source.topology()).unwrap();
-        for atom in source.topology().atom_ids() {
+        for atom in source.topology().atom_indices() {
             added.insert(appended.atom(atom).unwrap(), source.position(atom).unwrap());
         }
         for chain in source.topology().chains().filter(|_| copy > 0) {

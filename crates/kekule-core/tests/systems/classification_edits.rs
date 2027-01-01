@@ -40,7 +40,7 @@ fn deleting_a_chain_removes_its_residues_and_new_hierarchy_derives_classes_afres
     let mut editor = TopologyEditor::new();
     let carbon = editor.add_atom(atom("C")).unwrap();
     let chain = editor.add_chain("OLD", None).unwrap();
-    let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+    let residue = editor.add_residue(chain, "UNL").unwrap();
     editor.set_atom_residue(carbon, Some(residue)).unwrap();
     let (source, ids) = editor.finish().unwrap();
     let source = Arc::new(source);
@@ -49,14 +49,14 @@ fn deleting_a_chain_removes_its_residues_and_new_hierarchy_derives_classes_afres
 
     let mut editor = source.edit();
     let chain = editor.chain_indices().next().unwrap();
-    editor.delete_chain(chain).unwrap();
+    editor.remove_chain(chain).unwrap();
     editor.validate().unwrap();
     let (removed, _) = editor.finish().unwrap();
     assert_eq!(removed.residues().count(), 0);
     assert_eq!(removed.chains().count(), 0);
     let mut editor = removed.into_editor();
     let chain = editor.add_chain("NEW", None).unwrap();
-    let reused = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+    let reused = editor.add_residue(chain, "UNL").unwrap();
     editor.set_atom_residue(carbon, Some(reused)).unwrap();
     let (result, _) = editor.finish().unwrap();
     let reused = result.residues().next().unwrap();
@@ -71,14 +71,14 @@ fn deleting_a_chain_removes_its_residues_and_new_hierarchy_derives_classes_afres
 fn molecule_filters_reclassify_partial_residues() {
     let mut editor = TopologyEditor::new();
     let chain = editor.add_chain("A", None).unwrap();
-    let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+    let residue = editor.add_residue(chain, "UNL").unwrap();
     let mut atoms = Vec::new();
     for symbol in ["O", "H", "H"] {
         let added = editor.add_atom(atom(symbol)).unwrap();
         editor.set_atom_residue(added, Some(residue)).unwrap();
         atoms.push(added);
     }
-    let whole = editor.add_residue(chain, "GLC", None, None, None).unwrap();
+    let whole = editor.add_residue(chain, "GLC").unwrap();
     let nitrogen = editor.add_atom(atom("N")).unwrap();
     editor.set_atom_residue(nitrogen, Some(whole)).unwrap();
     let (source, ids) = editor.finish().unwrap();
@@ -140,9 +140,7 @@ fn add_oxygen(editor: &mut TopologyEditor, component: Option<&str>) -> AtomIndex
         .unwrap();
     if let Some(component) = component {
         let chain = editor.add_chain("A", None).unwrap();
-        let residue = editor
-            .add_residue(chain, component, None, None, None)
-            .unwrap();
+        let residue = editor.add_residue(chain, component).unwrap();
         editor.set_atom_residue(atom, Some(residue)).unwrap();
     }
     atom
@@ -243,9 +241,9 @@ fn no_op_property_and_append_edits_keep_untouched_classes() {
 fn hierarchy_edits_reinfer_source_molecule_classes_and_preserve_shared_snapshot() {
     let source = Arc::new(oxygen());
     let mut editor = source.edit();
-    let atom = editor.atom_ids().next().unwrap();
+    let atom = editor.atom_indices().next().unwrap();
     let chain = editor.add_chain("A", None).unwrap();
-    let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
+    let residue = editor.add_residue(chain, "HOH").unwrap();
     editor.set_atom_residue(atom, Some(residue)).unwrap();
     let (result, _) = editor.finish().unwrap();
     assert_eq!(

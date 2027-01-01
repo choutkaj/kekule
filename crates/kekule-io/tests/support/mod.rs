@@ -1,10 +1,14 @@
 //! Fixture access shared by the integration test binaries.
 #![allow(dead_code)]
 
+use kekule_core::molecule::Atom;
+use kekule_core::molecule::Element;
+use kekule_io::molfile;
+use kekule_io::molfile::MolfileRead;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::smiles;
 use kekule_core::{
     math::Point3,
@@ -340,7 +344,7 @@ pub(crate) fn stated_hydrogen_smiles(molecule: &Topology) -> String {
     }
     let molecule = editor.finish().unwrap().0;
     let perception = Perception::of(&molecule).unwrap();
-    let perceived = Perceived::new(&molecule, &perception).unwrap();
+    let perceived = (&molecule, &perception);
     smiles::write_with(perceived, &smiles::SmilesWriteOptions::canonical()).unwrap()
 }
 
@@ -481,4 +485,39 @@ pub(crate) fn selection_failure(
         other => panic!("{other:?} is not a selection failure"),
     };
     (kind, message)
+}
+
+pub(crate) fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
+    let topology = molfile::read(input)?.shared_topology();
+    exactly_one(Arc::unwrap_or_clone(topology), "molfile")
+}
+
+/// `topology`, which must hold exactly one molecule.
+fn exactly_one(topology: Topology, source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
+    let count = topology.molecule_count();
+    if count != 1 {
+        return Err(format!("expected one molecule from {source}, found {count}").into());
+    }
+    Ok(topology)
+}
+
+pub(crate) fn test_positions(points: Vec<Point3>) -> Positions {
+    Positions::from_angstrom(points).expect("finite test positions")
+}
+
+/// The one molecule of a Molfile and the read it came from.
+pub(crate) fn read_molfile_with_report(
+    input: &str,
+) -> Result<(Topology, MolfileRead), Box<dyn std::error::Error>> {
+    let read = molfile::read_record(input)?;
+    let topology = exactly_one(read.structure.topology().clone(), "molfile")?;
+    Ok((topology, read))
+}
+
+pub(crate) fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
+    Ok(Perception::of(molecule)?)
+}
+
+pub(crate) fn carbon() -> Atom {
+    Atom::new(Element::from_symbol("C").expect("carbon should be available"))
 }

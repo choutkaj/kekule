@@ -22,7 +22,7 @@ pub(crate) const MAX_COORDINATE_PRECISION: usize = 15;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MmcifWriteErrorKind {
     /// [`MmcifWriteOptions::block_name`] or
-    /// [`MmcifBlockSource::block_name`] is empty or not a valid data block
+    /// [`MmcifBlockSource::with_block_name`] is empty or not a valid data block
     /// name.
     InvalidBlockName(String),
     /// Two written data blocks would have this name, compared

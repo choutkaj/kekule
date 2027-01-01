@@ -465,16 +465,13 @@ fn parse_smiles_program(
                 if let Some((other, open_bond, slot)) = rings.remove(&label) {
                     if let (Some((open_order, ..)), Some((close_order, ..))) =
                         (open_bond, close_bond)
+                        && open_order != close_order
                     {
-                        if open_order != close_order {
-                            return Err(parse_error(
-                                DiagnosticKind::Inconsistent,
-                                offset,
-                                format!(
-                                    "The ends of ring bond {label} have different bond symbols."
-                                ),
-                            ));
-                        }
+                        return Err(parse_error(
+                            DiagnosticKind::Inconsistent,
+                            offset,
+                            format!("The ends of ring bond {label} have different bond symbols."),
+                        ));
                     }
                     // OpenSMILES 3.4 has the two ends of a ring bond repeat
                     // one symbol, so `/1` twice is `/` from the opening atom
@@ -1111,11 +1108,12 @@ impl<R: Read> Iterator for SmilesRecords<R> {
     type Item = Result<SmilesRead, FormatError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.lines_read == 0 && !self.done {
-            if let Err(error) = self.options.check() {
-                self.done = true;
-                return Some(Err(error.on_line(1)));
-            }
+        if self.lines_read == 0
+            && !self.done
+            && let Err(error) = self.options.check()
+        {
+            self.done = true;
+            return Some(Err(error.on_line(1)));
         }
         while !self.done {
             let number = self.lines_read + 1;

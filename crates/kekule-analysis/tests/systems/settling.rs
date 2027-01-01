@@ -368,7 +368,7 @@ fn methane_charged_and_back_keeps_its_shape() {
         .is_empty());
     editor
         .topology
-        .delete_atom(hydrogens(&editor, carbon)[0])
+        .remove_atom(hydrogens(&editor, carbon)[0])
         .unwrap();
     let report = editor.placement().settle_atoms([carbon]).unwrap();
     assert_eq!(report.added_count(), 1);
@@ -803,7 +803,7 @@ fn a_cap_hydrogen_takes_the_angle_of_its_atom() {
     let (mut editor, sulfur, [first, second]) = dimethyl_sulfide();
     let mut methyl = hydrogens(&editor, second);
     methyl.push(second);
-    editor.topology.delete_atoms(methyl).unwrap();
+    editor.topology.remove_atoms(methyl).unwrap();
     let report = editor.placement().settle_atoms([sulfur]).unwrap();
     assert_eq!(report.added_count(), 1);
     assert_settled(&editor, sulfur, 1, &[TETRAHEDRAL]);
@@ -853,7 +853,7 @@ fn opening_a_ring_settles_both_atoms() {
         .set_bond_order(ring_bond, BondOrder::Single)
         .unwrap();
 
-    editor.topology.delete_bond(ring_bond).unwrap();
+    editor.topology.remove_bond(ring_bond).unwrap();
     editor.placement().settle_atoms([a, b]).unwrap();
     for atom in [a, b] {
         assert_settled(&editor, atom, 2, &[120.0]);
@@ -910,7 +910,7 @@ fn settling_in_place_bonds_two_molecules_where_they_stand() {
     let heavy = |editor: &Draft| {
         editor
             .topology()
-            .atom_ids()
+            .atom_indices()
             .filter(|atom| !is_hydrogen(editor, *atom))
             .map(|atom| (atom, point(editor, atom)))
             .collect::<Vec<_>>()
@@ -1243,7 +1243,7 @@ fn random_edit(editor: &mut Draft, random: &mut Random) -> bool {
     const ELEMENTS: [&str; 8] = ["C", "N", "O", "S", "P", "Se", "Cl", "F"];
     let heavy = editor
         .topology()
-        .atom_ids()
+        .atom_indices()
         .filter(|atom| !is_hydrogen(editor, *atom))
         .collect::<Vec<_>>();
     // Half the edits are of the first atom, so that it grows hypervalent,
@@ -1332,7 +1332,7 @@ fn random_edits_keep_every_angle_of_a_tree_open() {
                 editor = before;
                 continue;
             }
-            for atom in editor.topology().atom_ids() {
+            for atom in editor.topology().atom_indices() {
                 let angles = neighbor_angles(&editor, atom);
                 assert!(
                     angles.first().is_none_or(|smallest| *smallest >= 85.0),
@@ -1479,7 +1479,7 @@ fn random_edits_of_rings_keep_hydrogens_clear() {
                 editor = before;
                 continue;
             }
-            let atoms = editor.topology().atom_ids().collect::<Vec<_>>();
+            let atoms = editor.topology().atom_indices().collect::<Vec<_>>();
             for atom in atoms {
                 // Two ring neighbors at 120° leave four more domains of an
                 // octahedron at most about 83° apart.
@@ -1519,7 +1519,7 @@ fn settling_a_flat_center_realizes_its_stored_stereo() {
         let mut sides = Vec::new();
         for wedge in [1, 6] {
             let mut editor = Draft::of(&crate::placement::flat_chfclbr(wedge, hydrogen));
-            let center = editor.topology().atom_ids().next().unwrap();
+            let center = editor.topology().atom_indices().next().unwrap();
             editor.placement().settle_atoms([center]).unwrap();
             let volume = handedness(&editor, center);
             assert!(volume.abs() > 0.5, "wedge {wedge}: {volume:.2} Å³");

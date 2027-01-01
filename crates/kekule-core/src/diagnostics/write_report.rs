@@ -429,7 +429,7 @@ pub fn structure_omission(field: GeometryField, structures: usize) -> WriteOmiss
 }
 
 /// The occupancies and B factors `view` records.
-pub(crate) fn site_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> {
+pub(crate) fn site_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> + use<> {
     [
         (
             view.occupancies()
@@ -448,7 +448,7 @@ pub(crate) fn site_fields(view: StructureView<'_>) -> impl Iterator<Item = Geome
 
 /// The per-atom and own properties `view` has, in that order.
 #[doc(hidden)]
-pub fn property_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> {
+pub fn property_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> + use<> {
     let properties = view.properties();
     [
         (properties.atoms().has_data(), GeometryField::AtomProperties),
@@ -461,7 +461,7 @@ pub fn property_fields(view: StructureView<'_>) -> impl Iterator<Item = Geometry
 /// The time, MD step, velocities, and forces of the geometry `view` that
 /// are present, in that order.
 #[doc(hidden)]
-pub fn frame_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> {
+pub fn frame_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> + use<> {
     [
         (view.time().is_some(), GeometryField::Time),
         (view.step().is_some(), GeometryField::Step),

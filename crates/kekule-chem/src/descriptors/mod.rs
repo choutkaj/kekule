@@ -20,16 +20,16 @@
 //! use kekule::descriptors::molecular_formula;
 //! use kekule::diagnostics::ChemistryErrorKind;
 //!
-//! use kekule::perception::{Perceived, Perception};
+//! use kekule::perception::{Perception};
 //!
 //! let ethanol = kekule::smiles::read("CCO")?;
 //! // SMILES leaves ethanol's hydrogens to inference.
 //! let unperceived = Perception::empty(&ethanol);
-//! let error = molecular_formula(Perceived::new(&ethanol, &unperceived)?).unwrap_err();
+//! let error = molecular_formula(&ethanol, &unperceived).unwrap_err();
 //! assert!(matches!(error.kind(), ChemistryErrorKind::UnknownHydrogenCount(_)));
 //!
 //! let perception = Perception::of(&ethanol)?;
-//! assert_eq!(molecular_formula(Perceived::new(&ethanol, &perception)?)?.to_string(), "C2H6O");
+//! assert_eq!(molecular_formula(&ethanol, &perception)?.to_string(), "C2H6O");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

@@ -893,11 +893,11 @@ fn grouped_signature_indices(signatures: &[(StereoCarrier, LigandSignature)]) ->
     indices.sort_by(|left, right| signatures[*right].1.compare(&signatures[*left].1));
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for index in indices {
-        if let Some(last) = groups.last_mut() {
-            if signatures[last[0]].1.compare(&signatures[index].1) == Ordering::Equal {
-                last.push(index);
-                continue;
-            }
+        if let Some(last) = groups.last_mut()
+            && signatures[last[0]].1.compare(&signatures[index].1) == Ordering::Equal
+        {
+            last.push(index);
+            continue;
         }
         groups.push(vec![index]);
     }

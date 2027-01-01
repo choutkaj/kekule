@@ -12,7 +12,7 @@ view. Ordinary getters and operations use semantic names. Copyable views may tak
 | `smiles::read(&str)` and the other formats' `read` | Read borrowed input into a topology or a structure. |
 | `smiles::read_record(&str)` and the other line-format `read_record`s | Read borrowed input into a result whose public fields move out (`read.topology`, `read.structure`). |
 | `Molecule::to_topology()` | Copy one connected component out as a topology of its own, with the `EditMap` of the copy. |
-| Collection item view `to_structure()`, `payload().clone()` | Materialize an owned structure or payload while retaining the collection. |
+| Collection item view `to_structure()`, `geometry().clone()` | Materialize an owned structure or geometry while retaining the collection. |
 | `Topology::edit()` | Clone into a mutable draft. |
 | `Structure::edited(topology, &map, added)` | Carry a structure's geometry over to an edited topology. |
 | `StructureSet::into_geometries()` | Consume a set; its geometries move without copying. |

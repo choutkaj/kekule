@@ -84,7 +84,7 @@ static NAMES: [&str; kernels::COMPONENTS] = [
 ///     .with_vdw_cutoff(VdwCutoff::Switched { start: nm(1.0), end: nm(1.2) })?
 ///     .with_coulomb_cutoff(CoulombCutoff::ShiftedForce(nm(1.2)))?;
 /// let potential = MmPotential::new(system);
-/// let result = minimize(&potential, structure.as_structure_view())?;
+/// let result = minimize(&potential, &structure)?;
 /// assert_eq!(result.status, MinimizationStatus::Converged);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -298,10 +298,11 @@ impl MmPotential {
     /// As [`Potential::evaluate`]: [`EvaluationErrorKind::TopologyMismatch`](kekule_potentials::EvaluationErrorKind::TopologyMismatch),
     /// [`EvaluationErrorKind::UnsupportedPeriodicCell`](kekule_potentials::EvaluationErrorKind::UnsupportedPeriodicCell),
     /// [`EvaluationErrorKind::InvalidGeometry`](kekule_potentials::EvaluationErrorKind::InvalidGeometry), or a nonfinite energy or gradient.
-    pub fn evaluate_components(
+    pub fn evaluate_components<'v>(
         &self,
-        structure: StructureView<'_>,
+        structure: impl Into<StructureView<'v>>,
     ) -> Result<Vec<ComponentEvaluation>, EvaluationError> {
+        let structure = structure.into();
         check_structure(self.system.topology(), structure)?;
         let mut gradients = Gradients::components(structure.atom_count());
         let energies = self.run(structure, &mut gradients, None)?;

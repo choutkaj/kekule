@@ -45,7 +45,7 @@ mod stereo_recheck;
 mod storage;
 mod working;
 
-pub use edit_map::EditMap;
+pub use edit_map::{EditMap, Rewrite};
 use fixed_counts::ValenceChanges;
 pub(crate) use hierarchy::DraftHierarchy;
 pub use pnictogens::RepeatedSeparation;
@@ -67,7 +67,7 @@ pub use stereo_recheck::StereoRecheck;
 /// | Task | Operations |
 /// | --- | --- |
 /// | Inspect | [`Self::atoms`], [`Self::bonds`], [`Self::neighbors`] and the other graph reads it shares with [`Topology`] |
-/// | Change chemistry | [`Self::add_atom`], [`Self::add_bond`], [`Self::replace_atom`], [`Self::set_bond_order`], [`Self::delete_atoms`], [`Self::retain_atoms`] |
+/// | Change chemistry | [`Self::add_atom`], [`Self::add_bond`], [`Self::replace_atom`], [`Self::set_bond_order`], [`Self::remove_atoms`], [`Self::retain_atoms`] |
 /// | Combine | [`Self::append`] |
 /// | Edit hierarchy | [`Self::add_chain`], [`Self::add_residue`], [`Self::set_atom_residue`], [`Self::set_label_atom_name`], [`Self::set_author_atom_name`] |
 /// | Annotate | [`Self::properties_mut`] (rows are draft indices) |
@@ -170,6 +170,7 @@ impl TopologyEditor {
     /// Whether graph edits settle fixed implicit-hydrogen counts. A new draft
     /// settles them; a transform that states every count itself turns
     /// settling off.
+    #[doc(hidden)]
     pub fn set_settles(&mut self, settles: bool) {
         self.settles = settles;
         if !settles {
@@ -406,8 +407,8 @@ impl TopologyEditor {
     /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when `atom` is deleted or foreign,
     /// and [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow) when a neighbor's
     /// count would pass 255; nothing changes then.
-    pub fn delete_atom(&mut self, atom: AtomIndex) -> Result<Atom, EditError> {
-        let mut deleted = self.delete_atoms([atom])?;
+    pub fn remove_atom(&mut self, atom: AtomIndex) -> Result<Atom, EditError> {
+        let mut deleted = self.remove_atoms([atom])?;
         Ok(deleted.pop().expect("one deleted atom").1)
     }
 
@@ -415,12 +416,12 @@ impl TopologyEditor {
     ///
     /// Validates every index before deleting any atom; duplicates are
     /// ignored. Surviving neighbors' counts follow the valence the whole set
-    /// takes from them, as [`Self::delete_atom`] describes.
+    /// takes from them, as [`Self::remove_atom`] describes.
     ///
     /// # Errors
     ///
-    /// As [`Self::delete_atom`]; nothing is deleted then.
-    pub fn delete_atoms(
+    /// As [`Self::remove_atom`]; nothing is deleted then.
+    pub fn remove_atoms(
         &mut self,
         atoms: impl IntoIterator<Item = AtomIndex>,
     ) -> Result<Vec<(AtomIndex, Atom)>, EditError> {
@@ -437,20 +438,20 @@ impl TopologyEditor {
         let counts = self.fixed_counts_after(&changes)?;
         let mut deleted = Vec::with_capacity(atoms.len());
         for atom in atoms {
-            deleted.push((atom, self.remove_atom(atom)?));
+            deleted.push((atom, self.take_atom(atom)?));
         }
         self.set_fixed_counts(counts)?;
         Ok(deleted)
     }
 
-    /// [`Self::delete_atom`] without settling the neighbors' hydrogen counts.
-    pub(crate) fn remove_atom(&mut self, atom: AtomIndex) -> Result<Atom, EditError> {
+    /// [`Self::remove_atom`] without settling the neighbors' hydrogen counts.
+    pub(crate) fn take_atom(&mut self, atom: AtomIndex) -> Result<Atom, EditError> {
         self.require_atom(atom)?;
         self.take_stereo_baseline();
         self.hand_places_to_implicit_hydrogens(atom);
         let incident = self.graph.adjacency[atom.index()].clone();
         for bond in incident {
-            self.remove_bond(bond)?;
+            self.take_bond(bond)?;
         }
         let removed = self
             .remove_atom_row(atom)
@@ -466,7 +467,7 @@ impl TopologyEditor {
 
     /// Deletes every live atom not in `atoms`, returning the deleted atoms
     /// in index order. Surviving counts settle as for
-    /// [`Self::delete_atoms`].
+    /// [`Self::remove_atoms`].
     ///
     /// # Errors
     ///
@@ -481,10 +482,10 @@ impl TopologyEditor {
             self.require_atom(atom)?;
         }
         let removed = self
-            .atom_ids()
+            .atom_indices()
             .filter(|atom| !retained.contains(atom))
             .collect::<Vec<_>>();
-        self.delete_atoms(removed)
+        self.remove_atoms(removed)
     }
 
     /// Adds a bond.
@@ -695,7 +696,7 @@ impl TopologyEditor {
     }
 
     /// Deletes a bond, returning it. Endpoints with fixed counts gain the
-    /// hydrogens its valence gave, as [`Self::delete_atom`] describes. Stereo
+    /// hydrogens its valence gave, as [`Self::remove_atom`] describes. Stereo
     /// elements it invalidates are removed, such as an assertion whose
     /// carrier it bonded to the focus; every other element is untouched.
     ///
@@ -703,8 +704,8 @@ impl TopologyEditor {
     ///
     /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond) when `bond` is deleted or foreign,
     /// and [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow); nothing changes then.
-    pub fn delete_bond(&mut self, bond: BondIndex) -> Result<Bond, EditError> {
-        let mut deleted = self.delete_bonds([bond])?;
+    pub fn remove_bond(&mut self, bond: BondIndex) -> Result<Bond, EditError> {
+        let mut deleted = self.remove_bonds([bond])?;
         Ok(deleted.pop().expect("one deleted bond").1)
     }
 
@@ -713,8 +714,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// As [`Self::delete_bond`]; nothing is deleted then.
-    pub fn delete_bonds(
+    /// As [`Self::remove_bond`]; nothing is deleted then.
+    pub fn remove_bonds(
         &mut self,
         bonds: impl IntoIterator<Item = BondIndex>,
     ) -> Result<Vec<(BondIndex, Bond)>, EditError> {
@@ -727,14 +728,14 @@ impl TopologyEditor {
         let counts = self.fixed_counts_after(&changes)?;
         let mut deleted = Vec::with_capacity(bonds.len());
         for id in bonds {
-            deleted.push((id, self.remove_bond(id)?));
+            deleted.push((id, self.take_bond(id)?));
         }
         self.set_fixed_counts(counts)?;
         Ok(deleted)
     }
 
-    /// [`Self::delete_bond`] without settling hydrogen counts.
-    pub(crate) fn remove_bond(&mut self, bond: BondIndex) -> Result<Bond, EditError> {
+    /// [`Self::remove_bond`] without settling hydrogen counts.
+    pub(crate) fn take_bond(&mut self, bond: BondIndex) -> Result<Bond, EditError> {
         self.require_bond(bond)?;
         self.take_stereo_baseline();
         let removed = self
@@ -827,7 +828,7 @@ impl TopologyEditor {
     }
 
     /// Changes a bond's represented order. Endpoints with fixed counts
-    /// settle as for [`Self::add_bond`] and [`Self::delete_bond`]. A changed
+    /// settle as for [`Self::add_bond`] and [`Self::remove_bond`]. A changed
     /// order removes stereo assertions focused on this bond, and cumulene
     /// and allene assertions whose chain it breaks or lengthens; other
     /// stored stereo is rechecked when the draft is checked
@@ -906,13 +907,13 @@ impl TopologyEditor {
     /// owner properties. Removed source entities map to `None`, and atoms
     /// added afterwards take the next indices.
     pub fn clear(&mut self) {
-        let atoms = self.atom_ids().collect::<Vec<_>>();
+        let atoms = self.atom_indices().collect::<Vec<_>>();
         for atom in atoms {
-            self.remove_atom(atom).expect("a live atom");
+            self.take_atom(atom).expect("a live atom");
         }
         let chains = self.chain_indices().collect::<Vec<_>>();
         for chain in chains {
-            self.delete_chain(chain).expect("a live chain");
+            self.remove_chain(chain).expect("a live chain");
         }
         self.properties.owner_mut().clear();
         self.hydrogen_deficits.clear();

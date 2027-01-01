@@ -37,7 +37,7 @@ impl FrameExt for Geometry {
     }
 
     fn of_view(view: StructureView<'_>) -> Geometry {
-        view.payload().clone()
+        view.geometry().clone()
     }
 
     fn view<'a>(&'a self, topology: &'a Arc<Topology>) -> StructureView<'a> {
@@ -301,13 +301,12 @@ impl Read for RestoreSeekFailure {
 
 impl Seek for RestoreSeekFailure {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
-        if let SeekFrom::Start(target) = position {
-            if self.control.armed.load(Ordering::SeqCst)
-                && target == self.control.target.load(Ordering::SeqCst)
-            {
-                self.control.armed.store(false, Ordering::SeqCst);
-                return Err(io::Error::other("injected restoration seek failure"));
-            }
+        if let SeekFrom::Start(target) = position
+            && self.control.armed.load(Ordering::SeqCst)
+            && target == self.control.target.load(Ordering::SeqCst)
+        {
+            self.control.armed.store(false, Ordering::SeqCst);
+            return Err(io::Error::other("injected restoration seek failure"));
         }
         let position = self.inner.seek(position)?;
         self.update_position();
@@ -427,12 +426,13 @@ impl Read for NoBackwardSeekCursor {
 
 impl Seek for NoBackwardSeekCursor {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
-        if let SeekFrom::Start(target) = position {
-            if self.control.armed.load(Ordering::SeqCst) && target < self.inner.position() {
-                return Err(io::Error::other(
-                    "ordinary frame decoding attempted a backward EOF-probe seek",
-                ));
-            }
+        if let SeekFrom::Start(target) = position
+            && self.control.armed.load(Ordering::SeqCst)
+            && target < self.inner.position()
+        {
+            return Err(io::Error::other(
+                "ordinary frame decoding attempted a backward EOF-probe seek",
+            ));
         }
         self.inner.seek(position)
     }

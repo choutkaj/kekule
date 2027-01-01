@@ -1,5 +1,6 @@
 use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule_core::diagnostics::{EditErrorKind, TopologyMismatch};
+use kekule_core::topology::ResidueLabels;
 
 use std::sync::Arc;
 
@@ -68,9 +69,9 @@ fn perception_of_appended_copies_follows_their_edited_indices() {
     let oxygen = editor
         .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
         .unwrap();
-    editor.delete_atom(deleted).unwrap();
+    editor.remove_atom(deleted).unwrap();
     let deleted_bond = editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
-    editor.delete_bond(deleted_bond).unwrap();
+    editor.remove_bond(deleted_bond).unwrap();
     let bond = editor.add_bond(carbon, oxygen, BondOrder::Double).unwrap();
     let (mut molecule, ids) = editor.finish().unwrap();
     // Publication renumbers the surviving atoms and bond densely.
@@ -100,7 +101,7 @@ fn perception_of_appended_copies_follows_their_edited_indices() {
     ];
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor
-        .add_residue(chain, "LIG", Some(1), None, None)
+        .add_residue(chain, ResidueLabels::new("LIG").with_label_seq_id(1))
         .unwrap();
     for copy in &copies {
         for atom in [carbon, oxygen] {
@@ -179,7 +180,7 @@ fn failure_names_the_failing_molecule_step_and_violations() {
 
 #[test]
 fn publications_create_new_layouts_and_selections_bind_to_one() {
-    use kekule_chem::substructure::PreparedTopologyTarget;
+    use kekule_chem::substructure::PreparedTarget;
 
     let source = Arc::new(smiles::read("c1ccccc1.[Na+]").unwrap());
     let perception = Perception::of(&source).unwrap();
@@ -196,11 +197,12 @@ fn publications_create_new_layouts_and_selections_bind_to_one() {
     assert!(unchanged.shares_layout(&source));
     let mut editor = source.edit();
     let sodium = AtomIndex::new(6);
-    editor.delete_atom(sodium).unwrap();
+    editor.remove_atom(sodium).unwrap();
     assert!(!editor.finish().unwrap().0.shares_layout(&source));
 
     // Selections of one layout combine and subset it.
-    let ring = AtomSelection::from_atoms(Arc::clone(&source), source.atom_ids().take(6)).unwrap();
+    let ring =
+        AtomSelection::from_atoms(Arc::clone(&source), source.atom_indices().take(6)).unwrap();
     let ion = AtomSelection::from_atoms(Arc::clone(&source), [sodium]).unwrap();
     assert_eq!(
         ring.union(&ion).unwrap(),
@@ -217,21 +219,17 @@ fn publications_create_new_layouts_and_selections_bind_to_one() {
     // Perception-dependent matches keep their exact topology and select atoms
     // by layout.
     let query = kekule_chem::smarts::parse("c").unwrap();
-    let matches = PreparedTopologyTarget::new(&source, &perception)
+    let matches = PreparedTarget::new(&source, &perception)
         .unwrap()
         .all(&query)
         .unwrap();
     assert_eq!(matches.len(), 6);
-    assert!(matches
-        .iter()
-        .all(|m| Arc::ptr_eq(&m.shared_topology(), &source)));
     assert_eq!(
-        kekule_chem::substructure::selection_of_topology_matches(Arc::clone(&source), &matches)
-            .unwrap(),
+        kekule_chem::substructure::selection_of_matches(Arc::clone(&source), &matches).unwrap(),
         ring
     );
     assert_eq!(
-        kekule_chem::substructure::selection_of_topology_matches(Arc::clone(&rebuilt), &matches)
+        kekule_chem::substructure::selection_of_matches(Arc::clone(&rebuilt), &matches)
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::TopologyMismatch(TopologyMismatch::Selection))
     );
@@ -250,7 +248,7 @@ fn glycine_free_adenylate_kinase() -> Structure {
     .into_structure();
     let topology = structure.topology();
     let glycines = topology
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| {
             topology
                 .residue_of(atom)
@@ -258,7 +256,7 @@ fn glycine_free_adenylate_kinase() -> Structure {
         })
         .collect::<Vec<_>>();
     let mut editor = topology.edit();
-    editor.delete_atoms(glycines).unwrap();
+    editor.remove_atoms(glycines).unwrap();
     let (edited, map) = editor.finish().unwrap();
     structure.edited(edited, &map, &[]).unwrap()
 }
@@ -322,7 +320,7 @@ fn perception_on_several_threads_equals_one_thread() {
 #[test]
 fn a_perception_rejects_a_same_size_topology_of_another_layout() {
     use kekule_chem::perception::Perceived;
-    use kekule_chem::substructure::PreparedTopologyTarget;
+    use kekule_chem::substructure::PreparedTarget;
 
     let smiles = "C[C@H](N)C(=O)O";
     let topology = smiles::read(smiles).unwrap();
@@ -411,7 +409,7 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
 
     let foreign = Arc::new(foreign);
     assert_eq!(
-        PreparedTopologyTarget::new(&foreign, &perception).unwrap_err(),
+        PreparedTarget::new(&foreign, &perception).unwrap_err(),
         TopologyMismatch::Perception
     );
     assert_eq!(

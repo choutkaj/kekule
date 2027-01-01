@@ -32,14 +32,14 @@ fn parameterize(molecules: Vec<Topology>) -> Result<UffParameters, ForceFieldErr
     let topology = Arc::new(crate::combined_all(molecules));
     let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
     let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
-    kekule_mm::uff::parameterize(structure.as_structure_view())
+    kekule_mm::uff::parameterize(&structure)
 }
 
 /// The labels of a molecule's non-hydrogen atoms, in SMILES order.
 fn heavy_labels(text: &str) -> Vec<&'static str> {
     let molecule = explicit(text);
     let heavy = molecule
-        .atom_ids()
+        .atom_indices()
         .filter(|&atom| molecule.atom(atom).unwrap().element().atomic_number() != 1)
         .count();
     let parameters = parameterize(vec![molecule]).unwrap();
@@ -250,7 +250,7 @@ fn implicit_hydrogens_are_rejected() {
 /// `order`.
 fn with_first_bond(text: &str, order: BondOrder) -> Topology {
     let molecule = explicit(text);
-    let bond = molecule.bond_ids().next().unwrap();
+    let bond = molecule.bond_indices().next().unwrap();
     let mut editor = molecule.into_editor();
     editor.set_bond_order(bond, order).unwrap();
     editor.finish().unwrap().0

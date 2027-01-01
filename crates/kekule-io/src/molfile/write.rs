@@ -78,8 +78,7 @@ impl MolfileWriteOptions {
 /// ```
 /// use kekule::molfile::{self, MolfileSource};
 /// let ethanol = kekule::smiles::read("CCO")?;
-/// let mut source = MolfileSource::topology(&ethanol);
-/// source.title = "ethanol";
+/// let source = MolfileSource::topology(&ethanol).with_title("ethanol");
 /// let (text, _) = molfile::write(source)?;
 /// assert_eq!(molfile::read_record(&text)?.title, "ethanol");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -87,9 +86,7 @@ impl MolfileWriteOptions {
 #[derive(Debug, Clone, Copy)]
 pub struct MolfileSource<'a> {
     content: MolfileContent<'a>,
-    /// The text written on the first header line; empty by default. Writing
-    /// fails for a title spanning lines.
-    pub title: &'a str,
+    pub(crate) title: &'a str,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -115,11 +112,30 @@ impl<'a> MolfileSource<'a> {
             title: "",
         }
     }
+
+    /// This source with a title.
+    ///
+    /// The text written on the first header line. Writing
+    /// fails for a title spanning lines.
+    #[must_use]
+    pub const fn with_title(mut self, title: &'a str) -> Self {
+        self.title = title;
+        self
+    }
 }
 
 impl<'a> From<&'a Topology> for MolfileSource<'a> {
     fn from(topology: &'a Topology) -> Self {
         Self::topology(topology)
+    }
+}
+
+impl<'a> From<StructureView<'a>> for MolfileSource<'a> {
+    fn from(view: StructureView<'a>) -> Self {
+        Self {
+            content: MolfileContent::Structure(view),
+            title: "",
+        }
     }
 }
 

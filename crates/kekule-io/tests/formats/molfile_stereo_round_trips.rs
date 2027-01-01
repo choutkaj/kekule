@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_core::diagnostics::{Issue, SourceLocation};
 use kekule_core::math::Point3;
 use kekule_core::stereo::{StereoCarrier, StereoDescriptor, StereoElementKind, StereoGroupKind};
@@ -237,7 +237,7 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
         let molecule = interpreted.structure.topology().clone();
         let perception = perceive(&molecule).unwrap();
         let cx = kekule_chem::smiles::write_with(
-            Perceived::new(&molecule, &perception).unwrap(),
+            (&molecule, &perception),
             &kekule_chem::smiles::SmilesWriteOptions::canonical(),
         )
         .unwrap();
@@ -246,7 +246,7 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
         assert_eq!(restored.stereo_groups().next().unwrap().1.kind, expected);
         assert_eq!(
             kekule_chem::smiles::write_with(
-                Perceived::new(&restored, &restored_perception).unwrap(),
+                (&restored, &restored_perception),
                 &kekule_chem::smiles::SmilesWriteOptions::canonical()
             )
             .unwrap(),

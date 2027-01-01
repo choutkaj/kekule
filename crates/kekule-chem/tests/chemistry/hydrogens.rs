@@ -1,6 +1,6 @@
 use kekule_chem::descriptors::molecular_formula;
 use kekule_chem::diagnostics::ChemistryErrorKind;
-use kekule_chem::perception::{Perceived, Perception, PerceptionStep};
+use kekule_chem::perception::{Perception, PerceptionStep};
 use kekule_chem::smiles;
 use kekule_core::molecule::{BondOrder, ImplicitHydrogens};
 use kekule_core::topology::{AtomIndex, Topology, TopologyEditor};
@@ -16,10 +16,6 @@ fn missing_valence() -> (ChemistryErrorKind, String) {
 
 fn parse(source: &str) -> Topology {
     smiles::read(source).unwrap()
-}
-
-fn view<'a>(molecule: &'a Topology, perception: &'a Perception) -> Perceived<'a> {
-    Perceived::new(molecule, perception).unwrap()
 }
 
 fn carbon(molecule: &Topology) -> AtomIndex {
@@ -49,7 +45,7 @@ fn counts_describe_representation_independently_of_how_implicit_h_were_specified
         );
         assert_eq!(p.implicit_hydrogens(c), Some(implicit), "{source}");
         assert_eq!(p.total_hydrogens(c), Some(4), "{source}");
-        let formula = molecular_formula(view(&molecule, &p)).unwrap();
+        let formula = molecular_formula(&molecule, &p).unwrap();
         assert_eq!(
             formula.count(kekule_core::molecule::Element::from_symbol("H").unwrap()),
             4
@@ -67,7 +63,7 @@ fn fixed_counts_are_known_without_perception_and_unknown_is_not_zero() {
     ] {
         let molecule = parse(source);
         let p = Perception::empty(&molecule);
-        let atom = molecule.atom_ids().next().unwrap();
+        let atom = molecule.atom_indices().next().unwrap();
         assert_eq!(p.implicit_hydrogens(atom), expected, "{source}");
         assert_eq!(p.total_hydrogens(atom), expected, "{source}");
         assert_eq!(molecule.explicit_hydrogens(atom).unwrap(), 0);
@@ -85,7 +81,7 @@ fn edits_invalidate_inference_and_preserve_fixed_counts() {
     for (source, after_edit, after_perception) in [("CC", None, 2), ("[CH3]C", Some(2), 2)] {
         let molecule = parse(source);
         let c = carbon(&molecule);
-        let bond = molecule.bond_ids().next().unwrap();
+        let bond = molecule.bond_indices().next().unwrap();
         let mut editor = molecule.into_editor();
         editor.set_bond_order(bond, BondOrder::Double).unwrap();
         assert_eq!(editor.explicit_hydrogens(c).unwrap(), 0);
@@ -135,7 +131,7 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
         let mut molecule = parse(source);
         let p = Perception::of(&molecule).unwrap();
         let c = carbon(&molecule);
-        let formula = molecular_formula(view(&molecule, &p)).unwrap();
+        let formula = molecular_formula(&molecule, &p).unwrap();
         let original_implicit = p.implicit_hydrogens(c).unwrap();
         assert_eq!(
             kekule_chem::hydrogens::add_hydrogens(&mut molecule, &p)
@@ -156,7 +152,7 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
         let c = report.edit_map.atom(c).unwrap();
         let p = Perception::of(&molecule).unwrap();
         assert_eq!(p.total_hydrogens(c), Some(4));
-        assert_eq!(molecular_formula(view(&molecule, &p)).unwrap(), formula);
+        assert_eq!(molecular_formula(&molecule, &p).unwrap(), formula);
     }
 }
 
@@ -190,7 +186,7 @@ fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
     for source in ["[C]", "[CH3]", "[NH4+]", "c1cc[nH]c1", "F[C@H](Cl)Br"] {
         let mut molecule = parse(source);
         let mut p = Perception::of(&molecule).unwrap();
-        let formula = molecular_formula(view(&molecule, &p)).unwrap();
+        let formula = molecular_formula(&molecule, &p).unwrap();
         let cip = kekule_chem::stereo::cip::assign_cip_descriptors(&molecule, &mut p)
             .unwrap()
             .assigned
@@ -209,11 +205,11 @@ fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
             smiles::SmilesWriteOptions::isomeric(),
             smiles::SmilesWriteOptions::canonical(),
         ] {
-            let text = smiles::write_with(view(&molecule, &p), &options).unwrap();
+            let text = smiles::write_with((&molecule, &p), &options).unwrap();
             let restored = parse(&text);
             let restored_perception = Perception::of(&restored).unwrap();
             assert_eq!(
-                molecular_formula(view(&restored, &restored_perception)).unwrap(),
+                molecular_formula(&restored, &restored_perception).unwrap(),
                 formula,
                 "{source} -> {text}"
             );
@@ -250,7 +246,7 @@ fn hydrogens_on_zero_order_and_dative_bonds_are_not_counted() {
         // The hydride takes no hydrogen of its own either way.
         assert_eq!(p.total_hydrogens(hydrogen), Some(0), "{order:?}");
         assert_eq!(
-            molecular_formula(view(&molecule, &p)).unwrap().to_string(),
+            molecular_formula(&molecule, &p).unwrap().to_string(),
             "FeH",
             "{order:?}"
         );

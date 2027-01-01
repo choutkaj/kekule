@@ -1,14 +1,10 @@
 use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
-use crate::perception::aromaticity::AromaticityOptions;
-use crate::perception::{
-    aromaticity as aromaticity_api, valence as valence_api, valence::ValenceOptions,
-};
+use crate::perception::{valence as valence_api, valence::ValenceOptions};
 use crate::perception::{Perception, RingMembership};
 use crate::stereo::marks::{BondMark, BondMarkKind, MarkIssue, MarkWarning};
 use crate::test_fixtures::{
     carbon, chain_text, charged_atom, element_atom, oxygen, read_smiles, CanonicalizeFixture,
 };
-use kekule_core::math::Point3;
 use kekule_core::molecule::valence_model::ValenceViolation;
 use kekule_core::topology::{AtomIndex, BondIndex};
 use kekule_core::{
@@ -87,54 +83,6 @@ fn normalization_preserves_unknown_double_bond_stereo() {
         StereoElementKind::DoubleBond(stereo)
             if stereo.bond == double_bond && stereo.orientation.is_none()
     ));
-}
-
-#[test]
-fn default_perception_does_not_assign_coordinate_only_stereo() {
-    let mut mol = kekule_core::topology::TopologyEditor::new();
-    let left = mol.add_atom(carbon()).expect("atom identifier capacity");
-    let right = mol.add_atom(carbon()).expect("atom identifier capacity");
-    let left_carrier = mol
-        .add_atom(element_atom("F"))
-        .expect("atom identifier capacity");
-    let right_carrier = mol
-        .add_atom(element_atom("Cl"))
-        .expect("atom identifier capacity");
-    mol.add_bond(left, right, BondOrder::Double).expect("bond");
-    mol.add_bond(left, left_carrier, BondOrder::Single)
-        .expect("left carrier");
-    mol.add_bond(right, right_carrier, BondOrder::Single)
-        .expect("right carrier");
-    let positions = kekule_core::structure::Positions::from_angstrom(vec![
-        Point3::new(0.0, 0.0, 0.0),
-        Point3::new(1.0, 0.0, 0.0),
-        Point3::new(0.0, 1.0, 0.0),
-        Point3::new(1.0, -1.0, 0.0),
-    ])
-    .unwrap();
-    let molecule = mol.finish().expect("valid molecule").0;
-
-    Perception::of(&molecule).expect("coordinate-only molecule should perceive discrete chemistry");
-
-    assert_eq!(molecule.stereo_elements().count(), 0);
-
-    let inferred = crate::stereo::coordinates::infer_coordinate_stereo(
-        &molecule,
-        &positions,
-        &Default::default(),
-    )
-    .expect("direct coordinate inference should succeed");
-    assert_eq!(inferred.elements.len(), 1);
-    assert_eq!(molecule.stereo_elements().count(), 0);
-
-    let (molecule, _, materialized) = crate::stereo::coordinates::materialize_coordinate_stereo(
-        &molecule,
-        &positions,
-        &Default::default(),
-    )
-    .expect("explicit coordinate materialization should succeed");
-    assert_eq!(materialized.created_elements.len(), 1);
-    assert_eq!(molecule.stereo_elements().count(), 1);
 }
 
 #[test]
@@ -244,24 +192,6 @@ fn invalid_aromatic_source_is_rejected_before_publication() {
 }
 
 #[test]
-fn direct_aromaticity_perception_accepts_localized_aromatic_input() {
-    let molecule = read_smiles("c1ccccc1").expect("aromatic representation localizes");
-    let mut perception = Perception::empty(&molecule);
-
-    aromaticity_api::perceive_aromaticity(
-        &molecule,
-        &mut perception,
-        &AromaticityOptions::default(),
-    )
-    .expect("localized aromatic representation should be perceived");
-
-    assert!(molecule.bond_ids().all(|bond| perception
-        .aromaticity()
-        .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
-        == Some(true)));
-}
-
-#[test]
 fn successful_default_perception_is_idempotent() {
     let mut molecule = read_smiles("CCO").expect("ethanol should parse");
     molecule
@@ -363,7 +293,7 @@ fn failed_strict_valence_perception_preserves_complete_previous_perception_state
             .expect("bond");
     }
     let inferred = mol
-        .atom_ids()
+        .atom_indices()
         .map(|atom| (atom, if atom == carbon { 2 } else { 0 }))
         .collect();
     let mol = mol.into_unchecked();

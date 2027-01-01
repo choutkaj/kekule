@@ -3,7 +3,7 @@ use kekule_chem::{
     perception::aromaticity::{AromaticityModel, AromaticityOptions},
     perception::conjugation::*,
     perception::resonance::*,
-    perception::{self, Perceived, Perception, PerceptionStep},
+    perception::{self, Perception, PerceptionStep},
     smiles,
 };
 use kekule_core::{
@@ -15,10 +15,6 @@ fn molecule(smi: &str) -> (Topology, Perception) {
     let m = smiles::read(smi).unwrap();
     let p = Perception::of(&m).unwrap();
     (m, p)
-}
-
-fn view<'a>(m: &'a Topology, p: &'a Perception) -> Perceived<'a> {
-    Perceived::new(m, p).unwrap()
 }
 
 #[test]
@@ -55,7 +51,7 @@ fn default_contributors_and_all_kekule_forms() {
         ("C", 1),
     ] {
         let (m, p) = molecule(smi);
-        let result = enumerate_resonance(view(&m, &p)).unwrap();
+        let result = enumerate_resonance(&m, &p).unwrap();
         assert_eq!(result.contributors().len(), expected, "{smi}");
         for i in 0..expected {
             let c = result.to_topology(i).unwrap();
@@ -64,7 +60,8 @@ fn default_contributors_and_all_kekule_forms() {
     }
     let (m, p) = molecule("c1ccccc1");
     let all = enumerate_resonance_with(
-        view(&m, &p),
+        &m,
+        &p,
         &ResonanceOptions {
             flags: ResonanceFlags::KEKULE_ALL,
             ..ResonanceOptions::default()
@@ -86,7 +83,7 @@ fn resonance_perception_is_default_and_follows_aromaticity() {
     let before = p.clone();
     assert!(matches!(
         enumerate_resonance_with(
-            view(&m, &p),
+            &m, &p,
             &ResonanceOptions {
                 max_total_work: 0,
                 ..ResonanceOptions::default()
@@ -138,7 +135,7 @@ fn missing_prerequisites_do_not_install_empty_state() {
         ))
     );
     assert!(matches!(
-        enumerate_resonance(view(&m, &p))
+        enumerate_resonance(&m, &p)
             .map_err(|error| (error.to_string(), error.kind().clone())),
         Err((
             message,
@@ -186,7 +183,8 @@ fn all_flag_combinations_match_pinned_reference_counts() {
         let (m, p) = molecule(smi);
         for (mask, count) in counts.into_iter().enumerate() {
             let forms = enumerate_resonance_with(
-                view(&m, &p),
+                &m,
+                &p,
                 &ResonanceOptions {
                     flags: ResonanceFlags::from_bits(mask as u8).unwrap(),
                     ..ResonanceOptions::default()
@@ -202,7 +200,7 @@ fn all_flag_combinations_match_pinned_reference_counts() {
 #[test]
 fn localized_contributors_keep_atom_identity_and_canonical_seed() {
     let (m, p) = molecule("CC(=O)[O-]");
-    let forms = enumerate_resonance(view(&m, &p)).unwrap();
+    let forms = enumerate_resonance(&m, &p).unwrap();
     let mut signatures: Vec<_> = forms
         .contributors()
         .iter()
@@ -228,7 +226,7 @@ fn localized_contributors_keep_atom_identity_and_canonical_seed() {
         ]
     );
     let (benzene, benzene_perception) = molecule("c1ccccc1");
-    let forms = enumerate_resonance(view(&benzene, &benzene_perception)).unwrap();
+    let forms = enumerate_resonance(&benzene, &benzene_perception).unwrap();
     assert_eq!(
         forms.contributors()[0]
             .bond_orders()
@@ -258,7 +256,7 @@ fn canonical_aromatic_seed_retains_aryne_triple_bonds() {
             .map(|aromaticity| aromaticity.bond_is_aromatic(triple)),
         Some(true)
     );
-    let result = enumerate_resonance(view(&m, &p)).unwrap();
+    let result = enumerate_resonance(&m, &p).unwrap();
     assert_eq!(result.contributors().len(), 1);
     let orders: std::collections::BTreeMap<_, _> = result.contributors()[0].bond_orders().collect();
     assert_eq!(orders[&triple], BondOrder::Triple);
@@ -291,16 +289,15 @@ fn explicit_preparation_preserves_chemistry_aromaticity_cip_and_output() {
         kekule_chem::stereo::cip::assign_cip_descriptors(&m, &mut p).unwrap();
         let chemistry = m.clone();
         let before = p.clone();
-        let text =
-            smiles::write_with(view(&m, &p), &smiles::SmilesWriteOptions::canonical()).unwrap();
+        let text = smiles::write_with((&m, &p), &smiles::SmilesWriteOptions::canonical()).unwrap();
         perceive_conjugation(&m, &mut p).unwrap();
         perceive_resonance(&m, &mut p).unwrap();
-        enumerate_resonance(view(&m, &p)).unwrap();
+        enumerate_resonance(&m, &p).unwrap();
         assert_eq!(m, chemistry);
         assert_eq!(p.aromaticity(), before.aromaticity());
         assert_eq!(p.cip(), before.cip());
         assert_eq!(
-            smiles::write_with(view(&m, &p), &smiles::SmilesWriteOptions::canonical()).unwrap(),
+            smiles::write_with((&m, &p), &smiles::SmilesWriteOptions::canonical()).unwrap(),
             text
         );
         let state = p.clone();
@@ -314,12 +311,12 @@ fn present_empty_sections_and_prerequisite_invalidation() {
     let (m, mut p) = molecule("CC");
     assert!(p.conjugation().is_some());
     assert!(p.resonance().unwrap().groups().is_empty());
-    let a = m.atom_ids().next().unwrap();
+    let a = m.atom_indices().next().unwrap();
     let conjugation = p.conjugation().unwrap();
     assert!(!conjugation.atom_is_conjugated(a));
     // The section answers membership; an ID outside the molecule is not a member.
     assert!(!conjugation.atom_is_conjugated(AtomIndex::new(999)));
-    let bond = m.bond_ids().next().unwrap();
+    let bond = m.bond_indices().next().unwrap();
     assert!(!conjugation.bond_is_conjugated(bond));
     assert!(!conjugation.bond_is_conjugated(BondIndex::new(999)));
     let resonance = p.resonance().unwrap();
@@ -356,7 +353,7 @@ fn explicit_hydrogens_and_atom_renumbering_preserve_membership() {
     for smi in ["CC(=O)[O-]", "CC(=O)N", "C=CC#N", "c1ccccc1"] {
         let (mut explicit, p) = molecule(smi);
         let original = p.conjugation().unwrap().bonds().collect::<Vec<_>>();
-        let count = enumerate_resonance(view(&explicit, &p))
+        let count = enumerate_resonance(&explicit, &p)
             .unwrap()
             .contributors()
             .len();
@@ -367,7 +364,7 @@ fn explicit_hydrogens_and_atom_renumbering_preserve_membership() {
             original
         );
         assert_eq!(
-            enumerate_resonance(view(&explicit, &p))
+            enumerate_resonance(&explicit, &p)
                 .unwrap()
                 .contributors()
                 .len(),
@@ -390,7 +387,7 @@ fn saturated_and_unsupported_parts_do_not_hide_supported_groups() {
     ] {
         let (m, p) = molecule(smi);
         assert_eq!(
-            enumerate_resonance(view(&m, &p)).unwrap().groups().len(),
+            enumerate_resonance(&m, &p).unwrap().groups().len(),
             groups,
             "{smi}"
         );
@@ -403,13 +400,13 @@ fn edited_ids_compact_before_reconstruction_and_enumeration() {
     let mut editor = TopologyEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
     let dead = editor.add_atom(carbon.clone()).unwrap();
-    editor.delete_atom(dead).unwrap();
+    editor.remove_atom(dead).unwrap();
     let a = editor.add_atom(carbon.clone()).unwrap();
     let b = editor.add_atom(carbon.clone()).unwrap();
     let c = editor.add_atom(carbon.clone()).unwrap();
     let d = editor.add_atom(carbon).unwrap();
     let removed = editor.add_bond(a, d, BondOrder::Single).unwrap();
-    editor.delete_bond(removed).unwrap();
+    editor.remove_bond(removed).unwrap();
     editor.add_bond(a, b, BondOrder::Double).unwrap();
     editor.add_bond(b, c, BondOrder::Single).unwrap();
     editor.add_bond(c, d, BondOrder::Double).unwrap();
@@ -421,7 +418,7 @@ fn edited_ids_compact_before_reconstruction_and_enumeration() {
     let state = Perception::of(&m).unwrap();
     let p = Perception::of(&m).unwrap();
     assert_eq!(p, state);
-    let forms = enumerate_resonance(view(&m, &p)).unwrap();
+    let forms = enumerate_resonance(&m, &p).unwrap();
     assert_eq!(
         forms.contributors()[0]
             .formal_charges()
@@ -435,7 +432,8 @@ fn edited_ids_compact_before_reconstruction_and_enumeration() {
 fn structure_caps_and_unknown_hydrogens_are_explicit() {
     let (m, p) = molecule("CC(=O)[O-]");
     assert!(enumerate_resonance_with(
-        view(&m, &p),
+        &m,
+        &p,
         &ResonanceOptions {
             max_structures: 0,
             max_total_work: 0,
@@ -447,7 +445,8 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     .is_empty());
     for (cap, count, reached) in [(0, 0, true), (2, 2, true), (3, 2, false)] {
         let forms = enumerate_resonance_with(
-            view(&m, &p),
+            &m,
+            &p,
             &ResonanceOptions {
                 max_structures: cap,
                 ..ResonanceOptions::default()
@@ -459,7 +458,7 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     }
     assert!(matches!(
         enumerate_resonance_with(
-            view(&m, &p),
+            &m, &p,
             &ResonanceOptions {
                 max_structures: 1,
                 ..ResonanceOptions::default()
@@ -509,15 +508,15 @@ fn a_requested_cancellation_stops_enumeration() {
         cancellation: Some(Cancellation::new(|| false)),
         ..ResonanceOptions::default()
     };
-    let forms = enumerate_resonance_with(view(&m, &p), &never).unwrap();
-    let expected = enumerate_resonance(view(&m, &p)).unwrap();
+    let forms = enumerate_resonance_with(&m, &p, &never).unwrap();
+    let expected = enumerate_resonance(&m, &p).unwrap();
     assert_eq!(forms.contributors(), expected.contributors());
 
     let cancelled = ResonanceOptions {
         cancellation: Some(Cancellation::new(|| true)),
         ..ResonanceOptions::default()
     };
-    let error = enumerate_resonance_with(view(&m, &p), &cancelled).unwrap_err();
+    let error = enumerate_resonance_with(&m, &p, &cancelled).unwrap_err();
     assert_eq!(error.kind(), &ChemistryErrorKind::Cancelled);
     assert_eq!(error.to_string(), "Resonance enumeration stopped.");
     assert!(error
@@ -539,7 +538,7 @@ fn progress_counts_the_work_spent_of_the_work_bound() {
         })),
         ..ResonanceOptions::default()
     };
-    let forms = enumerate_resonance_with(view(&m, &p), &options).unwrap();
+    let forms = enumerate_resonance_with(&m, &p, &options).unwrap();
     assert_eq!(forms.contributors().len(), 2);
     let bound = ResonanceOptions::DEFAULT_MAX_TOTAL_WORK as u64;
     let seen = seen.lock().unwrap();

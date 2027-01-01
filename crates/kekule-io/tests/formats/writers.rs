@@ -1,6 +1,7 @@
 use kekule_chem::perception::{Perceived, Perception};
 use kekule_core::diagnostics::Countable;
 use kekule_core::diagnostics::LengthMismatch;
+use kekule_core::topology::ResidueLabels;
 use std::sync::Arc;
 use std::{io, io::Write};
 
@@ -1633,9 +1634,11 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
     let second = structure("N", &[[3.0, 0.0, 0.0]]);
     let third = structure("O", &[[4.0, 0.0, 0.0]]);
     let source = |structure, name: Option<&'static str>| {
-        let mut block = mmcif::MmcifBlockSource::structure(structure);
-        block.block_name = name;
-        block
+        let block = mmcif::MmcifBlockSource::structure(structure);
+        match name {
+            Some(name) => block.with_block_name(name),
+            None => block,
+        }
     };
 
     // Named blocks keep their names; an unnamed block keeps its position's
@@ -1647,8 +1650,6 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
     ])
     .unwrap();
     assert!(report.is_empty());
-    assert_eq!(source(&first, Some("ligand")).block_name, Some("ligand"));
-    assert_eq!(source(&first, None).block_name, None);
     let document = mmcif::parse(&text).unwrap();
     let names = document
         .blocks()
@@ -1679,8 +1680,7 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
     ));
 
     // Names must be valid block names.
-    let mut invalid = mmcif::MmcifBlockSource::structure(&first);
-    invalid.block_name = Some("two words");
+    let invalid = mmcif::MmcifBlockSource::structure(&first).with_block_name("two words");
     let invalid = mmcif::write([invalid]).unwrap_err();
     assert_eq!(
         invalid.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
@@ -1724,9 +1724,8 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
             .iter()
             .zip(&[classifications(&first), classifications(&unrelated)])
             .map(|(structure, classifications)| {
-                let mut block = mmcif::MmcifBlockSource::structure(structure);
-                block.entities = mmcif::MmcifEntities::Classifications(classifications);
-                block
+                mmcif::MmcifBlockSource::structure(structure)
+                    .with_entities(mmcif::MmcifEntities::Classifications(classifications))
             }),
     )
     .map(|(text, _)| text)
@@ -1746,8 +1745,9 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
     .unwrap();
     let set = StructureSet::from_structures([first.clone(), second]).unwrap();
     let first_classifications = classifications(&first);
-    let mut block2 = mmcif::MmcifBlockSource::structure_set(&set);
-    block2.entities = mmcif::MmcifEntities::Classifications(&first_classifications);
+    let block2 = mmcif::MmcifBlockSource::structure_set(&set).with_entities(
+        mmcif::MmcifEntities::Classifications(&first_classifications),
+    );
     let set_text = mmcif::write([block2]).map(|(text, _)| text).unwrap();
     // One block: both geometries' atoms under their model numbers, and the
     // shared C-O bond once, in the component's table.
@@ -1833,8 +1833,9 @@ fn mmcif_structure_is_one_block_with_coordinate_model_one_and_automatic_classifi
     let automatic = mmcif::write([&structure]).map(|(text, _)| text).unwrap();
     assert!(automatic.contains("1 non-polymer"));
     let structure_classifications = classifications(&structure);
-    let mut block = mmcif::MmcifBlockSource::structure(&structure);
-    block.entities = mmcif::MmcifEntities::Classifications(&structure_classifications);
+    let block = mmcif::MmcifBlockSource::structure(&structure).with_entities(
+        mmcif::MmcifEntities::Classifications(&structure_classifications),
+    );
     let text = mmcif::write([block]).map(|(text, _)| text).unwrap();
     assert_eq!(mmcif::parse(&text).unwrap().blocks().len(), 1);
     assert!(text.lines().any(|line| line.ends_with(" 1")));
@@ -1856,7 +1857,10 @@ fn mmcif_export_writes_dense_order_with_repeated_molecules_and_unassigned_atoms(
     // Hierarchy order intentionally differs from topology atom order.
     for index in [2, 0, 1] {
         let residue = editor
-            .add_residue(chain, "HOH", None, Some((index + 1).to_string()), None)
+            .add_residue(
+                chain,
+                ResidueLabels::new("HOH").with_author_seq_id((index + 1).to_string()),
+            )
             .unwrap();
         editor
             .set_atom_residue(waters[index], Some(residue))
@@ -2001,7 +2005,7 @@ fn mmcif_writes_appended_copies_as_chains_of_their_own_that_keep_author_names() 
     let mut added = Vec::new();
     for copy in 1..3 {
         editor.append(source.topology()).unwrap();
-        for atom in source.topology().atom_ids() {
+        for atom in source.topology().atom_indices() {
             let point = source
                 .position(atom)
                 .unwrap()
@@ -2091,11 +2095,11 @@ fn mmcif_writes_appended_copies_as_chains_of_their_own_that_keep_author_names() 
 #[test]
 fn mmcif_export_still_rejects_a_partially_assigned_molecule() {
     let molecule = molecule("CO");
-    let atoms = molecule.atom_ids().collect::<Vec<_>>();
+    let atoms = molecule.atom_indices().collect::<Vec<_>>();
     let mut editor = TopologyEditor::new();
     let map = editor.append(&molecule).unwrap();
     let chain = editor.add_chain("A", None).unwrap();
-    let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+    let residue = editor.add_residue(chain, "UNL").unwrap();
     // Put only the second atom in hierarchy so testing the first atom alone
     // cannot incorrectly choose the hierarchy-free output path.
     editor
@@ -2119,9 +2123,8 @@ fn mmcif_streaming_matches_string_output_for_structures_and_a_structure_set() {
     let structure_classifications = [classifications(&first), classifications(&unrelated)];
     let expected_structures = mmcif::write(structures.iter().zip(&structure_classifications).map(
         |(structure, classifications)| {
-            let mut block = mmcif::MmcifBlockSource::structure(structure);
-            block.entities = mmcif::MmcifEntities::Classifications(classifications);
-            block
+            mmcif::MmcifBlockSource::structure(structure)
+                .with_entities(mmcif::MmcifEntities::Classifications(classifications))
         },
     ))
     .map(|(text, _)| text)
@@ -2136,9 +2139,8 @@ fn mmcif_streaming_matches_string_output_for_structures_and_a_structure_set() {
             .iter()
             .zip(&structure_classifications)
             .map(|(structure, classifications)| {
-                let mut block = mmcif::MmcifBlockSource::structure(structure);
-                block.entities = mmcif::MmcifEntities::Classifications(classifications);
-                block
+                mmcif::MmcifBlockSource::structure(structure)
+                    .with_entities(mmcif::MmcifEntities::Classifications(classifications))
             }),
     )
     .unwrap();
@@ -2159,8 +2161,9 @@ fn mmcif_streaming_matches_string_output_for_structures_and_a_structure_set() {
     .unwrap();
     let set = StructureSet::from_structures([first.clone(), second]).unwrap();
     let first_classifications = classifications(&first);
-    let mut block = mmcif::MmcifBlockSource::structure_set(&set);
-    block.entities = mmcif::MmcifEntities::Classifications(&first_classifications);
+    let block = mmcif::MmcifBlockSource::structure_set(&set).with_entities(
+        mmcif::MmcifEntities::Classifications(&first_classifications),
+    );
     let expected_set = mmcif::write([block]).map(|(text, _)| text).unwrap();
     assert_eq!(expected_set.matches("data_").count(), 1, "{expected_set}");
     let mut streamed_set = BoundedChunkWriter {
@@ -2168,8 +2171,9 @@ fn mmcif_streaming_matches_string_output_for_structures_and_a_structure_set() {
         maximum_chunk: 64,
     };
     let first_classifications = classifications(&first);
-    let mut block2 = mmcif::MmcifBlockSource::structure_set(&set);
-    block2.entities = mmcif::MmcifEntities::Classifications(&first_classifications);
+    let block2 = mmcif::MmcifBlockSource::structure_set(&set).with_entities(
+        mmcif::MmcifEntities::Classifications(&first_classifications),
+    );
     mmcif::write_to(&mut streamed_set, [block2]).unwrap();
     assert_eq!(streamed_set.bytes, expected_set.as_bytes());
 
@@ -2196,8 +2200,8 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
 
     // Each structure block carries its own reports, so a mismatch is reported
     // per block in the same shape as a structure set block's.
-    let mut block2 = mmcif::MmcifBlockSource::structure(&first);
-    block2.entities = mmcif::MmcifEntities::Provenance(&[]);
+    let block2 = mmcif::MmcifBlockSource::structure(&first)
+        .with_entities(mmcif::MmcifEntities::Provenance(&[]));
     let structure_error = mmcif::write([block2]).map(|(text, _)| text).unwrap_err();
     assert_eq!(
         structure_error.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
@@ -2211,8 +2215,8 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
     );
 
     let set = StructureSet::from_structures([first, second]).unwrap();
-    let mut block3 = mmcif::MmcifBlockSource::structure_set(&set);
-    block3.entities = mmcif::MmcifEntities::Provenance(&[]);
+    let block3 = mmcif::MmcifBlockSource::structure_set(&set)
+        .with_entities(mmcif::MmcifEntities::Provenance(&[]));
     let set_error = mmcif::write([block3]).map(|(text, _)| text).unwrap_err();
     assert_eq!(
         set_error.format_detail::<kekule_io::mmcif::MmcifWriteErrorKind>(),
@@ -2296,8 +2300,9 @@ fn streaming_writers_report_structured_io_failures() {
         expected(Format::Sdf)
     );
     let structure_classifications = classifications(&structure);
-    let mut source = mmcif::MmcifBlockSource::structure(&structure);
-    source.entities = mmcif::MmcifEntities::Classifications(&structure_classifications);
+    let source = mmcif::MmcifBlockSource::structure(&structure).with_entities(
+        mmcif::MmcifEntities::Classifications(&structure_classifications),
+    );
     assert_eq!(
         sink_failure(mmcif::write_to(&mut FailingWriter, [source]).unwrap_err()),
         expected(Format::Mmcif)
@@ -2312,13 +2317,11 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
         molfile::MolfileSource::topology(&ethanol),
         molfile::MolfileSource::structure(&positioned),
     ] {
-        let mut titled = source;
-        titled.title = "ethanol 1";
+        let titled = source.with_title("ethanol 1");
         let text = molfile::write(titled).unwrap().0;
         let read = molfile::read_record(&text).unwrap();
         assert_eq!(read.title, "ethanol 1");
-        let mut titled = source;
-        titled.title = "a\nb";
+        let titled = source.with_title("a\nb");
         assert_eq!(
             described(molfile::write(titled).unwrap_err()),
             (
@@ -2329,15 +2332,14 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
         );
     }
 
-    let mut named = smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap());
-    named.name = Some("ethanol 1");
+    let named =
+        smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap()).with_name("ethanol 1");
     let line = smiles::write_with(named, &SmilesWriteOptions::ordinary()).unwrap();
     assert_eq!(line, "CCO ethanol 1");
     let read = smiles::read_record(&line).unwrap();
     assert_eq!(read.name.as_deref(), Some("ethanol 1"));
     let topology = smiles::read("CCO.O").unwrap();
-    let mut named2 = smiles::SmilesSource::topology(&topology);
-    named2.name = Some("solution");
+    let named2 = smiles::SmilesSource::topology(&topology).with_name("solution");
     assert_eq!(
         smiles::write_with(named2, &SmilesWriteOptions::ordinary()).unwrap(),
         "CCO.O solution"
@@ -2346,12 +2348,8 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
         assert_eq!(
             described(
                 smiles::write_with(
-                    {
-                        let mut source =
-                            smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap());
-                        source.name = Some(name);
-                        source
-                    },
+                    smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap())
+                        .with_name(name),
                     &SmilesWriteOptions::ordinary()
                 )
                 .unwrap_err()
@@ -2798,8 +2796,8 @@ $$$$
 fn mmcif_structure_sets_check_the_report_count_before_their_state() {
     let set = conformer_set();
     let reports = Vec::new();
-    let mut block = mmcif::MmcifBlockSource::structure_set(&set);
-    block.entities = mmcif::MmcifEntities::Provenance(&reports);
+    let block = mmcif::MmcifBlockSource::structure_set(&set)
+        .with_entities(mmcif::MmcifEntities::Provenance(&reports));
     let error = mmcif::write([block]).unwrap_err();
     assert!(matches!(
         mmcif_issue::<()>(Err(error)),
@@ -2849,8 +2847,8 @@ fn mmcif_geometries_share_the_first_geometry_s_entities() {
         from_pdb.provenance().clone(),
         from_mmcif.provenance().clone(),
     ];
-    let mut block2 = mmcif::MmcifBlockSource::structure_set(&set);
-    block2.entities = mmcif::MmcifEntities::Provenance(&provenance);
+    let block2 = mmcif::MmcifBlockSource::structure_set(&set)
+        .with_entities(mmcif::MmcifEntities::Provenance(&provenance));
     let error = mmcif::write([block2]).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
@@ -3509,7 +3507,8 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
             SmilesWriteOptions::isomeric(),
             SmilesWriteOptions::canonical(),
         ] {
-            let written = smiles::write_with(original, &options).unwrap();
+            let written =
+                smiles::write_with((original.topology(), original.perception()), &options).unwrap();
             let restored = smiles::read(&written)
                 .unwrap_or_else(|error| panic!("{source} -> {written}: {error}"));
             let perception = Perception::of(&restored).unwrap();

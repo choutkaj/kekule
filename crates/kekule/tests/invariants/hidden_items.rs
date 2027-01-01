@@ -15,9 +15,9 @@ use std::path::Path;
 const HIDDEN_ITEMS: [(&str, usize); 12] = [
     ("kekule", 5),
     ("kekule-analysis", 4),
-    ("kekule-chem", 78),
-    ("kekule-core", 221),
-    ("kekule-io", 94),
+    ("kekule-chem", 70),
+    ("kekule-core", 211),
+    ("kekule-io", 89),
     ("kekule-mm", 0),
     ("kekule-nagl", 0),
     ("kekule-native", 0),
@@ -49,7 +49,7 @@ fn hidden_items_do_not_grow() {
         "crates without a count: {uncounted:?}"
     );
     let grown = (counts.iter())
-        .filter(|(name, &count)| count > allowed[*name])
+        .filter(|&(name, &count)| count > allowed[name])
         .map(|(name, count)| format!("{name}: {count} > {}", allowed[name]))
         .collect::<Vec<_>>();
     assert!(grown.is_empty(), "hidden items grew:\n{}", grown.join("\n"));

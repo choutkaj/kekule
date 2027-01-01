@@ -11,11 +11,11 @@ use kekule::descriptors::molecular_formula;
 use kekule::perception::aromaticity::{self, AromaticityModel, AromaticityOptions};
 use kekule::perception::resonance;
 use kekule::perception::rings::{self, RingPerceptionOptions};
-use kekule::perception::{Perceived, Perception};
+use kekule::perception::Perception;
 
 use kekule::descriptors::RotatableBondOptions;
 use kekule::stereo::{self, cleanup::StereoCandidate};
-use kekule::substructure::{PreparedTopologyTarget, SubstructureMatchOptions};
+use kekule::substructure::{PreparedTarget, SubstructureMatchOptions};
 use kekule::{descriptors, molfile, sdf, smiles};
 use kekule::{
     molecule::BondOrder,
@@ -82,27 +82,24 @@ fn prepare(component: &mut Component) -> Result<(), Failure> {
     // Default perception of the source fails as "perception" before any
     // stereo work; the stereo edits below no longer read it.
     Perception::of(topology).map_err(|e| Failure::new("perception", e))?;
-    (*topology, _, _) =
-        stereo::cleanup::cleanup_stereo(topology).map_err(|e| Failure::new("stereo", e))?;
+    *topology = stereo::cleanup::cleanup_stereo(topology)
+        .map_err(|e| Failure::new("stereo", e))?
+        .topology;
     if let Some(positions) = &component.positions {
-        (*topology, _, _) = stereo::coordinates::materialize_coordinate_stereo(
+        *topology = stereo::coordinates::materialize_coordinate_stereo(
             topology,
             positions,
             &Default::default(),
         )
-        .map_err(|e| Failure::new("stereo", e))?;
-        (*topology, _, _) =
-            stereo::cleanup::cleanup_stereo(topology).map_err(|e| Failure::new("stereo", e))?;
+        .map_err(|e| Failure::new("stereo", e))?
+        .topology;
+        *topology = stereo::cleanup::cleanup_stereo(topology)
+            .map_err(|e| Failure::new("stereo", e))?
+            .topology;
     }
     // Stereo edits keep every atom, so atom indices still key `source`.
     component.perception = Perception::of(topology).map_err(|e| Failure::new("perception", e))?;
     Ok(())
-}
-
-/// The component's topology with the perception `prepare` computed.
-fn perceived(component: &Component) -> Perceived<'_> {
-    Perceived::new(&component.topology, &component.perception)
-        .expect("prepare perceives the component's own topology")
 }
 
 /// Bond endpoints as source indices; dative bonds keep their direction.
@@ -161,7 +158,7 @@ fn coordinates(components: &[Component], facts: &mut Facts) -> Result<(), Failur
         let Some(positions) = &component.positions else {
             continue;
         };
-        for id in component.topology.atom_ids() {
+        for id in component.topology.atom_indices() {
             let point = positions
                 .get(id.index())
                 .expect("indices are within the positions")
@@ -372,7 +369,7 @@ fn ring_facts(components: &mut [Component], facts: &mut Facts) -> Result<(), Fai
             *sizes.entry(ring.atoms().len()).or_default() += 1;
         }
         let topology = &component.topology;
-        for id in topology.atom_ids() {
+        for id in topology.atom_indices() {
             facts.push(json!([
                 "atom",
                 component.atom(id),
@@ -423,7 +420,7 @@ fn aromaticity_facts(
         }
         let topology = &component.topology;
         let perception = &component.perception;
-        for id in topology.atom_ids() {
+        for id in topology.atom_indices() {
             let aromatic = perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(id));
@@ -460,7 +457,7 @@ fn conjugation(components: &[Component], facts: &mut Facts) -> Result<(), Failur
 fn resonance_facts(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components.iter() {
         let topology = &component.topology;
-        let structures = resonance::enumerate_resonance(perceived(component))
+        let structures = resonance::enumerate_resonance(topology, &component.perception)
             .map_err(|e| Failure::new("resonance", e))?;
         for group in structures.groups() {
             let mut atoms = group
@@ -629,7 +626,9 @@ fn cip(components: &mut [Component], facts: &mut Facts) -> Result<(), Failure> {
 /// Atom equivalence classes within each component.
 fn symmetry(components: &[Component], facts: &mut Facts) {
     for component in components {
-        let ranking = descriptors::canonical_atom_ranking(perceived(component));
+        let ranking =
+            descriptors::canonical_atom_ranking(&component.topology, &component.perception)
+                .expect("prepare perceives the component's own topology");
         let mut classes = BTreeMap::<u32, Vec<usize>>::new();
         for (atom, rank) in ranking.iter() {
             classes.entry(rank).or_default().push(component.atom(atom));
@@ -643,8 +642,8 @@ fn symmetry(components: &[Component], facts: &mut Facts) {
 
 fn formula(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components {
-        let formula =
-            molecular_formula(perceived(component)).map_err(|e| Failure::new("formula", e))?;
+        let formula = molecular_formula(&component.topology, &component.perception)
+            .map_err(|e| Failure::new("formula", e))?;
         let first = min_atom(component);
         for (element, isotope, count) in formula.terms() {
             facts.push(json!([
@@ -666,7 +665,7 @@ fn rotatable(components: &[Component], facts: &mut Facts) -> Result<(), Failure>
         let topology = &component.topology;
         let detected = descriptors::rotatable_bonds_with(topology, &RotatableBondOptions::STRICT)
             .map_err(|e| Failure::new("rotatable", e))?;
-        for &id in detected.bond_ids() {
+        for &id in detected.bond_indices() {
             let bond = topology
                 .bond(id)
                 .ok_or_else(|| Failure::new("rotatable", "missing bond"))?;
@@ -686,11 +685,11 @@ fn smarts(components: &[Component], options: &Value, facts: &mut Facts) -> Resul
     let combined = input::combine(components, "smarts")?;
     let sources = combined
         .topology
-        .atom_ids()
+        .atom_indices()
         .map(|atom| combined.source(components, atom))
         .collect::<Vec<_>>();
     let topology = Arc::new(combined.topology);
-    let target = PreparedTopologyTarget::new(&topology, &combined.perception)
+    let target = PreparedTarget::new(&topology, &combined.perception)
         .expect("the perception is the topology's");
     let match_options = SubstructureMatchOptions {
         max_matches: MAX_MATCHES,
@@ -740,8 +739,7 @@ fn write(format: &str, text: &str, options: &Value) -> Result<Facts, Failure> {
                 prepare(component)?;
             }
             let combined = input::combine(&components, "write")?;
-            let source = Perceived::new(&combined.topology, &combined.perception)
-                .expect("combine perceives its own topology");
+            let source = (&combined.topology, &combined.perception);
             let mode = if target == "smiles-canonical" {
                 smiles::SmilesWriteMode::Canonical
             } else {

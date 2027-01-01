@@ -78,7 +78,7 @@ fn shares_every_geometry(a: &StructureSet, b: &StructureSet) -> bool {
     a.len() == b.len()
         && a.iter()
             .zip(b.iter())
-            .all(|(a, b)| a.payload().shares_storage_with(b.payload()))
+            .all(|(a, b)| a.geometry().shares_storage_with(b.geometry()))
 }
 
 #[test]
@@ -303,7 +303,7 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
         [Geometry::new(structure.positions().clone())],
     )
     .unwrap();
-    let original = set.get(0).unwrap().payload().clone();
+    let original = set.get(0).unwrap().geometry().clone();
 
     let replacement = Geometry::new(Positions::zeros(1));
     let expected = dense_array_failure(EditErrorKind::LengthMismatch(LengthMismatch::new(
@@ -326,7 +326,7 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
     }
     assert_eq!(set.len(), 1);
     let member = set.get(0).unwrap();
-    assert_eq!(member.payload(), &original);
+    assert_eq!(member.geometry(), &original);
     assert_eq!(member.positions().len(), topology.atom_count());
 
     for index in [1, usize::MAX] {
@@ -368,7 +368,7 @@ fn geometry_replacement_publishes_the_whole_geometry() {
         .insert(score, PropertyValue::Int(9))
         .unwrap();
     let set_properties = set.properties().clone();
-    let original = set.get(0).unwrap().payload().clone();
+    let original = set.get(0).unwrap().geometry().clone();
     let mut replacement = Geometry::new(Positions::zeros(2));
     replacement.set_cell(Some(cell()));
     replacement
@@ -385,7 +385,7 @@ fn geometry_replacement_publishes_the_whole_geometry() {
     assert_eq!(set.replace(1, replacement.clone()).unwrap(), original);
     assert_eq!(set.len(), 2);
     assert_eq!(set.properties(), &set_properties);
-    assert_eq!(set.get(0).unwrap().payload(), &original);
+    assert_eq!(set.get(0).unwrap().geometry(), &original);
     let member = set.get(1).unwrap();
     assert!(Arc::ptr_eq(&member.shared_topology(), &topology));
     assert_eq!(member.positions(), replacement.positions());
@@ -475,8 +475,8 @@ fn editing_one_geometry_of_a_shared_set_copies_that_geometry_alone() {
         assert_eq!(
             copy.get(geometry)
                 .unwrap()
-                .payload()
-                .shares_storage_with(original.get(geometry).unwrap().payload()),
+                .geometry()
+                .shares_storage_with(original.get(geometry).unwrap().geometry()),
             shared,
             "geometry {geometry}"
         );
@@ -511,8 +511,8 @@ fn editing_one_geometry_of_a_shared_set_copies_that_geometry_alone() {
         .set_positions(&[Point3::origin(); 2])
         .is_err());
     assert_eq!(
-        failed.get(0).unwrap().payload(),
-        original.get(0).unwrap().payload()
+        failed.get(0).unwrap().geometry(),
+        original.get(0).unwrap().geometry()
     );
 }
 
@@ -790,7 +790,7 @@ fn clearing_velocities_and_forces_keeps_geometries_without_them_shared() {
     let mut set =
         StructureSet::from_geometries(structure.shared_topology(), (0..2).map(decoded)).unwrap();
     set.get_mut(1).unwrap().take_velocities();
-    let bare = set.get(1).unwrap().payload().clone();
+    let bare = set.get(1).unwrap().geometry().clone();
     set.get_mut(0)
         .unwrap()
         .set_forces(Some(Forces::zeros(2)))
@@ -926,7 +926,7 @@ fn structure_view_materialization_clones_geometry_and_shares_topology() {
     let mut source = Structure::new(single_atom_topology(), single_position(1.0)).unwrap();
     let topology = source.shared_topology();
     let score = "score";
-    let atom = topology.atom_ids().next().unwrap();
+    let atom = topology.atom_indices().next().unwrap();
     source
         .geometry_mut()
         .properties_mut()

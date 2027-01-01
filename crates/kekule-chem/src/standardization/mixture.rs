@@ -109,8 +109,7 @@ pub struct Standardization {
 /// Uses the default options; [`standardize_with()`] takes others.
 ///
 /// The molecules are treated together: a proton may move between them, and
-/// the charge that neutralizing balances is that of all. The result does not
-/// depend on a perception the caller holds. Hydrogen atoms are added and removed as
+/// the charge that neutralizing balances is that of all. Hydrogen atoms are added and removed as
 /// atoms in a molecule that states all its hydrogens so, and otherwise as
 /// implicit hydrogens.
 ///
@@ -153,7 +152,7 @@ pub fn standardize_with(
     if mixture.changes.is_empty() {
         return Ok(Standardization {
             topology: topology.clone(),
-            source_atoms: topology.atom_ids().map(Some).collect(),
+            source_atoms: topology.atom_indices().map(Some).collect(),
             changes: mixture.changes,
         });
     }
@@ -337,7 +336,7 @@ impl Part {
         let mut plain = self.molecule.clone();
         remove_hydrogens_keeping(&mut plain, &self.perception, &BTreeSet::new()).ok()?;
         let perception = perceive(&plain, self.source).ok()?;
-        smiles::write(Perceived::unchecked(&plain, &perception)).ok()
+        smiles::write((&plain, &perception)).ok()
     }
 
     /// The canonical rank of every atom, by index. A hydrogen atom that
@@ -349,7 +348,8 @@ impl Part {
         let Ok(perception) = perceive(&plain, self.source) else {
             return ranks;
         };
-        let ranking = canonical_atom_ranking(Perceived::unchecked(&plain, &perception));
+        let ranking =
+            canonical_atom_ranking(&plain, &perception).expect("the perception is of this copy");
         for (atom, rank) in ranks.iter_mut().enumerate() {
             let id = AtomIndex::new(atom as u32);
             let kept = match &removal {
@@ -368,7 +368,8 @@ impl Part {
         query: &QueryGraph,
         unique: bool,
     ) -> Result<Vec<Vec<AtomIndex>>, ChemistryError> {
-        PreparedTarget::new(self.perceived())
+        PreparedTarget::new(&self.molecule, &self.perception)
+            .expect("the perception is of this copy")
             .all_with(
                 query,
                 &SubstructureMatchOptions {
@@ -385,7 +386,7 @@ impl Part {
     pub(super) fn edited(&self, edit: &Edit) -> Result<Option<Edited>, ChemistryError> {
         let molecule = self.perceived();
         let mut hydrogens = molecule
-            .atom_ids()
+            .atom_indices()
             .map(|atom| {
                 let count = molecule
                     .implicit_hydrogens(atom)
@@ -396,7 +397,7 @@ impl Part {
         // A molecule that states all its hydrogens as atoms keeps doing so.
         let as_atoms = hydrogens.iter().all(|count| *count == 0)
             && molecule
-                .atom_ids()
+                .atom_indices()
                 .any(|atom| self.is_attached_hydrogen(atom));
 
         let mut touched = BTreeSet::new();
@@ -457,7 +458,7 @@ impl Part {
                         .filter_map(|other| hydrogen(other).map(|plain| (plain, other)))
                         .max()
                         .expect("a hydrogen to remove");
-                    editor.delete_atom(last).expect("live atom");
+                    editor.remove_atom(last).expect("live atom");
                 } else if as_atoms {
                     editor
                         .add_atom(Atom::new(Element::H).with_hydrogens(ImplicitHydrogens::Fixed(0)))

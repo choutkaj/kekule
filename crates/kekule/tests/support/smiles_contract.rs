@@ -61,8 +61,11 @@ pub(crate) fn assert_output(source: Perceived<'_>, written: &str, canonical: Opt
     );
     if let Some(expected) = canonical {
         assert_eq!(
-            smiles::write_with(restored, &smiles::SmilesWriteOptions::canonical())
-                .expect("canonical round trip must write"),
+            smiles::write_with(
+                (restored.topology(), restored.perception()),
+                &smiles::SmilesWriteOptions::canonical()
+            )
+            .expect("canonical round trip must write"),
             expected,
             "connectivity/stereo or canonical fixed point changed: {written}"
         );
@@ -70,13 +73,22 @@ pub(crate) fn assert_output(source: Perceived<'_>, written: &str, canonical: Opt
 }
 
 pub(crate) fn check_molecule(source: Perceived<'_>) -> usize {
-    let canonical = smiles::write_with(source, &smiles::SmilesWriteOptions::canonical());
+    let canonical = smiles::write_with(
+        (source.topology(), source.perception()),
+        &smiles::SmilesWriteOptions::canonical(),
+    );
     let mut checked = 0;
     // Unsupported content and resource exhaustion are valid writer outcomes.
     // Once a writer succeeds, every subsequent round-trip check is mandatory.
     for written in [
-        smiles::write_with(source, &smiles::SmilesWriteOptions::ordinary()),
-        smiles::write_with(source, &smiles::SmilesWriteOptions::isomeric()),
+        smiles::write_with(
+            (source.topology(), source.perception()),
+            &smiles::SmilesWriteOptions::ordinary(),
+        ),
+        smiles::write_with(
+            (source.topology(), source.perception()),
+            &smiles::SmilesWriteOptions::isomeric(),
+        ),
         canonical.clone(),
     ]
     .into_iter()

@@ -64,8 +64,8 @@ and no change raises it. Readers build topologies with the public editor and
 call the public kernels of `kekule-chem`. SMILES and SMARTS live in
 `kekule-chem` because canonical labels, tautomers, and standardization use
 them. Trajectories are a separate crate because their codecs need only a
-geometry and a frame grammar; multi-frame XYZ is read only there, with the
-frame grammar of `kekule_io::xyz`. Potentials are a contract crate so that
+geometry and a frame grammar; multi-frame XYZ streams there, with the frame
+grammar of `kekule_io::xyz`, which itself reads frames into a structure set. Potentials are a contract crate so that
 molecular mechanics, implicit solvent, and later quantum or machine-learned
 potentials stay separate crates of their own.
 
@@ -238,8 +238,8 @@ default profile; the options choose a model where there are several
 not an argument. A perception records the layout it was computed for and is
 used only with a topology of that layout; it records no model revision,
 because whoever holds it computed it. Two perceptions of one topology may
-coexist. `Perceived<'a>` pairs a topology with its perception for read-only
-kernels.
+coexist. An operation that reads a perception takes `(&topology, &perception)`
+and fails when the two do not belong together.
 
 Perception runs once per unique molecule and is copied to the others. It
 never rewrites represented chemistry: it adds no atoms, changes no bond
@@ -298,8 +298,8 @@ represented chemistry (kekulizing source aromaticity, decoding source stereo
 marks, normalizing source representations, assigning stereo from
 coordinates) is a public function that computes the rewrite, which readers
 apply through the editor as any caller does; one that takes a finished
-topology may apply the rewrite itself and return the new topology and its
-`EditMap`. `TopologyEditor::as_topology` lends a draft's working state to
+topology may apply the rewrite itself; it then returns
+`topology::Rewrite<R>`, the new topology, its `EditMap` and a report `R`. `TopologyEditor::as_topology` lends a draft's working state to
 kernels as a topology.
 
 A structure is edited by editing its topology and remapping its geometry:

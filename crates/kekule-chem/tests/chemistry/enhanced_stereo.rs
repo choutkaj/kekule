@@ -1,7 +1,5 @@
-use kekule_chem::{
-    perception::{Perceived, Perception},
-    smiles,
-};
+use kekule_chem::{perception::Perception, smiles};
+use kekule_core::topology::Rewrite;
 use kekule_core::{
     diagnostics::FormatError,
     stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind},
@@ -17,7 +15,7 @@ fn molecule(text: &str) -> Topology {
 /// `molecule` written as SMILES under its default perception.
 fn write(molecule: &Topology, options: smiles::SmilesWriteOptions) -> Result<String, FormatError> {
     let perception = Perception::of(molecule).unwrap();
-    smiles::write_with(Perceived::new(molecule, &perception).unwrap(), &options)
+    smiles::write_with((molecule, &perception), &options)
 }
 
 /// One topology holding `parts` in order.
@@ -121,7 +119,8 @@ fn matches(target: &str, query: &str) -> bool {
     let query = kekule_chem::smarts::parse(query).unwrap();
     let target = molecule(target);
     let perception = Perception::of(&target).unwrap();
-    !PreparedTarget::new(Perceived::new(&target, &perception).unwrap())
+    !PreparedTarget::new(&target, &perception)
+        .unwrap()
         .all_with(
             &query,
             &SubstructureMatchOptions {
@@ -202,7 +201,7 @@ fn topology_edits_keep_correlated_groups_across_separated_molecules() {
         let cut = original
             .bond_between(AtomIndex::new(3), AtomIndex::new(4))
             .unwrap();
-        edit.delete_bond(cut).unwrap();
+        edit.remove_bond(cut).unwrap();
         // Groups may span molecules, so separating the centers keeps them.
         let (restored, _) = edit.finish().unwrap();
         assert_eq!(restored.molecule_count(), 2);
@@ -211,7 +210,7 @@ fn topology_edits_keep_correlated_groups_across_separated_molecules() {
         assert_eq!(*source, original);
         let selected = kekule_core::topology::AtomSelection::from_atoms(
             Arc::clone(&source),
-            source.atom_ids().filter(|a| a.index() != 4),
+            source.atom_indices().filter(|a| a.index() != 4),
         )
         .unwrap();
         // Removing the bridge atom leaves both stereo reference frames intact.
@@ -234,7 +233,11 @@ fn group_aware_symmetry_cleanup_compares_whole_relationships() {
         // the arms' relationship makes it redundant, and cleanup agrees.
         let source = molecule(&format!("[C@]([C@H](F)Cl)([C@@H](F)Cl)(Br)I |{fields}|"));
         assert_eq!(source.stereo_elements().count(), count, "{fields}");
-        let (cleaned, _, report) = kekule_chem::stereo::cleanup::cleanup_stereo(&source).unwrap();
+        let Rewrite {
+            topology: cleaned,
+            report,
+            ..
+        } = kekule_chem::stereo::cleanup::cleanup_stereo(&source).unwrap();
         assert!(report.removed_elements.is_empty(), "{fields}");
         assert_eq!(cleaned.stereo_elements().count(), count);
         assert_eq!(
@@ -287,7 +290,7 @@ fn topology_matching_does_not_correlate_equal_molecules() {
     // one unique molecule with equal groups.
     assert_eq!(topology.unique_molecules().len(), 1);
     let query = smarts::parse("F[C@H](Cl)Br.F[C@@H](Cl)Br").unwrap();
-    let matches = PreparedTopologyTarget::new(&topology, &perception)
+    let matches = PreparedTarget::new(&topology, &perception)
         .unwrap()
         .all_with(
             &query,
@@ -303,7 +306,7 @@ fn topology_matching_does_not_correlate_equal_molecules() {
 fn renumber(source: &Topology, shift: usize) -> Topology {
     use std::collections::BTreeMap;
     let mut edit = TopologyEditor::new();
-    let mut order = source.atom_ids().collect::<Vec<_>>();
+    let mut order = source.atom_indices().collect::<Vec<_>>();
     let len = order.len();
     order.rotate_left(shift % len);
     if shift % 2 == 1 {
@@ -449,12 +452,13 @@ fn enhanced_matching_respects_boolean_and_partial_carrier_queries() {
     let query = kekule_chem::smarts::parse("N[C@@](F)(Cl)Br").unwrap();
     let target = molecule(target);
     let perception = Perception::of(&target).unwrap();
-    assert!(kekule_chem::substructure::PreparedTarget::new(
-        Perceived::new(&target, &perception).unwrap()
-    )
-    .first(&query)
-    .unwrap()
-    .is_none());
+    assert!(
+        kekule_chem::substructure::PreparedTarget::new(&target, &perception)
+            .unwrap()
+            .first(&query)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

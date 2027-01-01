@@ -138,7 +138,7 @@ fn assert_neutral_with_explicit_hydrogens(result: &StructureInterpretation) {
     assert_eq!(charges, Vec::<i8>::new());
     let topology = Perceived::new(structure.topology(), &perception).unwrap();
     assert!(topology
-        .atom_ids()
+        .atom_indices()
         .all(|atom| topology.implicit_hydrogens(atom) == Some(0)));
 }
 

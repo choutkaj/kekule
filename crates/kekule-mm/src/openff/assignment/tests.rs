@@ -9,7 +9,7 @@ fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
     let cause = TaggedQuery::new(&query)
         .unwrap()
         .find_matches(
-            &PreparedTarget::new(Perceived::new(&molecule, &Perception::empty(&molecule)).unwrap()),
+            &PreparedTarget::new(&molecule, &Perception::empty(&molecule)).unwrap(),
             &SubstructureMatchOptions {
                 max_search_states: 1,
                 ..SubstructureMatchOptions::default()
@@ -92,7 +92,7 @@ fn complete_library_charges_precede_the_model_partial_coverage_falls_back() {
     });
     let assigned = modified.assign(methanol).unwrap();
     assert!(modified
-        .library_charges(Perceived::new(&assigned.molecule, &assigned.perception).unwrap())
+        .library_charges(&assigned.molecule, &assigned.perception)
         .unwrap()
         .is_none());
     let error = modified

@@ -30,7 +30,7 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     let combined = input::combine(components, "topology")?;
     let sources = combined
         .topology
-        .atom_ids()
+        .atom_indices()
         .map(|atom| combined.source(components, atom))
         .collect::<Vec<_>>();
     let source = |atom: AtomIndex| sources[atom.index()];
@@ -46,9 +46,9 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     )
     .map_err(|e| Failure::new("topology", e))?;
 
-    let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())
+    let parameters = kekule_mm::uff::parameterize(&structure)
         .map_err(|e| Failure::new("uff", error_chain(&e)))?;
-    for (atom, kind) in topology.atom_ids().zip(parameters.atom_types()) {
+    for (atom, kind) in topology.atom_indices().zip(parameters.atom_types()) {
         facts.push(json!([
             "atom",
             source(atom),
@@ -95,7 +95,7 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     facts.push(json!(["uff", "bonded", bonded / KCAL]));
     facts.push(json!(["uff", "vdw", vdw / KCAL]));
     let gradient = evaluation.gradient();
-    for (atom, g) in topology.atom_ids().zip(gradient) {
+    for (atom, g) in topology.atom_indices().zip(gradient) {
         let scale = KCAL * ANGSTROMS_PER_NM;
         facts.push(json!([
             "atom",

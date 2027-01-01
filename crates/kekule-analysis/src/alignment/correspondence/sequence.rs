@@ -317,7 +317,7 @@ fn unpaired(selection: &AtomSelection, paired: impl Iterator<Item = AtomIndex>) 
     let left = indices
         .iter()
         .zip(&is_paired)
-        .filter(|(_, &paired)| !paired)
+        .filter(|&(_, &paired)| !paired)
         .map(|(&index, _)| index)
         .collect();
     AtomSelection::from_sorted_indices(selection.shared_topology(), left)

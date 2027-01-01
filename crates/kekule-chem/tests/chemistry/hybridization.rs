@@ -14,7 +14,7 @@ use kekule_chem::diagnostics::ChemistryErrorKind;
 use kekule_chem::perception::aromaticity::{perceive_aromaticity, AromaticityOptions};
 use kekule_chem::perception::conjugation::perceive_conjugation;
 use kekule_chem::perception::hybridization::{atom_hybridizations, Hybridization};
-use kekule_chem::perception::{Perceived, Perception, PerceptionStep};
+use kekule_chem::perception::{Perception, PerceptionStep};
 use kekule_chem::smiles;
 use kekule_core::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule_core::topology::AtomIndex;
@@ -28,8 +28,7 @@ fn perceived(text: &str) -> (Topology, Perception) {
 }
 
 fn of(molecule: &Topology, perception: &Perception) -> Vec<Hybridization> {
-    let hybridizations =
-        atom_hybridizations(Perceived::new(molecule, perception).unwrap()).unwrap();
+    let hybridizations = atom_hybridizations(molecule, perception).unwrap();
     assert_eq!(hybridizations.len(), molecule.atom_count());
     assert!(!hybridizations.is_empty());
     assert_eq!(hybridizations.iter().len(), molecule.atom_count());
@@ -145,7 +144,7 @@ fn implicit_and_explicit_hydrogens_count_alike() {
         let perception = Perception::of(&molecule).unwrap();
         assert!(
             molecule
-                .atom_ids()
+                .atom_indices()
                 .all(|atom| perception.implicit_hydrogens(atom) == Some(0)),
             "{text}"
         );
@@ -179,7 +178,7 @@ fn four_orbitals_and_four_neighbors_are_sp3_beside_a_conjugated_bond() {
     // Pyrrole's nitrogen donating to iron keeps its lone pair among four
     // orbitals but has four neighbors.
     let (molecule, perception) = with_metal_bonds("[Fe][NH]1C=CC=C1", BondOrder::Dative);
-    let nitrogen = molecule.atom_ids().nth(1).unwrap();
+    let nitrogen = molecule.atom_indices().nth(1).unwrap();
     let conjugation = perception.conjugation().unwrap();
     assert!(molecule
         .incident_bonds(nitrogen)
@@ -246,7 +245,7 @@ fn a_dative_bond_without_exactly_one_metal_fails() {
         let (molecule, perception) =
             with_bonds(text, BondOrder::Dative, |a, b| a.is_metal() == b.is_metal());
         let error = atom_hybridizations(
-            Perceived::new(&molecule, &perception).unwrap(),
+            &molecule, &perception,
         )
         .unwrap_err();
         let ChemistryErrorKind::UndirectedDativeBond { bond, atoms } = *error.kind() else {
@@ -289,7 +288,7 @@ fn radicals_are_read_as_represented() {
 fn hybridization_needs_conjugation_and_hydrogen_counts() {
     let molecule = smiles::read("CC").unwrap();
     let empty = Perception::empty(&molecule);
-    let error = atom_hybridizations(Perceived::new(&molecule, &empty).unwrap()).unwrap_err();
+    let error = atom_hybridizations(&molecule, &empty).unwrap_err();
     assert_eq!(
         error.kind(),
         &ChemistryErrorKind::MissingPerception(PerceptionStep::Conjugation)

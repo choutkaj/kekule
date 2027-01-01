@@ -4,6 +4,7 @@
 //! real duplicate atom. Also the assignment of the descriptors that can be
 //! ranked when others cannot.
 
+use kekule_core::topology::Rewrite;
 use std::collections::BTreeMap;
 
 use kekule_chem::diagnostics::{ChemistryError, ChemistryErrorKind};
@@ -500,13 +501,16 @@ fn perceive_hydrogens(mol: &Topology) -> Perception {
 #[test]
 fn cip_assigns_axis_descriptor_after_coordinate_stereo_materialization() {
     let (molecule, positions, _axis) = coordinate_axis_graph(true);
-    let (mol, _, materialization_report) =
-        kekule_chem::stereo::coordinates::materialize_coordinate_stereo(
-            &molecule,
-            &positions,
-            &CoordinateStereoOptions { infer_axes: true },
-        )
-        .expect("coordinate axis materialization");
+    let Rewrite {
+        topology: mol,
+        report: materialization_report,
+        ..
+    } = kekule_chem::stereo::coordinates::materialize_coordinate_stereo(
+        &molecule,
+        &positions,
+        &CoordinateStereoOptions { infer_axes: true },
+    )
+    .expect("coordinate axis materialization");
     assert_eq!(materialization_report.created_elements.len(), 1);
 
     let mut perception = perceive_hydrogens(&mol);

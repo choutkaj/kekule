@@ -17,12 +17,12 @@ one way. This page says what each does, how both were validated against RDKit's
 ```rust
 use std::collections::BTreeSet;
 
-use kekule::molecule::AtomId;
-use kekule::tautomers::{enumerate_tautomers, TautomerOptions};
+use kekule::tautomers::{enumerate_tautomers_with, TautomerOptions};
+use kekule::topology::AtomIndex;
 
 // `ligand` is bonded to a cysteine through atom 7, which must not change.
 let options = TautomerOptions {
-    fixed_atoms: BTreeSet::from([AtomId::new(7)]),
+    fixed_atoms: BTreeSet::from([AtomIndex::new(7)]),
     ..TautomerOptions::default()
 };
 let set = enumerate_tautomers_with(&ligand, &options)?;
@@ -30,8 +30,8 @@ for tautomer in set.tautomers() {
     for moved in &tautomer.moved_hydrogens {
         println!("{} to {}", moved.from, moved.to);
     }
-    // `atom_map[i]` is the input atom of atom `i`.
-    let coordinates_follow = &tautomer.atom_map;
+    // `edit_map` carries the ligand's coordinates to the tautomer.
+    let coordinates_follow = &tautomer.edit_map;
 }
 ```
 

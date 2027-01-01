@@ -1,5 +1,6 @@
 use crate::diagnostics::{EditError, EditErrorKind, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
+use crate::topology::HierarchyIdKind;
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
@@ -38,7 +39,7 @@ pub use expand::Expansion;
 /// | Chemistry or custom properties | [`Self::for_elements`], [`Self::for_molecule_classes`], [`Self::from_predicate`] |
 /// | Hierarchy | [`Self::for_chains`], [`Self::for_chain_label`], [`Self::for_residues`], [`Self::for_residue_classes`] |
 /// | Exact names in separate namespaces | [`Self::for_label_atom_names`], [`Self::for_author_atom_names`] |
-/// | Substructure matches | `substructure::selection_of_matches`, `substructure::selection_of_topology_matches` |
+/// | Substructure matches | `substructure::selection_of_matches` |
 /// | Cartesian distance in one structure | [`crate::structure::measure::within`] |
 ///
 /// Hierarchy constructors return atom sets, not independently selected hierarchy
@@ -154,7 +155,7 @@ impl AtomSelection {
 
     /// Selects all atoms for which the predicate returns true, in order. The
     /// predicate sees the topology, so it can read hierarchy and properties;
-    /// no perception is computed implicitly.
+    /// capture a perception to read rings, aromaticity or hydrogens.
     pub fn from_predicate(
         topology: impl Into<Arc<Topology>>,
         mut predicate: impl FnMut(&Topology, AtomIndex, &Atom) -> bool,
@@ -526,7 +527,7 @@ impl AtomSelection {
                 .ok_or_else(|| EditError::molecule_not_in_topology(molecule))? = true;
         }
         let indices = topology
-            .atom_ids()
+            .atom_indices()
             .filter(|&atom| {
                 let molecule = topology
                     .molecule_of(atom)
@@ -619,15 +620,28 @@ impl AtomSelection {
     }
 
     /// Selects the atoms of every chain whose label identifier equals `label`.
-    /// An unmatched label selects nothing.
-    pub fn for_chain_label(topology: impl Into<Arc<Topology>>, label: &str) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::NotFound`](crate::diagnostics::EditErrorKind::NotFound) when no chain has
+    /// this label.
+    pub fn for_chain_label(
+        topology: impl Into<Arc<Topology>>,
+        label: &str,
+    ) -> Result<Self, EditError> {
         let topology = topology.into();
         let chains = topology
             .chains()
             .filter(|chain| chain.label_id() == label)
             .map(|chain| chain.index())
             .collect::<Vec<_>>();
-        Self::for_chains(Arc::clone(&topology), chains).expect("the topology's own chains")
+        if chains.is_empty() {
+            return Err(EditError::hierarchy_not_found(
+                HierarchyIdKind::Chain,
+                label,
+            ));
+        }
+        Self::for_chains(topology, chains)
     }
 
     /// Checks that `topology` shares this selection's layout

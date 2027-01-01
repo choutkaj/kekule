@@ -410,10 +410,11 @@ impl<'c> ReadBlock<'c> {
         let mut actual = BTreeMap::new();
         for &row in &residue.members {
             for &(other, connection) in &self.neighbours[row] {
-                if let Some(connection) = connection {
-                    if row < other && in_residue.contains(&other) {
-                        actual.insert((row, other), connections[connection].order);
-                    }
+                if let Some(connection) = connection
+                    && row < other
+                    && in_residue.contains(&other)
+                {
+                    actual.insert((row, other), connections[connection].order);
                 }
             }
         }
@@ -514,10 +515,10 @@ pub(super) fn mark_implied(
         }
         for &row in &residue.members {
             for &(other, connection) in &block.neighbours[row] {
-                if let Some(connection) = connection {
-                    if residue_of[other] == residue_of[row] {
-                        connections[connection].implied = Some(Implied::Template);
-                    }
+                if let Some(connection) = connection
+                    && residue_of[other] == residue_of[row]
+                {
+                    connections[connection].implied = Some(Implied::Template);
                 }
             }
         }

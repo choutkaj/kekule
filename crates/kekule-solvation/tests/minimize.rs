@@ -60,7 +60,7 @@ fn reaches_a_minimum(golden: &Golden, force_field: &ForceField, ash: &NaglModel)
         .build()
         .unwrap();
     let start = structure(&topology, golden.points.clone());
-    let result = minimize_with(&potential, start.as_structure_view(), &options).unwrap();
+    let result = minimize_with(&potential, &start, &options).unwrap();
     assert_eq!(
         result.status,
         MinimizationStatus::Converged,

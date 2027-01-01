@@ -5,6 +5,7 @@ use kekule_analysis::build::{
 };
 use kekule_analysis::diagnostics::AnalysisErrorKind;
 use kekule_core::diagnostics::{GeometryErrorKind, TopologyMismatch};
+use kekule_core::topology::ResidueLabels;
 use kekule_core::units::Length;
 use kekule_core::{
     math::{Lattice, PeriodicCell, Point3, Vector3},
@@ -38,7 +39,7 @@ fn points(m: &Structure) -> Vec<Point3> {
 #[test]
 fn box_shapes_units_padding_and_snapshot_identity() {
     let mut m = structure("CC");
-    let atoms = m.topology().atom_ids().collect::<Vec<_>>();
+    let atoms = m.topology().atom_indices().collect::<Vec<_>>();
     m.set_atom_positions([
         (atoms[0], Point3::new(20.0, 30.0, 40.0)),
         (atoms[1], Point3::new(22.0, 30.0, 40.0)),
@@ -376,11 +377,11 @@ fn errors_leave_every_part_of_structure_unchanged() {
 #[test]
 fn original_entities_properties_and_existing_water_survive() {
     let source = structure("[H]O[H]");
-    let ids = source.topology().atom_ids().collect::<Vec<_>>();
+    let ids = source.topology().atom_indices().collect::<Vec<_>>();
     let mut editor = source.topology().edit();
     let chain = editor.add_chain("SOL1", None).unwrap();
     let residue = editor
-        .add_residue(chain, "HOH", None, Some("123".into()), None)
+        .add_residue(chain, ResidueLabels::new("HOH").with_author_seq_id("123"))
         .unwrap();
     for (i, &atom) in ids.iter().enumerate() {
         editor.set_atom_residue(atom, Some(residue)).unwrap();
@@ -411,13 +412,16 @@ fn original_entities_properties_and_existing_water_survive() {
     let before = m.clone();
     let report = build::solvate_with(&mut m, &options()).unwrap();
     assert_eq!(
-        m.topology().atom_ids().take(ids.len()).collect::<Vec<_>>(),
+        m.topology()
+            .atom_indices()
+            .take(ids.len())
+            .collect::<Vec<_>>(),
         ids
     );
     assert_eq!(&points(&m)[..ids.len()], points(&before));
     let atom_note = |atom| m.properties().atoms().value("atom_note", atom).unwrap();
     assert_eq!(atom_note(ids[0]), Some(PropertyValue::Int(3)));
-    assert_eq!(atom_note(m.topology().atom_ids().nth(3).unwrap()), None);
+    assert_eq!(atom_note(m.topology().atom_indices().nth(3).unwrap()), None);
     assert_eq!(report.cleared_topology_properties, vec!["topology_note"]);
     assert_eq!(report.cleared_geometry_properties, vec!["model_note"]);
     assert_eq!(
@@ -469,7 +473,7 @@ fn rotated_skewed_and_left_handed_cells_fill_without_moving_solute() {
         ],
     ] {
         let mut m = structure("C");
-        let atom = m.topology().atom_ids().next().unwrap();
+        let atom = m.topology().atom_indices().next().unwrap();
         let position = Point3::new(25.0, -11.0, 8.0);
         m.set_atom_positions([(atom, position)]).unwrap();
         let cell = PeriodicCell::new(vectors, [true; 3]).unwrap();
@@ -589,7 +593,7 @@ fn all_candidate_waters_can_be_replaced_without_unused_definitions() {
 #[test]
 fn translation_that_loses_water_geometry_is_rejected_atomically() {
     let mut m = boxed("C");
-    let id = m.topology().atom_ids().next().unwrap();
+    let id = m.topology().atom_indices().next().unwrap();
     m.set_atom_positions([(id, Point3::new(1e20, 0.0, 0.0))])
         .unwrap();
     let before = m.clone();

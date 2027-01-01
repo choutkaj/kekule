@@ -70,7 +70,7 @@ pub(super) fn write_source_order_emission(
     let order_neighbors = |neighbors: &mut [(BondIndex, SmilesBondOrder, AtomIndex)]| {
         neighbors.sort_by_key(|&(bond, order, atom)| (continuation_key(&rings, bond, order), atom));
     };
-    let root = mol.atom_ids().next().expect("a molecule is nonempty");
+    let root = mol.atom_indices().next().expect("a molecule is nonempty");
     let plan = plan_smiles_component(mol, root, style, order_neighbors)?;
     let stereo = (mode == StereoWriteMode::Encode)
         .then(|| SmilesStereoWriteContext::new(&mol, AtomIndex::index))
@@ -1192,33 +1192,33 @@ pub(super) fn write_smiles_component(
             Some((group_center(&e.kind)?, group))
         })
         .collect();
-    if canonical {
-        if let Some(context) = stereo.filter(|context| !context.group_references.is_empty()) {
-            // Normalize the lowest-ranked group member in its emitted carrier
-            // frame, even when traversal reaches another member first.
-            let mut pending = vec![(atom_id, None)];
-            while let Some((atom, parent)) = pending.pop() {
-                let (children, main) = ordered_children(atom, parent)?;
-                if context.group_references.contains(&atom) {
-                    if let Some(state) = chirality_at(
-                        atom,
-                        parent,
-                        plan.closures.get(&atom).map(Vec::as_slice),
-                        &children,
-                        main,
-                    ) {
-                        group_inversions.insert(
-                            grouped_centers[&atom],
-                            state?.orientation == TetrahedralOrientation::CounterClockwise,
-                        );
-                    }
-                }
-                pending.extend(
-                    children
-                        .into_iter()
-                        .map(|(_, _, other)| (other, Some(atom))),
+    if canonical
+        && let Some(context) = stereo.filter(|context| !context.group_references.is_empty())
+    {
+        // Normalize the lowest-ranked group member in its emitted carrier
+        // frame, even when traversal reaches another member first.
+        let mut pending = vec![(atom_id, None)];
+        while let Some((atom, parent)) = pending.pop() {
+            let (children, main) = ordered_children(atom, parent)?;
+            if context.group_references.contains(&atom)
+                && let Some(state) = chirality_at(
+                    atom,
+                    parent,
+                    plan.closures.get(&atom).map(Vec::as_slice),
+                    &children,
+                    main,
+                )
+            {
+                group_inversions.insert(
+                    grouped_centers[&atom],
+                    state?.orientation == TetrahedralOrientation::CounterClockwise,
                 );
             }
+            pending.extend(
+                children
+                    .into_iter()
+                    .map(|(_, _, other)| (other, Some(atom))),
+            );
         }
     }
     let mut phases = BTreeMap::new();
@@ -1259,24 +1259,23 @@ pub(super) fn write_smiles_component(
                 let mut chirality =
                     chirality_at(atom, parent, closures, &children, main_child_index)
                         .transpose()?;
-                if canonical {
-                    if let (Some(group), Some(state)) = (grouped_centers.get(&atom), &mut chirality)
+                if canonical
+                    && let (Some(group), Some(state)) = (grouped_centers.get(&atom), &mut chirality)
+                {
+                    // The legacy r relationship has distinct semantics
+                    // from RDKit's AND/OR groups. Keep its existing emitted
+                    // representative; do not reinterpret it as absolute.
+                    let invert = if mol.stereo_group(*group).expect("group is live").kind
+                        == StereoGroupKind::Relative
                     {
-                        // The legacy r relationship has distinct semantics
-                        // from RDKit's AND/OR groups. Keep its existing emitted
-                        // representative; do not reinterpret it as absolute.
-                        let invert = if mol.stereo_group(*group).expect("group is live").kind
-                            == StereoGroupKind::Relative
-                        {
-                            *group_inversions
-                                .entry(*group)
-                                .or_insert(state.orientation == TetrahedralOrientation::Clockwise)
-                        } else {
-                            group_inversions[group]
-                        };
-                        if invert {
-                            state.orientation = state.orientation.inverted();
-                        }
+                        *group_inversions
+                            .entry(*group)
+                            .or_insert(state.orientation == TetrahedralOrientation::Clockwise)
+                    } else {
+                        group_inversions[group]
+                    };
+                    if invert {
+                        state.orientation = state.orientation.inverted();
                     }
                 }
                 out.push_str(&smiles_atom_with_style_and_chirality(

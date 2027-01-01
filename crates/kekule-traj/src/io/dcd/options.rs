@@ -229,16 +229,16 @@ pub(super) fn validate_time_policy(
     policy: DcdTimePolicy,
     source_label: &str,
 ) -> Result<(), TrajectoryIoError> {
-    if let DcdTimePolicy::HeaderDelta { unit } = policy {
-        if !(unit.is_finite() && unit > Time::ZERO) {
-            return Err(codec_context(
-                TrajectoryIoErrorKind::InconsistentMetadata,
-                TrajectoryIoOperation::Open,
-                Some(FORMAT),
-                source_label,
-                Reason::new("The DCD time-policy unit is not a finite, positive time."),
-            ));
-        }
+    if let DcdTimePolicy::HeaderDelta { unit } = policy
+        && !(unit.is_finite() && unit > Time::ZERO)
+    {
+        return Err(codec_context(
+            TrajectoryIoErrorKind::InconsistentMetadata,
+            TrajectoryIoOperation::Open,
+            Some(FORMAT),
+            source_label,
+            Reason::new("The DCD time-policy unit is not a finite, positive time."),
+        ));
     }
     Ok(())
 }

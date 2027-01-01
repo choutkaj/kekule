@@ -39,11 +39,11 @@ macro_rules! graph_reads {
             }
 
             /// Atom IDs in ascending order.
-            pub fn atom_ids(
+            pub fn atom_indices(
                 &self,
             ) -> impl ExactSizeIterator<Item = $crate::topology::AtomIndex> + DoubleEndedIterator + '_
             {
-                self.graph.atom_ids()
+                self.graph.atom_indices()
             }
 
             /// One bond, or `None` when `id` names no bond.
@@ -61,11 +61,11 @@ macro_rules! graph_reads {
             }
 
             /// Bond IDs in ascending order.
-            pub fn bond_ids(
+            pub fn bond_indices(
                 &self,
             ) -> impl ExactSizeIterator<Item = $crate::topology::BondIndex> + DoubleEndedIterator + '_
             {
-                self.graph.bond_ids()
+                self.graph.bond_indices()
             }
 
             /// Neighbours of one atom in adjacency order, or `None` when `id`
@@ -161,7 +161,7 @@ macro_rules! graph_reads {
             ///
             /// // Penta-2,3-diene, an allene.
             /// let molecule = smiles::read("CC=C=CC")?;
-            /// let atoms: Vec<_> = molecule.atom_ids().collect();
+            /// let atoms: Vec<_> = molecule.atom_indices().collect();
             /// let bond = molecule.bond_between(atoms[1], atoms[2]).unwrap();
             ///
             /// let chain = molecule.cumulated_chain(bond).unwrap();

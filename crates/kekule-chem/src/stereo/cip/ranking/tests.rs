@@ -171,7 +171,7 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
         let fractions = cip_mancude_atoms(view);
         let graph = build_auxiliary_graph(
             view,
-            molecule.atom_ids().last().expect("original root"),
+            molecule.atom_indices().last().expect("original root"),
             CipAssignmentOptions::default(),
             &fractions,
             false,
@@ -223,7 +223,7 @@ fn auxiliary_traversal_visits_each_occurrence_once_from_every_root() {
     let fractions = cip_mancude_atoms(view);
     let graph = build_auxiliary_graph(
         view,
-        molecule.atom_ids().next().expect("root atom"),
+        molecule.atom_indices().next().expect("root atom"),
         CipAssignmentOptions::default(),
         &fractions,
         false,

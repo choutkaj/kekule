@@ -1,5 +1,5 @@
 #![no_main]
-use kekule::perception::{Perceived, Perception};
+use kekule::perception::Perception;
 use kekule::{smarts, smiles, substructure::*};
 use libfuzzer_sys::fuzz_target;
 use std::ops::ControlFlow;
@@ -32,7 +32,7 @@ fuzz_target!(|data: &[u8]| {
         let Ok(perception) = Perception::of(&target) else {
             continue;
         };
-        let target = Perceived::new(&target, &perception).expect("its own perception");
+        let target = PreparedTarget::new(&target, &perception).expect("its own perception");
         let options = SubstructureMatchOptions {
             max_matches: 64,
             max_search_states: 4096,
@@ -40,9 +40,9 @@ fuzz_target!(|data: &[u8]| {
             uniquify: false,
             ..SubstructureMatchOptions::default()
         };
-        let collected = PreparedTarget::new(target).all_with(&query, &options);
+        let collected = target.all_with(&query, &options);
         let mut streamed = Vec::new();
-        let completion = PreparedTarget::new(target).visit(&query, &options, |m| {
+        let completion = target.visit(&query, &options, |m| {
             streamed.push(m.clone());
             ControlFlow::Continue(())
         });

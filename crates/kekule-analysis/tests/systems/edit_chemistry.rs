@@ -2,7 +2,7 @@
 //! bond valence, and stereo carriers follow deleted hydrogens.
 use kekule_analysis::build::placement::{self, AttachmentSite, Placement};
 use kekule_chem::perception::valence::open_valences;
-use kekule_chem::perception::{Perceived, Perception};
+use kekule_chem::perception::Perception;
 use kekule_chem::stereo::cleanup::prune_ineligible_stereo;
 use kekule_core::math::{Point3, Vector3};
 use kekule_core::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens};
@@ -21,7 +21,7 @@ fn topology(text: &str) -> Arc<Topology> {
 }
 
 fn handle(editor: &TopologyEditor, index: usize) -> AtomIndex {
-    editor.atom_ids().nth(index).unwrap()
+    editor.atom_indices().nth(index).unwrap()
 }
 
 fn hydrogens(topology: &Topology, index: u32) -> ImplicitHydrogens {
@@ -34,7 +34,7 @@ fn deleting_a_substituent_gives_its_fixed_neighbor_a_hydrogen() {
     // ring carbon that loses the methyl becomes a CH, so the result is benzene.
     let source = topology("[CH3][C]1=[CH][CH]=[CH][CH]=[CH]1");
     let mut editor = source.edit();
-    editor.delete_atom(handle(&editor, 0)).unwrap();
+    editor.remove_atom(handle(&editor, 0)).unwrap();
     let edited = editor.finish().unwrap().0;
     let perception = Perception::of(&edited).unwrap();
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Fixed(1));
@@ -54,8 +54,8 @@ fn deleting_an_explicit_hydrogen_keeps_the_count_of_a_fixed_parent() {
         ImplicitHydrogens::Fixed(0)
     );
     let mut editor = structure.topology().edit();
-    let hydrogen = editor.atom_ids().nth(1).unwrap();
-    editor.delete_atom(hydrogen).unwrap();
+    let hydrogen = editor.atom_indices().nth(1).unwrap();
+    editor.remove_atom(hydrogen).unwrap();
     let (edited, map) = editor.finish().unwrap();
     let edited = structure.edited(edited, &map, &[]).unwrap();
     let oxygen = AtomIndex::new(0);
@@ -70,13 +70,13 @@ fn deleting_an_explicit_hydrogen_keeps_the_count_of_a_fixed_parent() {
 fn lowering_an_order_and_deleting_a_bond_raise_fixed_counts() {
     let source = topology("[CH2]=[CH2]");
     let mut editor = source.edit();
-    let bond = editor.bond_ids().next().unwrap();
+    let bond = editor.bond_indices().next().unwrap();
     editor.set_bond_order(bond, BondOrder::Single).unwrap();
     assert_eq!(
         editor.atom(handle(&editor, 0)).unwrap().hydrogens(),
         ImplicitHydrogens::Fixed(3)
     );
-    editor.delete_bond(bond).unwrap();
+    editor.remove_bond(bond).unwrap();
     let edited = editor.finish().unwrap().0;
     assert_eq!(edited.molecule_count(), 2);
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Fixed(4));
@@ -99,7 +99,7 @@ fn adding_a_bond_takes_hydrogens_from_fixed_counts() {
         ImplicitHydrogens::Fixed(2)
     );
     // Deleting the bond undoes both edits.
-    editor.delete_bond(bond).unwrap();
+    editor.remove_bond(bond).unwrap();
     assert_eq!(
         editor.atom(a).unwrap().hydrogens(),
         ImplicitHydrogens::Fixed(4)
@@ -112,7 +112,7 @@ fn adding_a_bond_takes_hydrogens_from_fixed_counts() {
 fn rewiring_a_bond_moves_the_hydrogen_it_took() {
     let source = topology("[CH3][CH3].[CH4]");
     let mut editor = source.edit();
-    let bond = editor.bond_ids().next().unwrap();
+    let bond = editor.bond_indices().next().unwrap();
     let (a, c) = (handle(&editor, 0), handle(&editor, 2));
     editor.set_bond_endpoints(bond, a, c).unwrap();
     let edited = editor.finish().unwrap().0;
@@ -168,7 +168,7 @@ fn canonical(molecule: &Topology) -> String {
 /// The canonical SMILES of `molecule` with its default perception.
 fn canonical_perceived(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
-    let perceived = Perceived::new(molecule, &perception).unwrap();
+    let perceived = (molecule, &perception);
     kekule_chem::smiles::write_with(
         perceived,
         &kekule_chem::smiles::SmilesWriteOptions::canonical(),
@@ -181,7 +181,7 @@ fn canonical_perceived(molecule: &Topology) -> String {
 fn deleted_and_collapsed(text: &str, hydrogen: usize) -> (Topology, Topology) {
     let source = topology(text);
     let mut editor = source.edit();
-    editor.delete_atom(handle(&editor, hydrogen)).unwrap();
+    editor.remove_atom(handle(&editor, hydrogen)).unwrap();
     let edited = editor.finish().unwrap().0;
     let deleted = edited;
     let mut collapsed = molecule(text);
@@ -259,7 +259,7 @@ fn a_dative_bond_to_a_metal_keeps_hydrogen_counts() {
     let ammine = [ImplicitHydrogens::Fixed(3); 2];
     assert_eq!(fixed_counts(&source)[3..], ammine);
     let mut editor = source.edit();
-    editor.delete_bond(bond_of(&editor, 0, 1)).unwrap();
+    editor.remove_bond(bond_of(&editor, 0, 1)).unwrap();
     let edited = published(editor);
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Fixed(1));
     assert_eq!(hydrogens(&edited, 1), ImplicitHydrogens::Fixed(0));
@@ -270,7 +270,7 @@ fn a_dative_bond_to_a_metal_keeps_hydrogen_counts() {
         ImplicitHydrogens::Fixed(3),
     ];
     let mut editor = source.edit();
-    editor.delete_atom(handle(&editor, 1)).unwrap();
+    editor.remove_atom(handle(&editor, 1)).unwrap();
     assert_eq!(fixed_counts(&published(editor)), ligands);
     let without_metal = AtomSelection::from_predicate(Arc::clone(&source), |_, _, atom| {
         atom.element().symbol() != "Pt"
@@ -308,7 +308,7 @@ fn a_single_bond_to_a_metal_trades_a_hydrogen() {
         let bonded = editor.clone();
         assert_eq!(fixed_counts(&published(bonded)), counts, "{text}");
         // Deleting the bond gives the hydrogen back.
-        editor.delete_bond(bond).unwrap();
+        editor.remove_bond(bond).unwrap();
         assert_eq!(
             fixed_counts(&published(editor)),
             fixed_counts(&topology(text)),
@@ -358,7 +358,7 @@ fn attaching_lithium_to_ethane_gives_ethyllithium() {
         [2, 3, 0].map(ImplicitHydrogens::Fixed)
     );
     let mut editor = topology.edit();
-    editor.delete_atom(handle(&editor, 2)).unwrap();
+    editor.remove_atom(handle(&editor, 2)).unwrap();
     assert_eq!(
         fixed_counts(&published(editor)),
         [ImplicitHydrogens::Fixed(3); 2]
@@ -369,7 +369,7 @@ fn attaching_lithium_to_ethane_gives_ethyllithium() {
 fn a_carbon_cut_from_lithium_takes_a_hydrogen() {
     let source = topology("[CH3][Li]");
     let mut editor = source.edit();
-    editor.delete_atom(handle(&editor, 1)).unwrap();
+    editor.remove_atom(handle(&editor, 1)).unwrap();
     assert_eq!(
         fixed_counts(&published(editor)),
         [ImplicitHydrogens::Fixed(4)]
@@ -397,7 +397,7 @@ fn a_lost_bond_fills_only_to_the_smallest_valence_left() {
         ("[CH3][CH3]", 0, 0, 4),
     ] {
         let mut editor = topology(text).edit();
-        editor.delete_atom(handle(&editor, deleted)).unwrap();
+        editor.remove_atom(handle(&editor, deleted)).unwrap();
         let edited = published(editor);
         assert_eq!(
             hydrogens(&edited, atom),
@@ -422,7 +422,7 @@ fn deleting_atoms_and_taking_the_rest_as_a_subset_agree() {
         let source = topology(text);
         let mut editor = source.edit();
         let handles = deleted.iter().map(|&index| handle(&editor, index));
-        editor.delete_atoms(handles.collect::<Vec<_>>()).unwrap();
+        editor.remove_atoms(handles.collect::<Vec<_>>()).unwrap();
         let edited = published(editor);
         let kept = (0..source.atom_count() as u32)
             .filter(|index| !deleted.contains(&(*index as usize)))
@@ -444,7 +444,7 @@ fn deleting_atoms_and_taking_the_rest_as_a_subset_agree() {
     let fluorines = (1..4)
         .map(|index| handle(&editor, index))
         .collect::<Vec<_>>();
-    editor.delete_atoms(fluorines).unwrap();
+    editor.remove_atoms(fluorines).unwrap();
     assert_eq!(
         hydrogens(&published(editor), 0),
         ImplicitHydrogens::Fixed(1)
@@ -505,7 +505,7 @@ fn random_edits_of_molecules_with_metals_publish_only_what_perceives() {
         for _ in 0..60 {
             let mut editor = source.edit();
             for _ in 0..1 + random.below(4) {
-                let atoms = editor.atom_ids().collect::<Vec<_>>();
+                let atoms = editor.atom_indices().collect::<Vec<_>>();
                 let bonds = editor.bonds().map(|(id, _)| id).collect::<Vec<_>>();
                 if atoms.len() < 2 {
                     break;
@@ -515,9 +515,9 @@ fn random_edits_of_molecules_with_metals_publish_only_what_perceives() {
                 // Edits the editor refuses, such as a duplicate bond, leave
                 // the draft as it was.
                 let _ = match random.below(5) {
-                    0 => editor.delete_atom(atom(&mut random)).map(|_| ()),
+                    0 => editor.remove_atom(atom(&mut random)).map(|_| ()),
                     1 if !bonds.is_empty() => editor
-                        .delete_bond(bonds[random.below(bonds.len())])
+                        .remove_bond(bonds[random.below(bonds.len())])
                         .map(|_| ()),
                     2 => {
                         let (a, b) = (atom(&mut random), atom(&mut random));
@@ -592,7 +592,7 @@ fn a_radical_neighbor_takes_the_hydrogen_its_valence_has_room_for() {
     let radical = source.atom(AtomIndex::new(2)).unwrap();
     assert!(radical.radical().is_some());
     let mut editor = source.edit();
-    editor.delete_atom(handle(&editor, 1)).unwrap();
+    editor.remove_atom(handle(&editor, 1)).unwrap();
     let edited = editor.finish().unwrap().0;
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Fixed(4));
     assert_eq!(hydrogens(&edited, 1), ImplicitHydrogens::Fixed(3));
@@ -624,7 +624,7 @@ fn a_declared_radical_keeps_its_hydrogen_count_when_a_hydrogen_goes() {
         .clone()
         .with_radical(AtomRadical::new(1, None));
     editor.replace_atom(carbon, radical).unwrap();
-    editor.delete_atom(handle(&editor, 0)).unwrap();
+    editor.remove_atom(handle(&editor, 0)).unwrap();
     let edited = editor.finish().unwrap().0;
     assert_eq!(fixed_counts(&edited), [ImplicitHydrogens::Fixed(3)]);
     let methyl = edited.atom(AtomIndex::new(0)).unwrap();
@@ -695,7 +695,7 @@ fn deleting_a_deuterium_carrier_drops_the_stereo_it_told_apart() {
     // protium atoms, so the stereo goes.
     let source = topology("[2H][C@]([H])(F)Cl");
     let mut editor = source.edit();
-    editor.delete_atom(handle(&editor, 0)).unwrap();
+    editor.remove_atom(handle(&editor, 0)).unwrap();
     prune_ineligible_stereo(&mut editor);
     let edited = editor.finish().unwrap().0;
     assert_eq!(edited.molecule_count(), 1);
@@ -717,7 +717,7 @@ fn a_deleted_hydrogen_carrier_leaves_its_parent_count_as_settled() {
     prune_ineligible_stereo(&mut editor);
     let source = Arc::new(published(editor));
     let mut editor = source.edit();
-    editor.delete_atom(handle(&editor, 0)).unwrap();
+    editor.remove_atom(handle(&editor, 0)).unwrap();
     prune_ineligible_stereo(&mut editor);
     let edited = published(editor);
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Inferred);
@@ -735,7 +735,7 @@ fn a_deleted_hydrogen_carrier_leaves_its_parent_count_as_settled() {
         .clone()
         .with_radical(AtomRadical::new(1, None));
     editor.replace_atom(carbon, radical).unwrap();
-    editor.delete_atom(handle(&editor, 0)).unwrap();
+    editor.remove_atom(handle(&editor, 0)).unwrap();
     prune_ineligible_stereo(&mut editor);
     let edited = published(editor);
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Fixed(0));
@@ -802,7 +802,7 @@ fn explicit_structure(text: &str, points: &[[f64; 3]]) -> Structure {
     .unwrap();
     let heavy = Structure::new(topology, positions).unwrap();
     let (mut editor, mut points) = placement::start(&heavy);
-    let atoms = editor.atom_ids().collect::<Vec<_>>();
+    let atoms = editor.atom_indices().collect::<Vec<_>>();
     Placement::new(&mut editor, &mut points)
         .unwrap()
         .add_hydrogens(atoms)
@@ -822,7 +822,7 @@ fn published_step(
     ) -> (Vec<BondIndex>, Vec<AtomIndex>),
 ) -> Structure {
     let (mut editor, mut points) = placement::start(structure);
-    let handles = editor.atom_ids().collect::<Vec<_>>();
+    let handles = editor.atom_indices().collect::<Vec<_>>();
     let (bonds, atoms) = change(&mut editor, &mut points, &handles);
     let mut placement = Placement::new(&mut editor, &mut points).unwrap();
     placement.settle_bonds(bonds).unwrap();
@@ -1050,7 +1050,7 @@ fn a_deleted_substituent_leaves_its_place_to_the_hydrogen_it_leaves() {
     };
     for (name, source) in [("fixed", fixed), ("inferred", inferred)] {
         let mut editor = source.edit();
-        editor.delete_atom(handle(&editor, 2)).unwrap();
+        editor.remove_atom(handle(&editor, 2)).unwrap();
         assert_eq!(editor.take_pruned_stereo(), [], "{name}");
         let edited = published(editor);
         assert_eq!(
@@ -1077,7 +1077,7 @@ fn topology_edits_prune_a_center_their_symmetry_removes() {
                 )
                 .unwrap();
         } else {
-            editor.delete_atom(deuterium).unwrap();
+            editor.remove_atom(deuterium).unwrap();
         }
         prune_ineligible_stereo(&mut editor);
         assert_eq!(
@@ -1138,10 +1138,10 @@ fn losing_bonds_one_at_a_time_or_together_settles_the_same_count() {
         let source = topology(text);
         let deleted = deleted.map(AtomIndex::new);
         let mut together = source.edit();
-        together.delete_atoms(deleted).unwrap();
+        together.remove_atoms(deleted).unwrap();
         let mut apart = source.edit();
         for atom in deleted {
-            apart.delete_atom(atom).unwrap();
+            apart.remove_atom(atom).unwrap();
         }
         // Only the first deleted atom precedes the kept one.
         let settled = AtomIndex::new(atom - 1);

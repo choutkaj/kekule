@@ -61,11 +61,10 @@ pub use editor::validate_represented_stereo;
 #[cfg(test)]
 pub(crate) use editor::validate_represented_stereo_in;
 pub use editor::{
-    AtomMut, EditMap, PrunedStereo, RepeatedSeparation, StereoRecheck, TopologyEditor,
+    AtomMut, EditMap, PrunedStereo, RepeatedSeparation, Rewrite, StereoRecheck, TopologyEditor,
 };
 pub(crate) use hierarchy::Hierarchy;
 pub use hierarchy::HierarchyIdKind;
-#[doc(hidden)]
 pub use hierarchy::ResidueLabels;
 pub use hierarchy_views::{ChainView, ResidueView};
 pub use ids::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};

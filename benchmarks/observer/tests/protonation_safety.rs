@@ -439,10 +439,10 @@ fn curated_structures_perceive_with_and_without_hydrogens() {
             if let Err(error) = Perception::of(result.structure().topology()) {
                 failures.push(format!("{label} {version}: does not perceive: {error}"));
             }
-            if version == "as is" {
-                if let Some(failure) = round_trip_charge(&result) {
-                    failures.push(format!("{label}: {failure}"));
-                }
+            if version == "as is"
+                && let Some(failure) = round_trip_charge(&result)
+            {
+                failures.push(format!("{label}: {failure}"));
             }
             if version == "without hydrogens" {
                 let mismatches = charge_mismatches(&result);

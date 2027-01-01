@@ -500,10 +500,11 @@ fn substituted_starts(sequence: &[&str], segments: &[Segment<'_>]) -> Option<Vec
                 .collect::<Option<Vec<_>>>();
             // Places nearest the numbers: one-based places equal to them.
             let rank = (total, (offset + 1).unsigned_abs());
-            if let Some(starts) = starts {
-                if total <= limit && best.as_ref().is_none_or(|(fewest, _)| rank < *fewest) {
-                    best = Some((rank, starts));
-                }
+            if let Some(starts) = starts
+                && total <= limit
+                && best.as_ref().is_none_or(|(fewest, _)| rank < *fewest)
+            {
+                best = Some((rank, starts));
             }
         }
         if let Some((_, starts)) = best {
@@ -524,10 +525,10 @@ fn substituted_starts(sequence: &[&str], segments: &[Segment<'_>]) -> Option<Vec
                 let previous = &table[index - 1];
                 let length = segments[index - 1].names.len();
                 while reach + length <= start {
-                    if let Some((cost, _)) = previous[reach] {
-                        if before.is_none_or(|(fewest, _)| cost < fewest) {
-                            before = Some((cost, reach));
-                        }
+                    if let Some((cost, _)) = previous[reach]
+                        && before.is_none_or(|(fewest, _)| cost < fewest)
+                    {
+                        before = Some((cost, reach));
                     }
                     reach += 1;
                 }
@@ -665,13 +666,12 @@ impl ChainRuns {
             if here.linking.is_none() {
                 continue;
             }
-            if let Some(before) = last.map(|last| &residues[last]) {
-                if (here.number < before.number || here.linking != before.linking)
-                    && !before.links_to(here)
-                {
-                    self.close_molecule(asym_id, terminated, &run[start..at], residues);
-                    start = at;
-                }
+            if let Some(before) = last.map(|last| &residues[last])
+                && (here.number < before.number || here.linking != before.linking)
+                && !before.links_to(here)
+            {
+                self.close_molecule(asym_id, terminated, &run[start..at], residues);
+                start = at;
             }
             last = Some(residue);
         }
@@ -1117,10 +1117,10 @@ fn two_letter_symbol(text: &str) -> Option<Element> {
 /// first letter is `H`: such a name, as ` HG1`, is a hydrogen.
 fn element_from_atom_name(name_field: &str, residue_name: &str, conventional: bool) -> NameElement {
     let name = name_field.trim();
-    if name.eq_ignore_ascii_case(residue_name) {
-        if let Some(element) = element_symbol(name) {
-            return NameElement::Element(element);
-        }
+    if name.eq_ignore_ascii_case(residue_name)
+        && let Some(element) = element_symbol(name)
+    {
+        return NameElement::Element(element);
     }
     let Some(start) = name_field.find(|character: char| character.is_ascii_alphabetic()) else {
         return NameElement::None;

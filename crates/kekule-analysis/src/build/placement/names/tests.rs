@@ -38,7 +38,7 @@ fn fragments_placed_alone_take_their_locants_and_distinct_names() {
         let distinct = placed.iter().collect::<std::collections::BTreeSet<_>>();
         assert_eq!(distinct.len(), placed.len(), "{}", fragment.name());
         assert!(placed.iter().all(|name| name.len() <= 4), "{placed:?}");
-        for (atom, name) in molecule.atom_ids().zip(&placed) {
+        for (atom, name) in molecule.atom_indices().zip(&placed) {
             let element = molecule.atom(atom).unwrap().element();
             match fragment.locant(atom) {
                 Some(locant) => assert_eq!(

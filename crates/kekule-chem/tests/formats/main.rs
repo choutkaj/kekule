@@ -8,3 +8,4 @@ mod canonical_smiles;
 mod smiles;
 mod smiles_records;
 mod smiles_stereo;
+mod smiles_writing;

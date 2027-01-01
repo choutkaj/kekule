@@ -246,15 +246,15 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     assert_eq!(first.occurrence(), None);
     assert_eq!(first.selected_alternate_location(), None);
     assert_eq!(first.source_order(), 0);
-    let mut block2 = mmcif::MmcifBlockSource::structure(interpreted.structure());
-    block2.entities =
-        mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance()));
+    let block2 = mmcif::MmcifBlockSource::structure(interpreted.structure()).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance())),
+    );
     let written = mmcif::write([block2]).map(|(text, _)| text)?;
     assert!(written.starts_with("data_model\n"));
     assert!(mmcif::parse(&written).is_ok());
-    let mut block3 = mmcif::MmcifBlockSource::structure(interpreted.structure());
-    block3.entities =
-        mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance()));
+    let block3 = mmcif::MmcifBlockSource::structure(interpreted.structure()).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance())),
+    );
     let custom_written = mmcif::write_with(
         [block3],
         &MmcifWriteOptions {
@@ -281,8 +281,8 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     let mut classifications = MmcifEntityClassifications::new();
     let molecule = interpreted.topology().molecules().next().unwrap();
     classifications.insert(molecule.index(), EntityKind::Polymer)?;
-    let mut block4 = mmcif::MmcifBlockSource::structure(interpreted.structure());
-    block4.entities = mmcif::MmcifEntities::Classifications(&classifications);
+    let block4 = mmcif::MmcifBlockSource::structure(interpreted.structure())
+        .with_entities(mmcif::MmcifEntities::Classifications(&classifications));
     let written = mmcif::write([block4]).map(|(text, _)| text)?;
     assert!(written.contains("1 polymer"));
     let structure = interpreted.into_structure();
@@ -574,9 +574,7 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
     let formula = |component: &str| {
         let (copy, _) = molecule_of(component).to_topology();
         let perception = Perception::of(&copy).unwrap();
-        molecular_formula(Perceived::new(&copy, &perception).unwrap())
-            .unwrap()
-            .to_string()
+        molecular_formula(&copy, &perception).unwrap().to_string()
     };
     let protein = molecule_of("SER");
     assert_eq!(protein.class(), MoleculeClass::Protein);

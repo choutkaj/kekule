@@ -2,7 +2,7 @@
 //! of a set, or every pair of a set's geometries.
 
 use crate::diagnostics::AnalysisError;
-use kekule_core::structure::{AsStructureView, StructureSet, StructureView};
+use kekule_core::structure::{Structure, StructureSet, StructureView};
 use kekule_core::units::Length;
 
 use super::collection::{geometry_values, Measured};
@@ -29,7 +29,9 @@ use sealed::Token;
 
 /// Where an RMSD is measured, and what it gives there.
 ///
-/// - [`Pair`]: one moving view against one reference, one value.
+/// - `(moving, reference)`: a pair of structures or views, one value. They
+///   share one layout, or an [`AtomCorrespondence`](super::AtomCorrespondence)
+///   pairs their atoms.
 /// - [`Geometries`]: listed geometries of a set against one reference, one
 ///   `Length` per geometry in list order.
 /// - [`AllPairs`](crate::clustering::AllPairs): every unordered pair of
@@ -70,55 +72,73 @@ pub trait RmsdScope<'a>: sealed::Sealed {
 }
 
 /// One moving view and one reference view, the scope of a single RMSD.
-///
-/// ```
-/// use kekule::alignment::{rmsd, Pair};
-/// use kekule::math::Point3;
-/// use kekule::structure::{Positions, Structure};
-/// use kekule::topology::AtomSelection;
-///
-/// let topology = kekule::smiles::read("CCO")?;
-/// let at = |x: f64| -> Result<Structure, Box<dyn std::error::Error>> {
-///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0), Point3::new(0.0, 1.0, 0.0)];
-///     Ok(Structure::new(topology.clone(), Positions::from_angstrom(points)?)?)
-/// };
-/// let (moving, reference) = (at(0.3)?, at(0.0)?);
-/// let atoms = AtomSelection::all(topology.clone());
-/// let value = rmsd(Pair::new(&moving, &reference), &atoms)?;
-/// assert!((value.as_angstrom() - 0.03_f64.sqrt()).abs() < 1.0e-12);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
 #[derive(Debug, Clone, Copy)]
-pub struct Pair<'v> {
+struct Pair<'v> {
     moving: StructureView<'v>,
     reference: StructureView<'v>,
 }
 
-impl<'v> Pair<'v> {
-    /// Measures `moving` against `reference`: views of one layout paired by a
-    /// selection, or of independent topologies paired by a correspondence.
-    pub fn new(
-        moving: &'v (impl AsStructureView + ?Sized),
-        reference: &'v (impl AsStructureView + ?Sized),
-    ) -> Self {
-        Self {
-            moving: moving.as_structure_view(),
-            reference: reference.as_structure_view(),
+/// A pair of structures or views, moving first: `(&moving, &reference)`. They
+/// share one layout, or an [`AtomCorrespondence`](super::AtomCorrespondence)
+/// pairs their atoms.
+macro_rules! pair_scope {
+    ($($moving:ty, $reference:ty;)*) => {$(
+        impl sealed::Sealed for ($moving, $reference) {}
+
+        impl<'a> RmsdScope<'a> for ($moving, $reference) {
+            type Output = Length;
+            type Error = AnalysisError;
+
+            fn direct(
+                self,
+                atoms: FitAtoms<'a>,
+                options: AlignmentOptions<'_>,
+                _: Token,
+            ) -> Result<Length, AnalysisError> {
+                Pair::new(self.0, self.1).direct(atoms, options)
+            }
+
+            fn fitted(
+                self,
+                atoms: FitAtoms<'a>,
+                options: AlignmentOptions<'_>,
+                _: Token,
+            ) -> Result<Length, AnalysisError> {
+                Ok(super::fit_with(self.0, self.1, atoms, &options)?.rmsd)
+            }
+
+            fn aligned(
+                self,
+                fit: FitAtoms<'a>,
+                measurement: FitAtoms<'a>,
+                options: AlignedRmsdOptions<'_>,
+                _: Token,
+            ) -> Result<Length, AnalysisError> {
+                Pair::new(self.0, self.1).aligned(fit, measurement, options)
+            }
         }
-    }
+    )*};
 }
 
-impl sealed::Sealed for Pair<'_> {}
+pair_scope! {
+    &Structure, &Structure;
+    &Structure, StructureView<'_>;
+    StructureView<'_>, &Structure;
+    StructureView<'_>, StructureView<'_>;
+}
 
-impl<'a> RmsdScope<'a> for Pair<'_> {
-    type Output = Length;
-    type Error = AnalysisError;
+impl<'v> Pair<'v> {
+    fn new(moving: impl Into<StructureView<'v>>, reference: impl Into<StructureView<'v>>) -> Self {
+        Self {
+            moving: moving.into(),
+            reference: reference.into(),
+        }
+    }
 
     fn direct(
         self,
-        atoms: FitAtoms<'a>,
+        atoms: FitAtoms<'_>,
         options: AlignmentOptions<'_>,
-        _: Token,
     ) -> Result<Length, AnalysisError> {
         let sets = atoms.pair_sets(self.moving, self.reference)?;
         let weights = NormalizedWeights::new(options.weighting, atoms.pair_count())?;
@@ -133,22 +153,11 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         Ok(Length::from_nm(value))
     }
 
-    fn fitted(
-        self,
-        atoms: FitAtoms<'a>,
-        options: AlignmentOptions<'_>,
-        _: Token,
-    ) -> Result<Length, AnalysisError> {
-        let value = super::fit_with(self.moving, self.reference, atoms, &options)?.rmsd;
-        Ok(value)
-    }
-
     fn aligned(
         self,
-        fit: FitAtoms<'a>,
-        measurement: FitAtoms<'a>,
+        fit: FitAtoms<'_>,
+        measurement: FitAtoms<'_>,
         options: AlignedRmsdOptions<'_>,
-        _: Token,
     ) -> Result<Length, AnalysisError> {
         let (moving, reference) = (self.moving, self.reference);
         let fit_sets = fit.pair_sets(moving, reference)?;
@@ -281,6 +290,24 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
 ///
 /// The options select the weights, which follow pair order, and the periodic
 /// policy.
+///
+/// ```
+/// use kekule::alignment::rmsd;
+/// use kekule::math::Point3;
+/// use kekule::structure::{Positions, Structure};
+/// use kekule::topology::AtomSelection;
+///
+/// let topology = kekule::smiles::read("CCO")?;
+/// let at = |x: f64| -> Result<Structure, Box<dyn std::error::Error>> {
+///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0), Point3::new(0.0, 1.0, 0.0)];
+///     Ok(Structure::new(topology.clone(), Positions::from_angstrom(points)?)?)
+/// };
+/// let (moving, reference) = (at(0.3)?, at(0.0)?);
+/// let atoms = AtomSelection::all(topology.clone());
+/// let value = rmsd((&moving, &reference), &atoms)?;
+/// assert!((value.as_angstrom() - 0.03_f64.sqrt()).abs() < 1.0e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///

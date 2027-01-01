@@ -181,11 +181,11 @@ impl AtomChemistry {
     pub(crate) fn new(prepared: &Prepared) -> Self {
         let molecule = prepared.perceived();
         // Preparation rejects dative bonds without exactly one metal.
-        let hybridization = atom_hybridizations(molecule).expect(
+        let hybridization = atom_hybridizations(molecule.topology(), molecule.perception()).expect(
             "prepared molecules are perceived, with explicit hydrogens and dative bonds to metals",
         );
         let labels = molecule
-            .atom_ids()
+            .atom_indices()
             .map(|atom| label(prepared, atom, hybridization.as_slice()[atom.index()]))
             .collect();
         Self {

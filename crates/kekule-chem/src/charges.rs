@@ -34,7 +34,7 @@
 //! ```
 //!
 //! [`gasteiger_charges`] is the expert form of the Gasteiger model: it reads
-//! a perceived topology ([`Perceived`](crate::perception::Perceived)), accepts implicit hydrogens, and
+//! a topology and its perception, accepts implicit hydrogens, and
 //! returns their charges beside the atoms', for united-atom callers.
 
 mod eeq_graph;

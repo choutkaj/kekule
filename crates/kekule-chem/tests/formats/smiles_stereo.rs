@@ -22,7 +22,7 @@ fn molecule(source: &str) -> Topology {
 fn perceived_isomeric(molecule: &Topology) -> String {
     let perception = Perception::of(molecule).unwrap();
     smiles::write_with(
-        Perceived::new(molecule, &perception).unwrap(),
+        (molecule, &perception),
         &smiles::SmilesWriteOptions::isomeric(),
     )
     .unwrap()
@@ -106,7 +106,7 @@ fn every_conjugated_diene_and_triene_configuration_round_trips() {
 
 fn mapped_polyene(source: &Topology, reverse: bool) -> Topology {
     let mut editor = TopologyEditor::new();
-    let mut atom_ids = source.atom_ids().collect::<Vec<_>>();
+    let mut atom_ids = source.atom_indices().collect::<Vec<_>>();
     let mut bonds = source.bonds().collect::<Vec<_>>();
     if reverse {
         atom_ids.reverse();
@@ -252,7 +252,7 @@ fn contradictory_double_bond_assertions_are_rejected_before_export() {
         .and_then(|cip| cip.cip_descriptor(id))
         .unwrap();
     let expected_export = smiles::write_with(
-        Perceived::new(&original, &perception).unwrap(),
+        (&original, &perception),
         &smiles::SmilesWriteOptions::isomeric(),
     )
     .unwrap();
@@ -286,7 +286,7 @@ fn contradictory_double_bond_assertions_are_rejected_before_export() {
         expected
     );
     let written = smiles::write_with(
-        Perceived::new(&preserved, &perception).unwrap(),
+        (&preserved, &perception),
         &smiles::SmilesWriteOptions::isomeric(),
     )
     .unwrap();
@@ -313,10 +313,10 @@ fn canonical_smiles_keeps_aromaticity_when_explicit_hydrogens_precede_ring_atoms
     ] {
         let explicit = molecule(explicit);
         let perception = Perception::of(&explicit).unwrap();
-        let explicit = Perceived::new(&explicit, &perception).unwrap();
+        let explicit = (&explicit, &perception);
         let implicit = molecule(implicit);
         let perception = Perception::of(&implicit).unwrap();
-        let implicit = Perceived::new(&implicit, &perception).unwrap();
+        let implicit = (&implicit, &perception);
         assert_eq!(
             smiles::write_with(explicit, &smiles::SmilesWriteOptions::canonical()).unwrap(),
             smiles::write_with(implicit, &smiles::SmilesWriteOptions::canonical()).unwrap()
@@ -383,7 +383,11 @@ fn canonical_with_double_bonds(source: &str) -> (String, usize) {
         .stereo_elements()
         .filter(|(_, element)| matches!(element.kind, StereoElementKind::DoubleBond(_)))
         .count();
-    let canonical = smiles::write_with(molecule, &smiles::SmilesWriteOptions::canonical()).unwrap();
+    let canonical = smiles::write_with(
+        (molecule.topology(), molecule.perception()),
+        &smiles::SmilesWriteOptions::canonical(),
+    )
+    .unwrap();
     (canonical, double_bonds)
 }
 
@@ -433,7 +437,7 @@ fn ring_bond_marks_state_one_direction_at_either_or_both_ends() {
             assert_eq!(canonical_with_double_bonds(source), expected, "{source}");
             let original = molecule(source);
             let perception = Perception::of(&original).unwrap();
-            let original = Perceived::new(&original, &perception).unwrap();
+            let original = (&original, &perception);
             for options in [
                 smiles::SmilesWriteOptions::isomeric(),
                 smiles::SmilesWriteOptions::canonical(),
@@ -714,7 +718,7 @@ fn nitrogen_configurations_that_invert_or_exchange_are_dropped_and_reported() {
             smiles::read_record(source).unwrap_or_else(|error| panic!("{source}: {error}"));
         let molecule = &interpretation.topology;
         let nitrogens = molecule
-            .atom_ids()
+            .atom_indices()
             .filter(|&atom| molecule.atom(atom).unwrap().element().symbol() == "N")
             .collect::<Vec<_>>();
         let elements = molecule.stereo_elements().count();
@@ -806,7 +810,7 @@ fn one_molecule_has_one_canonical_smiles_whatever_its_phosphate_marks() {
     let canonical = |source: &str| {
         let molecule = molecule(source);
         let perception = Perception::of(&molecule).unwrap();
-        let molecule = Perceived::new(&molecule, &perception).unwrap();
+        let molecule = (&molecule, &perception);
         smiles::write_with(molecule, &smiles::SmilesWriteOptions::canonical()).unwrap()
     };
     let plain =
@@ -826,7 +830,7 @@ fn bridgeheads_two_carbinols_fix_do_not_split_one_diol() {
     let canonical = |source: &str| {
         let molecule = molecule(source);
         let perception = Perception::of(&molecule).unwrap();
-        let molecule = Perceived::new(&molecule, &perception).unwrap();
+        let molecule = (&molecule, &perception);
         smiles::write_with(molecule, &smiles::SmilesWriteOptions::canonical()).unwrap()
     };
     let chiral = canonical("O[C@H]1CC2CCC1[C@@H](O)C2");
@@ -927,7 +931,7 @@ fn smiles_writers_keep_each_center_in_its_group_when_another_group_empties() {
     assert_eq!(written, "F[CH](Cl)C[C@H](Cl)Br.F[C@H](Cl)I |o1:4,&1:8|");
     let perception = Perception::of(&topology).unwrap();
     let written = smiles::write_with(
-        Perceived::new(&topology, &perception).unwrap(),
+        (&topology, &perception),
         &smiles::SmilesWriteOptions::canonical(),
     )
     .unwrap();
@@ -969,7 +973,7 @@ fn canonical_smiles_refuses_inverted_groups_across_molecules() {
     let canonical = |text: &str| {
         let topology = molecule(text);
         let perception = Perception::of(&topology).unwrap();
-        let topology = Perceived::new(&topology, &perception).unwrap();
+        let topology = (&topology, &perception);
         smiles::write_with(topology, &smiles::SmilesWriteOptions::canonical())
     };
     // Three equal molecules, two of them in one AND group: whichever two

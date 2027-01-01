@@ -137,7 +137,7 @@ fn pdb_and_mmcif_structure_sets_are_their_models() {
     assert_eq!(from_block.reports(), set.reports());
     assert_eq!(from_block.topology(), set.structure_set().topology());
     for (left, right) in from_block.structure_set().iter().zip(set.structure_set()) {
-        assert_eq!(left.payload(), right.payload());
+        assert_eq!(left.geometry(), right.geometry());
     }
 }
 
@@ -277,7 +277,7 @@ fn sdf_structure_sets_carry_the_properties_of_their_geometries() {
     let set = sdf::structure_set(&records).unwrap();
     assert_eq!(set.len(), 3);
     for (left, right) in set.iter().zip(series.iter()) {
-        assert_eq!(left.payload(), right.payload());
+        assert_eq!(left.geometry(), right.geometry());
         assert_eq!(left.properties().owner(), right.properties().owner());
     }
     // The set writes back the same records.

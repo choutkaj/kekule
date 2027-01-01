@@ -101,8 +101,8 @@ fn find(query: Perceived<'_>, entry: Perceived<'_>, mode: u8) -> Result<Option<V
     if query.atom_count() != entry.atom_count() || query.bond_count() != entry.bond_count() {
         return Ok(None);
     }
-    let ids: Vec<_> = query.atom_ids().collect();
-    let targets: Vec<_> = entry.atom_ids().collect();
+    let ids: Vec<_> = query.atom_indices().collect();
+    let targets: Vec<_> = entry.atom_indices().collect();
     let mut candidates = Vec::new();
     for &a in &ids {
         let qa = query.atom(a).expect("atom indices come from this topology");

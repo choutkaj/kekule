@@ -1,5 +1,6 @@
 use crate::support::{edit_result, selection_failure};
 use kekule_core::diagnostics::{EditErrorKind, TopologyMismatch};
+use kekule_core::topology::ResidueLabels;
 use std::sync::Arc;
 
 use kekule_chem::smiles;
@@ -15,19 +16,35 @@ use kekule_io::mmcif;
 /// holds atom 5 in a residue of its own.
 fn topology() -> Arc<Topology> {
     let source = smiles::read("CC.CC.CC").unwrap();
-    let atoms = source.atom_ids().collect::<Vec<_>>();
+    let atoms = source.atom_indices().collect::<Vec<_>>();
     let mut editor = source.edit();
     let chain = editor.add_chain("L", Some("A".into())).unwrap();
     let first = editor
-        .add_residue(chain, "GLY", Some(1), Some("7".into()), None)
+        .add_residue(
+            chain,
+            ResidueLabels::new("GLY")
+                .with_label_seq_id(1)
+                .with_author_seq_id("7"),
+        )
         .unwrap();
     let second = editor
-        .add_residue(chain, "ALA", Some(2), Some("7".into()), Some("B".into()))
+        .add_residue(
+            chain,
+            ResidueLabels::new("ALA")
+                .with_label_seq_id(2)
+                .with_author_seq_id("7")
+                .with_insertion_code("B"),
+        )
         .unwrap();
     // One author chain identifier can describe multiple label chains.
     let other = editor.add_chain("M", Some("A".into())).unwrap();
     let ligand = editor
-        .add_residue(other, "LIG", Some(1), Some("1".into()), None)
+        .add_residue(
+            other,
+            ResidueLabels::new("LIG")
+                .with_label_seq_id(1)
+                .with_author_seq_id("1"),
+        )
         .unwrap();
     // Each residue of chain L crosses molecules.
     for (index, residue, label, author) in [
@@ -51,7 +68,7 @@ fn topology() -> Arc<Topology> {
 }
 
 fn ids(top: &Topology) -> Vec<AtomIndex> {
-    top.atom_ids().collect()
+    top.atom_indices().collect()
 }
 
 #[test]
@@ -193,7 +210,12 @@ fn duplicate_residue_addresses_and_label_chains_are_not_silently_resolved() {
     let unassigned = AtomIndex::new(4);
     let mut editor = Arc::try_unwrap(top).unwrap().into_editor();
     let duplicate = editor
-        .add_residue(chain, "ALA", Some(1), Some("7".into()), None)
+        .add_residue(
+            chain,
+            ResidueLabels::new("ALA")
+                .with_label_seq_id(1)
+                .with_author_seq_id("7"),
+        )
         .unwrap();
     editor
         .set_atom_residue(unassigned, Some(duplicate))
@@ -201,7 +223,7 @@ fn duplicate_residue_addresses_and_label_chains_are_not_silently_resolved() {
     // A second label chain L, kept by a residue with an atom of its own.
     let mut source = smiles::read("C").unwrap().edit();
     let other = source.add_chain("L", None).unwrap();
-    let residue = source.add_residue(other, "UNL", None, None, None).unwrap();
+    let residue = source.add_residue(other, "UNL").unwrap();
     source
         .set_atom_residue(AtomIndex::new(0), Some(residue))
         .unwrap();
@@ -247,7 +269,7 @@ fn original_1ake_pocket_uses_checked_composition_and_retains_source_associations
         .difference(&hydrogen)
         .unwrap();
     let nearby = kekule_core::structure::measure::within(
-        structure.as_structure_view(),
+        &structure,
         &candidates,
         &ligand,
         Length::from_angstrom(5.0),
@@ -257,7 +279,11 @@ fn original_1ake_pocket_uses_checked_composition_and_retains_source_associations
     let pocket = structure.subset(&selected).unwrap();
     assert_eq!(pocket.atom_count(), 428);
     assert_eq!(pocket.topology().residues().count(), 69);
-    for (&source, target) in selected.indices().iter().zip(pocket.topology().atom_ids()) {
+    for (&source, target) in selected
+        .indices()
+        .iter()
+        .zip(pocket.topology().atom_indices())
+    {
         assert_eq!(
             structure.position(source).unwrap(),
             pocket.position(target).unwrap()

@@ -305,20 +305,21 @@ fn mancude_atoms(
             denominator += 1;
             for (bond, neighbor) in part_neighbors(mol, atom_id, ring_membership) {
                 let bond_order = cip_bond_order(bond.order());
-                if bond_order > 1 && parts[neighbor.index()] == part {
-                    if let Some(neighbor_atom) = mol.atom(neighbor) {
-                        numerator += u32::from(bond_order - 1)
-                            * u32::from(neighbor_atom.element().atomic_number());
-                    }
+                if bond_order > 1
+                    && parts[neighbor.index()] == part
+                    && let Some(neighbor_atom) = mol.atom(neighbor)
+                {
+                    numerator += u32::from(bond_order - 1)
+                        * u32::from(neighbor_atom.element().atomic_number());
                 }
             }
         }
         let average = AtomicNumberFraction::new(numerator, denominator);
         for (atom_id, _) in mol.atoms() {
-            if parts[atom_id.index()] == part {
-                if let Some(atom) = atoms[atom_id.index()].as_mut() {
-                    atom.duplicate_atomic_number = average;
-                }
+            if parts[atom_id.index()] == part
+                && let Some(atom) = atoms[atom_id.index()].as_mut()
+            {
+                atom.duplicate_atomic_number = average;
             }
         }
     }

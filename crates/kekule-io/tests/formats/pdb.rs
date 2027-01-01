@@ -237,7 +237,7 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
 fn atom_named(result: &StructureInterpretation, name: &str) -> AtomIndex {
     result
         .topology()
-        .atom_ids()
+        .atom_indices()
         .find(|&atom| result.provenance().atom(atom).unwrap().atom_name() == name)
         .unwrap()
 }
@@ -910,7 +910,7 @@ fn recurring_numbers_and_alternate_locations_identify_residues() {
     for (policy, label, bonds) in cases {
         let interpreted = document
             .interpret_with(&StructureInterpretOptions {
-                altloc_policy: policy,
+                altlocs: policy.into(),
                 ..StructureInterpretOptions::default()
             })
             .unwrap();
@@ -2205,7 +2205,7 @@ fn residues_with_unstated_bond_orders_keep_onium_centres_neutral() {
         let perception = Perception::of(structure.topology()).unwrap();
         let perceived = Perceived::new(structure.topology(), &perception).unwrap();
         let total = perceived
-            .atom_ids()
+            .atom_indices()
             .map(|atom| perceived.total_hydrogens(atom).unwrap())
             .sum::<usize>();
         assert_eq!(total, total_hydrogens, "{text}");

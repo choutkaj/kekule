@@ -672,7 +672,7 @@ impl ComponentLibrary {
     }
 
     /// Protonation variants of the component with identifier `id`.
-    pub fn variants(&self, id: &str) -> impl ExactSizeIterator<Item = &Component> {
+    pub fn variants(&self, id: &str) -> impl ExactSizeIterator<Item = &Component> + use<'_> {
         self.entry(id)
             .map_or(&[][..], |entry| entry.variants.as_slice())
             .iter()

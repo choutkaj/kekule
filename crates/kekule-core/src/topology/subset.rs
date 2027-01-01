@@ -25,7 +25,7 @@ impl Topology {
     /// chains without a selected atom are dropped. A subset may cut molecules
     /// freely. A cut caps the selected atom with hydrogens: a fixed
     /// implicit-hydrogen count gains one per unit of bond valence the cut
-    /// takes, as [`TopologyEditor::delete_atoms`] of the other atoms leaves
+    /// takes, as [`TopologyEditor::remove_atoms`] of the other atoms leaves
     /// it: never at a metal, and only up to the smallest valence the atom
     /// allows at or above what remains. Inferred counts follow on
     /// perception. Stereo elements that name an atom outside the selection
@@ -294,14 +294,13 @@ impl Topology {
                 .map(|(bond, _)| bond),
             _ => None,
         };
-        if let Some(chain) = chain_bond.and_then(|bond| self.cumulated_chain(bond)) {
-            if chain
+        if let Some(chain) = chain_bond.and_then(|bond| self.cumulated_chain(bond))
+            && chain
                 .bonds()
                 .iter()
                 .any(|&chain_bond| bond(chain_bond).is_none())
-            {
-                return None;
-            }
+        {
+            return None;
         }
         let carrier = |focus: AtomIndex, source| match source {
             StereoCarrier::Atom(source) if capped_hydrogen(focus, source) => {

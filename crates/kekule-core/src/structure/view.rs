@@ -48,7 +48,7 @@ impl<'a> From<&'a Structure> for StructureView<'a> {
 ///
 /// Structures, the geometries of a set, and trajectory frames all borrow as
 /// a view. Geometry state reads through `Deref` (`view.positions()`,
-/// `view.velocities()`, `view.time()`, ...), and [`Self::payload`] lends
+/// `view.velocities()`, `view.time()`, ...), and [`Self::geometry`] lends
 /// the geometry with the view's full lifetime. Views preserve exact
 /// topology identity.
 #[derive(Debug, Clone, Copy)]
@@ -100,7 +100,7 @@ impl<'a> StructureView<'a> {
     }
 
     /// The borrowed geometry with the view's full lifetime.
-    pub const fn payload(self) -> &'a Geometry {
+    pub const fn geometry(self) -> &'a Geometry {
         self.geometry
     }
 

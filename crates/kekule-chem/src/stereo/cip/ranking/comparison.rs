@@ -69,10 +69,8 @@ impl<'a> Comparison<'a> {
     ) -> Vec<&'a LigandTree> {
         let cacheable = deep && node.children.len() > 1;
         let key = (std::ptr::from_ref(node), rule);
-        if cacheable {
-            if let Some(children) = self.sorted_children.get(&key) {
-                return children.clone();
-            }
+        if cacheable && let Some(children) = self.sorted_children.get(&key) {
+            return children.clone();
         }
         let mut children = node.children.iter().collect::<Vec<_>>();
         children.sort_by(|left, right| {

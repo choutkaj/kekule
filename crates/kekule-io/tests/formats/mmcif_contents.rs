@@ -339,7 +339,7 @@ fn connection_atom(
     let provenance = interpretation.provenance();
     interpretation
         .topology()
-        .atom_ids()
+        .atom_indices()
         .find(|&atom| {
             provenance.atom(atom).is_some_and(|atom| {
                 atom.atom_name() == atom_name
@@ -557,11 +557,12 @@ ATOM 2 C C1 LIG Z 1 1 1.0 0.0 0.0 1
     assert_eq!(chain_order, ["Z", "A"]);
     assert_eq!(topology.atom_count(), 2);
     assert!(topology
-        .atom_ids()
+        .atom_indices()
         .all(|atom| topology.molecule_of(atom).unwrap().index() == 0));
 
-    let mut block = mmcif::MmcifBlockSource::structure(result.structure());
-    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(result.provenance()));
+    let block = mmcif::MmcifBlockSource::structure(result.structure()).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(result.provenance())),
+    );
     let written = mmcif::write([block])
         .map(|(text, _)| text)
         .expect("one connected molecule may retain two source asymmetries");
@@ -779,9 +780,9 @@ ATOM 1 C . CAX . GLC . X 1 . 100 0.0 0.0 0.0
     assert_eq!(residue.author_comp_id(), Some("GLC"));
     assert_eq!(residue.atoms(), [first]);
 
-    let mut block = mmcif::MmcifBlockSource::structure(interpreted.structure());
-    block.entities =
-        mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance()));
+    let block = mmcif::MmcifBlockSource::structure(interpreted.structure()).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance())),
+    );
     let written = mmcif::write([block]).map(|(text, _)| text).unwrap();
     let normalized = (parse(&written)).interpret().unwrap();
     let atom = normalized.provenance().atom(first).unwrap();
@@ -970,8 +971,9 @@ HETATM 2 O O HOH W 1 5.0 0.0 0.0
     assert_eq!(chain.residues().len(), 2);
     assert_eq!(topology.atom_count(), 2);
 
-    let mut block = mmcif::MmcifBlockSource::structure(result.structure());
-    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(result.provenance()));
+    let block = mmcif::MmcifBlockSource::structure(result.structure()).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(result.provenance())),
+    );
     let written = mmcif::write([block]).map(|(text, _)| text).unwrap();
     let round_trip = (parse(&written)).interpret().unwrap();
     assert_eq!(round_trip.topology().molecule_count(), 2);
@@ -1487,7 +1489,7 @@ fn alternate_location_policy_is_explicit_and_reported() {
     assert_eq!(omitted.residues().len(), 1);
     assert!(document
         .interpret_with(&StructureInterpretOptions {
-            altloc_policy: AltLocPolicy::ErrorOnAlternateLocations,
+            altlocs: AltLocPolicy::ErrorOnAlternateLocations.into(),
             ..StructureInterpretOptions::default()
         })
         .is_err());
@@ -1841,8 +1843,9 @@ hydrog A N 1 W O .
     assert!(!merged.atoms().is_empty());
     assert_eq!(result.report().applied_connections, 1);
 
-    let mut block = mmcif::MmcifBlockSource::structure(result.structure());
-    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(result.provenance()));
+    let block = mmcif::MmcifBlockSource::structure(result.structure()).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(result.provenance())),
+    );
     let written = mmcif::write([block])
         .map(|(text, _)| text)
         .expect("one connected molecule may span distinct source entities and asymmetries");
@@ -1957,8 +1960,9 @@ covale A N 1 A CA 1 doub
             PropertyColumn::Real(vec![Some(3.0), None, None, None]),
         )
         .unwrap();
-    let mut block = mmcif::MmcifBlockSource::structure(&original);
-    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+    let block = mmcif::MmcifBlockSource::structure(&original).with_entities(
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(&provenance)),
+    );
     let written = mmcif::write_with(
         [block],
         &MmcifWriteOptions {
@@ -2022,8 +2026,8 @@ fn mmcif_writer_preserves_supported_bond_orders() {
     ] {
         let structure = small_structure_with_bond(order);
         let classifications = classifications_for(&structure, EntityKind::NonPolymer);
-        let mut block = mmcif::MmcifBlockSource::structure(&structure);
-        block.entities = mmcif::MmcifEntities::Classifications(&classifications);
+        let block = mmcif::MmcifBlockSource::structure(&structure)
+            .with_entities(mmcif::MmcifEntities::Classifications(&classifications));
         let written = mmcif::write([block]).map(|(text, _)| text).unwrap();
         let interpreted = (parse(&written)).interpret().unwrap();
         let topology = interpreted.structure().topology();

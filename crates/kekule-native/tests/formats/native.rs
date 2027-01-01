@@ -1,6 +1,7 @@
 //! Native serialization: exact round trips, canonical bytes, and rejection of
 //! malformed input without panics.
 
+use kekule_core::topology::ResidueLabels;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
@@ -52,12 +53,12 @@ fn assert_same_topology(decoded: &Topology, source: &Topology) {
         "decoding publishes a new layout"
     );
     assert_eq!(
-        decoded.atom_ids().collect::<Vec<_>>(),
-        source.atom_ids().collect::<Vec<_>>()
+        decoded.atom_indices().collect::<Vec<_>>(),
+        source.atom_indices().collect::<Vec<_>>()
     );
     assert_eq!(
-        decoded.bond_ids().collect::<Vec<_>>(),
-        source.bond_ids().collect::<Vec<_>>()
+        decoded.bond_indices().collect::<Vec<_>>(),
+        source.bond_indices().collect::<Vec<_>>()
     );
     assert_eq!(hierarchy_record(decoded), hierarchy_record(source));
     assert_eq!(decoded.properties(), source.properties());
@@ -351,15 +352,15 @@ fn rewired_bonds_round_trip() {
     // Adjacency is derived from the bonds, so a topology whose bonds were
     // rewired reads back with the same bonds and the same neighbors.
     let molecule = smiles::read("CCC").unwrap();
-    let atoms = molecule.atom_ids().collect::<Vec<_>>();
-    let bond = molecule.bond_ids().next().unwrap();
+    let atoms = molecule.atom_indices().collect::<Vec<_>>();
+    let bond = molecule.bond_indices().next().unwrap();
     let mut editor = molecule.edit();
     editor.set_bond_endpoints(bond, atoms[0], atoms[2]).unwrap();
     editor.set_bond_endpoints(bond, atoms[0], atoms[1]).unwrap();
     let (rewired, _) = editor.finish().unwrap();
     let decoded = round_trip(&rewired).into_topology().unwrap();
     assert_same_topology(&decoded, &rewired);
-    for atom in rewired.atom_ids() {
+    for atom in rewired.atom_indices() {
         let neighbors = |topology: &Topology| {
             let mut neighbors = topology.neighbors(atom).unwrap().collect::<Vec<_>>();
             neighbors.sort_unstable();
@@ -385,7 +386,13 @@ fn rich_topology() -> Topology {
     let chain = editor.add_chain("B", Some("A".into())).unwrap();
     let solvent = editor.add_chain("C", None).unwrap();
     let residue = editor
-        .add_residue(chain, "GLC", Some(1), Some("101".into()), Some("A".into()))
+        .add_residue(
+            chain,
+            ResidueLabels::new("GLC")
+                .with_label_seq_id(1)
+                .with_author_seq_id("101")
+                .with_insertion_code("A"),
+        )
         .unwrap();
     editor
         .set_residue_component_ids(residue, Some("GLC".into()), Some("LIG".into()))
@@ -393,10 +400,22 @@ fn rich_topology() -> Topology {
     let number = |number: u32| Some(number.to_string());
     // The later water's residue comes first in its chain.
     let late = editor
-        .add_residue(solvent, "HOH", None, number(201), None)
+        .add_residue(
+            solvent,
+            ResidueLabels {
+                author_seq_id: number(201).map(Into::into),
+                ..ResidueLabels::new("HOH")
+            },
+        )
         .unwrap();
     let early = editor
-        .add_residue_after(late, "HOH", None, number(200), None)
+        .add_residue_after(
+            late,
+            ResidueLabels {
+                author_seq_id: number(200).map(Into::into),
+                ..ResidueLabels::new("HOH")
+            },
+        )
         .unwrap();
     for index in 0..5 {
         let atom = ligand.atom(AtomIndex::new(index)).unwrap();
@@ -562,7 +581,7 @@ fn interpreted_conformations_keep_one_provenance_per_geometry() {
     let selections = StructureSetInterpretOptions {
         conformations: Some(
             ["A", "B"]
-                .map(|label| AltLocPolicy::SelectLabel(label.into()))
+                .map(|label| AltLocPolicy::SelectLabel(label.into()).into())
                 .to_vec(),
         ),
         ..StructureSetInterpretOptions::default()
@@ -688,10 +707,10 @@ fn assert_same_structure_set(decoded: &StructureSet, source: &StructureSet) {
     assert_eq!(decoded.properties(), source.properties());
     assert_eq!(decoded.len(), source.len());
     for (left, right) in decoded.iter().zip(source.iter()) {
-        assert_eq!(left.payload(), right.payload());
+        assert_eq!(left.geometry(), right.geometry());
         assert_eq!(
-            bits(left.payload().positions().values()),
-            bits(right.payload().positions().values())
+            bits(left.geometry().positions().values()),
+            bits(right.geometry().positions().values())
         );
         assert_eq!(time_bits(left.time()), time_bits(right.time()));
         assert_eq!(left.step(), right.step());
@@ -841,7 +860,7 @@ fn sourced_structure_sets_keep_one_provenance_per_geometry() {
     let selections = StructureSetInterpretOptions {
         conformations: Some(
             ["A", "B"]
-                .map(|label| AltLocPolicy::SelectLabel(label.into()))
+                .map(|label| AltLocPolicy::SelectLabel(label.into()).into())
                 .to_vec(),
         ),
         ..StructureSetInterpretOptions::default()
@@ -1416,15 +1435,23 @@ fn million_atom_structure() -> Structure {
     }
     let protein = editor.add_chain("A", Some("A".into())).unwrap();
     let residue = editor
-        .add_residue(protein, "GLY", Some(1), Some("1".into()), None)
+        .add_residue(
+            protein,
+            ResidueLabels::new("GLY")
+                .with_label_seq_id(1)
+                .with_author_seq_id("1"),
+        )
         .unwrap();
-    for atom in peptide.atom_ids() {
+    for atom in peptide.atom_indices() {
         editor.set_atom_residue(atom, Some(residue)).unwrap();
     }
     let solvent = editor.add_chain("W", Some("W".into())).unwrap();
     for number in 0..waters {
         let residue = editor
-            .add_residue(solvent, "HOH", None, Some(number.to_string()), None)
+            .add_residue(
+                solvent,
+                ResidueLabels::new("HOH").with_author_seq_id(number.to_string()),
+            )
             .unwrap();
         let first = peptide.atom_count() + 3 * number;
         for (offset, name) in ["H1", "O", "H2"].into_iter().enumerate() {
@@ -1478,7 +1505,7 @@ fn hierarchy_nodes_count_against_items_not_atoms() {
     let mut editor = smiles::read("[Na+].[Na+].[Na+]").unwrap().edit();
     for (atom, label) in ["A", "B", "C"].into_iter().enumerate() {
         let chain = editor.add_chain(label, None).unwrap();
-        let residue = editor.add_residue(chain, "NA", None, None, None).unwrap();
+        let residue = editor.add_residue(chain, "NA").unwrap();
         let atom = AtomIndex::new(u32::try_from(atom).unwrap());
         editor.set_atom_residue(atom, Some(residue)).unwrap();
     }

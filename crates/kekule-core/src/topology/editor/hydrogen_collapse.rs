@@ -55,14 +55,13 @@ impl TopologyEditor {
                         ..
                     }) => {
                         for (end, carrier) in [(*left, left_carrier), (*right, right_carrier)] {
-                            if matches!(carrier, StereoCarrier::ImplicitHydrogen) {
-                                if let Some(hydrogen) = added_by_parent
+                            if matches!(carrier, StereoCarrier::ImplicitHydrogen)
+                                && let Some(hydrogen) = added_by_parent
                                     .get(&end)
                                     .and_then(|hydrogens| hydrogens.first())
-                                {
-                                    *carrier = StereoCarrier::Atom(*hydrogen);
-                                    changed = true;
-                                }
+                            {
+                                *carrier = StereoCarrier::Atom(*hydrogen);
+                                changed = true;
                             }
                         }
                     }
@@ -174,7 +173,7 @@ impl TopologyEditor {
     ///
     /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow)
     /// when a total that cannot stay inferred exceeds what a fixed count
-    /// holds, and the errors of [`Self::delete_atom`]. The draft is unchanged
+    /// holds, and the errors of [`Self::remove_atom`]. The draft is unchanged
     /// when a hydrogen or parent is missing, and partly edited after another
     /// failure.
     pub fn collapse_hydrogens_into_counts(
@@ -204,7 +203,7 @@ impl TopologyEditor {
                     hydrogen,
                     bindings.get(&hydrogen).map(Vec::as_slice).unwrap_or(&[]),
                 )?;
-                self.delete_atom(hydrogen)?;
+                self.remove_atom(hydrogen)?;
             }
             self.assign_collapsed_hydrogen_counts(totals, fixed_parents)
         })();

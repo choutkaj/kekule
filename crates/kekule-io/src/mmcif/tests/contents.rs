@@ -3,6 +3,7 @@ use crate::provenance::{AtomProvenance, EntityKind, StructureProvenance};
 use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
+use kekule_core::topology::ResidueLabels;
 
 use crate::test_fixtures::{mmcif_issue, test_positions};
 use kekule_core::structure::{Positions, Structure};
@@ -95,9 +96,8 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
         generic.insert(molecule, EntityKind::Polymer).unwrap();
     }
     let generic_written = mmcif::write([{
-        let mut block = mmcif::MmcifBlockSource::structure(interpreted.structure());
-        block.entities = mmcif::MmcifEntities::Classifications(&generic);
-        block
+        mmcif::MmcifBlockSource::structure(interpreted.structure())
+            .with_entities(mmcif::MmcifEntities::Classifications(&generic))
     }])
     .map(|(text, _)| text)
     .expect("consistent generic classifications represent a cross-molecule chain");
@@ -111,9 +111,8 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
     // Without provenance nothing says the two residues were read as one asym,
     // so molecules stated as different kinds become asyms of their own.
     let split_written = mmcif::write([{
-        let mut block = mmcif::MmcifBlockSource::structure(interpreted.structure());
-        block.entities = mmcif::MmcifEntities::Classifications(&conflicting);
-        block
+        mmcif::MmcifBlockSource::structure(interpreted.structure())
+            .with_entities(mmcif::MmcifEntities::Classifications(&conflicting))
     }])
     .map(|(text, _)| text)
     .expect("classifications without provenance split the chain's asyms");
@@ -132,7 +131,7 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
     // The atom of the second molecule.
     contradictory.atoms[1].as_mut().unwrap().entity_id = Some("8".to_owned());
     assert!(matches!(
-        mmcif_issue(mmcif::write([{ let mut block = mmcif::MmcifBlockSource::structure(interpreted.structure()); block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&contradictory)); block }]).map(|(text, _)| text)),
+        mmcif_issue(mmcif::write([{  mmcif::MmcifBlockSource::structure(interpreted.structure()).with_entities(mmcif::MmcifEntities::Provenance(std::slice::from_ref(&contradictory))) }]).map(|(text, _)| text)),
         Some(MmcifWriteErrorKind::ConflictingAsymEntityIds { asym_id, .. })
             if asym_id == "A"
     ));
@@ -147,7 +146,7 @@ fn mmcif_writer_rejects_ambiguous_atom_identity() {
     editor.add_bond(left, right, BondOrder::Single).unwrap();
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor
-        .add_residue(chain, "GLY", Some(1), None, None)
+        .add_residue(chain, ResidueLabels::new("GLY").with_label_seq_id(1))
         .unwrap();
     for atom in [left, right] {
         editor.set_atom_residue(atom, Some(residue)).unwrap();
@@ -274,9 +273,8 @@ fn mmcif_writer_entity_types_follow_inference_reports_and_explicit_classes() {
             Source::Explicit(kind) => {
                 let classifications = classifications_for(structure, kind);
                 mmcif::write([{
-                    let mut block = mmcif::MmcifBlockSource::structure(structure);
-                    block.entities = mmcif::MmcifEntities::Classifications(&classifications);
-                    block
+                    mmcif::MmcifBlockSource::structure(structure)
+                        .with_entities(mmcif::MmcifEntities::Classifications(&classifications))
                 }])
                 .map(|(text, _)| text)
             }
@@ -342,9 +340,8 @@ fn mmcif_writer_rejects_conflicting_missing_duplicate_and_unknown_classification
     assert_eq!(
         mmcif_issue(
             mmcif::write([{
-                let mut block = mmcif::MmcifBlockSource::structure(&structure);
-                block.entities = mmcif::MmcifEntities::Classifications(&classifications);
-                block
+                mmcif::MmcifBlockSource::structure(&structure)
+                    .with_entities(mmcif::MmcifEntities::Classifications(&classifications))
             }])
             .map(|(text, _)| text)
         ),
@@ -450,7 +447,7 @@ fn hierarchical_single_atom_structure(
         .unwrap();
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor
-        .add_residue(chain, component, Some(1), None, None)
+        .add_residue(chain, ResidueLabels::new(component).with_label_seq_id(1))
         .unwrap();
     editor.set_atom_residue(atom, Some(residue)).unwrap();
     editor.set_label_atom_name(atom, Some(atom_name)).unwrap();
@@ -476,7 +473,10 @@ fn carbohydrate_structure(components: &[&str], bonds: &[(usize, usize)]) -> Stru
     let chain = editor.add_chain("A", None).unwrap();
     for (index, (&component, &atom)) in components.iter().zip(&atoms).enumerate() {
         let residue = editor
-            .add_residue(chain, component, Some(index as i32 + 1), None, None)
+            .add_residue(
+                chain,
+                ResidueLabels::new(component).with_label_seq_id(index as i32 + 1),
+            )
             .unwrap();
         editor.set_atom_residue(atom, Some(residue)).unwrap();
         editor.set_label_atom_name(atom, Some("C1")).unwrap();

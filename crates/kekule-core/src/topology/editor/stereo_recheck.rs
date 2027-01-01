@@ -43,6 +43,7 @@ pub struct StereoRecheck {
 impl TopologyEditor {
     /// What the pending stereo recheck covers, or `None` when no chemistry
     /// edit since the last check scheduled one.
+    #[doc(hidden)]
     pub fn stereo_recheck(&self) -> Option<StereoRecheck> {
         let baseline = self.stereo_baseline()?;
         let elements = self.stereo_element_ids().collect::<Vec<_>>();
@@ -83,6 +84,7 @@ impl TopologyEditor {
     /// [`EditErrorKind::MissingStereoElement`](crate::diagnostics::EditErrorKind::MissingStereoElement)
     /// when `removed` names a stereo element the draft does not hold; the
     /// draft is unchanged.
+    #[doc(hidden)]
     pub fn complete_stereo_recheck(
         &mut self,
         removed: &[StereoElementId],
@@ -160,7 +162,7 @@ impl TopologyEditor {
         let removed = elements
             .iter()
             .zip(&dense)
-            .filter(|(_, &local)| {
+            .filter(|&(_, &local)| {
                 let element = after.stereo_element(local).expect("a live element");
                 !implicit_carriers_match(&after, element)
             })
@@ -290,10 +292,10 @@ fn traded_carrier(
 /// `element` with its carrier `had` replaced by `holds`.
 fn traded(element: &StereoElement, had: StereoCarrier, holds: StereoCarrier) -> StereoElement {
     let mut element = element.clone();
-    if let StereoElementKind::Tetrahedral(stereo) = &mut element.kind {
-        if let Some(carrier) = stereo.carriers.iter_mut().find(|carrier| **carrier == had) {
-            *carrier = holds;
-        }
+    if let StereoElementKind::Tetrahedral(stereo) = &mut element.kind
+        && let Some(carrier) = stereo.carriers.iter_mut().find(|carrier| **carrier == had)
+    {
+        *carrier = holds;
     }
     element
 }
