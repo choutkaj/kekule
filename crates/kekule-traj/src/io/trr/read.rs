@@ -774,16 +774,16 @@ pub(super) fn read_header<R: Read>(
         limits,
         source_label,
     )?;
-    if let Some(expected) = expected_atoms {
-        if atom_count != expected {
-            return Err(TrajectoryIoError::codec(
-                TrajectoryIoErrorKind::InconsistentAtomCount,
-                TrajectoryIoOperation::ReadHeader,
-                Some(FORMAT),
-            )
-            .with_source_label(source_label)
-            .with_counts(expected as u64, atom_count as u64));
-        }
+    if let Some(expected) = expected_atoms
+        && atom_count != expected
+    {
+        return Err(TrajectoryIoError::codec(
+            TrajectoryIoErrorKind::InconsistentAtomCount,
+            TrajectoryIoOperation::ReadHeader,
+            Some(FORMAT),
+        )
+        .with_source_label(source_label)
+        .with_counts(expected as u64, atom_count as u64));
     }
     let [ir, energy, box_size, virial, pressure, topology, symbols, x_size, v_size, f_size] = sizes;
     if [ir, energy, virial, pressure, topology, symbols]

@@ -421,10 +421,10 @@ fn place_added_residues<'a>(
     };
     let mut added = HashMap::<i32, Vec<_>>::new();
     for residue in chain.residues() {
-        if let Some(number) = residue.label_seq_id() {
-            if !placed.contains(&residue.index()) {
-                added.entry(number).or_default().push(residue);
-            }
+        if let Some(number) = residue.label_seq_id()
+            && !placed.contains(&residue.index())
+        {
+            added.entry(number).or_default().push(residue);
         }
     }
     let positions = instance.positions.iter_mut().zip(monomers).enumerate();

@@ -187,20 +187,20 @@ fn geometry_cost(context: &AtomContext, excess: u8, hydrogens: u8) -> f64 {
             cost += squared_excess(0.85 - pyramidality, 0.3);
         }
     }
-    if let Some(angle) = shape.angle {
-        if matches!(context.z, 6 | 7) {
-            if excess >= 2 {
-                cost += squared_excess(165.0 - angle, 10.0);
-            } else {
-                cost += squared_excess(angle - 150.0, 10.0);
-                if context.z == 6 && excess == 0 {
-                    cost += squared_excess(angle - 117.0, 6.0);
-                }
-                // A trigonal carbon outside a small ring opens no less
-                // than a tetrahedral one does.
-                if context.z == 6 && excess == 1 && !shape.small_ring {
-                    cost += squared_excess(115.0 - angle, 5.0);
-                }
+    if let Some(angle) = shape.angle
+        && matches!(context.z, 6 | 7)
+    {
+        if excess >= 2 {
+            cost += squared_excess(165.0 - angle, 10.0);
+        } else {
+            cost += squared_excess(angle - 150.0, 10.0);
+            if context.z == 6 && excess == 0 {
+                cost += squared_excess(angle - 117.0, 6.0);
+            }
+            // A trigonal carbon outside a small ring opens no less
+            // than a tetrahedral one does.
+            if context.z == 6 && excess == 1 && !shape.small_ring {
+                cost += squared_excess(115.0 - angle, 5.0);
             }
         }
     }

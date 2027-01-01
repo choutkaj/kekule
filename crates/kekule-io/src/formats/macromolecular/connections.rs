@@ -612,26 +612,25 @@ fn resolve_partner<'a>(
                     },
                 )
             };
-            if let Some(alternate_location) = selector.explicit_alternate_location() {
-                if all_rows.iter().any(|candidate| {
+            if let Some(alternate_location) = selector.explicit_alternate_location()
+                && all_rows.iter().any(|candidate| {
                     candidate.model_id == selected_model && selector.matches(candidate)
-                }) {
-                    return omitted(alternate_location);
-                }
+                })
+            {
+                return omitted(alternate_location);
             }
             // A record identifier names one source row, and so its alternate
             // location, without stating it.
-            if let (Some(site), Some(sites)) = (selector.site_id.as_deref(), sites) {
-                if let Some(alternate_location) = sites
+            if let (Some(site), Some(sites)) = (selector.site_id.as_deref(), sites)
+                && let Some(alternate_location) = sites
                     .model
                     .get(site)
                     .into_iter()
                     .flatten()
                     .filter(|candidate| selector.matches(candidate))
                     .find_map(|candidate| candidate.alt_id.as_deref())
-                {
-                    return omitted(alternate_location);
-                }
+            {
+                return omitted(alternate_location);
             }
             // Whether any selected row matches, reading only the rows an
             // index narrows the search to where it can.

@@ -425,15 +425,15 @@ pub fn write_with<'a>(
         }
     };
     check_perception(Format::Smiles, topology, source.perception)?;
-    if let Some(name) = source.name {
-        if name.is_empty() || name.trim() != name || name.contains(['\r', '\n']) {
-            return Err(FormatError::write(
-                Format::Smiles,
-                DiagnosticKind::Unsupported,
-                "The record name is empty, has surrounding spaces or spans lines.",
-            )
-            .with_detail(FormatErrorDetail::Title));
-        }
+    if let Some(name) = source.name
+        && (name.is_empty() || name.trim() != name || name.contains(['\r', '\n']))
+    {
+        return Err(FormatError::write(
+            Format::Smiles,
+            DiagnosticKind::Unsupported,
+            "The record name is empty, has surrounding spaces or spans lines.",
+        )
+        .with_detail(FormatErrorDetail::Title));
     }
     let computed;
     let perception = match source.perception {

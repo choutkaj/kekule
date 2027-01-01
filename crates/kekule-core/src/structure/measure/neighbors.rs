@@ -145,10 +145,10 @@ impl NeighborSearch {
         let mut found = Vec::new();
         for (slot, &(atom, point)) in self.atoms.iter().enumerate() {
             self.grid.for_each_near(&point, |other, other_slot| {
-                if other_slot as usize > slot {
-                    if let Some(distance) = self.within(point, *other) {
-                        found.push(([atom, self.atoms[other_slot as usize].0], distance));
-                    }
+                if other_slot as usize > slot
+                    && let Some(distance) = self.within(point, *other)
+                {
+                    found.push(([atom, self.atoms[other_slot as usize].0], distance));
                 }
             });
         }

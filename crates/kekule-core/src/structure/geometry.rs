@@ -449,12 +449,11 @@ impl GeometryMut<'_> {
     /// for an own value of another type or unit than the key has in the
     /// other geometries; nothing changes.
     pub fn set_properties(&mut self, properties: GeometryProperties) -> Result<(), EditError> {
-        if let Some(kinds) = self.kinds.as_deref() {
-            if let Some(key) =
+        if let Some(kinds) = self.kinds.as_deref()
+            && let Some(key) =
                 kinds.mismatch(properties.owner(), Some(self.geometry.properties().owner()))
-            {
-                return Err(EditError::set_property_type_mismatch(key.clone()));
-            }
+        {
+            return Err(EditError::set_property_type_mismatch(key.clone()));
         }
         let previous = self.geometry.properties().owner().clone();
         self.geometry.set_properties(properties)?;

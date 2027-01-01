@@ -879,6 +879,8 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- The crates use Rust edition 2024. The minimum supported Rust version stays
+  1.89.
 - **Breaking:** `charges::ChargeModel` and `select::SelectionResolver` are
   `Send + Sync`, so one model or resolver serves several threads.
 - `AtomIndex`, `BondIndex`, `ResidueIndex`, `ChainIndex` and the other

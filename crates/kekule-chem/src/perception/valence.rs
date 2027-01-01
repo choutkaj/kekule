@@ -173,10 +173,10 @@ pub fn implied_charges(
     if !over_bonded && onium_hydrogens(mol, atom_id, atom).is_none() {
         return None;
     }
-    if valid_charge(mol, atom_id, atom, 1).is_some() {
-        if let Some(partner) = charge_partner(mol, atom_id, may_charge) {
-            return Some(ImpliedCharges::Separated(partner));
-        }
+    if valid_charge(mol, atom_id, atom, 1).is_some()
+        && let Some(partner) = charge_partner(mol, atom_id, may_charge)
+    {
+        return Some(ImpliedCharges::Separated(partner));
     }
     if over_bonded {
         return [1, -1]

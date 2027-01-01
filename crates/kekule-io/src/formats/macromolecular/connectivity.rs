@@ -762,18 +762,17 @@ impl<'r> Resolver<'r, '_> {
                 stray_hydrogens.extend(hydrogens());
                 // The block's own table supplies the bonds; a template whose
                 // atoms the residue matches still supplies charges.
-                if let Some(template) = template {
-                    if let Some(TemplateMatch { matched, .. }) =
+                if let Some(template) = template
+                    && let Some(TemplateMatch { matched, .. }) =
                         match_residue(residue, template.component, false)?
-                    {
-                        templated.push(TemplatedResidue {
-                            key: residue.key.clone(),
-                            component: template.component,
-                            variants: template.variants,
-                            matched,
-                            stated: Vec::new(),
-                        });
-                    }
+                {
+                    templated.push(TemplatedResidue {
+                        key: residue.key.clone(),
+                        component: template.component,
+                        variants: template.variants,
+                        matched,
+                        stated: Vec::new(),
+                    });
                 }
             } else if let Some(template) = template {
                 let component = template.component;

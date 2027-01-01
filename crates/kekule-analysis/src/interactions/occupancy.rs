@@ -220,13 +220,13 @@ impl HydrogenBondOccupancyAccumulator {
     /// [`GeometryErrorKind::MergeWeightOverflow`] when the total weight would
     /// leave the finite range.
     pub fn merge(&mut self, other: &Self) -> Result<(), AnalysisError> {
-        if let (Some(mine), Some(theirs)) = (&self.scope, &other.scope) {
-            if !mine.matches(theirs) {
-                return Err(AnalysisError::new(
-                    AnalysisErrorKind::MergeMismatch,
-                    "The accumulators observed different searches.",
-                ));
-            }
+        if let (Some(mine), Some(theirs)) = (&self.scope, &other.scope)
+            && !mine.matches(theirs)
+        {
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::MergeMismatch,
+                "The accumulators observed different searches.",
+            ));
         }
         let total =
             merged_total(self.total_weight, other.total_weight).map_err(AnalysisError::geometry)?;

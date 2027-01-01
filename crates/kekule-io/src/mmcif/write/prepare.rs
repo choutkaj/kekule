@@ -236,26 +236,26 @@ pub(super) fn prepare_model(
         options.coordinate_precision,
         |row| polymer_entities.contains(row.entity_id.as_str()),
     );
-    if let Some(&[left, right]) = missing.first() {
-        if options.chemistry == UnrepresentablePolicy::Fail {
-            return Err(fail(MmcifWriteErrorKind::DictionaryBondMissing {
-                atoms: [atoms[left].atom, atoms[right].atom],
-            }));
-        }
+    if let Some(&[left, right]) = missing.first()
+        && options.chemistry == UnrepresentablePolicy::Fail
+    {
+        return Err(fail(MmcifWriteErrorKind::DictionaryBondMissing {
+            atoms: [atoms[left].atom, atoms[right].atom],
+        }));
     }
-    if let Some(&index) = misordered_links.first() {
-        if options.chemistry == UnrepresentablePolicy::Fail {
-            let ConnectionRow {
-                left, right, order, ..
-            } = connections[index];
-            let bond = topology
-                .bond_between(left, right)
-                .ok_or_else(|| invalid_structure(format!("No bond joins {left} and {right}.")))?;
-            return Err(fail(MmcifWriteErrorKind::UnsupportedBondOrder {
-                bond,
-                order,
-            }));
-        }
+    if let Some(&index) = misordered_links.first()
+        && options.chemistry == UnrepresentablePolicy::Fail
+    {
+        let ConnectionRow {
+            left, right, order, ..
+        } = connections[index];
+        let bond = topology
+            .bond_between(left, right)
+            .ok_or_else(|| invalid_structure(format!("No bond joins {left} and {right}.")))?;
+        return Err(fail(MmcifWriteErrorKind::UnsupportedBondOrder {
+            bond,
+            order,
+        }));
     }
     omitted.bonds += misordered_links.len();
     // No row keeps apart atoms that readers bond from their distance.
@@ -270,12 +270,12 @@ pub(super) fn prepare_model(
             options.coordinate_precision,
         ))
         .collect::<BTreeSet<_>>();
-    if let Some(&[left, right]) = inferred.first() {
-        if options.chemistry == UnrepresentablePolicy::Fail {
-            return Err(fail(MmcifWriteErrorKind::InferredBond {
-                atoms: [atoms[left].atom, atoms[right].atom],
-            }));
-        }
+    if let Some(&[left, right]) = inferred.first()
+        && options.chemistry == UnrepresentablePolicy::Fail
+    {
+        return Err(fail(MmcifWriteErrorKind::InferredBond {
+            atoms: [atoms[left].atom, atoms[right].atom],
+        }));
     }
     // Fixed hydrogen counts have no mmCIF item; those a reader fixes again
     // are written as they are.
@@ -309,14 +309,14 @@ pub(super) fn prepare_model(
     let first_unread = unread
         .first_key_value()
         .map(|(&row, &read)| (atoms[row].atom, atoms[row].formal_charge, read));
-    if let Some((atom, charge, read)) = first_unread {
-        if options.chemistry == UnrepresentablePolicy::Fail {
-            return Err(fail(MmcifWriteErrorKind::ChargeNotReadBack {
-                atom,
-                charge,
-                read,
-            }));
-        }
+    if let Some((atom, charge, read)) = first_unread
+        && options.chemistry == UnrepresentablePolicy::Fail
+    {
+        return Err(fail(MmcifWriteErrorKind::ChargeNotReadBack {
+            atom,
+            charge,
+            read,
+        }));
     }
     // Readers record coordination between residues rather than bond it, so
     // a structure's dative bond between residues does not read back as a bond.

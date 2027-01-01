@@ -334,14 +334,14 @@ pub(in crate::formats::macromolecular) fn select_alt_locations(
         .enumerate()
         .all(|(position, row)| row.row_index == position));
     let residues = residues(rows, cancellation)?;
-    if let Some(id) = &selection.source_conformation {
-        if !conformations.contains_key(id) {
-            return Err(structure_error(
-                DiagnosticKind::Inconsistent,
-                None,
-                format!("Source conformation {id:?} does not exist."),
-            ));
-        }
+    if let Some(id) = &selection.source_conformation
+        && !conformations.contains_key(id)
+    {
+        return Err(structure_error(
+            DiagnosticKind::Inconsistent,
+            None,
+            format!("Source conformation {id:?} does not exist."),
+        ));
     }
     let grouped = groups(&residues, selection, !conformations.is_empty())?;
     poll(cancellation)?;

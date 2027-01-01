@@ -1107,7 +1107,7 @@ fn alternatives(
             .bonds
             .iter_mut()
             .zip(&disputed)
-            .filter(|(_, &disputed)| disputed)
+            .filter(|&(_, &disputed)| disputed)
         {
             bond.costs[1] = None;
             bond.costs[2] = None;

@@ -307,10 +307,10 @@ impl TopologyEditor {
             .remove_stereo_group_row(id)
             .ok_or_else(|| EditError::missing_stereo_group(id))?;
         for &member in &group.members {
-            if let Some(element) = self.graph.stereo_element_mut(member) {
-                if element.group == Some(id) {
-                    element.group = None;
-                }
+            if let Some(element) = self.graph.stereo_element_mut(member)
+                && element.group == Some(id)
+            {
+                element.group = None;
             }
         }
         self.changed = true;
@@ -692,14 +692,14 @@ impl Graph {
                     .iter()
                     .filter(|carrier| **carrier == StereoCarrier::ImplicitHydrogen)
                     .count();
-                if let Some(hydrogens) = self.carried_implicit_hydrogens(center)? {
-                    if usize::from(hydrogens) != carried {
-                        return invalid(StereoViolation::ImplicitHydrogenCarrierMismatch {
-                            element: id,
-                            atom: center,
-                            implicit_hydrogens: hydrogens,
-                        });
-                    }
+                if let Some(hydrogens) = self.carried_implicit_hydrogens(center)?
+                    && usize::from(hydrogens) != carried
+                {
+                    return invalid(StereoViolation::ImplicitHydrogenCarrierMismatch {
+                        element: id,
+                        atom: center,
+                        implicit_hydrogens: hydrogens,
+                    });
                 }
             }
             StereoElementKind::DoubleBond(DoubleBondStereo {

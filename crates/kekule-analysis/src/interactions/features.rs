@@ -666,16 +666,15 @@ impl Local {
             }
         }
 
-        if perceived {
-            if let Some(rings) = molecule
+        if perceived
+            && let Some(rings) = molecule
                 .perception()
                 .rings()
                 .and_then(|rings| rings.ring_set())
-            {
-                for ring in rings.rings() {
-                    if ring.atoms().iter().all(|&atom| site(atom).aromatic) {
-                        local.rings.push(ring.atoms().to_vec());
-                    }
+        {
+            for ring in rings.rings() {
+                if ring.atoms().iter().all(|&atom| site(atom).aromatic) {
+                    local.rings.push(ring.atoms().to_vec());
                 }
             }
         }

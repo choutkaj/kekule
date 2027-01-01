@@ -336,15 +336,14 @@ pub(crate) fn fit_shape(
                     frame_rotation(sites[a], sites[b], first, *other)
                         .map(|frame| (frame, Some((index, b)))),
                 );
-                if index < held {
-                    if let (Some(from), Some(to)) =
+                if index < held
+                    && let (Some(from), Some(to)) =
                         (unit(sites[a] + sites[b]), unit(first + *other))
-                    {
-                        frames.extend(
-                            frame_rotation(from, sites[a], to, first)
-                                .map(|frame| (frame, Some((index, b)))),
-                        );
-                    }
+                {
+                    frames.extend(
+                        frame_rotation(from, sites[a], to, first)
+                            .map(|frame| (frame, Some((index, b)))),
+                    );
                 }
             }
         }

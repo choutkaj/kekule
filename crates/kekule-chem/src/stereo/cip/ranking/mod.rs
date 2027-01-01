@@ -454,11 +454,11 @@ impl LigandTree {
 
         let mut groups: Vec<Vec<&LigandTree>> = Vec::new();
         for child in children {
-            if let Some(last) = groups.last_mut() {
-                if last[0].compare_through_rule4a(child) == Ordering::Equal {
-                    last.push(child);
-                    continue;
-                }
+            if let Some(last) = groups.last_mut()
+                && last[0].compare_through_rule4a(child) == Ordering::Equal
+            {
+                last.push(child);
+                continue;
             }
             groups.push(vec![child]);
         }
@@ -1248,18 +1248,17 @@ impl LigandNode {
             duplicate_atomic_number,
             charged_duplicate_of: Some(neighbor),
         }) = mancude
+            && adds_bond_duplicates
         {
-            if adds_bond_duplicates {
-                next.push(LigandNode::Atom {
-                    atom: neighbor,
-                    previous: Some(*atom),
-                    path: Vec::new(),
-                    duplicate: Some(DuplicateNode::Bond {
-                        atomic_number: Some(duplicate_atomic_number),
-                    }),
-                    terminal: true,
-                });
-            }
+            next.push(LigandNode::Atom {
+                atom: neighbor,
+                previous: Some(*atom),
+                path: Vec::new(),
+                duplicate: Some(DuplicateNode::Bond {
+                    atomic_number: Some(duplicate_atomic_number),
+                }),
+                terminal: true,
+            });
         }
     }
 }

@@ -284,13 +284,13 @@ impl TrajectoryUnwrapper {
         if !self.topology().shares_layout(source.topology()) {
             return Err(UnwrapError::topology_mismatch(frame_index));
         }
-        if let Some(previous) = &self.previous {
-            if previous.index.checked_add(1) != Some(frame_index) {
-                return Err(UnwrapError::non_sequential_frame(
-                    previous.index,
-                    frame_index,
-                ));
-            }
+        if let Some(previous) = &self.previous
+            && previous.index.checked_add(1) != Some(frame_index)
+        {
+            return Err(UnwrapError::non_sequential_frame(
+                previous.index,
+                frame_index,
+            ));
         }
         let lattice = frame_lattice(source.cell().copied(), frame_index)?;
         let time = source.time().map(Time::as_ps);
@@ -299,10 +299,10 @@ impl TrajectoryUnwrapper {
             if previous.periodic != lattice.periodic_axes() {
                 return Err(UnwrapError::periodic_axes_changed(frame_index));
             }
-            if let (Some(before), Some(now)) = (previous.last_time, time) {
-                if now < before {
-                    return Err(UnwrapError::non_monotonic_time(frame_index));
-                }
+            if let (Some(before), Some(now)) = (previous.last_time, time)
+                && now < before
+            {
+                return Err(UnwrapError::non_monotonic_time(frame_index));
             }
             last_time = time.or(previous.last_time);
         }

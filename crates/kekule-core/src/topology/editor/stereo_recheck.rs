@@ -162,7 +162,7 @@ impl TopologyEditor {
         let removed = elements
             .iter()
             .zip(&dense)
-            .filter(|(_, &local)| {
+            .filter(|&(_, &local)| {
                 let element = after.stereo_element(local).expect("a live element");
                 !implicit_carriers_match(&after, element)
             })
@@ -292,10 +292,10 @@ fn traded_carrier(
 /// `element` with its carrier `had` replaced by `holds`.
 fn traded(element: &StereoElement, had: StereoCarrier, holds: StereoCarrier) -> StereoElement {
     let mut element = element.clone();
-    if let StereoElementKind::Tetrahedral(stereo) = &mut element.kind {
-        if let Some(carrier) = stereo.carriers.iter_mut().find(|carrier| **carrier == had) {
-            *carrier = holds;
-        }
+    if let StereoElementKind::Tetrahedral(stereo) = &mut element.kind
+        && let Some(carrier) = stereo.carriers.iter_mut().find(|carrier| **carrier == had)
+    {
+        *carrier = holds;
     }
     element
 }

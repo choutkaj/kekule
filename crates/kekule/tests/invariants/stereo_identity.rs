@@ -134,13 +134,13 @@ fn identity_cleanup_skips_the_search_only_where_the_plan_removes_nothing() {
             }
         } else {
             searched += 1;
-            if let Ok(full) = full {
-                if full != identity.removed_elements {
-                    failures.push((
-                        label,
-                        format!("removes {:?}, the plan {full:?}", identity.removed_elements),
-                    ));
-                }
+            if let Ok(full) = full
+                && full != identity.removed_elements
+            {
+                failures.push((
+                    label,
+                    format!("removes {:?}, the plan {full:?}", identity.removed_elements),
+                ));
             }
         }
     }

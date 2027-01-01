@@ -1745,9 +1745,8 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
             .iter()
             .zip(&[classifications(&first), classifications(&unrelated)])
             .map(|(structure, classifications)| {
-                let block = mmcif::MmcifBlockSource::structure(structure)
-                    .with_entities(mmcif::MmcifEntities::Classifications(classifications));
-                block
+                mmcif::MmcifBlockSource::structure(structure)
+                    .with_entities(mmcif::MmcifEntities::Classifications(classifications))
             }),
     )
     .map(|(text, _)| text)
@@ -2145,9 +2144,8 @@ fn mmcif_streaming_matches_string_output_for_structures_and_a_structure_set() {
     let structure_classifications = [classifications(&first), classifications(&unrelated)];
     let expected_structures = mmcif::write(structures.iter().zip(&structure_classifications).map(
         |(structure, classifications)| {
-            let block = mmcif::MmcifBlockSource::structure(structure)
-                .with_entities(mmcif::MmcifEntities::Classifications(classifications));
-            block
+            mmcif::MmcifBlockSource::structure(structure)
+                .with_entities(mmcif::MmcifEntities::Classifications(classifications))
         },
     ))
     .map(|(text, _)| text)
@@ -2162,9 +2160,8 @@ fn mmcif_streaming_matches_string_output_for_structures_and_a_structure_set() {
             .iter()
             .zip(&structure_classifications)
             .map(|(structure, classifications)| {
-                let block = mmcif::MmcifBlockSource::structure(structure)
-                    .with_entities(mmcif::MmcifEntities::Classifications(classifications));
-                block
+                mmcif::MmcifBlockSource::structure(structure)
+                    .with_entities(mmcif::MmcifEntities::Classifications(classifications))
             }),
     )
     .unwrap();

@@ -55,19 +55,19 @@ impl Clustering {
     ) -> Result<Self, AnalysisError> {
         let clusters = representatives.len();
         for (geometry, cluster) in cluster_of.iter().enumerate() {
-            if let Some(cluster) = *cluster {
-                if cluster >= clusters {
-                    return Err(AnalysisError::new(
-                        AnalysisErrorKind::ClusterOutOfRange {
-                            geometry,
-                            cluster,
-                            clusters,
-                        },
-                        format!(
-                            "Geometry {geometry} is in cluster {cluster}, which has no representative."
-                        ),
-                    ));
-                }
+            if let Some(cluster) = *cluster
+                && cluster >= clusters
+            {
+                return Err(AnalysisError::new(
+                    AnalysisErrorKind::ClusterOutOfRange {
+                        geometry,
+                        cluster,
+                        clusters,
+                    },
+                    format!(
+                        "Geometry {geometry} is in cluster {cluster}, which has no representative."
+                    ),
+                ));
             }
         }
         for (cluster, &geometry) in representatives.iter().enumerate() {

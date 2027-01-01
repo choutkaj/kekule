@@ -300,10 +300,10 @@ pub(crate) fn stereo_hydrogen_bindings(
     let mut bindings = BTreeMap::<AtomIndex, Vec<StereoElementId>>::new();
     for (id, element) in molecule.stereo_elements() {
         let mut bind = |carrier| {
-            if let StereoCarrier::Atom(atom) = carrier {
-                if removable.contains(&atom) {
-                    bindings.entry(atom).or_default().push(id);
-                }
+            if let StereoCarrier::Atom(atom) = carrier
+                && removable.contains(&atom)
+            {
+                bindings.entry(atom).or_default().push(id);
             }
         };
         match &element.kind {

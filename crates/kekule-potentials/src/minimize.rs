@@ -532,10 +532,10 @@ pub fn minimize_with<'v, P: Potential + ?Sized>(
             max_gradient: max_atom_norm(&current.gradient),
             positions: &current.positions,
         };
-        if let Some(observer) = &options.observer {
-            if observer.observe(&step).is_break() {
-                break MinimizationStatus::Stopped;
-            }
+        if let Some(observer) = &options.observer
+            && observer.observe(&step).is_break()
+        {
+            break MinimizationStatus::Stopped;
         }
     };
 

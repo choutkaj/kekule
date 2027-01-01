@@ -535,10 +535,10 @@ impl<T: Copy> PointGrid<T> {
                             if !filter.may_contain((x, y, z)) {
                                 continue;
                             }
-                            if let Some(&(start, end)) = ranges.get(&(x, y, z)) {
-                                if each(&self.entries[start..end]) {
-                                    return true;
-                                }
+                            if let Some(&(start, end)) = ranges.get(&(x, y, z))
+                                && each(&self.entries[start..end])
+                            {
+                                return true;
                             }
                         }
                     }
@@ -567,10 +567,10 @@ impl<T: Copy> PointGrid<T> {
                             if axes[2][..c].contains(&axes[2][c]) {
                                 continue;
                             }
-                            if let Some(list) = lists.get(&(axes[0][a], axes[1][b], axes[2][c])) {
-                                if each(list) {
-                                    return true;
-                                }
+                            if let Some(list) = lists.get(&(axes[0][a], axes[1][b], axes[2][c]))
+                                && each(list)
+                            {
+                                return true;
                             }
                         }
                     }

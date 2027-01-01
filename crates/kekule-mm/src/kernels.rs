@@ -255,21 +255,21 @@ pub(crate) fn cosine_angles(
             }
         };
         energy += form;
-        if let CosineAngleForm::Periodic { theta0, .. } = term.form {
-            if cos > ANGLE_PENALTY_COSINE {
-                let penalty = ANGLE_PENALTY * (-20.0 * (cos.acos() - theta0 + 0.25)).exp();
-                energy += penalty;
-                if gradients.enabled() {
-                    // d(theta)/d(cos) = -1 / sin(theta), undefined at zero.
-                    if sin2 <= 0.0 {
-                        return Err(singular(
-                            terms::COSINE_ANGLE,
-                            &term.atoms,
-                            SingularGeometry::LinearAngle,
-                        ));
-                    }
-                    derivative += 20.0 * penalty / sin2.sqrt();
+        if let CosineAngleForm::Periodic { theta0, .. } = term.form
+            && cos > ANGLE_PENALTY_COSINE
+        {
+            let penalty = ANGLE_PENALTY * (-20.0 * (cos.acos() - theta0 + 0.25)).exp();
+            energy += penalty;
+            if gradients.enabled() {
+                // d(theta)/d(cos) = -1 / sin(theta), undefined at zero.
+                if sin2 <= 0.0 {
+                    return Err(singular(
+                        terms::COSINE_ANGLE,
+                        &term.atoms,
+                        SingularGeometry::LinearAngle,
+                    ));
                 }
+                derivative += 20.0 * penalty / sin2.sqrt();
             }
         }
         if !gradients.enabled() {

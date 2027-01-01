@@ -305,7 +305,10 @@ impl<'a> MmcifLoopTable<'a> {
     }
 
     /// The cells of one row in tag order; `None` when `row` is out of range.
-    pub fn row(&self, row: usize) -> Option<impl ExactSizeIterator<Item = MmcifValue<'a>> + 'a> {
+    pub fn row(
+        &self,
+        row: usize,
+    ) -> Option<impl ExactSizeIterator<Item = MmcifValue<'a>> + 'a + use<'a>> {
         if row >= self.row_count() {
             return None;
         }
@@ -480,19 +483,19 @@ fn parse_blocks(
         }
         // Scalar atom-site fields describe one row, subject to the same bound
         // as a one-row loop. Other category semantics belong to interpretation.
-        if max_atom_site_rows == 0 {
-            if let Some(item) = entries.iter().find_map(|entry| match entry {
+        if max_atom_site_rows == 0
+            && let Some(item) = entries.iter().find_map(|entry| match entry {
                 EntryData::Item(item) if category::in_category(&item.tag, "_atom_site") => {
                     Some(item)
                 }
                 _ => None,
-            }) {
-                return Err(limit_error(
-                    item.value.line as usize,
-                    "The _atom_site table",
-                    LimitExceeded::first_beyond(Resource::Rows, 0),
-                ));
-            }
+            })
+        {
+            return Err(limit_error(
+                item.value.line as usize,
+                "The _atom_site table",
+                LimitExceeded::first_beyond(Resource::Rows, 0),
+            ));
         }
         blocks.push(MmcifBlock {
             name,
@@ -571,10 +574,10 @@ fn parse_loop(
             ),
         ));
     }
-    if let Some(token) = tokens.peek()? {
-        if is_bare_word(token, text(token), "stop_") {
-            tokens.next()?;
-        }
+    if let Some(token) = tokens.peek()?
+        && is_bare_word(token, text(token), "stop_")
+    {
+        tokens.next()?;
     }
     Ok(LoopData { tags, values })
 }
