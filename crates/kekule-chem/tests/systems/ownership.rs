@@ -6,9 +6,7 @@ use std::error::Error;
 use kekule_chem::smiles;
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use kekule_core::properties::{
-    PropertyColumn, PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef,
-};
+use kekule_core::properties::{PropertyColumn, PropertyValue, PropertyValueRef};
 use kekule_core::structure::{Geometry, Positions, Structure, StructureSet};
 use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule_core::units::Length;
@@ -96,7 +94,7 @@ fn owned_positions_reject_nonfinite_values() {
 
 #[test]
 fn borrowed_property_reads_retain_string_storage_and_missing_cells() {
-    let key = PropertyKey::new("label").unwrap();
+    let key = String::from("label");
     let text = String::from("a property that should be borrowed");
     let pointer = text.as_ptr();
     let row = AtomIndex::new;
@@ -118,9 +116,7 @@ fn borrowed_property_reads_retain_string_storage_and_missing_cells() {
     );
     assert_eq!(table.value_ref(&key, row(1)).unwrap(), None);
     assert_eq!(
-        table
-            .value_ref(&PropertyKey::new("missing").unwrap(), row(0))
-            .unwrap(),
+        table.value_ref(&String::from("missing"), row(0)).unwrap(),
         None
     );
     assert!(matches!(
@@ -130,7 +126,7 @@ fn borrowed_property_reads_retain_string_storage_and_missing_cells() {
     ));
     assert!(matches!(
         table
-            .value_ref(&PropertyKey::new("missing").unwrap(), row(2))
+            .value_ref(&String::from("missing"), row(2))
             .unwrap_err()
             .kind(),
         EditErrorKind::IndexOutOfRange(payload)
@@ -147,11 +143,8 @@ fn scalar_and_column_views_preserve_each_property_kind() {
         ),
         (PropertyValue::Int(-3), PropertyColumn::Int(vec![Some(-3)])),
         (
-            PropertyValue::real(4.5, PropertyUnit::Angstrom).unwrap(),
-            PropertyColumn::Real {
-                unit: PropertyUnit::Angstrom,
-                values: vec![Some(4.5)],
-            },
+            PropertyValue::real(4.5).unwrap(),
+            PropertyColumn::Real(vec![Some(4.5)]),
         ),
         (
             PropertyValue::String("retained".to_owned()),

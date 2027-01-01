@@ -4,7 +4,7 @@ use kekule_analysis::build::placement::{self, Placement};
 use kekule_chem::perception::Perception;
 use kekule_core::diagnostics::UnrepresentablePolicy;
 use kekule_core::math::Point3;
-use kekule_core::properties::{PropertyColumn, PropertyKey};
+use kekule_core::properties::PropertyColumn;
 use kekule_core::structure::Structure;
 use kekule_core::topology::{polymer, AtomIndex, TopologyEditor};
 use kekule_core::units::Length;
@@ -232,7 +232,7 @@ fn a_column_in_editor_order_follows_its_atoms_through_publication() {
         .atoms()
         .map(|(_, atom)| Some(i64::from(atom.element().atomic_number())))
         .collect::<Vec<_>>();
-    let key = PropertyKey::new("element").unwrap();
+    let key = String::from("element");
     editor
         .properties_mut()
         .atoms_mut()

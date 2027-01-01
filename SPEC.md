@@ -10,14 +10,6 @@ belongs in Rustdoc beside the code and is stated there once.
 Change this document in the same change that alters a crate boundary, an
 owner, the vocabulary, or a rule below.
 
-> **Status (30 Dec 2026).** This is the target architecture of the
-> refactor that moves perception out of the topology, keeps one graph type,
-> makes options and reports plain data, and splits `kekule` into crates by
-> dependency direction. Code that still has the old shape (installed
-> perception, the tombstoned draft graph, the single `kekule` crate) is
-> being migrated to it; new code
-> follows this document. Remove this note when the migration is done.
-
 ## Principles
 
 - **One concept, one type.** No owned/borrowed twins of one concept, no
@@ -356,7 +348,7 @@ whose row type names the entity domain, and one scalar map,
 
 Per-geometry values, such as each frame's energy or the fields a source
 states per record or coordinate model, are scalar properties of each
-geometry. A `StructureSet` checks that a key has one type and unit across its
+geometry. A `StructureSet` checks that a key has one type across its
 geometries when a geometry enters or is edited, so `StructureSet::column`,
 which reads one key across the set, cannot fail. A key is a plain string. A
 column has one type, missing entries are explicit, and a column always has one

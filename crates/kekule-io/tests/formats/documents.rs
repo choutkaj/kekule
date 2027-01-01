@@ -2,7 +2,6 @@ use kekule_chem::smiles;
 use kekule_core::diagnostics::{DiagnosticKind, Format, FormatStage, SourceLocation};
 use kekule_core::math::Point3;
 use kekule_core::molecule::Element;
-use kekule_core::properties::PropertyKey;
 use kekule_core::topology::{AtomIndex, Molecule, Topology};
 use kekule_core::units::Length;
 use kekule_io::{molfile, sdf};
@@ -852,7 +851,7 @@ fn molfile_and_sdf_reads_keep_record_metadata_out_of_properties() {
         .topology()
         .properties()
         .owner()
-        .get(&PropertyKey::new("sdf.title").unwrap())
+        .get(&String::from("sdf.title"))
         .is_none());
     assert_eq!(read.atom_lines.len(), 1);
     assert_eq!(read.omitted, unsupported);
@@ -875,7 +874,7 @@ fn molfile_and_sdf_reads_keep_record_metadata_out_of_properties() {
         .topology()
         .properties()
         .owner()
-        .get(&PropertyKey::new("sdf.field.FIELD").unwrap())
+        .get(&String::from("sdf.field.FIELD"))
         .is_none());
     assert_eq!(record.molfile.omitted, unsupported);
 }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use kekule::diagnostics::GeometryField;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::PropertyValue;
 use kekule::topology::Topology;
 use kekule::units::Time;
 use kekule_traj::io::xtc::{
@@ -647,10 +647,7 @@ fn indexed_xtc_restoration_failure_does_not_publish_or_change_destination() {
     destination
         .properties_mut()
         .owner_mut()
-        .insert(
-            PropertyKey::new("sentinel").unwrap(),
-            PropertyValue::Bool(true),
-        )
+        .insert(String::from("sentinel"), PropertyValue::Bool(true))
         .unwrap();
     let before = buffer_snapshot(&destination);
     control.arm_at_current_position();
@@ -979,10 +976,7 @@ fn xtc_writer_rejects_unrepresentable_or_unpreserved_state() {
     frame
         .properties_mut()
         .owner_mut()
-        .insert(
-            PropertyKey::new("unsupported").unwrap(),
-            PropertyValue::Bool(true),
-        )
+        .insert(String::from("unsupported"), PropertyValue::Bool(true))
         .unwrap();
     assert_eq!(
         writer.write_frame(frame.view(&topology)).map_err(seen),

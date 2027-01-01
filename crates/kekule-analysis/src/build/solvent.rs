@@ -9,7 +9,7 @@ use kekule_core::diagnostics::{
     TopologyMismatch,
 };
 use kekule_core::structure::Structure;
-use kekule_core::{math::Point3, properties::PropertyKey, topology::Topology, units::Length};
+use kekule_core::{math::Point3, topology::Topology, units::Length};
 use std::sync::Arc;
 
 /// Monovalent cations supported by the solvent builder.
@@ -197,9 +197,9 @@ pub struct SolventReport {
     /// The ion-placement seed that was used.
     pub seed: u64,
     /// Topology owner property keys that solvation cleared.
-    pub cleared_topology_properties: Vec<PropertyKey>,
+    pub cleared_topology_properties: Vec<String>,
     /// Geometry owner property keys that solvation cleared.
-    pub cleared_geometry_properties: Vec<PropertyKey>,
+    pub cleared_geometry_properties: Vec<String>,
 }
 
 /// The error of a solvated structure that could not be built, with the edit

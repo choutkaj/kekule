@@ -2,13 +2,13 @@ use kekule_core::diagnostics::Countable;
 use kekule_core::diagnostics::{EditErrorKind, LengthMismatch};
 use std::sync::Arc;
 
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule_core::properties::{PropertyColumn, PropertyValue};
 use kekule_core::structure::{Geometry, Positions, Structure, StructureSet};
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::{AtomSelection, Topology, TopologyEditor};
 
-fn key() -> PropertyKey {
-    PropertyKey::new("tag").unwrap()
+fn key() -> String {
+    String::from("tag")
 }
 
 fn molecule(smiles: &str) -> Topology {
@@ -192,14 +192,14 @@ fn generic_properties_do_not_affect_equality() {
     properties
         .owner_mut()
         .insert(
-            PropertyKey::new("source").unwrap(),
+            String::from("source"),
             PropertyValue::String("generated".into()),
         )
         .unwrap();
     properties
         .atoms_mut()
         .set_value(
-            PropertyKey::new("selected").unwrap(),
+            String::from("selected"),
             AtomIndex::new(0),
             Some(PropertyValue::Bool(true)),
         )

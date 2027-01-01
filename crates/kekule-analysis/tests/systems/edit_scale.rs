@@ -690,7 +690,7 @@ fn split_fragments_equal_the_molecules_they_publish_as_alone() {
 #[test]
 fn split_fragments_equal_hand_built_molecules() {
     use kekule_core::molecule::ImplicitHydrogens;
-    use kekule_core::properties::{PropertyKey, PropertyValue};
+    use kekule_core::properties::PropertyValue;
     use kekule_core::stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup};
     use kekule_core::stereo::{StereoGroupKind, TetrahedralStereo};
     use std::collections::HashMap;
@@ -702,7 +702,7 @@ fn split_fragments_equal_hand_built_molecules() {
     let hydrogens = |index: usize| parsed.atom(atoms[index]).unwrap().hydrogens();
     assert_eq!(hydrogens(4), ImplicitHydrogens::Fixed(2));
     assert_eq!(hydrogens(7), ImplicitHydrogens::Fixed(0));
-    let tag = PropertyKey::new("tag").unwrap();
+    let tag = String::from("tag");
     let mut editor = parsed.edit();
     for (index, &atom) in atoms.iter().enumerate() {
         editor

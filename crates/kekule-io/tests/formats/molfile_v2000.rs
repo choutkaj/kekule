@@ -7,7 +7,7 @@ use std::sync::Arc;
 use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomIndex, Topology};
 use kekule_core::units::Length;
@@ -229,7 +229,7 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         .properties_mut()
         .owner_mut()
         .insert(
-            PropertyKey::new("sdf.title").unwrap(),
+            String::from("sdf.title"),
             PropertyValue::String("metadata title".to_owned()),
         )
         .unwrap();
@@ -237,7 +237,7 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         .properties_mut()
         .owner_mut()
         .insert(
-            PropertyKey::new("sdf.program").unwrap(),
+            String::from("sdf.program"),
             PropertyValue::String("metadata program".to_owned()),
         )
         .unwrap();
@@ -245,7 +245,7 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         .properties_mut()
         .owner_mut()
         .insert(
-            PropertyKey::new("sdf.comment").unwrap(),
+            String::from("sdf.comment"),
             PropertyValue::String("metadata comment".to_owned()),
         )
         .unwrap();
@@ -253,7 +253,7 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         .properties_mut()
         .owner_mut()
         .insert(
-            PropertyKey::new("sdf.field.NOTES").unwrap(),
+            String::from("sdf.field.NOTES"),
             PropertyValue::String("line one\nline two".to_owned()),
         )
         .unwrap();

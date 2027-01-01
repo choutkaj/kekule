@@ -9,7 +9,7 @@ use kekule_chem::perception::Perception;
 use kekule_chem::smiles;
 use kekule_core::diagnostics::{DiagnosticKind, Format, Resource};
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule_core::properties::{PropertyColumn, PropertyValue};
 use kekule_core::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule_core::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule_core::units::{Area, Time};
@@ -21,10 +21,6 @@ use kekule_native::native::{
 };
 
 use super::support::{fixture, hierarchy_record};
-
-fn key(name: &str) -> PropertyKey {
-    PropertyKey::new(name).unwrap()
-}
 
 /// Encodes `source`, decodes it, and checks that the decoded object encodes
 /// to the same bytes: the encoding is canonical and loses nothing it stores.
@@ -153,21 +149,18 @@ fn topologies_round_trip_represented_chemistry_and_properties() {
         let mut properties = molecule.properties_mut();
         properties
             .owner_mut()
-            .insert(key("name"), PropertyValue::String(input.into()))
+            .insert("name", PropertyValue::String(input.into()))
             .unwrap();
         properties
             .owner_mut()
-            .insert(
-                key("mass"),
-                PropertyValue::real(-0.0, PropertyUnit::Dalton).unwrap(),
-            )
+            .insert("mass", PropertyValue::real(-0.0).unwrap())
             .unwrap();
         properties
             .atoms_mut()
             .set_value(
-                key("charge"),
+                "charge",
                 AtomIndex::new(0),
-                Some(PropertyValue::real(0.25, PropertyUnit::ElementaryCharge).unwrap()),
+                Some(PropertyValue::real(0.25).unwrap()),
             )
             .unwrap();
         let decoded = round_trip(&molecule).into_topology().unwrap();
@@ -183,22 +176,15 @@ fn annotated_methane() -> (Topology, Vec<u8>) {
     let mut properties = molecule.properties_mut();
     properties
         .owner_mut()
-        .insert(key("alpha"), PropertyValue::Int(3))
+        .insert("alpha", PropertyValue::Int(3))
         .unwrap();
     properties
         .owner_mut()
-        .insert(
-            key("mass"),
-            PropertyValue::real(16.04, PropertyUnit::Dalton).unwrap(),
-        )
+        .insert("mass", PropertyValue::real(16.04).unwrap())
         .unwrap();
     properties
         .atoms_mut()
-        .set_value(
-            key("omega"),
-            AtomIndex::new(0),
-            Some(PropertyValue::Bool(true)),
-        )
+        .set_value("omega", AtomIndex::new(0), Some(PropertyValue::Bool(true)))
         .unwrap();
     let bytes = native::write(&molecule).unwrap().0;
     (molecule, bytes)
@@ -248,47 +234,95 @@ fn values_and_columns_of_unknown_types_are_skipped() {
         let mut expected = molecule.clone();
         let mut properties = expected.properties_mut();
         if name == "alpha" {
-            properties.owner_mut().remove(&key(name));
+            properties.owner_mut().remove(name);
         } else {
-            properties.atoms_mut().remove(&key(name));
+            properties.atoms_mut().remove(name);
         }
         assert_eq!(decoded.properties(), expected.properties(), "{name}");
     }
 }
 
 #[test]
-fn a_unit_reads_back_by_its_symbol() {
-    let write = |unit| {
-        let mut molecule = smiles::read("C").unwrap();
-        molecule
-            .properties_mut()
+fn any_string_is_a_key_and_reads_back() {
+    let keys = [
+        "",
+        "a b",
+        "unicode_Âµ",
+        "line\nbreak",
+        "\"quoted\"",
+        &"k".repeat(300),
+    ];
+    let mut molecule = smiles::read("C").unwrap();
+    let mut properties = molecule.properties_mut();
+    for (index, key) in keys.iter().enumerate() {
+        properties
             .owner_mut()
-            .insert(key("reach"), PropertyValue::real(1.5, unit).unwrap())
+            .insert(*key, PropertyValue::Int(index as i64))
             .unwrap();
-        native::write(&molecule).unwrap().0
-    };
-    let named = write(PropertyUnit::Nanometer);
-    let decoded = read_topology(&named);
-    let Some(PropertyValue::Real { unit, .. }) = decoded.properties().owner().get(&key("reach"))
-    else {
-        panic!("the value reads back");
-    };
-    assert_eq!(unit.symbol(), "nm");
+        properties
+            .atoms_mut()
+            .set_value(
+                *key,
+                AtomIndex::new(0),
+                Some(PropertyValue::real(1.5).unwrap()),
+            )
+            .unwrap();
+    }
+    let decoded = round_trip(&molecule).into_topology().unwrap();
+    assert_eq!(decoded.properties(), molecule.properties());
+    let mut sorted = keys.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(
+        decoded.properties().owner().keys().collect::<Vec<_>>(),
+        sorted
+    );
+    assert_eq!(
+        decoded.properties().atoms().keys().collect::<Vec<_>>(),
+        sorted
+    );
 }
 
 #[test]
-fn units_take_trailing_fields() {
+fn a_key_beyond_the_string_limit_fails_before_allocation() {
+    let mut molecule = smiles::read("C").unwrap();
+    molecule
+        .properties_mut()
+        .owner_mut()
+        .insert("k".repeat(64), PropertyValue::Int(1))
+        .unwrap();
+    let bytes = native::write(&molecule).unwrap().0;
+    let options = NativeReadOptions {
+        max_string_bytes: 63,
+        ..NativeReadOptions::default()
+    };
+    let error = native::read_with(bytes.as_slice(), &options).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::Limit);
+    let limit = error.limit_exceeded().unwrap();
+    assert_eq!(
+        (limit.resource(), limit.limit(), limit.observed()),
+        (Resource::ValueBytes, 63, 64)
+    );
+    let options = NativeReadOptions {
+        max_string_bytes: 64,
+        ..NativeReadOptions::default()
+    };
+    let decoded = native::read_with(bytes.as_slice(), &options)
+        .unwrap()
+        .into_topology()
+        .unwrap();
+    assert_eq!(decoded.properties(), molecule.properties());
+}
+
+#[test]
+fn real_values_take_trailing_fields() {
     let (molecule, bytes) = annotated_methane();
-    // `mass`: its type, its entry's length, the value, then the unit's
-    // length, exponents, scale, and symbol.
+    // `mass`: its type, its entry's length, then the value.
     let entry = offset(&bytes, b"mass") + 5;
-    let unit = entry + 4 + 8;
-    let unit_length = u32_at(&bytes, unit) as usize;
-    let end = unit + 4 + unit_length;
+    let end = entry + 4 + 8;
     let mut newer = bytes[..end].to_vec();
     newer.extend_from_slice(b"new");
     newer.extend_from_slice(&bytes[end..]);
-    for at in [unit, entry, 17] {
+    for at in [entry, 17] {
         let length = u32_at(&newer, at) + 3;
         newer[at..at + 4].copy_from_slice(&length.to_le_bytes());
     }
@@ -403,49 +437,38 @@ fn rich_topology() -> Topology {
     let mut properties = topology.properties_mut();
     properties
         .owner_mut()
-        .insert(key("title"), PropertyValue::String("rich".into()))
+        .insert("title", PropertyValue::String("rich".into()))
         .unwrap();
     properties
         .atoms_mut()
         .insert(
-            key("partial_charge"),
-            PropertyColumn::Real {
-                unit: PropertyUnit::ElementaryCharge,
-                values: vec![
-                    Some(0.1),
-                    None,
-                    Some(-0.8),
-                    None,
-                    Some(0.0),
-                    None,
-                    Some(1.5),
-                ],
-            },
+            "partial_charge",
+            PropertyColumn::Real(vec![
+                Some(0.1),
+                None,
+                Some(-0.8),
+                None,
+                Some(0.0),
+                None,
+                Some(1.5),
+            ]),
         )
         .unwrap();
     properties
         .bonds_mut()
         .set_value(
-            key("rotatable"),
+            "rotatable",
             kekule_core::topology::BondIndex::new(1),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
     properties
         .chains_mut()
-        .set_value(
-            key("note"),
-            chain,
-            Some(PropertyValue::String("ligand".into())),
-        )
+        .set_value("note", chain, Some(PropertyValue::String("ligand".into())))
         .unwrap();
     properties
         .residues_mut()
-        .set_value(
-            key("score"),
-            residue,
-            Some(PropertyValue::real(2.0, PropertyUnit::Angstrom).unwrap()),
-        )
+        .set_value("score", residue, Some(PropertyValue::real(2.0).unwrap()))
         .unwrap();
     topology
 }
@@ -455,15 +478,15 @@ fn topologies_keep_order_hierarchy_and_properties() {
     let topology = rich_topology();
     let decoded = round_trip(&topology).into_topology().unwrap();
     assert_same_topology(&decoded, &topology);
-    let unit = decoded
-        .properties()
-        .residues()
-        .get(&key("score"))
-        .map(|column| match column {
-            PropertyColumn::Real { unit, .. } => Some(unit.symbol()),
-            _ => None,
-        });
-    assert_eq!(unit, Some(Some("A")), "named unit symbols are restored");
+    assert_eq!(
+        decoded.properties().residues().get("score"),
+        topology.properties().residues().get("score"),
+        "real columns are restored"
+    );
+    assert!(matches!(
+        decoded.properties().residues().get("score"),
+        Some(PropertyColumn::Real(_))
+    ));
 }
 
 #[test]
@@ -479,7 +502,7 @@ fn macromolecular_structures_round_trip_bitwise() {
             .geometry_mut()
             .properties_mut()
             .owner_mut()
-            .insert(key("source"), PropertyValue::String(name.into()))
+            .insert("source", PropertyValue::String(name.into()))
             .unwrap();
         let decoded = round_trip(&structure).into_structure().unwrap();
         assert_same_structure(&decoded, &structure);
@@ -630,9 +653,9 @@ fn provenance_is_stored_only_when_given() {
     let interpretation = mmcif::parse(&text).unwrap().interpret().unwrap();
     let plain = native::write(interpretation.structure()).unwrap().0;
     let interpreted = native::write(&interpretation).unwrap().0;
-    // Both are structures of format version 2: the provenance is a chunk after
+    // Both are structures of format version 3: the provenance is a chunk after
     // the structure's.
-    assert_eq!(NATIVE_FORMAT_VERSION, 2);
+    assert_eq!(NATIVE_FORMAT_VERSION, 3);
     for bytes in [&plain, &interpreted] {
         assert_eq!(bytes[8..12], NATIVE_FORMAT_VERSION.to_le_bytes());
     }
@@ -709,7 +732,7 @@ fn real_bits(properties: &kekule_core::properties::OwnerProperties) -> Vec<(Stri
     properties
         .iter()
         .filter_map(|(key, value)| match value {
-            PropertyValue::Real { value, .. } => Some((key.as_str().to_owned(), value.to_bits())),
+            PropertyValue::Real(value) => Some((key.to_owned(), value.to_bits())),
             _ => None,
         })
         .collect()
@@ -741,7 +764,7 @@ fn rich_geometries() -> Vec<Geometry> {
     first
         .properties_mut()
         .owner_mut()
-        .insert(key("replica"), PropertyValue::Int(4))
+        .insert("replica", PropertyValue::Int(4))
         .unwrap();
     let velocities = || Velocities::new(vec![Vector3::new(1.0, -2.0, 3.0); 2]).unwrap();
     first.set_velocities(Some(velocities())).unwrap();
@@ -754,7 +777,7 @@ fn rich_geometries() -> Vec<Geometry> {
     second
         .properties_mut()
         .owner_mut()
-        .insert(key("stage"), PropertyValue::String("npt".into()))
+        .insert("stage", PropertyValue::String("npt".into()))
         .unwrap();
     let mut third = Geometry::new(positions(f64::MIN_POSITIVE));
     third.set_velocities(Some(velocities())).unwrap();
@@ -762,13 +785,7 @@ fn rich_geometries() -> Vec<Geometry> {
         geometry
             .properties_mut()
             .owner_mut()
-            .insert(
-                key("bias"),
-                PropertyValue::Real {
-                    value: bias,
-                    unit: PropertyUnit::KilojoulePerMole,
-                },
-            )
+            .insert("bias", PropertyValue::Real(bias))
             .unwrap();
     }
     vec![first, second, third]
@@ -777,7 +794,7 @@ fn rich_geometries() -> Vec<Geometry> {
 fn rich_set() -> StructureSet {
     let mut set = StructureSet::from_geometries(water_topology(), rich_geometries()).unwrap();
     set.properties_mut()
-        .insert(key("method"), PropertyValue::String("REMD".into()))
+        .insert("method", PropertyValue::String("REMD".into()))
         .unwrap();
     set
 }
@@ -818,25 +835,19 @@ fn structure_sets_keep_every_geometry_time_step_and_field() {
             assert_eq!(geometry.step(), step);
         }
     }
-    // An own real keeps its sign bit and unit.
+    // An own real keeps its sign bit.
     let decoded = round_trip(&rich_set()).into_structure_set().unwrap();
-    let Some(PropertyValue::Real { value, unit }) = decoded.geometries()[2]
-        .properties()
-        .owner()
-        .get(&key("bias"))
+    let Some(PropertyValue::Real(value)) = decoded.geometries()[2].properties().owner().get("bias")
     else {
         panic!("a real own property");
     };
-    assert_eq!(
-        (*unit, value.to_bits()),
-        (PropertyUnit::KilojoulePerMole, (-0.0_f64).to_bits())
-    );
+    assert_eq!(value.to_bits(), (-0.0_f64).to_bits());
 
     // An empty set keeps its properties.
     let mut empty = StructureSet::new(water_topology());
     empty
         .properties_mut()
-        .insert(key("method"), PropertyValue::String("REMD".into()))
+        .insert("method", PropertyValue::String("REMD".into()))
         .unwrap();
     let decoded = round_trip(&empty).into_structure_set().unwrap();
     assert_same_structure_set(&decoded, &empty);
@@ -909,7 +920,7 @@ fn sourced_structure_sets_keep_one_provenance_per_geometry() {
 fn structure_sets_of_every_geometry_state_are_one_kind() {
     let mut site = StructureSet::from_geometries(water_topology(), water_geometries()).unwrap();
     site.properties_mut()
-        .insert(key("method"), PropertyValue::String("REMD".into()))
+        .insert("method", PropertyValue::String("REMD".into()))
         .unwrap();
     let timed = StructureSet::from_geometries(
         water_topology(),
@@ -926,13 +937,7 @@ fn structure_sets_of_every_geometry_state_are_one_kind() {
     angle
         .properties_mut()
         .owner_mut()
-        .insert(
-            key("angle"),
-            PropertyValue::Real {
-                value: -0.0,
-                unit: PropertyUnit::Degree,
-            },
-        )
+        .insert("angle", PropertyValue::Real(-0.0))
         .unwrap();
     let scan = StructureSet::from_geometries(water_topology(), [angle]).unwrap();
     for set in [&site, &timed, &scan] {
@@ -974,7 +979,7 @@ fn water_geometries() -> Vec<Geometry> {
     first
         .properties_mut()
         .owner_mut()
-        .insert(key("replica"), PropertyValue::Int(4))
+        .insert("replica", PropertyValue::Int(4))
         .unwrap();
     vec![
         first,
@@ -1022,7 +1027,7 @@ fn geometries_keep_time_step_velocities_and_forces() {
         .properties_mut()
         .atoms_mut()
         .set_value(
-            key("flag"),
+            "flag",
             kekule_core::topology::AtomIndex::new(1),
             Some(PropertyValue::Bool(true)),
         )
@@ -1058,10 +1063,7 @@ fn geometry_steps_and_own_properties_keep_cells_and_values() {
             geometry
                 .properties_mut()
                 .owner_mut()
-                .insert(
-                    key("energy"),
-                    PropertyValue::real(-1.5 - seed, PropertyUnit::KilojoulePerMole).unwrap(),
-                )
+                .insert("energy", PropertyValue::real(-1.5 - seed).unwrap())
                 .unwrap();
             geometry.set_step(Some(step));
             geometry
@@ -1069,7 +1071,7 @@ fn geometry_steps_and_own_properties_keep_cells_and_values() {
     let mut history = StructureSet::from_geometries(water_topology(), geometries).unwrap();
     history
         .properties_mut()
-        .insert(key("converged"), PropertyValue::Bool(true))
+        .insert("converged", PropertyValue::Bool(true))
         .unwrap();
     history
         .get_mut(2)
@@ -1077,7 +1079,7 @@ fn geometry_steps_and_own_properties_keep_cells_and_values() {
         .properties_mut()
         .atoms_mut()
         .set_value(
-            key("flag"),
+            "flag",
             kekule_core::topology::AtomIndex::new(1),
             Some(PropertyValue::Bool(true)),
         )
@@ -1097,28 +1099,19 @@ fn geometry_steps_and_own_properties_keep_cells_and_values() {
                 geometry
                     .properties_mut()
                     .owner_mut()
-                    .insert(
-                        key("angle"),
-                        PropertyValue::Real {
-                            value: angle,
-                            unit: PropertyUnit::Degree,
-                        },
-                    )
+                    .insert("angle", PropertyValue::Real(angle))
                     .unwrap();
                 geometry
             }),
     )
     .unwrap();
     let decoded = round_trip_set(&scan);
-    let Some(PropertyValue::Real { value, unit }) = decoded.geometries()[0]
-        .properties()
-        .owner()
-        .get(&key("angle"))
+    let Some(PropertyValue::Real(value)) =
+        decoded.geometries()[0].properties().owner().get("angle")
     else {
         panic!("a scan geometry keeps its angle");
     };
     assert_eq!(value.to_bits(), (-0.0_f64).to_bits());
-    assert_eq!(*unit, PropertyUnit::Degree);
 
     // An empty set stays empty.
     let decoded = round_trip_set(&StructureSet::new(water_topology()));
@@ -1278,40 +1271,41 @@ fn readers_reject_foreign_magic_and_newer_versions() {
         Some(&kekule_native::native::NativeReadErrorKind::PreRelease)
     );
 
-    assert_eq!((NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION), (2, 2));
+    assert_eq!((NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION), (3, 3));
     let mut newer = bytes.clone();
-    newer[8..12].copy_from_slice(&3u32.to_le_bytes());
+    newer[8..12].copy_from_slice(&4u32.to_le_bytes());
     let error = native::read(newer.as_slice()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(
         error.format_detail::<kekule_native::native::NativeReadErrorKind>(),
         Some(&kekule_native::native::NativeReadErrorKind::Version {
-            found: 3,
-            oldest: 2,
-            newest: 2,
+            found: 4,
+            oldest: 3,
+            newest: 3,
         })
     );
     assert_eq!(error.byte_offset(), Some(12));
     assert_eq!(
         error.to_string(),
-        "Cannot parse the native input at byte 12. The input is in native format version 3, written by a newer Kekule. Update Kekule to read it."
+        "Cannot parse the native input at byte 12. The input is in native format version 4, written by a newer Kekule. Update Kekule to read it."
     );
 
+    // Version 2, whose real values had units, is no longer read.
     let mut older = bytes.clone();
-    older[8..12].copy_from_slice(&1u32.to_le_bytes());
+    older[8..12].copy_from_slice(&2u32.to_le_bytes());
     let error = native::read(older.as_slice()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(
         error.format_detail::<kekule_native::native::NativeReadErrorKind>(),
         Some(&kekule_native::native::NativeReadErrorKind::Version {
-            found: 1,
-            oldest: 2,
-            newest: 2,
+            found: 2,
+            oldest: 3,
+            newest: 3,
         })
     );
     assert_eq!(
         error.to_string(),
-        "Cannot parse the native input at byte 12. The input is in native format version 1, which this Kekule no longer reads. Write it again with the Kekule that wrote it, in another format."
+        "Cannot parse the native input at byte 12. The input is in native format version 2, which this Kekule no longer reads. Write it again with the Kekule that wrote it, in another format."
     );
 
     let mut none = bytes;
@@ -1331,7 +1325,7 @@ fn every_truncation_and_byte_corruption_fails_cleanly() {
         .properties_mut()
         .atoms_mut()
         .set_value(
-            key("label"),
+            "label",
             AtomIndex::new(1),
             Some(PropertyValue::String("x".into())),
         )

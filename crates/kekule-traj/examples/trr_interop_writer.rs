@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::PropertyValue;
 use kekule::structure::{Forces, Geometry, Positions, StructureView, Velocities};
 use kekule::topology::TopologyEditor;
 use kekule::units::Time;
@@ -67,11 +67,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         frame.set_time(Some(Time::from_ps(step as f64 * 0.25)))?;
         frame.set_step(Some(step));
         frame.properties_mut().owner_mut().insert(
-            PropertyKey::new("gromacs.trr.lambda")?,
-            PropertyValue::Real {
-                value: 0.125 + step as f64 * 0.125,
-                unit: PropertyUnit::Dimensionless,
-            },
+            String::from("gromacs.trr.lambda"),
+            PropertyValue::Real(0.125 + step as f64 * 0.125),
         )?;
         writer.write_frame(StructureView::new(&topology, &frame)?)?;
     }

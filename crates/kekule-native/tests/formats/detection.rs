@@ -58,7 +58,7 @@ fn content_names_the_format_without_an_extension() {
             StructureFormat::Molfile,
         ),
         ("bond_orders/functional_groups.xyz", StructureFormat::Xyz),
-        ("native/v2/topology.kekule", StructureFormat::Native),
+        ("native/v3/topology.kekule", StructureFormat::Native),
     ];
     for (relative, format) in cases {
         let bytes = read(relative);

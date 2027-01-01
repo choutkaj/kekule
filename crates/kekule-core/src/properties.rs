@@ -8,36 +8,34 @@
 //! [`Geometry`](crate::structure::Geometry) has an atom table and scalars
 //! ([`GeometryProperties`](crate::structure::GeometryProperties)); a
 //! [`StructureSet`](crate::structure::StructureSet) has scalars and keeps each
-//! geometry scalar key at one type and unit across its geometries.
+//! geometry scalar key at one type across its geometries.
 //!
-//! Owners hand out reads through `properties()` and writes through
-//! `properties_mut()`, whose guards never change a row count. Every column
-//! has one type, and a real column one [`PropertyUnit`]: real values written
-//! to it are converted to that unit, which must be of the same
-//! [`PropertyUnitKind`]. Columns whose cells are all missing are not stored.
+//! A key is a plain string, which core never validates; a format that cannot
+//! carry a key fails when it writes it. Owners hand out reads through
+//! `properties()` and writes through `properties_mut()`, whose guards never
+//! change a row count. Every column has one type. Real values carry no unit
+//! object: the documentation of a key states its unit. Columns whose cells
+//! are all missing are not stored.
 //!
 //! # Example
 //!
 //! ```
 //! use kekule::topology::AtomIndex;
-//! use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
+//! use kekule::properties::PropertyValue;
 //!
 //! let mut molecule = kekule::smiles::read("CO")?;
-//! let charge = PropertyKey::new("partial_charge")?;
+//! // The partial charge of each atom, in e.
 //! let oxygen = AtomIndex::new(1);
 //! molecule.properties_mut().atoms_mut().set_value(
-//!     charge.clone(),
+//!     "partial_charge",
 //!     oxygen,
-//!     Some(PropertyValue::real(-0.5, PropertyUnit::ElementaryCharge)?),
+//!     Some(PropertyValue::real(-0.5)?),
 //! )?;
 //!
 //! let atoms = molecule.properties().atoms();
 //! assert_eq!(atoms.len(), 2);
-//! assert_eq!(
-//!     atoms.value(&charge, oxygen)?,
-//!     Some(PropertyValue::Real { value: -0.5, unit: PropertyUnit::ElementaryCharge }),
-//! );
-//! assert_eq!(atoms.value(&charge, AtomIndex::new(0))?, None);
+//! assert_eq!(atoms.value("partial_charge", oxygen)?, Some(PropertyValue::Real(-0.5)));
+//! assert_eq!(atoms.value("partial_charge", AtomIndex::new(0))?, None);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -47,23 +45,19 @@
 mod column;
 mod domain;
 mod error;
-mod key;
 mod name;
 mod owner;
 pub(crate) mod rows;
 mod table;
-mod unit;
 mod value;
 
 pub use column::PropertyColumn;
 pub use domain::PropertyDomain;
-pub use key::{PropertyKey, MAX_PROPERTY_KEY_LEN};
 pub use name::NamespacedName;
 pub use owner::OwnerProperties;
 pub(crate) use rows::property_rows;
 pub use rows::PropertyRow;
 pub use table::{PropertyTable, PropertyTableMut};
-pub use unit::{PropertyUnit, PropertyUnitKind};
 pub use value::{PropertyValue, PropertyValueRef};
 
 #[cfg(test)]

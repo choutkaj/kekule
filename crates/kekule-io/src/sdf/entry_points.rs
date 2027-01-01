@@ -9,16 +9,14 @@ use kekule_core::diagnostics::FormatError;
 /// only what the records state.
 ///
 /// A record's data fields stay with its read, and they become its
-/// geometry's own properties: each field named by a
-/// [`PropertyKey`](kekule_core::properties::PropertyKey) that no record repeats.
-/// A field holds integers, reals, or booleans (`true`, `false`) when every
-/// record's value reads as one, and the trimmed text otherwise, so a field
-/// whose type differs between records reads as text. A record without the
-/// field, or with an empty value, has no value. In a field of numbers,
-/// `NaN`, `N/A`, and `NA`, in any case, are no value too, so one `N/A` keeps
-/// a score field numeric. A real field `<name>` whose records, and only
-/// those, carry `<name>.unit` with one symbol of a unit constant holds reals
-/// in that unit, as [`write()`] writes them. No field says how much a
+/// geometry's own properties: each field that no record repeats, under its
+/// name as the key. A field holds integers, reals, or booleans (`true`,
+/// `false`) when every record's value reads as one, and the trimmed text
+/// otherwise, so a field whose type differs between records reads as text.
+/// A record without the field, or with an empty value, has no value. In a
+/// field of numbers, `NaN`, `N/A`, and `NA`, in any case, are no value too,
+/// so one `N/A` keeps a score field numeric. A field that names another
+/// field's unit, such as `<name>.unit`, is a field like any other. No field says how much a
 /// geometry weighs or which cluster it belongs to: log weights and a
 /// `kekule::clustering::Clustering` of the set say that.
 ///

@@ -17,7 +17,7 @@ view. Ordinary getters and operations use semantic names. Copyable views may tak
 | `Structure::edited(topology, &map, added)` | Carry a structure's geometry over to an edited topology. |
 | `StructureSet::into_geometries()` | Consume a set; its geometries move without copying. |
 | `IndexedFileTrajectoryReader::into_indexed_trajectory()` | Consume a reader into random access by geometry index. |
-| `as_structure_view()` (`AsStructureView`), `PropertyKey::as_str()` | Return borrowed projections. |
+| `as_structure_view()` (`AsStructureView`) | Return a borrowed projection. |
 
 Enums that applications show or store, such as `BondOrder`, `MoleculeClass` and
 `InteractionKind`, have `name()`, which `Display` writes and `str::parse` reads

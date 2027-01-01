@@ -87,7 +87,6 @@ use kekule_core::diagnostics::{
     WriteOmission, WriteReport,
 };
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
-use kekule_core::properties::PropertyUnit;
 use kekule_core::properties::{OwnerProperties, PropertyValue};
 use kekule_core::structure::GeometryBuilder;
 use kekule_core::topology::Topology;
@@ -124,7 +123,6 @@ use fields::FORMAT;
 pub(crate) use header::TrrFrameHeader;
 use header::{TRR_MAGIC, TRR_VERSION};
 pub use indexed::IndexedTrrReader;
-use options::trr_lambda_key;
 pub use options::{
     TrrLambdaPolicy, TrrReadOptions, TrrScalarPrecision, TrrWriteOptions, TRR_LAMBDA_PROPERTY,
 };

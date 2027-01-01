@@ -67,8 +67,8 @@ messages are sentences, and breaking changes run through the workspace.
   which structure validation now uses; `AtomView::is_polar_hydrogen` tells a
   hydrogen bonded to N, O, or S, which the selection language's
   `polar_hydrogen` now uses; and `sdf::ENERGY_FIELD` (`kekule.energy`) names
-  the conventional field and column of a geometry's energy, written with its
-  `kekule.energy.unit` field like any real column.
+  the conventional field and column of a geometry's energy, a real in
+  kJ/mol.
 - `kekule::math` has public point kernels: `angle` and `dihedral` of points
   (atan2 forms in radians, missing only where a vector they need has no
   direction), `centroid`, `weighted_centroid`, `principal_axes`
@@ -346,8 +346,8 @@ messages are sentences, and breaking changes run through the workspace.
   writes a set one frame per geometry.
 - `xyz::write` and `xyz::write_to` write a structure as one XYZ frame, or a
   structure set (`xyz::XyzSource`) as one frame per geometry.
-- SDF writes a geometry's own properties as data fields, a real with its
-  `<name>.unit` field, and `sdf::structure_set` reads the records' data
+- SDF writes a geometry's own properties as data fields, and
+  `sdf::structure_set` reads the records' data
   fields back as each geometry's properties, a field whose type differs
   between records as text and text that reads as a number or a boolean as
   one. An empty value is a missing value, and so are `NaN`, `N/A`, and `NA` in
@@ -359,7 +359,7 @@ messages are sentences, and breaking changes run through the workspace.
   `geometry_metadata` omits them (`GeometryField::Time`, `Step`).
 - The `kekule::native` binary format stores a `Topology`, `Structure`, or
   `StructureSet` exactly
-  (`native::write_to`, `native::read`; format version 2, specified in
+  (`native::write_to`, `native::read`; format version 3, specified in
   `docs/native-format.md`).
 - A native file is a header and tagged chunks, so the format grows without a
   new version: a reader skips unknown ancillary chunks, trailing fields, and
@@ -388,8 +388,8 @@ messages are sentences, and breaking changes run through the workspace.
   as `within 5 of resname LIG and not water`, and `evaluate` or
   `evaluate_structure` gives an `AtomSelection` (`docs/selection-language.md`).
   From 1.0 the language is append-only: keywords, operators, and results
-  keep their meaning. A conformance corpus pins every keyword, operator, unit, and
-  class name in its role, and tests fail for one without a corpus line.
+  keep their meaning. A conformance corpus pins every keyword, operator, distance
+  unit, and class name in its role, and tests fail for one without a corpus line.
 - `SelectionResolver` resolves host `#...`, `$name`, and keyword terms and adds
   `select::ReferencePoints` from other structures to `within`, which runs
   in parallel with the `parallel` feature.
@@ -556,7 +556,6 @@ messages are sentences, and breaking changes run through the workspace.
   `ValenceViolation`, and other report and stereo types.
 - Benchmarks of large interpretation, edits, clustering, pooled reads,
   weighted reductions, and selections over externally supplied entries.
-- `properties::PropertyUnit::Bar`, a pressure unit for property columns.
 - `clustering::Clustering` holds an optional cluster per geometry and a
   representative per cluster (`new`, `cluster_of`, `members`,
   `representative`, `sizes`, `select`, `geometries_of`). With log weights, it
@@ -879,6 +878,26 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** A property key is any string. `properties::PropertyKey`,
+  `MAX_PROPERTY_KEY_LEN`, and `EditErrorKind::InvalidPropertyKey` are gone;
+  tables, owner properties, and set columns are keyed by `String` in
+  byte-wise order, inserts take `impl Into<String>`, lookups take `&str`,
+  and `PropertyTypeMismatch` and `SetPropertyTypeMismatch` hold the key as a
+  `String`. A writer whose format cannot carry a key fails when it writes
+  it: SDF refuses a key that is no data field name (empty, padded, or with
+  an angle bracket or line break), naming the key, unless the `properties`
+  policy omits it.
+- **Breaking:** SDF has no unit fields. A `<name>.unit` field is a data
+  field like any other: `sdf::structure_set` reads it as its own property,
+  and SDF writes no unit field for a real property.
+- **Breaking:** Native format version 3 drops the unit of real property
+  values and columns, and stores any string as a key. Version 3 is the
+  oldest the reader reads: a version 2 file is refused as no longer read.
+- **Breaking:** In the selection language, a property key that is no bare
+  word is quoted (`property "partial charge" < 0`), and the canonical text
+  quotes every key that is no identifier. A unit after a property value,
+  such as `property q < -0.5 e`, is a parse error: a property number is in
+  the property's own unit. `within` keeps its length units.
 - The crates use Rust edition 2024. The minimum supported Rust version stays
   1.89.
 - **Breaking:** `charges::ChargeModel` and `select::SelectionResolver` are
@@ -1372,10 +1391,14 @@ messages are sentences, and breaking changes run through the workspace.
     length units; `CellParameters` keep ångströms and degrees.
   - Coordinate files name their length unit with `units::LengthUnit`, and
     the XYZ options that take one no longer fail.
-  - Property columns carry a `properties::PropertyUnit`, a closed set of
-    units that convert only within their kind
-    (`PropertyError::IncompatibleUnits`), and native files store a unit as
-    its symbol.
+  - Real property values and columns carry no unit:
+    `PropertyValue::Real(f64)`, `PropertyValueRef::Real(f64)`, and
+    `PropertyColumn::Real(Vec<Option<f64>>)` hold the number alone,
+    `PropertyValue::real(value)` checks it is finite, and the documentation
+    of each key states its unit: `sdf::ENERGY_FIELD` in kJ/mol, and
+    `TRR_LAMBDA_PROPERTY` unitless. A table no longer converts a value
+    written to a real column, and a `StructureSet` checks only that a key has
+    one type across its geometries.
   - In `kekule-mm`, `kekule-potentials`, `kekule-solvation` and
     `kekule-nagl`, energies are `MolarEnergy`, lengths and angles typed
     scalars, force constants plain values in kJ/(mol nm²) or kJ/(mol rad²),

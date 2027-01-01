@@ -1,14 +1,18 @@
-//! Ring membership and aromaticity of read molecules.
+//! Ring membership and aromaticity of read molecules, and default perception,
+//! which changes only perception state, never the represented molecule.
 
 use kekule_chem::perception::aromaticity::AromaticityOptions;
 use kekule_chem::perception::rings::RingPerceptionOptions;
 use kekule_chem::perception::{aromaticity as aromaticity_api, rings as rings_api, Perception};
 use kekule_core::math::Point3;
 use kekule_core::molecule::BondOrder;
+use kekule_core::properties::PropertyValue;
+use kekule_core::stereo::{StereoGroup, StereoGroupKind};
 use kekule_core::topology::{AtomIndex, BondIndex, Topology};
 
 use crate::support::{
-    perceive, read_smiles, ring_molecule, test_positions, tetrahedral_marked_graph,
+    perceive, read_smiles, represented_molecule_snapshot, ring_molecule, test_positions,
+    tetrahedral_marked_graph,
 };
 
 fn aromatic_atom(perception: &Perception, atom: AtomIndex) -> bool {
@@ -325,4 +329,64 @@ fn aromaticity_rejects_neutral_saturated_carbon_in_conjugated_ring() {
 
     assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
     assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
+}
+
+#[test]
+fn discrete_chemical_perception_changes_only_perception_state() {
+    let mut molecule =
+        read_smiles("F[C@](Cl)(Br)c1cc[nH]c1").expect("heteroaromatic stereo fixture should parse");
+
+    let atom_ids = molecule.atom_indices().collect::<Vec<_>>();
+    let annotated_atom = atom_ids[0];
+    let annotated_bond = molecule.bond_indices().next().expect("fixture bond");
+    molecule
+        .properties_mut()
+        .owner_mut()
+        .insert(
+            String::from("perception_purity_fixture"),
+            PropertyValue::String("molecule property".to_owned()),
+        )
+        .unwrap();
+    molecule
+        .properties_mut()
+        .atoms_mut()
+        .set_value(
+            String::from("atom_note"),
+            annotated_atom,
+            Some(PropertyValue::Bool(true)),
+        )
+        .unwrap();
+    molecule
+        .properties_mut()
+        .bonds_mut()
+        .set_value(
+            String::from("bond_note"),
+            annotated_bond,
+            Some(PropertyValue::Int(7)),
+        )
+        .unwrap();
+
+    let stereo_element = molecule
+        .stereo_element_ids()
+        .next()
+        .expect("direct SMILES stereo element");
+    crate::support::edit(&mut molecule, |editor| {
+        editor
+            .add_stereo_group(StereoGroup {
+                kind: StereoGroupKind::Absolute,
+                members: vec![stereo_element],
+            })
+            .expect("valid absolute stereo group");
+    });
+
+    let represented_before = represented_molecule_snapshot(&molecule);
+
+    let perception = Perception::of(&molecule).expect("default perception");
+
+    assert_eq!(represented_molecule_snapshot(&molecule), represented_before);
+    assert!(perception.valence().is_some());
+    assert!(perception.rings().is_some());
+    assert!(perception.aromaticity().is_some());
+    assert_eq!(molecule.stereo_elements().count(), 1);
+    assert_eq!(molecule.stereo_groups().count(), 1);
 }

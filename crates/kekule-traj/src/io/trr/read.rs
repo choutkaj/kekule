@@ -198,13 +198,7 @@ impl<R: Read + Seek> TrrReader<R> {
         let mut properties = OwnerProperties::new();
         if options.lambda_policy == TrrLambdaPolicy::FrameProperty {
             properties
-                .insert(
-                    trr_lambda_key(),
-                    PropertyValue::Real {
-                        value: 0.0,
-                        unit: PropertyUnit::Dimensionless,
-                    },
-                )
+                .insert(TRR_LAMBDA_PROPERTY, PropertyValue::Real(0.0))
                 .expect("TRR lambda scratch property is valid");
         }
         Ok(Self {
@@ -360,13 +354,7 @@ impl<R: Read + Seek> TrrReader<R> {
         }
         if self.options.lambda_policy == TrrLambdaPolicy::FrameProperty {
             self.properties
-                .insert(
-                    trr_lambda_key(),
-                    PropertyValue::Real {
-                        value: header.lambda,
-                        unit: PropertyUnit::Dimensionless,
-                    },
-                )
+                .insert(TRR_LAMBDA_PROPERTY, PropertyValue::Real(header.lambda))
                 .map_err(|_| {
                     frame_error(
                         FORMAT,

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission, WriteReport};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyValue};
 use kekule::structure::{Positions, Structure, StructureSet, Velocities};
 use kekule::units::Area;
 use kekule::units::Time;
@@ -259,7 +259,7 @@ fn occupancies_and_b_factors_are_always_omitted_with_a_report() {
 
 #[test]
 fn properties_are_rejected_or_omitted_at_every_level() {
-    let key = || PropertyKey::new("label").unwrap();
+    let key = || "label";
     let value = || PropertyValue::Bool(true);
     let omit_properties = || XyzWriteOptions {
         properties: UnrepresentablePolicy::Omit,
@@ -294,14 +294,13 @@ fn properties_are_rejected_or_omitted_at_every_level() {
 /// Sets the own value `name` of each geometry of `set` to its row of
 /// `column`.
 fn insert_column(set: &mut StructureSet, name: &str, column: &PropertyColumn) {
-    let key = PropertyKey::new(name).unwrap();
     for index in 0..set.len() {
         if let Some(value) = column.value(index).unwrap() {
             set.get_mut(index)
                 .unwrap()
                 .properties_mut()
                 .owner_mut()
-                .insert(key.clone(), value)
+                .insert(name, value)
                 .unwrap();
         }
     }
@@ -324,10 +323,7 @@ fn own_geometry_properties_fail_at_their_frame_or_are_omitted_from_every_frame()
     insert_column(
         &mut set,
         "bias",
-        &PropertyColumn::Real {
-            unit: PropertyUnit::KilojoulePerMole,
-            values: vec![Some(1.5), None],
-        },
+        &PropertyColumn::Real(vec![Some(1.5), None]),
     );
     let error = write(&set, XyzWriteOptions::default()).unwrap_err();
     assert_eq!(
@@ -446,10 +442,7 @@ fn a_policy_changes_only_whether_what_xyz_cannot_store_is_dropped() {
         .unwrap()
         .properties_mut()
         .owner_mut()
-        .insert(
-            PropertyKey::new("label").unwrap(),
-            PropertyValue::Bool(true),
-        )
+        .insert("label", PropertyValue::Bool(true))
         .unwrap();
     let plain = plain();
     for policy in [UnrepresentablePolicy::Fail, UnrepresentablePolicy::Omit] {

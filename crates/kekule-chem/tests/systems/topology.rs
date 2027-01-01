@@ -5,7 +5,7 @@ use std::error::Error;
 
 use kekule_core::diagnostics::{EditErrorKind, TopologyMismatch};
 use kekule_core::molecule::{Atom, Element};
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology, TopologyEditor};
 
 fn atom(symbol: &str) -> Atom {
@@ -49,7 +49,7 @@ fn cleared_editors_publish_added_atoms_and_preserve_owner_annotations() {
     editor.clear();
     let map = editor.append(&oxygen()).unwrap();
     let added = map.atom(AtomIndex::new(0)).unwrap();
-    let key = PropertyKey::new("label").unwrap();
+    let key = String::from("label");
     editor
         .properties_mut()
         .owner_mut()

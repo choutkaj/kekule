@@ -5,7 +5,7 @@ use kekule::alignment::{
     fit, superpose, superpose_with, AlignmentOptions, AtomCorrespondence, Weighting,
 };
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::PropertyValue;
 use kekule::structure::periodic::{self, MoleculeImager};
 use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::AtomSelection;
@@ -41,10 +41,7 @@ fn source() -> StructureSet {
         frame
             .properties_mut()
             .owner_mut()
-            .insert(
-                PropertyKey::new("label").unwrap(),
-                PropertyValue::Int(index as i64),
-            )
+            .insert(String::from("label"), PropertyValue::Int(index as i64))
             .unwrap();
         frames.push(frame);
     }

@@ -19,7 +19,7 @@ use kekule_core::fixed_u32_id::FixedId;
 use kekule_core::math::Point3;
 use kekule_core::molecule::Element;
 use kekule_core::par::{map, threads};
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyUnit};
+use kekule_core::properties::PropertyColumn;
 use kekule_core::structure::StructureView;
 use kekule_core::topology::polymer::{self, BackboneRole, PolymerKind};
 use kekule_core::topology::{
@@ -357,7 +357,6 @@ impl<'a> Evaluator<'a> {
                 let literal = Literal::Property {
                     text: "true".into(),
                     number: None,
-                    unit: None,
                 };
                 self.property(node, key, &|ordering| {
                     ordering(&literal) == Some(Ordering::Equal)
@@ -851,12 +850,7 @@ impl<'a> Evaluator<'a> {
     }
 
     /// Evaluates a property term against the one scope holding `key`.
-    fn property(
-        &self,
-        node: &Node,
-        key: &PropertyKey,
-        test: &dyn Fn(Compare<'_>) -> bool,
-    ) -> Result<Bits> {
+    fn property(&self, node: &Node, key: &str, test: &dyn Fn(Compare<'_>) -> bool) -> Result<Bits> {
         let len = self.len();
         let topology: &'a Topology = self.topology;
         let structure_column = self
@@ -908,12 +902,12 @@ impl<'a> Evaluator<'a> {
     }
 }
 
-/// One property cell: its value and, for a real column, its unit.
+/// One property cell.
 #[derive(Debug, Clone, Copy)]
 enum Cell<'a> {
     Bool(bool),
     Int(i64),
-    Real(f64, PropertyUnit),
+    Real(f64),
     Text(&'a str),
 }
 
@@ -921,11 +915,7 @@ fn cell(column: &PropertyColumn, index: usize) -> Option<Cell<'_>> {
     match column {
         PropertyColumn::Bool(values) => values.get(index).copied().flatten().map(Cell::Bool),
         PropertyColumn::Int(values) => values.get(index).copied().flatten().map(Cell::Int),
-        PropertyColumn::Real { unit, values } => values
-            .get(index)
-            .copied()
-            .flatten()
-            .map(|value| Cell::Real(value, *unit)),
+        PropertyColumn::Real(values) => values.get(index).copied().flatten().map(Cell::Real),
         PropertyColumn::String(values) => values
             .get(index)
             .and_then(|value| value.as_deref())
@@ -936,14 +926,11 @@ fn cell(column: &PropertyColumn, index: usize) -> Option<Cell<'_>> {
 /// Orders a property cell against a literal: `None` when the literal cannot
 /// apply to the column's type, `Some(None)` when the values are unordered.
 fn compare_property(cell: Cell<'_>, literal: &Literal) -> Option<Option<Ordering>> {
-    let Literal::Property { text, number, unit } = literal else {
+    let Literal::Property { text, number } = literal else {
         return None;
     };
     match cell {
         Cell::Bool(value) => {
-            if unit.is_some() {
-                return None;
-            }
             let literal = match text.as_str() {
                 "true" => true,
                 "false" => false,
@@ -953,9 +940,6 @@ fn compare_property(cell: Cell<'_>, literal: &Literal) -> Option<Option<Ordering
         }
         Cell::Int(value) => {
             let number = (*number)?;
-            if unit.is_some() {
-                return None;
-            }
             // An integer literal compares exactly; `f64` cannot hold every
             // `i64` above 2^53.
             Some(Some(match text.parse::<i64>() {
@@ -963,20 +947,8 @@ fn compare_property(cell: Cell<'_>, literal: &Literal) -> Option<Option<Ordering
                 Err(_) => compare_integer_real(value, number),
             }))
         }
-        Cell::Real(value, column_unit) => {
-            let number = (*number)?;
-            let number = match unit {
-                Some((unit, _)) => number * unit.conversion_factor_to(column_unit)?,
-                None => number,
-            };
-            Some(value.partial_cmp(&number))
-        }
-        Cell::Text(value) => {
-            if unit.is_some() {
-                return None;
-            }
-            Some(Some(value.cmp(text.as_str())))
-        }
+        Cell::Real(value) => Some(value.partial_cmp(&(*number)?)),
+        Cell::Text(value) => Some(Some(value.cmp(text.as_str()))),
     }
 }
 
@@ -1023,9 +995,7 @@ fn decide_scaled(
 fn compare(value: Value<'_>, literal: &Literal, factor: f64) -> Option<Ordering> {
     match (value, literal) {
         (Value::Integer(value), Literal::Integer(literal)) => Some(value.cmp(literal)),
-        (Value::Real(value), Literal::Real { value: literal, .. }) => {
-            value.partial_cmp(&(literal * factor))
-        }
+        (Value::Real(value), Literal::Real(literal)) => value.partial_cmp(&(literal * factor)),
         (Value::Text(value), Literal::Text(literal)) => Some(value.cmp(literal.as_str())),
         (Value::Element(value), Literal::Element(literal)) => Some(value.cmp(literal)),
         (

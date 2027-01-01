@@ -1990,7 +1990,7 @@ fn read_structure(text: &str) -> kekule_core::structure::Structure {
 fn separately_read_structures_become_geometries_with_their_own_state() {
     use kekule_core::diagnostics::EditErrorKind;
     use kekule_core::math::{PeriodicCell, Point3, Vector3};
-    use kekule_core::properties::{PropertyKey, PropertyValue};
+    use kekule_core::properties::PropertyValue;
     use kekule_core::structure::StructureSet;
     use kekule_core::topology::AtomIndex;
 
@@ -2003,7 +2003,7 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
 
     // Give the second reading state of its own.
     let atom = AtomIndex::new(5);
-    let note = PropertyKey::new("note").unwrap();
+    let note = String::from("note");
     second
         .geometry_mut()
         .set_position_at(

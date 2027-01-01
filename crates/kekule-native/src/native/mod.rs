@@ -121,11 +121,11 @@ fn check_magic(magic: [u8; 8], offset: u64) -> Result<(), FormatError> {
 ///
 /// New data is a new chunk, field, or code and keeps the version; only a
 /// change of the container or of a record's layout raises it.
-pub const NATIVE_FORMAT_VERSION: u32 = 2;
+pub const NATIVE_FORMAT_VERSION: u32 = 3;
 
 /// The oldest native format version this crate reads. Before 1.0 it rises
 /// with every break; from 1.0 it never rises.
-pub const NATIVE_FORMAT_OLDEST: u32 = 2;
+pub const NATIVE_FORMAT_OLDEST: u32 = 3;
 
 /// Default [`NativeReadOptions::max_input_bytes`]: 64 GiB.
 const DEFAULT_NATIVE_MAX_INPUT_BYTES: usize = 64 << 30;

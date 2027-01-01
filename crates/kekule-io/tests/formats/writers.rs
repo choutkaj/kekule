@@ -11,7 +11,6 @@ use kekule_core::diagnostics::{
     UnrepresentablePolicy, WriteOmission,
 };
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
-use kekule_core::properties::PropertyUnit;
 use kekule_core::structure::{
     Forces, Geometry, Positions, Structure, StructureSet, StructureView, Velocities,
 };
@@ -778,10 +777,7 @@ fn sdf_reads_the_old_distribution_fields_as_ordinary_data() {
     );
     assert_eq!(
         column("kekule.energy.kJ_per_mol"),
-        Some(PropertyColumn::Real {
-            unit: PropertyUnit::Dimensionless,
-            values: vec![Some(-2.5), None]
-        })
+        Some(PropertyColumn::Real(vec![Some(-2.5), None]))
     );
     // Writing the set again writes the properties as the fields.
     let rewritten = sdf::write(&read).unwrap().0;
@@ -810,14 +806,13 @@ fn insert_column(
     name: &str,
     column: &kekule_core::properties::PropertyColumn,
 ) {
-    let key = kekule_core::properties::PropertyKey::new(name).unwrap();
     for index in 0..set.len() {
         if let Some(value) = column.value(index).unwrap() {
             set.get_mut(index)
                 .unwrap()
                 .properties_mut()
                 .owner_mut()
-                .insert(key.clone(), value)
+                .insert(name, value)
                 .unwrap();
         }
     }
@@ -825,7 +820,7 @@ fn insert_column(
 
 /// The own values `name` of the geometries of `set`, as a column.
 fn column_of(set: &StructureSet, name: &str) -> Option<kekule_core::properties::PropertyColumn> {
-    set.column(&kekule_core::properties::PropertyKey::new(name).unwrap())
+    set.column(name)
 }
 
 /// The own properties of each geometry of `set`.
@@ -836,53 +831,30 @@ fn owners(set: &StructureSet) -> Vec<kekule_core::properties::OwnerProperties> {
 }
 
 #[test]
-fn sdf_unit_fields_need_room_in_a_property_key() {
-    use kekule_core::properties::{PropertyColumn, MAX_PROPERTY_KEY_LEN};
-    let energies = || PropertyColumn::Real {
-        unit: PropertyUnit::KilojoulePerMole,
-        values: vec![Some(1.5), Some(-2.0)],
-    };
-    // A key leaving just room for `.unit` round-trips with its unit.
-    let fits = "e".repeat(MAX_PROPERTY_KEY_LEN - ".unit".len());
-    let set = with_column(&fits, energies());
+fn sdf_writes_every_key_that_is_a_data_field_name() {
+    use kekule_core::properties::PropertyColumn;
+    let energies = || PropertyColumn::Real(vec![Some(1.5), Some(-2.0)]);
+    let keys = [
+        "e".repeat(300),
+        "two words".to_owned(),
+        "Âµ/ĂĽ 2".to_owned(),
+    ];
+    let mut set = conformer_set();
+    for key in &keys {
+        insert_column(&mut set, key, &energies());
+    }
     let (text, report) = sdf::write(&set).unwrap();
     assert!(report.is_empty());
     let read = sdf::structure_set(&interpret_records(&text)).unwrap();
-    assert_eq!(column_of(&read, &fits), Some(energies()));
+    for key in &keys {
+        assert_eq!(column_of(&read, key), Some(energies()), "{key}");
+    }
 
-    // A longer one has no unit field the reader would take back.
-    let long = format!("{fits}e");
-    let set = with_column(&long, energies());
-    let error = sdf::write(&set).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Unsupported);
-    assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::UnrepresentableState(
-            GeometryField::Properties
-        ))
-    );
-    let omit = MolfileWriteOptions {
-        properties: UnrepresentablePolicy::Omit,
-        ..MolfileWriteOptions::default()
-    };
-    let (text, report) = sdf::write_with(&set, &SdfWriteOptions::from(omit)).unwrap();
-    assert!(!text.contains(&long), "{text}");
-    assert_eq!(
-        report.omissions,
-        [WriteOmission::GeometryState {
-            field: GeometryField::Properties,
-            geometries: 2
-        }]
-    );
-
-    // Another writer's unit field under a name too long for a key still
-    // names the unit.
+    // Another writer's unit field is a field like any other.
+    let long = &keys[0];
     let fields = [
-        SdfDataField::new(&long, "1.5"),
-        SdfDataField::new(
-            format!("{long}.unit"),
-            PropertyUnit::KilojoulePerMole.to_string(),
-        ),
+        SdfDataField::new(long, "1.5"),
+        SdfDataField::new(format!("{long}.unit"), "kJ/mol"),
     ];
     let bare = conformer_set();
     let records = [sdf::SdfRecordSource {
@@ -891,38 +863,84 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
     }];
     let text = sdf::write(records).unwrap().0;
     let read = sdf::structure_set(&interpret_records(&text)).unwrap();
-    assert_eq!(read.get(0).unwrap().properties().owner().len(), 1);
+    assert_eq!(read.get(0).unwrap().properties().owner().len(), 2);
     assert_eq!(
-        column_of(&read, &long),
-        Some(PropertyColumn::Real {
-            unit: PropertyUnit::KilojoulePerMole,
-            values: vec![Some(1.5)]
-        })
+        column_of(&read, long),
+        Some(PropertyColumn::Real(vec![Some(1.5)]))
+    );
+    assert_eq!(
+        column_of(&read, &format!("{long}.unit")),
+        Some(PropertyColumn::String(vec![Some("kJ/mol".to_owned())]))
     );
 }
 
 #[test]
-fn sdf_energies_travel_in_the_energy_field_with_their_unit() {
+fn sdf_refuses_a_key_that_is_no_data_field_name() {
     use kekule_core::properties::PropertyColumn;
-    let energies = |unit| PropertyColumn::Real {
-        unit,
-        values: vec![Some(-12.5), Some(-11.0)],
+    let omit = MolfileWriteOptions {
+        properties: UnrepresentablePolicy::Omit,
+        ..MolfileWriteOptions::default()
     };
-    for unit in [
-        PropertyUnit::KilojoulePerMole,
-        PropertyUnit::KilocaloriePerMole,
+    for key in [
+        "",
+        " padded",
+        "padded ",
+        "a<b",
+        "a>b",
+        "line\nbreak",
+        "return\r",
     ] {
-        let set = with_column(sdf::ENERGY_FIELD, energies(unit));
-        let (text, report) = sdf::write(&set).unwrap();
-        assert!(report.is_empty());
-        assert!(text.contains(">  <kekule.energy>\n"), "{text}");
-        assert!(
-            text.contains(&format!(">  <kekule.energy.unit>\n{unit}\n")),
-            "{text}"
+        let mut set = with_column("score", PropertyColumn::Int(vec![Some(1), Some(2)]));
+        insert_column(&mut set, key, &PropertyColumn::Int(vec![Some(3), None]));
+        let error = sdf::write(&set).unwrap_err();
+        assert_eq!(error.kind(), DiagnosticKind::Unsupported, "{key:?}");
+        assert_eq!(
+            error.detail(),
+            Some(&FormatErrorDetail::DataField {
+                name: key.to_owned()
+            })
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "Cannot write the SDF output in record 1. SDF cannot write the property key \
+                 {key:?}. A data field name must be non-empty and unpadded, without angle \
+                 brackets or line breaks."
+            )
+        );
+        let (text, report) = sdf::write_with(&set, &SdfWriteOptions::from(omit)).unwrap();
+        assert_eq!(
+            report.omissions,
+            [WriteOmission::GeometryState {
+                field: GeometryField::Properties,
+                geometries: 1
+            }],
+            "{key:?}"
         );
         let read = sdf::structure_set(&interpret_records(&text)).unwrap();
-        assert_eq!(column_of(&read, sdf::ENERGY_FIELD), Some(energies(unit)));
+        assert_eq!(
+            read.get(0)
+                .unwrap()
+                .properties()
+                .owner()
+                .keys()
+                .collect::<Vec<_>>(),
+            ["score"]
+        );
     }
+}
+
+#[test]
+fn sdf_energies_travel_in_the_energy_field() {
+    use kekule_core::properties::PropertyColumn;
+    let energies = PropertyColumn::Real(vec![Some(-12.5), Some(-11.0)]);
+    let set = with_column(sdf::ENERGY_FIELD, energies.clone());
+    let (text, report) = sdf::write(&set).unwrap();
+    assert!(report.is_empty());
+    assert!(text.contains(">  <kekule.energy>\n-12.5\n"), "{text}");
+    assert!(!text.contains(".unit"), "{text}");
+    let read = sdf::structure_set(&interpret_records(&text)).unwrap();
+    assert_eq!(column_of(&read, sdf::ENERGY_FIELD), Some(energies));
 }
 
 #[test]
@@ -989,10 +1007,7 @@ fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
         });
     let text = sdf::write(records).unwrap().0;
     let read = sdf::structure_set(&interpret_records(&text)).unwrap();
-    let reals = |values: Vec<Option<f64>>| PropertyColumn::Real {
-        unit: PropertyUnit::Dimensionless,
-        values,
-    };
+    let reals = |values: Vec<Option<f64>>| PropertyColumn::Real(values);
     // One N/A among reals.
     assert_eq!(
         column_of(&read, "score"),
@@ -1032,44 +1047,17 @@ fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
 }
 
 #[test]
-fn sdf_refuses_a_property_named_like_the_unit_field_of_a_real_property() {
-    use kekule_core::properties::{PropertyColumn, PropertyKey};
-    let mut set = with_column(
-        "x",
-        PropertyColumn::Real {
-            unit: PropertyUnit::Dimensionless,
-            values: vec![Some(1.0), Some(2.0)],
-        },
-    );
+fn sdf_a_property_named_like_a_unit_field_is_a_plain_field() {
+    use kekule_core::properties::PropertyColumn;
+    let mut set = with_column("x", PropertyColumn::Real(vec![Some(1.0), Some(2.0)]));
     insert_column(
         &mut set,
         "x.unit",
         &PropertyColumn::String(vec![Some("A".to_owned()), None]),
     );
-    let omit = MolfileWriteOptions {
-        properties: UnrepresentablePolicy::Omit,
-        ..MolfileWriteOptions::default()
-    };
-    for options in [SdfWriteOptions::default(), SdfWriteOptions::from(omit)] {
-        let error = sdf::write_with(&set, &options).unwrap_err();
-        assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
-        assert_eq!(
-            error.detail(),
-            Some(&FormatErrorDetail::DataField {
-                name: "x.unit".to_owned()
-            })
-        );
-    }
-    // Without the real value, the name is an ordinary one.
-    for index in 0..set.len() {
-        set.get_mut(index)
-            .unwrap()
-            .properties_mut()
-            .owner_mut()
-            .remove(&PropertyKey::new("x").unwrap())
-            .unwrap();
-    }
-    let written = sdf::write(&set).unwrap().0;
+    let (written, report) = sdf::write(&set).unwrap();
+    assert!(report.is_empty());
+    assert!(written.contains(">  <x.unit>\nA\n"), "{written}");
     let read = sdf::structure_set(&interpret_records(&written)).unwrap();
     assert_eq!(owners(&read), owners(&set));
 }
@@ -1273,9 +1261,9 @@ fn structure_writers_fail_on_geometry_state_unless_told_to_omit_it() {
 
 /// A three-step optimization history whose geometries have the own integer
 /// `step` 0, 4, and 9, and a two-point distance scan whose geometries have
-/// the own real `distance` 1.25 and 1.5 A, of one methane carbon.
+/// the own real `distance` 1.25 and 1.5, in Å, of one methane carbon.
 fn methane_series() -> (StructureSet, StructureSet) {
-    use kekule_core::properties::{PropertyKey, PropertyValue};
+    use kekule_core::properties::PropertyValue;
     let topology = structure("C", &[[0.0; 3]]).shared_topology();
     let geometries = |name: &str, values: Vec<PropertyValue>| {
         values
@@ -1285,7 +1273,7 @@ fn methane_series() -> (StructureSet, StructureSet) {
                 geometry
                     .properties_mut()
                     .owner_mut()
-                    .insert(PropertyKey::new(name).unwrap(), value)
+                    .insert(String::from(name), value)
                     .unwrap();
                 geometry
             })
@@ -1294,12 +1282,7 @@ fn methane_series() -> (StructureSet, StructureSet) {
     let steps = [0, 4, 9].map(PropertyValue::Int).to_vec();
     let history =
         StructureSet::from_geometries(Arc::clone(&topology), geometries("step", steps)).unwrap();
-    let distances = [1.25, 1.5]
-        .map(|value| PropertyValue::Real {
-            value,
-            unit: PropertyUnit::Angstrom,
-        })
-        .to_vec();
+    let distances = [1.25, 1.5].map(PropertyValue::Real).to_vec();
     let scan = StructureSet::from_geometries(topology, geometries("distance", distances)).unwrap();
     (history, scan)
 }
@@ -1338,14 +1321,14 @@ fn sdf_geometries_carry_their_own_properties_through_data_fields() {
     assert_eq!(
         text,
         ["1.25", "1.5"]
-            .map(|distance| record(&[("distance", distance), ("distance.unit", "A")]))
+            .map(|distance| record(&[("distance", distance)]))
             .concat()
     );
     assert_eq!(
         data_fields(&interpret_records(&text)),
         [
-            vec![field("distance", "1.25"), field("distance.unit", "A")],
-            vec![field("distance", "1.5"), field("distance.unit", "A")],
+            vec![field("distance", "1.25")],
+            vec![field("distance", "1.5")],
         ]
     );
 
@@ -1362,11 +1345,7 @@ fn sdf_geometries_carry_their_own_properties_through_data_fields() {
         data_fields(&interpret_records(&text)),
         [vec![field("energy", "-3.5"), field("step", "4")]]
     );
-    for (set, name) in [
-        (&history, "step"),
-        (&scan, "distance"),
-        (&scan, "distance.unit"),
-    ] {
+    for (set, name) in [(&history, "step"), (&scan, "distance")] {
         let fields = [SdfDataField::new(name, "1")];
         let geometry = sdf::SdfRecordSource {
             data_fields: &fields,
@@ -2474,10 +2453,7 @@ fn geometry_views_write_their_state_or_fail_on_it() {
         cases.push((
             geometry,
             Some(Properties),
-            vec![
-                ("distance", distance.to_owned()),
-                ("distance.unit", "A".to_owned()),
-            ],
+            vec![("distance", distance.to_owned())],
         ));
     }
     let formats = ["Molfile", "SDF", "mmCIF", "PDB"];
@@ -2659,12 +2635,7 @@ fn structure_sets_write_their_geometry_state_or_fail_on_it() {
             (
                 &scan,
                 ["1.25", "1.5"]
-                    .map(|distance| {
-                        vec![
-                            ("distance", distance.to_owned()),
-                            ("distance.unit", "A".to_owned()),
-                        ]
-                    })
+                    .map(|distance| vec![("distance", distance.to_owned())])
                     .to_vec(),
             ),
         ] {
@@ -2798,7 +2769,7 @@ fn a_geometry_with_an_own_property_writes_only_that_field_in_sdf() {
         .properties_mut()
         .owner_mut()
         .insert(
-            kekule_core::properties::PropertyKey::new("step").unwrap(),
+            String::from("step"),
             kekule_core::properties::PropertyValue::Int(7),
         )
         .unwrap();
@@ -3033,11 +3004,11 @@ fn methane_set(count: usize) -> StructureSet {
 /// cannot carry, one at a time, with the field that names it and the
 /// omission that reports it.
 fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmission)> {
-    use kekule_core::properties::{PropertyKey, PropertyValue};
+    use kekule_core::properties::PropertyValue;
     use kekule_core::topology::AtomIndex;
 
     let base = structure("CO", &[[0.0; 3], [1.4, 0.0, 0.0]]);
-    let key = || PropertyKey::new("note").unwrap();
+    let key = || String::from("note");
     let state = |field| WriteOmission::GeometryState {
         field,
         geometries: 1,
@@ -3216,9 +3187,9 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
 
 #[test]
 fn sdf_and_molfile_refuse_or_report_set_properties() {
-    use kekule_core::properties::{PropertyKey, PropertyValue};
+    use kekule_core::properties::PropertyValue;
     let omit = UnrepresentablePolicy::Omit;
-    let key = || PropertyKey::new("note").unwrap();
+    let key = || String::from("note");
     let state = |field, geometries| WriteOmission::GeometryState { field, geometries };
 
     // The set's own properties, which every record of its geometries loses.
@@ -3280,24 +3251,18 @@ fn writers_refuse_or_report_own_geometry_properties() {
     insert_column(
         &mut set,
         "bias",
-        &PropertyColumn::Real {
-            unit: PropertyUnit::KilojoulePerMole,
-            values: vec![Some(1.5), None],
-        },
+        &PropertyColumn::Real(vec![Some(1.5), None]),
     );
     let detail = Some(FormatErrorDetail::UnrepresentableState(
         GeometryField::Properties,
     ));
 
     // SDF writes a geometry's own values as data fields of its record, a
-    // real with its unit, and reads them back as the geometries' own
+    // real as its number alone, and reads them back as the geometries' own
     // properties.
     let (text, report) = sdf::write(&set).unwrap();
     assert!(report.is_empty());
-    assert!(
-        text.contains(">  <bias>\n1.5\n\n>  <bias.unit>\nkJ/mol\n"),
-        "{text}"
-    );
+    assert!(text.contains(">  <bias>\n1.5\n\n$$$$\n"), "{text}");
     let records = interpret_records(&text);
     assert_eq!(owners(&sdf::structure_set(&records).unwrap()), owners(&set));
     // A value SDF cannot frame fails, or is omitted from its record.
@@ -3372,10 +3337,10 @@ fn writers_refuse_or_report_own_geometry_properties() {
 
 #[test]
 fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
-    use kekule_core::properties::{PropertyKey, PropertyValue};
+    use kekule_core::properties::PropertyValue;
     use kekule_core::topology::AtomIndex;
     let omit = UnrepresentablePolicy::Omit;
-    let key = || PropertyKey::new("note").unwrap();
+    let key = || String::from("note");
     let state = |field, geometries| WriteOmission::GeometryState { field, geometries };
 
     // A structure's own properties.

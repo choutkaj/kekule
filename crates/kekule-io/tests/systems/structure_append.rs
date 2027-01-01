@@ -5,9 +5,7 @@
 use kekule_core::diagnostics::EditErrorKind;
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
 use kekule_core::molecule::{Atom, Element};
-use kekule_core::properties::{
-    PropertyColumn, PropertyDomain, PropertyKey, PropertyTable, PropertyUnit, PropertyValue,
-};
+use kekule_core::properties::{PropertyColumn, PropertyDomain, PropertyTable, PropertyValue};
 use kekule_core::structure::{
     Forces, Positions, Structure, StructureSet, StructureView, Velocities,
 };
@@ -19,10 +17,7 @@ use kekule_core::units::{Area, Length, Time};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-fn key(name: &str) -> PropertyKey {
-    PropertyKey::new(name).unwrap()
-}
-fn atom_value(structure: &Structure, atom: AtomIndex, name: &PropertyKey) -> Option<PropertyValue> {
+fn atom_value(structure: &Structure, atom: AtomIndex, name: &str) -> Option<PropertyValue> {
     structure
         .topology()
         .properties()
@@ -30,12 +25,7 @@ fn atom_value(structure: &Structure, atom: AtomIndex, name: &PropertyKey) -> Opt
         .value(name, atom)
         .unwrap()
 }
-fn set_atom_value(
-    structure: &mut Structure,
-    atom: AtomIndex,
-    name: PropertyKey,
-    value: PropertyValue,
-) {
+fn set_atom_value(structure: &mut Structure, atom: AtomIndex, name: &str, value: PropertyValue) {
     structure
         .topology_properties_mut()
         .atoms_mut()
@@ -227,7 +217,7 @@ fn annotated(conflict: Option<&str>) -> Structure {
         .properties_mut()
         .atoms_mut()
         .insert(
-            key("tag"),
+            "tag",
             column(atom_count, 400, conflict == Some("topology atom")),
         )
         .unwrap();
@@ -235,25 +225,25 @@ fn annotated(conflict: Option<&str>) -> Structure {
         .properties_mut()
         .bonds_mut()
         .insert(
-            key("tag"),
+            "tag",
             column(bond_count, 500, conflict == Some("topology bond")),
         )
         .unwrap();
     topology
         .properties_mut()
         .chains_mut()
-        .insert(key("tag"), column(1, 600, conflict == Some("chain")))
+        .insert("tag", column(1, 600, conflict == Some("chain")))
         .unwrap();
     topology
         .properties_mut()
         .residues_mut()
-        .insert(key("tag"), column(1, 700, conflict == Some("residue")))
+        .insert("tag", column(1, 700, conflict == Some("residue")))
         .unwrap();
     topology
         .properties_mut()
         .owner_mut()
         .insert(
-            key("system_note"),
+            "system_note",
             PropertyValue::String("original system".into()),
         )
         .unwrap();
@@ -262,7 +252,7 @@ fn annotated(conflict: Option<&str>) -> Structure {
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .insert(key("tag"), column(atom_count, 900, false))
+        .insert("tag", column(atom_count, 900, false))
         .unwrap();
     for i in (0..atom_count).step_by(2) {
         let row = AtomIndex::new(i as u32);
@@ -279,16 +269,12 @@ fn annotated(conflict: Option<&str>) -> Structure {
         .geometry_mut()
         .properties_mut()
         .owner_mut()
-        .insert(key("energy"), PropertyValue::Int(-12))
+        .insert("energy", PropertyValue::Int(-12))
         .unwrap();
     structure
 }
 
-fn table_cell<R>(
-    table: &PropertyTable<R>,
-    name: &PropertyKey,
-    row: usize,
-) -> Option<PropertyValue> {
+fn table_cell<R>(table: &PropertyTable<R>, name: &str, row: usize) -> Option<PropertyValue> {
     table
         .get(name)
         .and_then(|column| column.value(row).unwrap())
@@ -605,7 +591,7 @@ fn all_property_domain_conflicts_roll_back_and_can_be_retried() {
 }
 
 #[test]
-fn coordinates_and_property_units_are_preserved_with_missing_rows() {
+fn coordinates_and_property_values_are_preserved_with_missing_rows() {
     let mut destination = structure("CC");
     let mut source = structure("CO");
     let destination_atom = AtomIndex::new(0);
@@ -613,25 +599,25 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
     set_atom_value(
         &mut destination,
         destination_atom,
-        key("distance"),
-        PropertyValue::real(10.0, PropertyUnit::Angstrom).unwrap(),
+        "distance",
+        PropertyValue::real(1.0).unwrap(),
     );
     set_atom_value(
         &mut source,
         source_atom,
-        key("distance"),
-        PropertyValue::real(2.0, PropertyUnit::Nanometer).unwrap(),
+        "distance",
+        PropertyValue::real(2.0).unwrap(),
     );
     set_atom_value(
         &mut destination,
         destination_atom,
-        key("destination_only"),
+        "destination_only",
         PropertyValue::Bool(true),
     );
     set_atom_value(
         &mut source,
         source_atom,
-        key("source_only"),
+        "source_only",
         PropertyValue::String("note".into()),
     );
     source
@@ -645,63 +631,25 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
         source.position(source_atom).unwrap()
     );
     for (id, expected) in [(destination_atom, 1.0), (new_atom, 2.0)] {
-        let Some(PropertyValue::Real { value, unit }) = atom_value(&target, id, &key("distance"))
-        else {
-            panic!("real value")
-        };
-        assert!(
-            (value * unit.conversion_factor_to(PropertyUnit::Nanometer).unwrap() - expected).abs()
-                < 1e-12
+        assert_eq!(
+            atom_value(&target, id, "distance"),
+            Some(PropertyValue::Real(expected))
         );
     }
-    assert_eq!(
-        atom_value(&target, new_atom, &key("destination_only")),
-        None
-    );
-    assert_eq!(
-        atom_value(&target, destination_atom, &key("source_only")),
-        None
-    );
-    assert_eq!(
-        atom_value(&target, AtomIndex::new(3), &key("distance")),
-        None
-    );
-    // An incompatible dimension rejects even though both columns are Real.
+    assert_eq!(atom_value(&target, new_atom, "destination_only"), None);
+    assert_eq!(atom_value(&target, destination_atom, "source_only"), None);
+    assert_eq!(atom_value(&target, AtomIndex::new(3), "distance"), None);
+    // A column of another type rejects the append.
     source
         .topology_properties_mut()
         .atoms_mut()
-        .remove(&key("distance"))
+        .remove("distance")
         .unwrap();
     set_atom_value(
         &mut source,
         source_atom,
-        key("distance"),
-        PropertyValue::real(300.0, PropertyUnit::Kelvin).unwrap(),
-    );
-    let mut editor = destination.topology().edit();
-    let before = format!("{editor:?}");
-    assert!(matches!(
-        editor
-            .append(source.topology())
-            .map_err(|error| error.kind().clone()),
-        Err(EditErrorKind::AppendProperty {
-            domain: PropertyDomain::Atoms,
-            ..
-        })
-    ));
-    assert_eq!(format!("{editor:?}"), before);
-    // So does a value too large for the draft's unit: the largest length in
-    // nanometres has no finite value in ångströms.
-    source
-        .topology_properties_mut()
-        .atoms_mut()
-        .remove(&key("distance"))
-        .unwrap();
-    set_atom_value(
-        &mut source,
-        source_atom,
-        key("distance"),
-        PropertyValue::real(f64::MAX, PropertyUnit::Nanometer).unwrap(),
+        "distance",
+        PropertyValue::Int(300),
     );
     let mut editor = destination.topology().edit();
     let before = format!("{editor:?}");
@@ -801,12 +749,12 @@ fn appending_after_a_deletion_keeps_every_row_with_its_atom() {
     topology
         .properties_mut()
         .atoms_mut()
-        .insert(key("tag"), column(5, 200, false))
+        .insert("tag", column(5, 200, false))
         .unwrap();
     topology
         .properties_mut()
         .bonds_mut()
-        .insert(key("tag"), column(2, 300, false))
+        .insert("tag", column(2, 300, false))
         .unwrap();
     let source = Structure::new(topology, positions(5)).unwrap();
     let destination = structure("CCC");
@@ -967,16 +915,12 @@ fn renamed_copies_keep_their_labels_and_atom_names() {
     }
 }
 
-fn geometry_value(
-    structure: &Structure,
-    atom: AtomIndex,
-    name: &PropertyKey,
-) -> Option<PropertyValue> {
+fn geometry_value(structure: &Structure, atom: AtomIndex, name: &str) -> Option<PropertyValue> {
     structure.properties().atoms().value(name, atom).unwrap()
 }
 
 #[test]
-fn geometry_rows_follow_their_atoms_with_units_converted() {
+fn geometry_rows_follow_their_atoms() {
     let mut destination = structure("CC");
     let mut source = structure("CO");
     let first = AtomIndex::new(0);
@@ -985,16 +929,12 @@ fn geometry_rows_follow_their_atoms_with_units_converted() {
     geometry
         .properties_mut()
         .atoms_mut()
-        .set_value(
-            key("distance"),
-            first,
-            Some(PropertyValue::real(10.0, PropertyUnit::Angstrom).unwrap()),
-        )
+        .set_value("distance", first, Some(PropertyValue::real(1.0).unwrap()))
         .unwrap();
     geometry
         .properties_mut()
         .owner_mut()
-        .insert(key("model"), PropertyValue::String("receptor".into()))
+        .insert("model", PropertyValue::String("receptor".into()))
         .unwrap();
     geometry.set_time(Some(Time::from_ps(4.0))).unwrap();
     geometry.set_step(Some(7));
@@ -1006,15 +946,15 @@ fn geometry_rows_follow_their_atoms_with_units_converted() {
         .properties_mut()
         .atoms_mut()
         .set_value(
-            key("distance"),
+            "distance",
             AtomIndex::new(1),
-            Some(PropertyValue::real(2.0, PropertyUnit::Nanometer).unwrap()),
+            Some(PropertyValue::real(2.0).unwrap()),
         )
         .unwrap();
     geometry
         .properties_mut()
         .owner_mut()
-        .insert(key("ligand"), PropertyValue::Bool(true))
+        .insert("ligand", PropertyValue::Bool(true))
         .unwrap();
     geometry.set_time(Some(Time::from_ps(9.0))).unwrap();
     let (target, _) = append(&destination, &[source.as_structure_view()]);
@@ -1028,25 +968,19 @@ fn geometry_rows_follow_their_atoms_with_units_converted() {
     );
     assert_eq!(target.b_factor(AtomIndex::new(2)), None);
     for (atom, expected) in [(0, Some(1.0)), (1, None), (2, None), (3, Some(2.0))] {
-        let value = geometry_value(&target, AtomIndex::new(atom), &key("distance")).map(|value| {
-            let PropertyValue::Real { value, unit } = value else {
-                panic!("real value")
-            };
-            value * unit.conversion_factor_to(PropertyUnit::Nanometer).unwrap()
-        });
-        match (value, expected) {
-            (Some(value), Some(expected)) => assert!((value - expected).abs() < 1e-12),
-            (value, expected) => assert_eq!(value, expected),
-        }
+        assert_eq!(
+            geometry_value(&target, AtomIndex::new(atom), "distance"),
+            expected.map(PropertyValue::Real)
+        );
     }
     // The destination's owner values, time, and step describe the result;
     // the source's describe only its part.
     let owner = target.properties().owner();
     assert_eq!(
-        owner.get(&key("model")),
+        owner.get("model"),
         Some(&PropertyValue::String("receptor".into()))
     );
-    assert_eq!(owner.get(&key("ligand")), None);
+    assert_eq!(owner.get("ligand"), None);
     assert_eq!(target.time(), Some(Time::from_ps(4.0)));
     assert_eq!(target.step(), Some(7));
     // A column of another type rejects the append.
@@ -1054,14 +988,14 @@ fn geometry_rows_follow_their_atoms_with_units_converted() {
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .remove(&key("distance"))
+        .remove("distance")
         .unwrap();
     source
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
         .set_value(
-            key("distance"),
+            "distance",
             AtomIndex::new(0),
             Some(PropertyValue::Bool(true)),
         )

@@ -1,7 +1,7 @@
 use kekule_core::diagnostics::Countable;
 use kekule_core::diagnostics::{EditErrorKind, IndexOutOfRange};
 use kekule_core::math::Point3;
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule_core::properties::{PropertyColumn, PropertyValue};
 use kekule_core::structure::{Geometry, Positions};
 use kekule_core::topology::AtomIndex;
 
@@ -14,24 +14,18 @@ fn public_dense_containers_are_topology_free() {
     let mut geometry = Geometry::new(Positions::zeros(2));
     let mut properties = geometry.properties_mut();
     let mut atoms = properties.atoms_mut();
-    let key = PropertyKey::new("score").unwrap();
+    let key = String::from("score");
     atoms
         .set_value(
             key.clone(),
             AtomIndex::new(1),
-            Some(PropertyValue::Real {
-                value: 0.5,
-                unit: PropertyUnit::Dimensionless,
-            }),
+            Some(PropertyValue::Real(0.5)),
         )
         .unwrap();
     assert_eq!(atoms.value(&key, AtomIndex::new(0)).unwrap(), None);
     assert_eq!(
         atoms.value(&key, AtomIndex::new(1)).unwrap(),
-        Some(PropertyValue::Real {
-            value: 0.5,
-            unit: PropertyUnit::Dimensionless
-        })
+        Some(PropertyValue::Real(0.5))
     );
     assert!(atoms
         .insert(key, PropertyColumn::Int(vec![Some(1)]))

@@ -30,10 +30,6 @@ pub(crate) fn carbon() -> Atom {
     Atom::new(Element::from_symbol("C").expect("carbon should be available"))
 }
 
-pub(crate) fn oxygen() -> Atom {
-    Atom::new(Element::from_symbol("O").expect("oxygen should be available"))
-}
-
 pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
     Ok(smiles_api::read(input)?)
 }

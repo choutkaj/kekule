@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kekule::diagnostics::{Cancellation, GeometryField, UnsupportedContent};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::PropertyValue;
 use kekule::topology::Topology;
 use kekule::units::Time;
 use kekule_traj::io::trr::{
@@ -38,15 +38,12 @@ fn topology() -> Arc<Topology> {
     build_topology(&["C", "H", "O"], &[(0, 1), (0, 2)])
 }
 
-fn lambda_key() -> PropertyKey {
-    PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap()
+fn lambda_key() -> String {
+    String::from(TRR_LAMBDA_PROPERTY)
 }
 
 fn lambda(value: f64) -> PropertyValue {
-    PropertyValue::Real {
-        value,
-        unit: PropertyUnit::Dimensionless,
-    }
+    PropertyValue::Real(value)
 }
 
 fn assert_xs_close(buffer: &Geometry, expected: &[f64]) {
@@ -478,10 +475,7 @@ fn indexed_trr_restoration_failure_does_not_publish_or_change_destination() {
     destination
         .properties_mut()
         .owner_mut()
-        .insert(
-            PropertyKey::new("sentinel").unwrap(),
-            PropertyValue::Bool(true),
-        )
+        .insert(String::from("sentinel"), PropertyValue::Bool(true))
         .unwrap();
     let before = buffer_snapshot(&destination);
     control.arm_at_current_position();

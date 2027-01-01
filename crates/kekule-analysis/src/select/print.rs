@@ -82,7 +82,10 @@ pub(crate) fn node(formatter: &mut fmt::Formatter<'_>, node: &Node, required: u8
             write!(formatter, " {} ", op.symbol())?;
             literal(formatter, value)?;
         }
-        NodeKind::PropertyTrue(key) => write!(formatter, "property {key}")?,
+        NodeKind::PropertyTrue(key) => {
+            formatter.write_str("property ")?;
+            property_key(formatter, key)?;
+        }
         NodeKind::Smarts(pattern) => {
             formatter.write_str("smarts ")?;
             quoted(formatter, pattern)?;
@@ -141,7 +144,10 @@ pub(crate) fn field_name(formatter: &mut fmt::Formatter<'_>, field: &Field) -> f
         Field::Isotope => "isotope",
         Field::BFactor => "bfactor",
         Field::Occupancy => "occupancy",
-        Field::Property(key) => return write!(formatter, "property {key}"),
+        Field::Property(key) => {
+            formatter.write_str("property ")?;
+            return property_key(formatter, key);
+        }
         Field::ResName => "resname",
         Field::ResId => "resid",
         Field::LabelResId => "label_resid",
@@ -158,9 +164,7 @@ fn is_nonnegative(literal: &Literal) -> bool {
     match literal {
         Literal::Integer(value) => *value >= 0,
         Literal::ResId { number, .. } => *number >= 0,
-        Literal::Real { value, unit } => {
-            unit.is_none() && *value >= 0.0 && !value.is_sign_negative()
-        }
+        Literal::Real(value) => *value >= 0.0 && !value.is_sign_negative(),
         _ => false,
     }
 }
@@ -168,13 +172,7 @@ fn is_nonnegative(literal: &Literal) -> bool {
 fn literal(formatter: &mut fmt::Formatter<'_>, literal: &Literal) -> fmt::Result {
     match literal {
         Literal::Integer(value) => write!(formatter, "{value}"),
-        Literal::Real { value, unit } => {
-            write!(formatter, "{value}")?;
-            if let Some((_, spelling)) = unit {
-                write!(formatter, " {spelling}")?;
-            }
-            Ok(())
-        }
+        Literal::Real(value) => write!(formatter, "{value}"),
         Literal::Text(text) => word(formatter, text),
         Literal::Element(element) => formatter.write_str(element.symbol()),
         Literal::ResId {
@@ -189,21 +187,33 @@ fn literal(formatter: &mut fmt::Formatter<'_>, literal: &Literal) -> fmt::Result
         }
         Literal::ResidueClass(class) => formatter.write_str(class.name()),
         Literal::MoleculeClass(class) => formatter.write_str(class.name()),
-        Literal::Property { text, number, unit } => {
+        Literal::Property { text, number } => {
             // Bare text reads back as a number, a range such as `1-2`, or,
-            // after a number, its unit; such text stays quoted.
+            // after a number, a refused unit; such text stays quoted.
             if number.is_none()
                 && (property_number(text).is_some() || is_property_range(text) || is_unit(text))
             {
-                quoted(formatter, text)?;
+                quoted(formatter, text)
             } else {
-                word(formatter, text)?;
+                word(formatter, text)
             }
-            if let Some((_, spelling)) = unit {
-                write!(formatter, " {spelling}")?;
-            }
-            Ok(())
         }
+    }
+}
+
+/// Writes a property key bare when it is an identifier (a letter or `_`,
+/// then letters, digits, `_`, `-` or `.`), else quoted, so any key reads
+/// back as itself.
+fn property_key(formatter: &mut fmt::Formatter<'_>, key: &str) -> fmt::Result {
+    let mut bytes = key.bytes();
+    let identifier = bytes
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'));
+    if identifier {
+        formatter.write_str(key)
+    } else {
+        quoted(formatter, key)
     }
 }
 

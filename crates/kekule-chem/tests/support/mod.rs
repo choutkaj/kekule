@@ -23,6 +23,15 @@ pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::E
     Ok(smiles::read(input)?)
 }
 
+/// Applies a structural edit to a published test topology in place, without
+/// publication's checks.
+pub(crate) fn edit<R>(molecule: &mut Topology, edit: impl FnOnce(&mut TopologyEditor) -> R) -> R {
+    let mut editor = molecule.clone().into_editor();
+    let result = edit(&mut editor);
+    *molecule = editor.into_unchecked();
+    result
+}
+
 /// Like [`read_smiles`], with the whole read.
 pub(crate) fn read_smiles_with_report(
     input: &str,

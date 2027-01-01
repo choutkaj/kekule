@@ -1,7 +1,7 @@
 use kekule_chem::perception::Perception;
 use kekule_core::diagnostics::EditErrorKind;
 use kekule_core::molecule::{Atom, Bond, BondOrder, Element, ImplicitHydrogens};
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule_core::properties::{PropertyColumn, PropertyValue};
 use kekule_core::stereo::{
     AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
     StereoElement, StereoElementKind, StereoGroup, StereoGroupId, StereoGroupKind,
@@ -11,9 +11,6 @@ use kekule_core::topology::{AtomIndex, BondIndex, RepeatedSeparation, Topology, 
 
 fn atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).unwrap())
-}
-fn key(name: &str) -> PropertyKey {
-    PropertyKey::new(name).unwrap()
 }
 fn molecule(smiles: &str) -> Topology {
     kekule_chem::smiles::read(smiles).unwrap()
@@ -50,7 +47,7 @@ fn public_editor_builds_inspects_and_edits_without_a_molecule_view() {
     editor
         .properties_mut()
         .owner_mut()
-        .insert(key("label"), PropertyValue::String("draft".into()))
+        .insert("label", PropertyValue::String("draft".into()))
         .unwrap();
     editor.validate().unwrap();
     let (published, _) = editor.finish().unwrap();
@@ -59,7 +56,7 @@ fn public_editor_builds_inspects_and_edits_without_a_molecule_view() {
     assert_eq!(published.atom(a).unwrap().formal_charge(), 0);
     // Owner properties follow a chemistry edit; only perception is dropped.
     assert_eq!(
-        edited.properties().owner().get(&key("label")),
+        edited.properties().owner().get("label"),
         Some(&PropertyValue::String("draft".into()))
     );
     let atom_pointer = published.atom(a).unwrap() as *const Atom;
@@ -75,12 +72,12 @@ fn rewiring_retains_ids_properties_and_checks_every_endpoint_before_mutation() {
     editor
         .properties_mut()
         .bonds_mut()
-        .set_value(key("score"), bonds[0], Some(PropertyValue::Int(3)))
+        .set_value("score", bonds[0], Some(PropertyValue::Int(3)))
         .unwrap();
     editor
         .properties_mut()
         .owner_mut()
-        .insert(key("label"), PropertyValue::Int(8))
+        .insert("label", PropertyValue::Int(8))
         .unwrap();
     let before = snapshot(&editor);
     for replacement in [
@@ -106,12 +103,12 @@ fn rewiring_retains_ids_properties_and_checks_every_endpoint_before_mutation() {
         editor
             .properties()
             .bonds()
-            .value(&key("score"), bonds[0])
+            .value("score", bonds[0])
             .unwrap(),
         Some(PropertyValue::Int(3))
     );
     assert_eq!(
-        editor.properties().owner().get(&key("label")),
+        editor.properties().owner().get("label"),
         Some(&PropertyValue::Int(8))
     );
     editor.validate().unwrap();
@@ -157,11 +154,8 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
             .properties_mut()
             .atoms_mut()
             .insert(
-                key("length"),
-                PropertyColumn::Real {
-                    unit: PropertyUnit::Angstrom,
-                    values: vec![Some(0.0), Some(1.0), Some(2.0)],
-                },
+                "length",
+                PropertyColumn::Real(vec![Some(0.0), Some(1.0), Some(2.0)]),
             )
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::RemovedRow {
@@ -172,11 +166,8 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
         .properties_mut()
         .atoms_mut()
         .insert(
-            key("length"),
-            PropertyColumn::Real {
-                unit: PropertyUnit::Angstrom,
-                values: vec![None, Some(1.0), Some(2.0)],
-            },
+            "length",
+            PropertyColumn::Real(vec![None, Some(1.0), Some(2.0)]),
         )
         .unwrap();
     // Reading a deleted atom's row fails as writing a value to it does.
@@ -184,29 +175,21 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
         editor
             .properties()
             .atoms()
-            .value(&key("length"), ids[0])
+            .value("length", ids[0])
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::RemovedRow {
             index: ids[0].index()
         })
     );
     assert_eq!(
-        editor
-            .properties()
-            .atoms()
-            .value(&key("length"), ids[1])
-            .unwrap(),
-        Some(PropertyValue::real(1.0, PropertyUnit::Angstrom).unwrap())
+        editor.properties().atoms().value("length", ids[1]).unwrap(),
+        Some(PropertyValue::real(1.0).unwrap())
     );
     assert_eq!(
         editor
             .properties_mut()
             .atoms_mut()
-            .set_value(
-                key("length"),
-                ids[0],
-                Some(PropertyValue::real(1.0, PropertyUnit::Angstrom).unwrap())
-            )
+            .set_value("length", ids[0], Some(PropertyValue::real(1.0).unwrap()))
             .map_err(|error| error.kind().clone()),
         Err(EditErrorKind::RemovedRow {
             index: ids[0].index()
@@ -215,36 +198,26 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
     editor
         .properties_mut()
         .bonds_mut()
-        .insert(key("score"), PropertyColumn::Int(vec![None, Some(4)]))
+        .insert("score", PropertyColumn::Int(vec![None, Some(4)]))
         .unwrap();
     assert_eq!(
-        editor
-            .properties()
-            .bonds()
-            .value(&key("score"), bond)
-            .unwrap(),
+        editor.properties().bonds().value("score", bond).unwrap(),
         Some(PropertyValue::Int(4))
     );
     let before = snapshot(&editor);
     assert!(editor
         .properties_mut()
         .atoms_mut()
-        .insert(key("length"), PropertyColumn::Int(vec![Some(1)]))
+        .insert("length", PropertyColumn::Int(vec![Some(1)]))
         .is_err());
     assert!(editor
         .properties_mut()
         .atoms_mut()
         .set_values(
-            key("length"),
+            "length",
             [
-                (
-                    ids[1],
-                    Some(PropertyValue::real(2.0, PropertyUnit::Angstrom).unwrap())
-                ),
-                (
-                    ids[2],
-                    Some(PropertyValue::real(3.0, PropertyUnit::Kelvin).unwrap())
-                )
+                (ids[1], Some(PropertyValue::real(2.0).unwrap())),
+                (ids[2], Some(PropertyValue::Int(3)))
             ]
         )
         .is_err());
@@ -252,7 +225,7 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
         .properties_mut()
         .atoms_mut()
         .set_values(
-            key("x"),
+            "x",
             [
                 (ids[1], Some(PropertyValue::Int(2))),
                 (ids[0], Some(PropertyValue::Int(3)))
@@ -263,7 +236,7 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
         .properties_mut()
         .bonds_mut()
         .set_values(
-            key("x"),
+            "x",
             [
                 (bond, Some(PropertyValue::Int(2))),
                 (BondIndex::new(999), None)
@@ -275,31 +248,24 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
         .properties_mut()
         .atoms_mut()
         .set_values(
-            key("length"),
-            [(
-                ids[1],
-                Some(PropertyValue::real(0.5, PropertyUnit::Nanometer).unwrap()),
-            )],
+            "length",
+            [(ids[1], Some(PropertyValue::real(0.5).unwrap()))],
         )
         .unwrap();
     assert_eq!(
-        editor
-            .properties()
-            .atoms()
-            .value(&key("length"), ids[1])
-            .unwrap(),
-        Some(PropertyValue::real(5.0, PropertyUnit::Angstrom).unwrap())
+        editor.properties().atoms().value("length", ids[1]).unwrap(),
+        Some(PropertyValue::real(0.5).unwrap())
     );
     editor
         .properties_mut()
         .bonds_mut()
-        .set_values(key("score"), [(bond, Some(PropertyValue::Int(7)))])
+        .set_values("score", [(bond, Some(PropertyValue::Int(7)))])
         .unwrap();
     assert_eq!(
         editor
             .properties_mut()
             .bonds_mut()
-            .remove(&key("score"))
+            .remove("score")
             .unwrap()
             .value(bond.index())
             .unwrap(),
@@ -308,7 +274,7 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
     assert!(editor
         .properties_mut()
         .atoms_mut()
-        .remove(&key("length"))
+        .remove("length")
         .is_some());
     editor.finish().unwrap();
 }
@@ -324,17 +290,17 @@ fn grouped_fragment() -> Topology {
     editor
         .properties_mut()
         .atoms_mut()
-        .set_value(key("tag"), atom, Some(PropertyValue::Int(5)))
+        .set_value("tag", atom, Some(PropertyValue::Int(5)))
         .unwrap();
     editor
         .properties_mut()
         .bonds_mut()
-        .set_value(key("tag"), bond, Some(PropertyValue::Int(6)))
+        .set_value("tag", bond, Some(PropertyValue::Int(6)))
         .unwrap();
     editor
         .properties_mut()
         .owner_mut()
-        .insert(key("source"), PropertyValue::Int(9))
+        .insert("source", PropertyValue::Int(9))
         .unwrap();
     editor.finish().unwrap().0
 }
@@ -375,11 +341,7 @@ fn append_preserves_fragment_stereo_groups_and_entity_properties() {
     let old_atom = source.atom_indices().next().unwrap();
     let new_atom = map.atom(old_atom).unwrap();
     assert_eq!(
-        editor
-            .properties()
-            .atoms()
-            .value(&key("tag"), new_atom)
-            .unwrap(),
+        editor.properties().atoms().value("tag", new_atom).unwrap(),
         Some(PropertyValue::Int(5))
     );
     let old_bond = source.bond_indices().next().unwrap();
@@ -387,7 +349,7 @@ fn append_preserves_fragment_stereo_groups_and_entity_properties() {
         editor
             .properties()
             .bonds()
-            .value(&key("tag"), map.bond(old_bond).unwrap())
+            .value("tag", map.bond(old_bond).unwrap())
             .unwrap(),
         Some(PropertyValue::Int(6))
     );
@@ -422,7 +384,7 @@ fn append_preserves_fragment_stereo_groups_and_entity_properties() {
             })
             .collect::<Vec<_>>()
     );
-    assert!(editor.properties().owner().get(&key("source")).is_none());
+    assert!(editor.properties().owner().get("source").is_none());
     editor
         .add_bond(existing, new_atom, BondOrder::Single)
         .unwrap();
@@ -436,12 +398,12 @@ fn append_conflicts_roll_back_graph_properties_and_id_allocation() {
     editor
         .properties_mut()
         .atoms_mut()
-        .set_value(key("tag"), id, Some(PropertyValue::String("text".into())))
+        .set_value("tag", id, Some(PropertyValue::String("text".into())))
         .unwrap();
     editor
         .properties_mut()
         .owner_mut()
-        .insert(key("label"), PropertyValue::Int(4))
+        .insert("label", PropertyValue::Int(4))
         .unwrap();
     let before = snapshot(&editor);
     assert!(editor.append(&grouped_fragment()).is_err());
@@ -519,29 +481,29 @@ fn property_no_op_and_chemistry_edits_keep_properties() {
     editor
         .properties_mut()
         .owner_mut()
-        .insert(key("label"), PropertyValue::Int(7))
+        .insert("label", PropertyValue::Int(7))
         .unwrap();
     editor
         .properties_mut()
         .atoms_mut()
-        .set_value(key("tag"), id, Some(PropertyValue::Int(2)))
+        .set_value("tag", id, Some(PropertyValue::Int(2)))
         .unwrap();
     editor
         .replace_atom(id, editor.atom(id).unwrap().clone())
         .unwrap();
     editor.set_bond_order(bond, BondOrder::Single).unwrap();
     assert_eq!(
-        editor.properties().owner().get(&key("label")),
+        editor.properties().owner().get("label"),
         Some(&PropertyValue::Int(7))
     );
     editor.set_bond_order(bond, BondOrder::Double).unwrap();
     // Owner properties survive a chemistry edit.
     assert_eq!(
-        editor.properties().owner().get(&key("label")),
+        editor.properties().owner().get("label"),
         Some(&PropertyValue::Int(7))
     );
     assert_eq!(
-        editor.properties().atoms().value(&key("tag"), id).unwrap(),
+        editor.properties().atoms().value("tag", id).unwrap(),
         Some(PropertyValue::Int(2))
     );
 }
@@ -553,7 +515,7 @@ fn forgetting_a_mutation_guard_keeps_owner_properties() {
     source
         .properties_mut()
         .owner_mut()
-        .insert(key("identity"), PropertyValue::Int(7))
+        .insert("identity", PropertyValue::Int(7))
         .unwrap();
     let mut editor = source.into_editor();
     let id = editor.atom_indices().next().unwrap();
@@ -562,12 +524,12 @@ fn forgetting_a_mutation_guard_keeps_owner_properties() {
     std::mem::forget(guard);
     // Owner properties survive a chemistry edit.
     assert_eq!(
-        editor.properties().owner().get(&key("identity")),
+        editor.properties().owner().get("identity"),
         Some(&PropertyValue::Int(7))
     );
     let (published, _) = editor.finish().unwrap();
     assert_eq!(
-        published.properties().owner().get(&key("identity")),
+        published.properties().owner().get("identity"),
         Some(&PropertyValue::Int(7))
     );
 }
@@ -662,7 +624,7 @@ fn failed_finish_returns_exact_draft_for_repair() {
     editor
         .properties_mut()
         .owner_mut()
-        .insert(key("note"), PropertyValue::Int(3))
+        .insert("note", PropertyValue::Int(3))
         .unwrap();
     let before = snapshot(&editor);
     assert!(editor.validate().is_err());
@@ -681,12 +643,12 @@ fn failed_finish_returns_exact_draft_for_repair() {
 #[test]
 fn publication_compacts_every_id_space_and_carries_annotations() {
     let mut source = molecule("[2H]C[C@@H](F)Cl |&1:2|");
-    let tag = key("source_atom");
+    let tag = "source_atom";
     for id in source.atom_indices().collect::<Vec<_>>() {
         source
             .properties_mut()
             .atoms_mut()
-            .set_value(tag.clone(), id, Some(PropertyValue::Int(id.index() as i64)))
+            .set_value(tag, id, Some(PropertyValue::Int(id.index() as i64)))
             .unwrap();
     }
     let element = source.stereo_element_ids().next().unwrap();
@@ -720,7 +682,7 @@ fn publication_compacts_every_id_space_and_carries_annotations() {
     for (source_id, target) in ids.atoms().iter().enumerate() {
         let Some(target) = target else { continue };
         assert_eq!(
-            published.properties().atoms().value(&tag, *target).unwrap(),
+            published.properties().atoms().value(tag, *target).unwrap(),
             Some(PropertyValue::Int(source_id as i64))
         );
     }
@@ -1127,7 +1089,7 @@ fn atom_and_bond_properties_follow_stable_ids_across_tombstones() {
         .add_bond(first, removed, BondOrder::Single)
         .unwrap();
     let retained_bond = molecule.add_bond(first, last, BondOrder::Double).unwrap();
-    let tag = PropertyKey::new("tag").unwrap();
+    let tag = String::from("tag");
     molecule
         .properties_mut()
         .atoms_mut()

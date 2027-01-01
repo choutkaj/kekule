@@ -232,7 +232,7 @@ fn the_display_names_the_header_chunks_and_checksum() {
     let text = inspected(&bytes("structure")).to_string();
     let lines = text.lines().collect::<Vec<_>>();
     assert!(
-        lines[0].starts_with("Kekule native format version 2, a structure (kind 2), "),
+        lines[0].starts_with("Kekule native format version 3, a structure (kind 2), "),
         "{text}"
     );
     assert!(

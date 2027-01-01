@@ -7,7 +7,7 @@ use std::sync::Arc;
 use kekule_chem::perception::{Perception, PerceptionOptions};
 use kekule_chem::{perception, smiles};
 use kekule_core::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule_core::properties::{PropertyColumn, PropertyValue};
 use kekule_core::structure::Structure;
 use kekule_core::topology::{AtomIndex, AtomSelection, BondIndex, Topology, TopologyEditor};
 
@@ -22,8 +22,8 @@ fn failed_molecule(error: &ChemistryError) -> Option<usize> {
     digits.parse().ok()
 }
 
-fn key() -> PropertyKey {
-    PropertyKey::new("perception_regression").unwrap()
+fn key() -> String {
+    String::from("perception_regression")
 }
 
 fn assert_default_perception(topology: &Topology, perception: &Perception) {

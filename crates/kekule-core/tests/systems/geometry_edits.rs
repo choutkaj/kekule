@@ -5,17 +5,13 @@ use crate::support::{dense_array_failure, edit_cause, edit_failure, edit_result}
 use kekule_core::diagnostics::{Countable, EditErrorKind, IndexOutOfRange, LengthMismatch};
 use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use kekule_core::properties::{PropertyKey, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::structure::{Positions, Structure, StructureSet};
 use kekule_core::topology::TopologyEditor;
 use kekule_core::topology::{AtomIndex, Topology};
 use kekule_core::units::Area;
 
 const ATOM0: AtomIndex = AtomIndex::new(0);
-
-fn key(name: &str) -> PropertyKey {
-    PropertyKey::new(name).unwrap()
-}
 
 /// Carbon monoxide with a single bond, 1 nm long.
 fn carbon_monoxide() -> Structure {
@@ -99,7 +95,7 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .set_value(key("occupancy"), ATOM0, Some(PropertyValue::Int(1)))
+        .set_value("occupancy", ATOM0, Some(PropertyValue::Int(1)))
         .unwrap();
     assert_eq!(structure.occupancy(ATOM0), Some(0.75));
     assert_eq!(structure.occupancies(), Some([Some(0.75), None].as_slice()));
@@ -109,7 +105,7 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
         structure
             .properties()
             .atoms()
-            .value(&key("occupancy"), ATOM0)
+            .value("occupancy", ATOM0)
             .unwrap(),
         Some(PropertyValue::Int(1))
     );

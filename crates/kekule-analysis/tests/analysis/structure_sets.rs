@@ -23,7 +23,7 @@ use kekule_analysis::interactions::{
 };
 use kekule_core::diagnostics::GeometryErrorKind;
 use kekule_core::math::{Matrix3, Point3, RigidTransform, Vector3};
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule_core::properties::{PropertyColumn, PropertyValue};
 use kekule_core::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
 use kekule_core::units::{Length, Time};
@@ -179,8 +179,8 @@ fn trajectory() -> StructureSet {
 }
 
 /// The key of the scanned angle of [`series`].
-fn angle() -> PropertyKey {
-    PropertyKey::new("angle").unwrap()
+fn angle() -> String {
+    String::from("angle")
 }
 
 /// Six geometries of a scan of one angle, each with its angle.
@@ -191,13 +191,7 @@ fn series() -> StructureSet {
             .unwrap()
             .properties_mut()
             .owner_mut()
-            .insert(
-                angle(),
-                PropertyValue::Real {
-                    value: 30.0 * index as f64,
-                    unit: PropertyUnit::Degree,
-                },
-            )
+            .insert(angle(), PropertyValue::Real(30.0 * index as f64))
             .unwrap();
     }
     set
@@ -287,10 +281,9 @@ fn fixtures_hold_their_geometries_order_and_weights() {
     assert_holds_points(&series, 6);
     assert_eq!(
         series.column(&angle()),
-        Some(PropertyColumn::Real {
-            unit: PropertyUnit::Degree,
-            values: [0.0, 30.0, 60.0, 90.0, 120.0, 150.0].map(Some).to_vec(),
-        })
+        Some(PropertyColumn::Real(
+            [0.0, 30.0, 60.0, 90.0, 120.0, 150.0].map(Some).to_vec()
+        ))
     );
 
     let (set, weights) = equilibrated();

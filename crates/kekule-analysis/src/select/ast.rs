@@ -4,8 +4,6 @@ use std::ops::Range;
 
 use super::SelectionExpr;
 use kekule_core::molecule::Element;
-use kekule_core::properties::PropertyKey;
-use kekule_core::properties::PropertyUnit;
 use kekule_core::topology::{MoleculeClass, ResidueClass};
 
 /// A byte range of the parsed text. Spans locate evaluation errors; they do
@@ -59,7 +57,7 @@ pub(crate) enum NodeKind {
         value: Literal,
     },
     /// `property key` alone: a boolean property that is true.
-    PropertyTrue(PropertyKey),
+    PropertyTrue(String),
     Smarts(String),
     Host(HostTermKind, String),
 }
@@ -107,7 +105,8 @@ pub(crate) enum Field {
     Isotope,
     BFactor,
     Occupancy,
-    Property(PropertyKey),
+    /// An atom property by key, any string.
+    Property(String),
     ResName,
     ResId,
     LabelResId,
@@ -174,12 +173,8 @@ pub(crate) enum ValueMatch {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Literal {
     Integer(i64),
-    /// A number with an optional explicit unit and its spelling, for
-    /// printing.
-    Real {
-        value: f64,
-        unit: Option<(PropertyUnit, &'static str)>,
-    },
+    /// A number in the fixed unit of its field.
+    Real(f64),
     Text(String),
     Element(Element),
     ResId {
@@ -189,11 +184,11 @@ pub(crate) enum Literal {
     ResidueClass(ResidueClass),
     MoleculeClass(MoleculeClass),
     /// A property value whose type the column decides: the word as written,
-    /// its number when it is an unquoted number, and a unit.
+    /// and its number when it is an unquoted number, in the property's own
+    /// unit.
     Property {
         text: String,
         number: Option<f64>,
-        unit: Option<(PropertyUnit, &'static str)>,
     },
 }
 

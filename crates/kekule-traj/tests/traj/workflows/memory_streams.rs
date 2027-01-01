@@ -2,7 +2,7 @@
 //! an atom subset keep each frame's state.
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyValue};
 use kekule::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
 use kekule::topology::{AtomIndex, AtomSelection};
 use kekule::units::Time;
@@ -34,15 +34,12 @@ fn annotated() -> StructureSet {
         let mut properties = geometry.properties_mut();
         properties
             .owner_mut()
-            .insert(
-                PropertyKey::new("frame").unwrap(),
-                PropertyValue::Int(index.into()),
-            )
+            .insert(String::from("frame"), PropertyValue::Int(index.into()))
             .unwrap();
         properties
             .atoms_mut()
             .insert(
-                PropertyKey::new("atom").unwrap(),
+                String::from("atom"),
                 PropertyColumn::Int(vec![Some(1), None, Some(3)]),
             )
             .unwrap();
@@ -50,7 +47,7 @@ fn annotated() -> StructureSet {
     });
     let mut set = time_ordered(topology.clone(), frames.collect::<Vec<_>>());
     set.properties_mut()
-        .insert(PropertyKey::new("run").unwrap(), PropertyValue::Int(7))
+        .insert(String::from("run"), PropertyValue::Int(7))
         .unwrap();
     set
 }
@@ -83,7 +80,7 @@ fn strided_frames_cut_to_atoms_keep_their_state() {
         let owner = geometry.properties().owner();
         assert_eq!(owner.len(), 1);
         assert_eq!(
-            owner.get(&PropertyKey::new("frame").unwrap()),
+            owner.get(&String::from("frame")),
             Some(&PropertyValue::Int(frame.into()))
         );
         assert_eq!(
@@ -115,7 +112,7 @@ fn strided_frames_cut_to_atoms_keep_their_state() {
 
     // The atom and bond rows of the kept atoms and bond.
     let geometry = loaded.get(1).unwrap();
-    let atom_key = PropertyKey::new("atom").unwrap();
+    let atom_key = String::from("atom");
     let atom_values = [0, 1].map(|index| {
         geometry
             .properties()

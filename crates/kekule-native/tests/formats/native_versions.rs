@@ -1,7 +1,7 @@
 //! Native fixture files of every generation.
 //!
 //! `tests/fixtures/native/<generation>/` holds the files of one fixture
-//! generation: `v2/`, then `v2-2/`, `v2-3/`, and so on. A builder here gives
+//! generation: `v3/`, then `v3-2/`, `v3-3/`, and so on. A builder here gives
 //! the object of each file. Builders built by hand must keep giving the
 //! newest files; builders that run interpretation serve only to record files.
 //!
@@ -20,7 +20,7 @@ use kekule_chem::smiles;
 use kekule_core::diagnostics::DiagnosticKind;
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
 use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
-use kekule_core::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule_core::properties::PropertyValue;
 use kekule_core::stereo::{
     AxisOrientation, AxisStereo, StereoCarrier, StereoElement, StereoElementKind, StereoGroup,
     StereoGroupKind,
@@ -610,10 +610,6 @@ fn hand_built_files_read_as_stated() {
 
 // The objects the files hold.
 
-fn key(name: &str) -> PropertyKey {
-    PropertyKey::new(name).unwrap()
-}
-
 /// Two waters and an acetate, in an interleaved atom order, with chains,
 /// residues, both atom names, and properties at every topology scope.
 fn topology() -> Topology {
@@ -678,42 +674,35 @@ fn topology() -> Topology {
     let mut properties = topology.properties_mut();
     properties
         .owner_mut()
-        .insert(key("title"), PropertyValue::String("fixture".into()))
+        .insert("title", PropertyValue::String("fixture".into()))
         .unwrap();
     properties
         .owner_mut()
-        .insert(
-            key("mass"),
-            PropertyValue::real(95.07, PropertyUnit::Dalton).unwrap(),
-        )
+        .insert("mass", PropertyValue::real(95.07).unwrap())
         .unwrap();
     properties
         .atoms_mut()
         .set_value(
-            key("charge"),
+            "charge",
             AtomIndex::new(4),
-            Some(PropertyValue::real(-0.5, PropertyUnit::ElementaryCharge).unwrap()),
+            Some(PropertyValue::real(-0.5).unwrap()),
         )
         .unwrap();
     properties
         .bonds_mut()
         .set_value(
-            key("rotatable"),
+            "rotatable",
             BondIndex::new(0),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
     properties
         .chains_mut()
-        .set_value(key("tag"), chain, Some(PropertyValue::Int(7)))
+        .set_value("tag", chain, Some(PropertyValue::Int(7)))
         .unwrap();
     properties
         .residues_mut()
-        .set_value(
-            key("score"),
-            residue,
-            Some(PropertyValue::real(2.0, PropertyUnit::Angstrom).unwrap()),
-        )
+        .set_value("score", residue, Some(PropertyValue::real(2.0).unwrap()))
         .unwrap();
     topology
 }
@@ -760,7 +749,7 @@ fn rich_geometry(seed: f64) -> Geometry {
     geometry
         .properties_mut()
         .owner_mut()
-        .insert(key("replica"), PropertyValue::Int(4))
+        .insert("replica", PropertyValue::Int(4))
         .unwrap();
     geometry
         .set_velocities(Some(
@@ -796,7 +785,7 @@ fn structure_set() -> StructureSet {
     });
     let mut set = StructureSet::from_geometries(water_topology(), geometries).unwrap();
     set.properties_mut()
-        .insert(key("method"), PropertyValue::String("REMD".into()))
+        .insert("method", PropertyValue::String("REMD".into()))
         .unwrap();
     set
 }
@@ -808,10 +797,7 @@ fn structure_set_geometry_values() -> StructureSet {
     let steps = [Some(u64::MAX), Some(0), None];
     let values = [
         [
-            (
-                "bias",
-                Some(PropertyValue::real(-0.0, PropertyUnit::KilojoulePerMole).unwrap()),
-            ),
+            ("bias", Some(PropertyValue::real(-0.0).unwrap())),
             ("replica", None),
             ("accepted", Some(PropertyValue::Bool(true))),
             ("stage", Some(PropertyValue::String("nvt".into()))),
@@ -823,10 +809,7 @@ fn structure_set_geometry_values() -> StructureSet {
             ("stage", Some(PropertyValue::String("npt".into()))),
         ],
         [
-            (
-                "bias",
-                Some(PropertyValue::real(1e-300, PropertyUnit::KilojoulePerMole).unwrap()),
-            ),
+            ("bias", Some(PropertyValue::real(1e-300).unwrap())),
             ("replica", Some(PropertyValue::Int(3))),
             ("accepted", Some(PropertyValue::Bool(false))),
             ("stage", None),
@@ -844,7 +827,7 @@ fn structure_set_geometry_values() -> StructureSet {
                     geometry
                         .properties_mut()
                         .owner_mut()
-                        .insert(key(name), value)
+                        .insert(name, value)
                         .unwrap();
                 }
             }
@@ -1082,12 +1065,12 @@ fn coded_topology() -> Topology {
     let mut properties = topology.properties_mut();
     properties
         .owner_mut()
-        .insert(key("checked"), PropertyValue::Bool(false))
+        .insert("checked", PropertyValue::Bool(false))
         .unwrap();
     properties
         .atoms_mut()
         .set_value(
-            key("rank"),
+            "rank",
             AtomIndex::new(2),
             Some(PropertyValue::Int(i64::MIN)),
         )
@@ -1108,17 +1091,14 @@ fn rewired_topology() -> Topology {
     let mut properties = topology.properties_mut();
     properties
         .owner_mut()
-        .insert(
-            key("spacing"),
-            PropertyValue::real(1.5, PropertyUnit::Bohr).unwrap(),
-        )
+        .insert("spacing", PropertyValue::real(1.5).unwrap())
         .unwrap();
     properties
         .atoms_mut()
         .set_value(
-            key("reach"),
+            "reach",
             AtomIndex::new(2),
-            Some(PropertyValue::real(0.5, PropertyUnit::Picometer).unwrap()),
+            Some(PropertyValue::real(0.5).unwrap()),
         )
         .unwrap();
     topology
@@ -1153,7 +1133,7 @@ fn long_string_topology() -> Topology {
     topology
         .properties_mut()
         .owner_mut()
-        .insert(key("notes"), PropertyValue::String(text))
+        .insert("notes", PropertyValue::String(text))
         .unwrap();
     topology
 }

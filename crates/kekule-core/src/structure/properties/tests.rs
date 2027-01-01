@@ -1,9 +1,9 @@
 use super::*;
-use crate::properties::{PropertyKey, PropertyValue};
+use crate::properties::PropertyValue;
 
 #[test]
 fn remapping_keeps_scalars_and_moves_atom_rows() {
-    let score = PropertyKey::new("score").unwrap();
+    let score = String::from("score");
     let mut properties = GeometryProperties::new(3);
     properties
         .owner_mut()

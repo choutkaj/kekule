@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use kekule_core::math::{PeriodicCell, Point3, Vector3};
 use kekule_core::molecule::{Atom, BondOrder, Element};
-use kekule_core::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule_core::properties::{PropertyColumn, PropertyValue};
 use kekule_core::structure::{
     Forces, Geometry, Positions, StructureSet, StructureView, Velocities,
 };
@@ -43,7 +43,7 @@ fn place(frame: &Geometry) -> (Option<Time>, Option<u64>) {
 fn annotated() -> StructureSet {
     let mut set = StructureSet::new(chain(3));
     set.properties_mut()
-        .insert(PropertyKey::new("run").unwrap(), PropertyValue::Int(7))
+        .insert(String::from("run"), PropertyValue::Int(7))
         .unwrap();
     for index in 0..4 {
         let mut geometry = Geometry::new(
@@ -66,15 +66,12 @@ fn annotated() -> StructureSet {
         let mut properties = geometry.properties_mut();
         properties
             .owner_mut()
-            .insert(
-                PropertyKey::new("frame").unwrap(),
-                PropertyValue::Int(index as i64),
-            )
+            .insert(String::from("frame"), PropertyValue::Int(index as i64))
             .unwrap();
         properties
             .atoms_mut()
             .insert(
-                PropertyKey::new("atom").unwrap(),
+                String::from("atom"),
                 PropertyColumn::Int(vec![Some(1), None, Some(3)]),
             )
             .unwrap();
@@ -153,9 +150,9 @@ fn owned_frames_are_complete_and_independent_and_replacement_is_transactional() 
 #[allow(clippy::forget_non_drop)] // Regression: forgetting an editor must never bypass validation.
 fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_forgotten() {
     let mut set = annotated();
-    let key = PropertyKey::new("atom").unwrap();
+    let key = String::from("atom");
     let before = set.get(0).unwrap().geometry().clone();
-    let short = PropertyKey::new("short").unwrap();
+    let short = String::from("short");
     {
         let mut geometry = set.get_mut(0).unwrap();
         assert!(geometry.set_velocities(Some(Velocities::zeros(4))).is_err());

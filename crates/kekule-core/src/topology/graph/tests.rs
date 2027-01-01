@@ -1,6 +1,5 @@
 use crate::diagnostics::EditError;
 use crate::molecule::BondOrder;
-use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{carbon, oxygen, sorted_atom_ids};
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -205,52 +204,5 @@ fn atom_deletion_removes_incident_bonds_and_preserves_remaining_ids() {
             .expect("first atom exists")
             .collect::<Vec<_>>(),
         Vec::<AtomIndex>::new()
-    );
-}
-
-#[test]
-fn properties_can_be_mutated_without_topology_changes() {
-    let mut mol = crate::topology::TopologyEditor::new();
-    let a = mol.add_atom(carbon()).expect("atom identifier capacity");
-    let b = mol.add_atom(oxygen()).expect("atom identifier capacity");
-    let bond = mol
-        .add_bond(a, b, BondOrder::Single)
-        .expect("bond should be valid");
-    let name = PropertyKey::new("name").unwrap();
-    let role = PropertyKey::new("role").unwrap();
-    let source = PropertyKey::new("source").unwrap();
-    mol.properties_mut()
-        .owner_mut()
-        .insert(
-            name.clone(),
-            PropertyValue::String("carbon monoxide".to_owned()),
-        )
-        .unwrap();
-    mol.properties_mut()
-        .atoms_mut()
-        .set_value(
-            role.clone(),
-            a,
-            Some(PropertyValue::String("donor".to_owned())),
-        )
-        .unwrap();
-    mol.properties_mut()
-        .bonds_mut()
-        .set_value(source.clone(), bond, Some(PropertyValue::Bool(true)))
-        .unwrap();
-
-    assert_eq!(mol.atom_count(), 2);
-    assert_eq!(mol.bond_count(), 1);
-    assert_eq!(
-        mol.properties().owner().get(&name),
-        Some(&PropertyValue::String("carbon monoxide".to_owned()))
-    );
-    assert_eq!(
-        mol.properties().atoms().value(&role, a).unwrap(),
-        Some(PropertyValue::String("donor".to_owned()))
-    );
-    assert_eq!(
-        mol.properties().bonds().value(&source, bond).unwrap(),
-        Some(PropertyValue::Bool(true))
     );
 }

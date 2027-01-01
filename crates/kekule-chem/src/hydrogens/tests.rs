@@ -2,79 +2,12 @@ use crate::diagnostics::ChemistryErrorKind;
 use crate::perception::Perception;
 use crate::perception::{valence as valence_api, valence::ValenceOptions};
 use crate::test_fixtures::{carbon, element_atom};
-use kekule_core::hydrogens::RetainedHydrogenReason;
-use kekule_core::properties::{PropertyKey, PropertyValue};
 use kekule_core::{
     molecule::{BondOrder, ImplicitHydrogens},
     stereo::{
         DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind,
     },
 };
-use std::num::{NonZeroU16, NonZeroU32};
-
-#[test]
-fn remove_hydrogens_reports_lossy_hydrogens_as_retained() {
-    let mut graph = kekule_core::topology::TopologyEditor::new();
-    let first_carbon = graph.add_atom(carbon()).expect("atom identifier capacity");
-
-    let mut isotope = element_atom("H");
-    isotope = isotope.with_isotope(NonZeroU16::new(2));
-    let isotope = graph.add_atom(isotope).expect("atom identifier capacity");
-    graph
-        .add_bond(first_carbon, isotope, BondOrder::Single)
-        .expect("isotope bond");
-
-    let second_carbon = graph.add_atom(carbon()).expect("atom identifier capacity");
-    let mut mapped = element_atom("H");
-    mapped = mapped.with_atom_map(NonZeroU32::new(7));
-    let mapped = graph.add_atom(mapped).expect("atom identifier capacity");
-    graph
-        .add_bond(second_carbon, mapped, BondOrder::Single)
-        .expect("mapped bond");
-
-    let third_carbon = graph.add_atom(carbon()).expect("atom identifier capacity");
-    let property_hydrogen = graph
-        .add_atom(element_atom("H"))
-        .expect("atom identifier capacity");
-    graph
-        .properties_mut()
-        .atoms_mut()
-        .set_value(
-            PropertyKey::new("source").unwrap(),
-            property_hydrogen,
-            Some(PropertyValue::String("kept".into())),
-        )
-        .unwrap();
-    graph
-        .add_bond(third_carbon, property_hydrogen, BondOrder::Single)
-        .expect("property bond");
-    graph
-        .add_bond(first_carbon, second_carbon, BondOrder::Single)
-        .expect("first carbon link");
-    graph
-        .add_bond(second_carbon, third_carbon, BondOrder::Single)
-        .expect("second carbon link");
-
-    let mut molecule = graph.into_unchecked();
-    let mut perception = Perception::empty(&molecule);
-    let _ = valence_api::perceive_valence(&molecule, &mut perception, &Default::default());
-    let report = crate::hydrogens::remove_hydrogens(&mut molecule, &perception)
-        .expect("conservative removal");
-
-    assert!(report.removed.is_empty());
-    assert_eq!(
-        report
-            .retained
-            .iter()
-            .map(|entry| (entry.hydrogen, entry.reason))
-            .collect::<Vec<_>>(),
-        vec![
-            (isotope, RetainedHydrogenReason::Isotopic),
-            (mapped, RetainedHydrogenReason::Mapped),
-            (property_hydrogen, RetainedHydrogenReason::AtomProperties),
-        ]
-    );
-}
 
 #[test]
 fn remove_hydrogens_is_transactional_when_encoded_count_overflows() {

@@ -33,7 +33,9 @@ unary      := "not" unary
             | "bonded" "to" unary
             | primary
 primary    := "(" expression ")" | term
-term       := flag | keyword values | keyword comparison value | host
+term       := flag | keyword values | keyword comparison value
+            | "property" key [values | comparison value] | host
+key        := word | quoted
 values     := value+
 value      := word | quoted | number | range
 range      := number "-" number | number "to" number
@@ -64,11 +66,16 @@ comparison := "<" | "<=" | ">" | ">=" | "==" | "=" | "!="
   number, then code, with no code first: `resid 50-52` includes `51A` but not
   `52A`, and `resid 52` matches only residue 52 without an insertion code.
 - **Units.** Distances are in ångströms unless a unit follows the number:
-  `A` or `Å`, `nm`, `pm`, or `bohr`. B factors compare in Å². A real property
-  value compares in its column's unit unless a unit follows the number: one
-  of the units above or `Da`, `e`, `K`, `ps`, `fs`, `kJ/mol`, `kcal/mol`,
-  `deg`, or `rad`. Comparisons are exact; a value converted between units
-  may differ from a stored value in its last bits.
+  `A` or `Å`, `nm`, `pm`, or `bohr`. B factors compare in Å². Property values
+  have no unit: a number compares in the property's own unit, which its
+  key's documentation states, and a unit after it (one of the units above or
+  `Da`, `e`, `K`, `ps`, `fs`, `kJ/mol`, `kcal/mol`, `deg`, or `rad`) is a
+  parse error: "Property values have no unit. Write the number in the
+  property's own unit." Comparisons are exact; a distance converted between
+  units may differ from a stored value in its last bits.
+- **Property keys.** Any string is a key. A key that is not a bare word, such
+  as one with a space, is quoted like a value: `property "partial charge" <
+  0`.
 
 ## Terms
 
@@ -88,7 +95,7 @@ of a MOL/SDF synthetic hierarchy, matches on its label identifier. The
 | `isotope` | Mass number; atoms without one never match | `isotope 13` |
 | `bfactor` | Isotropic B factor in Å² (structure) | `bfactor > 50` |
 | `occupancy` | Occupancy (structure) | `occupancy < 1` |
-| `property` | Atom property by key; a value list, a comparison, or a bare key for `true` booleans | `property partial_charge < -0.5` |
+| `property` | Atom property by key, quoted when it is no bare word; a value list, a comparison, or a bare key for `true` booleans | `property partial_charge < -0.5` |
 | `resname` | Residue name | `resname ALA GLY` |
 | `resid` | Author residue number with insertion code, else label number | `resid 10-50 52A` |
 | `label_resid` | Label sequence number | `label_resid 1-20` |
@@ -187,10 +194,11 @@ reads the evaluated structure alone.
 `SelectionExpr` displays its canonical text: lower-case keywords with aliases
 replaced (`same residue as` becomes `byres`, `elem` becomes `element`, `=`
 becomes `==`), single spaces, flattened `and`/`or` chains, parentheses only
-where precedence requires them, and values quoted where a bare word could
+where precedence requires them, values quoted where a bare word could
 read differently: as a keyword, a number, a range such as `1-2`, or a unit
-after a number. Parsing the canonical text gives an equal expression, and
-printing that again gives the same text.
+after a number, and property keys quoted unless they are identifiers (a
+letter or `_`, then letters, digits, `_`, `-`, or `.`). Parsing the canonical
+text gives an equal expression, and printing that again gives the same text.
 
 ## Errors
 
@@ -217,7 +225,7 @@ corpus follows the language:
 
 - Blessing (`KEKULE_BLESS=1`) rewrites it before 1.0. From 1.0 its lines
   never change or go, and blessing only appends.
-- Every keyword and alias has a line where it acts as one, every unit a
-  line after `property` and, for lengths, after `within`, every class name a
-  line after `resclass` or `molclass`, and every comparison a line. Unit
-  tests in `select::syntax` fail for one without.
+- Every keyword and alias has a line where it acts as one, every length unit
+  a line after `within`, every class name a line after `resclass` or
+  `molclass`, and every comparison a line. Unit tests in `select::syntax`
+  fail for one without.

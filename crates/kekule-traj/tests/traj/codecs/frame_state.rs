@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 
 use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission, WriteReport};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyValue};
 use kekule::structure::{Forces, Positions, StructureSet, StructureView, Velocities};
 use kekule::topology::Topology;
 use kekule::units::{Area, Time};
@@ -80,12 +80,12 @@ fn with_properties(mut frames: Vec<Frame>) -> Vec<Frame> {
         let mut properties = frame.properties_mut();
         properties
             .owner_mut()
-            .insert(PropertyKey::new("frame").unwrap(), PropertyValue::Int(7))
+            .insert(String::from("frame"), PropertyValue::Int(7))
             .unwrap();
         properties
             .atoms_mut()
             .insert(
-                PropertyKey::new("atom").unwrap(),
+                String::from("atom"),
                 PropertyColumn::Int(vec![Some(1), Some(2), Some(3)]),
             )
             .unwrap();
@@ -533,13 +533,7 @@ fn trr_omits_properties_but_keeps_its_lambda() {
         frame
             .properties_mut()
             .owner_mut()
-            .insert(
-                PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap(),
-                PropertyValue::Real {
-                    value: 0.25,
-                    unit: PropertyUnit::Dimensionless,
-                },
-            )
+            .insert(String::from(TRR_LAMBDA_PROPERTY), PropertyValue::Real(0.25))
             .unwrap();
     };
     let with_lambda = |index: usize| {
