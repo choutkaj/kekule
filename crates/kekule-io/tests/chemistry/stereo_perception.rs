@@ -242,7 +242,7 @@ fn component(id: &str) -> (Topology, Vec<V>) {
 fn first_molecule(structure: &kekule_core::structure::Structure) -> (Topology, Vec<V>) {
     let first = structure.topology().molecule(0).unwrap();
     let points = first
-        .atoms()
+        .atom_indices()
         .iter()
         .map(|&atom| {
             let p = structure.positions().values()[atom.index()];

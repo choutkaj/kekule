@@ -313,7 +313,7 @@ fn atom_types(molecule: Molecule<'_>) -> Result<Vec<Arc<str>>, SolvationError> {
             ..options
         },
     )
-    .map_err(|error| preparation(error.mapped(molecule.atoms(), molecule.bonds())))?;
+    .map_err(|error| preparation(error.mapped(molecule.atom_indices(), molecule.bond_indices())))?;
     let prepared = Perceived::new(&prepared, &perception).expect("the perception is of this copy");
     Ok(typing::atom_types(prepared))
 }

@@ -43,7 +43,7 @@ impl<'a> PreparedTarget<'a> {
                 let members = class
                     .members()
                     .iter()
-                    .map(|member| member.atoms().to_vec())
+                    .map(|member| member.atom_indices().to_vec())
                     .collect::<Vec<_>>();
                 (engine::TargetData::of_atoms(target, &members[0]), members)
             })

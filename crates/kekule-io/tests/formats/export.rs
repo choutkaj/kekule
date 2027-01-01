@@ -368,7 +368,7 @@ fn automatic_molfile_and_sdf_promotion_preserve_zero_hydrogens_on_repeated_molec
         let topology = restored.topology();
         let perception = Perception::perceive(topology).unwrap();
         for molecule in topology.molecules() {
-            let atom = molecule.atoms()[0];
+            let atom = molecule.atom_indices()[0];
             assert_eq!(
                 perception
                     .valence()

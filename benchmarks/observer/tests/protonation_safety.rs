@@ -254,7 +254,7 @@ fn residue_atoms(
     coordinated: &BTreeSet<AtomIndex>,
 ) -> BTreeMap<String, ResidueAtom> {
     residue
-        .atoms()
+        .atom_indices()
         .iter()
         .map(|&atom| {
             let name = topology

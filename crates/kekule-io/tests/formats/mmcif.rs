@@ -566,7 +566,7 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
             .molecules()
             .filter(|molecule| {
                 molecule
-                    .atoms()
+                    .atom_indices()
                     .iter()
                     .any(|&atom| provenance.atom(atom).unwrap().component_id() == component)
             })
@@ -594,7 +594,7 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
     assert_eq!(molecule_of("A1L9E").class(), MoleculeClass::SmallMolecule);
     assert_eq!(formula("A1L9E"), "C40H48F3N7O4");
     assert!(protein
-        .atoms()
+        .atom_indices()
         .iter()
         .all(|&atom| { structure.topology().atom(atom).unwrap().element().symbol() != "Mg" }));
 
@@ -694,11 +694,11 @@ fn stated_coordination_reads_as_records_or_as_dative_bonds() {
         topology
             .molecules()
             .filter(|molecule| {
-                molecule.atoms().iter().any(|&atom| {
+                molecule.atom_indices().iter().any(|&atom| {
                     matches!(topology.atom(atom).unwrap().element().symbol(), "Mg" | "Mn")
                 })
             })
-            .map(|molecule| (molecule.class(), molecule.atoms().len()))
+            .map(|molecule| (molecule.class(), molecule.atom_indices().len()))
             .collect::<Vec<_>>()
     };
 
@@ -851,7 +851,7 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     let provenance = interpreted.provenance();
     let topology = interpreted.topology();
     let component = |molecule: usize| {
-        let first = topology.molecule(molecule).unwrap().atoms()[0];
+        let first = topology.molecule(molecule).unwrap().atom_indices()[0];
         provenance.atom(first).unwrap().component_id().to_owned()
     };
     let unique = topology.unique_molecules();
@@ -895,10 +895,10 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     assert_eq!(water_class.members().len(), waters);
     for member in water_class.members() {
         assert!(water_molecules.contains(&member.molecule()));
-        let [oxygen] = topology.molecule(member.molecule()).unwrap().atoms()[..] else {
+        let [oxygen] = topology.molecule(member.molecule()).unwrap().atom_indices()[..] else {
             panic!("a crystallographic water lists its oxygen alone");
         };
-        assert_eq!(member.atoms(), [oxygen]);
+        assert_eq!(member.atom_indices(), [oxygen]);
         assert_eq!(provenance.atom(oxygen).unwrap().atom_name(), "O");
     }
 
@@ -907,8 +907,9 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     let structure = interpreted.structure();
     let perception = Perception::perceive(structure.topology()).unwrap();
     let perceived = Perceived::new(structure.topology(), &perception).unwrap();
-    let oxygen =
-        |topology: &Topology, molecule: usize| topology.molecule(molecule).unwrap().atoms()[0];
+    let oxygen = |topology: &Topology, molecule: usize| {
+        topology.molecule(molecule).unwrap().atom_indices()[0]
+    };
     assert!(water_molecules
         .iter()
         .all(|&water| { perceived.total_hydrogens(oxygen(&perceived, water)) == Some(2) }));

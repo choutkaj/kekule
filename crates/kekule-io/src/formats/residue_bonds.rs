@@ -31,7 +31,7 @@ pub(crate) use protonation::{overfull_atoms, AtomEvidence, Protonation, ResidueE
 pub(crate) fn water_atom_name(molecule: Molecule<'_>, atom: AtomIndex) -> String {
     let topology = molecule.topology();
     let hydrogen = molecule
-        .atoms()
+        .atom_indices()
         .iter()
         .filter(|&&candidate| {
             topology

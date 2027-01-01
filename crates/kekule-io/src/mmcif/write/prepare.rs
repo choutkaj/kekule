@@ -136,7 +136,7 @@ pub(super) fn prepare_model(
     for molecule in topology.molecules() {
         validate_graph_chemistry(molecule, options, &mut omitted)?;
         if molecule
-            .atoms()
+            .atom_indices()
             .iter()
             .any(|&atom| topology.residue_of(atom).is_some())
         {
@@ -414,7 +414,7 @@ fn validate_graph_chemistry(
         }
         omitted.stereo += 1;
     }
-    for &atom_id in molecule.atoms() {
+    for &atom_id in molecule.atom_indices() {
         let atom = topology.atom(atom_id).expect("molecule atoms are atoms");
         let isotope = atom.isotope().map(std::num::NonZero::get);
         let fields = [
@@ -459,7 +459,7 @@ fn collect_macro_rows(
     rows: &mut Vec<AtomRow>,
 ) -> Result<(), FormatError> {
     let topology = structure.topology();
-    for &atom_id in molecule.atoms() {
+    for &atom_id in molecule.atom_indices() {
         let atom = topology.atom(atom_id).expect("molecule atoms are atoms");
         let residue = topology
             .residue_of(atom_id)
@@ -524,7 +524,7 @@ fn collect_small_rows(
     rows: &mut Vec<AtomRow>,
 ) -> Result<(), FormatError> {
     let topology = structure.topology();
-    for (local, &atom_id) in molecule.atoms().iter().enumerate() {
+    for (local, &atom_id) in molecule.atom_indices().iter().enumerate() {
         let atom = topology.atom(atom_id).expect("molecule atoms are atoms");
         let assignment = assignments
             .get(&atom_id)
@@ -590,15 +590,22 @@ fn unnamed_atom_names(
     };
     let mut names = BTreeMap::new();
     for residue in topology.residues() {
-        if residue.atoms().iter().all(|&atom| stated(atom).is_some()) {
+        if residue
+            .atom_indices()
+            .iter()
+            .all(|&atom| stated(atom).is_some())
+        {
             continue;
         }
         let mut residue_names = ResidueNames::new(
             templates.named(residue.label_comp_id().unwrap_or(residue.name())),
-            residue.atoms().iter().filter_map(|&atom| stated(atom)),
+            residue
+                .atom_indices()
+                .iter()
+                .filter_map(|&atom| stated(atom)),
         );
         for &atom in residue
-            .atoms()
+            .atom_indices()
             .iter()
             .filter(|&&atom| stated(atom).is_none())
         {
@@ -624,7 +631,12 @@ fn unnamed_atom_names(
                 });
             let local = topology
                 .molecule_of(atom)
-                .and_then(|molecule| molecule.atoms().iter().position(|&other| other == atom))
+                .and_then(|molecule| {
+                    molecule
+                        .atom_indices()
+                        .iter()
+                        .position(|&other| other == atom)
+                })
                 .expect("every atom is in a molecule");
             let generated = generated_atom_name(element.symbol(), local);
             let name = if residue_names.claim(&generated) {

@@ -321,7 +321,7 @@ impl Prepared {
     pub(super) fn new(topology: &Topology) -> Self {
         let mut represented = vec![false; topology.molecule_count()];
         for residue in topology.residues() {
-            for &atom in residue.atoms() {
+            for &atom in residue.atom_indices() {
                 let molecule = topology
                     .molecule_of(atom)
                     .expect("residue atoms are topology atoms");
@@ -369,7 +369,7 @@ impl Prepared {
             .map(|logical| {
                 chain(logical.chain)
                     .residues()
-                    .map(|residue| residue.atoms().len())
+                    .map(|residue| residue.atom_indices().len())
                     .sum::<usize>()
                     .max(1)
             })
@@ -454,7 +454,7 @@ fn order_chain<'a>(topology: &'a Topology, logical: &LogicalChain) -> Vec<ChainR
                 || class == ResidueClass::Other
                     && entry
                         .residue
-                        .atoms()
+                        .atom_indices()
                         .iter()
                         .any(|&atom| backbone_index(topology, atom).is_some())
         })
@@ -498,7 +498,7 @@ fn prepare_residue(topology: &Topology, entry: &ChainResidue<'_>) -> PreparedRes
     let mut backbone = [None; 4];
     let mut any_backbone_atom = false;
     let mut repeated = None;
-    for &atom in residue.atoms() {
+    for &atom in residue.atom_indices() {
         let Some(backbone_index) = backbone_index(topology, atom) else {
             continue;
         };

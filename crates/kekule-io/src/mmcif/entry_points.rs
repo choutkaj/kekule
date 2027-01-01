@@ -2,7 +2,9 @@
 
 use super::write::write_mmcif_to;
 use crate::mmcif::cif::{MmcifDocument, MmcifParseOptions};
-use crate::mmcif::{MmcifBlockSource, MmcifWriteOptions};
+#[cfg(doc)]
+use crate::mmcif::MmcifBlockSource;
+use crate::mmcif::{MmcifWriteInput, MmcifWriteOptions};
 use kekule_core::diagnostics::FormatError;
 
 /// Reads one mmCIF file of one data block as a structure: parses it and interprets the result with the
@@ -138,15 +140,15 @@ pub fn parse_reader_with(
 /// # fn example(structure: &kekule::structure::Structure, other: &kekule::structure::Structure,
 /// #     interpretation: &kekule::formats::StructureInterpretation)
 /// #     -> Result<(), kekule::diagnostics::FormatError> {
-/// let (one, _) = mmcif::write([structure])?;
+/// let (one, _) = mmcif::write(structure)?;
 /// let (two, _) = mmcif::write([structure, other])?;
 /// let (faithful, _) = mmcif::write([interpretation])?;
 /// # let _ = (one, two, faithful);
 /// # Ok(())
 /// # }
 /// ```
-pub fn write<'a, B: Into<MmcifBlockSource<'a>>>(
-    blocks: impl IntoIterator<Item = B>,
+pub fn write<'a>(
+    blocks: impl MmcifWriteInput<'a>,
 ) -> Result<(String, kekule_core::diagnostics::WriteReport), FormatError> {
     write_with(blocks, &Default::default())
 }
@@ -156,8 +158,8 @@ pub fn write<'a, B: Into<MmcifBlockSource<'a>>>(
 /// # Errors
 ///
 /// As [`write()`].
-pub fn write_with<'a, B: Into<MmcifBlockSource<'a>>>(
-    blocks: impl IntoIterator<Item = B>,
+pub fn write_with<'a>(
+    blocks: impl MmcifWriteInput<'a>,
     options: &MmcifWriteOptions,
 ) -> Result<(String, kekule_core::diagnostics::WriteReport), FormatError> {
     let options = options.clone();
@@ -180,9 +182,9 @@ pub fn write_with<'a, B: Into<MmcifBlockSource<'a>>>(
 /// The errors of [`write()`]; output before the failure has already
 /// reached `writer`. A failing `writer` gives
 /// [`DiagnosticKind::Io`](kekule_core::diagnostics::DiagnosticKind::Io).
-pub fn write_to<'a, B: Into<MmcifBlockSource<'a>>>(
+pub fn write_to<'a>(
     writer: impl std::io::Write,
-    blocks: impl IntoIterator<Item = B>,
+    blocks: impl MmcifWriteInput<'a>,
 ) -> Result<kekule_core::diagnostics::WriteReport, FormatError> {
     write_to_with(writer, blocks, &Default::default())
 }
@@ -192,9 +194,9 @@ pub fn write_to<'a, B: Into<MmcifBlockSource<'a>>>(
 /// # Errors
 ///
 /// As [`write_to()`].
-pub fn write_to_with<'a, B: Into<MmcifBlockSource<'a>>>(
+pub fn write_to_with<'a>(
     mut writer: impl std::io::Write,
-    blocks: impl IntoIterator<Item = B>,
+    blocks: impl MmcifWriteInput<'a>,
     options: &MmcifWriteOptions,
 ) -> Result<kekule_core::diagnostics::WriteReport, FormatError> {
     let options = options.clone();

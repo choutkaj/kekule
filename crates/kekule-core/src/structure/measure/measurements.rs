@@ -81,11 +81,28 @@ fn no_direction(vectors: &[Vector3]) -> GeometryError {
     }
 }
 
-/// Measures the stored Cartesian distance. Coincident atoms have distance zero.
+/// Measures the stored Cartesian distance between any two atoms. Coincident
+/// atoms have distance zero; cells are ignored. [`distance_with`] can
+/// require a bond A-B.
 ///
-/// `connectivity` selects whether a bond A-B is required. Connectivity
-/// validation precedes geometric calculation; cells are ignored.
+/// # Errors
+///
+/// [`GeometryError`] when an atom is missing or the distance is not finite.
 pub fn distance<'v>(
+    view: impl Into<StructureView<'v>>,
+    a: AtomIndex,
+    b: AtomIndex,
+) -> Result<Length, GeometryError> {
+    distance_with(view, a, b, ConnectivityCheck::Unrestricted)
+}
+
+/// [`distance`], with `connectivity` selecting whether a bond A-B is
+/// required. Connectivity validation precedes geometric calculation.
+///
+/// # Errors
+///
+/// As [`distance`], and [`GeometryError`] when a required bond is missing.
+pub fn distance_with<'v>(
     view: impl Into<StructureView<'v>>,
     a: AtomIndex,
     b: AtomIndex,
@@ -96,12 +113,30 @@ pub fn distance<'v>(
     Ok(Length::from_nm(norm(point(view, b)? - point(view, a)?)?))
 }
 
-/// Measures the angle A-B-C, with B as vertex, in [0, pi] radians, by
-/// [`math::angle`]. A zero-length arm is an error; a straight angle is valid.
+/// Measures the angle A-B-C of any three atoms, with B as vertex, in
+/// [0, pi] radians, by [`math::angle`]. A zero-length arm is an error; a
+/// straight angle is valid; cells are ignored. [`angle_with`] can require
+/// bonds A-B and B-C.
 ///
-/// `connectivity` selects whether bonds A-B and B-C are required.
-/// Connectivity validation precedes geometric calculation; cells are ignored.
+/// # Errors
+///
+/// [`GeometryError`] when an atom is missing or an arm has no direction.
 pub fn angle<'v>(
+    view: impl Into<StructureView<'v>>,
+    a: AtomIndex,
+    b: AtomIndex,
+    c: AtomIndex,
+) -> Result<Angle, GeometryError> {
+    angle_with(view, a, b, c, ConnectivityCheck::Unrestricted)
+}
+
+/// [`angle`], with `connectivity` selecting whether bonds A-B and B-C are
+/// required. Connectivity validation precedes geometric calculation.
+///
+/// # Errors
+///
+/// As [`angle`], and [`GeometryError`] when a required bond is missing.
+pub fn angle_with<'v>(
     view: impl Into<StructureView<'v>>,
     a: AtomIndex,
     b: AtomIndex,
@@ -127,13 +162,32 @@ pub(in crate::structure) fn angle_points(
         .ok_or_else(|| no_direction(&[a - b, c - b]))
 }
 
-/// Measures the signed A-B-C-D dihedral in [-pi, pi] radians, by
-/// [`math::dihedral`]. Zero-length bonds and collinear defining triples are
-/// errors.
+/// Measures the signed A-B-C-D dihedral of any four atoms in [-pi, pi]
+/// radians, by [`math::dihedral`]. Zero-length bonds and collinear defining
+/// triples are errors; cells are ignored. [`dihedral_with`] can require
+/// bonds A-B, B-C, and C-D.
 ///
-/// `connectivity` selects whether bonds A-B, B-C, and C-D are required.
-/// Connectivity validation precedes geometric calculation; cells are ignored.
+/// # Errors
+///
+/// [`GeometryError`] when an atom is missing or the geometry leaves the
+/// dihedral undefined.
 pub fn dihedral<'v>(
+    view: impl Into<StructureView<'v>>,
+    a: AtomIndex,
+    b: AtomIndex,
+    c: AtomIndex,
+    d: AtomIndex,
+) -> Result<Angle, GeometryError> {
+    dihedral_with(view, a, b, c, d, ConnectivityCheck::Unrestricted)
+}
+
+/// [`dihedral`], with `connectivity` selecting whether bonds A-B, B-C, and
+/// C-D are required. Connectivity validation precedes geometric calculation.
+///
+/// # Errors
+///
+/// As [`dihedral`], and [`GeometryError`] when a required bond is missing.
+pub fn dihedral_with<'v>(
     view: impl Into<StructureView<'v>>,
     a: AtomIndex,
     b: AtomIndex,

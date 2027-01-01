@@ -610,7 +610,7 @@ impl Topology {
         let atoms = self
             .residues()
             .filter(|&residue| condition(residue))
-            .flat_map(|residue| residue.atoms().iter().copied())
+            .flat_map(|residue| residue.atom_indices().iter().copied())
             .collect::<Vec<_>>();
         AtomSelection::from_atoms(self, atoms).expect("the topology's own atoms")
     }
@@ -621,7 +621,7 @@ impl Topology {
             .chains()
             .filter(|&chain| condition(chain))
             .flat_map(|chain| chain.residues())
-            .flat_map(|residue| residue.atoms().iter().copied())
+            .flat_map(|residue| residue.atom_indices().iter().copied())
             .collect::<Vec<_>>();
         AtomSelection::from_atoms(self, atoms).expect("the topology's own atoms")
     }

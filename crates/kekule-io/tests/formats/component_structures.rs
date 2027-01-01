@@ -341,7 +341,7 @@ fn the_structure_is_one_residue_with_dictionary_names() {
     let residue = chain.residues().next().unwrap();
     assert_eq!(residue.name(), "ATP");
     assert_eq!(residue.label_seq_id(), Some(1));
-    assert_eq!(residue.atoms().len(), component.atoms().len());
+    assert_eq!(residue.atom_indices().len(), component.atoms().len());
     for (site, atom) in topology.atom_indices().zip(component.atoms()) {
         assert_eq!(topology.residue_of(site).unwrap().index(), residue.index());
         assert_eq!(topology.label_atom_name(site), Some(atom.name()));

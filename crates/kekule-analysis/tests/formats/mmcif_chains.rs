@@ -890,7 +890,7 @@ fn a_source_branched_saccharide_stays_branched() {
     let molecule = topology.molecules().next().unwrap();
     assert_eq!(molecule.class(), MoleculeClass::Carbohydrate);
     let residues = molecule
-        .atoms()
+        .atom_indices()
         .iter()
         .filter_map(|&atom| Some(topology.residue_of(atom)?.index()))
         .collect::<BTreeSet<_>>();

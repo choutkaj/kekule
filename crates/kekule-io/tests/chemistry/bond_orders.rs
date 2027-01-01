@@ -1265,7 +1265,7 @@ fn read_residue(excerpt: &str, sequence_id: &str, options: BondOrderOptions) -> 
     let mut atoms = Vec::new();
     for residue in topology.residues() {
         if residue.author_seq_id() == Some(sequence_id) {
-            for &atom in residue.atoms() {
+            for &atom in residue.atom_indices() {
                 let name = topology.author_atom_name(atom).unwrap().to_owned();
                 atoms.push((atom, name));
             }

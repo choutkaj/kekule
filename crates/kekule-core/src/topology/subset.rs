@@ -88,7 +88,7 @@ impl Topology {
             let start = atoms.len();
             atoms.extend(
                 molecule
-                    .atoms()
+                    .atom_indices()
                     .iter()
                     .filter(|&&atom| self.hierarchy.atom_residue(atom).is_none()),
             );
@@ -354,8 +354,8 @@ impl Molecule<'_> {
     /// Unlike [`Self::to_topology`], it carries no hierarchy or properties.
     pub fn chemistry(self) -> Topology {
         let topology = self.topology();
-        let atoms = self.atoms();
-        let bonds = self.bonds();
+        let atoms = self.atom_indices();
+        let bonds = self.bond_indices();
         let atom = |source: AtomIndex| self.local_index(source).map(AtomIndex::from_index);
         let bond = |source: BondIndex| bonds.binary_search(&source).ok().map(BondIndex::from_index);
         let mut editor = TopologyEditor::unsettled();

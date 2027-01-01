@@ -58,7 +58,7 @@ impl Default for PreparationPolicy {
 /// charge models read, prepared by `policy`; the input is never changed.
 ///
 /// The copy is the molecule alone ([`Molecule::to_topology`]): its atom `k`
-/// is `molecule.atoms()[k]` and its bond `k` is `molecule.bonds()[k]`, so
+/// is `molecule.atom_indices()[k]` and its bond `k` is `molecule.bond_indices()[k]`, so
 /// per-atom results computed on it apply to the input atom for atom. It
 /// keeps the input's elements, connectivity, and total charge. Every
 /// hydrogen must be an atom. Errors name atoms by their indices in
@@ -92,7 +92,7 @@ pub fn prepare(
     molecule: Molecule<'_>,
     policy: PreparationPolicy,
 ) -> Result<(Topology, Perception), ChemistryError> {
-    let atoms = molecule.atoms();
+    let atoms = molecule.atom_indices();
     let (copy, _) = molecule.to_topology();
     let copy = separated(copy, policy.pnictogen_separation)?;
     let perceived = if policy.permissive_valence {
@@ -105,7 +105,7 @@ pub fn prepare(
     } else {
         Perception::perceive(&copy)
     };
-    let perception = perceived.map_err(|error| error.mapped(atoms, molecule.bonds()))?;
+    let perception = perceived.map_err(|error| error.mapped(atoms, molecule.bond_indices()))?;
     let implicit: Vec<AtomIndex> = copy
         .atom_indices()
         .filter(|&atom| perception.implicit_hydrogens(atom) != Some(0))

@@ -417,7 +417,7 @@ pub fn write_with<'a>(
         SmilesContent::Topology(topology) => (topology, infers_hydrogens(topology)),
         SmilesContent::Molecule(molecule) => {
             let topology = molecule.topology();
-            let infers = (molecule.atoms().iter()).any(|&id| {
+            let infers = (molecule.atom_indices().iter()).any(|&id| {
                 (topology.atom(id))
                     .is_some_and(|atom| atom.hydrogens() == ImplicitHydrogens::Inferred)
             });
@@ -585,7 +585,7 @@ fn write_molecules<'a>(
                     CanonicalAtomStyle::Aromatic,
                 ),
             }?;
-            part.rename_atoms(|atom| molecule.atoms()[atom.index()]);
+            part.rename_atoms(|atom| molecule.atom_indices()[atom.index()]);
             part.regroup(source, centers);
             Ok(part)
         })

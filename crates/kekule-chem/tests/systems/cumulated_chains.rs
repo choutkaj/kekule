@@ -23,13 +23,13 @@ fn each_copy_of_a_unique_molecule_has_its_own_chain() {
     // Molecules are ordered by their first atom: the last diene comes first.
     assert_eq!(topology.molecule_count(), 3);
     let water = topology.molecule(1).unwrap();
-    assert_eq!(water.atoms(), [AtomIndex::new(5)]);
+    assert_eq!(water.atom_indices(), [AtomIndex::new(5)]);
 
     for (molecule, expected) in [(2, [9, 8, 7]), (0, [3, 2, 1])] {
         let expected = expected.map(AtomIndex::new);
         let molecule = topology.molecule(molecule).unwrap();
         let doubles: Vec<_> = molecule
-            .bonds()
+            .bond_indices()
             .iter()
             .filter_map(|&bond| topology.cumulated_chain(bond))
             .collect();

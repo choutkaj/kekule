@@ -96,10 +96,7 @@ fn ring_basis_reperception_preserves_valence_and_clears_downstream_sections() {
         .clone();
 
     assert_eq!(perception.valence(), Some(&valence));
-    assert_eq!(
-        perception.rings().and_then(|rings| rings.ring_set()),
-        Some(&ring_set)
-    );
+    assert_eq!(perception.ring_set(), Some(&ring_set));
     let basis = perception.rings().and_then(|rings| rings.basis()).unwrap();
     assert!(!basis.used_depth_first_fallback());
     assert!(perception.aromaticity().is_none());

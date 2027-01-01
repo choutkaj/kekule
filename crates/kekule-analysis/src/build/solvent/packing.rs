@@ -169,7 +169,7 @@ pub(super) fn solvate(
     // Existing monatomic ions participate in separation checks, but are never replaced.
     let topology = structure.topology();
     for molecule in topology.molecules() {
-        let &[atom] = molecule.atoms() else {
+        let &[atom] = molecule.atom_indices() else {
             continue;
         };
         let charged = topology

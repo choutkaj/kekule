@@ -237,7 +237,7 @@ impl InteractionFeatures {
                         features.unperceived.push(member.molecule());
                     }
                     // Atom `k` of the copy is the representative's atom `k`.
-                    features.extend(&local, |atom| member.atoms()[atom.index()]);
+                    features.extend(&local, |atom| member.atom_indices()[atom.index()]);
                 }
             }
             features.unperceived.sort_unstable();

@@ -956,7 +956,7 @@ fn smiles_writers_keep_each_center_in_its_group_when_another_group_empties() {
         let has_iodine = again
             .molecule_of(stereo.center)
             .unwrap()
-            .atoms()
+            .atom_indices()
             .iter()
             .any(|&atom| again.atom(atom).unwrap().element().atomic_number() == 53);
         assert_eq!(

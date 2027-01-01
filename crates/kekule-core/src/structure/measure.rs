@@ -6,9 +6,9 @@
 //! and [`Length`](crate::units::Length) scalars. No structural ownership is
 //! materialized.
 //!
-//! [`distance`], [`angle`], and [`dihedral`] take a [`ConnectivityCheck`]:
-//! [`ConnectivityCheck::Unrestricted`] accepts arbitrary atoms, including atoms
-//! in different molecule instances, and
+//! [`distance`], [`angle`], and [`dihedral`] measure any atoms, including
+//! atoms in different molecule instances. [`distance_with`], [`angle_with`],
+//! and [`dihedral_with`] take a [`ConnectivityCheck`]:
 //! [`ConnectivityCheck::ConsecutiveBonds`] requires direct bonds between
 //! consecutive atoms. Connectivity comes from the topology,
 //! never from coordinate proximity; geometric validity is checked separately.
@@ -28,10 +28,10 @@
 //! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.125, 0.0, 0.0)])?;
 //! let structure = Structure::new(smiles::read("CO")?, positions)?;
 //! let [c, o] = <[_; 2]>::try_from(structure.topology().atom_indices().collect::<Vec<_>>()).unwrap();
-//! let length = measure::distance(
-//!     &structure, c, o, ConnectivityCheck::ConsecutiveBonds,
-//! )?;
-//! assert_eq!(length.as_nm(), 0.125);
+//! assert_eq!(measure::distance(&structure, c, o)?.as_nm(), 0.125);
+//! // The same, requiring that C and O are bonded.
+//! let bond = measure::distance_with(&structure, c, o, ConnectivityCheck::ConsecutiveBonds)?;
+//! assert_eq!(bond.as_nm(), 0.125);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -59,7 +59,9 @@
 mod measurements;
 mod neighbors;
 
-pub use measurements::{angle, dihedral, distance, within, ConnectivityCheck};
+pub use measurements::{
+    angle, angle_with, dihedral, dihedral_with, distance, distance_with, within, ConnectivityCheck,
+};
 pub(super) use measurements::{angle_points, dihedral_points, norm, normalized};
 pub use neighbors::NeighborSearch;
 

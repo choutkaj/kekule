@@ -752,7 +752,7 @@ fn residue_chemistry(residue: ResidueView<'_>) -> ResidueChemistry {
     let unperceived = Perception::empty(topology);
     let name = |atom: AtomIndex| atom_name(topology, atom).unwrap_or_default().to_owned();
     let mut atoms = residue
-        .atoms()
+        .atom_indices()
         .iter()
         .map(|&atom| {
             let value = topology.atom(atom).expect("residue atoms are atoms");
@@ -857,7 +857,7 @@ fn residue_roles(chain: ChainView<'_>) -> BTreeMap<ResidueIndex, ResidueRole> {
         .iter()
         .map(|residue| {
             let mut links = Vec::new();
-            for &atom in residue.atoms() {
+            for &atom in residue.atom_indices() {
                 for other in topology.neighbors(atom).into_iter().flatten() {
                     if let Some(other_residue) = topology.residue_of(other).filter(|other| {
                         other.index() != residue.index() && classes.contains_key(&other.index())
@@ -1009,7 +1009,7 @@ fn chain_segments<'h>(
     let mut sourced = Vec::new();
     let mut added = Vec::new();
     for residue in chain.residues() {
-        let sites = residue.atoms().to_vec();
+        let sites = residue.atom_indices().to_vec();
         if sites.is_empty() {
             continue;
         }
@@ -1187,7 +1187,7 @@ fn unplaced_molecules(
 ) -> Result<Vec<(usize, Vec<AtomIndex>)>, FormatError> {
     let mut unplaced = Vec::new();
     for molecule in structure.topology().molecules() {
-        let molecule_atoms = molecule.atoms();
+        let molecule_atoms = molecule.atom_indices();
         let assigned = molecule_atoms
             .iter()
             .filter(|atom| atoms.contains_key(atom))
@@ -1381,7 +1381,7 @@ fn carbohydrate_entity_kind(
         .molecule(molecule)
         .ok_or_else(|| invalid_molecule(molecule))?;
     let residues = view
-        .atoms()
+        .atom_indices()
         .iter()
         .filter_map(|&atom| topology.residue_of(atom).map(|residue| residue.index()))
         .collect::<BTreeSet<_>>();

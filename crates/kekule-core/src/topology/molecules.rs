@@ -191,7 +191,7 @@ impl fmt::Debug for Molecule<'_> {
         formatter
             .debug_struct("Molecule")
             .field("index", &self.index)
-            .field("atoms", &self.atoms())
+            .field("atoms", &self.atom_indices())
             .finish()
     }
 }
@@ -218,14 +218,14 @@ impl<'a> Molecule<'a> {
     }
 
     /// The atoms, in topology order.
-    pub fn atoms(self) -> &'a [AtomIndex] {
+    pub fn atom_indices(self) -> &'a [AtomIndex] {
         let components = self.topology.components();
         &components.atoms[components.atom_starts[self.index] as usize
             ..components.atom_starts[self.index + 1] as usize]
     }
 
     /// The bonds, in topology order.
-    pub fn bonds(self) -> &'a [BondIndex] {
+    pub fn bond_indices(self) -> &'a [BondIndex] {
         let components = self.topology.components();
         &components.bonds[components.bond_starts[self.index] as usize
             ..components.bond_starts[self.index + 1] as usize]
@@ -240,12 +240,12 @@ impl<'a> Molecule<'a> {
 
     /// The number of atoms.
     pub fn atom_count(self) -> usize {
-        self.atoms().len()
+        self.atom_indices().len()
     }
 
     /// The number of bonds.
     pub fn bond_count(self) -> usize {
-        self.bonds().len()
+        self.bond_indices().len()
     }
 
     /// Whether `atom` is one of this molecule's atoms.
@@ -260,12 +260,12 @@ impl<'a> Molecule<'a> {
     /// The position of `atom` among this molecule's atoms, the dense `0..n`
     /// order that models consume, or `None` when `atom` is not one of them.
     pub fn local_index(self, atom: AtomIndex) -> Option<usize> {
-        self.atoms().binary_search(&atom).ok()
+        self.atom_indices().binary_search(&atom).ok()
     }
 
     /// The sum of the atoms' formal charges.
     pub fn formal_charge(self) -> i64 {
-        self.atoms()
+        self.atom_indices()
             .iter()
             .map(|&atom| i64::from(self.payload(atom).formal_charge))
             .sum()
@@ -291,7 +291,7 @@ impl<'a> Molecule<'a> {
     /// out.
     pub fn to_topology(self) -> (Topology, EditMap) {
         self.topology
-            .induced(self.atoms())
+            .induced(self.atom_indices())
             .expect("a whole molecule cuts no bond")
     }
 
@@ -330,7 +330,7 @@ impl UniqueMember {
 
     /// The member's atoms in molecule order; atom `k` takes the place of the
     /// representative's atom `k`.
-    pub fn atoms(&self) -> &[AtomIndex] {
+    pub fn atom_indices(&self) -> &[AtomIndex] {
         &self.atoms
     }
 }
@@ -431,7 +431,7 @@ impl UniqueMolecules {
             });
             classes[class].members.push(UniqueMember {
                 molecule: molecule.index(),
-                atoms: molecule.atoms().to_vec(),
+                atoms: molecule.atom_indices().to_vec(),
             });
             molecule_classes[molecule.index()] = class as u32;
         }
@@ -485,12 +485,12 @@ impl ExactKey {
         let topology = molecule.topology();
         let local = Local::of(molecule);
         let atoms = molecule
-            .atoms()
+            .atom_indices()
             .iter()
             .map(|&atom| atom_key(topology.atom(atom).expect("molecule atoms are live")))
             .collect();
         let bonds = molecule
-            .bonds()
+            .bond_indices()
             .iter()
             .map(|&bond| {
                 let bond = topology.bond(bond).expect("molecule bonds are live");
@@ -547,14 +547,14 @@ impl<'a> Local<'a> {
 
     fn atom(&self, atom: AtomIndex) -> u32 {
         self.molecule
-            .atoms()
+            .atom_indices()
             .binary_search(&atom)
             .expect("references stay in their molecule") as u32
     }
 
     fn bond(&self, bond: BondIndex) -> u32 {
         self.molecule
-            .bonds()
+            .bond_indices()
             .binary_search(&bond)
             .expect("references stay in their molecule") as u32
     }

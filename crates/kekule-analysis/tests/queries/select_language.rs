@@ -2145,7 +2145,7 @@ fn within_on_a_million_atoms_takes_under_fifty_milliseconds() {
         .add_residue(chain, ResidueLabels::new("LIG").with_author_seq_id("1"))
         .unwrap();
     let ligand = source.molecule(0).unwrap();
-    for &atom in ligand.atoms() {
+    for &atom in ligand.atom_indices() {
         editor.set_atom_residue(atom, Some(residue)).unwrap();
     }
     let solvent = editor.add_chain("W", Some("W".into())).unwrap();
@@ -2156,7 +2156,7 @@ fn within_on_a_million_atoms_takes_under_fifty_milliseconds() {
                 ResidueLabels::new("HOH").with_author_seq_id((water.index() - 1).to_string()),
             )
             .unwrap();
-        for &atom in water.atoms() {
+        for &atom in water.atom_indices() {
             editor.set_atom_residue(atom, Some(residue)).unwrap();
         }
     }

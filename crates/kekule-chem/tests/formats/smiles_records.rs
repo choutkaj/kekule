@@ -84,7 +84,7 @@ fn dot_smiles_interprets_as_connected_molecules() {
     assert_eq!(topology.molecule_count(), 2);
     let atoms = topology
         .molecules()
-        .map(|molecule| molecule.atoms().to_vec())
+        .map(|molecule| molecule.atom_indices().to_vec())
         .collect::<Vec<_>>();
     assert_eq!(
         atoms,
@@ -163,7 +163,7 @@ fn smiles_record_metadata_does_not_change_source_atom_order_or_connectivity() {
                 .topology
                 .molecules()
                 .map(|molecule| molecule
-                    .atoms()
+                    .atom_indices()
                     .iter()
                     .map(|atom| atom.index())
                     .collect::<Vec<_>>())

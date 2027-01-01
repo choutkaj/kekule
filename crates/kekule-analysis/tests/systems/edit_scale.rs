@@ -36,7 +36,7 @@ fn system() -> Arc<Topology> {
                 ResidueLabels::new(name).with_label_seq_id(index as i32 + 1),
             )
             .unwrap();
-        for (local, &atom) in molecule.atoms().iter().enumerate() {
+        for (local, &atom) in molecule.atom_indices().iter().enumerate() {
             let atom = map.atom(atom).unwrap();
             editor.set_atom_residue(atom, Some(residue)).unwrap();
             editor
@@ -312,7 +312,7 @@ fn assert_perceived_as_molecules(topology: &Topology, perception: &Perception, c
         let (alone, map) = molecule.to_topology();
         let alone_perception = Perception::perceive(&alone).unwrap();
         let alone_rings = alone_perception.rings().unwrap().membership();
-        for &atom in molecule.atoms() {
+        for &atom in molecule.atom_indices() {
             let local = map.atom(atom).unwrap();
             assert_eq!(
                 perception.atom_is_aromatic(atom),
@@ -330,7 +330,7 @@ fn assert_perceived_as_molecules(topology: &Topology, perception: &Perception, c
                 "{context}: hydrogens of {atom}"
             );
         }
-        for &bond in molecule.bonds() {
+        for &bond in molecule.bond_indices() {
             let local = map.bond(bond).unwrap();
             assert_eq!(
                 perception.bond_is_aromatic(bond),
@@ -359,7 +359,7 @@ fn perception_after_an_edit_equals_perceiving_each_molecule_alone() {
     let toluene = edited.molecule(1).unwrap();
     assert_eq!(toluene.atom_count(), 7);
     assert!(toluene
-        .atoms()
+        .atom_indices()
         .iter()
         .take(6)
         .all(|&atom| reperceived.atom_is_aromatic(atom) == Some(true)));
@@ -430,7 +430,7 @@ fn describe(structure: &Structure) -> String {
             residue.class(),
             residue.label_comp_id(),
             residue.label_seq_id(),
-            residue.atoms(),
+            residue.atom_indices(),
         )
         .unwrap();
     }
@@ -635,7 +635,7 @@ fn split_fragments_equal_the_molecules_they_publish_as_alone() {
     let glycines = topology
         .residues()
         .filter(|residue| residue.name() == "GLY")
-        .flat_map(|residue| residue.atoms().iter().copied())
+        .flat_map(|residue| residue.atom_indices().iter().copied())
         .collect::<BTreeSet<_>>();
     let deleted = |atoms: &BTreeSet<AtomIndex>| {
         let mut editor = topology.edit();
@@ -659,7 +659,7 @@ fn split_fragments_equal_the_molecules_they_publish_as_alone() {
             continue;
         }
         let rest = source
-            .atoms()
+            .atom_indices()
             .iter()
             .copied()
             .filter(|atom| !atoms.contains(atom));

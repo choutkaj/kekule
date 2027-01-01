@@ -133,6 +133,59 @@ pub struct SdfRead {
     pub data_fields: Vec<SdfDataField>,
 }
 
+impl SdfRead {
+    /// The value of the first data field named `name`, or `None` when the
+    /// record has none. Names compare exactly.
+    ///
+    /// ```
+    /// let text = "aspirin\n\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\nM  END\n> <ID>\nCHEMBL25\n\n$$$$\n";
+    /// let mut record = kekule::sdf::read_record(text)?;
+    /// assert_eq!(record.field("ID"), Some("CHEMBL25"));
+    /// record.set_field("logP", "1.19");
+    /// record.set_field("ID", "CHEMBL25-1");
+    /// assert_eq!(record.field("ID"), Some("CHEMBL25-1"));
+    /// assert_eq!(record.data_fields.len(), 2);
+    /// # Ok::<(), kekule::diagnostics::FormatError>(())
+    /// ```
+    pub fn field(&self, name: &str) -> Option<&str> {
+        self.data_fields
+            .iter()
+            .find(|field| field.name == name)
+            .map(SdfDataField::value)
+    }
+
+    /// Sets the value of the data field named `name`: replaces the first
+    /// field of that name, dropping any later duplicates, or appends a new
+    /// field. Writing checks that the name and value fit SDF.
+    pub fn set_field(&mut self, name: impl Into<String>, value: impl Into<String>) {
+        let (name, value) = (name.into(), value.into());
+        match self.data_fields.iter().position(|field| field.name == name) {
+            Some(first) => {
+                let mut index = 0;
+                self.data_fields.retain(|field| {
+                    let keep = index <= first || field.name != name;
+                    index += 1;
+                    keep
+                });
+                self.data_fields[first] = SdfDataField::new(name, value);
+            }
+            None => self.data_fields.push(SdfDataField::new(name, value)),
+        }
+    }
+
+    /// Removes every data field named `name`, returning the first one's
+    /// value.
+    pub fn remove_field(&mut self, name: &str) -> Option<String> {
+        let first = self
+            .data_fields
+            .iter()
+            .position(|field| field.name == name)?;
+        let removed = self.data_fields.remove(first);
+        self.data_fields.retain(|field| field.name != name);
+        Some(removed.value)
+    }
+}
+
 /// Reads the one record of `input`.
 pub(crate) fn read_sdf(input: &str, options: SdfReadOptions) -> Result<SdfRead, FormatError> {
     let mut records = SdfRecords::new(input.as_bytes(), options);

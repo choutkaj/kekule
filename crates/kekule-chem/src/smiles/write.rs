@@ -39,7 +39,7 @@ const MAX_DIRECTIONAL_VISITS: usize = 50_000_000;
 /// part of `perception` the writers read: the topology and `perception`
 /// themselves when it is that one molecule, otherwise a copy with the
 /// valence and aromaticity carried over. Either way its atom `i` is
-/// `molecule.atoms()[i]`.
+/// `molecule.atom_indices()[i]`.
 pub(super) fn molecule_for_writing<'a>(
     molecule: Molecule<'a>,
     perception: &'a Perception,

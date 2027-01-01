@@ -52,16 +52,9 @@ fn dihedral_scan_uses_current_coordinates_and_matches_measurement_sign() {
     ] {
         edit.apply(&mut structure, Angle::from_degrees(target))
             .unwrap();
-        let actual = measure::dihedral(
-            &structure,
-            a,
-            b,
-            c,
-            d,
-            measure::ConnectivityCheck::Unrestricted,
-        )
-        .unwrap()
-        .as_radians();
+        let actual = measure::dihedral(&structure, a, b, c, d)
+            .unwrap()
+            .as_radians();
         close(signed_angle(actual - target.to_radians()), 0.0);
         for atom in [a, b, c] {
             assert_eq!(point(&structure, atom), point(&baseline, atom));
@@ -96,16 +89,9 @@ fn dihedral_scan_uses_current_coordinates_and_matches_measurement_sign() {
         .set_dihedral(d, c, b, a, Angle::from_degrees(-90.0))
         .unwrap();
     close(
-        measure::dihedral(
-            &reversed,
-            a,
-            b,
-            c,
-            d,
-            measure::ConnectivityCheck::Unrestricted,
-        )
-        .unwrap()
-        .as_degrees(),
+        measure::dihedral(&reversed, a, b, c, d)
+            .unwrap()
+            .as_degrees(),
         -90.0,
     );
     assert_eq!(point(&reversed, d), point(&baseline, d));

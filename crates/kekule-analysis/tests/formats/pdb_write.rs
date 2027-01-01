@@ -202,7 +202,7 @@ fn solvated_systems_export_their_solvent_chains_through_every_writer() {
     let perception = Perception::perceive(structure.topology()).unwrap();
     let topology = Perceived::new(structure.topology(), &perception).unwrap();
     for molecule in topology.molecules().skip(1) {
-        for &atom in molecule.atoms() {
+        for &atom in molecule.atom_indices() {
             assert_eq!(topology.implicit_hydrogens(atom), Some(0));
         }
     }
@@ -454,7 +454,7 @@ fn interleaved_molecules_fail_until_put_in_hierarchy_order() {
         .molecules()
         .map(|molecule| {
             molecule
-                .atoms()
+                .atom_indices()
                 .iter()
                 .map(|atom| atom.index())
                 .collect::<Vec<_>>()

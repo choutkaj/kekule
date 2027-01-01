@@ -41,7 +41,7 @@ impl<'a> ResidueView<'a> {
     /// has no atom of that role.
     pub fn backbone_atom(self, role: BackboneRole) -> Option<AtomIndex> {
         let kind = self.polymer_kind().filter(|&kind| kind == role.kind())?;
-        self.atoms()
+        self.atom_indices()
             .iter()
             .copied()
             .find(|&atom| self.role_of(kind, atom) == Some(role))
@@ -64,7 +64,7 @@ impl<'a> ResidueView<'a> {
         };
         let topology = self.topology();
         let heavy = self
-            .atoms()
+            .atom_indices()
             .iter()
             .copied()
             .filter(|&atom| {
@@ -72,7 +72,7 @@ impl<'a> ResidueView<'a> {
                     .is_some_and(|role| options.terminal || !role.is_terminal())
             })
             .collect::<Vec<_>>();
-        self.atoms()
+        self.atom_indices()
             .iter()
             .copied()
             .filter(|&atom| {

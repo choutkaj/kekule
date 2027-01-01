@@ -320,7 +320,7 @@ fn assert_import(source: &Structure, target: &Structure, landing: &Landing) {
             assert_eq!(before.is_some(), after.is_some());
             if let (Some(before), Some(after)) = (before, after) {
                 assert_eq!(landing.residues[before.index().index()], after.index());
-                assert_eq!(before.atoms().len(), after.atoms().len());
+                assert_eq!(before.atom_indices().len(), after.atom_indices().len());
                 assert_eq!(before.name(), after.name());
                 assert_eq!(before.label_seq_id(), after.label_seq_id());
                 assert_eq!(before.author_seq_id(), after.author_seq_id());
@@ -361,7 +361,7 @@ fn assert_import(source: &Structure, target: &Structure, landing: &Landing) {
         .collect::<Vec<_>>();
     assert_rows(from.properties().bonds(), to.properties().bonds(), &bonds);
     for molecule in from.molecules() {
-        let first = landing.atoms[molecule.atoms()[0].index()];
+        let first = landing.atoms[molecule.atom_indices()[0].index()];
         let copy = to.molecule_of(first).unwrap();
         assert_eq!(molecule.class(), copy.class());
         assert_eq!(molecule.to_topology().0, copy.to_topology().0);
@@ -812,7 +812,7 @@ fn appended_copies_share_unique_molecules() {
         .residues()
         .find(|residue| residue.name() == "GDP")
         .unwrap();
-    let gdp_atom = gdp.atoms()[0];
+    let gdp_atom = gdp.atom_indices()[0];
     let gdp_molecule = source.molecule_of(gdp_atom).unwrap().index();
     let mut editor = tripled.topology().edit();
     let charged = source.atom(gdp_atom).unwrap().clone().with_formal_charge(1);
@@ -850,7 +850,7 @@ fn renamed_copies_keep_their_labels_and_atom_names() {
                             residue.label_seq_id(),
                             residue.author_seq_id(),
                             residue.insertion_code(),
-                            residue.atoms().len(),
+                            residue.atom_indices().len(),
                         )
                     ),
                     chain.label_id().to_owned(),

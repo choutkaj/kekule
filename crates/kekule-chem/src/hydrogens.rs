@@ -8,6 +8,10 @@
 //! inferred counts from a perception of the topology they are given, and
 //! return a new topology, which that perception does not describe.
 //!
+//! These edit a topology and give new hydrogens no coordinates. To add
+//! hydrogens to a structure and place them, use `kekule::build::add_hydrogens`
+//! (in `kekule-analysis`).
+//!
 //! ```
 //! use kekule::hydrogens::{add_hydrogens, remove_hydrogens};
 //! use kekule::{perception::Perception, smiles};

@@ -74,7 +74,7 @@ fn heme_classes(result: &StructureInterpretation) -> Vec<MoleculeClass> {
     topology
         .molecules()
         .filter(|molecule| {
-            (molecule.atoms().iter())
+            (molecule.atom_indices().iter())
                 .any(|&atom| topology.residue_of(atom).expect("a residue").name() == "HEM")
         })
         .map(|molecule| molecule.class())

@@ -353,7 +353,7 @@ pub(crate) fn residue_record(residue: kekule_core::topology::ResidueView<'_>) ->
         label_seq_id: residue.label_seq_id(),
         author_seq_id: residue.author_seq_id().map(str::to_owned),
         insertion_code: residue.insertion_code().map(str::to_owned),
-        atoms: residue.atoms().to_vec(),
+        atoms: residue.atom_indices().to_vec(),
     }
 }
 

@@ -37,7 +37,11 @@ impl MoleculePlan {
         let mut tree = Vec::new();
         let mut visited = vec![false; topology.atom_count()];
         for molecule in topology.molecules() {
-            let atoms: Vec<_> = molecule.atoms().iter().map(|atom| atom.index()).collect();
+            let atoms: Vec<_> = molecule
+                .atom_indices()
+                .iter()
+                .map(|atom| atom.index())
+                .collect();
             for &atom in &atoms {
                 atom_group[atom] = groups.len();
             }

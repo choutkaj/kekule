@@ -158,7 +158,7 @@ impl ResidueView<'_> {
     pub fn atom_by_label_name(self, name: &str) -> Result<AtomIndex, EditError> {
         let topology = self.topology();
         unique(
-            self.atoms()
+            self.atom_indices()
                 .iter()
                 .copied()
                 .filter(|&atom| topology.label_atom_name(atom) == Some(name)),
@@ -172,7 +172,7 @@ impl ResidueView<'_> {
     pub fn atom_by_author_name(self, name: &str) -> Result<AtomIndex, EditError> {
         let topology = self.topology();
         unique(
-            self.atoms()
+            self.atom_indices()
                 .iter()
                 .copied()
                 .filter(|&atom| topology.author_atom_name(atom) == Some(name)),

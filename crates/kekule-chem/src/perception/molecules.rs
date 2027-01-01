@@ -82,7 +82,7 @@ fn merged_perception(
     for molecule in topology.molecules() {
         let (class, member) = members[molecule.index()].expect("every molecule has a class");
         let (copy, _) = &perceived[class];
-        let atoms = member.atoms().to_vec();
+        let atoms = member.atom_indices().to_vec();
         let bonds = copy
             .bonds()
             .map(|(_, bond)| {
@@ -118,7 +118,7 @@ fn perceive_classes(
     let failure = FirstFailure::new();
     let weights = classes
         .iter()
-        .map(|class| class.members()[0].atoms().len())
+        .map(|class| class.members()[0].atom_indices().len())
         .collect::<Vec<_>>();
     let ranges = par::map_weighted_ranges(&weights, |range| {
         let mut copies = Vec::with_capacity(range.len());
@@ -135,8 +135,8 @@ fn perceive_classes(
                     failure.record(position);
                     return Err(Stop::Error(error.in_molecule(
                         index,
-                        representative.atoms(),
-                        representative.bonds(),
+                        representative.atom_indices(),
+                        representative.bond_indices(),
                     )));
                 }
             }
