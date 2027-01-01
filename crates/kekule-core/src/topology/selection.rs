@@ -155,7 +155,7 @@ impl AtomSelection {
 
     /// Selects all atoms for which the predicate returns true, in order. The
     /// predicate sees the topology, so it can read hierarchy and properties;
-    /// no perception is computed implicitly.
+    /// capture a perception to read rings, aromaticity or hydrogens.
     pub fn from_predicate(
         topology: impl Into<Arc<Topology>>,
         mut predicate: impl FnMut(&Topology, AtomIndex, &Atom) -> bool,

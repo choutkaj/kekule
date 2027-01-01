@@ -348,20 +348,15 @@ fn apply_failed(error: impl std::error::Error + Send + Sync + 'static) -> Chemis
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[doc(hidden)]
 pub struct SiteAtom {
-    #[doc(hidden)]
     pub element: Element,
     /// The position in ångström.
-    #[doc(hidden)]
     pub position: [f64; 3],
     /// Whether the atom is in scope. An atom out of scope only anchors the
     /// bonds that atoms in scope have to it.
-    #[doc(hidden)]
     pub in_scope: bool,
     /// The formal charge it has now.
-    #[doc(hidden)]
     pub charge: i8,
     /// A charge the source states, which assignment keeps.
-    #[doc(hidden)]
     pub stated_charge: Option<i8>,
 }
 
@@ -369,12 +364,9 @@ pub struct SiteAtom {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[doc(hidden)]
 pub struct SiteBond {
-    #[doc(hidden)]
     pub atoms: [usize; 2],
-    #[doc(hidden)]
     pub order: BondOrder,
     /// Whether the order is one to keep, as an order its source states is.
-    #[doc(hidden)]
     pub fixed: bool,
 }
 

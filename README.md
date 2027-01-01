@@ -49,9 +49,10 @@ Sister crates add the rest of the workspace:
 
 ## Concepts
 
-`Topology` is the foundational type: the chemistry of a system without its geometry. It stores atoms, bonds and represented stereo in flat columns indexed by `AtomIndex` and `BondIndex`, together with a hierarchy of chains and residues, read through `ChainView` and `ResidueView`, and its `Perception`, derived chemistry such as rings and aromaticity. A topology may be disconnected. Its molecules are its connected components, derived on request: `molecules()` gives `Molecule` views that borrow the topology, and `unique_molecules()` groups equal molecules, so work such as perception or partial charges is done once for a hundred waters and copied to each. Coordinates are detached from `Topology`: they live in a `Geometry`, which is where the atoms are plus the per-atom state recorded at that arrangement: `Positions`, an optional periodic cell, and geometry properties, with velocities and forces where a source records them. A `TopologyEditor` edits a topology and returns the edited one with an `EditMap` from old to new indices.
+`Topology` is the foundational type: the chemistry of a system without its geometry. It stores atoms, bonds and represented stereo in flat columns indexed by `AtomIndex` and `BondIndex`, together with a hierarchy of chains and residues, read through `ChainView` and `ResidueView`. Derived chemistry, such as rings, aromaticity and inferred hydrogens, is a separate value: `Perception::of(&topology)` computes it, and functions that need it take both. A topology may be disconnected. Its molecules are its connected components, derived on request: `molecules()` gives `Molecule` views that borrow the topology, and `unique_molecules()` groups equal molecules, so work such as perception or partial charges is done once for a hundred waters and copied to each. Coordinates are detached from `Topology`: they live in a `Geometry`, which is where the atoms are plus the per-atom state recorded at that arrangement: `Positions`, an optional periodic cell, and geometry properties, with velocities and forces where a source records them. A `TopologyEditor` edits a topology and returns the edited one with an `EditMap` from old to new indices.
 ```text
-Topology  = atoms + bonds + stereo + Hierarchy + Perception + properties
+Topology  = atoms + bonds + stereo + Hierarchy + properties
+Perception = rings, aromaticity, hydrogens and more, computed from a Topology
 Molecule  = a view of one connected component of a Topology
 Hierarchy = Chain -> Residue -> atoms
 ```
@@ -76,9 +77,27 @@ Supported formats:
 | Molfile V2000 and V3000 | yes | yes |
 | SDF, streamed record by record | yes | yes |
 | mmCIF | yes | yes |
-| PDB | yes | no |
+| PDB | yes | yes |
+| XYZ, one or many frames | yes | yes |
+| Native Kekule format | yes | yes |
+| DCD, TRR and XTC trajectories, with `kekule-traj` | yes | yes |
 
 ## Examples
+
+### First steps
+
+```rust
+use kekule::{descriptors, perception::Perception, smiles};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let aspirin = smiles::read("CC(=O)Oc1ccccc1C(=O)O")?;
+    let perception = Perception::of(&aspirin)?;
+    let formula = descriptors::molecular_formula(&aspirin, &perception)?;
+    println!("{formula} {}", smiles::write(&aspirin)?);
+    // C9H8O4 CC(=O)Oc1ccccc1C(=O)O
+    Ok(())
+}
+```
 
 ### SMILES
 

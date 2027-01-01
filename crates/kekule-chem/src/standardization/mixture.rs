@@ -109,8 +109,7 @@ pub struct Standardization {
 /// Uses the default options; [`standardize_with()`] takes others.
 ///
 /// The molecules are treated together: a proton may move between them, and
-/// the charge that neutralizing balances is that of all. The result does not
-/// depend on a perception the caller holds. Hydrogen atoms are added and removed as
+/// the charge that neutralizing balances is that of all. Hydrogen atoms are added and removed as
 /// atoms in a molecule that states all its hydrogens so, and otherwise as
 /// implicit hydrogens.
 ///

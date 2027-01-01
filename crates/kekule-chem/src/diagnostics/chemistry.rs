@@ -51,7 +51,7 @@ pub enum ChemistryErrorKind {
     Edit,
     /// Perceiving a molecule failed; the source is the perception error.
     Perception,
-    /// The operation needs a perception step that is not installed.
+    /// The operation needs a section the perception does not have.
     MissingPerception(PerceptionStep),
     /// Strict valence validation found atoms with an invalid valence state,
     /// one violation per atom.
@@ -199,7 +199,7 @@ pub enum ChemistryErrorKind {
         /// The second atom.
         b: QueryAtomId,
     },
-    /// The target has not installed a perception the query needs.
+    /// The target's perception lacks a section the query needs.
     MissingTargetPerception(QueryPerception),
     /// The target's perception cannot answer the query.
     IncompatiblePerception(QueryPerception),

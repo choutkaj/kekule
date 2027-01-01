@@ -15,9 +15,9 @@ use std::path::Path;
 const HIDDEN_ITEMS: [(&str, usize); 12] = [
     ("kekule", 5),
     ("kekule-analysis", 4),
-    ("kekule-chem", 78),
-    ("kekule-core", 212),
-    ("kekule-io", 94),
+    ("kekule-chem", 70),
+    ("kekule-core", 211),
+    ("kekule-io", 89),
     ("kekule-mm", 0),
     ("kekule-nagl", 0),
     ("kekule-native", 0),

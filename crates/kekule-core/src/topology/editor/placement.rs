@@ -30,9 +30,7 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[doc(hidden)]
 pub struct StoredCenter {
-    #[doc(hidden)]
     pub carriers: [StereoCarrier; 4],
-    #[doc(hidden)]
     pub orientation: TetrahedralOrientation,
 }
 
@@ -40,14 +38,11 @@ pub struct StoredCenter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[doc(hidden)]
 pub struct FusionEndPlan {
-    #[doc(hidden)]
     pub atom: AtomIndex,
     /// The explicit hydrogen whose stereo place the atom's new ring bond
     /// takes and which is deleted; `None` takes an implicit hydrogen's.
-    #[doc(hidden)]
     pub replaced: Option<AtomIndex>,
     /// Further explicit hydrogens the atom gives up.
-    #[doc(hidden)]
     pub removed: Vec<AtomIndex>,
 }
 
@@ -56,19 +51,14 @@ pub struct FusionEndPlan {
 #[doc(hidden)]
 pub struct FusionPlan {
     /// The atoms of the shared bond.
-    #[doc(hidden)]
     pub ends: [FusionEndPlan; 2],
     /// The shared bond and its order afterwards.
-    #[doc(hidden)]
     pub shared: BondIndex,
-    #[doc(hidden)]
     pub shared_order: BondOrder,
     /// The new atoms.
-    #[doc(hidden)]
     pub atoms: Vec<Atom>,
     /// The new bonds, between indices into `atoms`; `atoms.len() + i` names
     /// end `i`, which has exactly one new bond.
-    #[doc(hidden)]
     pub bonds: Vec<(usize, usize, BondOrder)>,
 }
 

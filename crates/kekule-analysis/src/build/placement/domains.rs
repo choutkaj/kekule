@@ -92,7 +92,7 @@ pub struct AtomDomains {
 /// atom: from its element, formal charge, radical electrons, bond orders,
 /// neighbors, and implicit hydrogens, by the rules placement applies to a
 /// draft atom. An atom whose hydrogens are inferred counts those the valence
-/// model infers from its bonds, with or without a perception.
+/// model infers from its bonds.
 /// An atom of more than six domains has no [shape](AtomDomains::shape).
 /// It reads only the atom and its neighbors.
 ///

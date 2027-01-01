@@ -50,6 +50,15 @@ macro_rules! fixed_u32_id {
             }
         }
 
+        /// The identifier at a `usize` position; fails past `u32::MAX`.
+        impl TryFrom<usize> for $name {
+            type Error = std::num::TryFromIntError;
+
+            fn try_from(index: usize) -> Result<Self, Self::Error> {
+                u32::try_from(index).map(Self)
+            }
+        }
+
         impl $crate::fixed_u32_id::FixedId for $name {
             fn new(raw: u32) -> Self {
                 Self(raw)
