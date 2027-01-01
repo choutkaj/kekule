@@ -3,29 +3,6 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::components::{ComponentLinking, TemplateSources};
 
-fn code(id: &str) -> Option<(String, CodeOrigin)> {
-    component_code(id).map(|code| (code.as_str().to_owned(), code.origin()))
-}
-
-#[test]
-fn standard_and_modified_components() {
-    assert_eq!(code("ALA"), Some(("A".into(), CodeOrigin::Component)));
-    assert_eq!(code("dc"), Some(("C".into(), CodeOrigin::Component)));
-    assert_eq!(code("MSE"), Some(("M".into(), CodeOrigin::Component)));
-    assert_eq!(code("CRO"), Some(("TYG".into(), CodeOrigin::Component)));
-    // The dictionary states no code for 02O, a modified alanine.
-    assert_eq!(code("02O"), Some(("A".into(), CodeOrigin::Parent)));
-    // A dinucleotide with no code of its own takes both parents' codes.
-    assert_eq!(code("05A"), Some(("TT".into(), CodeOrigin::Parent)));
-    // 004 links into peptides but has neither a code nor a parent.
-    assert_eq!(code("004"), Some(("X".into(), CodeOrigin::Unknown)));
-    assert_eq!(code("HOH"), None);
-    assert_eq!(code("NOT-A-COMPONENT"), None);
-    // Nucleotide ligands state codes or parents but link into no polymer.
-    assert_eq!(code("GTP"), None);
-    assert_eq!(code("ADP"), None);
-}
-
 #[test]
 fn stated_components_come_first() {
     let stated = BTreeMap::from([

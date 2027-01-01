@@ -2,7 +2,12 @@ use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
 
 use kekule_chem::perception::Perceived;
 use kekule_chem::perception::Perception;
+use kekule_core::molecule::BondOrder;
 use kekule_core::units::Length;
+use kekule_io::formats::{
+    BondEvidence, ConnectivityOptions, CoordinationReading, StructureInterpretOptions,
+    StructureInterpretation,
+};
 use kekule_io::mmcif;
 use kekule_io::mmcif::MmcifParseOptions;
 
@@ -1257,3 +1262,113 @@ fn mmcif_readers_enforce_limits_while_reading_and_match_string_parsing() {
     let error = mmcif::parse_reader([b'd', b'a', 0xff].as_slice()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Io);
 }
+
+#[test]
+fn coordination_read_as_a_dative_bond_leaves_a_backbone_atom_free_to_link() {
+    // A zinc that a `metalc` row binds to the N of glycine 2, the atom the
+    // peptide link joins.
+    let text = block(
+        &format!("{DIGLYCINE}\nZN ZN ZN B . 3.33 -0.6 0.0"),
+        "loop_\n_struct_conn.id\n_struct_conn.conn_type_id\n_struct_conn.ptnr1_label_asym_id\n_struct_conn.ptnr1_label_atom_id\n_struct_conn.ptnr1_label_seq_id\n_struct_conn.ptnr2_label_asym_id\n_struct_conn.ptnr2_label_atom_id\n_struct_conn.ptnr2_label_seq_id\nmetalc1 metalc A N 2 B ZN .\n",
+    )
+    .replace("HETATM", "ATOM");
+    let options = StructureInterpretOptions {
+        connectivity: ConnectivityOptions {
+            coordination: CoordinationReading::DativeBonds,
+            ..ConnectivityOptions::default()
+        },
+        ..StructureInterpretOptions::default()
+    };
+    let dative = mmcif::parse(&text)
+        .unwrap()
+        .interpret_with(&options)
+        .unwrap();
+    assert!(dative.provenance().coordination().is_empty());
+    assert_eq!(dative.topology().molecule_count(), 1);
+    assert_eq!(order_between(&dative, "N", "ZN"), BondOrder::Dative);
+    let links = |result: &StructureInterpretation| {
+        bonds(result)
+            .into_iter()
+            .filter(|(_, _, _, evidence)| *evidence == BondEvidence::PolymerLink)
+            .map(|(a, b, _, _)| (a, b))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(links(&dative), [("C".to_owned(), "N".to_owned())]);
+
+    // Read as a record, the zinc is a molecule of its own beside the same
+    // dipeptide.
+    let recorded = interpret(&text);
+    assert_eq!(recorded.provenance().coordination().len(), 1);
+    assert_eq!(recorded.topology().molecule_count(), 2);
+    assert_eq!(links(&recorded), links(&dative));
+}
+
+/// A minimal block whose `rows` are `type name component asym seq x y z`.
+/// Coordinates of standard residues are the dictionary's ideal ones.
+fn block(rows: &str, extra: &str) -> String {
+    records("HETATM", rows, extra)
+}
+
+/// Like [`block`]; `ATOM` records make the chain an inferred polymer.
+fn records(group: &str, rows: &str, extra: &str) -> String {
+    let mut text = format!(
+            "data_test\n{extra}\nloop_\n_atom_site.group_PDB\n_atom_site.id\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n_atom_site.label_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n"
+        );
+    for (index, row) in rows
+        .lines()
+        .map(str::trim)
+        .filter(|row| !row.is_empty())
+        .enumerate()
+    {
+        text.push_str(&format!("{group} {} {row}\n", index + 1));
+    }
+    text
+}
+
+fn interpret(text: &str) -> StructureInterpretation {
+    mmcif::parse(text).unwrap().interpret().unwrap()
+}
+
+/// Bonds by atom names, order, and evidence.
+fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, BondEvidence)> {
+    let name = |atom| {
+        result
+            .provenance()
+            .atom(atom)
+            .unwrap()
+            .atom_name()
+            .to_owned()
+    };
+    let topology = result.topology();
+    result
+        .report()
+        .bonds
+        .iter()
+        .map(|bond| {
+            let [a, b] = bond.atoms;
+            let order = topology
+                .bond_between(a, b)
+                .map(|id| topology.bond(id).unwrap().order())
+                .unwrap();
+            (name(a), name(b), order, bond.evidence.clone())
+        })
+        .collect()
+}
+
+fn order_between(result: &StructureInterpretation, a: &str, b: &str) -> BondOrder {
+    bonds(result)
+        .into_iter()
+        .find(|(left, right, _, _)| (left == a && right == b) || (left == b && right == a))
+        .unwrap()
+        .2
+}
+
+const DIGLYCINE: &str = "
+        N N GLY A 1 0.0 0.0 0.0
+        C CA GLY A 1 1.45 0.0 0.0
+        C C GLY A 1 2.0 1.4 0.0
+        O O GLY A 1 1.3 2.4 0.0
+        N N GLY A 2 3.33 1.4 0.0
+        C CA GLY A 2 4.0 2.6 0.0
+        C C GLY A 2 5.5 2.6 0.0
+        O O GLY A 2 6.1 3.6 0.0";

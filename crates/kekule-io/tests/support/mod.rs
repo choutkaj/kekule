@@ -1,6 +1,7 @@
 //! Fixture access shared by the integration test binaries.
 #![allow(dead_code)]
 
+use kekule_core::diagnostics::{DiagnosticKind, FormatStage};
 use kekule_core::molecule::Atom;
 use kekule_core::molecule::Element;
 use kekule_io::molfile;
@@ -520,4 +521,44 @@ pub(crate) fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::e
 
 pub(crate) fn carbon() -> Atom {
     Atom::new(Element::from_symbol("C").expect("carbon should be available"))
+}
+
+pub(crate) fn rdkit_rp6306_atrop_molblock() -> &'static str {
+    include_str!(
+        "../../../kekule/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/RP-6306_atrop1.mol"
+    )
+}
+
+/// The stage at which malformed input fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FailureStage {
+    Parse,
+    Interpret,
+}
+
+/// Where a malformed Molfile fails: its stage, diagnostic kind, and line.
+pub(crate) fn molfile_failure(input: &str) -> (FailureStage, DiagnosticKind, Option<usize>) {
+    let error = molfile::read_record(input).expect_err("malformed Molfile must fail");
+    match error.stage() {
+        FormatStage::Parse => (
+            FailureStage::Parse,
+            error.kind(),
+            Some(error.location().unwrap().line()),
+        ),
+        _ => (
+            FailureStage::Interpret,
+            error.kind(),
+            error.location().map(|location| location.line()),
+        ),
+    }
+}
+
+/// The one molecule of each record of an SDF file.
+pub(crate) fn read_sdf_molecules(input: &str) -> Result<Vec<Topology>, Box<dyn std::error::Error>> {
+    let records = sdf::records_with(input.as_bytes(), &sdf::SdfReadOptions::default())
+        .collect::<Result<Vec<_>, _>>()?;
+    records
+        .into_iter()
+        .map(|record| exactly_one(record.molfile.structure.topology().clone(), "SDF record"))
+        .collect::<Result<Vec<_>, _>>()
 }

@@ -1,7 +1,7 @@
 //! Stereo read from Molfile wedges, 3D tetrahedra and atropisomeric axes,
 //! and the same stereo from SMILES and from manual edits.
 
-use crate::support::read_smiles;
+use crate::support::{rdkit_rp6306_atrop_molblock, read_smiles};
 use kekule_chem::perception::Perception;
 use kekule_core::math::Point3;
 use kekule_core::molecule::ImplicitHydrogens;
@@ -12,7 +12,7 @@ use kekule_core::stereo::{
 };
 use kekule_core::structure::Positions;
 use kekule_core::structure::Structure;
-use kekule_core::topology::{AtomIndex, BondIndex, Topology};
+use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule_io::molfile;
 use kekule_io::molfile::MolfileRead;
 use std::sync::Arc;
@@ -438,4 +438,137 @@ fn molfile_wedges_use_drawing_geometry_for_hydrogen_and_lone_pair_carriers() {
             assert_eq!(assigned.assigned[0].descriptor, expected, "{source}");
         }
     }
+}
+
+#[test]
+fn molfile_writers_project_tetrahedral_stereo_independent_of_bond_endpoint_storage() {
+    let molecule = canonical_tetrahedral_molecule();
+    let reversed = reverse_bond_endpoint_storage(&molecule);
+    let expected = molecule
+        .stereo_elements()
+        .next()
+        .expect("canonical tetrahedral element")
+        .1
+        .clone();
+
+    for molecule in [&molecule, &reversed] {
+        let before = molecule.clone();
+        let structure = tetrahedral_drawing(molecule);
+        for written in [
+            molfile::write_with(
+                &structure,
+                &molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V2000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
+            )
+            .expect("V2000 projects tetrahedral stereo")
+            .0,
+            molfile::write_with(
+                &structure,
+                &molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V3000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
+            )
+            .expect("V3000 projects tetrahedral stereo")
+            .0,
+        ] {
+            let (reparsed, report) =
+                read_molfile_with_report(&written).expect("projected tetrahedral stereo reparses");
+            assert_eq!(report.created_stereo_elements.len(), 1);
+            let actual = reparsed
+                .stereo_element(report.created_stereo_elements[0])
+                .expect("reparsed tetrahedral element");
+            assert_eq!(actual.kind, expected.kind);
+        }
+        assert_eq!(*molecule, before);
+    }
+}
+
+#[test]
+fn geometry_free_molfile_writers_reject_axis_stereo_without_mutating_the_molecule() {
+    let (molecule, report) = read_molfile_with_report(rdkit_rp6306_atrop_molblock())
+        .expect("RDKit atropisomer fixture interprets");
+    let expected = molecule
+        .stereo_element(report.created_stereo_elements[0])
+        .expect("canonical axis element");
+    let axis = match &expected.kind {
+        StereoElementKind::Axis(stereo) => stereo.axis,
+        other => panic!("expected canonical axis stereo, found {other:?}"),
+    };
+    let reversed = reverse_bond_endpoint_storage_except(&molecule, &[axis]);
+
+    for molecule in [&molecule, &reversed] {
+        let before = molecule.clone();
+        assert!(molfile::write_with(
+            molecule,
+            &molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            }
+        )
+        .is_err());
+        assert!(molfile::write_with(
+            molecule,
+            &molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V3000,
+                ..molfile::MolfileWriteOptions::default()
+            }
+        )
+        .is_err());
+        assert_eq!(*molecule, before);
+    }
+}
+
+fn canonical_tetrahedral_molecule() -> Topology {
+    let (mut molecule, center, carriers, _) = tetrahedral_marked_graph();
+    molecule
+        .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
+            TetrahedralStereo {
+                center,
+                carriers: carriers
+                    .into_iter()
+                    .map(StereoCarrier::Atom)
+                    .collect::<Vec<_>>()
+                    .try_into()
+                    .unwrap(),
+                orientation: Some(TetrahedralOrientation::CounterClockwise),
+            },
+        )))
+        .expect("canonical tetrahedral element");
+    molecule.finish().expect("tetrahedral molecule publishes").0
+}
+
+fn reverse_bond_endpoint_storage(molecule: &Topology) -> Topology {
+    reverse_bond_endpoint_storage_except(molecule, &[])
+}
+
+fn reverse_bond_endpoint_storage_except(molecule: &Topology, excluded: &[BondIndex]) -> Topology {
+    let mut editor = molecule.edit();
+    for (id, _) in molecule.bonds() {
+        if excluded.contains(&id) {
+            continue;
+        }
+        editor.reverse_bond_storage(id);
+    }
+    editor.into_unchecked()
+}
+
+fn tetrahedral_marked_graph() -> (TopologyEditor, AtomIndex, Vec<AtomIndex>, BondIndex) {
+    let mut mol = TopologyEditor::new();
+    let center = mol.add_atom(carbon()).expect("atom identifier capacity");
+    let carriers = ["F", "Cl", "Br", "I"]
+        .into_iter()
+        .map(element_atom)
+        .map(|atom| mol.add_atom(atom).expect("atom identifier capacity"))
+        .collect::<Vec<_>>();
+    let mut bonds = Vec::new();
+    for carrier in &carriers {
+        bonds.push(
+            mol.add_bond(center, *carrier, BondOrder::Single)
+                .expect("tetrahedral carrier bond"),
+        );
+    }
+    (mol, center, carriers, bonds[0])
 }

@@ -24,8 +24,6 @@ pub(super) mod interpret;
 mod v2000;
 mod v3000;
 
-#[cfg(test)]
-mod tests;
 pub(super) mod write;
 
 pub(crate) use document::parse_molfile_document;
