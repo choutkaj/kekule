@@ -1,6 +1,7 @@
 use super::*;
 use crate::trajectory::reason::Reason;
-use kekule_core::diagnostics::StatePolicies;
+use kekule_chem::perception::Perception;
+use kekule_core::diagnostics::{StatePolicies, TopologyMismatch};
 use kekule_core::units::Length;
 use kekule_io::xyz::XyzFrameWriter;
 
@@ -37,29 +38,48 @@ impl<W> fmt::Debug for XyzWriter<W> {
 impl<W: Write> XyzWriter<W> {
     /// A writer of `topology` frames to `writer`. Nothing is written until the first frame.
     ///
-    /// Uses the default options; [`Self::new_with`] takes others.
+    /// Uses the default options and no perception; [`Self::new_with`] takes
+    /// both.
     ///
     /// # Errors
     ///
     /// Returns [`TrajectoryIoErrorKind::Unsupported`] for a topology without
     /// atoms.
     pub fn new(writer: W, topology: impl Into<Arc<Topology>>) -> Result<Self, TrajectoryIoError> {
-        Self::new_with(writer, topology, &Default::default())
+        Self::new_with(writer, topology, None, &Default::default())
     }
 
-    /// [`Self::new`] under `options`.
+    /// [`Self::new`] under `options`, with a perception of `topology`.
+    ///
+    /// [`Self::report`] reads inferred hydrogen counts from `perception`
+    /// when given, as
+    /// [`XyzSource::perception`](kekule_io::xyz::XyzSource::perception) does:
+    /// it counts in [`WriteOmission::ImplicitHydrogens`] only the atoms that
+    /// have hydrogens. Without one, an inferred count is unknown and every
+    /// atom with one is counted. The text written is the same either way.
     ///
     /// # Errors
     ///
-    /// As [`Self::new`].
+    /// Returns [`TrajectoryIoErrorKind::Unsupported`] for a topology without
+    /// atoms, and [`TrajectoryIoErrorKind::InvalidFrame`] for options the
+    /// XYZ writer refuses, such as a comment with a line break, and for a
+    /// `perception` computed for another topology layout, with
+    /// [`TopologyMismatch::Perception`] as its source.
     pub fn new_with(
         writer: W,
         topology: impl Into<Arc<Topology>>,
+        perception: Option<&Perception>,
         options: &TrajectoryWriteOptions,
     ) -> Result<Self, TrajectoryIoError> {
         let options = options.clone();
         let source_label = options.stream_label(FORMAT);
-        Self::open(writer, topology.into(), options.xyz_options, source_label)
+        Self::open(
+            writer,
+            topology.into(),
+            perception,
+            options.xyz_options,
+            source_label,
+        )
     }
 
     /// Opens the writer like [`Self::new`] with the format options and
@@ -67,21 +87,30 @@ impl<W: Write> XyzWriter<W> {
     pub(crate) fn open(
         writer: W,
         topology: Arc<Topology>,
+        perception: Option<&Perception>,
         options: XyzWriteOptions,
         source_label: String,
     ) -> Result<Self, TrajectoryIoError> {
         require_atoms(FORMAT, topology.atom_count(), &source_label)?;
-        let frames = XyzFrameWriter::new(Arc::clone(&topology), &options.clone(), None).map_err(
-            |error| {
-                codec_context(
+        let frames =
+            XyzFrameWriter::new(Arc::clone(&topology), &options, perception).map_err(|error| {
+                // A perception of another topology is the cause the
+                // structure writer's error keeps; it stays the cause.
+                let mismatch = std::error::Error::source(&error)
+                    .and_then(|source| source.downcast_ref::<TopologyMismatch>())
+                    .copied();
+                let error = codec_context(
                     TrajectoryIoErrorKind::InvalidFrame,
                     TrajectoryIoOperation::Open,
                     Some(FORMAT),
                     &source_label,
                     Reason::owned(error.to_string()),
-                )
-            },
-        )?;
+                );
+                match mismatch {
+                    Some(mismatch) => error.with_source(mismatch),
+                    None => error,
+                }
+            })?;
         Ok(Self {
             writer,
             options,
@@ -100,6 +129,13 @@ impl<W: Write> XyzWriter<W> {
     /// [`XyzWriteOptions::geometry_metadata`], and
     /// [`XyzWriteOptions::properties`], counted over every frame written.
     /// The writer writes the same text whatever it reports.
+    ///
+    /// Inferred hydrogen counts are read from the perception given to
+    /// [`Self::new_with`], which reports them as perceived. Without one, as for
+    /// the writers of the format-agnostic entry points such as
+    /// [`write_structure_set`](crate::io::write_structure_set), which take
+    /// none, an inferred count is unknown and every atom with one is counted
+    /// in [`WriteOmission::ImplicitHydrogens`].
     pub fn report(&self) -> &WriteReport {
         &self.report
     }

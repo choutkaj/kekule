@@ -50,7 +50,8 @@ impl ParameterizedTopology {
     /// use kekule::{math::Point3, smiles, structure::{Structure, Positions}};
     /// use kekule_mm::MmPotential;
     /// use kekule_mm::openff::{ChargeMethod, ForceField};
-    /// use kekule_potentials::{ComponentKey, Potential};
+    /// use kekule_potentials::names::components;
+    /// use kekule_potentials::Potential;
     ///
     /// let force_field = ForceField::from_offxml(
     ///     r#"<SMIRNOFF version="0.3" aromaticity_model="OEAroModel_MDL">
@@ -85,10 +86,10 @@ impl ParameterizedTopology {
     /// // k / 2 * (r - length)^2 with r - length = 1 nm. Converting units while
     /// // compiling the OFFXML may round k by an ulp, so read back the stored value.
     /// let k = parameters.bonds()[0].parameter().k();
-    /// assert_eq!(energy.component(&ComponentKey::BONDS).unwrap().as_kj_per_mol(), k / 2.0);
-    /// assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().as_kj_per_mol(), 0.0);
+    /// assert_eq!(energy.component(components::BONDS).unwrap().as_kj_per_mol(), k / 2.0);
+    /// assert_eq!(energy.component(components::VAN_DER_WAALS).unwrap().as_kj_per_mol(), 0.0);
     /// assert_eq!(energy.total().as_kj_per_mol(), k / 2.0);
-    /// assert_eq!(potential.component_keys().len(), 6);
+    /// assert_eq!(potential.component_names().len(), 6);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn to_mm_system(&self) -> Result<MmSystem, ForceFieldError> {

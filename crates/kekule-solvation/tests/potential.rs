@@ -8,10 +8,10 @@ use common::{assert_close, charges, combined, golden, norm, structure, Golden};
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::topology::{AtomIndex, Topology};
-use kekule_potentials::{
-    ComponentKey, EvaluationErrorKind, Potential, SingularGeometry, Sum, TermKey, Workspace,
-};
-use kekule_solvation::{AlpbOptions, AlpbParameters, AlpbPotential};
+use kekule_mm::MmPotential;
+use kekule_potentials::names::terms;
+use kekule_potentials::{EvaluationErrorKind, Potential, SingularGeometry, Sum, Workspace};
+use kekule_solvation::{AlpbOptions, AlpbParameters, AlpbPotential, GbsaPotential};
 
 fn find(id: &str) -> &'static Golden {
     golden().iter().find(|golden| golden.id == id).unwrap()
@@ -36,26 +36,25 @@ fn total(potential: &AlpbPotential, topology: &Arc<Topology>, points: Vec<Point3
 fn components_have_their_keys_and_sum_to_the_total() {
     let (potential, structure) = ion().prepare();
     let view = structure.as_structure_view();
-    let keys = [
+    let names = [
         "alpb.generalized_born",
         "alpb.shape",
         "alpb.surface_tension",
         "alpb.charge_surface",
         "alpb.shift",
     ];
-    let found: Vec<_> = potential.component_keys().iter().collect();
-    assert_eq!(found.iter().map(|k| k.as_str()).collect::<Vec<_>>(), keys);
+    assert_eq!(potential.component_names(), names);
     let evaluation = potential.evaluate(view).unwrap();
     let components = potential.evaluate_components(view).unwrap();
     let mut sum = vec![Vector3::zero(); structure.atom_count()];
     for (component, expected) in components.iter().zip(evaluation.energy().components()) {
-        assert_eq!(component.key(), &expected.key);
+        assert_eq!(component.name(), expected.name);
         assert_eq!(component.energy(), expected.energy);
         for (sum, &g) in sum.iter_mut().zip(component.gradient()) {
             *sum += g;
         }
     }
-    assert_eq!(components.len(), keys.len());
+    assert_eq!(components.len(), names.len());
     let gradient = evaluation.gradient();
     let difference: Vec<Vector3> = sum.iter().zip(gradient).map(|(&a, &b)| a - b).collect();
     assert!(norm(&difference) < 1e-12 * norm(gradient));
@@ -143,17 +142,16 @@ fn copies_form_one_solute() {
     let structure = structure(&topology, points);
     let energy = potential.energy(structure.as_structure_view()).unwrap();
     for (component, &single) in energy.components().iter().zip(&golden.energies) {
-        let copies = if component.key == AlpbPotential::SHIFT {
+        let copies = if component.name == AlpbPotential::SHIFT {
             1.0
         } else {
             2.0
         };
-        let what = component.key.to_string();
         assert_close(
             component.energy.as_kj_per_mol(),
             copies * single,
             1e-8,
-            &what,
+            component.name,
         );
     }
 }
@@ -179,13 +177,13 @@ fn large_solutes_agree_with_their_parts() {
     let potential = AlpbPotential::new_with(&charges, &AlpbParameters::ash(), &options).unwrap();
     let structure = structure(&topology, points.collect());
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
-    let surface = |key: &ComponentKey| evaluation.energy().component(key).unwrap().as_kj_per_mol();
-    for (key, single) in [
+    let surface = |name: &str| evaluation.energy().component(name).unwrap().as_kj_per_mol();
+    for (name, single) in [
         (AlpbPotential::GENERALIZED_BORN, golden.energies[0]),
         (AlpbPotential::SURFACE_TENSION, golden.energies[2]),
         (AlpbPotential::CHARGE_SURFACE, golden.energies[3]),
     ] {
-        assert_close(surface(&key), copies as f64 * single, 1e-7, key.as_str());
+        assert_close(surface(name), copies as f64 * single, 1e-7, name);
     }
     let (single, alone) = golden.prepare();
     let expected = single.evaluate(alone.as_structure_view()).unwrap();
@@ -202,11 +200,52 @@ fn sums_with_another_potential_keep_the_components() {
     let (potential, structure) = golden.prepare();
     let expected = potential.energy(structure.as_structure_view()).unwrap();
     let sum = Sum::builder(potential.shared_topology())
-        .with_part(ComponentKey::from_static("test.solvent"), potential)
+        .with_part("test.solvent", potential)
         .build()
         .unwrap();
     let found = sum.energy(structure.as_structure_view()).unwrap();
     assert_eq!(found, expected);
+}
+
+/// Force-field and solvent component names differ, so an MM potential sums
+/// with either solvent model without prefixes: the sum lists the parts'
+/// components in part order.
+#[test]
+fn force_field_and_solvent_sums_concatenate_the_parts_components() {
+    let golden = ion();
+    let topology = golden.topology();
+    let structure = structure(&topology, golden.points.clone());
+    let view = structure.as_structure_view();
+    let charges = charges(&topology, golden.charges.clone(), "test.stored");
+    let system = kekule_mm::uff::parameterize(view)
+        .unwrap()
+        .to_mm_system()
+        .unwrap()
+        .with_electrostatics(golden.charges.clone())
+        .unwrap();
+    let mm = MmPotential::new(system);
+    assert_eq!(mm.component_names().len(), 6);
+    let options = AlpbOptions {
+        any_charge_model: true,
+    };
+    let alpb = AlpbPotential::new_with(&charges, &AlpbParameters::ash(), &options).unwrap();
+    let gbsa = GbsaPotential::new(&charges).unwrap();
+    let solvents: [Arc<dyn Potential>; 2] = [Arc::new(alpb), Arc::new(gbsa)];
+    for solvent in solvents {
+        let sum = Sum::builder(Arc::clone(&topology))
+            .with_part("test.mm", mm.clone())
+            .with_part("test.solvent", Arc::clone(&solvent))
+            .build()
+            .unwrap();
+        let expected: Vec<&str> = (mm.component_names().iter())
+            .chain(solvent.component_names())
+            .copied()
+            .collect();
+        assert_eq!(sum.component_names(), expected);
+        let energy = sum.energy(view).unwrap();
+        let names: Vec<&str> = energy.components().iter().map(|c| c.name).collect();
+        assert_eq!(names, expected);
+    }
 }
 
 #[test]
@@ -233,7 +272,7 @@ fn unsupported_structures_are_rejected() {
         .map_err(|error| error.kind().clone())
     {
         Err(EvaluationErrorKind::InvalidGeometry { term, atoms, kind }) => {
-            assert_eq!(term, TermKey::SOLVATION);
+            assert_eq!(term, terms::SOLVATION);
             assert_eq!(atoms, [atom(1), atom(3)]);
             assert!(matches!(kind, SingularGeometry::CoincidentAtoms));
         }

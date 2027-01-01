@@ -5,8 +5,8 @@
 //! and optionally further columns ([`AtomLine`]). Blank lines may follow the
 //! last frame, and nothing else may follow them. [`read_frame`] reads one
 //! frame from a reader's [`FrameLines`] into its [`FrameSink`], so each
-//! reader applies its own limits and errors while every reader of XYZ, the
-//! document parser of [`crate::xyz`] and the trajectory readers of
+//! reader applies its own limits and errors while every reader of XYZ,
+//! [`read`](crate::xyz::read) of one frame and the trajectory readers of
 //! `kekule-traj`, accepts and rejects the same text. [`XyzFault`] words each
 //! fault once for all of them.
 //!
@@ -55,13 +55,13 @@
 //! assert!(!frame::read_frame(&mut lines, &mut positions)?);
 //! # Ok::<(), String>(())
 //! ```
-// The XYZ frame grammar that the document parser and the trajectory
+// The XYZ frame grammar that the structure reader and the trajectory
 // readers of `kekule-traj` share; `crate::xyz::frame` documents it.
 use kekule_core::math::Point3;
 use kekule_core::molecule::Element;
 use std::fmt;
 
-/// An XYZ fault, worded once for every reader. The document parser places
+/// An XYZ fault, worded once for every reader. The structure reader places
 /// it by its error's location, a trajectory reader by the atom line within
 /// the frame, which [`Self::at`] or [`Self::in_frame`] adds.
 #[derive(Debug, Clone, PartialEq, Eq)]

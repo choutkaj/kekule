@@ -11,7 +11,8 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::Structure;
 use kekule::topology::AtomIndex;
 use kekule_nagl::NaglModel;
-use kekule_potentials::{EvaluationErrorKind, Potential, SingularGeometry, TermKey, Workspace};
+use kekule_potentials::names::terms;
+use kekule_potentials::{EvaluationErrorKind, Potential, SingularGeometry, Workspace};
 use kekule_solvation::{GbsaPotential, SolvationError, SolvationErrorKind};
 use serde_json::Value;
 
@@ -53,11 +54,15 @@ fn energies_and_gradients_match_openmm() {
         assert_eq!(reference["id"], **id);
         let (potential, structure) = prepare(golden);
         let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
-        for (key, name) in [
+        for (component, name) in [
             (GbsaPotential::GENERALIZED_BORN, "generalized_born"),
             (GbsaPotential::SURFACE, "surface"),
         ] {
-            let found = evaluation.energy().component(&key).unwrap().as_kj_per_mol();
+            let found = evaluation
+                .energy()
+                .component(component)
+                .unwrap()
+                .as_kj_per_mol();
             let expected = reference["energies_kj_per_mol"][name].as_f64().unwrap();
             assert_close(found, expected, TOLERANCE, &format!("{id} {name}"));
         }
@@ -98,7 +103,7 @@ fn charges_of_every_model_are_accepted() {
         let potential = GbsaPotential::new(&charges).unwrap();
         potential.energy(structure.as_structure_view()).unwrap()
     });
-    let part = |i: usize, key| energies[i].component(&key).unwrap().as_kj_per_mol();
+    let part = |i: usize, name: &str| energies[i].component(name).unwrap().as_kj_per_mol();
     for i in 0..3 {
         assert!(part(i, GbsaPotential::GENERALIZED_BORN) < 0.0);
     }
@@ -152,7 +157,7 @@ fn a_lone_ion_has_the_born_energy() {
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
     let polar = evaluation
         .energy()
-        .component(&GbsaPotential::GENERALIZED_BORN);
+        .component(GbsaPotential::GENERALIZED_BORN);
     let expected = -0.5 * 138.935_457_644 * (1.0 - 1.0 / 78.5) * 4.0 / (0.139 - 0.009);
     assert_close(polar.unwrap().as_kj_per_mol(), expected, 1e-9, "Zn+2");
     assert_eq!(evaluation.gradient(), [Vector3::zero()]);
@@ -208,8 +213,8 @@ fn components_sum_to_the_total_on_every_route() {
         assert_eq!(workspace.gradient(), evaluation.gradient());
     }
     let components = potential.evaluate_components(view).unwrap();
-    let keys: Vec<_> = components.iter().map(|c| c.key().as_str()).collect();
-    assert_eq!(keys, ["gbsa.generalized_born", "gbsa.surface"]);
+    let names: Vec<_> = components.iter().map(|c| c.name()).collect();
+    assert_eq!(names, ["gbsa.generalized_born", "gbsa.surface"]);
     let mut sum = vec![Vector3::zero(); structure.atom_count()];
     for (component, expected) in components.iter().zip(evaluation.energy().components()) {
         assert_eq!(component.energy(), expected.energy);
@@ -265,7 +270,7 @@ fn unsupported_structures_are_rejected() {
         .map_err(|error| error.kind().clone())
     {
         Err(EvaluationErrorKind::InvalidGeometry { term, atoms, kind }) => {
-            assert_eq!(term, TermKey::SOLVATION);
+            assert_eq!(term, terms::SOLVATION);
             assert_eq!(atoms, [at(1), at(3)]);
             assert!(matches!(kind, SingularGeometry::CoincidentAtoms));
         }

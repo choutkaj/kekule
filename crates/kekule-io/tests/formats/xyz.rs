@@ -1,14 +1,10 @@
 use kekule_core::diagnostics::{
     DiagnosticKind, Format, FormatErrorDetail, FormatStage, Severity, SourceLocation,
 };
-use kekule_core::math::Point3;
 use kekule_core::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule_core::topology::AtomIndex;
 use kekule_core::units::{Length, LengthUnit};
-use kekule_io::xyz::{
-    self, XyzFrameSelection, XyzRead, XyzReadOptions, XyzStructureSetInterpretOptions,
-    XyzWriteOptions,
-};
+use kekule_io::xyz::{self, XyzFrameSelection, XyzRead, XyzReadOptions, XyzWriteOptions};
 
 use crate::support::{issue_containing, issue_messages};
 
@@ -251,86 +247,6 @@ fn frame_selection_follows_the_request() {
 }
 
 #[test]
-fn frames_of_the_same_connectivity_form_a_structure_set() {
-    let stretched = "3\nstretched\nO 0 0 0\nH 1.0 0 0\nH -0.25 0.95 0\n";
-    let document = xyz::parse(&format!("{WATER}{stretched}")).unwrap();
-    let interpretation = document.interpret_structure_set().unwrap();
-    let set = interpretation.structure_set();
-    assert_eq!(set.len(), 2);
-    assert_eq!(interpretation.reports().len(), 2);
-    assert_eq!(interpretation.reports()[1].comment, "stretched");
-    let x = set.get(1).unwrap().positions().get(1).unwrap();
-    assert!((x.scaled(Length::from_nm(1.0).as_angstrom()).x - 1.0).abs() < 1e-12);
-    // An XYZ file states no time or step; each frame's coordinates are its
-    // geometry's.
-    assert!(set
-        .iter()
-        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
-    assert_eq!(set.topology().atom_count(), 3);
-    assert_eq!(set.topology().bond_count(), 2);
-    let frames = [
-        [[0.0, 0.0, 0.0], [0.957, 0.0, 0.0], [-0.24, 0.927, 0.0]],
-        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [-0.25, 0.95, 0.0]],
-    ];
-    for (geometry, frame) in set.iter().zip(frames) {
-        assert_points(geometry.positions(), frame);
-    }
-
-    let selected = document
-        .interpret_structure_set_with(&XyzStructureSetInterpretOptions {
-            frames: Some(vec![1]),
-            ..XyzStructureSetInterpretOptions::default()
-        })
-        .unwrap();
-    assert_eq!(selected.reports()[0].frame, 1);
-    assert_eq!(selected.reports()[0].comment, "stretched");
-    assert_eq!(selected.structure_set().len(), 1);
-    assert_points(
-        selected.structure_set().get(0).unwrap().positions(),
-        frames[1],
-    );
-    assert!(document
-        .interpret_structure_set_with(&XyzStructureSetInterpretOptions {
-            frames: Some(Vec::new()),
-            ..XyzStructureSetInterpretOptions::default()
-        })
-        .is_err());
-    let error = document
-        .interpret_structure_set_with(&XyzStructureSetInterpretOptions {
-            frames: Some(vec![0, 0]),
-            ..XyzStructureSetInterpretOptions::default()
-        })
-        .unwrap_err();
-    assert!(matches!(
-        error.detail(),
-        Some(FormatErrorDetail::DuplicateRequestedModel { .. })
-    ));
-}
-
-#[test]
-fn frames_that_disagree_fail_the_structure_set() {
-    let dissociated = "3\n\nO 0 0 0\nH 0.957 0 0\nH -2.4 9.3 0\n";
-    let document = xyz::parse(&format!("{WATER}{dissociated}")).unwrap();
-    let error = document.interpret_structure_set().unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
-    assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::InconsistentTopology {
-            model_id: "1".into()
-        })
-    );
-    let other_atoms = "3\n\nS 0 0 0\nH 0.957 0 0\nH -0.24 0.927 0\n";
-    let document = xyz::parse(&format!("{WATER}{other_atoms}")).unwrap();
-    let error = document.interpret_structure_set().unwrap_err();
-    assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::InconsistentAtomSet {
-            model_id: "1".into()
-        })
-    );
-}
-
-#[test]
 fn length_units_scale_bond_inference() {
     let bohr = "2\n\nH 0 0 0\nH 1.4 0 0\n";
     let interpretation = interpret(
@@ -409,27 +325,27 @@ fn water_boxes_partition_into_molecules() {
 }
 
 #[test]
-fn later_frames_keep_element_errors_and_locate_mismatches() {
-    // An invalid element in a later frame fails as it would in the first.
-    let document = xyz::parse(&format!("{WATER}3\n\nXx 0 0 0\nH 1 0 0\nH 0 1 0\n")).unwrap();
-    let error = document.interpret_structure_set().unwrap_err();
+fn later_frames_keep_element_errors() {
+    // An invalid element in a later frame fails as it would in the first
+    // when that frame is read, and is not interpreted when another is.
+    let text = format!("{WATER}3\n\nXx 0 0 0\nH 1 0 0\nH 0 1 0\n");
+    let error = interpret_error(
+        &text,
+        XyzReadOptions {
+            frame: XyzFrameSelection::Index(1),
+            ..XyzReadOptions::default()
+        },
+    );
     assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
     assert_eq!(error.location().unwrap().line(), 8);
-    // Mismatches name the frame's count line.
-    let document = xyz::parse(&format!(
-        "{WATER}3\n\nS 0 0 0\nH 0.957 0 0\nH -0.24 0.927 0\n"
-    ))
-    .unwrap();
-    let error = document.interpret_structure_set().unwrap_err();
-    assert_eq!(error.location().unwrap().line(), 6);
-    let document =
-        xyz::parse(&format!("{WATER}3\n\nO 0 0 0\nH 0.957 0 0\nH -2.4 9.3 0\n")).unwrap();
-    let error = document.interpret_structure_set().unwrap_err();
-    assert!(matches!(
-        error.detail(),
-        Some(FormatErrorDetail::InconsistentTopology { .. })
-    ));
-    assert_eq!(error.location().unwrap().line(), 6);
+    let first = interpret(
+        &text,
+        XyzReadOptions {
+            frame: XyzFrameSelection::First,
+            ..XyzReadOptions::default()
+        },
+    );
+    assert_eq!((first.frame, first.comment.as_str()), (0, "water"));
 }
 
 #[test]
@@ -509,169 +425,6 @@ fn omitting_implicit_hydrogens_still_rejects_other_chemistry() {
     assert!(error.message().contains("isotope"), "{error}");
 }
 
-fn water_atoms(stretch: f64) -> Vec<xyz::XyzAtom> {
-    vec![
-        xyz::XyzAtom::new(Element::O, Point3::new(0.0, 0.0, 0.0)),
-        xyz::XyzAtom::new(Element::H, Point3::new(stretch, 0.0, 0.0)),
-        xyz::XyzAtom::new(Element::H, Point3::new(-0.240, 0.927, 0.0)),
-    ]
-}
-
-#[test]
-fn documents_built_from_atoms_interpret_as_parsed_files() {
-    let built = xyz::XyzDocument::new(vec![xyz::XyzFrame::new("water", water_atoms(0.957))]);
-    let parsed = xyz::parse(WATER).unwrap();
-    assert_eq!(built.frames()[0].atoms()[1].element(), "H");
-    assert_eq!(built.frames()[0].atoms()[1].extra(), None);
-    let from_atoms = built.interpret_structure_set().unwrap();
-    let from_text = parsed.interpret_structure_set().unwrap();
-    assert_eq!(from_atoms.reports(), from_text.reports());
-    assert_eq!(from_atoms.topology().bond_count(), 2);
-    for row in 0..3 {
-        let atoms = from_atoms.topology().atom(index(row)).unwrap();
-        let text = from_text.topology().atom(index(row)).unwrap();
-        assert_eq!(atoms.element(), text.element());
-    }
-    assert_eq!(
-        from_atoms.structure_set().get(0).unwrap().positions(),
-        from_text.structure_set().get(0).unwrap().positions()
-    );
-    // Reading the text gives the frame's report and structure.
-    let read = xyz::read_record(WATER).unwrap();
-    let [report] = from_atoms.reports() else {
-        panic!("one frame")
-    };
-    assert_eq!(
-        (
-            read.frame,
-            &read.comment,
-            &read.inferred_bonds,
-            &read.bond_orders,
-            &read.issues
-        ),
-        (
-            report.frame,
-            &report.comment,
-            &report.inferred_bonds,
-            &report.bond_orders,
-            &report.issues
-        )
-    );
-    assert_eq!(read.structure.topology(), from_atoms.topology());
-    assert_eq!(
-        read.structure.positions(),
-        from_atoms.structure_set().get(0).unwrap().positions()
-    );
-
-    let stretched = "3\nstretched\nO 0 0 0\nH 1.0 0 0\nH -0.240 0.927 0\n";
-    let built = xyz::XyzDocument::new(vec![
-        xyz::XyzFrame::new("water", water_atoms(0.957)),
-        xyz::XyzFrame::new("stretched", water_atoms(1.0)),
-    ]);
-    let parsed = xyz::parse(&format!("{WATER}{stretched}")).unwrap();
-    let from_atoms = built.interpret_structure_set().unwrap();
-    let from_text = parsed.interpret_structure_set().unwrap();
-    assert_eq!(from_atoms.reports(), from_text.reports());
-    assert_eq!(from_atoms.structure_set().len(), 2);
-    for geometry in 0..2 {
-        assert_eq!(
-            from_atoms
-                .structure_set()
-                .get(geometry)
-                .unwrap()
-                .positions(),
-            from_text.structure_set().get(geometry).unwrap().positions()
-        );
-    }
-    for interpretation in [&from_atoms, &from_text] {
-        let set = interpretation.structure_set();
-        assert!(set
-            .iter()
-            .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
-        assert_eq!(set.topology().bond_count(), 2);
-        assert_points(
-            set.get(1).unwrap().positions(),
-            [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [-0.24, 0.927, 0.0]],
-        );
-    }
-}
-
-#[test]
-fn built_atoms_and_frames_are_located_by_position_and_parsed_ones_keep_lines() {
-    let parsed = xyz::parse(WATER).unwrap();
-    let parsed_frame = parsed.frames()[0].clone();
-    let lone = xyz::XyzAtom::new(Element::HE, Point3::new(0.0, 0.0, 0.0));
-    assert_eq!(lone.location().line(), 1);
-    let mut atoms = vec![lone];
-    atoms.extend(parsed_frame.atoms().iter().cloned());
-    let mixed = xyz::XyzFrame::new("", atoms);
-    let lines = mixed
-        .atoms()
-        .iter()
-        .map(|atom| atom.location().line())
-        .collect::<Vec<_>>();
-    assert_eq!(lines, [1, 3, 4, 5]);
-    assert_eq!(mixed.location().line(), 1);
-    let document = xyz::XyzDocument::new(vec![
-        parsed_frame,
-        mixed,
-        xyz::XyzFrame::new("", water_atoms(0.957)),
-    ]);
-    let lines = document
-        .frames()
-        .iter()
-        .map(|frame| frame.location().line())
-        .collect::<Vec<_>>();
-    assert_eq!(lines, [1, 2, 3]);
-}
-
-#[test]
-fn built_documents_fail_as_parsing_would_reject_them() {
-    for (position, line) in [
-        (Point3::new(0.0, f64::NAN, 0.0), 3),
-        (Point3::new(f64::INFINITY, 0.0, 0.0), 3),
-        (Point3::new(0.0, 0.0, 2.0e15), 3),
-    ] {
-        let mut atoms = water_atoms(0.957);
-        atoms[2] = xyz::XyzAtom::new(Element::H, position);
-        let error = xyz::XyzDocument::new(vec![xyz::XyzFrame::new("", atoms)])
-            .interpret_structure_set()
-            .unwrap_err();
-        assert_eq!(error.kind(), DiagnosticKind::InvalidValue, "{position:?}");
-        assert_eq!(error.location().map(|at| at.line()), Some(line));
-        assert!(matches!(
-            error.detail(),
-            Some(FormatErrorDetail::Model { model_id }) if model_id == "0"
-        ));
-    }
-
-    let document = xyz::XyzDocument::new(vec![
-        xyz::XyzFrame::new("", water_atoms(0.957)),
-        xyz::XyzFrame::new("", Vec::new()),
-    ]);
-    let error = document
-        .interpret_structure_set_with(&XyzStructureSetInterpretOptions {
-            frames: Some(vec![1]),
-            ..XyzStructureSetInterpretOptions::default()
-        })
-        .unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
-    assert_eq!(error.location().map(|at| at.line()), Some(2));
-    let error = document.interpret_structure_set().unwrap_err();
-    assert!(matches!(
-        error.detail(),
-        Some(FormatErrorDetail::InconsistentAtomSet { model_id }) if model_id == "1"
-    ));
-
-    let error = xyz::XyzDocument::new(Vec::new())
-        .interpret_structure_set()
-        .unwrap_err();
-    assert!(matches!(
-        error.detail(),
-        Some(FormatErrorDetail::NoCoordinateModels)
-    ));
-}
-
 #[test]
 fn a_structure_writes_as_one_frame_under_the_set_rules() {
     use kekule_core::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission};
@@ -737,9 +490,9 @@ fn a_structure_writes_as_one_frame_under_the_set_rules() {
 
 /// Asserts that `positions` are the decimal coordinates `expected` of an XYZ
 /// file, in angstroms, up to the rounding of their storage in nanometres.
-fn assert_points(positions: &kekule_core::structure::Positions, expected: [[f64; 3]; 3]) {
+fn assert_points(positions: &kekule_core::structure::Positions, expected: &[[f64; 3]]) {
     assert_eq!(positions.len(), expected.len());
-    for (index, expected) in expected.into_iter().enumerate() {
+    for (index, &expected) in expected.iter().enumerate() {
         let point = positions
             .get(index)
             .unwrap()
@@ -889,167 +642,98 @@ fn long_metal_carbon_contacts_are_reported_unbonded() {
     assert_eq!(report.issues[1].atoms(), [index(0), index(1)]);
 }
 
-/// A reader that counts the bytes taken from it.
-struct Counting<'a> {
-    bytes: &'a [u8],
-    taken: std::rc::Rc<std::cell::Cell<usize>>,
-}
-
-impl std::io::Read for Counting<'_> {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        let read = std::io::Read::read(&mut self.bytes, buffer)?;
-        self.taken.set(self.taken.get() + read);
-        Ok(read)
-    }
-}
-
 #[test]
-fn the_first_frame_streams_without_the_rest_of_the_input() {
-    // A complete frame, a frame cut short, and a long tail.
-    let first = "1\nhelium\nHe 0 0 0\n";
-    let text = format!("{first}2\n\nHe 0 0 0\n{}", "x".repeat(1 << 20));
-    let taken = std::rc::Rc::new(std::cell::Cell::new(0));
-    let reader = Counting {
-        bytes: text.as_bytes(),
-        taken: std::rc::Rc::clone(&taken),
+fn every_frame_parses_with_one_grammar() {
+    // Line ends, comments, columns after the coordinates, and blank lines
+    // after the last frame, in every frame of the input.
+    let first = XyzReadOptions {
+        frame: XyzFrameSelection::First,
+        lenient: true,
+        ..XyzReadOptions::default()
     };
-    let mut frames = xyz::frames(reader);
-    let frame = frames.next().unwrap().unwrap();
-    assert_eq!(frame.comment(), "helium");
-    assert_eq!(frame.atoms().len(), 1);
-    // One buffer's worth at most.
-    assert!(taken.get() <= 8 * 1024, "{} bytes read", taken.get());
-    let set = xyz::XyzDocument::new(vec![frame])
-        .interpret_structure_set()
-        .unwrap()
-        .into_structure_set();
-    assert_eq!(set.len(), 1);
-    assert_eq!(set.topology().atom_count(), 1);
-    // The second frame fails at its second atom line and ends the stream.
-    let error = frames.next().unwrap().unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Syntax);
-    assert_eq!(error.location().map(|at| at.line()), Some(7));
-    assert!(frames.next().is_none());
-    // The whole input does not parse.
-    assert!(xyz::parse(&text).is_err());
-}
-
-#[test]
-fn streamed_frames_are_the_parsed_frames_and_fail_as_parsing_does() {
-    for text in [
-        WATER,
-        "2\r\n water? \r\nO 0 0 0\r\nH 0.96 0 0 0.41 charge\r\n",
+    for (text, comment, atoms) in [
+        (WATER, "water", 3),
+        (
+            "2\r\n water? \r\nO 0 0 0\r\nH 0.96 0 0 0.41 charge\r\n",
+            " water? ",
+            2,
+        ),
+        ("1\rHe\rHe 0 0 0\r1\r\rNe 1 0 0", "He", 1),
+        ("1\n\nHe 0 0 0\n\n \n", "", 1),
+    ] {
+        let read = interpret(text, first);
+        assert_eq!(read.comment, comment, "{text:?}");
+        assert_eq!(read.structure.topology().atom_count(), atoms, "{text:?}");
+    }
+    // The second frame of the input whose lines end with CR alone.
+    let neon = interpret(
         "1\rHe\rHe 0 0 0\r1\r\rNe 1 0 0",
-        "1\n\nHe 0 0 0\n\n \n",
-        "",
-    ] {
-        let streamed = xyz::frames(text.as_bytes())
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        let parsed = xyz::parse(text).unwrap();
-        assert_eq!(streamed, parsed.frames(), "{text:?}");
-    }
-    for text in [
-        "x\n\n",
-        "0\n\n",
-        "2\n\nHe 0 0 0\n",
-        "1\n\nHe 0 0\n",
-        "1\n\nHe 0 nan 0\n",
-        "1\n\nHe 0 0 0\n\n1\n",
-        "1\n",
-    ] {
-        let streamed = xyz::frames(text.as_bytes()).find_map(Result::err).unwrap();
-        let parsed = xyz::parse(text).unwrap_err();
-        assert_eq!(streamed.kind(), parsed.kind(), "{text:?}");
-        assert_eq!(streamed.location(), parsed.location(), "{text:?}");
-        assert_eq!(streamed.to_string(), parsed.to_string(), "{text:?}");
-    }
+        XyzReadOptions {
+            frame: XyzFrameSelection::Index(1),
+            ..XyzReadOptions::default()
+        },
+    );
+    assert_eq!(neon.comment, "");
+    assert_eq!(
+        neon.structure.topology().atom(index(0)).unwrap().element(),
+        Element::NE
+    );
 }
 
 #[test]
-fn streamed_limits_count_the_input_read_so_far() {
+fn limits_count_every_frame_of_the_input() {
     let first = "1\n\nHe 0 0 0\n";
     let text = format!("{first}{first}");
-    let options = xyz::XyzParseOptions {
-        max_input_bytes: first.len(),
-        ..xyz::XyzParseOptions::default()
+    let options = |max_input_bytes, max_atom_records| XyzReadOptions {
+        frame: XyzFrameSelection::First,
+        max_input_bytes,
+        max_atom_records,
+        ..XyzReadOptions::default()
     };
-    let mut frames = xyz::frames_with(text.as_bytes(), &options);
-    assert!(frames.next().unwrap().is_ok());
-    let error = frames.next().unwrap().unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Limit);
-    assert_eq!(error.location().map(|at| at.line()), Some(4));
-    assert!(frames.next().is_none());
-
-    let options = xyz::XyzParseOptions {
-        max_atom_records: 1,
-        ..xyz::XyzParseOptions::default()
-    };
-    let mut frames = xyz::frames_with(text.as_bytes(), &options);
-    assert!(frames.next().unwrap().is_ok());
-    let error = frames.next().unwrap().unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Limit);
-    assert!(frames.next().is_none());
-
-    let error = xyz::frames(&b"1\n\xff\nHe 0 0 0\n"[..])
-        .next()
-        .unwrap()
-        .unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Io);
-    assert_eq!(error.location().map(|at| at.line()), Some(2));
-}
-
-/// A reader of `x` without end, and no line end.
-struct Endless;
-
-impl std::io::Read for Endless {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        buffer.fill(b'x');
-        Ok(buffer.len())
-    }
-}
-
-#[test]
-fn an_endless_line_ends_at_the_input_limit() {
-    let options = xyz::XyzParseOptions {
-        max_input_bytes: 64,
-        ..xyz::XyzParseOptions::default()
-    };
-    let error = xyz::frames_with(Endless, &options)
-        .next()
-        .unwrap()
-        .unwrap_err();
+    // Reading the first frame checks the frames after it against the limits.
+    let error = xyz::read_record_with(&text, &options(first.len(), usize::MAX)).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert_eq!(error.location().map(|at| at.line()), Some(1));
-
-    // After a complete frame, the line that runs on fails and ends the stream.
-    let first = "1\n\nHe 0 0 0\n";
-    let reader = std::io::Read::chain(first.as_bytes(), Endless);
-    let mut frames = xyz::frames_with(reader, &options);
-    assert!(frames.next().unwrap().is_ok());
-    let error = frames.next().unwrap().unwrap_err();
+    let error = xyz::read_record_with(&text, &options(usize::MAX, 1)).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert_eq!(error.location().map(|at| at.line()), Some(4));
-    assert!(frames.next().is_none());
+    assert!(xyz::read_record_with(&text, &options(text.len(), 2)).is_ok());
 }
 
 #[test]
 fn frames_keep_comments_extra_columns_and_lines() {
     let text = "2\r\n water? \r\nO 0 0 0\r\nH 0.96 0 0 0.41 charge\r\n";
-    let document = xyz::parse(text).unwrap();
-    let [frame] = document.frames() else {
-        panic!("one frame")
-    };
-    assert_eq!(frame.comment(), " water? ");
-    assert_eq!(frame.atoms()[1].element(), "H");
-    assert_eq!(frame.atoms()[1].position(), Point3::new(0.96, 0.0, 0.0));
-    assert_eq!(frame.atoms()[1].extra(), Some("0.41 charge"));
-    assert_eq!(frame.atoms()[0].extra(), None);
-    assert_eq!(frame.atoms()[1].location().line(), 4);
+    let read = interpret(
+        text,
+        XyzReadOptions {
+            lenient: true,
+            ..XyzReadOptions::default()
+        },
+    );
+    assert_eq!(read.comment, " water? ");
+    let topology = read.structure.topology();
+    assert_eq!(topology.atom(index(1)).unwrap().element(), Element::H);
+    assert_points(read.structure.positions(), &[[0.0; 3], [0.96, 0.0, 0.0]]);
+    // Only the second atom line, line 4, has columns after its coordinates.
+    assert_eq!(
+        issue_messages(&read.issues),
+        [
+            ORDERS_UNKNOWN,
+            "The columns after the coordinates of atom 2 at line 4 are not read."
+        ]
+    );
+    assert_eq!(
+        (read.issues[1].atoms(), read.issues[1].location()),
+        (&[index(1)][..], Some(SourceLocation::at_line(4)))
+    );
 }
 
 #[test]
 fn malformed_frames_fail_with_typed_kinds_and_lines() {
+    let first = XyzReadOptions {
+        frame: XyzFrameSelection::First,
+        ..XyzReadOptions::default()
+    };
     for (text, kind, line) in [
         ("x\n\n", DiagnosticKind::Syntax, 1),
         ("0\n\n", DiagnosticKind::InvalidValue, 1),
@@ -1059,36 +743,40 @@ fn malformed_frames_fail_with_typed_kinds_and_lines() {
         ("1\n\nHe 0 0 0\n\n1\n", DiagnosticKind::Syntax, 5),
         ("1\n", DiagnosticKind::Syntax, 1),
     ] {
-        let error = xyz::parse(text).unwrap_err();
+        let error = xyz::read_record_with(text, &first).unwrap_err();
+        assert_eq!(error.stage(), FormatStage::Parse, "{text:?}");
         assert_eq!(error.kind(), kind, "{text:?}");
         assert_eq!(error.location().map(|at| at.line()), Some(line), "{text:?}");
     }
-    assert!(xyz::parse("").unwrap().frames().is_empty());
+    // Empty input has no frames, and blank lines after the last frame are
+    // not one.
+    let error = interpret_error("", first);
+    assert_eq!(error.detail(), Some(&FormatErrorDetail::NoCoordinateModels));
     assert_eq!(
-        xyz::parse("1\n\nHe 0 0 0\n\n \n").unwrap().frames().len(),
-        1
+        interpret("1\n\nHe 0 0 0\n\n \n", XyzReadOptions::default()).frame,
+        0
     );
 }
 
 #[test]
 fn limits_bound_input_and_atom_lines() {
-    let options = xyz::XyzParseOptions {
+    let options = XyzReadOptions {
         max_atom_records: 1,
-        ..xyz::XyzParseOptions::default()
+        ..XyzReadOptions::default()
     };
-    let error = xyz::parse_with("2\n\nHe 0 0 0\nHe 3 0 0\n", &options).unwrap_err();
+    let error = xyz::read_record_with("2\n\nHe 0 0 0\nHe 3 0 0\n", &options).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert_eq!(
         error.limit_exceeded().unwrap().resource(),
         kekule_core::diagnostics::Resource::Atoms
     );
     // A huge declared count fails on the limit before allocating.
-    let error = xyz::parse("18446744073709551615\n\n").unwrap_err();
+    let error = xyz::read_record("18446744073709551615\n\n").unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
-    let options = xyz::XyzParseOptions {
+    let options = XyzReadOptions {
         max_input_bytes: 3,
-        ..xyz::XyzParseOptions::default()
+        ..XyzReadOptions::default()
     };
-    let error = xyz::parse_with("1\n\nHe 0 0 0\n", &options).unwrap_err();
+    let error = xyz::read_record_with("1\n\nHe 0 0 0\n", &options).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
 }

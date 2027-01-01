@@ -7,9 +7,7 @@ use kekule::math::{Point3, Vector3};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::Topology;
 use kekule::units::MolarEnergy;
-use kekule_potentials::{
-    ComponentKey, Energy, EnergyComponent, EvaluationError, Potential, Workspace,
-};
+use kekule_potentials::{Energy, EnergyComponent, EvaluationError, Potential, Workspace};
 
 /// Ethanol's heavy atoms at `points`.
 pub(crate) fn structure(points: &[[f64; 3]]) -> Structure {
@@ -139,19 +137,19 @@ impl Potential for Cached {
 }
 
 /// Two components, `test.a` and `test.b`, of `k |x|^2` split by axis: x for
-/// the first, y and z for the second. `reported` overrides the keys it
+/// the first, y and z for the second. `reported` overrides the names it
 /// returns, to break the contract.
 pub(crate) struct Split {
     pub(crate) topology: Arc<Topology>,
-    pub(crate) keys: Vec<ComponentKey>,
-    pub(crate) reported: Option<Vec<ComponentKey>>,
+    pub(crate) names: Vec<&'static str>,
+    pub(crate) reported: Option<Vec<&'static str>>,
 }
 
 impl Split {
     pub(crate) fn new(structure: &Structure) -> Self {
         Self {
             topology: structure.shared_topology(),
-            keys: vec![key("test.a"), key("test.b")],
+            names: vec!["test.a", "test.b"],
             reported: None,
         }
     }
@@ -175,16 +173,17 @@ impl Potential for Split {
             b += 3.0 * (p.y * p.y + p.z * p.z);
             *g = Vector3::new(2.0 * p.x, 6.0 * p.y, 6.0 * p.z);
         }
-        let keys = self.reported.as_ref().unwrap_or(&self.keys);
+        let names = self.reported.as_ref().unwrap_or(&self.names);
         Energy::from_components(
-            keys.iter()
+            names
+                .iter()
                 .zip([a, b])
-                .map(|(key, energy)| EnergyComponent::new(key.clone(), joules(energy))),
+                .map(|(&name, energy)| EnergyComponent::new(name, joules(energy))),
         )
     }
 
-    fn component_keys(&self) -> &[ComponentKey] {
-        &self.keys
+    fn component_names(&self) -> &[&'static str] {
+        &self.names
     }
 }
 
@@ -242,8 +241,8 @@ impl Potential for Probe {
         self.inner.topology()
     }
 
-    fn component_keys(&self) -> &[ComponentKey] {
-        self.inner.component_keys()
+    fn component_names(&self) -> &[&'static str] {
+        self.inner.component_names()
     }
 
     fn compute(
@@ -259,10 +258,6 @@ impl Potential for Probe {
         self.calls.compute_energy.fetch_add(1, Ordering::Relaxed);
         self.inner.compute_energy(structure)
     }
-}
-
-pub(crate) fn key(text: &'static str) -> ComponentKey {
-    ComponentKey::new(text).unwrap()
 }
 
 /// Asserts that `evaluate_into` with `workspace` reproduces `evaluate`

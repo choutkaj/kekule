@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for component in energy.components() {
         println!(
             "  {:<18} {:>12.4}",
-            component.key,
+            component.name,
             component.energy.as_kj_per_mol()
         );
     }

@@ -36,12 +36,11 @@ pub enum LabelScheme {
     Label,
 }
 
-impl fmt::Display for LabelScheme {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Author => "author",
-            Self::Label => "label",
-        })
+named_enum! {
+    /// The scheme's name, such as `author`.
+    LabelScheme, "label scheme", {
+        Author => "author",
+        Label => "label",
     }
 }
 

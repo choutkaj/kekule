@@ -13,9 +13,10 @@ use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::Time;
 use kekule_mm::openff::{ForceField, ParameterizedTopology};
 use kekule_mm::{ForceFieldErrorKind, MmPotential, MmSystemErrorKind};
+use kekule_potentials::names::{components, terms};
 use kekule_potentials::{
-    minimize, minimize_with, ComponentKey, EvaluationError, EvaluationErrorKind, MinimizationScope,
-    MinimizationStatus, MinimizeOptions, Potential, SingularGeometry, TermKey, Workspace,
+    minimize, minimize_with, EvaluationError, EvaluationErrorKind, MinimizationScope,
+    MinimizationStatus, MinimizeOptions, Potential, SingularGeometry, Workspace,
 };
 
 // Deliberately simple, distinct numbers make every handler visible in the
@@ -155,18 +156,18 @@ fn energy_components_match_an_independent_smirnoff_reference() {
     let energy = potential.energy(structure.as_structure_view()).unwrap();
     let expected = reference_energy(&p, &structure);
     let keys = [
-        ComponentKey::BONDS,
-        ComponentKey::ANGLES,
-        ComponentKey::PROPER_TORSIONS,
-        ComponentKey::IMPROPER_TORSIONS,
-        ComponentKey::VAN_DER_WAALS,
-        ComponentKey::ELECTROSTATICS,
+        components::BONDS,
+        components::ANGLES,
+        components::PROPER_TORSIONS,
+        components::IMPROPER_TORSIONS,
+        components::VAN_DER_WAALS,
+        components::ELECTROSTATICS,
     ];
     assert_eq!(
         energy
             .components()
             .iter()
-            .map(|c| c.key.clone())
+            .map(|c| c.name)
             .collect::<Vec<_>>(),
         keys
     );
@@ -241,7 +242,7 @@ fn gradient_differentiates_energy_and_components_add_up() {
         );
     }
     for (component, reported) in components.iter().zip(evaluation.energy().components()) {
-        assert_eq!(component.key(), &reported.key);
+        assert_eq!(component.name(), reported.name);
         assert_eq!(component.energy(), reported.energy);
     }
 }
@@ -345,7 +346,7 @@ fn singular_coordinates_name_the_qualified_atoms() {
     let carbon = structure.position(ids[1]).unwrap();
     structure.set_position(ids[13], carbon).unwrap();
     let expected = EvaluationError::invalid_geometry(
-        TermKey::NONBONDED_PAIR,
+        terms::NONBONDED_PAIR,
         vec![ids[1], ids[13]],
         SingularGeometry::CoincidentAtoms,
     );
@@ -381,8 +382,8 @@ fn replacement_charges_change_only_electrostatics() {
         neutral.energy(structure.as_structure_view()).unwrap(),
     );
     for c in a.components() {
-        let other = n.component(&c.key).unwrap();
-        if c.key == ComponentKey::ELECTROSTATICS {
+        let other = n.component(c.name).unwrap();
+        if c.name == components::ELECTROSTATICS {
             assert_ne!(c.energy, other);
             assert_eq!(other.as_kj_per_mol(), 0.0);
         } else {
@@ -530,14 +531,14 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     let structure = structure(&topology);
     let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     assert_eq!(
-        potential.component_keys(),
+        potential.component_names(),
         [
-            ComponentKey::BONDS,
-            ComponentKey::ANGLES,
-            ComponentKey::PROPER_TORSIONS,
-            ComponentKey::IMPROPER_TORSIONS,
-            ComponentKey::VAN_DER_WAALS,
-            ComponentKey::ELECTROSTATICS,
+            components::BONDS,
+            components::ANGLES,
+            components::PROPER_TORSIONS,
+            components::IMPROPER_TORSIONS,
+            components::VAN_DER_WAALS,
+            components::ELECTROSTATICS,
         ]
     );
 
@@ -757,5 +758,5 @@ fn lowering_keeps_the_order_of_every_term_list() {
     assert_eq!(system.sigma_mixing(), Some(SigmaMixing::Arithmetic));
     assert_eq!(system.charges().unwrap(), p.charges());
     assert!(system.masses().is_some());
-    assert_eq!(MmPotential::new(system).component_keys().len(), 6);
+    assert_eq!(MmPotential::new(system).component_names().len(), 6);
 }

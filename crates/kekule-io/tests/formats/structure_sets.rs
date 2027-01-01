@@ -13,6 +13,7 @@ use kekule_io::mmcif::{self, MmcifWriteOptions};
 use kekule_io::molfile::{MolfileRead, MolfileVersion};
 use kekule_io::pdb::{self, PdbWriteOptions};
 use kekule_io::sdf::{self, SdfDataField, SdfRead, SdfWriteOptions};
+use kekule_io::xyz;
 
 const WATERS: &str = "3
 first
@@ -26,13 +27,31 @@ H 0.957 0.0 0.1
 H -0.24 0.927 0.1
 ";
 
+/// Frame `frame` of [`WATERS`], read as a structure.
+fn xyz_water(frame: usize) -> xyz::XyzRead {
+    xyz::read_record_with(
+        WATERS,
+        &xyz::XyzReadOptions {
+            frame: xyz::XyzFrameSelection::Index(frame),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+/// The two frames of [`WATERS`] as geometries of the first frame's topology.
+fn xyz_waters() -> StructureSet {
+    let mut set = StructureSet::new(xyz_water(0).structure.shared_topology());
+    for frame in 0..2 {
+        let (_, geometry) = xyz_water(frame).structure.into_parts();
+        set.push(geometry).unwrap();
+    }
+    set
+}
+
 /// Two waters as a two-model PDB entry.
 fn pdb_waters() -> String {
-    let set = kekule_io::xyz::parse(WATERS)
-        .unwrap()
-        .interpret_structure_set()
-        .unwrap()
-        .into_structure_set();
+    let set = xyz_waters();
     pdb::write_with(
         &set,
         &PdbWriteOptions {
@@ -496,22 +515,20 @@ fn sdf_unit_fields_that_differ_between_records_name_no_unit() {
 }
 
 #[test]
-fn xyz_structure_sets_carry_no_times_or_steps() {
-    let document = kekule_io::xyz::parse(WATERS).unwrap();
-    let set = document.interpret_structure_set().unwrap();
-    let reports = set.reports();
+fn xyz_frames_carry_no_times_or_steps() {
+    let frames = (0..2).map(xyz_water).collect::<Vec<_>>();
     assert_eq!(
-        reports
+        frames
             .iter()
-            .map(|report| (report.frame, report.comment.as_str()))
+            .map(|read| (read.frame, read.comment.as_str()))
             .collect::<Vec<_>>(),
         [(0, "first"), (1, "second")]
     );
-    assert!(set
-        .structure_set()
-        .iter()
-        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
-    assert_waters(set.structure_set());
+    assert!(frames.iter().all(|read| {
+        let geometry = read.structure.as_structure_view();
+        geometry.time().is_none() && geometry.step().is_none()
+    }));
+    assert_waters(&xyz_waters());
 }
 
 /// Four frames of one water, each with a cell, velocities, a time, and a

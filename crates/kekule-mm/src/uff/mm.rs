@@ -48,7 +48,8 @@ impl UffParameters {
     /// use kekule::charges::{self, Gasteiger};
     /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
     /// use kekule_mm::MmPotential;
-    /// use kekule_potentials::{ComponentKey, Potential};
+    /// use kekule_potentials::names::components;
+    /// use kekule_potentials::Potential;
     ///
     /// // Hydrogen fluoride, H0 F1, at 0.092 nm.
     /// let topology = smiles::read("[H]F")?;
@@ -59,10 +60,10 @@ impl UffParameters {
     /// let q = charges::assign(&Gasteiger::default(), structure.shared_topology())?;
     /// let system = parameters.to_mm_system()?.with_electrostatics(q.charges().to_vec())?;
     /// let potential = MmPotential::new(system);
-    /// assert_eq!(potential.component_keys().len(), 6);
+    /// assert_eq!(potential.component_names().len(), 6);
     /// // The one pair is bonded, so excluded: no Coulomb energy.
     /// let energy = potential.energy(structure.as_structure_view())?;
-    /// assert_eq!(energy.component(&ComponentKey::ELECTROSTATICS).unwrap().as_kj_per_mol(), 0.0);
+    /// assert_eq!(energy.component(components::ELECTROSTATICS).unwrap().as_kj_per_mol(), 0.0);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -78,7 +79,8 @@ impl UffParameters {
     /// ```
     /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
     /// use kekule_mm::MmPotential;
-    /// use kekule_potentials::{ComponentKey, Potential};
+    /// use kekule_potentials::names::components;
+    /// use kekule_potentials::Potential;
     ///
     /// let topology = smiles::read("[H][H]")?;
     /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)];
@@ -92,8 +94,8 @@ impl UffParameters {
     /// let stretch = 0.1 - bond.length().as_nm();
     /// let expected = bond.k() / 2.0 * stretch * stretch;
     /// assert!((energy.total().as_kj_per_mol() - expected).abs() < 1e-9);
-    /// assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().as_kj_per_mol(), 0.0);
-    /// assert_eq!(potential.component_keys().len(), 5);
+    /// assert_eq!(energy.component(components::VAN_DER_WAALS).unwrap().as_kj_per_mol(), 0.0);
+    /// assert_eq!(potential.component_names().len(), 5);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn to_mm_system(&self) -> Result<MmSystem, MmSystemError> {

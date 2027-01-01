@@ -26,7 +26,7 @@ either wholly fixed or wholly inferred:
 - `Fixed(n)` represents exactly `n` implicit hydrogens. This count is available
   without perception, and valence perception never adds to it.
 - `Inferred` lets the valence model supply the complete count. It is unknown
-  until valence perception is installed.
+  without a valence perception.
 
 For example, `C` infers its count, `[CH4]` fixes four implicit hydrogens, and
 `[C]` fixes zero. `[H][CH3]` has one explicit hydrogen and three fixed implicit
@@ -114,25 +114,3 @@ naming atoms by their draft indices. See
 Conversions change representation, not protonation. They invalidate perception
 after graph edits; recompute it before reading inferred counts. Conversion does
 not promise to reconstruct the original SMILES spelling.
-
-## Migrating callers
-
-Kekule 0.3.0 changes this API and its behavior from 0.2.1:
-
-| 0.2.1 API | Replacement |
-| --- | --- |
-| `HydrogenDeclaration` | `ImplicitHydrogens` |
-| `Infer { explicit: 0 }` | `Inferred` |
-| `Infer { explicit: n }`, `n > 0` | `Fixed(n)` for a fixed count; graph hydrogens to keep inference |
-| `explicit_count()` | `fixed_count()` (`None` when inferred) or `represented_count()` (zero when inferred) |
-| `allows_implicit()` | `is_inferred()` |
-| `with_explicit_count(n)` | Assign `Fixed(n)` |
-| `Molecule::implicit_hydrogens(atom)` and `Topology::implicit_hydrogens(atom)`, which returned only the perceived part | `implicit_hydrogens` now returns the complete non-graph count (on the topology, through the atom view); `perception().valence()` and `ValencePerception::inferred_hydrogen_count(atom)` return the raw assignment |
-| `Perception::implicit_hydrogens(atom)`, `ValencePerception::implicit_hydrogens()` | `inferred_hydrogens` |
-| `AddHydrogensOptions::explicit_only` | `fixed_only` |
-| `AddedHydrogenOrigin::ExplicitCount` / `Implicit` | `Fixed` / `Inferred` |
-| Adjustment `explicit_hydrogens` / `implicit_hydrogens` (`u8`) | `usize` counts, plus `hydrogens` (the resulting declaration) |
-| `HydrogenTransformError::HydrogenCountNotPreserved` | Removed; collapse preserves counts by construction |
-
-`HydrogenCountPolicy` is removed: formula and masses take no policy and count
-every hydrogen.

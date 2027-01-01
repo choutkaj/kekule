@@ -11,7 +11,7 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::{Length, LengthUnit, Time};
-use kekule::xyz::XyzWriteOptions;
+use kekule::xyz::{XyzFrameSelection, XyzWriteOptions};
 use kekule_traj::io::xyz::{IndexedXyzReader, XyzReadOptions, XyzReader, XyzWriter};
 use kekule_traj::io::{
     create_trajectory_writer, create_trajectory_writer_with, detect_trajectory_format,
@@ -297,6 +297,7 @@ fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
     let mut writer = XyzWriter::new_with(
         Vec::new(),
         Arc::clone(&topology),
+        None,
         &TrajectoryWriteOptions {
             source_label: Some("memory.xyz".into()),
             ..TrajectoryWriteOptions::from(XyzWriteOptions {
@@ -331,6 +332,7 @@ fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
     let mut strict = XyzWriter::new_with(
         Vec::new(),
         Arc::clone(&topology),
+        None,
         &TrajectoryWriteOptions {
             source_label: Some("strict.xyz".into()),
             ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
@@ -810,6 +812,7 @@ fn xyz_streams_debug_their_options_and_progress_without_their_stream() {
     let writer = XyzWriter::new_with(
         Vec::new(),
         Arc::clone(&topology),
+        None,
         &TrajectoryWriteOptions {
             source_label: Some("out.xyz".into()),
             ..TrajectoryWriteOptions::from(write_options.clone())
@@ -858,6 +861,253 @@ fn interpreted_xyz_topology_streams_every_frame_of_its_file() {
     assert!((z[1] - 0.1).abs() < 1e-12);
 }
 
+const WATER: &str = "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n";
+
+/// Frame `frame` of `text`, read by `kekule::xyz` as a structure.
+fn xyz_frame(text: &str, frame: usize) -> kekule::xyz::XyzRead {
+    kekule::xyz::read_record_with(
+        text,
+        &kekule::xyz::XyzReadOptions {
+            frame: XyzFrameSelection::Index(frame),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+/// Asserts that `positions` are the decimal coordinates `expected` of an XYZ
+/// file, in angstroms, up to the rounding of their storage in nanometres.
+fn assert_angstrom(positions: &Positions, expected: [[f64; 3]; 3]) {
+    assert_eq!(positions.len(), expected.len());
+    for (index, expected) in expected.into_iter().enumerate() {
+        let point = positions
+            .get(index)
+            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom());
+        for (actual, expected) in [point.x, point.y, point.z].into_iter().zip(expected) {
+            assert!((actual - expected).abs() <= 1e-12, "{actual} != {expected}");
+        }
+    }
+}
+
+#[test]
+fn multi_frame_xyz_reads_against_the_topology_of_its_first_frame() {
+    let stretched = "3\nstretched\nO 0 0 0\nH 1.0 0 0\nH -0.25 0.95 0\n";
+    let text = format!("{WATER}{stretched}");
+    let topology = xyz_frame(&text, 0).structure.shared_topology();
+    assert_eq!(topology.atom_count(), 3);
+    assert_eq!(topology.bond_count(), 2);
+    let mut reader = XyzReader::new(Cursor::new(text.as_bytes()), Arc::clone(&topology)).unwrap();
+    let frames = support::read_all(&mut reader);
+    assert_eq!(frames.len(), 2);
+    // An XYZ file states no time or step; each frame's coordinates are its
+    // geometry's.
+    assert!(frames
+        .iter()
+        .all(|frame| frame.time().is_none() && frame.step().is_none()));
+    let expected = [
+        [[0.0, 0.0, 0.0], [0.957, 0.0, 0.0], [-0.24, 0.927, 0.0]],
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [-0.25, 0.95, 0.0]],
+    ];
+    for (frame, expected) in frames.iter().zip(expected) {
+        assert_angstrom(frame.positions(), expected);
+    }
+
+    // One frame of the file: its comment and coordinates as `kekule::xyz`
+    // reads it, and the same coordinates from an indexed reader.
+    let second = xyz_frame(&text, 1);
+    assert_eq!((second.frame, second.comment.as_str()), (1, "stretched"));
+    assert_angstrom(second.structure.positions(), expected[1]);
+    let mut indexed = IndexedXyzReader::new(Cursor::new(text.as_bytes()), topology).unwrap();
+    let mut frame = Geometry::default();
+    indexed.read_frame(1, &mut frame).unwrap();
+    assert_angstrom(frame.positions(), expected[1]);
+}
+
+#[test]
+fn later_xyz_frames_must_list_the_atoms_of_the_topology() {
+    let read_second = |frame: &str| {
+        let text = format!("{WATER}{frame}");
+        let topology = xyz_frame(&text, 0).structure.shared_topology();
+        let mut reader = XyzReader::new(Cursor::new(text.into_bytes()), topology).unwrap();
+        let mut buffer = Geometry::default();
+        assert!(reader.read_next(&mut buffer).unwrap());
+        reader.read_next(&mut buffer)
+    };
+    // Other elements fail, naming the frame.
+    let error = read_second("3\n\nS 0 0 0\nH 0.957 0 0\nH -0.24 0.927 0\n").unwrap_err();
+    assert_eq!(
+        codec_kind(&error),
+        Some(TrajectoryIoErrorKind::InconsistentMetadata)
+    );
+    assert_eq!(error.frame(), Some(1));
+    // An invalid element in a later frame fails as it would in the first.
+    let error = read_second("3\n\nXx 0 0 0\nH 1 0 0\nH 0 1 0\n").unwrap_err();
+    assert_eq!(
+        codec_kind(&error),
+        Some(TrajectoryIoErrorKind::InvalidFrame)
+    );
+    assert_eq!(error.frame(), Some(1));
+    assert!(error.to_string().contains("neither an element symbol"));
+    // The frames are not interpreted again: distances that give other bonds
+    // read against the topology of the first frame.
+    assert!(read_second("3\n\nO 0 0 0\nH 0.957 0 0\nH -2.4 9.3 0\n").unwrap());
+}
+
+/// A reader that counts the bytes taken from it.
+struct Counting<'a> {
+    bytes: &'a [u8],
+    taken: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+impl Read for Counting<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = Read::read(&mut self.bytes, buffer)?;
+        self.taken.set(self.taken.get() + read);
+        Ok(read)
+    }
+}
+
+#[test]
+fn the_first_xyz_frame_streams_without_the_rest_of_the_input() {
+    // A complete frame, a frame cut short, and a long tail.
+    let first = "1\nhelium\nHe 0 0 0\n";
+    let text = format!("{first}2\n\nHe 0 0 0\n{}", "x".repeat(1 << 20));
+    // The whole input does not parse, so `kekule::xyz` reads none of it.
+    let error = kekule::xyz::read_record_with(
+        &text,
+        &kekule::xyz::XyzReadOptions {
+            frame: XyzFrameSelection::First,
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), kekule::diagnostics::DiagnosticKind::Syntax);
+    assert_eq!(error.location().map(|at| at.line()), Some(7));
+    let helium = kekule::xyz::read_record(first).unwrap();
+    assert_eq!(helium.comment, "helium");
+    let taken = std::rc::Rc::new(std::cell::Cell::new(0));
+    let stream = BufReader::new(Counting {
+        bytes: text.as_bytes(),
+        taken: std::rc::Rc::clone(&taken),
+    });
+    let mut reader = XyzReader::new(stream, helium.structure.shared_topology()).unwrap();
+    let mut frame = Geometry::default();
+    assert!(reader.read_next(&mut frame).unwrap());
+    assert_eq!(frame.positions().len(), 1);
+    // One buffer's worth at most.
+    assert!(taken.get() <= 8 * 1024, "{} bytes read", taken.get());
+    // The second frame fails.
+    let error = reader.read_next(&mut frame).unwrap_err();
+    assert_eq!(
+        codec_kind(&error),
+        Some(TrajectoryIoErrorKind::InconsistentAtomCount)
+    );
+    assert_eq!(error.frame(), Some(1));
+}
+
+#[test]
+fn xyz_writer_reads_inferred_hydrogens_from_its_perception() {
+    use kekule::diagnostics::{DiagnosticKind, TopologyMismatch};
+    use kekule::perception::Perception;
+    use kekule::xyz::XyzSource;
+
+    // Acetaldehyde: both carbons have inferred hydrogens, the oxygen none.
+    let structure = |source: &str| {
+        let topology = kekule::smiles::read_record(source).unwrap().topology;
+        let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
+        kekule::structure::Structure::new(topology, Positions::from_angstrom(points).unwrap())
+            .unwrap()
+    };
+    let acetaldehyde = structure("CC=O");
+    let topology = acetaldehyde.shared_topology();
+    let omissions = |hydrogens| {
+        [
+            WriteOmission::Bonds { bonds: 2 },
+            WriteOmission::ImplicitHydrogens { atoms: hydrogens },
+        ]
+    };
+    let write = |perception: Option<&Perception>| {
+        let mut writer = XyzWriter::new_with(
+            Vec::new(),
+            Arc::clone(&topology),
+            perception,
+            &TrajectoryWriteOptions::from(XyzWriteOptions::default()),
+        )?;
+        writer.write_frame(acetaldehyde.as_structure_view())?;
+        let report = writer.report().clone();
+        Ok::<_, TrajectoryIoError>((String::from_utf8(writer.finish()?).unwrap(), report))
+    };
+
+    // Without a perception every inferred count is unknown, so possibly
+    // omitted, as the format-agnostic writers report it.
+    let (text, report) = write(None).unwrap();
+    assert_eq!(report.omissions, omissions(3));
+    let mut stream = Cursor::new(Vec::new());
+    let set = kekule::structure::StructureSet::from_structures([acetaldehyde.clone()]).unwrap();
+    let generic = kekule_traj::io::write_structure_set_to(
+        &mut stream,
+        &set,
+        &TrajectoryWriteOptions::from(XyzWriteOptions::default()),
+    )
+    .unwrap();
+    assert_eq!(generic, report);
+    assert_eq!(String::from_utf8(stream.into_inner()).unwrap(), text);
+
+    // A perception gives the counts: the oxygen has no hydrogens. The text
+    // and the report are those of `kekule::xyz::write` with the same
+    // perception.
+    let perception = Perception::of(&topology).unwrap();
+    let (perceived_text, perceived) = write(Some(&perception)).unwrap();
+    assert_eq!(perceived.omissions, omissions(2));
+    assert_eq!(perceived_text, text);
+    let mut source = XyzSource::structure(&acetaldehyde);
+    source.perception = Some(&perception);
+    let (structure_text, structure_report) = kekule::xyz::write(source).unwrap();
+    assert_eq!((structure_text, structure_report), (text, perceived));
+
+    // The perception of another topology does not fit, and nothing is
+    // written.
+    let other = structure("CC=O");
+    let foreign = Perception::of(other.topology()).unwrap();
+    let mut sink = Vec::new();
+    let error = XyzWriter::new_with(
+        &mut sink,
+        Arc::clone(&topology),
+        Some(&foreign),
+        &TrajectoryWriteOptions::from(XyzWriteOptions::default()),
+    )
+    .unwrap_err();
+    assert_eq!(
+        codec_kind(&error),
+        Some(TrajectoryIoErrorKind::InvalidFrame)
+    );
+    assert_eq!(error.operation(), Some(TrajectoryIoOperation::Open));
+    let mut source = XyzSource::structure(&acetaldehyde);
+    source.perception = Some(&foreign);
+    let structure_error = kekule::xyz::write(source).unwrap_err();
+    assert_eq!(structure_error.kind(), DiagnosticKind::Inconsistent);
+    assert_eq!(
+        std::error::Error::source(&structure_error)
+            .and_then(|source| source.downcast_ref::<TopologyMismatch>())
+            .copied(),
+        Some(TopologyMismatch::Perception)
+    );
+    // The trajectory error words the structure writer's failure and keeps
+    // its cause.
+    assert_eq!(
+        error.to_string(),
+        format!("Cannot open the XYZ trajectory \"xyz stream\". {structure_error}")
+    );
+    assert_eq!(
+        std::error::Error::source(&error)
+            .and_then(|source| source.downcast_ref::<TopologyMismatch>())
+            .copied(),
+        Some(TopologyMismatch::Perception)
+    );
+    assert!(sink.is_empty());
+}
+
 /// Writes one all-zero frame of `topology` and returns the text and report.
 fn write_one_frame(topology: Arc<Topology>) -> (String, WriteReport) {
     let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
@@ -865,6 +1115,7 @@ fn write_one_frame(topology: Arc<Topology>) -> (String, WriteReport) {
     let mut writer = XyzWriter::new_with(
         Vec::new(),
         Arc::clone(&topology),
+        None,
         &TrajectoryWriteOptions {
             source_label: Some("report.xyz".into()),
             ..TrajectoryWriteOptions::from(XyzWriteOptions {
@@ -1054,7 +1305,7 @@ fn xyz_options_refuse_invalid_values_when_a_writer_opens() {
 
 /// The x coordinates, in nanometres, of every frame `text` holds, read
 /// sequentially and indexed under `options`, after checking that the
-/// structure parser takes the text too.
+/// structure reader takes the text too and finds as many frames.
 fn frame_xs(text: &str, options: &XyzReadOptions) -> Result<Vec<Vec<f64>>, TrajectoryIoError> {
     let topology = build_topology(&["C", "Cl"], &[(0, 1)]);
     let mut reader = XyzReader::new_with(
@@ -1077,9 +1328,43 @@ fn frame_xs(text: &str, options: &XyzReadOptions) -> Result<Vec<Vec<f64>>, Traje
         indexed.read_frame(index, &mut buffer)?;
         assert_eq!(&point_xs(&buffer), xs, "{text:?}");
     }
-    let document = kekule::xyz::parse(text).unwrap();
-    assert_eq!(document.frames().len(), frames.len(), "{text:?}");
+    assert_eq!(structure_frame_count(text), frames.len(), "{text:?}");
     Ok(frames)
+}
+
+/// The number of frames `kekule::xyz::read` finds in `text`, which it must
+/// parse: the last frame it reads, plus one, as the next is not in the input.
+fn structure_frame_count(text: &str) -> usize {
+    let read = |frame| {
+        kekule::xyz::read_record_with(
+            text,
+            &kekule::xyz::XyzReadOptions {
+                frame: XyzFrameSelection::Index(frame),
+                lenient: true,
+                ..Default::default()
+            },
+        )
+    };
+    let mut count = 0;
+    loop {
+        match read(count) {
+            Ok(read) => assert_eq!(read.frame, count, "{text:?}"),
+            Err(error) => {
+                assert!(
+                    matches!(
+                        error.detail(),
+                        Some(
+                            kekule::diagnostics::FormatErrorDetail::UnknownRequestedModel { .. }
+                                | kekule::diagnostics::FormatErrorDetail::NoCoordinateModels
+                        )
+                    ),
+                    "{text:?}: {error}"
+                );
+                return count;
+            }
+        }
+        count += 1;
+    }
 }
 
 /// Fails unless `frames` holds the x coordinates `expected`, in angstrom.
@@ -1171,7 +1456,16 @@ fn xyz_trajectories_reject_the_frames_the_structure_parser_rejects() {
         ),
         ("2\nfirst\nC 0 0 0\nCl 1 0 0\n\nC\n", Syntax, InvalidFrame),
     ] {
-        let error = kekule::xyz::parse(text).unwrap_err();
+        let first = kekule::xyz::XyzReadOptions {
+            frame: XyzFrameSelection::First,
+            ..Default::default()
+        };
+        let error = kekule::xyz::read_record_with(text, &first).unwrap_err();
+        assert_eq!(
+            error.stage(),
+            kekule::diagnostics::FormatStage::Parse,
+            "{text:?}"
+        );
         assert_eq!(error.kind(), parse, "{text:?}");
         let topology = build_topology(&["C", "Cl"], &[(0, 1)]);
         let mut reader = XyzReader::new_with(

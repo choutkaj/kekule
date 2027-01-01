@@ -48,7 +48,7 @@
 //!   cost](MmPotential#cost)). Views with a periodic cell are rejected with
 //!   [`EvaluationErrorKind::UnsupportedPeriodicCell`](kekule_potentials::EvaluationErrorKind::UnsupportedPeriodicCell).
 //! - The energy decomposes into
-//!   [`ComponentKey::BONDS`](kekule_potentials::ComponentKey::BONDS),
+//!   [`names::components::BONDS`](kekule_potentials::names::components::BONDS),
 //!   `ANGLES` (harmonic and cosine angles), `PROPER_TORSIONS`,
 //!   `IMPROPER_TORSIONS` (periodic impropers and inversions),
 //!   `VAN_DER_WAALS`, and, only for a system with charges,
@@ -91,7 +91,8 @@
 //! use kekule::topology::AtomIndex;
 //! use kekule::units::Length;
 //! use kekule_mm::{HarmonicBond, MmPotential, MmSystem};
-//! use kekule_potentials::{ComponentKey, Potential};
+//! use kekule_potentials::names::components;
+//! use kekule_potentials::Potential;
 //!
 //! let topology = smiles::read("[H][H]")?;
 //! let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)];
@@ -111,8 +112,8 @@
 //! let energy = potential.energy(structure.as_structure_view())?;
 //! let expected = 0.5 * 2.0e5 * (0.1_f64 - 0.074).powi(2);
 //! assert!((energy.total().as_kj_per_mol() - expected).abs() < 1e-9);
-//! assert_eq!(potential.component_keys().len(), 5); // no charges, no electrostatics
-//! assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().as_kj_per_mol(), 0.0);
+//! assert_eq!(potential.component_names().len(), 5); // no charges, no electrostatics
+//! assert_eq!(energy.component(components::VAN_DER_WAALS).unwrap().as_kj_per_mol(), 0.0);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

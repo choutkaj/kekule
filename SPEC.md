@@ -47,7 +47,7 @@ owner, the vocabulary, or a rule below.
 | `kekule-analysis` | Work on coordinates: building (placement, hydrogens, solvent and ion boxes, assemblies), alignment and RMSD, sequence alignment, clustering, DSSP, interactions, structure validation, the selection language | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule-native` | The native format, and format detection, which names every format and reads the native format's magic | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule` | Re-exports the crates above under one path per module, and `prelude` | the crates above |
-| `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, unwrapping | `kekule-core`, `kekule-io` |
+| `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, unwrapping | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule-potentials` | The potential contract and geometry optimization | `kekule-core` |
 | `kekule-mm` | Molecular-mechanics systems and the force fields that lower to them (OpenFF, UFF) | `kekule-core`, `kekule-chem`, `kekule-potentials` |
 | `kekule-solvation` | Implicit-solvent potentials (ALPB, GBSA) | `kekule-core`, `kekule-chem`, `kekule-potentials` |

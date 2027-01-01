@@ -13,9 +13,8 @@ use kekule_mm::{
     Inversion, MmParameter, MmPotential, MmSystem, MmSystemErrorKind, PeriodicTorsion, ScaledPair,
     SigmaMixing, VdwCutoff,
 };
-use kekule_potentials::{
-    ComponentKey, Energy, EvaluationError, EvaluationErrorKind, Potential, Sum, Workspace,
-};
+use kekule_potentials::names::components;
+use kekule_potentials::{Energy, EvaluationError, EvaluationErrorKind, Potential, Sum, Workspace};
 
 fn at(i: u32) -> AtomIndex {
     AtomIndex::new(i)
@@ -34,11 +33,11 @@ fn structure(topology: &Arc<Topology>, points: &[[f64; 3]]) -> Structure {
     Structure::new(Arc::clone(topology), Positions::from_nm(points).unwrap()).unwrap()
 }
 
-fn energy(potential: &MmPotential, structure: &Structure, key: &ComponentKey) -> f64 {
+fn energy(potential: &MmPotential, structure: &Structure, name: &str) -> f64 {
     potential
         .energy(structure.as_structure_view())
         .unwrap()
-        .component(key)
+        .component(name)
         .unwrap()
         .as_kj_per_mol()
 }
@@ -269,8 +268,8 @@ fn electrostatics_are_added_only_to_a_system_without_them() {
     assert_eq!(added.exclusions(), system.exclusions());
     assert_eq!(added.scaled_pairs(), system.scaled_pairs());
     let potential = MmPotential::new(added.clone());
-    assert_eq!(potential.component_keys().len(), 6);
-    assert!(potential.component_keys()[5] == ComponentKey::ELECTROSTATICS);
+    assert_eq!(potential.component_names().len(), 6);
+    assert!(potential.component_names()[5] == components::ELECTROSTATICS);
     let pairs = [
         (0, 2, 1.0),
         (1, 2, 1.0),
@@ -285,13 +284,13 @@ fn electrostatics_are_added_only_to_a_system_without_them() {
             scale * COULOMB * q[i as usize] * q[j as usize] / r
         })
         .sum();
-    let actual = energy(&potential, &structure, &ComponentKey::ELECTROSTATICS);
+    let actual = energy(&potential, &structure, components::ELECTROSTATICS);
     assert!(
         (actual - expected).abs() < 1e-12 * expected.abs(),
         "{actual} != {expected}"
     );
     // Without charges, the same system has no electrostatics component.
-    assert_eq!(MmPotential::new(system.clone()).component_keys().len(), 5);
+    assert_eq!(MmPotential::new(system.clone()).component_names().len(), 5);
 
     // Charges once added are replaced, not added again.
     let error = added.with_electrostatics(vec![0.0; 4]).unwrap_err();
@@ -387,13 +386,13 @@ fn a_hand_built_system_evaluates_every_term() {
     };
 
     // The bond is stretched; the constraint on it changes nothing.
-    let e = energy(&potential, &structure, &ComponentKey::BONDS);
+    let e = energy(&potential, &structure, components::BONDS);
     assert!((e - 0.5 * 1000.0 * (d(1, 3) - 0.1).powi(2)).abs() < 1e-12);
 
     let t = theta(2, 1, 3);
     let expected = 0.5 * 10.0 * (theta(0, 1, 3) - std::f64::consts::FRAC_PI_2).powi(2)
         + 2.0 * (1.0 + 0.5 * t.cos() + 0.25 * (2.0 * t).cos());
-    let e = energy(&potential, &structure, &ComponentKey::ANGLES);
+    let e = energy(&potential, &structure, components::ANGLES);
     assert!((e - expected).abs() < 1e-12, "{e} {expected}");
 
     // Improper torsions and inversions share one component.
@@ -409,10 +408,10 @@ fn a_hand_built_system_evaluates_every_term() {
     let sin_omega = (normal.dot(bond) / (normal.norm_squared() * bond.norm_squared()).sqrt()).abs();
     let cos_omega = (1.0 - sin_omega * sin_omega).sqrt();
     let expected = 1.5 * (1.0 + (2.0 * phi).cos()) + 3.0 * (1.0 - cos_omega);
-    let e = energy(&potential, &structure, &ComponentKey::IMPROPER_TORSIONS);
+    let e = energy(&potential, &structure, components::IMPROPER_TORSIONS);
     assert!((e - expected).abs() < 1e-12, "{e} {expected}");
     assert_eq!(
-        energy(&potential, &structure, &ComponentKey::PROPER_TORSIONS),
+        energy(&potential, &structure, components::PROPER_TORSIONS),
         0.0
     );
 
@@ -423,11 +422,11 @@ fn a_hand_built_system_evaluates_every_term() {
     };
     let expected =
         0.5 * lj(0, 2, 0.25, 0.05) + lj(0, 3, (0.25_f64 * 0.3).sqrt(), (0.05_f64 * 0.2).sqrt());
-    let e = energy(&potential, &structure, &ComponentKey::VAN_DER_WAALS);
+    let e = energy(&potential, &structure, components::VAN_DER_WAALS);
     assert!((e - expected).abs() < 1e-12, "{e} {expected}");
     let coulomb = 138.935_457_644_381_98;
     let expected = coulomb * (0.1 * -0.5 / d(0, 3) + 0.5 * 0.1 * -0.5 / d(2, 3));
-    let e = energy(&potential, &structure, &ComponentKey::ELECTROSTATICS);
+    let e = energy(&potential, &structure, components::ELECTROSTATICS);
     assert!((e - expected).abs() < 1e-12, "{e} {expected}");
 
     // The gradient differentiates the energy.
@@ -474,13 +473,13 @@ fn components_follow_the_charges() {
     let topology = topology();
     let neutral = MmPotential::new(MmSystem::builder(Arc::clone(&topology)).build().unwrap());
     assert_eq!(
-        neutral.component_keys(),
+        neutral.component_names(),
         [
-            ComponentKey::BONDS,
-            ComponentKey::ANGLES,
-            ComponentKey::PROPER_TORSIONS,
-            ComponentKey::IMPROPER_TORSIONS,
-            ComponentKey::VAN_DER_WAALS,
+            components::BONDS,
+            components::ANGLES,
+            components::PROPER_TORSIONS,
+            components::IMPROPER_TORSIONS,
+            components::VAN_DER_WAALS,
         ]
     );
     let charged = MmPotential::new(
@@ -489,8 +488,8 @@ fn components_follow_the_charges() {
             .build()
             .unwrap(),
     );
-    assert_eq!(charged.component_keys().len(), 6);
-    assert!(charged.component_keys()[5] == ComponentKey::ELECTROSTATICS);
+    assert_eq!(charged.component_names().len(), 6);
+    assert!(charged.component_names()[5] == components::ELECTROSTATICS);
     assert!(Arc::ptr_eq(&charged.shared_topology(), &topology));
     assert_eq!(charged.system().topology().atom_count(), 4);
 
@@ -533,10 +532,10 @@ fn a_cutoff_drops_distant_lennard_jones_pairs() {
     );
     let near = structure(&topology, &[[0.0; 3], [0.4, 0.0, 0.0]]);
     let far = structure(&topology, &[[0.0; 3], [0.6, 0.0, 0.0]]);
-    let key = ComponentKey::VAN_DER_WAALS;
-    assert_eq!(energy(&open, &near, &key), energy(&cut, &near, &key));
-    assert!(energy(&open, &far, &key) < 0.0);
-    assert_eq!(energy(&cut, &far, &key), 0.0);
+    let name = components::VAN_DER_WAALS;
+    assert_eq!(energy(&open, &near, name), energy(&cut, &near, name));
+    assert!(energy(&open, &far, name) < 0.0);
+    assert_eq!(energy(&cut, &far, name), 0.0);
 }
 
 /// `1/2 |x|^2` kJ/mol per atom, with `x` in nm; its energy is not decomposed.
@@ -591,62 +590,40 @@ fn a_sum_flattens_the_system_components_and_adds_its_parts() {
             [0.12, 0.0, 0.0],
         ],
     );
-    let (mm_label, tether_label) = (
-        ComponentKey::new("test.mm").unwrap(),
-        ComponentKey::new("test.tether").unwrap(),
-    );
-    let sum = |prefixed| {
-        Sum::builder(Arc::clone(&topology))
-            .with_part(mm_label.clone(), Arc::clone(&mm))
-            .with_part(tether_label.clone(), Arc::clone(&tether))
-            .with_prefixed_components(prefixed)
-            .build()
-            .unwrap()
-    };
+    let tether_label = "test.tether";
+    let sum = Sum::builder(Arc::clone(&topology))
+        .with_part("test.mm", Arc::clone(&mm))
+        .with_part(tether_label, Arc::clone(&tether))
+        .build()
+        .unwrap();
 
     let own = mm.evaluate(structure.as_structure_view()).unwrap();
     let alone = tether.evaluate(structure.as_structure_view()).unwrap();
-    for prefixed in [false, true] {
-        let sum = sum(prefixed);
-        let mut expected = mm
-            .component_keys()
-            .iter()
-            .map(|key| {
-                if prefixed {
-                    ComponentKey::new(format!("test.mm.{}", key.as_str())).unwrap()
-                } else {
-                    key.clone()
-                }
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(expected.len(), 6);
-        expected.push(tether_label.clone());
-        assert!(sum.component_keys() == expected.as_slice(), "{prefixed}");
+    let mut expected = mm.component_names().to_vec();
+    assert_eq!(expected.len(), 6);
+    expected.push(tether_label);
+    assert_eq!(sum.component_names(), expected.as_slice());
 
-        let evaluation = sum.evaluate(structure.as_structure_view()).unwrap();
-        let energy = evaluation.energy();
-        for (key, component) in mm.component_keys().iter().zip(&expected) {
-            assert_eq!(
-                energy.component(component),
-                own.energy().component(key),
-                "{component:?}"
-            );
-        }
+    let evaluation = sum.evaluate(structure.as_structure_view()).unwrap();
+    let energy = evaluation.energy();
+    for name in mm.component_names() {
         assert_eq!(
-            energy.component(&tether_label),
-            Some(alone.energy().total())
+            energy.component(name),
+            own.energy().component(name),
+            "{name:?}"
         );
-        let total = own.energy().total().as_kj_per_mol() + alone.energy().total().as_kj_per_mol();
-        assert!(
-            (energy.total().as_kj_per_mol() - total).abs() <= 1e-12 * total.abs(),
-            "{} {total}",
-            energy.total().as_kj_per_mol()
-        );
-        let parts = own.gradient().iter().zip(alone.gradient());
-        for (g, (a, b)) in evaluation.gradient().iter().zip(parts) {
-            for (x, y) in [(g.x, a.x + b.x), (g.y, a.y + b.y), (g.z, a.z + b.z)] {
-                assert!((x - y).abs() <= 1e-12 * (1.0 + y.abs()), "{x} {y}");
-            }
+    }
+    assert_eq!(energy.component(tether_label), Some(alone.energy().total()));
+    let total = own.energy().total().as_kj_per_mol() + alone.energy().total().as_kj_per_mol();
+    assert!(
+        (energy.total().as_kj_per_mol() - total).abs() <= 1e-12 * total.abs(),
+        "{} {total}",
+        energy.total().as_kj_per_mol()
+    );
+    let parts = own.gradient().iter().zip(alone.gradient());
+    for (g, (a, b)) in evaluation.gradient().iter().zip(parts) {
+        for (x, y) in [(g.x, a.x + b.x), (g.y, a.y + b.y), (g.z, a.z + b.z)] {
+            assert!((x - y).abs() <= 1e-12 * (1.0 + y.abs()), "{x} {y}");
         }
     }
 }

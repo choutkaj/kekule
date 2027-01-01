@@ -1,21 +1,31 @@
-//! Strict bounded multi-frame XYZ trajectory I/O.
+//! Strict bounded multi-frame XYZ trajectory I/O, the only reader of
+//! multi-frame XYZ.
 //!
 //! [`XyzReader`] and [`IndexedXyzReader`] read constant-count
 //! element/x/y/z frames whose atom lines follow the topology's dense order and
-//! elements; [`XyzWriter`] streams trajectory frames in the text
-//! [`kekule::xyz::write`](kekule_io::xyz::write) writes for a structure or a
-//! structure set. XYZ stores positions only: the writer rejects a frame's
-//! velocities, forces, time, step, occupancies, B-factors and properties,
-//! and its cell, unless its options omit them, and reports everything it
-//! leaves out, such as bonds, charges and omitted cells, in
-//! [`XyzWriter::report`]. To
-//! obtain a topology from an XYZ file itself, interpret one of its frames
-//! with `kekule::xyz`, which keeps atom-line order as dense order and infers
-//! bonds from distances. These readers read atom lines as `kekule::xyz`
-//! parses them: an element symbol in any letter case or an atomic number,
-//! three coordinates, and columns after them as
-//! [`XyzReadOptions::extra_columns`] allows. Lines end with LF, CRLF, or CR,
-//! and blank lines may trail the last frame.
+//! elements; [`XyzWriter`] streams trajectory frames, one per structure view,
+//! each in the text [`kekule::xyz::write`](kekule_io::xyz::write) writes for
+//! a structure, and
+//! [`write_structure_set`](crate::io::write_structure_set) writes the
+//! geometries of a structure set as its frames. XYZ stores positions only:
+//! the writer rejects a frame's velocities, forces, time, step, occupancies,
+//! B-factors and properties, and its cell, unless its options omit them, and
+//! reports everything it leaves out, such as bonds, charges and omitted
+//! cells, in [`XyzWriter::report`].
+//!
+//! To obtain a topology from an XYZ file itself, read one of its frames with
+//! [`kekule::xyz::read`](kekule_io::xyz::read) and
+//! [`XyzFrameSelection::First`](kekule_io::xyz::XyzFrameSelection::First),
+//! which keeps atom-line order as dense order and infers bonds from
+//! distances, then read the file's frames against it, for example with
+//! [`read_structure_set`](crate::io::read_structure_set). The frames are not
+//! interpreted again: each must list the topology's elements, but its
+//! distances may imply other bonds. These readers read atom lines with the
+//! frame grammar of [`kekule::xyz::frame`](kekule_io::xyz::frame), as
+//! [`kekule::xyz::read`](kekule_io::xyz::read) does: an element symbol in
+//! any letter case or an atomic number, three coordinates, and columns after
+//! them as [`XyzReadOptions::extra_columns`] allows. Lines end with LF,
+//! CRLF, or CR, and blank lines may trail the last frame.
 //!
 //! The scratch limit bounds the dense position array, one point per atom,
 //! and the reusable line buffer, which grows to hold the longest line read so
@@ -44,7 +54,7 @@
 //!     comment: "helium".into(),
 //!     ..XyzWriteOptions::default()
 //! };
-//! let mut writer = XyzWriter::new_with(Vec::new(), Arc::clone(&topology), &options.into())?;
+//! let mut writer = XyzWriter::new_with(Vec::new(), Arc::clone(&topology), None, &options.into())?;
 //! writer.write_frame(StructureView::new(&topology, &frame)?)?;
 //! let bytes = writer.finish()?;
 //! assert_eq!(String::from_utf8(bytes.clone())?, "1\nhelium\nHe 1.500 0.000 0.000\n");

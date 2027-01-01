@@ -1,268 +1,113 @@
-//! Multi-frame XYZ files as typed frames. Parsing types the count, element
-//! token, and coordinates, and keeps the comment and further columns
-//! verbatim for interpretation as a structure set. A host that holds
-//! elements and positions builds the same document with [`XyzAtom::new`],
-//! [`XyzFrame::new`], and [`XyzDocument::new`].
+//! The frames of XYZ text, parsed for [`read`](crate::xyz::read). Parsing
+//! types the count, element token, and coordinates, and keeps the comment and
+//! further columns verbatim for interpretation. It checks every frame of the
+//! input against the grammar and the limits, but keeps only the frame
+//! [`read`](crate::xyz::read) selects, so memory is bounded by one frame.
 
-use std::io::{BufRead, BufReader, Read};
-
-use kekule_core::diagnostics::read_line;
 use kekule_core::diagnostics::{
-    read_bounded, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
+    DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
 };
 use kekule_core::math::Point3;
-use kekule_core::molecule::Element;
 
 use super::frame::AtomLine;
 use super::frame::{
     read_frame, AtomLineFault, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
 };
-use super::interpret::interpret_xyz_structure_set;
-use super::{XyzStructureSetInterpretOptions, XyzStructureSetInterpretation};
-
-/// Syntax and resource limits for parsing an XYZ file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct XyzParseOptions {
-    /// Maximum UTF-8 byte length of the input.
-    pub max_input_bytes: usize,
-    /// Maximum number of atom lines over all frames.
-    pub max_atom_records: usize,
-}
-
-impl XyzParseOptions {
-    /// The [`Default`] bound of [`Self::max_input_bytes`].
-    pub const DEFAULT_MAX_INPUT_BYTES: usize = 1024 * 1024 * 1024;
-    /// The [`Default`] bound of [`Self::max_atom_records`].
-    pub const DEFAULT_MAX_ATOM_RECORDS: usize = 5_000_000;
-}
-
-impl Default for XyzParseOptions {
-    fn default() -> Self {
-        Self {
-            max_input_bytes: Self::DEFAULT_MAX_INPUT_BYTES,
-            max_atom_records: Self::DEFAULT_MAX_ATOM_RECORDS,
-        }
-    }
-}
 
 /// One atom line of an XYZ frame.
 #[derive(Debug, Clone, PartialEq)]
-pub struct XyzAtom {
+pub(crate) struct XyzAtom {
     element: String,
     position: Point3,
     extra: Option<String>,
     line: usize,
-    parsed: bool,
 }
 
 impl XyzAtom {
-    /// An atom of `element` at `position`, in the length unit interpretation
-    /// is given, as a host that holds atoms rather than XYZ text builds it.
-    ///
-    /// Its element token is the element's symbol and it has no further
-    /// columns. Its [location](Self::location) is its 1-based position in
-    /// the frame [`XyzFrame::new`] places it in, as line 1 for the first
-    /// atom, and line 1 until then.
-    ///
-    /// The position is not checked here: interpretation rejects a
-    /// coordinate that is not finite, as parsing does.
-    pub fn new(element: Element, position: Point3) -> Self {
-        Self {
-            element: element.symbol().to_owned(),
-            position,
-            extra: None,
-            line: 1,
-            parsed: false,
-        }
-    }
-
     /// The element token as written: a symbol, matched case-insensitively at
     /// interpretation, or an atomic number.
-    pub fn element(&self) -> &str {
+    pub(crate) fn element(&self) -> &str {
         &self.element
     }
 
     /// The Cartesian coordinates as written, in the file's length unit.
-    pub const fn position(&self) -> Point3 {
+    pub(crate) const fn position(&self) -> Point3 {
         self.position
     }
 
     /// The columns after the coordinates, verbatim from the first to the
     /// last non-whitespace character, or `None` when the line has exactly
     /// four columns.
-    pub fn extra(&self) -> Option<&str> {
+    pub(crate) fn extra(&self) -> Option<&str> {
         self.extra.as_deref()
     }
 
-    /// The source location of the atom line: for a parsed atom, its line in
-    /// the input; for an atom from [`Self::new`], its 1-based position in its
-    /// frame.
-    pub const fn location(&self) -> SourceLocation {
+    /// The source location of the atom line.
+    pub(crate) const fn location(&self) -> SourceLocation {
         SourceLocation::at_line(self.line)
     }
 }
 
 /// One XYZ frame: its comment line and its atom lines in source order.
 #[derive(Debug, Clone, PartialEq)]
-pub struct XyzFrame {
+pub(crate) struct XyzFrame {
     comment: String,
     atoms: Vec<XyzAtom>,
     line: usize,
-    parsed: bool,
 }
 
 impl XyzFrame {
-    /// A frame of `atoms` in order with `comment` as its comment line, as a
-    /// host that holds atoms rather than XYZ text builds it.
-    ///
-    /// The comment is kept verbatim, as a parsed one is, even if it is
-    /// empty or spans several lines. Each atom from [`XyzAtom::new`] takes
-    /// its 1-based position in `atoms` as its location; a parsed atom keeps
-    /// its line. The frame's [location](Self::location) is its 1-based
-    /// position in the document [`XyzDocument::new`] places it in, and line 1
-    /// until then.
-    ///
-    /// A frame may be built without atoms, but interpretation rejects it, as
-    /// parsing rejects a count of zero.
-    pub fn new(comment: impl Into<String>, atoms: Vec<XyzAtom>) -> Self {
-        let mut atoms = atoms;
-        for (index, atom) in atoms.iter_mut().enumerate() {
-            if !atom.parsed {
-                atom.line = index + 1;
-            }
-        }
-        Self {
-            comment: comment.into(),
-            atoms,
-            line: 1,
-            parsed: false,
-        }
-    }
-
     /// The comment line verbatim, without its line terminator.
-    pub fn comment(&self) -> &str {
+    pub(crate) fn comment(&self) -> &str {
         &self.comment
     }
 
     /// The atom lines in source order.
-    pub fn atoms(&self) -> &[XyzAtom] {
+    pub(crate) fn atoms(&self) -> &[XyzAtom] {
         &self.atoms
     }
 
-    /// The source location of the frame's atom-count line: for a parsed
-    /// frame, its line in the input; for a frame from [`Self::new`], its
-    /// 1-based position in its document.
-    pub const fn location(&self) -> SourceLocation {
+    /// The source location of the frame's atom-count line.
+    pub(crate) const fn location(&self) -> SourceLocation {
         SourceLocation::at_line(self.line)
     }
 }
 
-/// A parsed XYZ file, or a document a host built: its frames in source
-/// order.
+/// A parsed XYZ input: how many frames it holds, and the one frame kept.
 #[derive(Debug, Clone, PartialEq)]
-pub struct XyzDocument {
-    frames: Vec<XyzFrame>,
+pub(crate) struct ParsedXyz {
+    /// The number of frames in the input.
+    pub(crate) frame_count: usize,
+    /// The frame at the kept index, or `None` when the input has fewer
+    /// frames.
+    pub(crate) kept: Option<XyzFrame>,
 }
 
-impl XyzDocument {
-    /// A document of `frames` in order, as a host that holds atoms rather
-    /// than XYZ text builds it, to interpret with
-    /// [`Self::interpret_structure_set`] as a parsed file.
-    ///
-    /// Each frame from [`XyzFrame::new`] takes its 1-based position in
-    /// `frames` as its location; a parsed frame keeps its line. A document
-    /// without frames is valid, as empty input is, and interpretation
-    /// rejects it.
-    ///
-    /// ```
-    /// use kekule::math::Point3;
-    /// use kekule::molecule::Element;
-    /// use kekule::xyz::{XyzAtom, XyzDocument, XyzFrame};
-    ///
-    /// let atoms = vec![
-    ///     XyzAtom::new(Element::O, Point3::new(0.0, 0.0, 0.0)),
-    ///     XyzAtom::new(Element::H, Point3::new(0.957, 0.0, 0.0)),
-    ///     XyzAtom::new(Element::H, Point3::new(-0.240, 0.927, 0.0)),
-    /// ];
-    /// let document = XyzDocument::new(vec![XyzFrame::new("water", atoms)]);
-    /// let interpretation = document.interpret_structure_set()?;
-    /// assert_eq!(interpretation.reports()[0].inferred_bonds.len(), 2);
-    /// assert_eq!(document.frames()[0].atoms()[2].location().line(), 3);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn new(frames: Vec<XyzFrame>) -> Self {
-        let mut frames = frames;
-        for (index, frame) in frames.iter_mut().enumerate() {
-            if !frame.parsed {
-                frame.line = index + 1;
-            }
-        }
-        Self { frames }
-    }
-
-    /// The frames in source order.
-    pub fn frames(&self) -> &[XyzFrame] {
-        &self.frames
-    }
-
-    /// Interprets several frames over the same atoms as an unordered
-    /// [`StructureSet`](kekule_core::structure::StructureSet), one geometry per
-    /// selected frame with one report each: an XYZ file states no weights or
-    /// order. Each frame infers its own
-    /// connectivity, and every frame must infer the same bonds as the first.
-    ///
-    /// Uses the default options; [`Self::interpret_structure_set_with`] takes others.
-    ///
-    /// # Errors
-    ///
-    /// A [`FormatError`] of format [`Format::Xyz`]: `InvalidValue` for an
-    /// unknown element, a frame without atoms, or a coordinate that is not
-    /// finite or lies beyond 1e15 Å, `Unsupported` for further columns
-    /// unless the options report them, `Inconsistent` when the frame
-    /// selection does not match the document, `Limit` when an atom has more
-    /// contacts than the options allow, and `Chemistry` when the structure
-    /// cannot be published. A selected frame whose atom count or element
-    /// sequence differs from the first selected frame fails with
-    /// [`FormatErrorDetail::InconsistentAtomSet`](kekule_core::diagnostics::FormatErrorDetail::InconsistentAtomSet),
-    /// and one whose distances infer different bonds fails with
-    /// [`FormatErrorDetail::InconsistentTopology`](kekule_core::diagnostics::FormatErrorDetail::InconsistentTopology);
-    /// both name the frame by its zero-based index as the model ID.
-    pub fn interpret_structure_set(&self) -> Result<XyzStructureSetInterpretation, FormatError> {
-        self.interpret_structure_set_with(&Default::default())
-    }
-
-    /// [`Self::interpret_structure_set`] under `options`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::interpret_structure_set`].
-    pub fn interpret_structure_set_with(
-        &self,
-        options: &XyzStructureSetInterpretOptions,
-    ) -> Result<XyzStructureSetInterpretation, FormatError> {
-        interpret_xyz_structure_set(self, options)
-    }
+/// The resource limits of parsing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ParseLimits {
+    /// Maximum UTF-8 byte length of the input.
+    pub(crate) max_input_bytes: usize,
+    /// Maximum number of atom lines over all frames.
+    pub(crate) max_atom_records: usize,
 }
 
 fn xyz_parse_error(kind: DiagnosticKind, line: usize, message: impl Into<String>) -> FormatError {
     FormatError::parse(Format::Xyz, kind, message).at(SourceLocation::at_line(line))
 }
 
-pub(crate) fn parse_xyz_reader(
-    reader: impl std::io::Read,
-    options: XyzParseOptions,
-) -> Result<XyzDocument, FormatError> {
-    let input = read_bounded(reader, options.max_input_bytes, Format::Xyz)
-        .map_err(|error| error.at(SourceLocation::at_line(1)))?;
-    parse_xyz_str(&input, options)
-}
-
+/// Parses every frame of `input` under `limits`, keeping the frame at the
+/// zero-based index `keep`.
+///
+/// Blank lines may follow the last frame; any other content after them is a
+/// syntax error. Empty input has no frames.
 pub(crate) fn parse_xyz_str(
     input: &str,
-    options: XyzParseOptions,
-) -> Result<XyzDocument, FormatError> {
-    if input.len() > options.max_input_bytes {
-        return Err(input_limit(1, options.max_input_bytes, input.len()));
+    limits: ParseLimits,
+    keep: usize,
+) -> Result<ParsedXyz, FormatError> {
+    if input.len() > limits.max_input_bytes {
+        return Err(input_limit(1, limits.max_input_bytes, input.len()));
     }
     // Every terminator (`\r\n`, `\r`, `\n`) ends one line; a final terminator
     // does not start another.
@@ -280,68 +125,28 @@ pub(crate) fn parse_xyz_str(
         number: 0,
         text: std::marker::PhantomData,
     };
-    let mut frames = Vec::new();
+    let mut parsed = ParsedXyz {
+        frame_count: 0,
+        kept: None,
+    };
     let mut atom_records = 0usize;
-    while let Some(frame) = next_frame(&mut lines, &options, &mut atom_records)? {
-        frames.push(frame);
-    }
-    Ok(XyzDocument { frames })
-}
-
-/// The frames of an XYZ input, parsed one at a time, as
-/// [`frames`](crate::xyz::frames) streams them.
-#[derive(Debug)]
-pub struct XyzFrames<R> {
-    lines: ReadLines<R>,
-    options: XyzParseOptions,
-    atom_records: usize,
-    done: bool,
-}
-
-impl<R: Read> XyzFrames<R> {
-    /// Streams the frames of `reader` under the limits of `options`.
-    pub(crate) fn new(reader: R, options: XyzParseOptions) -> Self {
-        Self {
-            lines: ReadLines {
-                reader: Counted {
-                    inner: BufReader::new(reader),
-                    consumed: 0,
-                },
-                line: Vec::new(),
-                number: 0,
-                max_bytes: options.max_input_bytes,
-            },
-            options,
-            atom_records: 0,
-            done: false,
+    loop {
+        let kept = parsed.frame_count == keep;
+        let Some(frame) = next_frame(&mut lines, &limits, &mut atom_records, kept)? else {
+            break;
+        };
+        parsed.frame_count += 1;
+        if kept {
+            parsed.kept = Some(frame);
         }
     }
+    Ok(parsed)
 }
 
-impl<R: Read> Iterator for XyzFrames<R> {
-    type Item = Result<XyzFrame, FormatError>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.done {
-            return None;
-        }
-        let frame = next_frame(&mut self.lines, &self.options, &mut self.atom_records);
-        self.done = !matches!(frame, Ok(Some(_)));
-        frame.transpose()
-    }
-}
-
-impl<R: Read> std::iter::FusedIterator for XyzFrames<R> {}
-
-/// The lines of an XYZ input, numbered from 1.
-trait NumberedLines: FrameLines<Error = FormatError> {
-    /// The number of the last line read, 0 before the first.
-    fn number(&self) -> usize;
-}
-
-/// The lines of an input held whole.
+/// The lines of an input held whole, numbered from 1.
 struct TextLines<'a, I> {
     lines: I,
+    /// The number of the last line read, 0 before the first.
     number: usize,
     text: std::marker::PhantomData<&'a str>,
 }
@@ -356,89 +161,6 @@ impl<'a, I: Iterator<Item = &'a str>> FrameLines for TextLines<'a, I> {
     }
 }
 
-impl<'a, I: Iterator<Item = &'a str>> NumberedLines for TextLines<'a, I> {
-    fn number(&self) -> usize {
-        self.number
-    }
-}
-
-/// The lines of an input read as they are needed.
-#[derive(Debug)]
-struct ReadLines<R> {
-    reader: Counted<BufReader<R>>,
-    line: Vec<u8>,
-    number: usize,
-    max_bytes: usize,
-}
-
-impl<R: Read> FrameLines for ReadLines<R> {
-    type Error = FormatError;
-
-    fn next_line(&mut self, _role: LineRole) -> Result<Option<&str>, FormatError> {
-        // A line is read no further than the bytes left and one more, which
-        // tells that the input exceeds them, so an endless line ends too.
-        let room = self.max_bytes.saturating_sub(self.reader.consumed);
-        let bound = u64::try_from(room).map_or(u64::MAX, |room| room.saturating_add(1));
-        let mut bounded = (&mut self.reader).take(bound);
-        let read = read_line(&mut bounded, &mut self.line, room).map_err(|error| {
-            xyz_parse_error(DiagnosticKind::Io, self.number + 1, "").with_source(error)
-        })?;
-        if read.is_none() {
-            return Ok(None);
-        }
-        self.number += 1;
-        if self.reader.consumed > self.max_bytes {
-            return Err(input_limit(
-                self.number,
-                self.max_bytes,
-                self.reader.consumed,
-            ));
-        }
-        let text = std::str::from_utf8(&self.line).map_err(|error| {
-            xyz_parse_error(
-                DiagnosticKind::Io,
-                self.number,
-                "The input is not valid UTF-8.",
-            )
-            .with_source(error)
-        })?;
-        Ok(Some(text))
-    }
-}
-
-impl<R: Read> NumberedLines for ReadLines<R> {
-    fn number(&self) -> usize {
-        self.number
-    }
-}
-
-/// A buffered reader that counts the bytes consumed from it, terminators
-/// included.
-#[derive(Debug)]
-struct Counted<B> {
-    inner: B,
-    consumed: usize,
-}
-
-impl<B: BufRead> Read for Counted<B> {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        let read = self.inner.read(buffer)?;
-        self.consumed = self.consumed.saturating_add(read);
-        Ok(read)
-    }
-}
-
-impl<B: BufRead> BufRead for Counted<B> {
-    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
-        self.inner.fill_buf()
-    }
-
-    fn consume(&mut self, amount: usize) {
-        self.inner.consume(amount);
-        self.consumed = self.consumed.saturating_add(amount);
-    }
-}
-
 fn input_limit(line: usize, max_bytes: usize, observed: usize) -> FormatError {
     let limit = LimitExceeded::new(Resource::InputBytes, max_bytes, observed);
     xyz_parse_error(
@@ -450,16 +172,19 @@ fn input_limit(line: usize, max_bytes: usize, observed: usize) -> FormatError {
 }
 
 /// The next frame of `lines`, `atom_records` counting the atom lines of the
-/// frames before; `None` after the last.
-fn next_frame(
-    lines: &mut impl NumberedLines,
-    options: &XyzParseOptions,
+/// frames before; `None` after the last. A frame that is not `kept` is
+/// checked as any other, but its comment and atoms are not kept.
+fn next_frame<'a, I: Iterator<Item = &'a str>>(
+    lines: &mut TextLines<'a, I>,
+    limits: &ParseLimits,
     atom_records: &mut usize,
+    kept: bool,
 ) -> Result<Option<XyzFrame>, FormatError> {
     let mut frame = DocumentFrame {
-        first_line: lines.number() + 1,
-        options,
+        first_line: lines.number + 1,
+        limits,
         atom_records,
+        kept,
         comment: String::new(),
         atoms: Vec::new(),
     };
@@ -470,7 +195,6 @@ fn next_frame(
         comment: frame.comment,
         atoms: frame.atoms,
         line: frame.first_line,
-        parsed: true,
     }))
 }
 
@@ -478,8 +202,10 @@ fn next_frame(
 struct DocumentFrame<'a> {
     /// The line number of the frame's atom-count line.
     first_line: usize,
-    options: &'a XyzParseOptions,
+    limits: &'a ParseLimits,
     atom_records: &'a mut usize,
+    /// Whether the frame's comment and atoms are kept.
+    kept: bool,
     comment: String,
     atoms: Vec<XyzAtom>,
 }
@@ -502,8 +228,8 @@ impl FrameSink for DocumentFrame<'_> {
 
     fn count(&mut self, count: usize) -> Result<(), FormatError> {
         let total = self.atom_records.saturating_add(count);
-        if total > self.options.max_atom_records {
-            let limit = LimitExceeded::new(Resource::Atoms, self.options.max_atom_records, total);
+        if total > self.limits.max_atom_records {
+            let limit = LimitExceeded::new(Resource::Atoms, self.limits.max_atom_records, total);
             return Err(xyz_parse_error(
                 DiagnosticKind::Limit,
                 self.first_line,
@@ -512,12 +238,16 @@ impl FrameSink for DocumentFrame<'_> {
             .exceeding(limit));
         }
         *self.atom_records = total;
-        self.atoms = Vec::with_capacity(count);
+        if self.kept {
+            self.atoms = Vec::with_capacity(count);
+        }
         Ok(())
     }
 
     fn comment(&mut self, comment: &str) -> Result<(), FormatError> {
-        comment.clone_into(&mut self.comment);
+        if self.kept {
+            comment.clone_into(&mut self.comment);
+        }
         Ok(())
     }
 
@@ -527,13 +257,14 @@ impl FrameSink for DocumentFrame<'_> {
         _atom: usize,
         parsed: AtomLine<'_>,
     ) -> Result<(), FormatError> {
-        self.atoms.push(XyzAtom {
-            element: parsed.element.to_owned(),
-            position: parsed.position,
-            extra: parsed.extra.map(str::to_owned),
-            line: self.first_line + line,
-            parsed: true,
-        });
+        if self.kept {
+            self.atoms.push(XyzAtom {
+                element: parsed.element.to_owned(),
+                position: parsed.position,
+                extra: parsed.extra.map(str::to_owned),
+                line: self.first_line + line,
+            });
+        }
         Ok(())
     }
 }
