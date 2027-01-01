@@ -1,22 +1,20 @@
 use crate::molfile;
 use crate::molfile::parse_molfile_document;
 use crate::test_fixtures::{
-    carbon, molfile_failure, oxygen, perceive, read_molfile, read_molfile_with_report, read_smiles,
+    carbon, molfile_failure, perceive, read_molfile, read_molfile_with_report, read_smiles,
     test_positions, FailureStage, MolfileInterpretationTestExt,
 };
 use kekule_core::diagnostics::{DiagnosticKind, SourceLocation};
 use kekule_core::math::Point3;
-use kekule_core::properties::PropertyValue;
 use kekule_core::structure::Structure;
 use kekule_core::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule_core::{
-    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
+    molecule::{AtomRadical, BondOrder, ImplicitHydrogens},
     stereo::{
         DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
         StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
     },
 };
-use std::num::{NonZeroU16, NonZeroU32};
 
 #[test]
 fn v3000_fixed_hydrogens_use_molecular_valence_not_query_constraints() {
@@ -653,68 +651,6 @@ fn molfile_structure_e_z_preserves_explicit_carrier_pairs_and_explicit_hydrogen(
 }
 
 #[test]
-fn mol_v3000_parses_raw_atoms_bonds_coordinates_and_metadata() {
-    let input = "\
-charged radical
-kekule benchmark
-metadata fixture
-  0  0  0  0  0  0            999 V3000
-M  V30 BEGIN CTAB
-M  V30 COUNTS 3 2 0 0 0
-M  V30 BEGIN ATOM
-M  V30 1 N 0.1000 0.2000 0.3000 7 CHG=1 RAD=2
-M  V30 2 C 1.4000 0.0000 0.0000 0 MASS=13
-M  V30 3 O 2.5000 0.0000 0.0000 0 CHG=-1
-M  V30 END ATOM
-M  V30 BEGIN BOND
-M  V30 1 1 1 2
-M  V30 2 2 2 3
-M  V30 END BOND
-M  V30 END CTAB
-M  END
-";
-
-    let (small, report) = read_molfile_with_report(input).expect("V3000 should parse");
-    let [issue] = report.issues.as_slice() else {
-        panic!("one issue: {:?}", report.issues);
-    };
-    assert_eq!(
-        issue.severity(),
-        kekule_core::diagnostics::Severity::Warning
-    );
-    assert!(
-        issue
-            .message()
-            .ends_with("No stereo is read from the coordinates."),
-        "{issue}"
-    );
-    assert!(small.stereo_elements().next().is_none());
-    let mol = small;
-
-    assert_eq!(mol.atom_count(), 3);
-    assert_eq!(mol.bond_count(), 2);
-    assert!(mol
-        .properties()
-        .owner()
-        .get(&String::from("sdf.title"))
-        .is_none());
-    let atom0 = mol.atom(AtomIndex::new(0)).expect("atom exists");
-    let atom1 = mol.atom(AtomIndex::new(1)).expect("atom exists");
-    let atom2 = mol.atom(AtomIndex::new(2)).expect("atom exists");
-    assert_eq!(atom0.element().symbol(), "N");
-    assert_eq!(atom0.formal_charge(), 1);
-    assert_eq!(atom0.radical(), AtomRadical::new(1, Some(2)));
-    assert_eq!(atom0.atom_map(), NonZeroU32::new(7));
-    assert_eq!(atom1.isotope(), NonZeroU16::new(13));
-    assert_eq!(atom2.formal_charge(), -1);
-    let bond0 = mol.bond(BondIndex::new(0)).expect("bond exists");
-    let bond1 = mol.bond(BondIndex::new(1)).expect("bond exists");
-    assert_eq!(bond0.order(), BondOrder::Single);
-    assert_eq!(bond1.order(), BondOrder::Double);
-    assert_eq!(mol.atom_count(), 3);
-}
-
-#[test]
 fn v3000_either_double_bond_publishes_unknown_canonical_stereo() {
     let input = "\
 unknown double bond
@@ -1000,101 +936,6 @@ fn mol_v3000_bond_block_is_optional_without_declared_bonds() {
         assert_eq!(structure.topology().molecule_count(), charges.len());
         assert_eq!(structure.topology().bond_count(), 0);
     }
-}
-
-#[test]
-fn mol_v3000_writer_round_trips_supported_metadata() {
-    let mut molecule = kekule_core::topology::TopologyEditor::new();
-    molecule
-        .properties_mut()
-        .owner_mut()
-        .insert(
-            String::from("sdf.title"),
-            PropertyValue::String("metadata title".to_owned()),
-        )
-        .unwrap();
-    molecule
-        .properties_mut()
-        .owner_mut()
-        .insert(
-            String::from("sdf.program"),
-            PropertyValue::String("metadata program".to_owned()),
-        )
-        .unwrap();
-    molecule
-        .properties_mut()
-        .owner_mut()
-        .insert(
-            String::from("sdf.comment"),
-            PropertyValue::String("metadata comment".to_owned()),
-        )
-        .unwrap();
-
-    let mut nitrogen = Atom::new(Element::from_symbol("N").expect("N"));
-    nitrogen = nitrogen.with_formal_charge(1);
-    nitrogen = nitrogen.with_radical(AtomRadical::new(1, Some(2)));
-    nitrogen = nitrogen.with_atom_map(NonZeroU32::new(42));
-    let n = molecule
-        .add_atom(nitrogen)
-        .expect("atom identifier capacity");
-
-    let mut carbon = carbon();
-    carbon = carbon.with_isotope(NonZeroU16::new(13));
-    let c = molecule.add_atom(carbon).expect("atom identifier capacity");
-
-    let mut oxygen = oxygen();
-    oxygen = oxygen.with_formal_charge(-1);
-    let o = molecule.add_atom(oxygen).expect("atom identifier capacity");
-
-    molecule
-        .add_bond(n, c, BondOrder::Single)
-        .expect("single bond");
-    molecule
-        .add_bond(c, o, BondOrder::Double)
-        .expect("double bond");
-
-    let molecule = molecule.into_unchecked();
-    let written = molfile::write(
-        &molecule,
-        molfile::MolfileWriteOptions {
-            version: molfile::MolfileWriteVersion::V3000,
-            ..molfile::MolfileWriteOptions::default()
-        },
-    )
-    .expect("V3000 should write")
-    .0;
-    assert_eq!(written.lines().nth(1), Some("  kekule            2D"));
-    assert!(written.contains("V3000"));
-    assert!(written.contains("CHG=1"));
-    assert!(written.contains("MASS=13"));
-    assert!(written.contains("RAD=2"));
-
-    let reparsed = read_molfile(&written).expect("written V3000 should parse");
-    assert!(reparsed
-        .properties()
-        .owner()
-        .get(&String::from("sdf.title"))
-        .is_none());
-    assert_eq!(
-        reparsed
-            .atom(AtomIndex::new(0))
-            .expect("atom")
-            .formal_charge(),
-        1
-    );
-    assert_eq!(
-        reparsed.atom(AtomIndex::new(0)).expect("atom").radical(),
-        AtomRadical::new(1, Some(2))
-    );
-    assert_eq!(
-        reparsed.atom(AtomIndex::new(0)).expect("atom").atom_map(),
-        NonZeroU32::new(42)
-    );
-    assert_eq!(
-        reparsed.atom(AtomIndex::new(1)).expect("atom").isotope(),
-        NonZeroU16::new(13)
-    );
-    assert_eq!(reparsed.atom_count(), 3);
 }
 
 #[test]

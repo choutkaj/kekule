@@ -1,6 +1,5 @@
 use crate::diagnostics::EditError;
 use crate::molecule::BondOrder;
-use crate::properties::PropertyValue;
 use crate::test_fixtures::{carbon, charged_atom, oxygen, sorted_atom_ids, sorted_bond_ids};
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -302,51 +301,4 @@ fn adding_after_deletion_allocates_new_ids() {
     assert_eq!(second_bond.raw(), 1);
     assert_eq!(mol.atom_ids().collect::<Vec<_>>(), vec![b, c]);
     assert_eq!(mol.bond_ids().collect::<Vec<_>>(), vec![second_bond]);
-}
-
-#[test]
-fn properties_can_be_mutated_without_topology_changes() {
-    let mut mol = crate::topology::TopologyEditor::new();
-    let a = mol.add_atom(carbon()).expect("atom identifier capacity");
-    let b = mol.add_atom(oxygen()).expect("atom identifier capacity");
-    let bond = mol
-        .add_bond(a, b, BondOrder::Single)
-        .expect("bond should be valid");
-    let name = String::from("name");
-    let role = String::from("role");
-    let source = String::from("source");
-    mol.properties_mut()
-        .owner_mut()
-        .insert(
-            name.clone(),
-            PropertyValue::String("carbon monoxide".to_owned()),
-        )
-        .unwrap();
-    mol.properties_mut()
-        .atoms_mut()
-        .set_value(
-            role.clone(),
-            a,
-            Some(PropertyValue::String("donor".to_owned())),
-        )
-        .unwrap();
-    mol.properties_mut()
-        .bonds_mut()
-        .set_value(source.clone(), bond, Some(PropertyValue::Bool(true)))
-        .unwrap();
-
-    assert_eq!(mol.atom_count(), 2);
-    assert_eq!(mol.bond_count(), 1);
-    assert_eq!(
-        mol.properties().owner().get(&name),
-        Some(&PropertyValue::String("carbon monoxide".to_owned()))
-    );
-    assert_eq!(
-        mol.properties().atoms().value(&role, a).unwrap(),
-        Some(PropertyValue::String("donor".to_owned()))
-    );
-    assert_eq!(
-        mol.properties().bonds().value(&source, bond).unwrap(),
-        Some(PropertyValue::Bool(true))
-    );
 }

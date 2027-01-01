@@ -4,19 +4,14 @@ use crate::perception::{
     aromaticity as aromaticity_api, rings as rings_api, rings::RingPerceptionOptions,
 };
 use crate::test_fixtures::{
-    carbon, element_atom, oxygen, perceive, read_smiles, represented_molecule_snapshot,
-    ring_molecule, sorted_atom_ids, sorted_bond_ids, test_positions, tetrahedral_marked_graph,
-    CanonicalizeFixture,
+    carbon, element_atom, oxygen, perceive, read_smiles, ring_molecule, sorted_atom_ids,
+    sorted_bond_ids, test_positions, tetrahedral_marked_graph, CanonicalizeFixture,
 };
 use kekule_core::diagnostics::{LimitExceeded, Resource};
 use kekule_core::math::Point3;
-use kekule_core::properties::PropertyValue;
+use kekule_core::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
 use kekule_core::topology::Topology;
 use kekule_core::topology::{AtomIndex, BondIndex};
-use kekule_core::{
-    molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens},
-    stereo::{StereoGroup, StereoGroupKind},
-};
 
 // Defensive algorithm validation must also handle invalid internal staging;
 // public insertion rejects these malformed assertions before allocating a slot.
@@ -351,66 +346,6 @@ fn aromaticity_marks_benzene_like_ring() {
     assert!(perception.aromaticity().is_some());
     assert!(atoms.iter().all(|atom| aromatic_atom(&perception, *atom)));
     assert!(bonds.iter().all(|bond| aromatic_bond(&perception, *bond)));
-}
-
-#[test]
-fn discrete_chemical_perception_changes_only_perception_state() {
-    let mut molecule =
-        read_smiles("F[C@](Cl)(Br)c1cc[nH]c1").expect("heteroaromatic stereo fixture should parse");
-
-    let atom_ids = molecule.atom_ids().collect::<Vec<_>>();
-    let annotated_atom = atom_ids[0];
-    let annotated_bond = molecule.bond_ids().next().expect("fixture bond");
-    molecule
-        .properties_mut()
-        .owner_mut()
-        .insert(
-            String::from("perception_purity_fixture"),
-            PropertyValue::String("molecule property".to_owned()),
-        )
-        .unwrap();
-    molecule
-        .properties_mut()
-        .atoms_mut()
-        .set_value(
-            String::from("atom_note"),
-            annotated_atom,
-            Some(PropertyValue::Bool(true)),
-        )
-        .unwrap();
-    molecule
-        .properties_mut()
-        .bonds_mut()
-        .set_value(
-            String::from("bond_note"),
-            annotated_bond,
-            Some(PropertyValue::Int(7)),
-        )
-        .unwrap();
-
-    let stereo_element = molecule
-        .stereo_element_ids()
-        .next()
-        .expect("direct SMILES stereo element");
-    crate::test_fixtures::edit(&mut molecule, |editor| {
-        editor
-            .add_stereo_group(StereoGroup {
-                kind: StereoGroupKind::Absolute,
-                members: vec![stereo_element],
-            })
-            .expect("valid absolute stereo group");
-    });
-
-    let represented_before = represented_molecule_snapshot(&molecule);
-
-    let perception = Perception::of(&molecule).expect("default perception");
-
-    assert_eq!(represented_molecule_snapshot(&molecule), represented_before);
-    assert!(perception.valence().is_some());
-    assert!(perception.rings().is_some());
-    assert!(perception.aromaticity().is_some());
-    assert_eq!(molecule.stereo_elements().count(), 1);
-    assert_eq!(molecule.stereo_groups().count(), 1);
 }
 
 #[test]

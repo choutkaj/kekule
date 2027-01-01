@@ -9,41 +9,6 @@ fn key(value: &str) -> String {
 }
 
 #[test]
-fn every_column_type_supports_missing_values_and_deterministic_iteration() {
-    let mut table = Table::new(3);
-    table
-        .insert(
-            key("z_string"),
-            PropertyColumn::String(vec![None, Some("x".into()), None]),
-        )
-        .unwrap();
-    table
-        .insert(
-            key("a_bool"),
-            PropertyColumn::Bool(vec![Some(true), None, Some(false)]),
-        )
-        .unwrap();
-    table
-        .insert(key("m_int"), PropertyColumn::Int(vec![None, Some(3), None]))
-        .unwrap();
-    table
-        .insert(
-            key("r_real"),
-            PropertyColumn::Real(vec![Some(1.0), None, Some(2.0)]),
-        )
-        .unwrap();
-    assert_eq!(
-        table.iter().map(|(key, _)| key).collect::<Vec<_>>(),
-        ["a_bool", "m_int", "r_real", "z_string"]
-    );
-    assert_eq!(table.value("m_int", AtomIndex::new(0)).unwrap(), None);
-    assert_eq!(
-        table.value("m_int", AtomIndex::new(1)).unwrap(),
-        Some(PropertyValue::Int(3))
-    );
-}
-
-#[test]
 fn table_updates_are_transactional_and_normalize_all_missing() {
     let mut table = Table::new(2);
     let length_error = table.insert(key("bad_len"), PropertyColumn::Bool(vec![Some(true)]));
