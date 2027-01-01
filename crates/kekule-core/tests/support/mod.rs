@@ -1,6 +1,9 @@
 //! Fixture access shared by the integration test binaries.
 #![allow(dead_code)]
 
+use kekule_core::molecule::Atom;
+use kekule_core::molecule::Element;
+use kekule_core::topology::BondIndex;
 // Test-only re-encoding of focused source fixtures. No chemistry is generated.
 
 /// The kind and message of an edit failure: the two parts its equality
@@ -61,4 +64,28 @@ pub(crate) fn edit_cause(error: &dyn std::error::Error) -> &kekule_core::diagnos
         .source()
         .and_then(|source| source.downcast_ref())
         .expect("an edit failure as the source")
+}
+
+pub(crate) fn charged_atom(symbol: &str, formal_charge: i8) -> Atom {
+    let mut atom = element_atom(symbol);
+    atom = atom.with_formal_charge(formal_charge);
+    atom
+}
+
+pub(crate) fn element_atom(symbol: &str) -> Atom {
+    Atom::new(Element::from_symbol(symbol).expect("test element should be available"))
+}
+
+pub(crate) fn carbon() -> Atom {
+    Atom::new(Element::from_symbol("C").expect("carbon should be available"))
+}
+
+pub(crate) fn oxygen() -> Atom {
+    Atom::new(Element::from_symbol("O").expect("oxygen should be available"))
+}
+
+pub(crate) fn sorted_bond_ids(ids: impl IntoIterator<Item = BondIndex>) -> Vec<BondIndex> {
+    let mut ids = ids.into_iter().collect::<Vec<_>>();
+    ids.sort();
+    ids
 }
