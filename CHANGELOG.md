@@ -916,7 +916,10 @@ messages are sentences, and breaking changes run through the workspace.
   `residue_by_label_id`, `chain_by_author_id` and `chain_by_label_id`.
   `author_sequence_id` and `label_sequence_id` of `DsspResidueSource` and of
   the atoms of a structure's provenance are `author_seq_id` and `label_seq_id`,
-  as on `ResidueView`. `PolymerEntityInstance::author_chain_id` is
+  as on `ResidueView`. `AtomProvenance` also has `label_comp_id`,
+  `author_comp_id`, `chain_label_id` and `chain_author_id` in place of
+  `label_component_id`, `auth_component_id`, `label_asym_id` and
+  `auth_asym_id`. `PolymerEntityInstance::author_chain_id` is
   `chain_author_id`.
 - **Breaking:** `Structure` equality compares the content of the topologies and
   no longer requires a shared layout, so a structure read back from a file

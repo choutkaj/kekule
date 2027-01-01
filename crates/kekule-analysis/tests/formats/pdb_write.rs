@@ -844,10 +844,13 @@ fn coordination(topology: &Topology, provenance: &StructureProvenance) -> BTreeS
     let partner = |atom| {
         let source = provenance.atom(atom).unwrap();
         (
-            source.auth_asym_id().unwrap_or(source.asym_id()).to_owned(),
+            source
+                .chain_author_id()
+                .unwrap_or(source.asym_id())
+                .to_owned(),
             source.author_seq_id().unwrap_or_default().to_owned(),
             source
-                .auth_component_id()
+                .author_comp_id()
                 .unwrap_or(source.component_id())
                 .to_owned(),
             topology

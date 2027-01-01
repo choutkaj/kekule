@@ -136,12 +136,12 @@ fn hierarchy(document: &MmcifDocument) -> Result<Facts, Failure> {
             "site",
             source.atom_site_id().unwrap_or("?"),
             [
-                source.label_asym_id(),
-                source.auth_asym_id(),
+                source.chain_label_id(),
+                source.chain_author_id(),
                 source.label_seq_id(),
                 source.author_seq_id(),
                 source.insertion_code(),
-                source.label_component_id(),
+                source.label_comp_id(),
                 topology.label_atom_name(atom),
                 payload.element().symbol().to_ascii_uppercase(),
                 source.selected_alternate_location(),
@@ -216,10 +216,10 @@ fn classification(document: &MmcifDocument) -> Result<Facts, Failure> {
         residues.entry(residue.index()).or_insert_with(|| {
             let key = format!(
                 "{}/{}{}/{}",
-                source.auth_asym_id().unwrap_or(source.asym_id()),
+                source.chain_author_id().unwrap_or(source.asym_id()),
                 source.author_seq_id().unwrap_or("?"),
                 source.insertion_code().unwrap_or(""),
-                source.auth_component_id().unwrap_or(source.component_id()),
+                source.author_comp_id().unwrap_or(source.component_id()),
             );
             (key, residue_class(residue.class()))
         });

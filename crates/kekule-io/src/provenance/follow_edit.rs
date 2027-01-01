@@ -148,8 +148,8 @@ fn followed_atom(atom: &AtomProvenance, id: AtomIndex, edited: &Topology) -> Ato
         followed.author_seq_id = owned(residue.author_seq_id());
         followed.insertion_code = owned(residue.insertion_code());
         followed.component_id = residue.name().to_owned();
-        followed.label_component_id = owned(residue.label_comp_id());
-        followed.auth_component_id = owned(residue.author_comp_id());
+        followed.label_comp_id = owned(residue.label_comp_id());
+        followed.author_comp_id = owned(residue.author_comp_id());
     }
     if let Some(name) = kekule_core::topology::polymer::atom_name(edited, id) {
         followed.atom_name = name.to_owned();

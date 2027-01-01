@@ -419,7 +419,7 @@ fn source_entity_plan(
         let sourced = |sites: &[AtomIndex]| {
             sites
                 .iter()
-                .any(|&atom| provenance(atom).is_some_and(|atom| atom.label_asym_id().is_some()))
+                .any(|&atom| provenance(atom).is_some_and(|atom| atom.chain_label_id().is_some()))
         };
         let segments = chain_segments(chain, sourced, |residue, sites| {
             let source_atoms = sites

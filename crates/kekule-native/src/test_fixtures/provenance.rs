@@ -51,12 +51,12 @@ fn atom_provenance(order: usize, full: bool) -> AtomProvenance {
         source_order: order,
         atom_site_id: text(&format!("{}", order + 1)),
         atom_name: "O".into(),
-        label_component_id: text("HOH"),
+        label_comp_id: text("HOH"),
         component_id: "HOH".into(),
-        auth_component_id: text("WAT"),
-        label_asym_id: text("A"),
+        author_comp_id: text("WAT"),
+        chain_label_id: text("A"),
         asym_id: "A".into(),
-        auth_asym_id: text("Z"),
+        chain_author_id: text("Z"),
         entity_id: text("1"),
         entity_kind: if full {
             EntityKind::Water

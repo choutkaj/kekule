@@ -1302,7 +1302,7 @@ fn author_chains_holding_ligands_and_water_write_as_separate_mmcif_asyms() {
                 (
                     atom.component_id().to_owned(),
                     atom.asym_id().to_owned(),
-                    atom.auth_asym_id().map(str::to_owned),
+                    atom.chain_author_id().map(str::to_owned),
                     atom.entity_id().map(str::to_owned),
                     atom.entity_kind().clone(),
                 )
