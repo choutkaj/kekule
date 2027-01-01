@@ -36,7 +36,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let parameters = ForceField::rosemary()?.parameterize(structure.shared_topology(), &nagl)?;
     let potential = MmPotential::new(parameters.to_mm_system()?);
 
-    let energy = potential.energy(structure.as_structure_view())?;
+    let energy = potential.energy(&structure)?;
     println!(
         "initial energy: {:.4} kJ/mol",
         energy.total().as_kj_per_mol()

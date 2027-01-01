@@ -133,9 +133,9 @@ struct BuiltAtomProvenance {
     entity_id: Option<String>,
     entity_kind: EntityKind,
     residue_key: String,
-    label_sequence_id: Option<i32>,
+    label_seq_id: Option<i32>,
     polymer_position: Option<i32>,
-    author_sequence_id: Option<String>,
+    author_seq_id: Option<String>,
     insertion_code: Option<String>,
     occurrence: Option<usize>,
     selected_alternate_location: Option<String>,
@@ -160,8 +160,8 @@ impl BuiltAtomProvenance {
             entity_id: self.entity_id,
             entity_kind: self.entity_kind,
             residue_key: self.residue_key,
-            label_sequence_id: self.label_sequence_id,
-            author_sequence_id: self.author_sequence_id,
+            label_seq_id: self.label_seq_id,
+            author_seq_id: self.author_seq_id,
             insertion_code: self.insertion_code,
             occurrence: self.occurrence,
             selected_alternate_location: self.selected_alternate_location,
@@ -209,13 +209,13 @@ impl BuiltMolecule {
                 asym_id: &atom.asym_id,
                 author_asym_id: super::altloc::SourceResidueId::naming_chain(
                     atom.label_asym_id.as_deref(),
-                    atom.label_sequence_id,
+                    atom.label_seq_id,
                     atom.auth_asym_id.as_deref(),
                 ),
                 entity_id: atom.entity_id.as_deref(),
-                label_sequence_id: atom.label_sequence_id,
+                label_seq_id: atom.label_seq_id,
                 polymer_position: atom.polymer_position,
-                author_sequence_id: atom.author_sequence_id.as_deref(),
+                author_seq_id: atom.author_seq_id.as_deref(),
                 insertion_code: atom.insertion_code.as_deref(),
                 occurrence: atom.occurrence,
                 element: atom.element,
@@ -598,9 +598,9 @@ pub(super) fn build_molecule(
                 entity_id: row.entity_id.take(),
                 entity_kind: row.kind.clone(),
                 residue_key: std::mem::take(&mut row.residue_key),
-                label_sequence_id: row.label_seq_id,
+                label_seq_id: row.label_seq_id,
                 polymer_position: row.polymer_position,
-                author_sequence_id: row.auth_seq_id.take(),
+                author_seq_id: row.auth_seq_id.take(),
                 insertion_code: row.insertion_code.take(),
                 occurrence: row.occurrence,
                 selected_alternate_location: row.alt_id.take(),
@@ -755,8 +755,8 @@ fn build_hierarchy(
         component_id: String,
         label_component_id: Option<String>,
         author_component_id: Option<String>,
-        label_sequence_id: Option<i32>,
-        author_sequence_id: Option<String>,
+        label_seq_id: Option<i32>,
+        author_seq_id: Option<String>,
         insertion_code: Option<String>,
         occurrence: Option<usize>,
     }
@@ -802,7 +802,7 @@ fn build_hierarchy(
             atom_residues.push(residue);
             let metadata = &mut residue_metadata[residue];
             if metadata.component_id != atom.component_id
-                || metadata.label_sequence_id != atom.label_sequence_id
+                || metadata.label_seq_id != atom.label_seq_id
                 || metadata.insertion_code != atom.insertion_code
                 || metadata.occurrence != atom.occurrence
             {
@@ -826,8 +826,8 @@ fn build_hierarchy(
                 atom.source_line,
             )?;
             merge_optional_source_value(
-                &mut metadata.author_sequence_id,
-                atom.author_sequence_id.as_ref(),
+                &mut metadata.author_seq_id,
+                atom.author_seq_id.as_ref(),
                 "auth_seq_id",
                 &atom.residue_key,
                 atom.source_line,
@@ -840,8 +840,8 @@ fn build_hierarchy(
                 component_id: atom.component_id.clone(),
                 label_component_id: atom.label_component_id.clone(),
                 author_component_id: atom.auth_component_id.clone(),
-                label_sequence_id: atom.label_sequence_id,
-                author_sequence_id: atom.author_sequence_id.clone(),
+                label_seq_id: atom.label_seq_id,
+                author_seq_id: atom.author_seq_id.clone(),
                 insertion_code: atom.insertion_code.clone(),
                 occurrence: atom.occurrence,
             });
@@ -886,8 +886,8 @@ fn build_hierarchy(
                 .add_residue(
                     chain,
                     ResidueLabels {
-                        label_seq_id: metadata.label_sequence_id,
-                        author_seq_id: metadata.author_sequence_id.clone().map(Into::into),
+                        label_seq_id: metadata.label_seq_id,
+                        author_seq_id: metadata.author_seq_id.clone().map(Into::into),
                         insertion_code: metadata.insertion_code.clone().map(Into::into),
                         ..ResidueLabels::new(metadata.component_id.clone())
                     },

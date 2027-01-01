@@ -279,8 +279,8 @@ impl<'a> ResidueIdentity<'a> {
     fn of_source(atom: &'a AtomProvenance) -> Self {
         Self {
             chain: &atom.asym_id,
-            label_seq_id: atom.label_sequence_id,
-            author_seq_id: atom.author_sequence_id.as_deref(),
+            label_seq_id: atom.label_seq_id,
+            author_seq_id: atom.author_seq_id.as_deref(),
             insertion_code: atom.insertion_code.as_deref(),
             component: &atom.component_id,
         }

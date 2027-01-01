@@ -39,9 +39,9 @@ pub struct AtomProvenance {
     #[doc(hidden)]
     pub residue_key: String,
     #[doc(hidden)]
-    pub label_sequence_id: Option<i32>,
+    pub label_seq_id: Option<i32>,
     #[doc(hidden)]
-    pub author_sequence_id: Option<String>,
+    pub author_seq_id: Option<String>,
     #[doc(hidden)]
     pub insertion_code: Option<String>,
     #[doc(hidden)]
@@ -124,14 +124,14 @@ impl AtomProvenance {
     }
 
     /// `_atom_site.label_seq_id`; always `None` for PDB entries.
-    pub const fn label_sequence_id(&self) -> Option<i32> {
-        self.label_sequence_id
+    pub const fn label_seq_id(&self) -> Option<i32> {
+        self.label_seq_id
     }
 
     /// `_atom_site.auth_seq_id`, or the PDB residue sequence number, as text;
     /// `None` when absent.
-    pub fn author_sequence_id(&self) -> Option<&str> {
-        self.author_sequence_id.as_deref()
+    pub fn author_seq_id(&self) -> Option<&str> {
+        self.author_seq_id.as_deref()
     }
 
     /// `_atom_site.pdbx_PDB_ins_code`, or the PDB insertion code; `None` when

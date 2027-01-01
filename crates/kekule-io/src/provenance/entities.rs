@@ -202,7 +202,7 @@ pub struct PolymerEntityInstance {
     #[doc(hidden)]
     pub asym_id: String,
     #[doc(hidden)]
-    pub author_chain_id: Option<String>,
+    pub chain_author_id: Option<String>,
     #[doc(hidden)]
     pub chain: Option<ChainIndex>,
     #[doc(hidden)]
@@ -217,8 +217,8 @@ impl PolymerEntityInstance {
 
     /// The author chain identifier, from `_pdbx_poly_seq_scheme` or the atom
     /// sites.
-    pub fn author_chain_id(&self) -> Option<&str> {
-        self.author_chain_id.as_deref()
+    pub fn chain_author_id(&self) -> Option<&str> {
+        self.chain_author_id.as_deref()
     }
 
     /// The structure's chain of this instance; `None` when the structure has no

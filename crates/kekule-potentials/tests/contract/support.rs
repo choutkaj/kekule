@@ -267,8 +267,8 @@ pub(crate) fn assert_into_matches(
     structure: StructureView<'_>,
     workspace: &mut Workspace,
 ) {
-    let evaluation = potential.evaluate(structure).unwrap();
-    let energy = potential.evaluate_into(structure, workspace).unwrap();
+    let evaluation = potential.evaluate(&structure).unwrap();
+    let energy = potential.evaluate_into(&structure, workspace).unwrap();
     assert_eq!(&energy, evaluation.energy());
     assert_eq!(workspace.gradient(), evaluation.gradient());
     assert_eq!(

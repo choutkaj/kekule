@@ -103,15 +103,17 @@ pub struct Standardization {
     pub changes: Vec<StandardizationChange>,
 }
 
-/// Standardizes the molecules of one topology, such as the components of a
-/// salt.
+/// Writes the molecules of one topology, such as the components of a salt,
+/// one way: functional groups by one convention, and charges on the strongest
+/// acids. Every component is kept; [`neutral_parent`] drops counterions and
+/// solvents and removes the charge.
 ///
 /// Uses the default options; [`standardize_with()`] takes others.
 ///
 /// The molecules are treated together: a proton may move between them, and
-/// the charge that neutralizing balances is that of all. Hydrogen atoms are added and removed as
-/// atoms in a molecule that states all its hydrogens so, and otherwise as
-/// implicit hydrogens.
+/// the charge that neutralizing balances is that of all. Hydrogen atoms are
+/// added and removed as atoms in a molecule that states all its hydrogens so,
+/// and otherwise as implicit hydrogens.
 ///
 /// # Errors
 ///
@@ -171,6 +173,31 @@ pub fn standardize_with(
         source_atoms,
         changes: mixture.changes,
     })
+}
+
+/// The neutral form of the main component of a topology, such as the acid of
+/// any of its salts: counterions, solvents and smaller components are removed,
+/// and charges that hydrogens can balance are neutralized.
+///
+/// This is [`standardize_with()`] under
+/// [`StandardizationOptions::neutral_parent`]; change those options to adjust
+/// it.
+///
+/// ```
+/// use kekule::smiles;
+/// use kekule::standardization::{neutral_parent, standardize};
+///
+/// let salt = smiles::read("[Na+].CC(=O)[O-]")?;
+/// assert_eq!(smiles::write(&standardize(&salt)?.topology)?, "CC(=O)[O-].[Na+]");
+/// assert_eq!(smiles::write(&neutral_parent(&salt)?.topology)?, "CC(=O)O");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// As [`standardize()`].
+pub fn neutral_parent(topology: &Topology) -> Result<Standardization, ChemistryError> {
+    standardize_with(topology, &StandardizationOptions::neutral_parent())
 }
 
 /// A component with the perception the rules match on.
@@ -333,8 +360,9 @@ impl Part {
 
     /// `None` for a molecule SMILES cannot state.
     pub(super) fn canonical_smiles(&self) -> Option<String> {
-        let mut plain = self.molecule.clone();
-        remove_hydrogens_keeping(&mut plain, &self.perception, &BTreeSet::new()).ok()?;
+        let plain = remove_hydrogens_keeping(&self.molecule, &self.perception, &BTreeSet::new())
+            .ok()?
+            .topology;
         let perception = perceive(&plain, self.source).ok()?;
         smiles::write((&plain, &perception)).ok()
     }
@@ -342,18 +370,20 @@ impl Part {
     /// The canonical rank of every atom, by index. A hydrogen atom that
     /// stands for a count has none and gets zero.
     fn ranks(&self) -> Vec<u32> {
-        let mut plain = self.molecule.clone();
         let mut ranks = vec![0; self.molecule.atom_count()];
-        let removal = remove_hydrogens_keeping(&mut plain, &self.perception, &BTreeSet::new());
-        let Ok(perception) = perceive(&plain, self.source) else {
+        let removal = remove_hydrogens_keeping(&self.molecule, &self.perception, &BTreeSet::new());
+        let plain = removal
+            .as_ref()
+            .map_or(&self.molecule, |removal| &removal.topology);
+        let Ok(perception) = perceive(plain, self.source) else {
             return ranks;
         };
         let ranking =
-            canonical_atom_ranking(&plain, &perception).expect("the perception is of this copy");
+            canonical_atom_ranking(plain, &perception).expect("the perception is of this copy");
         for (atom, rank) in ranks.iter_mut().enumerate() {
             let id = AtomIndex::new(atom as u32);
             let kept = match &removal {
-                Ok(report) => report.edit_map.atom(id),
+                Ok(removal) => removal.edit_map.atom(id),
                 Err(_) => Some(id),
             };
             *rank = kept.and_then(|kept| ranking.rank_of(kept)).unwrap_or(0);

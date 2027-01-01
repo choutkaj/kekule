@@ -136,7 +136,7 @@ pub struct SourceResidueId {
     pub(crate) asym_id: String,
     pub(crate) position: SourceResiduePosition,
     pub(crate) insertion_code: Option<String>,
-    pub(crate) author_name: Option<(String, String)>,
+    pub(crate) author_id: Option<(String, String)>,
 }
 
 impl SourceResidueId {
@@ -184,7 +184,7 @@ impl SourceResidueId {
             asym_id: asym_id.into(),
             position,
             insertion_code,
-            author_name: None,
+            author_id: None,
         }
     }
 
@@ -192,15 +192,15 @@ impl SourceResidueId {
     /// `_atom_site.auth_asym_id` and `auth_seq_id` state them. Messages name
     /// the residue by them; the identity stays.
     #[must_use]
-    pub fn with_author_name(mut self, chain: impl Into<String>, number: impl Into<String>) -> Self {
-        self.author_name = Some((chain.into(), number.into()));
+    pub fn with_author_id(mut self, chain: impl Into<String>, number: impl Into<String>) -> Self {
+        self.author_id = Some((chain.into(), number.into()));
         self
     }
 
     /// The chain and number the residue's authors give it, when its identity
     /// is in the label namespace and the source states both.
-    pub fn author_name(&self) -> Option<(&str, &str)> {
-        self.author_name
+    pub fn author_id(&self) -> Option<(&str, &str)> {
+        self.author_id
             .as_ref()
             .map(|(chain, number)| (chain.as_str(), number.as_str()))
     }
@@ -245,7 +245,7 @@ impl SourceResidueId {
 
     /// Writes the noun phrase, starting with a capital when `capital`.
     fn write(&self, formatter: &mut std::fmt::Formatter<'_>, capital: bool) -> std::fmt::Result {
-        let chain = match &self.author_name {
+        let chain = match &self.author_id {
             Some((chain, number)) => {
                 let author = if capital { "Author" } else { "author" };
                 write!(formatter, "{author} residue {number:?}")?;
@@ -392,10 +392,10 @@ impl SourceResidueId {
     /// `SEQRES` places. A residue keyed by its author fields needs none.
     pub(crate) fn naming_chain<'a>(
         label_asym_id: Option<&str>,
-        label_sequence_id: Option<i32>,
+        label_seq_id: Option<i32>,
         author_asym_id: Option<&'a str>,
     ) -> Option<&'a str> {
-        author_asym_id.filter(|_| label_asym_id.is_some() || label_sequence_id.is_some())
+        author_asym_id.filter(|_| label_asym_id.is_some() || label_seq_id.is_some())
     }
 
     /// The identity of a residue from its source fields. An occurrence counts
@@ -407,13 +407,13 @@ impl SourceResidueId {
         model_id: &str,
         asym_id: &str,
         author_asym_id: Option<&str>,
-        label_sequence_id: Option<i32>,
-        author_sequence_id: Option<&str>,
+        label_seq_id: Option<i32>,
+        author_seq_id: Option<&str>,
         insertion_code: Option<&str>,
         occurrence: Option<usize>,
         component_id: &str,
     ) -> Self {
-        let position = match (label_sequence_id, author_sequence_id, occurrence) {
+        let position = match (label_seq_id, author_seq_id, occurrence) {
             (Some(sequence), _, _) => SourceResiduePosition::Label(sequence),
             (None, Some(sequence), None) => SourceResiduePosition::Author(sequence.to_owned()),
             (None, Some(sequence), Some(repeat)) => SourceResiduePosition::RepeatedAuthor {
@@ -430,8 +430,8 @@ impl SourceResidueId {
             asym_id: asym_id.to_owned(),
             position,
             insertion_code: insertion_code.map(str::to_owned),
-            author_name: author_asym_id
-                .zip(author_sequence_id)
+            author_id: author_asym_id
+                .zip(author_seq_id)
                 .map(|(chain, number)| (chain.to_owned(), number.to_owned())),
         }
     }

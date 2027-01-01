@@ -228,7 +228,7 @@ fn every_evaluation_goes_through_one_workspace() {
         minimize_with(&Bowl::new(&structure, centers()), &structure, &tight(1e-6)).unwrap();
     assert_eq!(result, direct);
     let evaluation = Bowl::new(&structure, centers())
-        .evaluate(result.to_structure(&structure).unwrap().as_structure_view())
+        .evaluate(&result.to_structure(&structure).unwrap())
         .unwrap();
     assert_eq!(result.final_evaluation, evaluation);
 }
@@ -497,10 +497,7 @@ fn a_restraint_holds_an_atom_near_its_reference() {
         assert!((result.restraint_energy.as_kj_per_mol() - restraint).abs() < 1e-12);
         // The potential's own evaluation excludes the restraint.
         let minimized = result.to_structure(&structure).unwrap();
-        assert_eq!(
-            bowl.evaluate(minimized.as_structure_view()).unwrap(),
-            result.final_evaluation
-        );
+        assert_eq!(bowl.evaluate(&minimized).unwrap(), result.final_evaluation);
     }
     // A stiff restraint holds the atom within 1e-5 nm.
     let angstrom = Length::from_angstrom(1.0).as_nm();

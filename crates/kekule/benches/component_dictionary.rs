@@ -120,11 +120,7 @@ fn measure_loading(path: &Path) -> Result<()> {
 type Residue = (String, SourceResidueId);
 
 fn residue_of(atom: &AtomProvenance, model: &str) -> Residue {
-    let position = match (
-        atom.label_sequence_id(),
-        atom.author_sequence_id(),
-        atom.occurrence(),
-    ) {
+    let position = match (atom.label_seq_id(), atom.author_seq_id(), atom.occurrence()) {
         (Some(sequence), ..) => SourceResiduePosition::Label(sequence),
         (None, Some(sequence), _) => SourceResiduePosition::Author(sequence.to_owned()),
         (None, None, index) => SourceResiduePosition::Occurrence {

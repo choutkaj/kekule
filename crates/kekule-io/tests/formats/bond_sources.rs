@@ -945,7 +945,7 @@ fn mmcif_writing_round_trips_residues_fitting_no_template() {
     let reread = read_mmcif(&text);
     assert_eq!(orders(&reread), orders(&read));
     // The written block states author numbers, which name the residues.
-    let written = |sequence: i32| label(sequence).with_author_name("A", sequence.to_string());
+    let written = |sequence: i32| label(sequence).with_author_id("A", sequence.to_string());
     assert_eq!(
         issues(&reread),
         [

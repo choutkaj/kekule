@@ -121,7 +121,9 @@ fn terminal_ligand_equivalence_is_hydrogen_representation_invariant() {
         );
         assert_eq!(molecule, before, "candidate detection must be read-only");
         let perception = perceive(&molecule).unwrap();
-        kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
+        molecule = kekule_chem::hydrogens::add_hydrogens(&molecule, &perception)
+            .unwrap()
+            .topology;
         assert_eq!(
             kekule_chem::stereo::cleanup::detect_stereo_candidates(&molecule)
                 .unwrap()

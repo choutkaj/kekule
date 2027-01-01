@@ -43,7 +43,7 @@ fn site_id(result: &StructureInterpretation, atom: AtomIndex) -> String {
     format!(
         "{} {} {} {}",
         atom.asym_id(),
-        atom.author_sequence_id().unwrap_or_default(),
+        atom.author_seq_id().unwrap_or_default(),
         atom.component_id(),
         atom.atom_name()
     )

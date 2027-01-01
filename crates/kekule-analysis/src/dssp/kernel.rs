@@ -130,7 +130,7 @@ struct BackboneResidue {
     key: ResidueIndex,
     /// The hierarchy chain, for the published source labels.
     source_chain: ChainIndex,
-    label_sequence_id: Option<i32>,
+    label_seq_id: Option<i32>,
     chain: usize,
     n: Vec3,
     ca: Vec3,
@@ -306,7 +306,7 @@ pub(super) struct Prepared {
 struct PreparedResidue {
     key: ResidueIndex,
     source_chain: ChainIndex,
-    label_sequence_id: Option<i32>,
+    label_seq_id: Option<i32>,
     /// The dense indices of `N`, `CA`, `C`, `O`, or the first repeated
     /// atom.
     atoms: Result<[Option<usize>; 4], BackboneRole>,
@@ -512,7 +512,7 @@ fn prepare_residue(topology: &Topology, entry: &ChainResidue<'_>) -> PreparedRes
     PreparedResidue {
         key: residue.index(),
         source_chain: residue.chain().index(),
-        label_sequence_id: residue.label_seq_id(),
+        label_seq_id: residue.label_seq_id(),
         atoms: repeated.map_or(Ok(backbone), Err),
         any_backbone_atom,
         amino_acid: residue.class() == ResidueClass::AminoAcid,
@@ -720,7 +720,7 @@ fn extract_chain<'p>(
         residues.push(BackboneResidue {
             key,
             source_chain: prepared.source_chain,
-            label_sequence_id: prepared.label_sequence_id,
+            label_seq_id: prepared.label_seq_id,
             chain: chain_index,
             n,
             ca,
@@ -769,8 +769,8 @@ fn source(topology: &Topology, key: ResidueIndex) -> DsspResidueSource {
         residue_name: residue.name().to_owned(),
         chain_label_id: chain.label_id().to_owned(),
         chain_author_id: chain.author_id().map(str::to_owned),
-        label_sequence_id: residue.label_seq_id(),
-        author_sequence_id: residue.author_seq_id().map(str::to_owned),
+        label_seq_id: residue.label_seq_id(),
+        author_seq_id: residue.author_seq_id().map(str::to_owned),
         insertion_code: residue.insertion_code().map(str::to_owned),
     }
 }
@@ -982,8 +982,8 @@ fn residue_geometry(residues: &[BackboneResidue], index: usize) -> ResidueGeomet
         return geometry;
     };
     let sequence_is_contiguous = match (
-        residues[previous_previous].label_sequence_id,
-        residues[next_next].label_sequence_id,
+        residues[previous_previous].label_seq_id,
+        residues[next_next].label_seq_id,
     ) {
         (Some(first), Some(last)) => first.checked_add(4) == Some(last),
         _ => true,

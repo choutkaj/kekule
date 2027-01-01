@@ -54,7 +54,7 @@ fn dssp_matches_biopython_mkdssp_4_6_1_for_crambin() {
             .get(strongest_acceptor.partner)
             .expect("acceptor partner is in the result")
             .source
-            .label_sequence_id,
+            .label_seq_id,
         Some(33)
     );
     assert!((strongest_acceptor.energy.as_kcal_per_mol() - -2.4).abs() < 0.05);
@@ -63,7 +63,7 @@ fn dssp_matches_biopython_mkdssp_4_6_1_for_crambin() {
             .get(strongest_donor.partner)
             .expect("donor partner is in the result")
             .source
-            .label_sequence_id,
+            .label_seq_id,
         Some(33)
     );
     assert!((strongest_donor.energy.as_kcal_per_mol() - -2.8).abs() < 0.05);
@@ -197,10 +197,7 @@ fn dssp_analyzes_canonical_amino_acids_without_label_sequence_numbers() {
     let assigned = dssp::assign(&structure).unwrap();
     assert_eq!(assigned.statistics(), reference.statistics());
     for (actual, expected) in assigned.residues().zip(reference.residues()) {
-        assert_eq!(
-            actual.source.author_sequence_id,
-            expected.source.author_sequence_id
-        );
+        assert_eq!(actual.source.author_seq_id, expected.source.author_seq_id);
         assert_eq!(actual.secondary_structure, expected.secondary_structure);
         assert_eq!(actual.phi, expected.phi);
         assert_eq!(actual.psi, expected.psi);

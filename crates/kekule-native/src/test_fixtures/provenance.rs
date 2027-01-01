@@ -64,8 +64,8 @@ fn atom_provenance(order: usize, full: bool) -> AtomProvenance {
             EntityKind::Other("macrolide".into())
         },
         residue_key: format!("{order}"),
-        label_sequence_id: full.then_some(-7),
-        author_sequence_id: text("12"),
+        label_seq_id: full.then_some(-7),
+        author_seq_id: text("12"),
         insertion_code: text("B"),
         occurrence: (!full).then_some(u32::MAX as usize + 3),
         selected_alternate_location: text("A"),
@@ -182,13 +182,13 @@ pub(crate) fn provenance(foreign: bool) -> StructureProvenance {
             instances: vec![
                 PolymerEntityInstance {
                     asym_id: "A".into(),
-                    author_chain_id: Some("Z".into()),
+                    chain_author_id: Some("Z".into()),
                     chain: Some(ChainIndex::new(0)),
                     positions: positions.clone(),
                 },
                 PolymerEntityInstance {
                     asym_id: "B".into(),
-                    author_chain_id: None,
+                    chain_author_id: None,
                     chain: None,
                     positions: vec![SequencePosition::default(); monomers.len()],
                 },

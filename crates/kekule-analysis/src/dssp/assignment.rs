@@ -252,10 +252,10 @@ pub struct DsspResidueSource {
     pub chain_author_id: Option<String>,
     /// Label sequence number; `None` when the hierarchy carries none, as for
     /// PDB input.
-    pub label_sequence_id: Option<i32>,
+    pub label_seq_id: Option<i32>,
     /// Author sequence number as written; `None` when the hierarchy carries
     /// none.
-    pub author_sequence_id: Option<String>,
+    pub author_seq_id: Option<String>,
     /// Insertion code; `None` when the residue has none.
     pub insertion_code: Option<String>,
 }

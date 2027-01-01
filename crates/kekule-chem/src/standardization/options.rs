@@ -38,9 +38,9 @@ named_enum! {
 
 /// The steps of [`standardize`](super::standardize) and how they decide.
 ///
-/// The [`Default`] gives the neutral form of the main component: normalize,
-/// reionize, remove salts and solvents, keep the largest fragment, neutralize,
-/// then normalize and reionize what neutralizing left.
+/// The [`Default`] keeps every component: normalize, then reionize.
+/// [`Self::neutral_parent`] gives the steps of
+/// [`neutral_parent`](super::neutral_parent).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StandardizationOptions {
     /// The steps, in the order they run. A step may appear more than once.
@@ -59,8 +59,12 @@ pub struct StandardizationOptions {
     pub prefer_organic: bool,
 }
 
-impl Default for StandardizationOptions {
-    fn default() -> Self {
+impl StandardizationOptions {
+    /// The options of [`neutral_parent`](super::neutral_parent), for the
+    /// neutral form of the main component: normalize, reionize, remove salts
+    /// and solvents, keep the largest fragment, neutralize, then normalize
+    /// and reionize what neutralizing left.
+    pub fn neutral_parent() -> Self {
         use StandardizationStep as Step;
         Self {
             steps: vec![
@@ -71,6 +75,18 @@ impl Default for StandardizationOptions {
                 Step::Neutralize,
                 Step::Normalize,
                 Step::Reionize,
+            ],
+            ..Self::default()
+        }
+    }
+}
+
+impl Default for StandardizationOptions {
+    fn default() -> Self {
+        Self {
+            steps: vec![
+                StandardizationStep::Normalize,
+                StandardizationStep::Reionize,
             ],
             neutralize_all: false,
             protonation_only: false,

@@ -81,7 +81,9 @@ fn angstroms(structure: &Structure, index: usize) -> Point3 {
 fn canonical(structure: &Structure) -> String {
     assert_eq!(structure.topology().molecule_count(), 1);
     let (mut molecule, perception) = perceived_molecule(structure);
-    kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception).unwrap();
+    molecule = kekule_chem::hydrogens::remove_hydrogens(&molecule, &perception)
+        .unwrap()
+        .topology;
     let perception = Perception::perceive(&molecule).unwrap();
     let perceived = (&molecule, &perception);
     smiles::write_with(perceived, &SmilesWriteOptions::canonical()).unwrap()

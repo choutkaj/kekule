@@ -392,7 +392,7 @@ fn every_issue() -> Vec<Finding> {
             atom_name: "N".into(),
         },
         Issue::PolymerNeighbourUnmodelled {
-            residue: residue(21).with_author_name("B", "113"),
+            residue: residue(21).with_author_id("B", "113"),
             component_id: "PRO".into(),
             atom_name: "N".into(),
         },

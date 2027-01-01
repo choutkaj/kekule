@@ -37,8 +37,9 @@ fn resonance_restriction_does_not_require_a_neutral_double_bond_partner() {
         for materialize in [false, true] {
             if materialize {
                 let perception = Perception::perceive(&molecule).expect("valid valence");
-                kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception)
-                    .expect("materialize hydrogens");
+                molecule = kekule_chem::hydrogens::add_hydrogens(&molecule, &perception)
+                    .expect("materialize hydrogens")
+                    .topology;
             }
             assert!(
                 descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT)
@@ -70,8 +71,9 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
     assert_eq!(expected, vec![BondIndex::new(1), BondIndex::new(2)]);
 
     let perception = Perception::perceive(&molecule).expect("ether should perceive");
-    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception)
-        .expect("ether hydrogens should materialize");
+    molecule = kekule_chem::hydrogens::add_hydrogens(&molecule, &perception)
+        .expect("ether hydrogens should materialize")
+        .topology;
     assert_eq!(
         descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT)
             .unwrap()
@@ -80,8 +82,9 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
     );
 
     let perception = Perception::perceive(&molecule).expect("materialized ether should reperceive");
-    kekule_chem::hydrogens::remove_hydrogens(&mut molecule, &perception)
-        .expect("ether hydrogens should collapse");
+    molecule = kekule_chem::hydrogens::remove_hydrogens(&molecule, &perception)
+        .expect("ether hydrogens should collapse")
+        .topology;
     assert_eq!(
         descriptors::rotatable_bonds_with(&molecule, &RotatableBondOptions::STRICT)
             .unwrap()

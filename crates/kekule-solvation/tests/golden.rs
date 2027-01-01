@@ -30,7 +30,7 @@ fn assert_reproduced(molecules: &[Golden], parameters: &AlpbParameters) {
             })
             .collect();
         assert_eq!(types, golden.atom_types, "{id}");
-        let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
+        let evaluation = potential.evaluate(&structure).unwrap();
         let components = evaluation.energy().components();
         assert_eq!(components.len(), golden.energies.len());
         for (component, &energy) in components.iter().zip(&golden.energies) {

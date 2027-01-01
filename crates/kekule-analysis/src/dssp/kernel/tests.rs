@@ -17,7 +17,7 @@ fn backbone(count: usize) -> Vec<BackboneResidue> {
         .map(|(index, raw)| BackboneResidue {
             key: ResidueIndex::new(raw),
             source_chain: ChainIndex::new(0),
-            label_sequence_id: None,
+            label_seq_id: None,
             chain: 0,
             n: Vec3 {
                 x: index as f32,

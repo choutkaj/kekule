@@ -223,17 +223,17 @@ pub mod hydrogens {
     //!
     //! [`add_hydrogens`] makes every implicit hydrogen an atom, and
     //! [`remove_hydrogens`] folds hydrogen atoms into their parents' counts. Both
-    //! edit the topology in place, read hydrogen counts from its perception, and
-    //! keep the protonation. The perception describes the topology before the edit,
-    //! so compute another one after it.
+    //! return a new topology, read hydrogen counts from the perception of the one
+    //! they are given, and keep the protonation. That perception does not describe
+    //! the new topology, so compute another one for it.
     //!
     //! ```
     //! use kekule::{hydrogens::add_hydrogens, perception::Perception, smiles};
     //!
-    //! let mut ethanol = smiles::read("CCO")?;
+    //! let ethanol = smiles::read("CCO")?;
     //! let perception = Perception::perceive(&ethanol)?;
-    //! add_hydrogens(&mut ethanol, &perception)?;
-    //! assert_eq!(ethanol.atom_count(), 9);
+    //! let explicit = add_hydrogens(&ethanol, &perception)?.topology;
+    //! assert_eq!(explicit.atom_count(), 9);
     //! # Ok::<(), Box<dyn std::error::Error>>(())
     //! ```
 

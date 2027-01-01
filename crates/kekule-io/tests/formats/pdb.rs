@@ -924,7 +924,7 @@ fn recurring_numbers_and_alternate_locations_identify_residues() {
             .atoms()
             .iter()
             .flatten()
-            .map(|atom| (atom.author_sequence_id(), atom.occurrence()))
+            .map(|atom| (atom.author_seq_id(), atom.occurrence()))
             .collect::<Vec<_>>();
         residues.sort();
         assert_eq!(
@@ -1019,7 +1019,7 @@ fn a_ter_record_ends_the_residue_it_follows() {
                 let mut residues: Residues = Vec::new();
                 for &atom in molecule.atoms() {
                     let atom = provenance.atom(atom).unwrap();
-                    let sequence = atom.author_sequence_id().unwrap();
+                    let sequence = atom.author_seq_id().unwrap();
                     match residues.last_mut() {
                         Some((last, occurrence, lines))
                             if *last == sequence && *occurrence == atom.occurrence() =>

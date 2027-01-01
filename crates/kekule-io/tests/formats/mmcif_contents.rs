@@ -333,7 +333,7 @@ fn connection_input(atom_sites: &str, tags: &str, values: &str) -> String {
 fn connection_atom(
     interpretation: &kekule_io::formats::StructureInterpretation,
     atom_name: &str,
-    label_sequence_id: Option<i32>,
+    label_seq_id: Option<i32>,
     insertion_code: Option<&str>,
 ) -> kekule_core::topology::AtomIndex {
     let provenance = interpretation.provenance();
@@ -343,13 +343,13 @@ fn connection_atom(
         .find(|&atom| {
             provenance.atom(atom).is_some_and(|atom| {
                 atom.atom_name() == atom_name
-                    && atom.label_sequence_id() == label_sequence_id
+                    && atom.label_seq_id() == label_seq_id
                     && atom.insertion_code() == insertion_code
             })
         })
         .unwrap_or_else(|| {
             panic!(
-                "missing provenance atom {atom_name} at label sequence {label_sequence_id:?} insertion {insertion_code:?}"
+                "missing provenance atom {atom_name} at label sequence {label_seq_id:?} insertion {insertion_code:?}"
             )
         })
 }
@@ -1301,14 +1301,14 @@ fn structure_set_identity_distinguishes_repeated_residues_and_insertion_codes() 
         .flatten()
         .collect::<Vec<_>>();
     assert_eq!(atoms.len(), 3);
-    assert_eq!(atoms[0].label_sequence_id(), Some(7));
-    assert_eq!(atoms[0].author_sequence_id(), Some("100"));
+    assert_eq!(atoms[0].label_seq_id(), Some(7));
+    assert_eq!(atoms[0].author_seq_id(), Some("100"));
     assert_eq!(atoms[0].insertion_code(), None);
     assert_eq!(atoms[0].auth_asym_id(), Some("X"));
     assert_eq!(atoms[0].occurrence(), None);
-    assert_eq!(atoms[1].label_sequence_id(), Some(7));
+    assert_eq!(atoms[1].label_seq_id(), Some(7));
     assert_eq!(atoms[1].insertion_code(), Some("A"));
-    assert_eq!(atoms[2].label_sequence_id(), Some(8));
+    assert_eq!(atoms[2].label_seq_id(), Some(8));
 }
 
 #[test]

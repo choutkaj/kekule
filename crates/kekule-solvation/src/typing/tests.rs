@@ -10,7 +10,9 @@ use super::atom_types;
 fn typed(smiles: &str) -> (Vec<String>, Vec<(usize, String)>) {
     let mut molecule = kekule_chem::smiles::read(smiles).unwrap();
     let perception = kekule_chem::perception::Perception::perceive(&molecule).unwrap();
-    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
+    molecule = kekule_chem::hydrogens::add_hydrogens(&molecule, &perception)
+        .unwrap()
+        .topology;
     let mut heavy = Vec::new();
     let mut hydrogens = Vec::new();
     let types = types(&mut molecule);

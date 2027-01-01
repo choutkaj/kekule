@@ -15,8 +15,8 @@ use super::transforms::{compiled, CompiledTransform, TautomerTransform};
 use crate::diagnostics::ChemistryError;
 use kekule_core::diagnostics::{Cancellation, Progress, ProgressCallback};
 use kekule_core::hydrogens::RemoveHydrogensReport;
-use kekule_core::topology::AtomIndex;
 use kekule_core::topology::Topology;
+use kekule_core::topology::{AtomIndex, EditMap};
 use kekule_core::{
     molecule::{BondOrder, Element},
     stereo::StereoElementId,
@@ -68,6 +68,8 @@ impl Member {
 #[derive(Debug)]
 pub(super) struct Closure {
     pub(super) frame: Frame,
+    /// Where the input's atoms and bonds are in the frame.
+    pub(super) frame_map: EditMap,
     pub(super) removal: RemoveHydrogensReport,
     /// Every form found, the input first, then in the order found. Clearing
     /// stereo can make two of them one tautomer.
@@ -92,8 +94,8 @@ impl Closure {
         };
         report(0);
         Cancellation::poll(options.cancellation.as_ref()).map_err(error::cancelled)?;
-        let (frame, state, removal) = Frame::new(molecule)?;
-        let mobile = mobile_atoms(molecule, options, &frame, &removal)?;
+        let (frame, state, frame_map, removal) = Frame::new(molecule)?;
+        let mobile = mobile_atoms(molecule, options, &frame, &frame_map, &removal)?;
         let labels = Label::all_of(frame.molecule());
         let transforms = compiled()
             .iter()
@@ -209,6 +211,7 @@ impl Closure {
             .collect();
         Ok(Self {
             frame,
+            frame_map,
             removal,
             members,
             tautomers,
@@ -417,6 +420,7 @@ fn mobile_atoms(
     molecule: &Topology,
     options: &TautomerOptions,
     frame: &Frame,
+    frame_map: &EditMap,
     removal: &RemoveHydrogensReport,
 ) -> Result<Vec<bool>, ChemistryError> {
     // A removed hydrogen stands for the atom it was bonded to.
@@ -429,10 +433,7 @@ fn mobile_atoms(
             .iter()
             .find(|removed| removed.hydrogen == atom)
             .map_or(atom, |removed| removed.parent);
-        let id = removal
-            .edit_map
-            .atom(heavy)
-            .expect("a kept atom has a frame atom");
+        let id = frame_map.atom(heavy).expect("a kept atom has a frame atom");
         Ok(id.index())
     };
     let mut mobile = vec![options.mobile_atoms.is_none(); frame.atom_count()];

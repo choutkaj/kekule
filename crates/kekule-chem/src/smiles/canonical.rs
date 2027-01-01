@@ -19,7 +19,7 @@ use kekule_core::molecule::BondOrder;
 use kekule_core::molecule::ImplicitHydrogens;
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::BondIndex;
-use kekule_core::topology::Topology;
+use kekule_core::topology::{EditMap, Rewrite, Topology};
 
 use super::write::{
     continuation_key, plan_smiles_component, smiles_atom, smiles_atom_is_organic_subset,
@@ -148,12 +148,16 @@ fn write_canonical_emission_with_limits(
 fn canonical_hydrogen_graph(
     mol: Perceived<'_>,
 ) -> Result<(Topology, Perception, Vec<AtomIndex>), FormatError> {
-    let mut normalized = mol.topology().clone();
+    let mut stripped = mol.topology().clone();
     // Metadata does not affect a molecular identifier. Use the common hydrogen
     // transform so carrier remapping and count reconstruction have one owner.
-    normalized.properties_mut().owner_mut().clear();
-    let removal = crate::hydrogens::remove_hydrogens_keeping(
-        &mut normalized,
+    stripped.properties_mut().owner_mut().clear();
+    let Rewrite {
+        topology: normalized,
+        edit_map: ids,
+        report: removal,
+    } = crate::hydrogens::remove_hydrogens_keeping(
+        &stripped,
         mol.perception(),
         &double_bond_reference_hydrogens(&mol),
     )
@@ -161,8 +165,7 @@ fn canonical_hydrogen_graph(
     // Removal publishes dense IDs; translate the original hydrogen counts
     // and aromatic system.
     let mut perception = Perception::empty(&normalized);
-    restore_projection_valence(&mut perception, mol.perception(), &removal);
-    let ids = &removal.edit_map;
+    restore_projection_valence(&mut perception, mol.perception(), &ids, &removal);
     perception.project_aromaticity(
         mol.perception(),
         &normalized,
@@ -275,6 +278,7 @@ fn canonical_projection_graph(
 fn restore_projection_valence(
     normalized: &mut Perception,
     original: &Perception,
+    ids: &EditMap,
     removal: &RemoveHydrogensReport,
 ) {
     // Collapsing graph hydrogens changes only their parents' bonds and
@@ -284,7 +288,6 @@ fn restore_projection_valence(
     let Some(valence) = original.valence() else {
         return;
     };
-    let ids = &removal.edit_map;
     let mut inferred = valence
         .inferred_hydrogens()
         .filter_map(|(atom, count)| Some((ids.atom(atom)?, count)))

@@ -49,19 +49,19 @@ fn explicit_hydrogen_round_trip_preserves_identity() {
         .ok();
         let labels = cip_labels(original, &mut original_perception);
         // Addition keeps every existing atom ID, so the foci are unchanged.
-        let mut explicit = original.clone();
-        kekule::hydrogens::add_hydrogens(&mut explicit, &original_perception)
-            .unwrap_or_else(|error| panic!("{}: {error}", sample.label));
+        let explicit = kekule::hydrogens::add_hydrogens(original, &original_perception)
+            .unwrap_or_else(|error| panic!("{}: {error}", sample.label))
+            .topology;
         let mut explicit_perception = Perception::perceive(&explicit).unwrap();
-        let mut collapsed = explicit.clone();
-        let removal = kekule::hydrogens::remove_hydrogens(&mut collapsed, &explicit_perception)
+        let rewrite = kekule::hydrogens::remove_hydrogens(&explicit, &explicit_perception)
             .unwrap_or_else(|error| panic!("{}: {error}", sample.label));
+        let collapsed = rewrite.topology;
         let mut collapsed_perception = Perception::perceive(&collapsed).unwrap();
         let collapsed_labels = labels
             .iter()
             .map(|(focus, label)| {
                 let image = focus.try_map(|atom| {
-                    removal
+                    rewrite
                         .edit_map
                         .atom(AtomIndex::new(u32::try_from(atom).unwrap()))
                         .map(|id| id.index())

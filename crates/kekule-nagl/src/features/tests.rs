@@ -4,7 +4,9 @@ use kekule_core::topology::Topology;
 fn explicit_hydrogens(smiles: &str) -> Topology {
     let mut molecule = kekule_chem::smiles::read(smiles).unwrap();
     let perception = kekule_chem::perception::Perception::perceive(&molecule).unwrap();
-    kekule_chem::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
+    molecule = kekule_chem::hydrogens::add_hydrogens(&molecule, &perception)
+        .unwrap()
+        .topology;
     molecule
 }
 

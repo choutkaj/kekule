@@ -314,7 +314,7 @@ represented chemistry (kekulizing source aromaticity, decoding source stereo
 marks, normalizing source representations, assigning stereo from
 coordinates) is a public function that computes the rewrite, which readers
 apply through the editor as any caller does; one that takes a finished
-topology may apply the rewrite itself; it then returns
+topology, as hydrogen conversion does, may apply the rewrite itself; it then returns
 `topology::Rewrite<R>`, the new topology, its `EditMap` and a report `R`. `TopologyEditor::as_topology` lends a draft's working state to
 kernels as a topology.
 
@@ -528,7 +528,7 @@ molecules.
 ## Companion crates
 
 **`kekule-potentials`.** A prepared `Potential` binds one topology layout and
-evaluates any `StructureView` sharing it. Energies and gradients are result
+evaluates any structure or `StructureView` sharing it, taken by reference. Energies and gradients are result
 objects in fixed units, with energy components named by `&'static str` names
 each potential defines.
 Buffers and caches live in a caller's `Workspace`, never in the potential, and

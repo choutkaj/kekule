@@ -81,7 +81,7 @@ impl ParameterizedTopology {
     ///
     /// let parameters = force_field.parameterize(structure.shared_topology(), ChargeMethod::LibraryOnly)?;
     /// let potential = MmPotential::new(parameters.to_mm_system()?);
-    /// let energy = potential.energy(structure.as_structure_view())?;
+    /// let energy = potential.energy(&structure)?;
     ///
     /// // k / 2 * (r - length)^2 with r - length = 1 nm. Converting units while
     /// // compiling the OFFXML may round k by an ulp, so read back the stored value.

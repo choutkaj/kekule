@@ -161,7 +161,7 @@ fn energy_components_match_an_independent_uff_reference() {
     assert_eq!(parameters.torsions().len(), 2 * 6);
     assert_eq!(parameters.inversions().len(), 2 * 3);
     let energy = MmPotential::new(parameters.to_mm_system().unwrap())
-        .energy(structure.as_structure_view())
+        .energy(&structure)
         .unwrap();
     let reference = reference_energy(&parameters, &structure);
     let keys = [
@@ -195,17 +195,13 @@ fn gradient_differentiates_energy_and_components_add_up() {
     let topology = topology(2);
     let structure = structure(&topology);
     let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
-    let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
+    let evaluation = potential.evaluate(&structure).unwrap();
     let gradient = evaluation.gradient();
     let points = structure.positions().values().to_vec();
     let energy_at = |points: &[Point3]| {
         let mut moved = structure.clone();
         moved.geometry_mut().set_positions(points).unwrap();
-        potential
-            .energy(moved.as_structure_view())
-            .unwrap()
-            .total()
-            .as_kj_per_mol()
+        potential.energy(&moved).unwrap().total().as_kj_per_mol()
     };
     for atom in 0..points.len() {
         for axis in 0..3 {
@@ -247,7 +243,7 @@ fn energy_is_rigid_motion_invariant_and_gradient_has_no_net_force() {
     let topology = topology(2);
     let structure = structure(&topology);
     let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
-    let reference = potential.evaluate(structure.as_structure_view()).unwrap();
+    let reference = potential.evaluate(&structure).unwrap();
     let net = reference
         .gradient()
         .iter()
@@ -263,13 +259,7 @@ fn energy_is_rigid_motion_invariant_and_gradient_has_no_net_force() {
         .collect::<Vec<_>>();
     let mut transformed = structure.clone();
     transformed.geometry_mut().set_positions(&moved).unwrap();
-    let total = |m: &Structure| {
-        potential
-            .energy(m.as_structure_view())
-            .unwrap()
-            .total()
-            .as_kj_per_mol()
-    };
+    let total = |m: &Structure| potential.energy(m).unwrap().total().as_kj_per_mol();
     assert!(
         (total(&transformed) - total(&structure)).abs() < 1e-10 * total(&structure).abs().max(1.0)
     );
@@ -284,7 +274,7 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
     let other = self::structure(&self::topology(1));
     assert_eq!(
         potential
-            .energy(other.as_structure_view())
+            .energy(&other)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::TopologyMismatch(
             TopologyMismatch::Structure
@@ -295,7 +285,7 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
     periodic.geometry_mut().set_cell(Some(cell));
     assert_eq!(
         potential
-            .evaluate(periodic.as_structure_view())
+            .evaluate(&periodic)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
@@ -315,15 +305,15 @@ fn singular_coordinates_name_the_qualified_atoms() {
         vec![ids[1], ids[13]],
         SingularGeometry::CoincidentAtoms,
     ));
-    assert_eq!(potential.energy(structure.as_structure_view()), expected);
+    assert_eq!(potential.energy(&structure), expected);
     assert_eq!(
         potential
-            .evaluate(structure.as_structure_view())
+            .evaluate(&structure)
             .map(|evaluation| evaluation.into_energy()),
         expected
     );
     assert_eq!(
-        potential.evaluate_into(structure.as_structure_view(), &mut Workspace::new()),
+        potential.evaluate_into(&structure, &mut Workspace::new()),
         expected
     );
     // Folding the carbonyl carbon's substituents onto a line leaves its
@@ -332,16 +322,13 @@ fn singular_coordinates_name_the_qualified_atoms() {
     let [c, o] = [4, 6].map(|i| flat.position(ids[i]).unwrap());
     let along = c + (c - o);
     flat.set_position(ids[5], along).unwrap();
-    let error = potential.energy(flat.as_structure_view()).unwrap_err();
+    let error = potential.energy(&flat).unwrap_err();
     let mut workspace = Workspace::new();
     assert_eq!(
-        potential.evaluate_into(flat.as_structure_view(), &mut workspace),
+        potential.evaluate_into(&flat, &mut workspace),
         Err(error.clone())
     );
-    assert_eq!(
-        potential.evaluate(flat.as_structure_view()).unwrap_err(),
-        error
-    );
+    assert_eq!(potential.evaluate(&flat).unwrap_err(), error);
     assert!(
         matches!(
             error.kind(),
@@ -414,11 +401,11 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
         (&potential, &structure),
     ] {
         let view = structure.as_structure_view();
-        let evaluation = potential.evaluate(view).unwrap();
-        let energy = potential.evaluate_into(view, &mut workspace).unwrap();
+        let evaluation = potential.evaluate(&view).unwrap();
+        let energy = potential.evaluate_into(&view, &mut workspace).unwrap();
         assert_eq!(&energy, evaluation.energy());
         assert_eq!(workspace.gradient(), evaluation.gradient());
-        assert_eq!(energy, potential.energy(view).unwrap());
+        assert_eq!(energy, potential.energy(&view).unwrap());
     }
     // Failures are those of `evaluate`.
     let mut periodic = structure.clone();
@@ -427,13 +414,13 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     ));
     assert_eq!(
         potential
-            .evaluate_into(periodic.as_structure_view(), &mut workspace)
+            .evaluate_into(&periodic, &mut workspace)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
     assert_eq!(
         potential
-            .evaluate_into(other.as_structure_view(), &mut workspace)
+            .evaluate_into(&other, &mut workspace)
             .map_err(|error| error.kind().clone()),
         Err(EvaluationErrorKind::TopologyMismatch(
             TopologyMismatch::Structure
@@ -477,7 +464,7 @@ fn eeq_graph_charges_add_electrostatics_where_gasteiger_has_no_parameters() {
         .unwrap()
         .with_electrostatics(q.charges().to_vec())
         .unwrap();
-    let energy = MmPotential::new(system).energy(view).unwrap();
+    let energy = MmPotential::new(system).energy(&view).unwrap();
     // Each zinc lies nearest a chlorine of the other molecule.
     let coulomb = energy.component(components::ELECTROSTATICS).unwrap();
     assert!(coulomb.as_kj_per_mol() < 0.0);
@@ -502,7 +489,7 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
     assert!(system.scaled_pairs().is_empty());
     let potential = MmPotential::new(system.clone());
     assert_eq!(potential.component_names().len(), 6);
-    let energy = potential.energy(structure.as_structure_view()).unwrap();
+    let energy = potential.energy(&structure).unwrap();
 
     let excluded: std::collections::BTreeSet<_> = system
         .exclusions()
@@ -531,9 +518,7 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
         .as_kj_per_mol();
     assert!((actual - expected).abs() < 1e-10, "{actual} != {expected}");
     // The other components are those of the system without charges.
-    let neutral = MmPotential::new(plain)
-        .energy(structure.as_structure_view())
-        .unwrap();
+    let neutral = MmPotential::new(plain).energy(&structure).unwrap();
     for key in &potential.component_names()[..5] {
         assert_eq!(energy.component(key), neutral.component(key));
     }
@@ -591,7 +576,9 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
     for &(text, heavy) in molecules {
         let mut molecule = kekule::smiles::read(text).unwrap();
         let perception = kekule::perception::Perception::perceive(&molecule).unwrap();
-        kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
+        molecule = kekule::hydrogens::add_hydrogens(&molecule, &perception)
+            .unwrap()
+            .topology;
         let mut points: Vec<[f64; 3]> = heavy.to_vec();
         let mut placed = vec![0; molecule.atom_count()];
         for atom in molecule.atom_indices().skip(heavy.len()) {

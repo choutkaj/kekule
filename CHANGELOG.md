@@ -180,9 +180,12 @@ messages are sentences, and breaking changes run through the workspace.
   `TautomerOptions` limits the enumeration, fixes atoms, excludes transforms,
   or follows RDKit in one direction only.
 - `standardization::standardize` writes the functional groups of a record one
-  way, moves or removes charges, and drops salts, solvents and smaller
-  components, by the rules of RDKit's `MolStandardize`. Every change is
-  reported with the input atoms it touched.
+  way and places charges on the strongest acids, and keeps every component.
+  `standardization::neutral_parent` also drops salts, solvents and smaller
+  components and neutralizes what is left, so every salt of an acid gives the
+  acid; `StandardizationOptions::neutral_parent()` holds its steps. Both follow
+  the rules of RDKit's `MolStandardize` and report every change with the input
+  atoms it touched.
 - SMARTS reads RDKit's `z` and `zN`, the count of neighbors that are neither
   carbon nor hydrogen, as `AtomPredicate::HeteroatomNeighbors`.
 - `crystal` gives a model its crystal neighbours. `SpaceGroup::from_name`
@@ -682,7 +685,7 @@ messages are sentences, and breaking changes run through the workspace.
   disordered loop, apart from a neighbour placed beyond bonding distance.
 - A `SourceResidueId` keyed in the label namespace, an mmCIF residue or a
   PDB residue that `SEQRES` places, carries the chain and number its authors
-  give it (`SourceResidueId::author_name`, `with_author_name`), and issues
+  give it (`SourceResidueId::author_id`, `with_author_id`), and issues
   name the residue by them:
   `author residue "113" of chain "A"` in place of `residue 21`. Equality and
   order ignore the name. Native files keep the names in a trailing field of
@@ -895,6 +898,26 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** `hydrogens::add_hydrogens`, `add_hydrogens_with` and
+  `remove_hydrogens` take `&Topology` and return `topology::Rewrite`, the new
+  topology with its `EditMap` and the report, instead of changing their input.
+  Replace `add_hydrogens(&mut topology, &perception)?` with
+  `topology = add_hydrogens(&topology, &perception)?.topology`.
+  `RemoveHydrogensReport::edit_map` is `Rewrite::edit_map`;
+  `Placement::remove_hydrogens` leaves draft indices as they are, so its report
+  has no map.
+- **Breaking:** `Potential::energy`, `evaluate` and `evaluate_into` take
+  `&dyn AsStructureView`: pass `&structure`, or `&view` for a view.
+  `Potential::compute` and `compute_energy`, which implementors write, still
+  take a `StructureView`.
+- **Breaking:** Author and label identifiers have one name each.
+  `residue_by_author`, `residue_by_label`, `chain_by_author` and
+  `chain_by_label` of `Topology` and `ChainView` are `residue_by_author_id`,
+  `residue_by_label_id`, `chain_by_author_id` and `chain_by_label_id`.
+  `author_sequence_id` and `label_sequence_id` of `DsspResidueSource` and of
+  the atoms of a structure's provenance are `author_seq_id` and `label_seq_id`,
+  as on `ResidueView`. `PolymerEntityInstance::author_chain_id` is
+  `chain_author_id`.
 - **Breaking:** `Structure` equality compares the content of the topologies and
   no longer requires a shared layout, so a structure read back from a file
   equals the one written. `Topology::shares_layout` still tells whether

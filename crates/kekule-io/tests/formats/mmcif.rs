@@ -245,8 +245,8 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     assert!(provenance.iter().all(Option::is_some));
     let first = provenance[0].as_ref().unwrap();
     assert_eq!(first.atom_name(), "C1");
-    assert_eq!(first.label_sequence_id(), None);
-    assert_eq!(first.author_sequence_id(), Some("1"));
+    assert_eq!(first.label_seq_id(), None);
+    assert_eq!(first.author_seq_id(), Some("1"));
     assert_eq!(first.insertion_code(), None);
     assert_eq!(first.occurrence(), None);
     assert_eq!(first.selected_alternate_location(), None);

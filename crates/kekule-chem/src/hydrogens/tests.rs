@@ -16,7 +16,7 @@ fn remove_hydrogens_is_transactional_when_encoded_count_overflows() {
     graph
         .add_bond(parent, hydrogen, BondOrder::Single)
         .expect("hydrogen bond");
-    let mut molecule = graph.into_unchecked();
+    let molecule = graph.into_unchecked();
     let mut perception = Perception::empty(&molecule);
     valence_api::perceive_valence(
         &molecule,
@@ -27,9 +27,8 @@ fn remove_hydrogens_is_transactional_when_encoded_count_overflows() {
         },
     )
     .expect("permissive valence perception");
-    let original = molecule.clone();
 
-    let error = crate::hydrogens::remove_hydrogens(&mut molecule, &perception)
+    let error = crate::hydrogens::remove_hydrogens(&molecule, &perception)
         .expect_err("256 hydrogens do not fit a count");
     assert_eq!(
         error.kind(),
@@ -45,5 +44,4 @@ fn remove_hydrogens_is_transactional_when_encoded_count_overflows() {
             parent.index()
         )
     );
-    assert_eq!(molecule, original);
 }

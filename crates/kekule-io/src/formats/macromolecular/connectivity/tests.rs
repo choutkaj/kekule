@@ -31,7 +31,7 @@ fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
             ),
             ("2", "B", 1, "NAG")
         );
-        assert_eq!(site.author_sequence_id.as_deref(), Some("10"));
+        assert_eq!(site.author_seq_id.as_deref(), Some("10"));
     }
 }
 

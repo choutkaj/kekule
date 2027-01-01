@@ -9,7 +9,7 @@ use crate::stereo::{
     AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind,
 };
 use crate::topology::graph::Graph;
-use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyProperties};
+use crate::topology::{AtomIndex, BondIndex, Topology, TopologyProperties};
 
 /// Identifies the count representation consumed for an added hydrogen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,9 +85,7 @@ pub struct HydrogenCountAdjustment {
 /// What a hydrogen removal did.
 ///
 /// Indices in `removed`, `retained`, and `adjustments` name atoms as they
-/// were before the removal. The result has dense indices, so surviving atoms
-/// after a removed hydrogen are renumbered, and [`Self::edit_map`] maps every
-/// surviving input atom to its index in the transformed topology.
+/// were before the removal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoveHydrogensReport {
     /// Every removed hydrogen.
@@ -97,10 +95,6 @@ pub struct RemoveHydrogensReport {
     /// The new implicit hydrogen declaration of every parent that lost a
     /// graph hydrogen.
     pub adjustments: Vec<HydrogenCountAdjustment>,
-    /// Maps every input atom, bond, residue, and chain to its index in the
-    /// transformed topology; removed hydrogens and their bonds map to
-    /// `None`.
-    pub edit_map: EditMap,
 }
 
 /// Whether the explicit hydrogen `hydrogen` of `topology` can collapse into

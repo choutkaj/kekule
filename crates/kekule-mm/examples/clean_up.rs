@@ -236,7 +236,7 @@ fn bits(p: Point3) -> [u64; 3] {
 
 /// Compares the analytic gradient with central differences.
 fn check_gradient(potential: &MmPotential, structure: &Structure) -> Result<(), Box<dyn Error>> {
-    let analytic = potential.evaluate(structure.as_structure_view())?;
+    let analytic = potential.evaluate(structure)?;
     let h = 1e-6;
     let mut worst: f64 = 0.0;
     let mut largest: f64 = 0.0;
@@ -253,15 +253,9 @@ fn check_gradient(potential: &MmPotential, structure: &Structure) -> Result<(), 
         .enumerate()
         {
             trial.set_position(id, p + step)?;
-            let plus = potential
-                .energy(trial.as_structure_view())?
-                .total()
-                .as_kj_per_mol();
+            let plus = potential.energy(&trial)?.total().as_kj_per_mol();
             trial.set_position(id, p - step)?;
-            let minus = potential
-                .energy(trial.as_structure_view())?
-                .total()
-                .as_kj_per_mol();
+            let minus = potential.energy(&trial)?.total().as_kj_per_mol();
             let numeric = (plus - minus) / (2.0 * h);
             let exact = [g.x, g.y, g.z][axis];
             worst = worst.max((numeric - exact).abs());

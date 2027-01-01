@@ -97,7 +97,7 @@ use crate::workspace::Workspace;
 ///     .build()?;
 /// assert_eq!(sum.component_names(), ["example.tether", "example.offset"]);
 ///
-/// let energy = sum.energy(structure.as_structure_view())?;
+/// let energy = sum.energy(&structure)?;
 /// assert_eq!(energy.component("example.tether").unwrap().as_kj_per_mol(), 2.0);
 /// assert_eq!(energy.component("example.offset").unwrap().as_kj_per_mol(), 1.0);
 /// assert_eq!(energy.total().as_kj_per_mol(), 3.0);
@@ -211,7 +211,7 @@ impl Potential for Sum {
         let mut parts = split.parts;
         for (index, part) in self.parts.iter().enumerate() {
             let child = parts.part(index);
-            let energy = part.potential.evaluate_into(structure, child)?;
+            let energy = part.potential.evaluate_into(&structure, child)?;
             part.collect(&energy, &mut components)?;
             for (total, g) in split.gradient.iter_mut().zip(child.gradient()) {
                 *total += *g;
@@ -224,7 +224,7 @@ impl Potential for Sum {
     fn compute_energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
         let mut components = Vec::with_capacity(self.names.len());
         for part in &self.parts {
-            let energy = part.potential.energy(structure)?;
+            let energy = part.potential.energy(&structure)?;
             part.collect(&energy, &mut components)?;
         }
         Energy::from_components(components)

@@ -22,7 +22,9 @@ use kekule_mm::{ForceFieldError, ForceFieldErrorKind};
 fn explicit(text: &str) -> Topology {
     let mut molecule = smiles::read(text).unwrap();
     let perception = kekule::perception::Perception::perceive(&molecule).unwrap();
-    kekule::hydrogens::add_hydrogens(&mut molecule, &perception).unwrap();
+    molecule = kekule::hydrogens::add_hydrogens(&molecule, &perception)
+        .unwrap()
+        .topology;
     molecule
 }
 

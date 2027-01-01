@@ -99,7 +99,7 @@ fn messages_quote_component_and_term_names() {
         .with_part(components::SOLVATION, liar)
         .build()
         .unwrap()
-        .energy(structure.as_structure_view())
+        .energy(&structure)
         .unwrap_err();
     assert_eq!(
         undeclared.kind(),

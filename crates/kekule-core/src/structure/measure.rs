@@ -45,7 +45,7 @@
 //! };
 //! # fn pocket(structure: &Structure) -> Result<Structure, Box<dyn std::error::Error>> {
 //! let topology = structure.shared_topology();
-//! let ligand = topology.residue_by_author("A", "215", None)?;
+//! let ligand = topology.residue_by_author_id("A", "215", None)?;
 //! let reference = AtomSelection::for_residues(topology.clone(), [ligand.index()])?;
 //! let hydrogen = AtomSelection::for_elements(
 //!     topology.clone(), [Element::from_symbol("H").unwrap()],

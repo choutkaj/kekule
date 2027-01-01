@@ -23,7 +23,7 @@
 //!
 //! let mut ethanol = kekule::smiles::read("CCO")?;
 //! let perception = kekule::perception::Perception::perceive(&ethanol)?;
-//! kekule::hydrogens::add_hydrogens(&mut ethanol, &perception)?;
+//! ethanol = kekule::hydrogens::add_hydrogens(&ethanol, &perception)?.topology;
 //!
 //! let charges = charges::assign(&Gasteiger::default(), ethanol)?;
 //! assert_eq!(charges.charges().len(), 9);

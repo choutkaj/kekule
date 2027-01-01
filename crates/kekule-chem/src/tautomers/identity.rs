@@ -189,8 +189,9 @@ pub(super) fn canonical_key(
     match write(&projected, &perception) {
         Err(_) if has_directions => {
             let heavy = projected.atom_count();
-            crate::hydrogens::add_hydrogens(&mut projected, &perception)
-                .map_err(error::hydrogens)?;
+            projected = crate::hydrogens::add_hydrogens(&projected, &perception)
+                .map_err(error::hydrogens)?
+                .topology;
             perception = perceive_hydrogens(&projected)?;
             restore_aromaticity(&projected, &mut perception, &ends);
             // Ordinary hydrogen atoms would be written as counts again.
