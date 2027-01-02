@@ -313,6 +313,16 @@ fn groups(
 /// a carbonyl carbon of one alternative and the next amide nitrogen of
 /// another, too far apart to bond, and break the chain. Residues that the
 /// selection names by an override or a group are left to it.
+/// The alternate-location labels that one atom of a residue carries.
+fn site_labels<'a>(residue: &Residue<'a>, name: &str) -> BTreeSet<&'a str> {
+    residue
+        .rows
+        .iter()
+        .filter(|row| row.atom_name == name)
+        .filter_map(|row| row.alt_id.as_deref())
+        .collect()
+}
+
 fn link_polymer_neighbours(
     residues: &[Residue<'_>],
     selection: &AltLocSelection,
@@ -354,15 +364,13 @@ fn link_polymer_neighbours(
         if residue.labels != next_residue.labels {
             continue;
         }
-        let labelled = |residue: &Residue<'_>, name: &str| {
-            residue
-                .rows
-                .iter()
-                .any(|row| row.alt_id.is_some() && row.atom_name == name)
-        };
-        let linked = [("C", "N"), ("O3'", "P")]
-            .iter()
-            .any(|&(end, start)| labelled(residue, end) && labelled(next_residue, start));
+        // Joining forces one label along the run, so it keeps the chain
+        // whole only where both link atoms carry the same labels: a residue
+        // can hold an atom under one of its labels alone.
+        let linked = [("C", "N"), ("O3'", "P")].iter().any(|&(end, start)| {
+            let end_labels = site_labels(residue, end);
+            !end_labels.is_empty() && end_labels == site_labels(next_residue, start)
+        });
         if linked {
             joined.union_into(index, next);
         }

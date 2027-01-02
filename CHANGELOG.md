@@ -38,7 +38,8 @@ messages are sentences, and breaking changes run through the workspace.
 - `structure::measure::center_of_mass` and `radius_of_gyration` measure a
   structure's mass-weighted centre, in nm, and the spread of its mass, with
   `center_of_mass_of` and `radius_of_gyration_of` for one selection, such as
-  a ligand's atoms. An implicit hydrogen weighs at its atom.
+  a ligand's atoms. An implicit hydrogen weighs at its atom, and an atom
+  outside a selection needs no known mass.
 - `ChemistryErrorKind::Geometry`, which carries the geometry error of a
   structure a descriptor rejected.
 - `build::add_hydrogens(&structure)` and `add_hydrogens_with` make a
@@ -999,7 +1000,8 @@ messages are sentences, and breaking changes run through the workspace.
   (`resname ALA, GLY`) is a parse error, since values are separated by
   spaces; quote a value that contains a comma. A range whose start lies
   above its end (`resid 30-10`) is a parse error instead of matching
-  nothing. The operand of `within … of`, `byres`, `bychain`, `bymolecule`,
+  nothing; a property range is refused only where it reads backwards both
+  as numbers and as text, since a property column of text orders as text. The operand of `within … of`, `byres`, `bychain`, `bymolecule`,
   `same … as` or `bonded to` that is not in parentheses and is followed by
   `and` or `or` is a parse error, since MDAnalysis and VMD let these
   operators reach across it: write `within 5 of (resname LIG) and not water`
@@ -2445,9 +2447,11 @@ messages are sentences, and breaking changes run through the workspace.
 ### Fixed
 
 - Reading alternate locations, neighbouring polymer residues whose link
-  atoms (`C` and `N`, or `O3'` and `P`) both have alternatives of the same
+  atoms (`C` and `N`, or `O3'` and `P`) carry alternatives of the same
   labels take one label, ranked by their mean occupancy, instead of each
-  taking its own most occupied one. In 7LPM, residues 127, 128 and 129 took
+  taking its own most occupied one. Residues whose link atoms carry
+  different labels are chosen apart, since one label along the run would
+  drop one of the two link atoms. In 7LPM, residues 127, 128 and 129 took
   B, A and C, so the peptide bonds between them were not perceived and
   Leu129 read as a small molecule. Residues that an override or a group of
   `AltLocSelection` names are chosen as before.

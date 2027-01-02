@@ -188,6 +188,9 @@ fn hydrogen_bond_counts_follow_the_substructure_and_lipinski_definitions() {
         ("c1ccsc1", 0, 1, 0, 0),
         ("CS", 1, 1, 0, 0),
         ("OC[C@H]1OC(O)[C@H](O)[C@@H](O)[C@@H]1O", 5, 6, 5, 6),
+        // Both oxygens of hydrogen peroxide accept, though the two matches
+        // of the hydroxyl pattern cover the same pair of atoms.
+        ("OO", 2, 2, 2, 2),
     ];
     for (smiles, donors, acceptors, hydrogens, atoms) in cases {
         let (topology, perception) = perceived(smiles);

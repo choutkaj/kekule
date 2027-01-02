@@ -139,11 +139,17 @@ fn weighted_points(
                 )
             })?;
     }
-    let masses = atom_masses(molecule)?;
     let atoms = match selection {
         Some(selection) => selection.indices().to_vec(),
         None => topology.atom_indices().collect(),
     };
+    // Only the atoms measured: an atom left out of a selection need not
+    // have a known mass.
+    let mut wanted = vec![false; topology.atom_count()];
+    for &atom in &atoms {
+        wanted[atom.index()] = true;
+    }
+    let masses = atom_masses(molecule, &wanted)?;
     atoms
         .into_iter()
         .map(|atom| Ok((masses[atom.index()], position(view, atom)?)))
