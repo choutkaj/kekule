@@ -28,7 +28,8 @@ pub const MAX_SUBSTRUCTURE_QUERY_ATOMS: usize = 256;
 pub struct SubstructureMatchOptions {
     /// Maximum matches. Enumeration with `all`, `visit`, or
     /// [`TaggedQuery::find_matches`] reports exceeding it as
-    /// [`SubstructureLimit`](ChemistryErrorKind::SubstructureLimit); `first` stops at one match.
+    /// [`SubstructureLimit`](ChemistryErrorKind::SubstructureLimit); `first`
+    /// stops at one match.
     pub max_matches: usize,
     /// Maximum candidate assignments visited by backtracking.
     pub max_search_states: usize,

@@ -59,7 +59,8 @@ impl PropertyColumn {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when `index` is outside the column.
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// when `index` is outside the column.
     pub fn value_ref(&self, index: usize) -> Result<Option<PropertyValueRef<'_>>, EditError> {
         if index >= self.len() {
             return Err(EditError::index_out_of_range(IndexOutOfRange::new(

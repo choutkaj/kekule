@@ -60,9 +60,10 @@ impl ModelIdentity {
 /// The perceived private copy of an explicit-hydrogen molecule that
 /// [`NaglModel`] charges, and the input atom each of its atoms stands for.
 ///
-/// The copy is prepared with [`kekule::perception::prepare`](kekule_chem::perception::prepare) as OpenFF NAGL
-/// reads a molecule that RDKit sanitized: a nitrogen is charge-separated as
-/// often as RDKit separates it, which must keep the total charge, and
+/// The copy is prepared with
+/// [`kekule::perception::prepare`](kekule_chem::perception::prepare) as OpenFF
+/// NAGL reads a molecule that RDKit sanitized: a nitrogen is charge-separated
+/// as often as RDKit separates it, which must keep the total charge, and
 /// radicals are refused. Its atom `k` is input atom `atoms[k]`, so failures
 /// name the input's atoms.
 ///

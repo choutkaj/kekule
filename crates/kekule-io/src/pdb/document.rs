@@ -578,7 +578,8 @@ impl PdbDocument {
     }
 
     /// Residues with alternate locations, by the identities that
-    /// [`AltLocSelection`](crate::formats::macromolecular::AltLocSelection) overrides use.
+    /// [`AltLocSelection`](crate::formats::macromolecular::AltLocSelection)
+    /// overrides use.
     ///
     /// # Errors
     ///
@@ -954,11 +955,11 @@ impl Parser {
     }
 }
 
-/// Adds one `REMARK 350` line to the biomolecules: a `BIOMOLECULE` line
-/// starts one, an `APPLY THE FOLLOWING TO CHAINS` line, or `IN ADDITION
-/// APPLY THE FOLLOWING TO CHAINS`, starts a generator in it, and `BIOMT`
-/// rows add to the generator's operators. Other lines, and
-/// lines before the first `BIOMOLECULE`, describe nothing read here.
+/// Adds one `REMARK 350` line to the biomolecules: a `BIOMOLECULE` line starts
+/// one, an `APPLY THE FOLLOWING TO CHAINS` line, or `IN ADDITION APPLY THE
+/// FOLLOWING TO CHAINS`, starts a generator in it, and `BIOMT` rows add to the
+/// generator's operators. Other lines, and lines before the first
+/// `BIOMOLECULE`, describe nothing read here.
 fn remark_350(
     biomolecules: &mut Vec<PdbBiomolecule>,
     fields: &Fields<'_>,

@@ -23,7 +23,7 @@ const MIN_ATOMS_PER_THREAD: usize = 500_000;
 
 /// An atom whose copy lies this near to the atom itself, in nm, sits on a
 /// symmetry element: both are one atom, as a water or an ion on a twofold
-/// axis is, and the copy is no neighbour. Atoms cannot be this close.
+/// axis is, and the copy is no neighbor. Atoms cannot be this close.
 const SPECIAL_POSITION_DISTANCE: f64 = 0.05;
 
 /// The symmetry mates of a structure: the atoms of the crystal's other
@@ -130,7 +130,7 @@ pub struct SpecialPosition {
 /// `distance` of an atom of the structure.
 ///
 /// The crystal's cell places the copies; the structure's own cell is
-/// ignored. An atom on a special position is not its own neighbour
+/// ignored. An atom on a special position is not its own neighbor
 /// ([`SymmetryMates::special_positions`]).
 ///
 /// # Errors

@@ -68,7 +68,7 @@ macro_rules! graph_reads {
                 self.graph.bond_indices()
             }
 
-            /// Neighbours of one atom in adjacency order, or `None` when `id`
+            /// Neighbors of one atom in adjacency order, or `None` when `id`
             /// names no atom.
             pub fn neighbors(
                 &self,

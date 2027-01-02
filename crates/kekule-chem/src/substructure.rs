@@ -1,9 +1,9 @@
 //! Syntax-independent substructure matching algorithms.
 //!
-//! Matching consumes [`query::QueryGraph`](crate::query::QueryGraph) and current target perception state;
-//! it never invokes parsing, interpretation, or perception implicitly.
-//! [`PreparedTarget`] borrows a topology and its perception and answers
-//! repeated queries against them.
+//! Matching consumes [`query::QueryGraph`](crate::query::QueryGraph) and
+//! current target perception state; it never invokes parsing, interpretation,
+//! or perception implicitly. [`PreparedTarget`] borrows a topology and its
+//! perception and answers repeated queries against them.
 //!
 //! ```
 //! use kekule::substructure::PreparedTarget;

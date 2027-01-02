@@ -52,11 +52,11 @@ impl MmcifDocument {
         interpret_mmcif(self, options)
     }
 
-    /// Interprets the coordinate models that the options select, by default
-    /// all of them, in the exactly one structural block as an unordered
-    /// structure set with one provenance and one report per geometry. The set has no weights or
-    /// clusters; without log weights, a set reduction weighs its models the
-    /// same.
+    /// Interprets the coordinate models that the options select, by default all
+    /// of them, in the exactly one structural block as an unordered structure
+    /// set with one provenance and one report per geometry. The set has no
+    /// weights or clusters; without log weights, a set reduction weighs its
+    /// models the same.
     ///
     /// Uses the default options; [`Self::interpret_structure_set_with`] takes others.
     ///
@@ -78,7 +78,8 @@ impl MmcifDocument {
     /// or, when geometries disagree,
     /// [`InconsistentAtomSet`](kekule_core::diagnostics::FormatErrorDetail::InconsistentAtomSet),
     /// [`InconsistentDenseAtomOrder`](kekule_core::diagnostics::FormatErrorDetail::InconsistentDenseAtomOrder),
-    /// or [`InconsistentTopology`](kekule_core::diagnostics::FormatErrorDetail::InconsistentTopology).
+    /// or
+    /// [`InconsistentTopology`](kekule_core::diagnostics::FormatErrorDetail::InconsistentTopology).
     pub fn interpret_structure_set(&self) -> Result<StructureSetInterpretation, FormatError> {
         self.interpret_structure_set_with(&Default::default())
     }
@@ -100,7 +101,8 @@ impl MmcifDocument {
 impl MmcifBlock {
     /// Inventories alternate labels and stable residue identities without
     /// selecting coordinates or changing the source document. Identities can be
-    /// used in [`crate::formats::macromolecular::AltLocSelection`] overrides and residue groups.
+    /// used in [`crate::formats::macromolecular::AltLocSelection`] overrides
+    /// and residue groups.
     ///
     /// # Errors
     ///

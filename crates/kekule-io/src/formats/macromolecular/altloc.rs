@@ -15,7 +15,7 @@ pub(super) use select::{inventory, select_alt_locations};
 
 /// Policy for reducing source alternate locations to one coordinate set.
 ///
-/// The default ranks complete residue alternatives by their mean labelled-atom
+/// The default ranks complete residue alternatives by their mean labeled-atom
 /// occupancy. Missing occupancies contribute zero and are reported; shared atoms
 /// do not affect ranking. Explicit groups use the mean of their residue scores.
 /// Ties choose the lexicographically smallest label and are reported.
@@ -29,19 +29,19 @@ pub(super) use select::{inventory, select_alt_locations};
 /// alternative's atoms and the unlabelled ones, never atoms of another label,
 /// and an issue names the atoms it lacks.
 ///
-/// A ligand, ion, or water all of whose atoms carry one label is an
-/// alternative as a whole: an inhibitor modelled at the place of a sulfate, a
-/// water at the place of a side chain's other conformation. It is read unless
-/// atoms of another label that are kept lie at its place, within 2.2 Å of one
-/// of its atoms. Of several such residues at one place, those of one label
-/// stay: the preferred label, then the most occupied, then the first by label.
-/// The others are left out, and an issue names each.
-/// A residue that an [`AltLocSelection`] names by an override or a group is
-/// read as the selection says, the residues of another label at its place
-/// give way to it, and
-/// [`AltLocSelection::overlapping_residues_kept`] reads them all. Residues without labels are never left out,
-/// however near they lie: two partly occupied waters that the source does not
-/// label as alternatives are both read.
+/// A ligand, ion, or water all of whose atoms carry one label is an alternative
+/// as a whole: an inhibitor modeled at the place of a sulfate, a water at the
+/// place of a side chain's other conformation. It is read unless atoms of
+/// another label that are kept lie at its place, within 2.2 Å of one of its
+/// atoms. Of several such residues at one place, those of one label stay: the
+/// preferred label, then the most occupied, then the first by label. The others
+/// are left out, and an issue names each. A residue that an [`AltLocSelection`]
+/// names by an override or a group is read as the selection says, the residues
+/// of another label at its place give way to it, and
+/// [`AltLocSelection::overlapping_residues_kept`] reads them all. Residues
+/// without labels are never left out, however near they lie: two partly
+/// occupied waters that the source does not label as alternatives are both
+/// read.
 ///
 /// Supplied `_atom_sites_alt_gen` configurations constrain selection across the
 /// structure. Only declared combinations are considered, without enumeration or
@@ -50,7 +50,7 @@ pub(super) use select::{inventory, select_alt_locations};
 /// alternate locations of the same labels take one label, ranked as a group
 /// is, so the chain is not broken between alternatives; other residues are
 /// independent unless grouped explicitly. A residue that an override or a
-/// group names is not joined to its neighbours. Source coordinate models are
+/// group names is not joined to its neighbors. Source coordinate models are
 /// always separate scopes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum AltLocPolicy {
@@ -62,7 +62,7 @@ pub enum AltLocPolicy {
     SelectLabel(String),
     /// Prefer this label, falling back to occupancy ranking where unavailable.
     PreferLabel(String),
-    /// Reject any labelled alternate site, even when only one label is present.
+    /// Reject any labeled alternate site, even when only one label is present.
     ErrorOnAlternateLocations,
 }
 
@@ -504,7 +504,7 @@ pub struct AltLocDecision {
     /// Every label the residue has, in lexical order.
     pub available_labels: Vec<String>,
     /// Usually one label; source-declared combinations may include several
-    /// non-overlapping labelled subsets of one residue. Empty for a residue
+    /// non-overlapping labeled subsets of one residue. Empty for a residue
     /// that was left out as a whole ([`AltLocSelectionReason::ResidueOmitted`]).
     pub selected_labels: Vec<String>,
     /// How the selected labels were chosen.

@@ -53,7 +53,7 @@ pub enum HydrogenCompleteness {
     /// and the geometry fits far better with hydrogens added, as it does for
     /// a tetrahedral carbon that lacks a hydrogen. The result reports which
     /// ([`BondOrderAssignment::hydrogens`]), and
-    /// [`BondOrderIssue::HydrogensIncomplete`] for the last. Two neighbours
+    /// [`BondOrderIssue::HydrogensIncomplete`] for the last. Two neighbors
     /// that each lack a hydrogen read as a double bond: state
     /// [`Self::Incomplete`] where hydrogens are known to be missing. A
     /// hydroxyl group that lacks its hydrogen reads as an alkoxide, unless
@@ -912,8 +912,8 @@ pub fn assign_bond_orders_with(
 ///
 /// - [`LengthMismatch`](ChemistryErrorKind::LengthMismatch) when `positions` does not
 ///   hold one position per atom.
-/// - [`InvalidListedAtom`](ChemistryErrorKind::InvalidListedAtom) for a listed atom that is not in the
-///   topology or is listed twice.
+/// - [`InvalidListedAtom`](ChemistryErrorKind::InvalidListedAtom) for a listed
+///   atom that is not in the topology or is listed twice.
 /// - [`Limit`](ChemistryErrorKind::Limit), as for [`infer_bond_orders`].
 /// - [`Edit`](ChemistryErrorKind::Edit) when the edit rejects an assigned order or
 ///   cannot be finished.

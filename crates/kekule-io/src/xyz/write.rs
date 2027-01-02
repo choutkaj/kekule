@@ -103,9 +103,8 @@ pub struct XyzWriteOptions {
     /// every policy.
     pub annotations: UnrepresentablePolicy,
     /// The properties of the topology, and the atom, bond, and own properties
-    /// of a structure, geometry, or frame,
-    /// which XYZ cannot carry; by default one with any of them fails to
-    /// write.
+    /// of a structure, geometry, or frame, which XYZ cannot carry; by default
+    /// one with any of them fails to write.
     pub properties: UnrepresentablePolicy,
 }
 
@@ -396,14 +395,13 @@ impl XyzFrameWriter {
     /// # Errors
     ///
     /// [`DiagnosticKind::InvalidValue`] for more than 17
-    /// [`XyzWriteOptions::decimal_places`] or a
-    /// [`XyzWriteOptions::comment`] that contains a line break, and
-    /// [`DiagnosticKind::Limit`] for a comment of more than 1 MiB;
-    /// [`DiagnosticKind::Unsupported`] for a topology without atoms; and
-    /// [`DiagnosticKind::Inconsistent`], with
+    /// [`XyzWriteOptions::decimal_places`] or a [`XyzWriteOptions::comment`]
+    /// that contains a line break, and [`DiagnosticKind::Limit`] for a comment
+    /// of more than 1 MiB; [`DiagnosticKind::Unsupported`] for a topology
+    /// without atoms; and [`DiagnosticKind::Inconsistent`], with
     /// [`TopologyMismatch::Perception`](kekule_core::diagnostics::TopologyMismatch::Perception)
-    /// as its source, when `perception` was
-    /// computed for another topology layout.
+    /// as its source, when `perception` was computed for another topology
+    /// layout.
     pub fn new(
         topology: impl Into<Arc<Topology>>,
         options: &XyzWriteOptions,

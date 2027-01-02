@@ -28,10 +28,9 @@ const SQUARED_MARGIN: f64 = 1e-12;
 /// reversed duplicates are rejected. Cells are ignored; apply periodic
 /// preprocessing first. With weights of one, the weight in contact is the
 /// number of observations in contact. State uses O(pairs) memory; failed
-/// observations preserve every sum. Accumulators of the same pairs and
-/// cutoff [merge](Self::merge), so ranges
-/// of observations can be observed in parallel, as shown for
-/// [`RmsfAccumulator`](crate::alignment::RmsfAccumulator).
+/// observations preserve every sum. Accumulators of the same pairs and cutoff
+/// [merge](Self::merge), so ranges of observations can be observed in parallel,
+/// as shown for [`RmsfAccumulator`](crate::alignment::RmsfAccumulator).
 #[derive(Debug, Clone)]
 pub struct ContactOccupancyAccumulator {
     topology: Arc<Topology>,
@@ -297,15 +296,15 @@ const DIRECT_PAIRS: usize = 256;
 /// An observation reads only the grouped atoms: a pair is rejected when the
 /// groups' bounding boxes lie farther apart than the cutoff, and a pair of
 /// large groups searches a grid of the larger group, built at most once per
-/// observation, so the cost grows neither with the structure's other atoms
-/// nor with every atom pair of the groups. Cells are ignored; apply periodic
+/// observation, so the cost grows neither with the structure's other atoms nor
+/// with every atom pair of the groups. Cells are ignored; apply periodic
 /// preprocessing first. With weights of one, the weight in contact is the
 /// number of observations in contact. State uses O(pairs) sums and O(grouped
 /// atoms) scratch; failed observations preserve every sum. Distances are
 /// compared as [`ContactOccupancyAccumulator`] compares them. Accumulators of
-/// the same groups, pairs, and cutoff
-/// [merge](Self::merge), so ranges of observations can be observed in
-/// parallel, as shown for [`RmsfAccumulator`](crate::alignment::RmsfAccumulator).
+/// the same groups, pairs, and cutoff [merge](Self::merge), so ranges of
+/// observations can be observed in parallel, as shown for
+/// [`RmsfAccumulator`](crate::alignment::RmsfAccumulator).
 ///
 /// ```
 /// use kekule::math::Point3;
@@ -440,10 +439,11 @@ impl GroupContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`GeometryErrorKind::InvalidCutoff`] when `cutoff` is not finite and
-    /// nonnegative, [`GeometryErrorKind::InvalidSelection`] for a group whose topology
-    /// does not share `topology`'s layout, [`GeometryErrorKind::EmptyGroup`] for
-    /// a group with no atom, [`GeometryErrorKind::EmptySelection`] for no pairs,
+    /// Returns [`GeometryErrorKind::InvalidCutoff`] when `cutoff` is not finite
+    /// and nonnegative, [`GeometryErrorKind::InvalidSelection`] for a group
+    /// whose topology does not share `topology`'s layout,
+    /// [`GeometryErrorKind::EmptyGroup`] for a group with no atom,
+    /// [`GeometryErrorKind::EmptySelection`] for no pairs,
     /// [`GeometryErrorKind::UnknownGroup`] for a pair naming a group past the
     /// last, [`GeometryErrorKind::SelfPair`] for a pair naming one group twice,
     /// [`GeometryErrorKind::DuplicatePair`] for a repeated unordered pair, and

@@ -50,12 +50,12 @@ impl SourcedStructure {
     ///
     /// # Errors
     ///
-    /// [`EditError`](kekule_core::diagnostics::EditError) when the provenance names an atom, a chain,
-    /// or a residue that the structure's topology does not have, or a
-    /// symmetry operation its crystal does not have: the first such atom of
-    /// its atom records, coordination records, and links to symmetry mates,
-    /// in that order, else the first such operation of its links, else the
-    /// first such chain or residue of its polymer entities.
+    /// [`EditError`](kekule_core::diagnostics::EditError) when the provenance
+    /// names an atom, a chain, or a residue that the structure's topology does
+    /// not have, or a symmetry operation its crystal does not have: the first
+    /// such atom of its atom records, coordination records, and links to
+    /// symmetry mates, in that order, else the first such operation of its
+    /// links, else the first such chain or residue of its polymer entities.
     pub fn from_parts(
         structure: Structure,
         provenance: StructureProvenance,

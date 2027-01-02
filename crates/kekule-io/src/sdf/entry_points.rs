@@ -8,16 +8,16 @@ use kekule_core::diagnostics::FormatError;
 /// `i`. Sibling records never form a set implicitly, and the set states
 /// only what the records state.
 ///
-/// A record's data fields stay with its read, and they become its
-/// geometry's own properties: each field that no record repeats, under its
-/// name as the key. A field holds integers, reals, or booleans (`true`,
-/// `false`) when every record's value reads as one, and the trimmed text
-/// otherwise, so a field whose type differs between records reads as text.
-/// A record without the field, or with an empty value, has no value. In a
-/// field of numbers, `NaN`, `N/A`, and `NA`, in any case, are no value too,
-/// so one `N/A` keeps a score field numeric. A field that names another
-/// field's unit, such as `<name>.unit`, is a field like any other. No field says how much a
-/// geometry weighs or which cluster it belongs to: log weights and a
+/// A record's data fields stay with its read, and they become its geometry's
+/// own properties: each field that no record repeats, under its name as the
+/// key. A field holds integers, reals, or booleans (`true`, `false`) when every
+/// record's value reads as one, and the trimmed text otherwise, so a field
+/// whose type differs between records reads as text. A record without the
+/// field, or with an empty value, has no value. In a field of numbers, `NaN`,
+/// `N/A`, and `NA`, in any case, are no value too, so one `N/A` keeps a score
+/// field numeric. A field that names another field's unit, such as
+/// `<name>.unit`, is a field like any other. No field says how much a geometry
+/// weighs or which cluster it belongs to: log weights and a
 /// `kekule::clustering::Clustering` of the set say that.
 ///
 /// ```
@@ -109,10 +109,11 @@ pub fn records_with<R: std::io::Read>(reader: R, options: &SdfReadOptions) -> Sd
 }
 
 /// Writes independent records in input order, with the
-/// [`WriteReport`](kekule_core::diagnostics::WriteReport) of what they left
-/// out under [`UnrepresentablePolicy::Omit`](kekule_core::diagnostics::UnrepresentablePolicy::Omit):
-/// structures' cells, geometry state, occupancies, B factors, and
-/// properties ([`SdfWriteOptions::molfile`]), counted over all records.
+/// [`WriteReport`](kekule_core::diagnostics::WriteReport) of what they left out
+/// under
+/// [`UnrepresentablePolicy::Omit`](kekule_core::diagnostics::UnrepresentablePolicy::Omit):
+/// structures' cells, geometry state, occupancies, B factors, and properties
+/// ([`SdfWriteOptions::molfile`]), counted over all records.
 ///
 /// Uses the default options; [`write_with()`] takes others.
 ///
@@ -122,11 +123,11 @@ pub fn records_with<R: std::io::Read>(reader: R, options: &SdfReadOptions) -> Sd
 /// `kekule::stereo::coordinates::stereo_from_coordinates`.
 ///
 /// Records convert from structures, structure views
-/// ([`SdfRecordSource::structure`](crate::sdf::SdfRecordSource::structure)), or read records, which keep
-/// their titles and data fields. A structure set (`sdf::write(&set,
-/// options)`) writes one record per geometry, which [`structure_set`] reads
-/// back with its properties; the set's own properties fail the write or are
-/// reported omitted under
+/// ([`SdfRecordSource::structure`](crate::sdf::SdfRecordSource::structure)), or
+/// read records, which keep their titles and data fields. A structure set
+/// (`sdf::write(&set, options)`) writes one record per geometry, which
+/// [`structure_set`] reads back with its properties; the set's own properties
+/// fail the write or are reported omitted under
 /// [`MolfileWriteOptions::properties`](crate::molfile::MolfileWriteOptions::properties)
 /// ([`GeometryField::SetProperties`](kekule_core::diagnostics::GeometryField::SetProperties)).
 ///

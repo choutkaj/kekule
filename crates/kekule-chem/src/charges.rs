@@ -1,11 +1,11 @@
 //! Partial charges of a topology's atoms, and the models that assign them.
 //!
-//! [`PartialCharges`] holds one charge per atom of one shared topology, in
-//! atom order, with one [`ChargeOrigin`] per molecule naming the model that
-//! charged it. Every charge is finite, in elementary charges, and each
-//! molecule's charges sum to its formal charge within
-//! [`CHARGE_SUM_TOLERANCE`]. Charges are never rescaled to meet this; a
-//! model that misses it fails with a [`ChemistryError`](crate::diagnostics::ChemistryError) of kind
+//! [`PartialCharges`] holds one charge per atom of one shared topology, in atom
+//! order, with one [`ChargeOrigin`] per molecule naming the model that charged
+//! it. Every charge is finite, in elementary charges, and each molecule's
+//! charges sum to its formal charge within [`CHARGE_SUM_TOLERANCE`]. Charges
+//! are never rescaled to meet this; a model that misses it fails with a
+//! [`ChemistryError`](crate::diagnostics::ChemistryError) of kind
 //! [`ChargeSum`](crate::diagnostics::ChemistryErrorKind::ChargeSum).
 //!
 //! A [`ChargeModel`] charges one [`Molecule`](kekule_core::topology::Molecule);

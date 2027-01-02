@@ -26,11 +26,12 @@ use std::collections::BTreeSet;
 /// # Errors
 ///
 /// A [`ChemistryError`] of step [`Conjugation`](PerceptionStep::Conjugation):
-/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed
-/// for another topology layout, [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception) when
-/// aromaticity is not installed, and
-/// [`ChemistryErrorKind::UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for the first atom whose
-/// implicit hydrogen count is unknown.
+/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology layout,
+/// [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception)
+/// when aromaticity is not installed, and
+/// [`ChemistryErrorKind::UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount)
+/// for the first atom whose implicit hydrogen count is unknown.
 pub fn perceive_conjugation(
     topology: &Topology,
     perception: &mut Perception,

@@ -64,12 +64,11 @@ fn unrepresentable(format: Format, field: GeometryField, of: &str) -> FormatErro
 
 /// Records or rejects the properties of `set` and of its geometries that a
 /// multi-model format cannot carry: its topology's properties, the set's own
-/// properties, then each
-/// geometry's per-atom and own properties. With
+/// properties, then each geometry's per-atom and own properties. With
 /// [`UnrepresentablePolicy::Fail`], returns the 1-based number of the first
 /// geometry with such properties and the field, geometry 1 for the set's
-/// properties. With [`UnrepresentablePolicy::Omit`], records the omissions,
-/// the set's properties counting every geometry.
+/// properties. With [`UnrepresentablePolicy::Omit`], records the omissions, the
+/// set's properties counting every geometry.
 pub(crate) fn record_structure_set_properties(
     set: &StructureSet,
     policy: UnrepresentablePolicy,

@@ -18,7 +18,9 @@ pub struct StereoSearchOptions {
 }
 
 impl StereoSearchOptions {
-    /// Fails with [`ChemistryErrorKind::InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) for a zero bound.
+    /// Fails with
+    /// [`ChemistryErrorKind::InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption)
+    /// for a zero bound.
     pub(crate) fn check(&self) -> Result<(), ChemistryError> {
         if self.max_atoms == 0 {
             return Err(crate::stereo::cleanup::error::invalid_limit(
@@ -82,42 +84,43 @@ pub(crate) fn prepared(mol: &Topology) -> Result<Perception, ChemistryError> {
 /// known non-graph hydrogens are equivalent in the analysis. Atom maps are ignored.
 ///
 /// Neutral, closed-shell three-coordinate nitrogen requires three single-bond,
-/// non-aromatic ligand directions and either a bridgehead of a small cage
-/// (as below), whatever its neighbors (Tröger's base, 2-quinuclidone), or,
-/// without a conjugated attachment, the RDKit-like bridgehead criterion on
-/// the selected ring set or a three-membered ring. This models inversion eligibility, not kinetic stability. A
-/// protonated nitrogen with a hydrogen ligand (`R3NH+`) exchanges it and
-/// inverts, so it is a candidate only where its neutral amine would be. A
-/// hydrogen ligand is treated identically whether declared, inferred, or
-/// represented as an atom. Three-coordinate charged/radical nitrogen remains
-/// outside the lone-pair model.
+/// non-aromatic ligand directions and either a bridgehead of a small cage (as
+/// below), whatever its neighbors (Tröger's base, 2-quinuclidone), or, without
+/// a conjugated attachment, the RDKit-like bridgehead criterion on the selected
+/// ring set or a three-membered ring. This models inversion eligibility, not
+/// kinetic stability. A protonated nitrogen with a hydrogen ligand (`R3NH+`)
+/// exchanges it and inverts, so it is a candidate only where its neutral amine
+/// would be. A hydrogen ligand is treated identically whether declared,
+/// inferred, or represented as an atom. Three-coordinate charged/radical
+/// nitrogen remains outside the lone-pair model.
 ///
 /// Terminal O, S, Se or Te ligands of a P, As, Sb, S, Se or Te center that
 /// differ only by a single or double bond, charge 0 or -1, and at most one
 /// hydrogen or metal are one ligand, as proton transfer, resonance and ionic
-/// metal bonds interchange them: phosphates, phosphonates, phosphinic and sulfinic acids and their
-/// anions have no stereocenter there, while phosphorothioates, isotope
-/// labels, sulfoxides and sulfinate esters keep theirs.
+/// metal bonds interchange them: phosphates, phosphonates, phosphinic and
+/// sulfinic acids and their anions have no stereocenter there, while
+/// phosphorothioates, isotope labels, sulfoxides and sulfinate esters keep
+/// theirs.
 ///
 /// A site is excluded only after proving an orientation-reversing automorphism
 /// that preserves other stereo constraints. Unspecified sites are held fixed,
 /// including their local orientation, so dependent ring stereo is retained.
 /// Bridgeheads of a small cage are the exception: two bridgeheads joined by
-/// three bridges, every two of which close a ring of at most eight atoms, or
-/// by a bond and two paths closing rings of at most four atoms, invert only
+/// three bridges, every two of which close a ring of at most eight atoms, or by
+/// a bond and two paths closing rings of at most four atoms, invert only
 /// together, so testing one leaves the other free, and a proof removes the
 /// whole cage. The bridgeheads of quinuclidine, DABCO, norbornane,
 /// bicyclo[2.2.2]octane, adamantane and cubane are therefore no candidates;
 /// bridgeheads that only a symmetry exchanging them relates (tropane) keep
-/// their candidates.
-/// Removed sites cease to constrain subsequent rounds. Specified absolute
-/// centers can be exchanged only with matching configuration; this distinguishes
-/// homomorphic and enantiomorphic ligands. Enhanced groups may be exchanged only
-/// as whole groups of the same kind, with a consistent joint inversion. The group
-/// containing the tested site remains fixed while testing that site's redundancy.
-/// Axial assertions and groups containing unclassified members are conservatively
-/// held fixed; these cannot provide a proof based on only part of a relationship.
-/// Exhaustion is an error, never evidence of equivalence or stereogenicity.
+/// their candidates. Removed sites cease to constrain subsequent rounds.
+/// Specified absolute centers can be exchanged only with matching
+/// configuration; this distinguishes homomorphic and enantiomorphic ligands.
+/// Enhanced groups may be exchanged only as whole groups of the same kind, with
+/// a consistent joint inversion. The group containing the tested site remains
+/// fixed while testing that site's redundancy. Axial assertions and groups
+/// containing unclassified members are conservatively held fixed; these cannot
+/// provide a proof based on only part of a relationship. Exhaustion is an
+/// error, never evidence of equivalence or stereogenicity.
 ///
 /// Cumulenes whose chain atoms are carbon with no hydrogens, whose chain
 /// bonds lie in no ring smaller than eight atoms, and whose ends bear two
@@ -132,16 +135,17 @@ pub(crate) fn prepared(mol: &Topology) -> Result<Perception, ChemistryError> {
 ///
 /// # Errors
 ///
-/// - [`ChemistryErrorKind::InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of
-///   [`StereoDetectionOptions::search`] is zero.
-/// - [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when the options' perception was
-///   computed for another topology layout.
-/// - [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit) when the molecule has more than
-///   [`StereoSearchOptions::max_atoms`] atoms or the symmetry search exceeds
-///   [`StereoSearchOptions::max_search_states`].
-/// - [`ChemistryErrorKind::InvalidStereo`](crate::diagnostics::ChemistryErrorKind::InvalidStereo) when represented stereo fails
-///   stereo validation.
-/// - [`ChemistryErrorKind::Perception`](crate::diagnostics::ChemistryErrorKind::Perception) when perceiving the molecule fails.
+/// - [`ChemistryErrorKind::InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption)
+///   when a bound of [`StereoDetectionOptions::search`] is zero.
+/// - [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+///   when the options' perception was computed for another topology layout.
+/// - [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit)
+///   when the molecule has more than [`StereoSearchOptions::max_atoms`] atoms
+///   or the symmetry search exceeds [`StereoSearchOptions::max_search_states`].
+/// - [`ChemistryErrorKind::InvalidStereo`](crate::diagnostics::ChemistryErrorKind::InvalidStereo)
+///   when represented stereo fails stereo validation.
+/// - [`ChemistryErrorKind::Perception`](crate::diagnostics::ChemistryErrorKind::Perception)
+///   when perceiving the molecule fails.
 pub fn detect_stereo_candidates(mol: &Topology) -> Result<Vec<StereoCandidate>, ChemistryError> {
     detect_stereo_candidates_with(mol, &Default::default())
 }
@@ -222,8 +226,8 @@ pub struct StereoCleanupReport {
 /// # Errors
 ///
 /// The errors of [`detect_stereo_candidates`] for `molecule`, and
-/// [`ChemistryErrorKind::Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when the topology without the removed
-/// assertions cannot be finished.
+/// [`ChemistryErrorKind::Edit`](crate::diagnostics::ChemistryErrorKind::Edit)
+/// when the topology without the removed assertions cannot be finished.
 pub fn cleanup_stereo(molecule: &Topology) -> Result<Rewrite<StereoCleanupReport>, ChemistryError> {
     cleanup_stereo_with(molecule, &Default::default())
 }
@@ -266,8 +270,8 @@ pub(crate) fn apply_stereo_cleanup(
 /// What [`cleanup_stereo`] removes from `molecule` and what it leaves
 /// unclassified, without removing it: the plan a caller applies through
 /// [`TopologyEditor::remove_stereo_element`](kekule_core::topology::TopologyEditor::remove_stereo_element),
-/// as readers do for a draft's
-/// [working state](kekule_core::topology::TopologyEditor::as_topology).
+/// as readers do for a draft's [working
+/// state](kekule_core::topology::TopologyEditor::as_topology).
 ///
 /// ```
 /// use kekule::smiles;

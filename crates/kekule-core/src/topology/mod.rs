@@ -18,9 +18,10 @@
 //! [`TopologyEditor`] builds and changes topologies, and
 //! [`TopologyEditor::finish`] returns the new topology with the [`EditMap`]
 //! from old indices to new ones. [`Topology::subset`] keeps the atoms of an
-//! [`AtomSelection`] with their induced bonds. `kekule::perception::Perception::perceive`
-//! derives chemistry in a new snapshot with the same layout, and
-//! [`Topology::properties_mut`] edits annotations without changing it.
+//! [`AtomSelection`] with their induced bonds.
+//! `kekule::perception::Perception::perceive` derives chemistry in a new
+//! snapshot with the same layout, and [`Topology::properties_mut`] edits
+//! annotations without changing it.
 //!
 //! ```
 //! use kekule::{smiles, topology::MoleculeClass};

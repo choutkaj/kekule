@@ -15,9 +15,8 @@ use super::{AtomProvenance, EntityKind, PolymerEntity, SymmetryLink};
 ///
 /// It holds facts of the source, not how well reading went; the
 /// [`StructureInterpretationReport`](crate::formats::StructureInterpretationReport)
-/// holds that. Writers state it again, the
-/// `kekule::native` stores it, and [`Self::follow_edit`] keeps
-/// it for an edited structure.
+/// holds that. Writers state it again, the `kekule::native` stores it, and
+/// [`Self::follow_edit`] keeps it for an edited structure.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StructureProvenance {
     #[doc(hidden)]
@@ -83,7 +82,7 @@ impl StructureProvenance {
     /// The crystal the source states: its unit cell, placed as the source
     /// fractionalizes its coordinates, and its space group, P 1 included.
     /// [`symmetry_mates`](kekule_core::crystal::symmetry_mates) finds the
-    /// structure's neighbours in it. `None` when the source states no cell
+    /// structure's neighbors in it. `None` when the source states no cell
     /// or space group, or states ones that cannot be read; the report's
     /// issues say which.
     ///
@@ -244,13 +243,12 @@ impl StructureProvenance {
         CoordinationMatch { records, unmatched }
     }
 
-    /// The polymer entities the block states, in the block's order, with
-    /// their canonical sequences and the structure's residues at each position.
-    /// A PDB entry has one for each chain whose `SEQRES` sequence places its
-    /// residues. Entities whose
-    /// monomers neither `_entity_poly_seq` nor the atom sites give are left
-    /// out. [`crate::sequence`] gives the sequences of the chains of any
-    /// topology.
+    /// The polymer entities the block states, in the block's order, with their
+    /// canonical sequences and the structure's residues at each position. A PDB
+    /// entry has one for each chain whose `SEQRES` sequence places its
+    /// residues. Entities whose monomers neither `_entity_poly_seq` nor the
+    /// atom sites give are left out. [`crate::sequence`] gives the sequences of
+    /// the chains of any topology.
     pub fn polymer_entities(&self) -> &[PolymerEntity] {
         &self.polymer_entities
     }

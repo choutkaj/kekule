@@ -5,7 +5,7 @@ mod table;
 
 /// Kilojoules per kilocalorie: RDKit's UFF energies are in kcal/mol.
 pub(crate) const KCAL: f64 = 4.184;
-/// Nanometres per ångström: RDKit's UFF lengths are in Å.
+/// Nanometers per ångström: RDKit's UFF lengths are in Å.
 pub(crate) const NM_PER_ANGSTROM: f64 = 0.1;
 
 /// One row of the UFF parameter table, in RDKit's units: lengths in Å,

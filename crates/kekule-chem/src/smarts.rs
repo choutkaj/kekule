@@ -1,10 +1,11 @@
 //! SMARTS parsing into syntax-independent substructure queries.
 //!
-//! [`smarts::parse`](crate::smarts::parse) returns a [`query::QueryGraph`](crate::query::QueryGraph), the canonical query
-//! representation that [`substructure`](crate::substructure) matching consumes. Parsing a query and
-//! matching it are separate operations; matching does not perceive the target
-//! implicitly. The dialect, including its explicit exclusions, is documented on
-//! [`query`](crate::query).
+//! [`smarts::parse`](crate::smarts::parse) returns a
+//! [`query::QueryGraph`](crate::query::QueryGraph), the canonical query
+//! representation that [`substructure`](crate::substructure) matching consumes.
+//! Parsing a query and matching it are separate operations; matching does not
+//! perceive the target implicitly. The dialect, including its explicit
+//! exclusions, is documented on [`query`](crate::query).
 //!
 //! ```
 //! use kekule::{smarts, smiles, substructure::PreparedTarget};

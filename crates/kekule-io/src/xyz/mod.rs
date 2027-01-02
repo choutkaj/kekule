@@ -6,32 +6,32 @@
 //! covalent radii (Cordero et al. 2008), with the tolerances and fallback
 //! radius [`XyzRead`] states.
 //!
-//! Reading never guesses chemistry the file does not state. Every
-//! inferred bond is single, except that a bond between a metal and a
-//! non-metal is dative, as for PDB `CONECT` records; bond orders, formal
-//! charges, radicals, and stereo are not assigned unless
-//! [`XyzReadOptions::bond_orders`] asks to perceive them. XYZ
-//! lists every atom, so every atom has a fixed implicit hydrogen count of
-//! zero and perception never adds hydrogens. Each connected component is one molecule, under a synthetic
-//! hierarchy of one `UNL` residue per molecule in chain `A`. The read
-//! lists every inferred bond with its distance and cutoff, atoms that used
-//! the fallback radius, atoms too close to bond, and omitted content. The
-//! comment line is kept verbatim and not interpreted, and columns after the
-//! coordinates, such as extended XYZ properties, are rejected unless
-//! [`XyzReadOptions::lenient`] reports them as omitted.
+//! Reading never guesses chemistry the file does not state. Every inferred bond
+//! is single, except that a bond between a metal and a non-metal is dative, as
+//! for PDB `CONECT` records; bond orders, formal charges, radicals, and stereo
+//! are not assigned unless [`XyzReadOptions::bond_orders`] asks to perceive
+//! them. XYZ lists every atom, so every atom has a fixed implicit hydrogen
+//! count of zero and perception never adds hydrogens. Each connected component
+//! is one molecule, under a synthetic hierarchy of one `UNL` residue per
+//! molecule in chain `A`. The read lists every inferred bond with its distance
+//! and cutoff, atoms that used the fallback radius, atoms too close to bond,
+//! and omitted content. The comment line is kept verbatim and not interpreted,
+//! and columns after the coordinates, such as extended XYZ properties, are
+//! rejected unless [`XyzReadOptions::lenient`] reports them as omitted.
 //!
-//! [`read`] reads one frame as a [`Structure`](kekule_core::structure::Structure):
-//! the only frame of the text. [`read_record_with`] takes options, among
-//! them [`XyzReadOptions::frame`], which selects one of several frames. Atom lines keep their source order as dense atom
-//! order. Multi-frame XYZ is read only by `kekule-traj`, against a caller's
-//! topology: read one frame with [`read_record_with`] and
-//! [`XyzFrameSelection::First`] for the topology, then stream the file's
-//! frames against it with the XYZ trajectory readers of `kekule-traj`
-//! (`kekule_traj::io::read_structure_set`, `XyzReader`, or
+//! [`read`] reads one frame as a
+//! [`Structure`](kekule_core::structure::Structure): the only frame of the
+//! text. [`read_record_with`] takes options, among them
+//! [`XyzReadOptions::frame`], which selects one of several frames. Atom lines
+//! keep their source order as dense atom order. Multi-frame XYZ is read only by
+//! `kekule-traj`, against a caller's topology: read one frame with
+//! [`read_record_with`] and [`XyzFrameSelection::First`] for the topology, then
+//! stream the file's frames against it with the XYZ trajectory readers of
+//! `kekule-traj` (`kekule_traj::io::read_structure_set`, `XyzReader`, or
 //! `IndexedXyzReader`). Both read frames with one grammar, [`frame`], so the
-//! same text fails in both for the same reason. A trajectory reader checks
-//! that each frame lists the topology's elements; it does not infer bonds
-//! again for every frame.
+//! same text fails in both for the same reason. A trajectory reader checks that
+//! each frame lists the topology's elements; it does not infer bonds again for
+//! every frame.
 //!
 //! [`write()`] writes a structure as one frame, in dense atom order, so the
 //! file interprets back to the same atoms. A writer that streams frames,

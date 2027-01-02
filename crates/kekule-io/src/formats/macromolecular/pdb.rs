@@ -209,7 +209,7 @@ type SequencePlaces = (
     Vec<String>,
 );
 
-/// The modelled residues of each chain form segments, split by `TER`
+/// The modeled residues of each chain form segments, split by `TER`
 /// records and by jumps in residue numbers, and each segment matches a run
 /// of the sequence's residue names (see [`segment_starts`]). A cap at
 /// either end of the chain that the sequence does not list, as an `ACE` or
@@ -285,7 +285,7 @@ fn sequence_names(
         })
 }
 
-/// A modelled polymer residue of a chain.
+/// A modeled polymer residue of a chain.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ChainMember<'a> {
     pub(crate) name: &'a str,
@@ -295,7 +295,7 @@ pub(crate) struct ChainMember<'a> {
     pub(crate) number: Option<i32>,
 }
 
-/// The place `sequence` gives each of a chain's modelled `residues`, by
+/// The place `sequence` gives each of a chain's modeled `residues`, by
 /// position, with the sequence and the caps readers add to it, or `None`
 /// when it places none (see [`sequence_places`]). Writers ask it whether a
 /// sequence puts the residues where they belong.
@@ -377,7 +377,7 @@ pub(crate) fn place_sequence(
     Some((names, placed))
 }
 
-/// A run of modelled residues that follow each other in a chain: their
+/// A run of modeled residues that follow each other in a chain: their
 /// names, and the residue number of the first.
 struct Segment<'a> {
     names: Vec<&'a str>,
@@ -392,7 +392,7 @@ struct Segment<'a> {
 /// earliest after the one before, and the last its latest.
 ///
 /// Where no places fit every name, places where at most a tenth of the
-/// modelled residues, and at least one, differ from the sequence still
+/// modeled residues, and at least one, differ from the sequence still
 /// place them, as in a mutant: by one offset between number and place,
 /// when every segment has a number, the fewest differences first, then the
 /// places nearest the numbers; else in order with each segment matching
@@ -684,7 +684,7 @@ impl ChainRuns {
     /// a single residue, nor a residue of `HETATM` records without a polymer
     /// template and, in a run a `TER` record ends, without linking atoms
     /// ([`linking_role`]), or otherwise without a linking atom within bonding
-    /// distance of a neighbour's, as a capping group or a 5'-terminal
+    /// distance of a neighbor's, as a capping group or a 5'-terminal
     /// nucleotide triphosphate has. A ligand between two residues does not
     /// separate them.
     fn close_molecule(
@@ -1104,17 +1104,16 @@ fn two_letter_symbol(text: &str) -> Option<Element> {
         .and_then(element_symbol)
 }
 
-/// The element a PDB atom name implies by convention, for an atom no
-/// template names. A one-atom residue named for its element, such as `CA`,
-/// is that element. A name starting with a digit, as in `1HG1`, has a
-/// one-letter symbol in column 14. A four-character name starting with `H`
-/// is a hydrogen. In an entry that follows the
-/// [alignment convention](follows_name_alignment), a name starting in
-/// column 14 has a one-letter symbol and a shorter name starting in column
-/// 13 a two-letter one. Otherwise, and for other four-character names, a
-/// name whose first letter and first two letters are both element symbols
-/// is ambiguous, as ` CL1` is in an entry that pads every name, unless its
-/// first letter is `H`: such a name, as ` HG1`, is a hydrogen.
+/// The element a PDB atom name implies by convention, for an atom no template
+/// names. A one-atom residue named for its element, such as `CA`, is that
+/// element. A name starting with a digit, as in `1HG1`, has a one-letter symbol
+/// in column 14. A four-character name starting with `H` is a hydrogen. In an
+/// entry that follows the [alignment convention](follows_name_alignment), a
+/// name starting in column 14 has a one-letter symbol and a shorter name
+/// starting in column 13 a two-letter one. Otherwise, and for other
+/// four-character names, a name whose first letter and first two letters are
+/// both element symbols is ambiguous, as ` CL1` is in an entry that pads every
+/// name, unless its first letter is `H`: such a name, as ` HG1`, is a hydrogen.
 fn element_from_atom_name(name_field: &str, residue_name: &str, conventional: bool) -> NameElement {
     let name = name_field.trim();
     if name.eq_ignore_ascii_case(residue_name)

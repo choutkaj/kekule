@@ -280,7 +280,8 @@ impl Bond {
     }
 }
 
-/// A canonical localized bond order stored in a [`Topology`](crate::topology::Topology).
+/// A canonical localized bond order stored in a
+/// [`Topology`](crate::topology::Topology).
 ///
 /// Aromaticity is perceived state, not a represented bond order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

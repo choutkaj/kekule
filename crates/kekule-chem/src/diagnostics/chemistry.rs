@@ -36,8 +36,9 @@ error_type!(
 pub enum ChemistryErrorKind {
     /// A work limit was exceeded; nothing partial is returned.
     Limit(LimitExceeded),
-    /// The [`Cancellation`](kekule_core::diagnostics::Cancellation) of the options
-    /// stopped the operation; the source is [`Cancelled`](kekule_core::diagnostics::Cancelled).
+    /// The [`Cancellation`](kekule_core::diagnostics::Cancellation) of the
+    /// options stopped the operation; the source is
+    /// [`Cancelled`](kekule_core::diagnostics::Cancelled).
     Cancelled,
     /// An input does not hold one item per atom, charge or molecule.
     LengthMismatch(LengthMismatch),
@@ -147,7 +148,7 @@ pub enum ChemistryErrorKind {
     NoMinimum,
     /// AME 2020 has no atomic mass for an atom's isotope.
     UnknownIsotope {
-        /// The labelled atom.
+        /// The labeled atom.
         atom: AtomIndex,
         /// The atom's element.
         element: Element,

@@ -180,8 +180,8 @@ impl CosineAngle {
     }
 }
 
-/// One Fourier term of a [`PeriodicTorsion`],
-/// `k * (1 + cos(periodicity * phi - phase))`.
+/// One Fourier term of a [`PeriodicTorsion`], `k * (1 + cos(periodicity * phi -
+/// phase))`.
 ///
 /// A force field that divides its barriers, as SMIRNOFF divides by `idivf`,
 /// applies the divisor to `k` first.

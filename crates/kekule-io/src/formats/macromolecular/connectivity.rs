@@ -1104,10 +1104,10 @@ impl<'r> Resolver<'r, '_> {
     /// reported. Otherwise charges follow from bonds ([`implied_charges`]):
     /// a neutral atom with more bonds than its valence allows, such as the
     /// methylated N7 of 7-methylguanosine, takes the charge that makes its
-    /// valence valid, +1 before -1, and an onium centre, such as a sulfur
+    /// valence valid, +1 before -1, and an onium center, such as a sulfur
     /// bonded to three carbons, takes +1 rather than a hydrogen. A singly
     /// bonded chalcogen or boron neighbor of either takes -1 with its +1, as
-    /// the oxygen of DMSO drawn with a single bond. An onium centre without
+    /// the oxygen of DMSO drawn with a single bond. An onium center without
     /// such a neighbor stays neutral when some of the residue's bonds have
     /// no stated order ([`raw::Finding::ResidueBondsInferred`],
     /// [`raw::Finding::ResidueBondOrdersUnstated`]), which then lists it.
@@ -1359,16 +1359,15 @@ impl<'r> Resolver<'r, '_> {
         });
     }
 
-    /// The charges the complete Chemical Component Dictionary gives a
-    /// residue of a component without a template ([`DictionaryCharges`]),
-    /// by atom: atoms it charges, with `None` where it states the charge as
-    /// unknown, and the charges, by atom name, that the atom's bonds cannot
-    /// hold, which do not apply. They apply to atoms whose charge neither the
-    /// source, its block's component atom table, nor a bonded hydrogen
-    /// states. `None` when the residue's
-    /// component has a template or no entry, or no atom takes a charge from
-    /// it; also when the entry does not name each of the residue's atoms
-    /// with its element, hydrogens aside, which is reported.
+    /// The charges the complete Chemical Component Dictionary gives a residue
+    /// of a component without a template ([`DictionaryCharges`]), by atom:
+    /// atoms it charges, with `None` where it states the charge as unknown, and
+    /// the charges, by atom name, that the atom's bonds cannot hold, which do
+    /// not apply. They apply to atoms whose charge neither the source, its
+    /// block's component atom table, nor a bonded hydrogen states. `None` when
+    /// the residue's component has a template or no entry, or no atom takes a
+    /// charge from it; also when the entry does not name each of the residue's
+    /// atoms with its element, hydrogens aside, which is reported.
     fn dictionary_charges(
         &mut self,
         residue: &ResidueAtoms,
@@ -2192,17 +2191,17 @@ impl<'r> Resolver<'r, '_> {
         .then_some((anchor.atom, evidence))
     }
 
-    /// Sets the formal charges and fixed hydrogens of a templated residue
-    /// from the protonation state its hydrogens, links, metal coordination,
-    /// and stated charges fit (see [`crate::formats::residue_bonds`]), and reports what the
-    /// template alone does not give: missing atoms and hydrogens, unknown
-    /// template charges, stated charges kept, moved to a resonance form, or
-    /// rejected, links to residues the model lacks, and charges the
-    /// hydrogens or coordination change. `ends` says whether the residue
-    /// has residues before and after it in its polymer chain, `unmodelled`
-    /// whether those are residues its sequence lists but the model lacks,
-    /// and `assumed` counts the residues, by component, that take an
-    /// assumed state for want of hydrogens.
+    /// Sets the formal charges and fixed hydrogens of a templated residue from
+    /// the protonation state its hydrogens, links, metal coordination, and
+    /// stated charges fit (see [`crate::formats::residue_bonds`]), and reports
+    /// what the template alone does not give: missing atoms and hydrogens,
+    /// unknown template charges, stated charges kept, moved to a resonance
+    /// form, or rejected, links to residues the model lacks, and charges the
+    /// hydrogens or coordination change. `ends` says whether the residue has
+    /// residues before and after it in its polymer chain, `unmodelled` whether
+    /// those are residues its sequence lists but the model lacks, and `assumed`
+    /// counts the residues, by component, that take an assumed state for want
+    /// of hydrogens.
     fn assign_template_charges(
         &mut self,
         templated: &TemplatedResidue<'_>,
@@ -2768,7 +2767,7 @@ fn match_residue(
     ))
 }
 
-/// The residue of one asym that a branch scheme row numbers, if modelled.
+/// The residue of one asym that a branch scheme row numbers, if modeled.
 fn resolve_branch_residue<'a>(
     residues: &'a BTreeMap<ResidueKey, ResidueAtoms>,
     catalog: &ConnectivityCatalog,

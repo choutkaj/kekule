@@ -307,13 +307,13 @@ fn groups(
     Ok(groups.into_values().collect())
 }
 
-/// Joins neighbouring polymer residues whose link atoms both have
-/// alternate locations of the same labels, so that one label is chosen
-/// along the run: residues chosen apart by their own occupancies could take
-/// a carbonyl carbon of one alternative and the next amide nitrogen of
-/// another, too far apart to bond, and break the chain. Residues that the
-/// selection names by an override or a group are left to it.
-/// The alternate-location labels that one atom of a residue carries.
+/// Joins neighbouring polymer residues whose link atoms both have alternate
+/// locations of the same labels, so that one label is chosen along the run:
+/// residues chosen apart by their own occupancies could take a carbonyl carbon
+/// of one alternative and the next amide nitrogen of another, too far apart to
+/// bond, and break the chain. Residues that the selection names by an override
+/// or a group are left to it. The alternate-location labels that one atom of a
+/// residue carries.
 fn site_labels<'a>(residue: &Residue<'a>, name: &str) -> BTreeSet<&'a str> {
     residue
         .rows
@@ -638,9 +638,9 @@ pub(in crate::formats::macromolecular) fn select_alt_locations(
 const SAME_PLACE: f64 = 2.2;
 
 /// Which residues are alternatives as a whole: every atom carries the one
-/// label the residue has, as an inhibitor modelled at the place of a sulfate
+/// label the residue has, as an inhibitor modeled at the place of a sulfate
 /// or a water at the place of a side chain's other conformation. Residues of
-/// polymers and oligosaccharides are not: their neighbours' alternatives lie
+/// polymers and oligosaccharides are not: their neighbors' alternatives lie
 /// at bonding distance. Neither are residues the selection names, and none
 /// is where the source declares its combinations.
 fn whole_residue_alternatives(

@@ -2,9 +2,7 @@
 //!
 //! CIP descriptors remain opt-in derived state. Assignment requires known
 //! implicit hydrogen counts: run valence perception first, or it reports
-//! [`CipAssignmentFailure::UnknownHydrogenCount`]
-//! instead of ranking with
-//! none.
+//! [`CipAssignmentFailure::UnknownHydrogenCount`] instead of ranking with none.
 use crate::diagnostics::ChemistryError;
 use crate::perception::Perception;
 use kekule_core::diagnostics::EditError;
@@ -23,7 +21,8 @@ type CipResult<T> = Result<T, CipAssignmentFailure>;
 type RankingResult<T> = Result<T, RankingError>;
 
 /// Failure to compare rooted ligands without assigning a stereo descriptor,
-/// which the public API reports as a [`ChemistryError`](crate::diagnostics::ChemistryError). A resource limit or
+/// which the public API reports as a
+/// [`ChemistryError`](crate::diagnostics::ChemistryError). A resource limit or
 /// unresolved comparison is never an equal-priority result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RankingError {
@@ -220,11 +219,13 @@ impl fmt::Display for CipAssignmentFailure {
 ///
 /// # Errors
 ///
-/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for
-/// another topology layout, and [`ChemistryErrorKind::CipAssignment`](crate::diagnostics::ChemistryErrorKind::CipAssignment) listing every
-/// failure; nothing is installed. Its failures are [`CipAssignmentFailure::InvalidStereo`] for every stereo
-/// validation failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for
-/// every atom with an unknown implicit hydrogen count, else
+/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology layout, and
+/// [`ChemistryErrorKind::CipAssignment`](crate::diagnostics::ChemistryErrorKind::CipAssignment)
+/// listing every failure; nothing is installed. Its failures are
+/// [`CipAssignmentFailure::InvalidStereo`] for every stereo validation failure,
+/// else [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom with an
+/// unknown implicit hydrogen count, else
 /// [`CipAssignmentFailure::LimitExceeded`] and
 /// [`CipAssignmentFailure::UnresolvedPriority`] for each element that could not
 /// be ranked.
@@ -289,12 +290,14 @@ pub fn assign_cip_descriptors_with(
 ///
 /// # Errors
 ///
-/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for
-/// another topology layout, and [`ChemistryErrorKind::CipAssignment`](crate::diagnostics::ChemistryErrorKind::CipAssignment) for a
-/// molecule no element of which can be ranked soundly; nothing is installed. Its failures are
-/// [`CipAssignmentFailure::InvalidStereo`] for every stereo validation
-/// failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom
-/// with an unknown implicit hydrogen count.
+/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology layout, and
+/// [`ChemistryErrorKind::CipAssignment`](crate::diagnostics::ChemistryErrorKind::CipAssignment)
+/// for a molecule no element of which can be ranked soundly; nothing is
+/// installed. Its failures are [`CipAssignmentFailure::InvalidStereo`] for
+/// every stereo validation failure, else
+/// [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom with an
+/// unknown implicit hydrogen count.
 pub fn assign_rankable_cip_descriptors(
     mol: &Topology,
     perception: &mut Perception,
@@ -320,9 +323,8 @@ pub fn assign_rankable_cip_descriptors_with(
 ///
 /// Presence of this section records that CIP derivation completed, including
 /// when no descriptors were assigned. It holds descriptors alone:
-/// [`assign_rankable_cip_descriptors`]
-/// reports the elements it could not rank, and they are absent here as
-/// nonstereogenic ones are.
+/// [`assign_rankable_cip_descriptors`] reports the elements it could not rank,
+/// and they are absent here as nonstereogenic ones are.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CipPerception {
     pub(crate) cip_descriptors: BTreeMap<StereoElementId, StereoDescriptor>,

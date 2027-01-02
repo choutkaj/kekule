@@ -304,7 +304,7 @@ impl QueryGraph {
         )
     }
 
-    /// Neighbours of one query atom, or `None` when `atom` names no atom of
+    /// Neighbors of one query atom, or `None` when `atom` names no atom of
     /// this query.
     pub fn neighbors(&self, atom: QueryAtomId) -> Option<impl Iterator<Item = QueryAtomId> + '_> {
         Some(
@@ -413,9 +413,11 @@ impl QueryGraphBuilder {
     ///
     /// # Errors
     ///
-    /// - [`MissingQueryAtom`](ChemistryErrorKind::MissingQueryAtom) when an endpoint names no atom.
+    /// - [`MissingQueryAtom`](ChemistryErrorKind::MissingQueryAtom) when an
+    ///   endpoint names no atom.
     /// - [`QuerySelfBond`](ChemistryErrorKind::QuerySelfBond) when `a == b`.
-    /// - [`DuplicateQueryBond`](ChemistryErrorKind::DuplicateQueryBond) when the atoms are already bonded.
+    /// - [`DuplicateQueryBond`](ChemistryErrorKind::DuplicateQueryBond) when
+    ///   the atoms are already bonded.
     /// - [`Limit`](ChemistryErrorKind::Limit) when no query bond ID is left.
     pub fn add_bond(
         &mut self,
@@ -474,9 +476,9 @@ impl QueryGraphBuilder {
     /// # Errors
     ///
     /// - [`EmptyQuery`](ChemistryErrorKind::EmptyQuery) when no atom was added.
-    /// - [`InvalidQueryStereo`](ChemistryErrorKind::InvalidQueryStereo) when a constraint or frame no
-    ///   longer covers its center's neighbors, or an atom with a tetrahedral
-    ///   predicate has no carrier frame.
+    /// - [`InvalidQueryStereo`](ChemistryErrorKind::InvalidQueryStereo) when a
+    ///   constraint or frame no longer covers its center's neighbors, or an
+    ///   atom with a tetrahedral predicate has no carrier frame.
     /// - [`Limit`](ChemistryErrorKind::Limit) when the query, counting recursive
     ///   subqueries, exceeds a recursion depth of 32, 4,096
     ///   atoms, or 65,536 expression nodes.

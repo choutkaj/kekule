@@ -195,8 +195,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow) when a count would pass
-    /// 255.
+    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow)
+    /// when a count would pass 255.
     pub(super) fn fixed_counts_after(
         &self,
         changes: &ValenceChanges,

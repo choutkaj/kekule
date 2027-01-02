@@ -2,18 +2,19 @@
 //! the wwPDB Chemical Component Dictionary.
 //!
 //! Structural formats name each residue's component but rarely carry its bonds.
-//! [`ComponentLibrary::bundled`](crate::components::ComponentLibrary::bundled) holds
-//! the standard amino acids and nucleotides, water, common ions, cofactors, and
-//! crystallization additives; read further definitions with
+//! [`ComponentLibrary::bundled`](crate::components::ComponentLibrary::bundled)
+//! holds the standard amino acids and nucleotides, water, common ions,
+//! cofactors, and crystallization additives; read further definitions with
 //! [`ComponentLibrary::from_mmcif`](crate::components::ComponentLibrary::from_mmcif).
 //! Structures that molecular-mechanics tools write use force-field residue and
-//! atom names; [`ComponentLibrary::amber`](crate::components::ComponentLibrary::amber)
-//! and [`ComponentLibrary::charmm`](crate::components::ComponentLibrary::charmm)
+//! atom names;
+//! [`ComponentLibrary::amber`](crate::components::ComponentLibrary::amber) and
+//! [`ComponentLibrary::charmm`](crate::components::ComponentLibrary::charmm)
 //! define them. [`ComponentDictionary`] is a file of the complete dictionary
 //! whose entries are read when they are needed; readers and writers take one
 //! beside a library (`with_dictionary` of
-//! [`ConnectivityOptions`](crate::formats::ConnectivityOptions) and the
-//! write options). [`DictionaryCharges`] holds the formal charges of the complete
+//! [`ConnectivityOptions`](crate::formats::ConnectivityOptions) and the write
+//! options). [`DictionaryCharges`] holds the formal charges of the complete
 //! dictionary, which readers give residues of components without a template.
 //!
 //! [`Component::interpret`] builds one entry, such as a downloaded `<ID>.cif`,
@@ -451,12 +452,11 @@ impl Component {
     /// [`Syntax`](DiagnosticKind::Syntax) when the block has no
     /// `_chem_comp_atom` category or a row lacks a required field,
     /// [`InvalidValue`](DiagnosticKind::InvalidValue) for an unknown element,
-    /// charge, bond order, or stereo configuration, or a coordinate that is
-    /// not a number or lacks the others of its position,
-    /// [`InvalidReference`](DiagnosticKind::InvalidReference)
-    /// for a bond naming an unknown atom, and
-    /// [`Inconsistent`](DiagnosticKind::Inconsistent) for duplicate atoms or
-    /// bonds, self bonds, or rows of another component.
+    /// charge, bond order, or stereo configuration, or a coordinate that is not
+    /// a number or lacks the others of its position,
+    /// [`InvalidReference`](DiagnosticKind::InvalidReference) for a bond naming
+    /// an unknown atom, and [`Inconsistent`](DiagnosticKind::Inconsistent) for
+    /// duplicate atoms or bonds, self bonds, or rows of another component.
     pub fn from_mmcif_block(block: &MmcifBlock) -> Result<Self, FormatError> {
         dictionary::component_from_block(block)
     }

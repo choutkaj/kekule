@@ -29,7 +29,7 @@ pub(super) struct AtomContext {
     pub(super) free_bonds: Vec<(u8, f64)>,
     /// The number of metals it coordinates.
     pub(super) metals: u8,
-    /// The number of its neighbours that are neither hydrogen nor metal.
+    /// The number of its neighbors that are neither hydrogen nor metal.
     pub(super) heavy: u8,
     /// The penalty of each hydrogen it would take that the model lacks;
     /// infinite when its explicit hydrogens are all it has.
@@ -40,7 +40,7 @@ pub(super) struct AtomContext {
     /// acid's: a heteroatom, or a carbon that can hold a multiple bond.
     pub(super) acidic: bool,
     /// Whether a nitrogen may be drawn with five bonds: it has a terminal
-    /// oxygen, sulfur or nitrogen neighbour, as in a nitro group or an amine
+    /// oxygen, sulfur or nitrogen neighbor, as in a nitro group or an amine
     /// oxide, or it is the linear middle atom of an azide or a diazo group.
     pub(super) oxide: bool,
     /// Whether it is an oxygen of an oxoacid of phosphorus, sulfur, arsenic
@@ -50,7 +50,7 @@ pub(super) struct AtomContext {
     /// Whether it is the carbon or the oxygen of a pair bonded to nothing
     /// else but metals, which may be carbon monoxide.
     pub(super) monoxide: bool,
-    /// The number of its oxygen neighbours that have no other neighbour.
+    /// The number of its oxygen neighbors that have no other neighbor.
     pub(super) terminal_oxygens: u8,
     /// What its geometry weighs against valence and charge.
     pub(super) weight: f64,
@@ -229,9 +229,9 @@ fn geometry_cost(context: &AtomContext, excess: u8, hydrogens: u8) -> f64 {
     cost * context.weight + coordination_cost(context, excess)
 }
 
-/// The penalty of a valence that the atom's neighbours make implausible,
-/// whatever the coordinates say: sulfur or selenium with four neighbours is
-/// a sulfone's, not a sulfurane's, one with two neighbours holds two double
+/// The penalty of a valence that the atom's neighbors make implausible,
+/// whatever the coordinates say: sulfur or selenium with four neighbors is
+/// a sulfone's, not a sulfurane's, one with two neighbors holds two double
 /// bonds as sulfur dioxide does, not as a thiophene drawn with four bonds at
 /// its sulfur would, and a nitrogen with two terminal oxygens is a nitro
 /// group's, not a dihydroxylamine's.

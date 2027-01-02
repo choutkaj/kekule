@@ -118,7 +118,7 @@ impl Graph {
         (0..self.bonds.len()).map(BondIndex::from_index)
     }
 
-    /// Neighbours of one atom in adjacency order, or `None` when `id` names no
+    /// Neighbors of one atom in adjacency order, or `None` when `id` names no
     /// atom of this graph.
     pub(crate) fn neighbors(
         &self,

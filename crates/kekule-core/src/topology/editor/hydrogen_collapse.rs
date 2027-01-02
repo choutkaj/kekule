@@ -212,12 +212,11 @@ impl TopologyEditor {
     }
 
     /// Adds, for each `(parent, count, origin)` of `plan`, `count` explicit
-    /// hydrogens bonded to `parent` and in its residue, and zeroes the
-    /// parent's count when `origin` is [`AddedHydrogenOrigin::Fixed`]; then
-    /// names each parent's first hydrogen in place of its implicit-hydrogen
-    /// stereo carriers. The graph
-    /// edits settle no fixed counts meanwhile. Returns each added hydrogen
-    /// with its parent, parent by parent in plan order.
+    /// hydrogens bonded to `parent` and in its residue, and zeroes the parent's
+    /// count when `origin` is [`AddedHydrogenOrigin::Fixed`]; then names each
+    /// parent's first hydrogen in place of its implicit-hydrogen stereo
+    /// carriers. The graph edits settle no fixed counts meanwhile. Returns each
+    /// added hydrogen with its parent, parent by parent in plan order.
     ///
     /// # Errors
     ///

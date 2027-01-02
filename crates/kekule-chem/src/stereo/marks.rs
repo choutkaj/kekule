@@ -18,8 +18,7 @@ pub use decode::{
 };
 
 /// Positions of a molecule's atoms, looked up by atom index, some perhaps
-/// missing: the coordinates a source states, which
-/// [`stereo_from_marks`] reads
+/// missing: the coordinates a source states, which [`stereo_from_marks`] reads
 /// wedges against. Only directions matter, so any length unit serves.
 ///
 /// Readers implement it for their staged source coordinates; a structure's

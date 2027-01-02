@@ -13,12 +13,13 @@ use crate::molecule::BondOrder;
 /// The represented chemistry of a system: atoms, bonds, represented stereo,
 /// and an optional residue and chain hierarchy.
 ///
-/// Atoms and bonds are flat columns addressed by their dense [`AtomIndex`]
-/// and [`BondIndex`](crate::topology::BondIndex). A topology may be empty or disconnected; its molecules,
-/// the connected components of its bonds, are derived on request
-/// ([`Self::molecules`]). [`TopologyProperties`] annotations live beside the
-/// represented chemistry and never change it. Perception is a separate value
-/// computed from a topology (`kekule::perception::Perception::perceive`).
+/// Atoms and bonds are flat columns addressed by their dense [`AtomIndex`] and
+/// [`BondIndex`](crate::topology::BondIndex). A topology may be empty or
+/// disconnected; its molecules, the connected components of its bonds, are
+/// derived on request ([`Self::molecules`]). [`TopologyProperties`] annotations
+/// live beside the represented chemistry and never change it. Perception is a
+/// separate value computed from a topology
+/// (`kekule::perception::Perception::perceive`).
 ///
 /// [`TopologyEditor`] builds and changes topologies ([`Self::edit`]). Each
 /// build or chemical edit mints a new layout token; perception, property
@@ -139,9 +140,8 @@ impl Topology {
     }
 
     /// Whether both values carry one layout token: one topology, its clones,
-    /// and the snapshots property edits derive from it.
-    /// Values that address atoms by index accept any topology sharing their
-    /// layout.
+    /// and the snapshots property edits derive from it. Values that address
+    /// atoms by index accept any topology sharing their layout.
     ///
     /// ```
     /// use kekule::smiles;

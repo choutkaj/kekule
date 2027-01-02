@@ -155,10 +155,10 @@ impl RotatableBondSet {
 /// # Errors
 ///
 /// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
-/// when the options' perception was computed for another topology layout,
-/// and, when resonance exclusions apply without a complete perception, the
-/// [`ChemistryError`](crate::diagnostics::ChemistryError) of strict valence validation or of the default
-/// perception profile.
+/// when the options' perception was computed for another topology layout, and,
+/// when resonance exclusions apply without a complete perception, the
+/// [`ChemistryError`](crate::diagnostics::ChemistryError) of strict valence
+/// validation or of the default perception profile.
 pub fn rotatable_bonds<'a>(
     input: impl DescriptorInput<'a>,
 ) -> Result<RotatableBondSet, ChemistryError> {

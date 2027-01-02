@@ -8,8 +8,8 @@ use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 use std::sync::Arc;
 
-/// The longest part of a rejected text, in characters, that the message of
-/// an [`EditErrorKind::InvalidNamespacedName`](crate::diagnostics::EditErrorKind::InvalidNamespacedName)
+/// The longest part of a rejected text, in characters, that the message of an
+/// [`EditErrorKind::InvalidNamespacedName`](crate::diagnostics::EditErrorKind::InvalidNamespacedName)
 /// error quotes.
 const QUOTED_CHARS: usize = 64;
 
@@ -55,7 +55,8 @@ impl NamespacedName {
     ///
     /// # Errors
     ///
-    /// [`EditError`](crate::diagnostics::EditError) for text that is not a namespaced name.
+    /// [`EditError`](crate::diagnostics::EditError) for text that is not a
+    /// namespaced name.
     pub fn new(name: impl Into<Cow<'static, str>>) -> Result<Self, EditError> {
         let name = name.into();
         if !Self::is_valid(&name) {

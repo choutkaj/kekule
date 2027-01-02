@@ -29,9 +29,9 @@ use kekule_core::units::{Angle, Length};
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidationOptions {
-    /// Two atoms, neither a metal, clash closer than this fraction of the
-    /// sum of their van der Waals radii; default 0.6. A fraction that is
-    /// negative or not finite fails with [`AnalysisErrorKind::InvalidValidationOption`].
+    /// Two atoms, neither a metal, clash closer than this fraction of the sum
+    /// of their van der Waals radii; default 0.6. A fraction that is negative
+    /// or not finite fails with [`AnalysisErrorKind::InvalidValidationOption`].
     pub clash_fraction: f64,
     /// Two atoms, one a metal, clash closer than this fraction of the sum of
     /// their covalent radii; default 0.75. A fraction that is negative or
@@ -42,9 +42,10 @@ pub struct ValidationOptions {
     /// is negative or not finite fails with
     /// [`AnalysisErrorKind::InvalidValidationOption`].
     pub bond_tolerance: f64,
-    /// An angle is reported when it differs from the nearest ideal angle of
-    /// its centre's shape by more than this; default 25°. A tolerance that
-    /// is not from 0° to 180° fails with [`AnalysisErrorKind::InvalidValidationOption`].
+    /// An angle is reported when it differs from the nearest ideal angle of its
+    /// center's shape by more than this; default 25°. A tolerance that is not
+    /// from 0° to 180° fails with
+    /// [`AnalysisErrorKind::InvalidValidationOption`].
     pub angle_tolerance: Angle,
     /// Whether an atom of a polymer (a protein, a nucleic acid, a
     /// carbohydrate) is reported at any valence its element and charge do

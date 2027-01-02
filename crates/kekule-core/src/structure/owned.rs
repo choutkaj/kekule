@@ -91,8 +91,8 @@ impl Structure {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when the geometry does not have a
-    /// position per atom of `topology`.
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// when the geometry does not have a position per atom of `topology`.
     pub fn from_parts(
         topology: impl Into<Arc<Topology>>,
         geometry: Geometry,
@@ -217,8 +217,11 @@ impl Structure {
     ///
     /// # Errors
     ///
-    /// Returns [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when `atom` is not in the topology
-    /// and [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) when the position is not finite.
+    /// Returns
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// when `atom` is not in the topology and
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// when the position is not finite.
     pub fn set_position(&mut self, atom: AtomIndex, position: Point3) -> Result<(), EditError> {
         let index = atom_index(&self.topology, atom)?;
         self.geometry.set_position_at(index, position)

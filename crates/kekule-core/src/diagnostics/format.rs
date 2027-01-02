@@ -397,10 +397,10 @@ impl fmt::Display for CellReason {
 /// A failure to parse, interpret or write a format, SMARTS included.
 ///
 /// [`kind`](Self::kind) is the stable classification callers match on;
-/// [`detail`](Self::detail) adds typed data for the failures that have it.
-/// The [message](Self::message) is human-readable detail, not an API
-/// contract. When another error caused this one, [`source`](std::error::Error::source)
-/// returns it and `Display` does not repeat it.
+/// [`detail`](Self::detail) adds typed data for the failures that have it. The
+/// [message](Self::message) is human-readable detail, not an API contract. When
+/// another error caused this one, [`source`](std::error::Error::source) returns
+/// it and `Display` does not repeat it.
 #[derive(Debug, Clone)]
 pub struct FormatError(Box<FormatErrorData>);
 

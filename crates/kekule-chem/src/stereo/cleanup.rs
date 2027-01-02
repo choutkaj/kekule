@@ -151,14 +151,13 @@ fn cumulene_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
 const ODD_CUMULENE_RING_MARGIN: usize = 10;
 
 /// The candidate a cumulated chain of at least two double bonds gives before
-/// symmetry analysis: carbon chain atoms without hydrogens, charge or
-/// radical electrons, no chain bond aromatic or in a ring smaller than eight
-/// atoms (an allene) or than the chain's atoms plus
-/// [`ODD_CUMULENE_RING_MARGIN`] (an odd cumulene), and exactly two
-/// substituents at each end (an implicit hydrogen
-/// counts), neither end bearing two identical terminal ligands. An odd
-/// cumulene is a double-bond candidate named by its middle bond, an even one
-/// an allene named by its middle atom.
+/// symmetry analysis: carbon chain atoms without hydrogens, charge or radical
+/// electrons, no chain bond aromatic or in a ring smaller than eight atoms (an
+/// allene) or than the chain's atoms plus [`ODD_CUMULENE_RING_MARGIN`] (an odd
+/// cumulene), and exactly two substituents at each end (an implicit hydrogen
+/// counts), neither end bearing two identical terminal ligands. An odd cumulene
+/// is a double-bond candidate named by its middle bond, an even one an allene
+/// named by its middle atom.
 pub(crate) fn cumulene_candidate(
     mol: Perceived<'_>,
     chain: &CumulatedChain,

@@ -6,7 +6,7 @@ use super::Count;
 ///
 /// The error carrying a [`LimitExceeded`] names the operation, so a resource
 /// says only what was counted: [`Resource::Atoms`] in a ring perception error
-/// counts the atoms ring perception was asked to analyse.
+/// counts the atoms ring perception was asked to analyze.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Resource {
     /// Bytes of input text.

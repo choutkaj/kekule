@@ -69,7 +69,8 @@ impl AtomShape {
     }
 }
 
-/// An atom's perceived ideal geometry; see the [module](crate::build::placement) for the rules.
+/// An atom's perceived ideal geometry; see the
+/// [module](crate::build::placement) for the rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtomDomains {
     /// The number of electron domains: neighbors, implicit hydrogens, and
@@ -88,13 +89,12 @@ pub struct AtomDomains {
     pub lone_pairs: usize,
 }
 
-/// The ideal geometry of topology atom `atom`, or `None` when it names no
-/// atom: from its element, formal charge, radical electrons, bond orders,
-/// neighbors, and implicit hydrogens, by the rules placement applies to a
-/// draft atom. An atom whose hydrogens are inferred counts those the valence
-/// model infers from its bonds.
-/// An atom of more than six domains has no [shape](AtomDomains::shape).
-/// It reads only the atom and its neighbors.
+/// The ideal geometry of topology atom `atom`, or `None` when it names no atom:
+/// from its element, formal charge, radical electrons, bond orders, neighbors,
+/// and implicit hydrogens, by the rules placement applies to a draft atom. An
+/// atom whose hydrogens are inferred counts those the valence model infers from
+/// its bonds. An atom of more than six domains has no
+/// [shape](AtomDomains::shape). It reads only the atom and its neighbors.
 ///
 /// ```
 /// use kekule::smiles;

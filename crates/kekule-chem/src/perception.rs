@@ -67,17 +67,15 @@ pub(crate) use valence::{ValenceModel, ValencePerception, ValenceValidation};
 
 /// Reconstructible chemistry derived from a molecule's represented graph.
 ///
-/// A perception is computed from a topology ([`Self::perceive`]) and kept beside
-/// it. It records the layout of that topology
+/// A perception is computed from a topology ([`Self::perceive`]) and kept
+/// beside it. It records the layout of that topology
 /// ([`Topology::shares_layout`](kekule_core::topology::Topology::shares_layout))
-/// and is read only with a topology of that layout ([`Self::fits`]); it
-/// records no model, because whoever holds it chose the
-/// [`PerceptionOptions`] it was
-/// computed under. Each perception step installs one section, and each
-/// section owns its queries:
-/// [`Self::valence`], [`Self::rings`], [`Self::aromaticity`],
-/// [`Self::conjugation`], [`Self::resonance`], and the CIP state
-/// [`Self::cip`]. An absent section has not been perceived.
+/// and is read only with a topology of that layout ([`Self::fits`]); it records
+/// no model, because whoever holds it chose the [`PerceptionOptions`] it was
+/// computed under. Each perception step installs one section, and each section
+/// owns its queries: [`Self::valence`], [`Self::rings`], [`Self::aromaticity`],
+/// [`Self::conjugation`], [`Self::resonance`], and the CIP state [`Self::cip`].
+/// An absent section has not been perceived.
 ///
 /// ```
 /// use kekule::{perception::Perception, smiles};
@@ -226,8 +224,10 @@ impl fmt::Display for PerceptionWarning {
 mod tests;
 
 /// Fails unless `perception`, when a writer's source names one, was computed
-/// for the layout of `topology`: an [`DiagnosticKind::Inconsistent`](kekule_core::diagnostics::DiagnosticKind::Inconsistent) write
-/// error with the [`TopologyMismatch::Perception`](kekule_core::diagnostics::TopologyMismatch::Perception)
+/// for the layout of `topology`: an
+/// [`DiagnosticKind::Inconsistent`](kekule_core::diagnostics::DiagnosticKind::Inconsistent)
+/// write error with the
+/// [`TopologyMismatch::Perception`](kekule_core::diagnostics::TopologyMismatch::Perception)
 /// as its source.
 #[doc(hidden)]
 pub fn check_perception(

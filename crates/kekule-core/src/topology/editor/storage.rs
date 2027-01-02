@@ -104,7 +104,7 @@ impl TopologyEditor {
         self.bonds().map(|(id, _)| id)
     }
 
-    /// Neighbours of one atom in adjacency order, or `None` when `id` names
+    /// Neighbors of one atom in adjacency order, or `None` when `id` names
     /// no atom.
     pub fn neighbors(
         &self,

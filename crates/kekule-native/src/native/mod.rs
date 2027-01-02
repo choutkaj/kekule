@@ -1,40 +1,35 @@
 //! Kekule's native binary serialization: exact, versioned persistence.
 //!
 //! Scientific formats exchange chemistry with other tools; they are not exact
-//! persistence. The native format stores one
-//! [`Topology`], [`Structure`],
-//! [`StructureSet`], or [`MultiTopologySet`] losslessly: represented
-//! chemistry and stereo at their indices, the chain and residue hierarchy
-//! with every source label and both atom-name columns, properties at every
-//! scope, coordinates as exact bits, and every structure,
-//! geometry, and structure set field. A structure or structure
-//! set may carry its source's provenance: write a
-//! [`StructureInterpretation`]
-//! or [`StructureSetInterpretation`],
-//! whose reports are not stored, or pair a structure or set with provenance
-//! held apart through [`NativeSource::sourced_structure`]
-//! and [`NativeSource::sourced_structure_set`],
-//! and read them back with
-//! [`NativeObject::into_sourced_structure`]
-//! or [`NativeObject::into_sourced_structure_set`].
-//! Analysis results such as weights and
-//! clusterings are not native objects; their owners persist them.
+//! persistence. The native format stores one [`Topology`], [`Structure`],
+//! [`StructureSet`], or [`MultiTopologySet`] losslessly: represented chemistry
+//! and stereo at their indices, the chain and residue hierarchy with every
+//! source label and both atom-name columns, properties at every scope,
+//! coordinates as exact bits, and every structure, geometry, and structure set
+//! field. A structure or structure set may carry its source's provenance: write
+//! a [`StructureInterpretation`] or [`StructureSetInterpretation`], whose
+//! reports are not stored, or pair a structure or set with provenance held
+//! apart through [`NativeSource::sourced_structure`] and
+//! [`NativeSource::sourced_structure_set`], and read them back with
+//! [`NativeObject::into_sourced_structure`] or
+//! [`NativeObject::into_sourced_structure_set`]. Analysis results such as
+//! weights and clusterings are not native objects; their owners persist them.
 //! Perception, molecules, and classes are derived, so they are not stored: a
 //! decoded topology has no perception, and derives them on request.
 //!
-//! [`native::write_to`](crate::native::write_to) streams to a [`std::io::Write`] and [`native::read`](crate::native::read) reads exactly one
-//! object from a [`std::io::Read`]; neither buffers the caller's I/O, so wrap
-//! unbuffered files in [`std::io::BufWriter`] or [`std::io::BufReader`].
+//! [`native::write_to`](crate::native::write_to) streams to a
+//! [`std::io::Write`] and [`native::read`](crate::native::read) reads exactly
+//! one object from a [`std::io::Read`]; neither buffers the caller's I/O, so
+//! wrap unbuffered files in [`std::io::BufWriter`] or [`std::io::BufReader`].
 //! Objects written one after another to a stream read back through
-//! [`native::objects`](crate::native::objects).
-//! Decoding validates untrusted input under the resource limits of
-//! [`NativeReadOptions`] and builds the topology through the same checked
-//! editor as every reader, failing with a
-//! [`FormatError`], never a panic. A decoded
-//! topology keeps every stored index and has a new layout. The writer writes
-//! [`NATIVE_FORMAT_VERSION`], and the reader reads the versions from
-//! [`NATIVE_FORMAT_OLDEST`] to it; before the first release the format
-//! changes freely. The byte layout is specified in `docs/native-format.md`.
+//! [`native::objects`](crate::native::objects). Decoding validates untrusted
+//! input under the resource limits of [`NativeReadOptions`] and builds the
+//! topology through the same checked editor as every reader, failing with a
+//! [`FormatError`], never a panic. A decoded topology keeps every stored index
+//! and has a new layout. The writer writes [`NATIVE_FORMAT_VERSION`], and the
+//! reader reads the versions from [`NATIVE_FORMAT_OLDEST`] to it; before the
+//! first release the format changes freely. The byte layout is specified in
+//! `docs/native-format.md`.
 //!
 //! A file in the native format ends in `.kekule`
 //! ([`NATIVE_FILE_EXTENSION`]). [`native::inspect`](crate::native::inspect)
@@ -178,13 +173,12 @@ impl NativeKind {
 
 /// The object a native writer encodes, borrowed from its owner.
 ///
-/// Converts from a borrowed [`Topology`], [`Structure`],
-/// [`StructureSet`], [`MultiTopologySet`], [`SourcedStructure`],
-/// [`SourcedStructureSet`], [`StructureInterpretation`], or
-/// [`StructureSetInterpretation`]. The report
-/// of an interpretation is not stored.
-/// [`Self::sourced_structure`] and [`Self::sourced_structure_set`]
-/// pair a structure or structure set with provenance held apart from it.
+/// Converts from a borrowed [`Topology`], [`Structure`], [`StructureSet`],
+/// [`MultiTopologySet`], [`SourcedStructure`], [`SourcedStructureSet`],
+/// [`StructureInterpretation`], or [`StructureSetInterpretation`]. The report
+/// of an interpretation is not stored. [`Self::sourced_structure`] and
+/// [`Self::sourced_structure_set`] pair a structure or structure set with
+/// provenance held apart from it.
 #[derive(Debug, Clone, Copy)]
 pub struct NativeSource<'a> {
     pub(super) content: NativeContent<'a>,

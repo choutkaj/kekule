@@ -235,8 +235,9 @@ impl ForceField {
     ///
     /// # Errors
     ///
-    /// [`ForceFieldErrorKind::ForceField`] if the XML is malformed, a SMIRKS pattern or
-    /// quantity is invalid, or the document is outside the supported subset.
+    /// [`ForceFieldErrorKind::ForceField`] if the XML is malformed, a SMIRKS
+    /// pattern or quantity is invalid, or the document is outside the supported
+    /// subset.
     pub fn from_offxml(xml: &str) -> Result<Self> {
         let document = roxmltree::Document::parse(xml)
             .map_err(|e| invalid("The force field is not well-formed XML.", e))?;

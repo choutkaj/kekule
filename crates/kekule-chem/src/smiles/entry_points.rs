@@ -259,9 +259,9 @@ pub struct SmilesRead {
 /// with `.`, or one molecule of it, with an optional record name written
 /// after the SMILES as `.smi` files carry it.
 ///
-/// Convert from `&Topology`, `&Arc<Topology>`, `(&Topology, &Perception)`, or
-/// a [`Molecule`], or build
-/// one with [`Self::topology`] or [`Self::molecule`] to add a name.
+/// Convert from `&Topology`, `&Arc<Topology>`, `(&Topology, &Perception)`, or a
+/// [`Molecule`], or build one with [`Self::topology`] or [`Self::molecule`] to
+/// add a name.
 ///
 /// ```
 /// use kekule::smiles::{self, SmilesSource};
@@ -320,9 +320,9 @@ impl<'a> SmilesSource<'a> {
 
     /// This source with a name.
     ///
-    /// The name written after the SMILES, separated by one space. Writing fails for an empty name, one with surrounding
-    /// whitespace, or one spanning lines, which would not read back as the
-    /// same name.
+    /// The name written after the SMILES, separated by one space. Writing fails
+    /// for an empty name, one with surrounding whitespace, or one spanning
+    /// lines, which would not read back as the same name.
     #[must_use]
     pub const fn with_name(mut self, name: &'a str) -> Self {
         self.name = Some(name);
@@ -363,14 +363,14 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 ///
 /// Uses the default options; [`write_with()`] takes others.
 ///
-/// [`SmilesWriteMode`] selects ordinary, isomeric, or canonical output.
-/// Every mode keeps isotopes and total hydrogen counts. Inferred hydrogens and
+/// [`SmilesWriteMode`] selects ordinary, isomeric, or canonical output. Every
+/// mode keeps isotopes and total hydrogen counts. Inferred hydrogens and
 /// aromaticity come from the source's perception
 /// ([`SmilesSource::with_perception`]); without one, the default perception is
-/// computed when the output needs it, so pass one to write a topology more
-/// than once or under another aromaticity model. Radical electrons are stated by bracket valence,
-/// with redundant CX `^1`, `^2` or `^5` for one, two or three electrons;
-/// explicit spin multiplicities are not supported.
+/// computed when the output needs it, so pass one to write a topology more than
+/// once or under another aromaticity model. Radical electrons are stated by
+/// bracket valence, with redundant CX `^1`, `^2` or `^5` for one, two or three
+/// electrons; explicit spin multiplicities are not supported.
 ///
 /// A topology writes each molecule as one component, joined with `.`;
 /// canonical mode sorts the components, other modes keep molecule order.
@@ -381,16 +381,13 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 ///
 /// Returns a [`FormatError`] of kind [`DiagnosticKind::Inconsistent`], with
 /// [`TopologyMismatch::Perception`](kekule_core::diagnostics::TopologyMismatch::Perception)
-/// as its source, when
-/// [`SmilesSource::with_perception`] describes another topology,
-/// [`DiagnosticKind::MissingPerception`]
-/// when the source's perception lacks a section the output needs,
-/// [`DiagnosticKind::Chemistry`] when the source has no perception and none
-/// can be computed,
-/// [`DiagnosticKind::Unsupported`] when the mode cannot represent the
-/// chemistry without loss, and [`DiagnosticKind::Limit`] when a
-/// canonicalization or stereo-encoding bound of [`SmilesWriteMode`] is
-/// exceeded.
+/// as its source, when [`SmilesSource::with_perception`] describes another
+/// topology, [`DiagnosticKind::MissingPerception`] when the source's perception
+/// lacks a section the output needs, [`DiagnosticKind::Chemistry`] when the
+/// source has no perception and none can be computed,
+/// [`DiagnosticKind::Unsupported`] when the mode cannot represent the chemistry
+/// without loss, and [`DiagnosticKind::Limit`] when a canonicalization or
+/// stereo-encoding bound of [`SmilesWriteMode`] is exceeded.
 ///
 /// ```
 /// use kekule::smiles;
@@ -524,9 +521,8 @@ fn perception_failure(source: ChemistryError) -> FormatError {
     .with_source(source)
 }
 
-/// Writes one SMILES record as a line terminated by `\n`, so repeated
-/// calls produce a line-delimited SMILES file. See
-/// [`write()`].
+/// Writes one SMILES record as a line terminated by `\n`, so repeated calls
+/// produce a line-delimited SMILES file. See [`write()`].
 ///
 /// Uses the default options; [`write_to_with()`] takes others.
 ///

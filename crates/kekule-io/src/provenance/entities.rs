@@ -188,9 +188,9 @@ impl EntityMonomer {
         &self.alternatives
     }
 
-    /// Its one-letter code. Where the canonical sequence the block states
-    /// gives the monomer other letters than its component, the block's
-    /// letters apply, with [`CodeOrigin::Sequence`](crate::sequence::CodeOrigin::Sequence).
+    /// Its one-letter code. Where the canonical sequence the block states gives
+    /// the monomer other letters than its component, the block's letters apply,
+    /// with [`CodeOrigin::Sequence`](crate::sequence::CodeOrigin::Sequence).
     pub const fn code(&self) -> &ResidueCode {
         &self.code
     }
@@ -399,7 +399,7 @@ pub(super) fn follow_polymer_entities(
 /// order that has the label sequence number of the position's monomer, no
 /// insertion code or the position's, and a name of that monomer, and that is
 /// not among the `placed` residues of other positions. A monomer's names are
-/// its component, its alternatives, and those the edit `given` its modelled
+/// its component, its alternatives, and those the edit `given` its modeled
 /// residues, by monomer. A position without author numbering takes the
 /// residue's. Returns the index and the residue's name of each position
 /// filled, in order.

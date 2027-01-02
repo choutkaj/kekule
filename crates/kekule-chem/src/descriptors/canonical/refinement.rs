@@ -1,8 +1,8 @@
-//! Colour refinement, the one kernel of canonical ranking, canonical
+//! Color refinement, the one kernel of canonical ranking, canonical
 //! labeling and the automorphism searches.
 //!
 //! A colouring gives every vertex a dense rank. A round gives each vertex the
-//! rank of a signature that starts with its own colour, so classes only
+//! rank of a signature that starts with its own color, so classes only
 //! split, and refinement stops at the first round that splits none.
 
 /// Dense ranks of `values` in their sorted order: equal values share a rank,
@@ -23,8 +23,8 @@ pub fn dense_ranks<T: Ord>(values: &[T]) -> Vec<usize> {
 }
 
 /// Refines `colors` until a round splits no class. `signatures` gives every
-/// vertex's signature for the colours of a round, each starting with the
-/// vertex's own colour, and stops refinement with its error.
+/// vertex's signature for the colors of a round, each starting with the
+/// vertex's own color, and stops refinement with its error.
 pub(crate) fn refine<S: Ord, E>(
     colors: &mut Vec<usize>,
     mut signatures: impl FnMut(&[usize]) -> Result<Vec<S>, E>,

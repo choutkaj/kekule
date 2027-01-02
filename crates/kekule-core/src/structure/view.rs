@@ -71,8 +71,8 @@ impl<'a> StructureView<'a> {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when the geometry has another atom
-    /// count than `topology`.
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// when the geometry has another atom count than `topology`.
     pub fn new(topology: &'a Arc<Topology>, geometry: &'a Geometry) -> Result<Self, EditError> {
         check_atom_count(geometry.atom_count(), topology)?;
         Ok(Self { topology, geometry })

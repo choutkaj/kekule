@@ -87,7 +87,8 @@ impl BondSelection {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond) when a bond is not in `topology`.
+    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond)
+    /// when a bond is not in `topology`.
     pub fn from_bonds(
         topology: impl Into<Arc<Topology>>,
         bonds: impl IntoIterator<Item = BondIndex>,
@@ -113,8 +114,8 @@ impl BondSelection {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingMolecule`](crate::diagnostics::EditErrorKind::MissingMolecule) when a molecule is not in
-    /// `topology`.
+    /// [`EditErrorKind::MissingMolecule`](crate::diagnostics::EditErrorKind::MissingMolecule)
+    /// when a molecule is not in `topology`.
     pub fn for_molecules(
         topology: impl Into<Arc<Topology>>,
         molecules: impl IntoIterator<Item = usize>,
@@ -307,7 +308,8 @@ impl BondSelection {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch) when the layouts differ.
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch)
+    /// when the layouts differ.
     pub fn ensure_compatible(&self, topology: &Topology) -> Result<(), EditError> {
         if !self.topology.shares_layout(topology) {
             return Err(EditError::topology_mismatch(TopologyMismatch::Selection));

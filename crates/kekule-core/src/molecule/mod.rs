@@ -4,13 +4,12 @@
 //! An [`Atom`] holds element, isotope, formal charge, [`AtomRadical`],
 //! [`ImplicitHydrogens`], and atom map; a [`Bond`] joins two atoms with a
 //! localized [`BondOrder`]. A [`Topology`](crate::topology::Topology) stores
-//! them in flat columns addressed by [`AtomIndex`](crate::topology::AtomIndex) and
-//! [`BondIndex`](crate::topology::BondIndex), and
-//! its connected components are [`Molecule`](crate::topology::Molecule)
-//! views. [`Element`] provides
-//! element identity and reference data, including van der Waals radii
-//! selected by [`VanDerWaalsRadiusSource`]; unknown symbols and atomic
-//! numbers are reported as [`EditError`](crate::diagnostics::EditError).
+//! them in flat columns addressed by [`AtomIndex`](crate::topology::AtomIndex)
+//! and [`BondIndex`](crate::topology::BondIndex), and its connected components
+//! are [`Molecule`](crate::topology::Molecule) views. [`Element`] provides
+//! element identity and reference data, including van der Waals radii selected
+//! by [`VanDerWaalsRadiusSource`]; unknown symbols and atomic numbers are
+//! reported as [`EditError`](crate::diagnostics::EditError).
 //!
 //! ```
 //! use kekule::molecule::{BondOrder, Element};

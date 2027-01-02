@@ -16,11 +16,10 @@
 //!
 //! - *overlap*, `|r - S| <= a < r + S`, where `L = a` and `D = U - a`:
 //!   `g = D/(aU) + D (U + a)(S - r)/(4 r a^2 U) + ln(1 - D/U)/(2r)`;
-//! - *outside*, `a < r - S`, where `L = r - S`:
-//!   `g = S/(r^2 - S^2) - artanh(S/r)/r`;
-//! - *engulfed*, `a < S - r`, where `L = S - r`:
-//!   `g = 2/a - S/(S^2 - r^2) - artanh(r/S)/r`, by its power series in `r/S`
-//!   for `r/S < 0.1`.
+//! - *outside*, `a < r - S`, where `L = r - S`: `g = S/(r^2 - S^2) -
+//!   artanh(S/r)/r`;
+//! - *engulfed*, `a < S - r`, where `L = S - r`: `g = 2/a - S/(S^2 - r^2) -
+//!   artanh(r/S)/r`, by its power series in `r/S` for `r/S < 0.1`.
 //!
 //! `dg/dL = dg/dU = 0` on every branch, the engulfed correction included, so
 //!
@@ -32,10 +31,10 @@
 //!
 //! # Born radii
 //!
-//! With the intrinsic radius `R`, the reduced radius `a = R - o`,
-//! `psi = (a/2) sum_j g` and `Phi = alpha psi - beta psi^2 + gamma psi^3`,
-//! the radius of Onufriev, Bashford and Case is
-//! `B = c / (1/a - tanh(Phi)/R)`. It never exceeds `c R a / o`.
+//! With the intrinsic radius `R`, the reduced radius `a = R - o`, `psi = (a/2)
+//! sum_j g` and `Phi = alpha psi - beta psi^2 + gamma psi^3`, the radius of
+//! Onufriev, Bashford and Case is `B = c / (1/a - tanh(Phi)/R)`. It never
+//! exceeds `c R a / o`.
 
 use kekule_core::math::{Point3, Vector3};
 

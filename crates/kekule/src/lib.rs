@@ -1,14 +1,14 @@
 //! Pure-Rust foundations for molecular graphs, chemical perception, structure
-//! I/O, structural bioinformatics, and molecular modelling.
+//! I/O, structural bioinformatics, and molecular modeling.
 //!
 //! # Object model
 //!
 //! Kekule keeps represented chemistry and geometry separate:
 //!
 //! - [`topology::Topology`] is the represented chemistry of a system: atoms,
-//!   bonds, represented stereo, an optional residue and chain hierarchy,
-//!   and topology properties. A SMILES string, a salt, and a solvated protein are each one topology. Atoms and
-//!   bonds are addressed by dense index.
+//!   bonds, represented stereo, an optional residue and chain hierarchy, and
+//!   topology properties. A SMILES string, a salt, and a solvated protein are
+//!   each one topology. Atoms and bonds are addressed by dense index.
 //! - [`topology::Molecule`] is a borrowed view of one connected component of
 //!   a topology. Molecules are derived, never stored:
 //!   [`topology::Topology::molecules`] computes them, and
@@ -196,11 +196,11 @@ pub mod formats {
     //! reading or writing a structure file in one call.
     //!
     //! [`detect_structure_format`] names the format of a file from its name and
-    //! content, and [`read_structure`] and [`write_structure`] use it to read or
-    //! write a structure file by its name. [`StructureInterpretOptions`] choose the coordinate model, the
-    //! alternate locations and the source of bonds, and a
-    //! [`StructureInterpretation`] holds the structure with its provenance and a
-    //! report of what was decided.
+    //! content, and [`read_structure`] and [`write_structure`] use it to read
+    //! or write a structure file by its name. [`StructureInterpretOptions`]
+    //! choose the coordinate model, the alternate locations and the source of
+    //! bonds, and a [`StructureInterpretation`] holds the structure with its
+    //! provenance and a report of what was decided.
     //!
     //! ```
     //! use kekule::formats::{detect_structure_format, StructureFormat};
@@ -337,11 +337,12 @@ pub mod structure {
     //! Topologies with coordinates.
     //!
     //! A [`Structure`] is a topology with one [`Geometry`]: positions, and an
-    //! optional periodic cell, velocities and more. A [`StructureSet`] holds many
-    //! geometries of one topology, such as conformers, and a [`MultiTopologySet`]
-    //! geometries whose bonds differ. A [`StructureView`] borrows any of them, and functions on coordinates take `&structure` or a view.
-    //! [`measure`] reads distances and angles, [`periodic`] makes molecules whole,
-    //! and [`validation`] checks bond lengths and clashes.
+    //! optional periodic cell, velocities and more. A [`StructureSet`] holds
+    //! many geometries of one topology, such as conformers, and a
+    //! [`MultiTopologySet`] geometries whose bonds differ. A [`StructureView`]
+    //! borrows any of them, and functions on coordinates take `&structure` or a
+    //! view. [`measure`] reads distances and angles, [`periodic`] makes
+    //! molecules whole, and [`validation`] checks bond lengths and clashes.
     //!
     //! ```
     //! use kekule::structure::{Positions, Structure};

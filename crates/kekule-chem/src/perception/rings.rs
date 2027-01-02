@@ -183,8 +183,8 @@ pub enum RingPerceptionScope {
 /// bond scans, and ring comparisons during pruning and symmetrization.
 ///
 /// [`Default`] gives fixed bounds. The default perception profile, which
-/// [`Perception::perceive`](crate::perception::Perception::perceive) installs, uses [`Self::for_molecule`], whose bounds
-/// grow with the molecule.
+/// [`Perception::perceive`](crate::perception::Perception::perceive) installs,
+/// uses [`Self::for_molecule`], whose bounds grow with the molecule.
 pub struct RingPerceptionOptions {
     /// The ring state to install.
     pub scope: RingPerceptionScope,
@@ -298,12 +298,13 @@ impl RingPerceptionOptions {
 /// # Errors
 ///
 /// A [`ChemistryError`] of step [`Rings`](PerceptionStep::Rings):
-/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed
-/// for another topology layout. Otherwise only basis perception fails:
+/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology layout. Otherwise only
+/// basis perception fails:
 /// [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit)
 /// when a bound of `options` is exceeded, and
-/// [`ChemistryErrorKind::IncompleteRingCoverage`](crate::diagnostics::ChemistryErrorKind::IncompleteRingCoverage) when even the fallback
-/// basis leaves a cyclic bond uncovered.
+/// [`ChemistryErrorKind::IncompleteRingCoverage`](crate::diagnostics::ChemistryErrorKind::IncompleteRingCoverage)
+/// when even the fallback basis leaves a cyclic bond uncovered.
 pub fn perceive_rings(
     mol: &Topology,
     perception: &mut Perception,

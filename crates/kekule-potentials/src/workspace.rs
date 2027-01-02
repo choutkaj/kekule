@@ -10,7 +10,8 @@ use kekule_core::topology::AtomIndex;
 
 use crate::potential::{max_norm, EvaluationError, EvaluationErrorKind};
 
-/// Reusable buffers for [`Potential::evaluate_into`](crate::Potential::evaluate_into).
+/// Reusable buffers for
+/// [`Potential::evaluate_into`](crate::Potential::evaluate_into).
 ///
 /// A workspace belongs to the caller driving a series of evaluations, such as
 /// an optimizer or a dynamics loop, and keeps their allocations alive between
@@ -63,7 +64,8 @@ impl Workspace {
     /// Starts an evaluation: resizes the gradient to `atom_count` zero
     /// vectors and returns it for the potential to fill.
     ///
-    /// The buffer is a bare slice in kJ/(mol nm). A potential that computes in other units converts before writing.
+    /// The buffer is a bare slice in kJ/(mol nm). A potential that computes in
+    /// other units converts before writing.
     pub fn begin(&mut self, atom_count: usize) -> &mut [Vector3] {
         self.gradient.clear();
         self.gradient.resize(atom_count, Vector3::zero());
@@ -127,7 +129,8 @@ impl Workspace {
 /// Disjoint borrows of a [`Workspace`], from [`Workspace::begin_split`].
 #[derive(Debug)]
 pub struct WorkspaceParts<'a, T> {
-    /// The gradient buffer, zeroed, in kJ/(mol nm), as [`Workspace::begin`] returns it.
+    /// The gradient buffer, zeroed, in kJ/(mol nm), as [`Workspace::begin`]
+    /// returns it.
     pub gradient: &'a mut [Vector3],
     /// The typed scratch, as [`Workspace::scratch`] returns it.
     pub scratch: &'a mut T,

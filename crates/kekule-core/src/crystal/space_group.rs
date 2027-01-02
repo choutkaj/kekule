@@ -168,10 +168,9 @@ impl SpaceGroup {
     ///
     /// # Errors
     ///
-    /// A [`GeometryError`] of kind [`NotAGroup`](Kind::NotAGroup) when the
-    /// list is empty or longer than 192,
-    /// repeats an operation, lacks the identity, or lacks the product of two
-    /// of its operations, each up to whole cells.
+    /// A [`GeometryError`] of kind [`NotAGroup`](Kind::NotAGroup) when the list
+    /// is empty or longer than 192, repeats an operation, lacks the identity,
+    /// or lacks the product of two of its operations, each up to whole cells.
     pub fn from_operations(
         operations: impl IntoIterator<Item = SymmetryOperation>,
     ) -> Result<Self, GeometryError> {

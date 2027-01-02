@@ -92,10 +92,10 @@ pub struct XyzReadOptions {
     /// perceived from the coordinates
     /// ([`bond_orders`](kekule_chem::bond_orders)); `None`, the default, leaves
     /// every bond single or dative and every atom neutral. The frame is
-    /// assigned as a whole, so
-    /// [`BondOrderOptions::total_charge`] is the charge of all its atoms. The
-    /// issues then say so in place of saying that the file states no bond
-    /// orders or charges, and [`XyzRead::bond_orders`] holds the assignment.
+    /// assigned as a whole, so [`BondOrderOptions::total_charge`] is the charge
+    /// of all its atoms. The issues then say so in place of saying that the
+    /// file states no bond orders or charges, and [`XyzRead::bond_orders`]
+    /// holds the assignment.
     pub bond_orders: Option<BondOrderOptions>,
     /// The length unit of the file's coordinates; ångström by default.
     pub length_unit: LengthUnit,
@@ -176,10 +176,9 @@ pub struct XyzInferredBond {
     pub order: BondOrder,
     /// The interatomic distance.
     pub distance: Length,
-    /// The bonding cutoff for the pair: the sum of both covalent radii and
-    /// the pair's tolerance, [`XyzRead::long_bond_tolerance`]
-    /// or, between a metal and a carbon,
-    /// [`XyzRead::metal_carbon_bond_tolerance`].
+    /// The bonding cutoff for the pair: the sum of both covalent radii and the
+    /// pair's tolerance, [`XyzRead::long_bond_tolerance`] or, between a metal
+    /// and a carbon, [`XyzRead::metal_carbon_bond_tolerance`].
     pub cutoff: Length,
 }
 
@@ -201,16 +200,14 @@ pub(crate) enum XyzFinding {
     /// What bond order perception reports: an atom without a valence, a
     /// total charge that was not reached, or hydrogens found incomplete.
     BondOrderPerception(BondOrderIssue<AtomIndex>),
-    /// Other assignments of bond orders are nearly as plausible as the
-    /// chosen one, such as a tautomer;
-    /// [`XyzRead::bond_orders`] lists them.
+    /// Other assignments of bond orders are nearly as plausible as the chosen
+    /// one, such as a tautomer; [`XyzRead::bond_orders`] lists them.
     BondOrdersAmbiguous {
         /// The number of other assignments.
         alternatives: usize,
     },
-    /// The element has no tabulated covalent radius, so distance inference
-    /// used [`XyzRead::fallback_covalent_radius`] for this
-    /// atom.
+    /// The element has no tabulated covalent radius, so distance inference used
+    /// [`XyzRead::fallback_covalent_radius`] for this atom.
     FallbackCovalentRadius {
         /// The atom.
         atom: AtomIndex,
@@ -226,13 +223,11 @@ pub(crate) enum XyzFinding {
         /// Their distance.
         distance: Length,
     },
-    /// Two atoms lie within
-    /// [`XyzRead::long_bond_tolerance`] of bonding distance
-    /// and are left unbonded. Either they are a metal and a carbon beyond
-    /// [`XyzRead::metal_carbon_bond_tolerance`], or they are
-    /// two non-metal atoms beyond
-    /// [`XyzRead::bond_tolerance`] and a bond would give one
-    /// of them more bonds than its largest valence, as with the bridgehead
+    /// Two atoms lie within [`XyzRead::long_bond_tolerance`] of bonding
+    /// distance and are left unbonded. Either they are a metal and a carbon
+    /// beyond [`XyzRead::metal_carbon_bond_tolerance`], or they are two
+    /// non-metal atoms beyond [`XyzRead::bond_tolerance`] and a bond would give
+    /// one of them more bonds than its largest valence, as with the bridgehead
     /// carbons of bicyclo[1.1.1]pentane, 1.85 Å apart.
     LongContactNotBonded {
         /// The atoms, lower index first.
@@ -888,10 +883,10 @@ fn largest_valence(element: Element) -> Option<usize> {
 }
 
 /// Bonds and the contact issues of atoms within the sum of their radii plus
-/// [`LONG_BOND_TOLERANCE_ANGSTROM`], found through a uniform grid so the
-/// work stays linear in the atom count: close contacts, long contacts left
-/// unbonded, and exceeded valences, each in atom order. Fails with the limit and the offending atom line when an
-/// atom has more than `max_contacts` contacts.
+/// [`LONG_BOND_TOLERANCE_ANGSTROM`], found through a uniform grid so the work
+/// stays linear in the atom count: close contacts, long contacts left unbonded,
+/// and exceeded valences, each in atom order. Fails with the limit and the
+/// offending atom line when an atom has more than `max_contacts` contacts.
 fn infer_contacts(
     elements: &[Element],
     points: &[Point3],

@@ -67,9 +67,9 @@ macro_rules! vector_array {
     ($name:ident, $doc:literal) => {
         #[doc = $doc]
         ///
-        /// Values are stored in dense atom order and carry
-        /// no topology. Clones share the values until one of them is written,
-        /// as for [`Positions`](super::Positions).
+        /// Values are stored in dense atom order and carry no topology. Clones
+        /// share the values until one of them is written, as for
+        /// [`Positions`](super::Positions).
         #[derive(Debug, Clone, PartialEq)]
         pub struct $name(DenseVectors);
 
@@ -79,8 +79,9 @@ macro_rules! vector_array {
             ///
             /// # Errors
             ///
-            /// Returns [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for the first non-finite
-            /// vector.
+            /// Returns
+            /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+            /// for the first non-finite vector.
             pub fn new(values: impl Into<Vec<Vector3>>) -> Result<Self, EditError> {
                 Ok(Self(DenseVectors::new(values.into())?))
             }
@@ -119,9 +120,11 @@ macro_rules! vector_array {
             ///
             /// # Errors
             ///
-            /// Returns [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when the length
-            /// differs and [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for the first
-            /// non-finite vector.
+            /// Returns
+            /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+            /// when the length differs and
+            /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+            /// for the first non-finite vector.
             pub fn set_all(&mut self, values: &[Vector3]) -> Result<(), EditError> {
                 self.0.set_all(values)
             }

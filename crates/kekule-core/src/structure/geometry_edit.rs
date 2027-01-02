@@ -4,8 +4,8 @@
 //! fragment once for repeated absolute targets. Preparation stores no geometry.
 //! All operations retain the exact shared topology, properties, and cell. Cells
 //! are ignored: make periodic molecules whole explicitly beforehand
-//! ([`super::periodic`]).
-//! These are geometric operations, not relaxation or chemical rotatability tests.
+//! ([`super::periodic`]). These are geometric operations, not relaxation or
+//! chemical rotatability tests.
 //!
 //! See [`super`] for editing and scan examples.
 
@@ -237,10 +237,10 @@ macro_rules! prepared_edit {
                 self.0.measure(structure).map($value::$from)
             }
 
-            /// Sets an absolute target atomically.
-            /// Finite staged coordinates must achieve the target within 1e-10
-            /// relative error for distances or 1e-10 radians for angles.
-            /// Otherwise returns `NumericalFailure` without changing the structure.
+            /// Sets an absolute target atomically. Finite staged coordinates
+            /// must achieve the target within 1e-10 relative error for
+            /// distances or 1e-10 radians for angles. Otherwise returns
+            /// `NumericalFailure` without changing the structure.
             pub fn apply(
                 &self,
                 structure: &mut Structure,
@@ -460,12 +460,12 @@ impl Structure {
     }
 
     /// Applies a validated rigid transform atomically to a selection's atoms.
-    /// Translation is in nm, as in [`RigidTransform`]. The
-    /// cell, topology, properties, velocities, and forces are preserved,
-    /// including for an all-atom selection;
+    /// Translation is in nm, as in [`RigidTransform`]. The cell, topology,
+    /// properties, velocities, and forces are preserved, including for an
+    /// all-atom selection;
     /// [`GeometryMut::apply_rigid_transform`](super::GeometryMut::apply_rigid_transform)
-    /// through [`Structure::geometry_mut`] moves the whole structure and rotates
-    /// its cell, velocities, and forces.
+    /// through [`Structure::geometry_mut`] moves the whole structure and
+    /// rotates its cell, velocities, and forces.
     pub fn transform_atoms(
         &mut self,
         selection: &AtomSelection,

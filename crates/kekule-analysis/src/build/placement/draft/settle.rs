@@ -154,20 +154,21 @@ impl Placement<'_> {
     /// # Errors
     ///
     /// Nothing changes on error: [`AnalysisErrorKind::Edit`] for an invalid
-    /// handle, [`AnalysisErrorKind::ExcessBuilderValence`] for a charge or valence
-    /// outside the builder's states, [`AnalysisErrorKind::InvalidValence`] for
-    /// an atom outside them over its valence,
-    /// [`AnalysisErrorKind::UnsupportedGeometry`] for more than six domains,
-    /// [`AnalysisErrorKind::DegenerateNeighbors`] when a neighbor coincides with
-    /// the atom, [`AnalysisErrorKind::NoFreePosition`] when its shape has fewer
-    /// free sites than hydrogens or, with no ring holding its angles, a
-    /// hydrogen would come nearer a neighbor than that,
-    /// [`AnalysisErrorKind::StereoHydrogen`] when its stereo names an
-    /// implicit hydrogen that does not become exactly one new atom,
+    /// handle, [`AnalysisErrorKind::ExcessBuilderValence`] for a charge or
+    /// valence outside the builder's states,
+    /// [`AnalysisErrorKind::InvalidValence`] for an atom outside them over its
+    /// valence, [`AnalysisErrorKind::UnsupportedGeometry`] for more than six
+    /// domains, [`AnalysisErrorKind::DegenerateNeighbors`] when a neighbor
+    /// coincides with the atom, [`AnalysisErrorKind::NoFreePosition`] when its
+    /// shape has fewer free sites than hydrogens or, with no ring holding its
+    /// angles, a hydrogen would come nearer a neighbor than that,
+    /// [`AnalysisErrorKind::StereoHydrogen`] when its stereo names an implicit
+    /// hydrogen that does not become exactly one new atom,
     /// [`AnalysisErrorKind::StereoPlacement`] when its hydrogens cannot realize
     /// its stored configuration, and [`AnalysisErrorKind::UnknownBondLength`].
     /// Stereo that the settled counts leave without a stereo focus is pruned
-    /// and listed in [`TopologyEditor::pruned_stereo`](kekule_core::topology::TopologyEditor::pruned_stereo).
+    /// and listed in
+    /// [`TopologyEditor::pruned_stereo`](kekule_core::topology::TopologyEditor::pruned_stereo).
     pub fn settle_atoms(
         &mut self,
         atoms: impl IntoIterator<Item = AtomIndex>,

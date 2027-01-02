@@ -20,9 +20,9 @@ pub use expand::Expansion;
 /// Empty selections retain their topology. Equality and set operations use
 /// layout identity ([`Topology::shares_layout`]), not chemical equality, so
 /// selections made before and after perception combine and compare equal.
-/// Indices are interpreted in the bound layout and carry no provenance of
-/// their own. Selections are static sets, not stored queries.
-/// See [`BondSelection`] for independently selected bonds.
+/// Indices are interpreted in the bound layout and carry no provenance of their
+/// own. Selections are static sets, not stored queries. See [`BondSelection`]
+/// for independently selected bonds.
 ///
 /// # Selection sources
 ///
@@ -336,7 +336,8 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when an atom is not in `topology`.
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// when an atom is not in `topology`.
     pub fn from_atoms(
         topology: impl Into<Arc<Topology>>,
         atoms: impl IntoIterator<Item = AtomIndex>,
@@ -367,10 +368,11 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::UnsortedAtom`](crate::diagnostics::EditErrorKind::UnsortedAtom) at the first atom that is not
-    /// greater than the one before it, and otherwise
-    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) at the first atom that is not in the
-    /// topology.
+    /// [`EditErrorKind::UnsortedAtom`](crate::diagnostics::EditErrorKind::UnsortedAtom)
+    /// at the first atom that is not greater than the one before it, and
+    /// otherwise
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// at the first atom that is not in the topology.
     pub fn from_sorted_indices(
         topology: impl Into<Arc<Topology>>,
         indices: Vec<AtomIndex>,
@@ -397,16 +399,17 @@ impl AtomSelection {
 
     /// Selects the atoms whose bits are set in a mask over dense atom order.
     ///
-    /// Bit `i % 64` of word `i / 64` (least significant bit first) selects
-    /// atom `i`. The mask has exactly
-    /// `atom_count.div_ceil(64)` words, and the bits past the last atom in
-    /// its final word are clear. [`Self::to_mask`] produces this layout.
+    /// Bit `i % 64` of word `i / 64` (least significant bit first) selects atom
+    /// `i`. The mask has exactly `atom_count.div_ceil(64)` words, and the bits
+    /// past the last atom in its final word are clear. [`Self::to_mask`]
+    /// produces this layout.
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::AtomMaskLength`](crate::diagnostics::EditErrorKind::AtomMaskLength) when the mask has a different
-    /// number of words, or [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) at the first
-    /// set bit past the last atom.
+    /// [`EditErrorKind::AtomMaskLength`](crate::diagnostics::EditErrorKind::AtomMaskLength)
+    /// when the mask has a different number of words, or
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// at the first set bit past the last atom.
     pub fn from_mask(topology: impl Into<Arc<Topology>>, mask: &[u64]) -> Result<Self, EditError> {
         let topology = topology.into();
         let count = topology.atom_count();
@@ -479,7 +482,8 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch) when the layouts differ.
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch)
+    /// when the layouts differ.
     pub fn ensure_compatible(&self, topology: &Topology) -> Result<(), EditError> {
         if !self.topology.shares_layout(topology) {
             return Err(EditError::topology_mismatch(TopologyMismatch::Selection));

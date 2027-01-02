@@ -82,17 +82,17 @@ pub fn read_record_with(text: &str, options: &XyzReadOptions) -> Result<XyzRead,
 /// Uses the default options; [`write_with()`] takes others.
 ///
 /// XYZ carries each atom's element and position only. The report holds the
-/// topology content the frame leaves out: bonds; atoms whose
-/// implicit-hydrogen count is nonzero, or inferred and not yet perceived,
-/// since XYZ readers fix every count at zero; atoms with a nonzero formal
-/// charge, an isotope, radical electrons, or an atom-map number; atoms with
-/// an atom name, lost with their residue and chain, unlike the unnamed atoms
-/// of the `UNL` residues of an interpreted XYZ file; and molecules with
-/// represented stereo. It also holds the state omitted under the policies of the options,
-/// and the occupancies and B factors, which are always left out. The whole
-/// source is checked before the first byte is written. The XYZ trajectory
-/// writer of `kekule-traj` writes several geometries of one topology, such as
-/// those of a structure set, as one frame each.
+/// topology content the frame leaves out: bonds; atoms whose implicit-hydrogen
+/// count is nonzero, or inferred and not yet perceived, since XYZ readers fix
+/// every count at zero; atoms with a nonzero formal charge, an isotope, radical
+/// electrons, or an atom-map number; atoms with an atom name, lost with their
+/// residue and chain, unlike the unnamed atoms of the `UNL` residues of an
+/// interpreted XYZ file; and molecules with represented stereo. It also holds
+/// the state omitted under the policies of the options, and the occupancies and
+/// B factors, which are always left out. The whole source is checked before the
+/// first byte is written. The XYZ trajectory writer of `kekule-traj` writes
+/// several geometries of one topology, such as those of a structure set, as one
+/// frame each.
 ///
 /// ```
 /// use kekule::xyz;

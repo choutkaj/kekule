@@ -10,17 +10,17 @@
 //! The format has no entity or label records. A chain's polymer is the run of
 //! residues its `TER` record ends, or, without one, the residues from its first
 //! to its last `ATOM` record; water and single residues are never polymer.
-//! Residues in such a run are adjacent in sequence. `LINK` and `SSBOND`
-//! records are covalent connections. `CONECT` records list connectivity
-//! without bond types: within a residue they supplement its template and
-//! stand in for distance inference, and a partner listed two or three times
-//! has a double or triple bond. Under distance inference, two cysteine `SG`
-//! atoms within bonding distance that no record links and no hydrogen bonds
-//! to form a disulfide. A `LINK` or `CONECT` between a metal and a
-//! non-metal is coordination: within a residue a dative bond, between
-//! residues no bond but a record of the report
-//! ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)). Atoms
-//! without an element symbol take the one their name's alignment implies,
+//! Residues in such a run are adjacent in sequence. `LINK` and `SSBOND` records
+//! are covalent connections. `CONECT` records list connectivity without bond
+//! types: within a residue they supplement its template and stand in for
+//! distance inference, and a partner listed two or three times has a double or
+//! triple bond. Under distance inference, two cysteine `SG` atoms within
+//! bonding distance that no record links and no hydrogen bonds to form a
+//! disulfide. A `LINK` or `CONECT` between a metal and a non-metal is
+//! coordination: within a residue a dative bond, between residues no bond but a
+//! record of the report
+//! ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)).
+//! Atoms without an element symbol take the one their name's alignment implies,
 //! and the report lists them. A `CRYST1` cell is the structure's periodic cell
 //! under the rule mmCIF `_cell` follows; otherwise the report says why not.
 //!

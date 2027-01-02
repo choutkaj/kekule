@@ -95,7 +95,7 @@ pub(super) fn pair_lengths(a: u8, b: u8) -> Option<PairLengths> {
 /// The shortest bond an atom of element `saturated` makes to one of element
 /// `other` while it has no multiple bond itself, or `None` when its lengths
 /// say nothing about that. An atom with a lone pair makes short single bonds
-/// to unsaturated neighbours, as an amide nitrogen does, so its floor is
+/// to unsaturated neighbors, as an amide nitrogen does, so its floor is
 /// lower than a carbon's.
 pub(super) fn saturated_floor(saturated: u8, other: u8) -> Option<f64> {
     Some(match (saturated, other) {

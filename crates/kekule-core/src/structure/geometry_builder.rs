@@ -169,10 +169,13 @@ impl<'a> GeometryBuilder<'a> {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) or [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) when positions, velocities, or forces
-    /// have another count than the topology's atoms or a value that is not
-    /// finite in nm, and [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a time that
-    /// is not finite.
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// or
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// when positions, velocities, or forces have another count than the
+    /// topology's atoms or a value that is not finite in nm, and
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for a time that is not finite.
     pub fn fill(&self, topology: &Topology, destination: &mut Geometry) -> Result<(), EditError> {
         let atoms = topology.atom_count();
         count(atoms, self.positions.len())?;

@@ -120,12 +120,13 @@ impl AtomHybridizations {
 /// [`Hybridization::Unspecified`]; RDKit's unspecified dummy atoms have no
 /// Kekule counterpart.
 ///
-/// Kekule's dative bonds have no direction. A dative bond with exactly
-/// one metal endpoint ([`Element::is_metal`](kekule_core::molecule::Element::is_metal))
-/// is read as RDKit's dative bond to that metal: the metal accepts, the
-/// other endpoint donates. A dative bond between two metals or two
-/// non-metals, as in `H3N->BH3`, has no acceptor this model can tell, so
-/// it fails with [`ChemistryErrorKind::UndirectedDativeBond`](crate::diagnostics::ChemistryErrorKind::UndirectedDativeBond).
+/// Kekule's dative bonds have no direction. A dative bond with exactly one
+/// metal endpoint
+/// ([`Element::is_metal`](kekule_core::molecule::Element::is_metal)) is read as
+/// RDKit's dative bond to that metal: the metal accepts, the other endpoint
+/// donates. A dative bond between two metals or two non-metals, as in
+/// `H3N->BH3`, has no acceptor this model can tell, so it fails with
+/// [`ChemistryErrorKind::UndirectedDativeBond`](crate::diagnostics::ChemistryErrorKind::UndirectedDativeBond).
 ///
 /// The model reads the molecule as drawn. RDKit assigns hybridization
 /// after sanitization, which charge-separates a neutral nitrogen with five
@@ -139,13 +140,13 @@ impl AtomHybridizations {
 /// hydrogens and conjugation come from the perception, so the
 /// documented differences of their models from RDKit carry over.
 ///
-/// Hybridization reads the perception and adds nothing to it: it is not
-/// a perception section, and the result is not tied to the molecule, so a
-/// chemical edit leaves an earlier result stale.
-/// It needs conjugation and a known
-/// implicit hydrogen count at every atom: a fixed count, or an inferred one
-/// from valence perception. [`Perception::perceive`](crate::perception::Perception::perceive) perceives both.
-/// Explicit and implicit hydrogens count alike, so a molecule assigns the
+/// Hybridization reads the perception and adds nothing to it: it is not a
+/// perception section, and the result is not tied to the molecule, so a
+/// chemical edit leaves an earlier result stale. It needs conjugation and a
+/// known implicit hydrogen count at every atom: a fixed count, or an inferred
+/// one from valence perception.
+/// [`Perception::perceive`](crate::perception::Perception::perceive) perceives
+/// both. Explicit and implicit hydrogens count alike, so a molecule assigns the
 /// same hybridizations to its atoms before and after
 /// [`hydrogens::add_hydrogens`](crate::hydrogens::add_hydrogens).
 ///
@@ -166,16 +167,18 @@ impl AtomHybridizations {
 ///
 /// # Errors
 ///
-/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
-/// topology. Otherwise:
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology. Otherwise:
 ///
 /// A [`ChemistryError`] of step
 /// [`Hybridization`](PerceptionStep::Hybridization):
-/// [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception) when the perception has no conjugation,
-/// [`ChemistryErrorKind::UndirectedDativeBond`](crate::diagnostics::ChemistryErrorKind::UndirectedDativeBond) for the first dative bond,
-/// in bond order, without exactly one metal endpoint, and
-/// [`ChemistryErrorKind::UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for the first atom whose
-/// implicit hydrogen count is unknown.
+/// [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception)
+/// when the perception has no conjugation,
+/// [`ChemistryErrorKind::UndirectedDativeBond`](crate::diagnostics::ChemistryErrorKind::UndirectedDativeBond)
+/// for the first dative bond, in bond order, without exactly one metal
+/// endpoint, and
+/// [`ChemistryErrorKind::UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount)
+/// for the first atom whose implicit hydrogen count is unknown.
 pub fn atom_hybridizations(
     topology: &Topology,
     perception: &Perception,

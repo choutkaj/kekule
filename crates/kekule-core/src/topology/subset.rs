@@ -47,9 +47,10 @@ impl Topology {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch) when `selection` belongs to
-    /// another layout, and [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow) when
-    /// capping would pass 255 hydrogens.
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch)
+    /// when `selection` belongs to another layout, and
+    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow)
+    /// when capping would pass 255 hydrogens.
     pub fn subset(&self, selection: &AtomSelection) -> Result<(Topology, EditMap), EditError> {
         if !self.shares_layout(selection.topology()) {
             return Err(EditError::topology_mismatch(TopologyMismatch::Selection));
@@ -57,13 +58,13 @@ impl Topology {
         self.induced(selection.indices())
     }
 
-    /// This topology with its atoms in hierarchy order: each residue's atoms
-    /// in residue order, keeping their own order, then the atoms outside the
-    /// hierarchy molecule by molecule, in molecule order. Bonds, residues, chains, stereo, and
-    /// properties are kept; only atom indices change, as the map says, and
-    /// [`Geometry::remap`](crate::structure::Geometry::remap) carries
-    /// coordinates through it. Formats that group records by residue, such
-    /// as PDB, write atoms in topology order and need this order.
+    /// This topology with its atoms in hierarchy order: each residue's atoms in
+    /// residue order, keeping their own order, then the atoms outside the
+    /// hierarchy molecule by molecule, in molecule order. Bonds, residues,
+    /// chains, stereo, and properties are kept; only atom indices change, as
+    /// the map says, and [`Geometry::remap`](crate::structure::Geometry::remap)
+    /// carries coordinates through it. Formats that group records by residue,
+    /// such as PDB, write atoms in topology order and need this order.
     ///
     /// ```
     /// use kekule::smiles;

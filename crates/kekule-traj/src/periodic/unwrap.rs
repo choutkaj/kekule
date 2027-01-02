@@ -158,9 +158,9 @@ impl UnwrapError {
 /// saved frames cannot be inferred; exact half-cell displacements are rejected
 /// as ambiguous. Initial split molecules are not repaired: call
 /// [`make_molecules_whole`](kekule_core::structure::periodic::make_molecules_whole)
-/// first when necessary. Apply before frame-dependent
-/// alignment. This convention is not a universal prescription for diffusion
-/// analysis under a fluctuating simulation cell.
+/// first when necessary. Apply before frame-dependent alignment. This
+/// convention is not a universal prescription for diffusion analysis under a
+/// fluctuating simulation cell.
 ///
 /// # Errors
 ///
@@ -183,7 +183,8 @@ pub fn unwrap_trajectory(trajectory: &mut StructureSet) -> Result<(), UnwrapErro
         .map_err(UnwrapError::publication)
 }
 
-/// Sequential fractional-coordinate unwrapping with memory proportional to atom count.
+/// Sequential fractional-coordinate unwrapping with memory proportional to atom
+/// count.
 ///
 /// Retain this object across frames and processing chunks. The first source index
 /// may be any value; subsequent indices must be consecutive. Failed operations

@@ -101,7 +101,7 @@ pub(crate) struct Output {
     pub(crate) alternatives: Vec<Alternative>,
     /// Whether the stated total charge was reached.
     pub(crate) total_charge_met: bool,
-    /// The oxygens without a hydrogen atom whose one neighbour is a carbon
+    /// The oxygens without a hydrogen atom whose one neighbor is a carbon
     /// that stands as a saturated one: hydroxyl groups whose hydrogen the
     /// model lacks, or alkoxides.
     pub(crate) bare_hydroxyls: Vec<usize>,
@@ -117,11 +117,11 @@ const MONOXIDE_PRIOR: f64 = 3.0;
 const SINGLE_CARBON_BOND: f64 = 1.48;
 
 /// The penalty of a double bond from a carbon to a nitrogen that has no
-/// other neighbour.
+/// other neighbor.
 const IMINE_PRIOR: f64 = 1.0;
 
 /// The penalty of a double bond from a carbon to a carbon that has no other
-/// neighbour.
+/// neighbor.
 const METHYLIDENE_PRIOR: f64 = 3.0;
 
 /// One independent part of the problem: a group of atoms joined by open
@@ -334,7 +334,7 @@ impl<'a> Problem<'a> {
     }
 
     /// Whether `atom` is an oxygen without a hydrogen atom whose one
-    /// neighbour is a carbon that stands as a saturated one: a hydroxyl
+    /// neighbor is a carbon that stands as a saturated one: a hydroxyl
     /// group whose hydrogen the model lacks, or an alkoxide.
     fn is_bare_hydroxyl(&self, atom: usize) -> bool {
         self.contexts[atom]
@@ -347,7 +347,7 @@ impl<'a> Problem<'a> {
     }
 
     /// Whether `atom` may be drawn with five bonds: it has a terminal
-    /// oxygen, sulfur or nitrogen neighbour, or it is the linear middle
+    /// oxygen, sulfur or nitrogen neighbor, or it is the linear middle
     /// atom of an azide or a diazo group.
     fn is_oxide(&self, atom: usize) -> bool {
         if self.atoms[atom].z != 7 {
@@ -416,7 +416,7 @@ impl<'a> Problem<'a> {
     }
 
     /// Whether the shape of a carbon says it holds a multiple bond: it is
-    /// flat among three neighbours, or its two bonds open wider than a
+    /// flat among three neighbors, or its two bonds open wider than a
     /// tetrahedral carbon's or are both eclipsed.
     fn looks_unsaturated(&self, atom: usize) -> bool {
         let shape = &self.shapes[atom];
@@ -426,7 +426,7 @@ impl<'a> Problem<'a> {
     }
 
     /// Whether the shape of a carbon says it holds no multiple bond: it has
-    /// two neighbours or more and does not look unsaturated.
+    /// two neighbors or more and does not look unsaturated.
     fn looks_saturated(&self, atom: usize) -> bool {
         self.shapes[atom].neighbours >= 2 && !self.looks_unsaturated(atom)
     }

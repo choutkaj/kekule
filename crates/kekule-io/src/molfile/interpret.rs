@@ -487,7 +487,7 @@ enum MolfileFinding {
         location: SourceLocation,
     },
     /// A neutral atom's bonds imply a charge the drawing omits. An onium
-    /// centre, with more bonded neighbors than its default valence and
+    /// center, with more bonded neighbors than its default valence and
     /// hydrogens only above it, as the sulfur of trimethylsulfonium, takes
     /// +1, not a hydrogen. An atom with more bonds than any neutral valence
     /// allows, as a quaternary nitrogen, takes the first of +1 and -1 that
@@ -508,11 +508,11 @@ enum MolfileFinding {
     /// bond, or a boron or aluminium acceptor, as of a phosphine-borane. The
     /// pair keeps its formula and net charge.
     ChargesSeparated {
-        /// The centre, charged +1.
+        /// The center, charged +1.
         atom: AtomIndex,
         /// The neighbor, charged -1.
         acceptor: AtomIndex,
-        /// The centre's source line.
+        /// The center's source line.
         location: SourceLocation,
         /// The neighbor's source line.
         acceptor_location: SourceLocation,
@@ -870,8 +870,8 @@ fn add_synthetic_hierarchy(editor: &mut TopologyEditor) -> Result<(), FormatErro
 
 /// Interprets a document: its graph, its stereo marks and parities, and the
 /// configurations its 3D coordinates specify, leaving explicitly unknown ones
-/// unknown. A valence outside the
-/// coordinate-stereo model keeps the graph and is reported.
+/// unknown. A valence outside the coordinate-stereo model keeps the graph and
+/// is reported.
 pub(crate) fn interpret_molfile_document(
     document: &MolfileDocument,
     lenient: bool,

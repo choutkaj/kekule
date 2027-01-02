@@ -19,12 +19,12 @@ pub use multi_topology::{MultiTopologyIter, MultiTopologySet};
 ///
 /// A set is an `Arc<Topology>`, a `Vec<Geometry>`, and set properties, all in
 /// memory. It knows nothing about what its order means: times, steps, and
-/// per-geometry scalars such as an energy are fields and owner properties
-/// of each geometry, and [`Self::column`] reads one scalar across the set.
-/// Weights and clusterings are values beside the set, indexed by its
-/// geometries. Out-of-core access is the
-/// indexed trajectory of the `kekule-traj` crate. Geometries whose bonds
-/// differ, as along a reaction, form a [`MultiTopologySet`].
+/// per-geometry scalars such as an energy are fields and owner properties of
+/// each geometry, and [`Self::column`] reads one scalar across the set. Weights
+/// and clusterings are values beside the set, indexed by its geometries.
+/// Out-of-core access is the indexed trajectory of the `kekule-traj` crate.
+/// Geometries whose bonds differ, as along a reaction, form a
+/// [`MultiTopologySet`].
 ///
 /// Geometries are checked against the shared topology on insertion, so they
 /// read as [`StructureView`]s without further checks. Editing them never reorders
@@ -100,9 +100,10 @@ impl StructureSet {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::EmptySource`](crate::diagnostics::EditErrorKind::EmptySource) without structures, and
-    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch) for a structure of another
-    /// layout.
+    /// [`EditErrorKind::EmptySource`](crate::diagnostics::EditErrorKind::EmptySource)
+    /// without structures, and
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch)
+    /// for a structure of another layout.
     pub fn from_structures(
         structures: impl IntoIterator<Item = Structure>,
     ) -> Result<Self, EditError> {
@@ -249,9 +250,10 @@ impl StructureSet {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::InvalidGeometry`](crate::diagnostics::EditErrorKind::InvalidGeometry) for a geometry without one position
-    /// per atom of the topology, and [`EditErrorKind::SetPropertyTypeMismatch`](crate::diagnostics::EditErrorKind::SetPropertyTypeMismatch) for an
-    /// own property of another type than in the other geometries.
+    /// [`EditErrorKind::InvalidGeometry`](crate::diagnostics::EditErrorKind::InvalidGeometry)
+    /// for a geometry without one position per atom of the topology, and
+    /// [`EditErrorKind::SetPropertyTypeMismatch`](crate::diagnostics::EditErrorKind::SetPropertyTypeMismatch)
+    /// for an own property of another type than in the other geometries.
     pub fn push(&mut self, geometry: Geometry) -> Result<usize, EditError> {
         self.check_atom_count(&geometry)?;
         self.check_kinds(&geometry, None, self.geometries.len())?;

@@ -142,15 +142,16 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// # Errors
     ///
-    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of the options is
-    /// zero or above its ceiling,
-    /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception) or
-    /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception) when the query needs
-    /// target perception that is not installed or whose ring basis is the
-    /// depth-first fallback, and
-    /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit) when the query exceeds
-    /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
-    /// bound of the options.
+    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption)
+    /// when a bound of the options is zero or above its ceiling,
+    /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception)
+    /// or
+    /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception)
+    /// when the query needs target perception that is not installed or whose
+    /// ring basis is the depth-first fallback, and
+    /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit)
+    /// when the query exceeds [`SubstructureMatchOptions::max_query_atoms`] or
+    /// the search exceeds a bound of the options.
     pub fn first(&self, query: &QueryGraph) -> Result<Option<QueryMatch>, ChemistryError> {
         self.first_with(query, &Default::default())
     }
@@ -182,15 +183,16 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// # Errors
     ///
-    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of the options is
-    /// zero or above its ceiling,
-    /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception) or
-    /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception) when the query needs
-    /// target perception that is not installed or whose ring basis is the
-    /// depth-first fallback, and
-    /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit) when the query exceeds
-    /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
-    /// bound of the options, including
+    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption)
+    /// when a bound of the options is zero or above its ceiling,
+    /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception)
+    /// or
+    /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception)
+    /// when the query needs target perception that is not installed or whose
+    /// ring basis is the depth-first fallback, and
+    /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit)
+    /// when the query exceeds [`SubstructureMatchOptions::max_query_atoms`] or
+    /// the search exceeds a bound of the options, including
     /// [`SubstructureMatchOptions::max_matches`].
     pub fn all(&self, query: &QueryGraph) -> Result<Vec<QueryMatch>, ChemistryError> {
         self.all_with(query, &Default::default())
@@ -224,15 +226,16 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// # Errors
     ///
-    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of `options` is
-    /// zero or above its ceiling,
-    /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception) or
-    /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception) when the query needs
-    /// target perception that is not installed or whose ring basis is the
-    /// depth-first fallback, and
-    /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit) when the query exceeds
-    /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
-    /// bound of `options`, including
+    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption)
+    /// when a bound of `options` is zero or above its ceiling,
+    /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception)
+    /// or
+    /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception)
+    /// when the query needs target perception that is not installed or whose
+    /// ring basis is the depth-first fallback, and
+    /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit)
+    /// when the query exceeds [`SubstructureMatchOptions::max_query_atoms`] or
+    /// the search exceeds a bound of `options`, including
     /// [`SubstructureMatchOptions::max_matches`].
     pub fn visit(
         &self,
@@ -273,8 +276,9 @@ pub enum TupleMode {
     Distinct,
 }
 
-/// Validated positive, unique top-level tags in ascending numeric order.
-/// Tags inside recursive atom predicates describe local subqueries and are not outputs.
+/// Validated positive, unique top-level tags in ascending numeric order. Tags
+/// inside recursive atom predicates describe local subqueries and are not
+/// outputs.
 #[derive(Debug)]
 pub struct TaggedQuery<'a> {
     query: &'a QueryGraph,
@@ -285,9 +289,12 @@ impl<'a> TaggedQuery<'a> {
     ///
     /// # Errors
     ///
-    /// [`MissingTags`](crate::diagnostics::ChemistryErrorKind::MissingTags) when no top-level atom is tagged,
-    /// [`ZeroTag`](crate::diagnostics::ChemistryErrorKind::ZeroTag) when a tag is zero, and
-    /// [`DuplicateTag`](crate::diagnostics::ChemistryErrorKind::DuplicateTag) when two atoms share a tag.
+    /// [`MissingTags`](crate::diagnostics::ChemistryErrorKind::MissingTags)
+    /// when no top-level atom is tagged,
+    /// [`ZeroTag`](crate::diagnostics::ChemistryErrorKind::ZeroTag) when a tag
+    /// is zero, and
+    /// [`DuplicateTag`](crate::diagnostics::ChemistryErrorKind::DuplicateTag)
+    /// when two atoms share a tag.
     pub fn new(query: &'a QueryGraph) -> Result<Self, ChemistryError> {
         let mut tags = query.tagged_atoms().collect::<Vec<_>>();
         tags.sort_unstable();
@@ -326,8 +333,8 @@ impl<'a> TaggedQuery<'a> {
     ///
     /// # Errors
     ///
-    /// [`MappingSize`](crate::diagnostics::ChemistryErrorKind::MappingSize) when the match does not have this
-    /// query's atom count.
+    /// [`MappingSize`](crate::diagnostics::ChemistryErrorKind::MappingSize)
+    /// when the match does not have this query's atom count.
     pub fn project(&self, matched: &QueryMatch) -> Result<Vec<AtomIndex>, ChemistryError> {
         if matched.atoms.len() != self.query.atom_count() {
             return Err(mapping_size());

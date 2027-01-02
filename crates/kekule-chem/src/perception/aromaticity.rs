@@ -84,10 +84,10 @@ impl AromaticityOptions {
         }
     }
 
-    /// The RDKit-like model and the bounds the default perception profile
-    /// uses for `molecule`: the [`Default`] bounds, raised to grow linearly with its atom and bond
-    /// storage slots, as [`RingPerceptionOptions::for_molecule`] does for
-    /// rings. Explicitly supplied options are always absolute.
+    /// The RDKit-like model and the bounds the default perception profile uses
+    /// for `molecule`: the [`Default`] bounds, raised to grow linearly with its
+    /// atom and bond storage slots, as [`RingPerceptionOptions::for_molecule`]
+    /// does for rings. Explicitly supplied options are always absolute.
     pub fn for_molecule(molecule: &Topology) -> Self {
         Self::for_graph(molecule.atom_count(), molecule.bond_count())
     }
@@ -130,27 +130,27 @@ enum AromaticElectronDonorType {
 /// Perceives aromatic atom and bond membership without changing localized bonds.
 ///
 /// Perceives under [`AromaticityOptions::model`]. Reuses installed implicit
-/// hydrogen counts and an installed ring basis; those limits do not
-/// revalidate the basis. Missing rings are perceived with
-/// [`AromaticityOptions::ring_options`]. Missing hydrogen
-/// counts use the default valence calculation without installing valence
-/// state. [`AromaticityOptions::max_total_work`] bounds the aromaticity
-/// assignment itself,
-/// including fused-ring search; pass [`AromaticityOptions::for_molecule`] for
-/// the default profile's bounds, which grow with the molecule. The operation
-/// is transactional: on failure, `perception` is unchanged.
+/// hydrogen counts and an installed ring basis; those limits do not revalidate
+/// the basis. Missing rings are perceived with
+/// [`AromaticityOptions::ring_options`]. Missing hydrogen counts use the
+/// default valence calculation without installing valence state.
+/// [`AromaticityOptions::max_total_work`] bounds the aromaticity assignment
+/// itself, including fused-ring search; pass
+/// [`AromaticityOptions::for_molecule`] for the default profile's bounds, which
+/// grow with the molecule. The operation is transactional: on failure,
+/// `perception` is unchanged.
 ///
 /// # Errors
 ///
 /// A [`ChemistryError`]:
-/// - [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was
-///   computed for another topology layout;
+/// - [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+///   when `perception` was computed for another topology layout;
 /// - of step [`Rings`](PerceptionStep::Rings) when perceiving missing rings
 ///   fails;
-/// - [`ChemistryErrorKind::IncompatibleRingBasis`](crate::diagnostics::ChemistryErrorKind::IncompatibleRingBasis) when the MDL model meets
-///   an installed ring basis that is not SSSR-like;
-/// - [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit) when the assignment exceeds
-///   [`AromaticityOptions::max_total_work`].
+/// - [`ChemistryErrorKind::IncompatibleRingBasis`](crate::diagnostics::ChemistryErrorKind::IncompatibleRingBasis)
+///   when the MDL model meets an installed ring basis that is not SSSR-like;
+/// - [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit)
+///   when the assignment exceeds [`AromaticityOptions::max_total_work`].
 pub fn perceive_aromaticity(
     mol: &Topology,
     perception: &mut Perception,

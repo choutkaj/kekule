@@ -91,7 +91,7 @@ enum ComponentFinding {
         stated: Option<StereoDescriptor>,
         /// The CIP descriptor of the configuration of the coordinates;
         /// `None` when the coordinates give the atom or bond no
-        /// configuration, or CIP rules do not distinguish its neighbours.
+        /// configuration, or CIP rules do not distinguish its neighbors.
         perceived: Option<StereoDescriptor>,
     },
     /// An atom's valence is outside the model of coordinate stereo, so the

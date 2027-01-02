@@ -102,7 +102,7 @@ pub const fn is_metal(element: Element) -> bool {
     element.is_metal()
 }
 
-/// The hydrogens the model infers on a neutral onium centre: an atom with
+/// The hydrogens the model infers on a neutral onium center: an atom with
 /// more bonded neighbors than its default valence, which takes hydrogens only
 /// at a higher allowed valence, as the sulfur of `CS(C)C` takes one at
 /// valence four. `None` for every other atom.
@@ -133,7 +133,7 @@ pub fn onium_hydrogens(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> Optio
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[doc(hidden)]
 pub enum ImpliedCharges {
-    /// An onium centre ([`onium_hydrogens`]) takes +1, as the sulfur of
+    /// An onium center ([`onium_hydrogens`]) takes +1, as the sulfur of
     /// trimethylsulfonium.
     Onium,
     /// An atom with more bonds than any neutral valence allows takes the
@@ -148,7 +148,7 @@ pub enum ImpliedCharges {
 }
 
 /// The charges a neutral atom with inferred hydrogens takes when its source
-/// states charges but none for it: an onium centre ([`onium_hydrogens`]) or
+/// states charges but none for it: an onium center ([`onium_hydrogens`]) or
 /// an atom with more bonds than any neutral valence allows. `None` for every
 /// other atom, and for a metal donor ([`is_metal_donor`]). `may_charge` says
 /// which neighbors may take -1.
@@ -392,10 +392,11 @@ pub struct ValencePerception {
 }
 
 impl ValencePerception {
-    /// The model's inferred count for one atom. It is the implicit count of
-    /// an atom whose count is inferred and zero for a fixed count; chemical
+    /// The model's inferred count for one atom. It is the implicit count of an
+    /// atom whose count is inferred and zero for a fixed count; chemical
     /// callers use
-    /// [`Perception::implicit_hydrogens`](crate::perception::Perception::implicit_hydrogens), which resolves both.
+    /// [`Perception::implicit_hydrogens`](crate::perception::Perception::implicit_hydrogens),
+    /// which resolves both.
     pub fn inferred_hydrogen_count(&self, atom: AtomIndex) -> Option<u8> {
         self.inferred_hydrogens.get(&atom).copied()
     }

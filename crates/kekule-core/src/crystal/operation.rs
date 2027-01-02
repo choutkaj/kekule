@@ -267,10 +267,9 @@ impl FromStr for SymmetryOperation {
     ///
     /// A [`GeometryError`] of kind
     /// [`InvalidOperation`](crate::diagnostics::GeometryErrorKind::InvalidOperation)
-    /// when the text is not three such
-    /// expressions, a coefficient of `x`, `y` or `z` is not a whole number,
-    /// a constant is not a multiple of 1/24, or the matrix does not have
-    /// determinant ±1.
+    /// when the text is not three such expressions, a coefficient of `x`, `y`
+    /// or `z` is not a whole number, a constant is not a multiple of 1/24, or
+    /// the matrix does not have determinant ±1.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let invalid =
             || GeometryError::invalid_operation(&text.chars().take(64).collect::<String>());

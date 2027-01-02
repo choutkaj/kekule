@@ -73,10 +73,10 @@ impl Geometry {
     ///
     /// Surviving atoms keep their rows in every per-atom column (positions,
     /// occupancies, B-factors, velocities, forces, and atom properties) in
-    /// their new order. The surviving added atoms take the positions of `added`, in their new
-    /// order, and missing occupancies, B-factors, and properties. The cell
-    /// and owner properties are kept. `topology` is the edited topology,
-    /// which the result fits.
+    /// their new order. The surviving added atoms take the positions of
+    /// `added`, in their new order, and missing occupancies, B-factors, and
+    /// properties. The cell and owner properties are kept. `topology` is the
+    /// edited topology, which the result fits.
     ///
     /// ```
     /// use kekule::{math::Point3, smiles, structure::{Geometry, Positions}};
@@ -96,14 +96,16 @@ impl Geometry {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) or [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) when the geometry does not have one
-    /// position per source atom of `map`, `topology` does not have its
-    /// atoms, or an added position is not finite;
-    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when `added` does not
-    /// hold one position per surviving added atom; and
-    /// [`EditErrorKind::AddedAtomDynamics`](crate::diagnostics::EditErrorKind::AddedAtomDynamics) when atoms are added to a
-    /// geometry with velocities or forces, which have no values for them:
-    /// take them off first ([`Self::take_velocities`],
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// or
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// when the geometry does not have one position per source atom of `map`,
+    /// `topology` does not have its atoms, or an added position is not finite;
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// when `added` does not hold one position per surviving added atom; and
+    /// [`EditErrorKind::AddedAtomDynamics`](crate::diagnostics::EditErrorKind::AddedAtomDynamics)
+    /// when atoms are added to a geometry with velocities or forces, which have
+    /// no values for them: take them off first ([`Self::take_velocities`],
     /// [`Self::take_forces`]) and set them on the result.
     pub fn remap(
         &self,
@@ -167,7 +169,7 @@ impl Geometry {
         b_factor_quantity(self.data.b_factors.get(atom))
     }
 
-    /// Every B-factor in dense atom order and square nanometres, or `None`
+    /// Every B-factor in dense atom order and square nanometers, or `None`
     /// when none was recorded.
     pub fn b_factors(&self) -> Option<&[Option<f64>]> {
         b_factor_quantities(&self.data.b_factors)
@@ -187,8 +189,8 @@ impl Geometry {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a time that is not finite; the
-    /// geometry is then unchanged.
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for a time that is not finite; the geometry is then unchanged.
     pub fn set_time(&mut self, time: Option<Time>) -> Result<(), EditError> {
         if time.is_some_and(|time| !time.is_finite()) {
             return Err(EditError::non_finite_time());
@@ -350,9 +352,8 @@ impl Geometry {
 /// [`StructureSet`](super::StructureSet) ([`super::StructureSet::get_mut`]).
 ///
 /// Reads use `Deref`. There is deliberately no `DerefMut`, so no edit changes
-/// the atom count; replace a whole geometry through its
-/// owner, such as [`super::StructureSet::replace`] or
-/// [`Structure::from_parts`].
+/// the atom count; replace a whole geometry through its owner, such as
+/// [`super::StructureSet::replace`] or [`Structure::from_parts`].
 ///
 /// A geometry of a set keeps each of its own property keys at the one type
 /// the key has in the other geometries of the set.

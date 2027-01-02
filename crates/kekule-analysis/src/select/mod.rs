@@ -12,15 +12,18 @@
 //! `label_*` terms match label identifiers only. The full grammar is in
 //! `docs/selection-language.md`.
 //!
-//! [`select::parse`](crate::select::parse) returns a [`select::SelectionExpr`](crate::select::SelectionExpr) whose `Display` is
-//! its canonical text. [`select::SelectionExpr::evaluate`](crate::select::SelectionExpr::evaluate) evaluates
-//! topology terms against a topology;
-//! [`select::SelectionExpr::evaluate_structure`](crate::select::SelectionExpr::evaluate_structure) also evaluates spatial and
-//! site terms against a structure, geometry, or trajectory frame. Chemistry
-//! terms read the perception the options supply and never perceive. Applications add
-//! `#...`, `$name`, and keyword terms through a [`select::SelectionResolver`](crate::select::SelectionResolver),
-//! which may answer spatial references with another object's points and add
-//! such points to any `within` reference, as in `within 5 of ligand`.
+//! [`select::parse`](crate::select::parse) returns a
+//! [`select::SelectionExpr`](crate::select::SelectionExpr) whose `Display` is
+//! its canonical text.
+//! [`select::SelectionExpr::evaluate`](crate::select::SelectionExpr::evaluate)
+//! evaluates topology terms against a topology;
+//! [`select::SelectionExpr::evaluate_structure`](crate::select::SelectionExpr::evaluate_structure)
+//! also evaluates spatial and site terms against a structure, geometry, or
+//! trajectory frame. Chemistry terms read the perception the options supply and
+//! never perceive. Applications add `#...`, `$name`, and keyword terms through
+//! a [`select::SelectionResolver`](crate::select::SelectionResolver), which may
+//! answer spatial references with another object's points and add such points
+//! to any `within` reference, as in `within 5 of ligand`.
 //!
 //! ```
 //! use kekule::select::{self, SelectEvaluateOptions, SelectParseOptions};
@@ -206,18 +209,13 @@ impl fmt::Display for NodeDisplay<'_> {
 ///
 /// # Errors
 ///
-/// A [`FormatError`] of format
-/// [`Format::Selection`] with the
-/// byte [`span`](FormatError::span) of the offending text:
-/// [`DiagnosticKind::Syntax`]
-/// for text outside the grammar,
-/// [`DiagnosticKind::InvalidValue`]
-/// for a value a keyword cannot take, and
-/// [`DiagnosticKind::Limit`]
-/// when a limit of the options is exceeded.
-/// [`DiagnosticKind::InvalidValue`]
-/// also when a bound of the options is zero or a host keyword is not a
-/// lower-case word or is a selection keyword.
+/// A [`FormatError`] of format [`Format::Selection`] with the byte
+/// [`span`](FormatError::span) of the offending text:
+/// [`DiagnosticKind::Syntax`] for text outside the grammar,
+/// [`DiagnosticKind::InvalidValue`] for a value a keyword cannot take, and
+/// [`DiagnosticKind::Limit`] when a limit of the options is exceeded.
+/// [`DiagnosticKind::InvalidValue`] also when a bound of the options is zero or
+/// a host keyword is not a lower-case word or is a selection keyword.
 pub fn parse(text: &str) -> Result<SelectionExpr, FormatError> {
     parse_with(text, &Default::default())
 }
@@ -267,9 +265,9 @@ impl SelectionExpr {
         eval::Evaluator::new(self, &topology, None, options).run()
     }
 
-    /// Evaluates the expression against one structure view: a structure, a geometry of
-    /// a set, a trajectory frame, or any other [`AsStructureView`]. The result
-    /// binds to the structure's topology.
+    /// Evaluates the expression against one structure view: a structure, a
+    /// geometry of a set, a trajectory frame, or any other [`AsStructureView`].
+    /// The result binds to the structure's topology.
     ///
     /// Uses the default options; [`Self::evaluate_structure_with`] takes others.
     ///

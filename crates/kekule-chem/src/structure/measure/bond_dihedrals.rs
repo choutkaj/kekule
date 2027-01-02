@@ -65,7 +65,7 @@ impl BondDihedral {
     /// A [`GeometryError`] of kind [`GeometryErrorKind::TopologyMismatch`]
     /// when `perception` describes another topology,
     /// [`GeometryErrorKind::MissingBond`] when `bond` is not in the topology,
-    /// and [`GeometryErrorKind::Ranking`] when ranking the bond's neighbours
+    /// and [`GeometryErrorKind::Ranking`] when ranking the bond's neighbors
     /// fails.
     pub fn new(
         topology: impl Into<Arc<Topology>>,
@@ -112,11 +112,11 @@ impl BondDihedral {
         self.atoms
     }
 
-    /// Measures the fixed quartet as an angle in radians.
-    /// Returns `None` for absent references, zero-length consecutive coordinate
-    /// differences, or collinear defining triples. Invalid topology and numerical
-    /// overflow remain errors. Periodic cells are ignored; signed angles retain
-    /// the ordinary -pi/pi branch cut. No angular unwrapping is applied.
+    /// Measures the fixed quartet as an angle in radians. Returns `None` for
+    /// absent references, zero-length consecutive coordinate differences, or
+    /// collinear defining triples. Invalid topology and numerical overflow
+    /// remain errors. Periodic cells are ignored; signed angles retain the
+    /// ordinary -pi/pi branch cut. No angular unwrapping is applied.
     pub fn measure<'v>(
         &self,
         view: impl Into<StructureView<'v>>,

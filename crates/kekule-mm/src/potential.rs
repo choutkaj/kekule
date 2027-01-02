@@ -40,17 +40,16 @@ static NAMES: [&str; kernels::COMPONENTS] = [
 ///
 /// # Cost
 ///
-/// Without cutoffs, or with only one of the two, every pair of atoms is
-/// visited at each evaluation. When both the
-/// [van der Waals](crate::VdwCutoff) and the
+/// Without cutoffs, or with only one of the two, every pair of atoms is visited
+/// at each evaluation. When both the [van der Waals](crate::VdwCutoff) and the
 /// [Coulomb](crate::CoulombCutoff) interactions end at some distance, or the
 /// only one the system has does, the pairs come from a neighbor list, and the
-/// time grows with the number of atoms. [`Potential::evaluate_into`] keeps
-/// the list in the workspace until an atom has moved half of
-/// [its skin](Self::with_list_skin), as over most steps of a minimization;
-/// the other methods build one for each call. A list takes four bytes a
-/// pair, or eight when several threads evaluate. One that would exceed
-/// 1 GiB is not kept, and every pair is visited.
+/// time grows with the number of atoms. [`Potential::evaluate_into`] keeps the
+/// list in the workspace until an atom has moved half of [its
+/// skin](Self::with_list_skin), as over most steps of a minimization; the other
+/// methods build one for each call. A list takes four bytes a pair, or eight
+/// when several threads evaluate. One that would exceed 1 GiB is not kept, and
+/// every pair is visited.
 ///
 /// With the `parallel` feature, an evaluation with a gradient spreads many
 /// nonbonded pairs, and the building of their list, over the threads of
@@ -295,9 +294,11 @@ impl MmPotential {
     ///
     /// # Errors
     ///
-    /// As [`Potential::evaluate`]: [`EvaluationErrorKind::TopologyMismatch`](kekule_potentials::EvaluationErrorKind::TopologyMismatch),
+    /// As [`Potential::evaluate`]:
+    /// [`EvaluationErrorKind::TopologyMismatch`](kekule_potentials::EvaluationErrorKind::TopologyMismatch),
     /// [`EvaluationErrorKind::UnsupportedPeriodicCell`](kekule_potentials::EvaluationErrorKind::UnsupportedPeriodicCell),
-    /// [`EvaluationErrorKind::InvalidGeometry`](kekule_potentials::EvaluationErrorKind::InvalidGeometry), or a nonfinite energy or gradient.
+    /// [`EvaluationErrorKind::InvalidGeometry`](kekule_potentials::EvaluationErrorKind::InvalidGeometry),
+    /// or a nonfinite energy or gradient.
     pub fn evaluate_components<'v>(
         &self,
         structure: impl Into<StructureView<'v>>,

@@ -28,7 +28,7 @@
 //! # Stereo
 //!
 //! A stereo element that a transform destroys in any tautomer, such as a
-//! centre alpha to a ketone, is cleared from all of them, the input's own
+//! center alpha to a ketone, is cleared from all of them, the input's own
 //! entry included, because the tautomers interconvert. So is one that
 //! means nothing without a cleared one. [`TautomerSet::cleared_stereo`] lists
 //! them. All others stay.

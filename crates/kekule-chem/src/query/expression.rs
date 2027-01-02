@@ -63,8 +63,8 @@ impl<P> QueryExpression<P> {
     ///
     /// # Errors
     ///
-    /// A [`ChemistryError`] of kind [`Limit`](ChemistryErrorKind::Limit) when the result exceeds
-    /// 4,096 nodes or a nesting depth of 64.
+    /// A [`ChemistryError`] of kind [`Limit`](ChemistryErrorKind::Limit) when
+    /// the result exceeds 4,096 nodes or a nesting depth of 64.
     pub fn negate(self) -> Result<Self, ChemistryError> {
         let root = match self.root {
             ExpressionNode::Constant(value) => ExpressionNode::Constant(!value),
@@ -81,8 +81,8 @@ impl<P> QueryExpression<P> {
     ///
     /// # Errors
     ///
-    /// A [`ChemistryError`] of kind [`Limit`](ChemistryErrorKind::Limit) when the result exceeds
-    /// 4,096 nodes or a nesting depth of 64.
+    /// A [`ChemistryError`] of kind [`Limit`](ChemistryErrorKind::Limit) when
+    /// the result exceeds 4,096 nodes or a nesting depth of 64.
     pub fn all(expressions: impl IntoIterator<Item = Self>) -> Result<Self, ChemistryError> {
         let mut terms = Vec::new();
         for expression in expressions {
@@ -107,8 +107,8 @@ impl<P> QueryExpression<P> {
     ///
     /// # Errors
     ///
-    /// A [`ChemistryError`] of kind [`Limit`](ChemistryErrorKind::Limit) when the result exceeds
-    /// 4,096 nodes or a nesting depth of 64.
+    /// A [`ChemistryError`] of kind [`Limit`](ChemistryErrorKind::Limit) when
+    /// the result exceeds 4,096 nodes or a nesting depth of 64.
     pub fn any(expressions: impl IntoIterator<Item = Self>) -> Result<Self, ChemistryError> {
         let mut terms = Vec::new();
         for expression in expressions {
@@ -334,8 +334,8 @@ pub enum AtomPredicate {
     Isotope(u16),
     /// The formal charge (`+n`, `-n`).
     FormalCharge(i8),
-    /// Perceived aromatic membership (`a`, `A`).
-    /// Requires installed aromaticity.
+    /// Perceived aromatic membership (`a`, `A`). Requires installed
+    /// aromaticity.
     Aromatic(bool),
     /// The number of graph neighbors (`D`), including explicit hydrogens.
     Degree(u8),
@@ -372,8 +372,8 @@ pub enum AtomPredicate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BondPredicate {
     /// Relative SMARTS direction in a query bond carrier frame: `true` for `/`,
-    /// `false` for `\`.
-    /// Evaluated jointly with other directions under a complete mapping.
+    /// `false` for `\`. Evaluated jointly with other directions under a
+    /// complete mapping.
     Direction(bool),
     /// Matches a canonical localized represented order.
     Order(BondOrder),

@@ -196,9 +196,10 @@ impl Geometry {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when a part's positions do not match
-    /// its geometry, and a property error when two parts hold a
-    /// property column of the same key with different types.
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// when a part's positions do not match its geometry, and a property error
+    /// when two parts hold a property column of the same key with different
+    /// types.
     #[doc(hidden)]
     pub fn concatenated<'a>(
         parts: impl IntoIterator<Item = (&'a Geometry, Vec<Point3>)>,

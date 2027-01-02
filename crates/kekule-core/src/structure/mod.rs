@@ -1,8 +1,8 @@
 //! Geometry-bearing structures of coordinate-free topologies.
 //!
-//! - Dense per-atom arrays: [`Positions`] (nm),
-//!   [`Velocities`] (nm/ps) and [`Forces`] (kJ/(mol·nm)). They carry no atom
-//!   identity and are validated against a topology by their owner.
+//! - Dense per-atom arrays: [`Positions`] (nm), [`Velocities`] (nm/ps) and
+//!   [`Forces`] (kJ/(mol·nm)). They carry no atom identity and are validated
+//!   against a topology by their owner.
 //! - [`Geometry`]: the one owned coordinate payload, one arrangement of a
 //!   topology's atoms: positions, an optional periodic cell, optional
 //!   occupancies, B-factors, velocities, and forces, and geometry properties,
@@ -20,11 +20,11 @@
 //! - [`StructureSet`]: many geometries of one shared topology in a stable
 //!   order, with set properties; its operations fail with an
 //!   [`EditError`](crate::diagnostics::EditError). A trajectory, a scan, and
-//!   the conformers of a search are structure sets. Times, steps, and per-geometry scalars are
-//!   each geometry's own, and [`StructureSet::column`] reads one scalar
-//!   across the set. A [`GeometryBuilder`] validates a
-//!   decoded frame and refills a geometry in place. Trajectory codecs,
-//!   streaming, and out-of-core access live in the `kekule-traj` crate.
+//!   the conformers of a search are structure sets. Times, steps, and
+//!   per-geometry scalars are each geometry's own, and [`StructureSet::column`]
+//!   reads one scalar across the set. A [`GeometryBuilder`] validates a decoded
+//!   frame and refills a geometry in place. Trajectory codecs, streaming, and
+//!   out-of-core access live in the `kekule-traj` crate.
 //! - [`MultiTopologySet`]: geometries of the same atoms whose bonds differ,
 //!   such as the path of a reaction: several topologies, and the one each
 //!   geometry belongs to. It converts to a [`StructureSet`] for the
@@ -41,8 +41,8 @@
 //!   ([`AsStructureView`]).
 //! - [`measure`]: checked distances, angles, dihedrals, bond dihedrals,
 //!   distance-based selections, and neighbor searches within a cutoff.
-//! - `kekule::structure::validation`: valences, charges, bond lengths, clashes, and angles a
-//!   structure's atoms hold against what the builder would make.
+//! - `kekule::structure::validation`: valences, charges, bond lengths, clashes,
+//!   and angles a structure's atoms hold against what the builder would make.
 //! - [`periodic`]: molecules made whole, imaged around anchors, or imaged
 //!   onto a reference, on a set, a structure, or one geometry at a time.
 //! - Geometry edits: [`DistanceEdit`], [`AngleEdit`] and [`DihedralEdit`] (see
@@ -71,9 +71,10 @@
 //!
 //! # Geometry editing and scans
 //!
-//! [`Structure::set_distance`], [`Structure::set_angle`], and [`Structure::set_dihedral`]
-//! move connected fragments. Prepare a [`DihedralEdit`] (or [`DistanceEdit`] /
-//! [`AngleEdit`]) once for repeated absolute targets on the same topology:
+//! [`Structure::set_distance`], [`Structure::set_angle`], and
+//! [`Structure::set_dihedral`] move connected fragments. Prepare a
+//! [`DihedralEdit`] (or [`DistanceEdit`] / [`AngleEdit`]) once for repeated
+//! absolute targets on the same topology:
 //! ```
 //! use kekule::{smiles, math::Point3, structure::{Structure, Positions, DihedralEdit},
 //!     units::{Angle, Length}};
@@ -113,11 +114,11 @@
 //! Geometry edits are atomic, use stored Cartesian coordinates, and preserve
 //! topology, properties, and cell. Apply periodic preprocessing explicitly:
 //! [`periodic`] rejoins molecules split across the periodic boundary, in a set,
-//! a structure, or one geometry.
-//! [`Structure::translate`], [`Structure::rotate`], and [`Structure::transform_atoms`] also
-//! support rigid selection manipulation and keep the cell;
-//! [`GeometryMut::apply_rigid_transform`] moves the whole structure, its cell included.
-//! No relaxation is performed.
+//! a structure, or one geometry. [`Structure::translate`],
+//! [`Structure::rotate`], and [`Structure::transform_atoms`] also support rigid
+//! selection manipulation and keep the cell;
+//! [`GeometryMut::apply_rigid_transform`] moves the whole structure, its cell
+//! included. No relaxation is performed.
 
 mod append;
 mod dynamics;

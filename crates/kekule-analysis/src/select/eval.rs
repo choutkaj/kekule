@@ -1077,8 +1077,8 @@ fn value_matches(candidate: &ValueMatch, compare: Compare<'_>) -> bool {
     }
 }
 
-/// Whether evaluating `node` cannot fail, so
-/// skipping it where its atoms cannot change the result changes nothing.
+/// Whether evaluating `node` cannot fail, so skipping it where its atoms cannot
+/// change the result changes nothing.
 fn cannot_fail(node: &Node) -> bool {
     match &node.kind {
         NodeKind::All | NodeKind::None => true,

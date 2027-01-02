@@ -139,16 +139,16 @@ fn limit_error(
 ///
 /// The options bound the input and the parsed query;
 /// [`SmartsParseOptions::default`] suits ordinary patterns. Parsing does not
-/// match a target or run chemical perception.
-/// `X` counts all connections, including declared and inferred hydrogens, and
-/// defaults to one. `xN` counts incident cyclic bonds; bare `x` means any ring
-/// membership. Matching these requires installed valence and ring perception,
-/// respectively. Neither predicate selects or counts a ring basis.
-/// Single and double bond types exclude perceived aromatic bonds. Aromatic
-/// bond types require aromatic membership on a localized single or double bond;
-/// higher orders retain their own type. Matching single, double, or aromatic
-/// SMARTS bond types requires installed aromaticity. A programmatic
-/// [`BondPredicate::Order`] alone only inspects represented order.
+/// match a target or run chemical perception. `X` counts all connections,
+/// including declared and inferred hydrogens, and defaults to one. `xN` counts
+/// incident cyclic bonds; bare `x` means any ring membership. Matching these
+/// requires installed valence and ring perception, respectively. Neither
+/// predicate selects or counts a ring basis. Single and double bond types
+/// exclude perceived aromatic bonds. Aromatic bond types require aromatic
+/// membership on a localized single or double bond; higher orders retain their
+/// own type. Matching single, double, or aromatic SMARTS bond types requires
+/// installed aromaticity. A programmatic [`BondPredicate::Order`] alone only
+/// inspects represented order.
 ///
 /// Tetrahedral `@`, `@@`, `@TH1`, and `@TH2` and paired `/`/`\\` bond
 /// directions retain their Boolean context and compare represented carrier order

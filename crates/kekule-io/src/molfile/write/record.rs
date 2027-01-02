@@ -42,7 +42,7 @@ pub(super) struct MolfileAtom<'a> {
 impl MolfileAtom<'_> {
     /// The total valence the writer states, bonds and hydrogens, for an atom
     /// whose hydrogens are fixed or that a reader would otherwise read with
-    /// other hydrogens: an onium centre, which this crate's reader charges
+    /// other hydrogens: an onium center, which this crate's reader charges
     /// instead, or a count that differs from RDKit's rule, which Molfile
     /// readers share, as the none of a metal atom.
     pub(super) fn stated_valence(&self) -> Option<usize> {

@@ -19,12 +19,11 @@ use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 /// stored once per unordered pair in nm.
 ///
 /// Members are numbered by member position, from zero. The condensed order
-/// lists the pairs `(i, j)` with `i < j` row by row:
-/// `(0, 1), (0, 2), ..., (0, n - 1), (1, 2), ...`, the order SciPy's
-/// `squareform` uses. Build one from RMSDs over [`AllPairs`] with
-/// [`fitted_rmsd`](crate::alignment::fitted_rmsd) or its siblings, or from
-/// any other distances with [`Self::from_condensed`]. It stores
-/// `n (n - 1) / 2` values.
+/// lists the pairs `(i, j)` with `i < j` row by row: `(0, 1), (0, 2), ..., (0,
+/// n - 1), (1, 2), ...`, the order SciPy's `squareform` uses. Build one from
+/// RMSDs over [`AllPairs`] with [`fitted_rmsd`](crate::alignment::fitted_rmsd)
+/// or its siblings, or from any other distances with [`Self::from_condensed`].
+/// It stores `n (n - 1) / 2` values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DistanceMatrix {
     members: usize,
@@ -232,10 +231,10 @@ impl Dendrogram {
     ///
     /// # Errors
     ///
-    /// For [`Cut::Height`], [`AnalysisErrorKind::InvalidOption`] when the height
-    /// is negative or not finite; for [`Cut::Count`], [`AnalysisErrorKind::InvalidClusterCount`]
-    /// when the count is outside one to the member count (zero only for no
-    /// members).
+    /// For [`Cut::Height`], [`AnalysisErrorKind::InvalidOption`] when the
+    /// height is negative or not finite; for [`Cut::Count`],
+    /// [`AnalysisErrorKind::InvalidClusterCount`] when the count is outside one
+    /// to the member count (zero only for no members).
     pub fn cut(&self, cut: Cut) -> Result<Vec<usize>, AnalysisError> {
         let applied = match cut {
             Cut::Height(height) => {
@@ -427,9 +426,9 @@ impl PairFits<'_, '_> {
 /// [`SymmetricSelection`](crate::alignment::SymmetricSelection) of the set's
 /// layout, so each distance is the same whichever member moves; an
 /// [`AtomCorrespondence`](crate::alignment::AtomCorrespondence) is rejected.
-/// Each unordered pair is measured once, lower member moving:
-/// `n (n - 1) / 2` measurements (times symmetry permutations). Only each
-/// member's paired atoms are kept in memory.
+/// Each unordered pair is measured once, lower member moving: `n (n - 1) / 2`
+/// measurements (times symmetry permutations). Only each member's paired atoms
+/// are kept in memory.
 ///
 /// With the `parallel` feature, members load and pairs are measured on
 /// rayon; the matrix, or the error of the first failing pair in condensed

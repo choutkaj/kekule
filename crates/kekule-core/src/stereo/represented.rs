@@ -16,9 +16,9 @@ pub use violation::StereoViolation;
 /// Absence of an element means stereo is not asserted. A present element whose
 /// kind has no orientation is an explicit assertion of unknown configuration.
 /// Parser provenance and source-format marks are deliberately not canonical
-/// stereo payload.
-/// Each atom or bond focus has at most one assertion; changing a configuration
-/// uses [`TopologyEditor::replace_stereo_element`](crate::topology::TopologyEditor::replace_stereo_element).
+/// stereo payload. Each atom or bond focus has at most one assertion; changing
+/// a configuration uses
+/// [`TopologyEditor::replace_stereo_element`](crate::topology::TopologyEditor::replace_stereo_element).
 /// Structural equality compares the stored assertion and group ID. It does not
 /// identify equivalent enhanced-group representatives under joint inversion;
 /// canonical SMILES normalizes that equivalence for supported encodings.
@@ -32,17 +32,20 @@ pub struct StereoElement {
 impl StereoElement {
     /// Creates an ungrouped stereo assertion for checked molecule insertion.
     ///
-    /// [`TopologyEditor::add_stereo_element`](crate::topology::TopologyEditor::add_stereo_element) canonicalizes carrier and endpoint
-    /// conventions before storing it.
+    /// [`TopologyEditor::add_stereo_element`](crate::topology::TopologyEditor::add_stereo_element)
+    /// canonicalizes carrier and endpoint conventions before storing it.
     pub fn new(kind: StereoElementKind) -> Self {
         Self { kind, group: None }
     }
 
-    /// Owning relation group, assigned only by [`TopologyEditor::add_stereo_group`](crate::topology::TopologyEditor::add_stereo_group).
+    /// Owning relation group, assigned only by
+    /// [`TopologyEditor::add_stereo_group`](crate::topology::TopologyEditor::add_stereo_group).
     ///
     /// An element read from a molecule reports its group;
-    /// [`TopologyEditor::add_stereo_element`](crate::topology::TopologyEditor::add_stereo_element) rejects a grouped element, and
-    /// [`TopologyEditor::remove_stereo_element`](crate::topology::TopologyEditor::remove_stereo_element) returns the element ungrouped.
+    /// [`TopologyEditor::add_stereo_element`](crate::topology::TopologyEditor::add_stereo_element)
+    /// rejects a grouped element, and
+    /// [`TopologyEditor::remove_stereo_element`](crate::topology::TopologyEditor::remove_stereo_element)
+    /// returns the element ungrouped.
     pub const fn group(&self) -> Option<StereoGroupId> {
         self.group
     }
@@ -136,17 +139,17 @@ pub enum StereoElementKind {
     Allene(AlleneStereo),
 }
 
-/// What a stereo element is about: its centre atom or its bond.
+/// What a stereo element is about: its center atom or its bond.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum StereoFocus {
-    /// The centre of a tetrahedral or allene element.
+    /// The center of a tetrahedral or allene element.
     Atom(AtomIndex),
     /// The bond of a double-bond or axis element.
     Bond(BondIndex),
 }
 
 impl StereoElementKind {
-    /// The centre or bond the element is about.
+    /// The center or bond the element is about.
     pub fn focus(&self) -> StereoFocus {
         match self {
             Self::Tetrahedral(stereo) => StereoFocus::Atom(stereo.center),
@@ -264,8 +267,9 @@ impl TetrahedralStereo {
 /// in one plane as an alkene's do. Each chain atom between the ends has
 /// exactly two bonds, both double.
 ///
-/// Checked insertion requires a [`BondOrder::Double`](crate::molecule::BondOrder::Double) focus bond and stores
-/// the ends in ascending ID order, exchanging the carriers with them.
+/// Checked insertion requires a
+/// [`BondOrder::Double`](crate::molecule::BondOrder::Double) focus bond and
+/// stores the ends in ascending ID order, exchanging the carriers with them.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DoubleBondStereo {
     /// The double bond, or the middle bond of the cumulated chain.
@@ -783,7 +787,7 @@ pub fn has_double_bond_stereo(topology: &Topology, bond: BondIndex) -> bool {
     has_double_bond_stereo_in(topology.graph(), bond)
 }
 
-/// Whether `topology` stores allene stereo centred on `center`.
+/// Whether `topology` stores allene stereo centered on `center`.
 pub fn has_allene_stereo(topology: &Topology, center: AtomIndex) -> bool {
     has_allene_stereo_in(topology.graph(), center)
 }

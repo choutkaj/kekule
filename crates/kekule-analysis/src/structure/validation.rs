@@ -9,14 +9,12 @@
 //! - **Valence**: an atom whose bond orders, implicit hydrogens, and radical
 //!   electrons add up to a valence its element and charge do not take in the
 //!   builder's table ([`builder_valences`]). Atoms of polymers (proteins,
-//!   nucleic acids, carbohydrates) are reported only above every valence:
-//!   chain ends and breaks leave atoms short where a residue or atom is
-//!   missing from the file.
-//!   [`ValidationOptions::open_polymer_valences_reported`] reports
+//!   nucleic acids, carbohydrates) are reported only above every valence: chain
+//!   ends and breaks leave atoms short where a residue or atom is missing from
+//!   the file. [`ValidationOptions::open_polymer_valences_reported`] reports
 //!   them at any valence outside the table, for a structure meant to be
-//!   complete.
-//!   Implicit hydrogens are an atom's fixed count, or those the valence
-//!   model infers from its bonds.
+//!   complete. Implicit hydrogens are an atom's fixed count, or those the
+//!   valence model infers from its bonds.
 //! - **Charge**: a formal charge the builder's table does not give the
 //!   element ([`builder_charges`]). Elements outside the table, metals among
 //!   them, have no valence or charge issues.

@@ -40,8 +40,10 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::HydrogenDeficit`](crate::diagnostics::EditErrorKind::HydrogenDeficit) while an atom owes hydrogens,
-    /// [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo) for inconsistent stereo, and
+    /// [`EditErrorKind::HydrogenDeficit`](crate::diagnostics::EditErrorKind::HydrogenDeficit)
+    /// while an atom owes hydrogens,
+    /// [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo)
+    /// for inconsistent stereo, and
     /// [`EditErrorKind::UnnormalizedOxohalogen`](crate::diagnostics::EditErrorKind::UnnormalizedOxohalogen).
     pub fn finish(self) -> Result<(Topology, EditMap), DraftError<Self, EditError>> {
         self.attempt()
@@ -94,8 +96,8 @@ impl TopologyEditor {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
-    /// `kekule::standardization::oxohalogen_rewrites`
-    /// gives the same rewrite of a topology without applying it.
+    /// `kekule::standardization::oxohalogen_rewrites` gives the same rewrite of
+    /// a topology without applying it.
     pub fn normalize_oxohalogens(&mut self) -> Vec<AtomIndex> {
         let rewrites = oxohalogen_rewrites(&self.graph);
         let mut halogens = Vec::with_capacity(rewrites.len());
@@ -179,11 +181,10 @@ impl Draft for TopologyEditor {
     }
 }
 
-/// Each neutral in-model oxohalogen, in atom order, with its oxo oxygens
-/// and their bonds in the order of the halogen's bonds: the rewrite of
-/// [`TopologyEditor::normalize_oxohalogens`].
-/// Each neutral in-model oxohalogen of `topology` with its oxo oxygens and
-/// their bonds: the kernel of
+/// Each neutral in-model oxohalogen, in atom order, with its oxo oxygens and
+/// their bonds in the order of the halogen's bonds: the rewrite of
+/// [`TopologyEditor::normalize_oxohalogens`]. Each neutral in-model oxohalogen
+/// of `topology` with its oxo oxygens and their bonds: the kernel of
 /// [`oxohalogen_rewrites`](kekule_chem::standardization::oxohalogen_rewrites).
 #[doc(hidden)]
 pub fn oxohalogen_oxo_bonds(topology: &Topology) -> Vec<(AtomIndex, Vec<(AtomIndex, BondIndex)>)> {

@@ -18,7 +18,7 @@
 //! nucleotide residue, that is part of a polymer:
 //!
 //! - its molecule holds another such residue, as when a peptide or
-//!   phosphodiester bond links it to its neighbour;
+//!   phosphodiester bond links it to its neighbor;
 //! - or the file numbers it in a polymer sequence (`label_seq_id`), as mmCIF
 //!   does for a residue that chain breaks leave alone and for a one-residue
 //!   polymer;
@@ -27,7 +27,7 @@
 //! Other residues have no code: water, ions, ligands, and free monomers such
 //! as a lone `GDP` or an amino acid bound as a ligand, although the dictionary
 //! states codes for their components. A PDB file numbers no residue in a
-//! sequence, so a residue it leaves unbonded to its neighbours, such as a
+//! sequence, so a residue it leaves unbonded to its neighbors, such as a
 //! terminal residue beyond bonding distance, has no code. Most codes are one
 //! letter; a few components that stand for several monomers, such as the
 //! chromophore of green fluorescent protein (`CRO`, `TYG`), have several.

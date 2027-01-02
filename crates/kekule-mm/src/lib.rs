@@ -8,19 +8,20 @@
 //! Molecular-mechanics systems of topology-bound Kekule structures, the UFF
 //! and OpenFF force fields that build them, and their energies and gradients.
 //!
-//! An [`MmSystem`] is a validated, immutable description of the classical
-//! terms of one topology snapshot: harmonic bonds and angles, cosine-expansion
-//! angles, periodic proper and improper torsions, inversions, Lennard-Jones
-//! and Coulomb nonbonded interactions with excluded and scaled pairs,
-//! distance constraints, and atomic masses. It knows no force-field rules:
-//! a force field's parameters lower to it, as
+//! An [`MmSystem`] is a validated, immutable description of the classical terms
+//! of one topology snapshot: harmonic bonds and angles, cosine-expansion
+//! angles, periodic proper and improper torsions, inversions, Lennard-Jones and
+//! Coulomb nonbonded interactions with excluded and scaled pairs, distance
+//! constraints, and atomic masses. It knows no force-field rules: a force
+//! field's parameters lower to it, as
 //! [`openff::ParameterizedTopology::to_mm_system`] and
-//! [`uff::UffParameters::to_mm_system`] do, and exporters read it. Atoms are dense
-//! [`AtomIndex`](kekule_core::topology::AtomIndex)es. Single
-//! values are typed scalars ([`kekule::units::Length`](kekule_core::units::Length), [`kekule::units::Angle`](kekule_core::units::Angle),
-//! [`kekule::units::MolarEnergy`](kekule_core::units::MolarEnergy)); force constants and per-atom arrays are
-//! raw `f64` in the fixed units their documentation states: nm, kJ/mol,
-//! radians, elementary charges and daltons.
+//! [`uff::UffParameters::to_mm_system`] do, and exporters read it. Atoms are
+//! dense [`AtomIndex`](kekule_core::topology::AtomIndex)es. Single values are
+//! typed scalars ([`kekule::units::Length`](kekule_core::units::Length),
+//! [`kekule::units::Angle`](kekule_core::units::Angle),
+//! [`kekule::units::MolarEnergy`](kekule_core::units::MolarEnergy)); force
+//! constants and per-atom arrays are raw `f64` in the fixed units their
+//! documentation states: nm, kJ/mol, radians, elementary charges and daltons.
 //!
 //! [`MmPotential`] prepares a system once and evaluates it as a
 //! [`kekule_potentials::Potential`], so it minimizes with
@@ -37,7 +38,8 @@
 //!   the caller.
 //!
 //! Both prepare private copies of their molecules with
-//! [`kekule::perception::prepare`](kekule_chem::perception::prepare) and never change the input topology.
+//! [`kekule::perception::prepare`](kekule_chem::perception::prepare) and never
+//! change the input topology.
 //!
 //! # Hamiltonian and components
 //!

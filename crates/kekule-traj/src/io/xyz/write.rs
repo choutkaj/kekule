@@ -36,7 +36,8 @@ impl<W> fmt::Debug for XyzWriter<W> {
 }
 
 impl<W: Write> XyzWriter<W> {
-    /// A writer of `topology` frames to `writer`. Nothing is written until the first frame.
+    /// A writer of `topology` frames to `writer`. Nothing is written until the
+    /// first frame.
     ///
     /// Uses the default options and no perception; [`Self::new_with`] takes
     /// both.

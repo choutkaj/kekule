@@ -4,14 +4,14 @@ use crate::topology::AtomIndex;
 use crate::topology::BondIndex;
 
 /// A maximal chain of cumulated double bonds, from
-/// [`Topology::cumulated_chain`](crate::topology::Topology::cumulated_chain): double bonds joined at atoms that have two
-/// bonds, both double. A double bond with no cumulated neighbor is a chain
-/// of one bond.
+/// [`Topology::cumulated_chain`](crate::topology::Topology::cumulated_chain):
+/// double bonds joined at atoms that have two bonds, both double. A double bond
+/// with no cumulated neighbor is a chain of one bond.
 ///
-/// The chain is a fact of the graph. Whether stereo is stored there, or
-/// could be, is another question: [`Topology::stereo_elements`](crate::topology::Topology::stereo_elements) and
-/// `kekule::stereo::cleanup::detect_stereo_candidates`
-/// answer it.
+/// The chain is a fact of the graph. Whether stereo is stored there, or could
+/// be, is another question:
+/// [`Topology::stereo_elements`](crate::topology::Topology::stereo_elements)
+/// and `kekule::stereo::cleanup::detect_stereo_candidates` answer it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CumulatedChain {
     /// At least two atoms, one more than `bonds`.
@@ -59,7 +59,8 @@ pub enum CumulatedChainCenter {
     /// [`AlleneStereo`](crate::stereo::AlleneStereo).
     Atom(AtomIndex),
     /// The middle bond of an odd number of double bonds, the focus of a
-    /// [`DoubleBondStereo`](crate::stereo::DoubleBondStereo): a double bond alone, or a cumulene's middle one.
+    /// [`DoubleBondStereo`](crate::stereo::DoubleBondStereo): a double bond
+    /// alone, or a cumulene's middle one.
     Bond(BondIndex),
 }
 

@@ -368,7 +368,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when no chain index is left.
+    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity)
+    /// when no chain index is left.
     pub fn add_chain(
         &mut self,
         label: impl Into<String>,
@@ -394,9 +395,10 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain) when `chain` is deleted or does
-    /// not exist, and [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when no
-    /// residue index is left.
+    /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain)
+    /// when `chain` is deleted or does not exist, and
+    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity)
+    /// when no residue index is left.
     pub fn add_residue(
         &mut self,
         chain: ChainIndex,
@@ -410,8 +412,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when `next` is deleted or does
-    /// not exist.
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue)
+    /// when `next` is deleted or does not exist.
     pub fn add_residue_before(
         &mut self,
         next: ResidueIndex,
@@ -450,8 +452,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when `previous` is deleted or
-    /// does not exist.
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue)
+    /// when `previous` is deleted or does not exist.
     pub fn add_residue_after(
         &mut self,
         previous: ResidueIndex,
@@ -498,8 +500,10 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) or
-    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) for a deleted or missing index.
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// or
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue)
+    /// for a deleted or missing index.
     pub fn set_atom_residue(
         &mut self,
         atom: AtomIndex,
@@ -521,8 +525,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when `atom` is deleted or does not
-    /// exist.
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// when `atom` is deleted or does not exist.
     pub fn set_label_atom_name(
         &mut self,
         atom: AtomIndex,
@@ -541,8 +545,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when `atom` is deleted or does not
-    /// exist.
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// when `atom` is deleted or does not exist.
     pub fn set_author_atom_name(
         &mut self,
         atom: AtomIndex,
@@ -560,8 +564,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain) when `chain` is deleted or does
-    /// not exist.
+    /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain)
+    /// when `chain` is deleted or does not exist.
     pub fn set_chain_identifiers(
         &mut self,
         chain: ChainIndex,
@@ -585,8 +589,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when `residue` is deleted or
-    /// does not exist.
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue)
+    /// when `residue` is deleted or does not exist.
     pub fn set_residue_component_ids(
         &mut self,
         residue: ResidueIndex,
@@ -604,8 +608,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when `residue` is deleted or
-    /// does not exist.
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue)
+    /// when `residue` is deleted or does not exist.
     pub fn set_residue_name(
         &mut self,
         residue: ResidueIndex,
@@ -621,8 +625,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when `residue` is deleted or
-    /// does not exist.
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue)
+    /// when `residue` is deleted or does not exist.
     pub fn remove_residue(&mut self, residue: ResidueIndex) -> Result<(), EditError> {
         self.hierarchy.require_residue(residue)?;
         self.hierarchy.residues.remove(residue.index());
@@ -640,8 +644,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain) when `chain` is deleted or does
-    /// not exist.
+    /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain)
+    /// when `chain` is deleted or does not exist.
     pub fn remove_chain(&mut self, chain: ChainIndex) -> Result<(), EditError> {
         self.hierarchy.require_chain(chain)?;
         for residue in self.hierarchy.chain_residues[chain.index()].clone() {

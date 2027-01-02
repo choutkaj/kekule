@@ -307,7 +307,8 @@ pub enum ForceFieldErrorKind {
     Io,
     /// OFFXML is malformed or outside the supported SMIRNOFF subset.
     ForceField,
-    /// Two force fields cannot be composed with [`crate::openff::ForceField::append`].
+    /// Two force fields cannot be composed with
+    /// [`crate::openff::ForceField::append`].
     Composition,
     /// The charge model's NAGL charges are not those of the model the force
     /// field declares.

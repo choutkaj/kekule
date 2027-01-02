@@ -507,11 +507,10 @@ impl Drop for FileTrajectoryWriter {
 /// only after every frame and finalization succeeds. Empty sets are
 /// rejected by the writer.
 ///
-/// Returns the [`FileTrajectoryWriter::report`] of the content the file
-/// leaves out, such as the bonds of an XYZ file or the cells and frame state
-/// its options omit.
-/// An XYZ writer it makes takes no perception, so its report reads
-/// inferred hydrogen counts without one and counts every atom with an
+/// Returns the [`FileTrajectoryWriter::report`] of the content the file leaves
+/// out, such as the bonds of an XYZ file or the cells and frame state its
+/// options omit. An XYZ writer it makes takes no perception, so its report
+/// reads inferred hydrogen counts without one and counts every atom with an
 /// inferred count in
 /// [`WriteOmission::ImplicitHydrogens`](kekule_core::diagnostics::WriteOmission::ImplicitHydrogens);
 /// [`xyz::XyzWriter::new_with`] with a perception reports them as perceived.
@@ -528,15 +527,15 @@ impl Drop for FileTrajectoryWriter {
 ///
 /// # Errors
 ///
-/// Returns [`TrajectoryIoErrorKind::UnknownFormat`] when no format is given
-/// and the extension names none, and
-/// [`TrajectoryIoErrorKind::UnsupportedField`] for state no trajectory
-/// format stores, which must be cleared first: set properties
-/// ([`GeometryField::SetProperties`]). Each geometry's own properties are
-/// written where the format carries them, as a TRR frame's lambda, and are
-/// otherwise left out or refused under the properties policy. Otherwise the errors of [`create_trajectory_writer`], the codec's
-/// [`TrajectoryWriter::write_frame`] and [`FileTrajectoryWriter::finish`].
-/// No file is published on error.
+/// Returns [`TrajectoryIoErrorKind::UnknownFormat`] when no format is given and
+/// the extension names none, and [`TrajectoryIoErrorKind::UnsupportedField`]
+/// for state no trajectory format stores, which must be cleared first: set
+/// properties ([`GeometryField::SetProperties`]). Each geometry's own
+/// properties are written where the format carries them, as a TRR frame's
+/// lambda, and are otherwise left out or refused under the properties policy.
+/// Otherwise the errors of [`create_trajectory_writer`], the codec's
+/// [`TrajectoryWriter::write_frame`] and [`FileTrajectoryWriter::finish`]. No
+/// file is published on error.
 pub fn write_structure_set(
     path: impl AsRef<Path>,
     set: &StructureSet,

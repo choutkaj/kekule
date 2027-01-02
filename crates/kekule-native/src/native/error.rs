@@ -61,9 +61,8 @@ pub enum NativeReadErrorKind {
         /// The chunk's four-letter tag.
         tag: [u8; 4],
     },
-    /// The input is in a native format version this reader does not read:
-    /// above the newest, so a newer Kekule wrote it, or below the oldest; the
-    /// kind is
+    /// The input is in a native format version this reader does not read: above
+    /// the newest, so a newer Kekule wrote it, or below the oldest; the kind is
     /// [`DiagnosticKind::Unsupported`].
     Version {
         /// The version the input declares.

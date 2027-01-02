@@ -1,8 +1,8 @@
 //! DSSP 4-compatible protein secondary-structure assignment.
 //!
 //! [`assign`] is a read-only analysis of one
-//! [`Structure`](kekule_core::structure::Structure) coordinate snapshot that returns a
-//! [`DsspResult`]: per-residue [`DsspResidue`] values (summary
+//! [`Structure`](kekule_core::structure::Structure) coordinate snapshot that
+//! returns a [`DsspResult`]: per-residue [`DsspResidue`] values (summary
 //! [`DsspSecondaryStructure`], backbone torsions, hydrogen-bond and beta
 //! partners, helix flags), aggregate [`DsspStatistics`], and a [`DsspReport`]
 //! of skipped residues and work counts. [`DsspOptions`] and [`DsspLimits`]

@@ -1,4 +1,5 @@
-//! Configurable atom features using the versioned NAGL normalization/resonance profile.
+//! Configurable atom features using the versioned NAGL normalization/resonance
+//! profile.
 use crate::config::Feature;
 use crate::model::Prepared;
 use crate::{Error, ErrorKind, Result};

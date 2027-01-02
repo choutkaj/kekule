@@ -1,13 +1,13 @@
 //! Portable verified frame indexes, file fingerprints, and index-build control.
 //!
 //! An indexed reader's frame offsets are exported as a [`TrajectoryFrameIndex`]
-//! bound to a [`TrajectoryFileFingerprint`] of the bytes it covers, the file
-//! up to the end of its last frame. The fingerprint is stored by hosts and
-//! frozen from 1.0; the index is a cache. Opening from an index checks that the file begins with those
-//! bytes, the format, and the first frame's position, and scans the file
-//! when they disagree; every random read then verifies its frame as usual
-//! and checks that it ends exactly where the index places the next frame, or
-//! the indexed bytes' end.
+//! bound to a [`TrajectoryFileFingerprint`] of the bytes it covers, the file up
+//! to the end of its last frame. The fingerprint is stored by hosts and frozen
+//! from 1.0; the index is a cache. Opening from an index checks that the file
+//! begins with those bytes, the format, and the first frame's position, and
+//! scans the file when they disagree; every random read then verifies its frame
+//! as usual and checks that it ends exactly where the index places the next
+//! frame, or the indexed bytes' end.
 
 use crate::trajectory::reason::Reason;
 use std::fmt;
@@ -86,23 +86,23 @@ impl FingerprintSource for SharedFile {
 /// remain the guard against frames that are not where the index says.
 ///
 /// The fingerprint is at version 1. From 1.0 its sampling, its hash, and its
-/// encoding never change, so a fingerprint a host stored matches the same
-/// file forever; before 1.0 a change raises the version. `docs/trajectory-fingerprint.md` specifies all three
-/// exactly.
+/// encoding never change, so a fingerprint a host stored matches the same file
+/// forever; before 1.0 a change raises the version.
+/// `docs/trajectory-fingerprint.md` specifies all three exactly.
 ///
 /// A file that only grew by appending is the same file with more bytes:
-/// [`Self::is_prefix_of_path`] checks whether a file still begins with the content a fingerprint describes, as a
-/// trajectory that a running simulation keeps writing does. A file whose
-/// existing bytes changed does not. The frame-count fields `NSET` and
-/// `NSTEP` of a DCD header, which DCD writers rewrite as they append frames,
-/// are hashed as zeros, so they are not part of the content: a DCD whose
-/// header counts more frames still begins with the content of its earlier
-/// fingerprint.
+/// [`Self::is_prefix_of_path`] checks whether a file still begins with the
+/// content a fingerprint describes, as a trajectory that a running simulation
+/// keeps writing does. A file whose existing bytes changed does not. The
+/// frame-count fields `NSET` and `NSTEP` of a DCD header, which DCD writers
+/// rewrite as they append frames, are hashed as zeros, so they are not part of
+/// the content: a DCD whose header counts more frames still begins with the
+/// content of its earlier fingerprint.
 ///
 /// Every [`TrajectoryFrameIndex`] carries the fingerprint of the bytes it
 /// covers. A host can also compute one with [`Self::of_path`], check a file
-/// against one with [`Self::matches_path`], and keep one, for example in a project file or a
-/// cache key, through its stable encoding.
+/// against one with [`Self::matches_path`], and keep one, for example in a
+/// project file or a cache key, through its stable encoding.
 ///
 /// Equality compares all three fields, so a file that is touched, or copied
 /// without its modification time, no longer matches. [`Self::same_content`]
@@ -171,7 +171,7 @@ impl TrajectoryFileFingerprint {
     }
 
     /// Fingerprints an open file from its start and leaves it positioned at
-    /// its start, labelling errors with `source_label`.
+    /// its start, labeling errors with `source_label`.
     pub(crate) fn of_file(
         file: &mut impl FingerprintSource,
         source_label: &str,
@@ -233,7 +233,7 @@ impl TrajectoryFileFingerprint {
         })
     }
 
-    /// The fingerprint of the first `byte_count` bytes of `file`, labelling
+    /// The fingerprint of the first `byte_count` bytes of `file`, labeling
     /// errors with `source_label`; see [`Self::fingerprint_prefix`].
     pub(crate) fn of_file_prefix(
         file: &mut impl FingerprintSource,
@@ -272,7 +272,7 @@ impl TrajectoryFileFingerprint {
     }
 
     /// Whether an open file begins with the content this fingerprint
-    /// describes, as [`Self::is_prefix_of_path`] checks, labelling errors
+    /// describes, as [`Self::is_prefix_of_path`] checks, labeling errors
     /// with `source_label`; the file is left positioned at its start.
     pub(crate) fn is_prefix_of_file(
         &self,
@@ -869,14 +869,13 @@ pub(crate) fn index_mismatch(
 ///
 /// It holds the format, the byte offset of every frame, the frame count, each
 /// frame's time and step where the format records them, the counts of TRR
-/// frames without positions and XYZ frames with columns after their
-/// coordinates in its frames, and the [`TrajectoryFileFingerprint`] of the
-/// bytes it covers: the file from its start to the end of its last indexed
-/// frame. Export one from a fully
-/// verified reader with [`IndexedFileTrajectoryReader::to_frame_index`],
-/// store it with [`Self::to_bytes`], and later open the same file without
-/// scanning it again through
-/// [`TrajectoryOpenOptions::frame_index`].
+/// frames without positions and XYZ frames with columns after their coordinates
+/// in its frames, and the [`TrajectoryFileFingerprint`] of the bytes it covers:
+/// the file from its start to the end of its last indexed frame. Export one
+/// from a fully verified reader with
+/// [`IndexedFileTrajectoryReader::to_frame_index`], store it with
+/// [`Self::to_bytes`], and later open the same file without scanning it again
+/// through [`TrajectoryOpenOptions::frame_index`].
 ///
 /// A frame index is a cache, never data a host must keep. Opening from one
 /// scans the file instead when the index does not fit: another version,
@@ -1045,8 +1044,8 @@ impl TrajectoryFrameIndex {
         self.offsets.starts()
     }
 
-    /// Each frame's time in ps, in frame order, or
-    /// `None` when the frames record none.
+    /// Each frame's time in ps, in frame order, or `None` when the frames
+    /// record none.
     ///
     /// TRR and XTC frames record their time. DCD times are the header
     /// `DELTA` times the step, present only when the index was built under

@@ -32,8 +32,8 @@ impl PropertyValue {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) with `index: None` when `value` is NaN
-    /// or infinite.
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// with `index: None` when `value` is NaN or infinite.
     pub fn real(value: f64) -> Result<Self, EditError> {
         let value = Self::Real(value);
         value.validate()?;

@@ -49,8 +49,8 @@ impl OwnerProperties {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) with `index: None` for a NaN or
-    /// infinite real value; nothing is stored.
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// with `index: None` for a NaN or infinite real value; nothing is stored.
     pub fn insert(
         &mut self,
         key: impl Into<String>,

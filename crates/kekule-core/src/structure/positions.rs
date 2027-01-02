@@ -6,10 +6,10 @@ use crate::units::Length;
 
 /// A dense numerical coordinate array, in nm.
 ///
-/// `Positions` has no topology context. Structural owners such as [`super::Structure`]
-/// validate its length and translate semantic atom identifiers to dense indices.
-/// Construction takes nm, ångström or bohr and stores nm. Non-finite values
-/// are rejected.
+/// `Positions` has no topology context. Structural owners such as
+/// [`super::Structure`] validate its length and translate semantic atom
+/// identifiers to dense indices. Construction takes nm, ångström or bohr and
+/// stores nm. Non-finite values are rejected.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Positions {
     // Shared by clones until one is written, so copying a structure or starting

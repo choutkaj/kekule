@@ -52,21 +52,22 @@ pub fn read_record_with(
     crate::molfile::parse_molfile_document(text, *options)?.read(options.lenient)
 }
 
-/// Writes one CTAB from a molecule (zero coordinates) or a structure, with
-/// the [`WriteReport`](kekule_core::diagnostics::WriteReport) of what it left
-/// out under [`UnrepresentablePolicy::Omit`](kekule_core::diagnostics::UnrepresentablePolicy::Omit):
-/// a structure's cell, velocities and forces, occupancies, B factors, times
-/// and MD steps (left out by default), and properties
+/// Writes one CTAB from a molecule (zero coordinates) or a structure, with the
+/// [`WriteReport`](kekule_core::diagnostics::WriteReport) of what it left out
+/// under
+/// [`UnrepresentablePolicy::Omit`](kekule_core::diagnostics::UnrepresentablePolicy::Omit):
+/// a structure's cell, velocities and forces, occupancies, B factors, times and
+/// MD steps (left out by default), and properties
 /// ([`MolfileWriteOptions::cell`], [`MolfileWriteOptions::geometry_metadata`],
 /// [`MolfileWriteOptions::annotations`], [`MolfileWriteOptions::properties`]).
 ///
 /// Uses the default options; [`write_with()`] takes others.
 ///
-/// [`MolfileWriteVersion::Auto`](crate::molfile::MolfileWriteVersion::Auto) uses V2000 when it can represent the
-/// chemistry and V3000 otherwise. V2000 rounds coordinates to four decimal
-/// places in angstroms; V3000 preserves round-trip decimal text. Stereo is
-/// projected against the coordinates emitted by the chosen version, so
-/// specified stereo requires a structure.
+/// [`MolfileWriteVersion::Auto`](crate::molfile::MolfileWriteVersion::Auto)
+/// uses V2000 when it can represent the chemistry and V3000 otherwise. V2000
+/// rounds coordinates to four decimal places in angstroms; V3000 preserves
+/// round-trip decimal text. Stereo is projected against the coordinates emitted
+/// by the chosen version, so specified stereo requires a structure.
 ///
 /// Only the stereo the topology states is written. A structure read from
 /// mmCIF, PDB, or XYZ states none, so its centers are written as unknown

@@ -72,28 +72,26 @@ pub struct MmcifWriteOptions {
     /// leaves them out and reports a [`WriteOmission::GeometryState`] for
     /// each field; [`UnrepresentablePolicy::Fail`] refuses them.
     pub annotations: UnrepresentablePolicy,
-    /// The topology's properties, a structure's per-atom and own properties, and the
-    /// properties and columns of a structure set or of a geometry's set,
-    /// which mmCIF cannot carry: by default a structure or set with any fails to write, and
-    /// under [`UnrepresentablePolicy::Omit`] the report names each
-    /// ([`WriteOmission::GeometryState`]).
+    /// The topology's properties, a structure's per-atom and own properties,
+    /// and the properties and columns of a structure set or of a geometry's
+    /// set, which mmCIF cannot carry: by default a structure or set with any
+    /// fails to write, and under [`UnrepresentablePolicy::Omit`] the report
+    /// names each ([`WriteOmission::GeometryState`]).
     pub properties: UnrepresentablePolicy,
     /// A periodic cell mmCIF cannot carry: one not periodic along all three
     /// axes, not in the standard crystallographic orientation, or differing
     /// between geometries. By default such a cell fails to write;
     /// representable cells are always written as `_cell` in space group P 1.
     pub cell: UnrepresentablePolicy,
-    /// Fixed implicit-hydrogen counts, which mmCIF cannot carry: readers
-    /// infer implicit hydrogens from valence. A count readers fix again is
-    /// written as it is: that of an atom whose residue lacks a leaving atom
-    /// bonded to it, such as the carbonyl carbon of a residue without `OXT`,
-    /// or of a polymer linking atom whose neighbour the chain lacks, such as
-    /// the `N` after a gap.
-    /// By default another atom with one fails to write;
-    /// [`UnrepresentablePolicy::Omit`] writes it without the count and
-    /// reports [`WriteOmission::ImplicitHydrogens`]. Structures whose files
-    /// list every atom, such as XYZ interpretations, fix their counts at
-    /// zero.
+    /// Fixed implicit-hydrogen counts, which mmCIF cannot carry: readers infer
+    /// implicit hydrogens from valence. A count readers fix again is written as
+    /// it is: that of an atom whose residue lacks a leaving atom bonded to it,
+    /// such as the carbonyl carbon of a residue without `OXT`, or of a polymer
+    /// linking atom whose neighbor the chain lacks, such as the `N` after a
+    /// gap. By default another atom with one fails to write;
+    /// [`UnrepresentablePolicy::Omit`] writes it without the count and reports
+    /// [`WriteOmission::ImplicitHydrogens`]. Structures whose files list every
+    /// atom, such as XYZ interpretations, fix their counts at zero.
     pub implicit_hydrogens: UnrepresentablePolicy,
     /// Other represented chemistry mmCIF cannot carry: isotopes other than
     /// deuterium and tritium, radicals, atom maps, represented stereo, and
@@ -114,11 +112,11 @@ pub struct MmcifWriteOptions {
     /// Fixed implicit-hydrogen counts have their own policy,
     /// [`Self::implicit_hydrogens`].
     pub chemistry: UnrepresentablePolicy,
-    /// The templates readers of the block consult before the bundled ones,
-    /// as [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
-    /// gives them. The writer leaves out the bonds and fixed hydrogen
-    /// counts that reading with them gives back. `None` by default: readers
-    /// use the bundled templates.
+    /// The templates readers of the block consult before the bundled ones, as
+    /// [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
+    /// gives them. The writer leaves out the bonds and fixed hydrogen counts
+    /// that reading with them gives back. `None` by default: readers use the
+    /// bundled templates.
     pub components: Option<Arc<ComponentLibrary>>,
     /// The component dictionary readers of the block consult, as
     /// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
@@ -285,18 +283,18 @@ impl MmcifEntityClassifications {
 /// other are a glycan, branched when it has several residues, with or
 /// without a PDB reader's provenance.
 ///
-/// Every entity instance is an asym of its own: each polymer of a chain,
-/// each glycan, each non-polymer residue, and a chain's waters together,
-/// split where author numbers repeat. Residues whose atoms the provenance
-/// gives a `label_asym_id` stay the asym the source names; a residue an edit
-/// added is an instance by the same rules, joining that asym only as part of
-/// its molecule, its sequence, or its water. A residue of a polymer residue
-/// class that states its place and that a chain break leaves alone stays in
-/// its chain's polymer asym. Asyms
-/// of one component are one non-polymer entity, however much of it they
-/// model; for a placeholder component such as `LIG` or `UNL`, only asyms of
-/// one chemistry (atoms, charges, hydrogens, and bonds) are. All waters are
-/// one entity; each polymer and branched asym is an entity of its own.
+/// Every entity instance is an asym of its own: each polymer of a chain, each
+/// glycan, each non-polymer residue, and a chain's waters together, split where
+/// author numbers repeat. Residues whose atoms the provenance gives a
+/// `label_asym_id` stay the asym the source names; a residue an edit added is
+/// an instance by the same rules, joining that asym only as part of its
+/// molecule, its sequence, or its water. A residue of a polymer residue class
+/// that states its place and that a chain break leaves alone stays in its
+/// chain's polymer asym. Asyms of one component are one non-polymer entity,
+/// however much of it they model; for a placeholder component such as `LIG` or
+/// `UNL`, only asyms of one chemistry (atoms, charges, hydrogens, and bonds)
+/// are. All waters are one entity; each polymer and branched asym is an entity
+/// of its own.
 ///
 /// Every hierarchy chain has asyms of its own, even when chains share a
 /// label, as the copies
@@ -310,12 +308,11 @@ impl MmcifEntityClassifications {
 /// one take the chain's asym ID, with a serial, `A-2`, `A-3`, where another
 /// chain states that ID, so chains never share a name they did not share.
 ///
-/// Reading the block back gives one chain per asym, labelled with its asym
-/// ID, and the same atoms in the same order, with the same residues and
-/// bonds ([`write`](crate::mmcif::write) says which may come back in another
-/// order); the chains
-/// under one author name hold the residues of the source chains under that
-/// name. The source hierarchy keeps its labels as appended; only the
+/// Reading the block back gives one chain per asym, labeled with its asym ID,
+/// and the same atoms in the same order, with the same residues and bonds
+/// ([`write`](crate::mmcif::write) says which may come back in another order);
+/// the chains under one author name hold the residues of the source chains
+/// under that name. The source hierarchy keeps its labels as appended; only the
 /// written asym IDs tell its chains apart.
 #[derive(Debug, Clone, Copy)]
 pub struct MmcifBlockSource<'a> {
@@ -352,13 +349,12 @@ pub enum MmcifEntities<'a> {
     /// The source entities and asyms of the provenance: one record for a
     /// structure block, one per geometry for a structure set block.
     ///
-    /// A source entity or asym may span several molecules; conflicting
-    /// source identity fails. An author-only source takes its author
-    /// identifiers as labels. Atoms
-    /// without provenance, such as those an edit added, join their residues;
-    /// a residue or molecule of such atoms alone is written as without
-    /// provenance, as an instance of the source entity of its component, or of
-    /// the source's water entity, where there is one.
+    /// A source entity or asym may span several molecules; conflicting source
+    /// identity fails. An author-only source takes its author identifiers as
+    /// labels. Atoms without provenance, such as those an edit added, join
+    /// their residues; a residue or molecule of such atoms alone is written as
+    /// without provenance, as an instance of the source entity of its
+    /// component, or of the source's water entity, where there is one.
     Provenance(&'a [StructureProvenance]),
 }
 
@@ -428,7 +424,8 @@ impl<'a> MmcifBlockSource<'a> {
     /// This source as a block of this name.
     ///
     /// The name of this block, after `data_`, overriding
-    /// [`MmcifWriteOptions::block_name`] and its numbering. Reading the file back gives the name as
+    /// [`MmcifWriteOptions::block_name`] and its numbering. Reading the file
+    /// back gives the name as
     /// [`MmcifBlock::name`](crate::mmcif::MmcifBlock::name).
     ///
     /// Blocks of one write must have different names, compared

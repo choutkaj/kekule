@@ -1,22 +1,21 @@
 //! Strict common-profile CHARMM/NAMD/OpenMM DCD trajectory I/O.
 //!
 //! [`DcdReader`] and [`IndexedDcdReader`] read 32-bit-record `CORD` files in
-//! either byte order, with optional unit cells and fixed atoms. They read
-//! every complete frame in the file, as VMD and MDAnalysis do, whatever
-//! frame count `NSET` the header declares; an indexed reader's open report
-//! notes a count that differs ([`TrajectoryOpenNote::DcdFrameCount`]).
-//! [`DcdWriter`]
-//! writes canonical all-atom files. DCD stores f32 coordinates in angstrom and
-//! one step per frame on the `ISTART`/`NSAVC` sequence; time is derived from
-//! the header `DELTA` only under an explicit [`DcdTimePolicy`]. The writer
-//! rejects frame state DCD cannot carry (velocities, forces, occupancies,
-//! B-factors, times under [`DcdTimePolicy::Absent`], cells without
+//! either byte order, with optional unit cells and fixed atoms. They read every
+//! complete frame in the file, as VMD and MDAnalysis do, whatever frame count
+//! `NSET` the header declares; an indexed reader's open report notes a count
+//! that differs ([`TrajectoryOpenNote::DcdFrameCount`]). [`DcdWriter`] writes
+//! canonical all-atom files. DCD stores f32 coordinates in angstrom and one
+//! step per frame on the `ISTART`/`NSAVC` sequence; time is derived from the
+//! header `DELTA` only under an explicit [`DcdTimePolicy`]. The writer rejects
+//! frame state DCD cannot carry (velocities, forces, occupancies, B-factors,
+//! times under [`DcdTimePolicy::Absent`], cells without
 //! [`DcdWriteOptions::unit_cells`], and properties) unless
 //! [`DcdWriteOptions::geometry_metadata`], [`DcdWriteOptions::cell`], and
-//! [`DcdWriteOptions::properties`] omit it, and reports what it leaves out
-//! in [`DcdWriter::report`]. Under [`FrameTimingPolicy::Number`] it numbers
-//! frames whose steps or times are missing or off the header's sequence, and
-//! reports the steps and times it replaced.
+//! [`DcdWriteOptions::properties`] omit it, and reports what it leaves out in
+//! [`DcdWriter::report`]. Under [`FrameTimingPolicy::Number`] it numbers frames
+//! whose steps or times are missing or off the header's sequence, and reports
+//! the steps and times it replaced.
 //!
 //! The scratch limit bounds the combined capacities of the coordinates, the
 //! record bytes, and the fixed-atom buffers.

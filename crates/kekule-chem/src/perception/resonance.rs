@@ -112,14 +112,13 @@ impl Default for ResonanceOptions {
 /// Installs resonance delocalization: which bonds resonance delocalizes, in
 /// connected groups.
 ///
-/// Perception moves each mobile formal charge of ±1 along
-/// simple paths of alternately raised and lowered bond orders to an atom that
-/// can carry the same kind of charge, and marks every bond of such a path.
-/// Aromatic bonds are left to aromaticity, so groups never contain them.
-/// Neutral push-pull systems such as amides stay localized. See
-/// `docs/resonance.md` for the rules. No contributor is enumerated. Only
-/// charged atoms start a search, so a neutral molecule costs one scan of its
-/// formal charges.
+/// Perception moves each mobile formal charge of ±1 along simple paths of
+/// alternately raised and lowered bond orders to an atom that can carry the
+/// same kind of charge, and marks every bond of such a path. Aromatic bonds are
+/// left to aromaticity, so groups never contain them. Neutral push-pull systems
+/// such as amides stay localized. See `docs/resonance.md` for the rules. No
+/// contributor is enumerated. Only charged atoms start a search, so a neutral
+/// molecule costs one scan of its formal charges.
 ///
 /// Success replaces resonance; failure leaves all state intact.
 ///
@@ -220,8 +219,9 @@ impl ResonanceContributor {
     }
 }
 
-/// Enumerated contributors bound by borrowing the exact source molecule.
-/// The source's represented chemistry, perception, properties and stereo are untouched.
+/// Enumerated contributors bound by borrowing the exact source molecule. The
+/// source's represented chemistry, perception, properties and stereo are
+/// untouched.
 #[derive(Debug)]
 pub struct ResonanceStructures<'a> {
     source: Perceived<'a>,
@@ -298,17 +298,18 @@ impl ResonanceStructures<'_> {
 ///
 /// Uses the default options; [`enumerate_resonance_with()`] takes others.
 ///
-/// Requires installed conjugation; contributors vary over its connected
-/// groups, prepared here. All five RDKit flags are supported. Graph-indexed structures preserve localized
-/// bond orders, even on aromatic atoms. This operation is never run by default
-/// perception. Resource exhaustion returns no partial result.
-/// At a contributor cutoff, exact ties use deterministic indexed ordering;
-/// the selected subset can differ from RDKit's platform-dependent tie ordering.
+/// Requires installed conjugation; contributors vary over its connected groups,
+/// prepared here. All five RDKit flags are supported. Graph-indexed structures
+/// preserve localized bond orders, even on aromatic atoms. This operation is
+/// never run by default perception. Resource exhaustion returns no partial
+/// result. At a contributor cutoff, exact ties use deterministic indexed
+/// ordering; the selected subset can differ from RDKit's platform-dependent tie
+/// ordering.
 ///
 /// # Errors
 ///
-/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
-/// topology. Otherwise:
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology. Otherwise:
 ///
 /// A [`ChemistryError`] of step
 /// [`ResonanceStructures`](PerceptionStep::ResonanceStructures):

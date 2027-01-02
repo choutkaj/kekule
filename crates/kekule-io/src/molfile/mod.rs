@@ -1,10 +1,9 @@
 //! Molfile reading and V2000/V3000 writing.
 //!
-//! [`read`] reads one Molfile as a
-//! [`MolfileRead`]: one geometry-bearing [`kekule_core::structure::Structure`]
-//! whose topology keeps the atom-block order, with the header, the source
-//! lines of atoms and bonds, and the issues. Writers reject chemistry that
-//! the selected Molfile version cannot represent.
+//! [`read`] reads one Molfile as a [`MolfileRead`]: one geometry-bearing
+//! [`kekule_core::structure::Structure`] whose topology keeps the atom-block
+//! order, with the header, the source lines of atoms and bonds, and the issues.
+//! Writers reject chemistry that the selected Molfile version cannot represent.
 //!
 //! ```
 //! use kekule::{molfile, smiles};

@@ -1,17 +1,15 @@
 //! Groupings of a structure set's geometries into clusters of similar
 //! structures: [`Clustering`].
 //!
-//! Every clustering function clusters the members of a set. With
-//! per-geometry log weights (`Option<&[Option<f64>]>`, one optional
-//! natural-log weight per geometry), the members are the geometries that
-//! have one, by increasing index; without, every geometry, each weighing the
-//! same. A
-//! [`DistanceMatrix`] is indexed by member position, the `i`th member; a
-//! [`Clustering`] is indexed by geometry, and geometries that are not
-//! members are in no cluster. Errors name geometry indices. Clustering
-//! never changes the set; each member is lent or read once and only its
-//! fitted atoms are kept. Log weights that do not fit the set fail with
-//! [`AnalysisErrorKind::Geometry`].
+//! Every clustering function clusters the members of a set. With per-geometry
+//! log weights (`Option<&[Option<f64>]>`, one optional natural-log weight per
+//! geometry), the members are the geometries that have one, by increasing
+//! index; without, every geometry, each weighing the same. A [`DistanceMatrix`]
+//! is indexed by member position, the `i`th member; a [`Clustering`] is indexed
+//! by geometry, and geometries that are not members are in no cluster. Errors
+//! name geometry indices. Clustering never changes the set; each member is lent
+//! or read once and only its fitted atoms are kept. Log weights that do not fit
+//! the set fail with [`AnalysisErrorKind::Geometry`].
 //!
 //! A clustering's populations are the exact sums of its members' weights
 //! ([`Clustering::log_populations`]), whatever the method.
@@ -34,12 +32,11 @@
 //! distance from every member to its nearest medoid, so heavy members
 //! attract medoids.
 //!
-//! [`cluster_by_radius`] is leader clustering on fitted RMSD
-//! and needs no matrix. With a
-//! [`SymmetricSelection`](crate::alignment::SymmetricSelection) and a small
-//! radius it merges rotamers, copies of one conformer that differ only by
-//! exchanged equivalent atoms, and the merged cluster's population counts
-//! their degeneracy:
+//! [`cluster_by_radius`] is leader clustering on fitted RMSD and needs no
+//! matrix. With a [`SymmetricSelection`](crate::alignment::SymmetricSelection)
+//! and a small radius it merges rotamers, copies of one conformer that differ
+//! only by exchanged equivalent atoms, and the merged cluster's population
+//! counts their degeneracy:
 //!
 //! ```
 //! use std::error::Error;

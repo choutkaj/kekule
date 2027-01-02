@@ -94,7 +94,7 @@ impl<'c> ResidueEvidence<'c> {
 
 impl AtomState {
     /// The implicit hydrogens readers fix on the atom, which has `explicit`
-    /// hydrogen neighbours, or `None` when valence gives them.
+    /// hydrogen neighbors, or `None` when valence gives them.
     pub(crate) fn fixed_hydrogens(&self, explicit: usize) -> Option<ImplicitHydrogens> {
         self.fixed.then(|| {
             let count = self.hydrogens.saturating_sub(explicit);
@@ -256,7 +256,7 @@ pub(crate) struct PolymerPlace<C, R> {
     pub(crate) residue: R,
 }
 
-/// The neighbours of a polymer residue along its chain.
+/// The neighbors of a polymer residue along its chain.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PolymerSides {
     /// Whether the chain has residues before and after it.
@@ -266,7 +266,7 @@ pub(crate) struct PolymerSides {
 }
 
 /// The pairs of residues readers take as adjacent along a chain, the
-/// earlier first, chain by chain. Positions count unmodelled residues, as
+/// earlier first, chain by chain. Positions count unmodeled residues, as
 /// mmCIF `label_seq_id` does, so only consecutive ones are adjacent.
 pub(crate) fn adjacent_residues<C: Ord + Copy, R: Copy>(
     places: &[PolymerPlace<C, R>],
@@ -283,8 +283,8 @@ pub(crate) fn adjacent_residues<C: Ord + Copy, R: Copy>(
 }
 
 /// What lies beside each residue at `places`. A chain whose sequence has a
-/// `length` continues to its ends. Without one, a residue modelled at the
-/// next position is a neighbour, and a break between two such residues is a
+/// `length` continues to its ends. Without one, a residue modeled at the
+/// next position is a neighbor, and a break between two such residues is a
 /// gap unless one of them shows a true end there: then it ends both.
 /// `true_ends` tells whether a residue shows one before and after it, or
 /// `None` for one without a template.

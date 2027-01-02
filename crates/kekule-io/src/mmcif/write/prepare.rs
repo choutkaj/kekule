@@ -822,7 +822,7 @@ fn sequence_lengths(
     lengths
 }
 
-/// The polymer entities whose last monomer is modelled, and whose linking
+/// The polymer entities whose last monomer is modeled, and whose linking
 /// atom to the next, a peptide's `C` or a nucleotide's `O3'`, has fixed
 /// hydrogens that readers do not fix again (`fixed`, by row): their
 /// sequence continues past it.
@@ -861,9 +861,9 @@ fn open_after(
 /// A polymer entity's ID and the components at each of its places.
 pub(super) type EntitySequence = (String, Vec<Vec<String>>);
 
-/// Each polymer entity's monomers: the modelled residues at each number, more
+/// Each polymer entity's monomers: the modeled residues at each number, more
 /// than one where the entity's asyms differ, the provenance's monomer where
-/// none is modelled, and `UNK` where neither is known.
+/// none is modeled, and `UNK` where neither is known.
 fn entity_sequences(
     rows: &[AtomRow],
     lengths: &BTreeMap<String, i32>,

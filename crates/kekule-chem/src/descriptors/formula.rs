@@ -106,12 +106,14 @@ impl fmt::Display for MolecularFormula {
 ///
 /// # Errors
 ///
-/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
-/// topology than the input's. Otherwise:
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology than the input's.
+/// Otherwise:
 ///
-/// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for an inferred count
-/// whose valence the perception lacks, and
-/// [`CountOverflow`](crate::diagnostics::ChemistryErrorKind::CountOverflow) when a count exceeds `u64`.
+/// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount)
+/// for an inferred count whose valence the perception lacks, and
+/// [`CountOverflow`](crate::diagnostics::ChemistryErrorKind::CountOverflow)
+/// when a count exceeds `u64`.
 pub fn molecular_formula<'a>(
     input: impl DescriptorInput<'a>,
     perception: &Perception,

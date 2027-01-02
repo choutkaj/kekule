@@ -67,13 +67,12 @@ pub struct CoordinateStereoMaterializationReport {
 
 /// Infers coordinate-derived stereo without changing the molecule.
 ///
-/// Only foci without a stereo element are inferred: an asserted center,
-/// double bond, or axis keeps its element, including an explicitly unknown
-/// configuration, so the result can be materialized as is. A configuration
-/// the others fix, as at the bridgeheads of a chiral
-/// bicyclo[2.2.2]octane-2,6-diol, is not inferred, as interpretation drops
-/// it. Asserted
-/// configurations the coordinates contradict are reported in
+/// Only foci without a stereo element are inferred: an asserted center, double
+/// bond, or axis keeps its element, including an explicitly unknown
+/// configuration, so the result can be materialized as is. A configuration the
+/// others fix, as at the bridgeheads of a chiral bicyclo[2.2.2]octane-2,6-diol,
+/// is not inferred, as interpretation drops it. Asserted configurations the
+/// coordinates contradict are reported in
 /// [`CoordinateStereoResult::disagreements`] rather than overridden.
 ///
 /// `options` selects whether axes are inferred. Asserted axes are compared
@@ -83,12 +82,13 @@ pub struct CoordinateStereoMaterializationReport {
 ///
 /// # Errors
 ///
-/// - [`ChemistryErrorKind::LengthMismatch`](crate::diagnostics::ChemistryErrorKind::LengthMismatch) when `positions` does
-///   not hold one position per atom.
-/// - [`ChemistryErrorKind::InvalidStereo`](crate::diagnostics::ChemistryErrorKind::InvalidStereo) when represented stereo fails
-///   stereo validation.
-/// - The errors of [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates) when perceiving a temporary
-///   copy or detecting candidates fails.
+/// - [`ChemistryErrorKind::LengthMismatch`](crate::diagnostics::ChemistryErrorKind::LengthMismatch)
+///   when `positions` does not hold one position per atom.
+/// - [`ChemistryErrorKind::InvalidStereo`](crate::diagnostics::ChemistryErrorKind::InvalidStereo)
+///   when represented stereo fails stereo validation.
+/// - The errors of
+///   [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates)
+///   when perceiving a temporary copy or detecting candidates fails.
 pub fn infer_coordinate_stereo(
     mol: &Topology,
     positions: &Positions,
@@ -180,10 +180,12 @@ fn without_dependent_configurations(
 /// # Errors
 ///
 /// The errors of [`infer_coordinate_stereo`];
-/// [`ChemistryErrorKind::Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when an inferred element cannot be
-/// added; [`ChemistryErrorKind::InvalidStereo`](crate::diagnostics::ChemistryErrorKind::InvalidStereo) when the result fails stereo
-/// validation; and [`ChemistryErrorKind::Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when the topology with
-/// it cannot be finished.
+/// [`ChemistryErrorKind::Edit`](crate::diagnostics::ChemistryErrorKind::Edit)
+/// when an inferred element cannot be added;
+/// [`ChemistryErrorKind::InvalidStereo`](crate::diagnostics::ChemistryErrorKind::InvalidStereo)
+/// when the result fails stereo validation; and
+/// [`ChemistryErrorKind::Edit`](crate::diagnostics::ChemistryErrorKind::Edit)
+/// when the topology with it cannot be finished.
 pub fn materialize_coordinate_stereo(
     molecule: &Topology,
     positions: &Positions,

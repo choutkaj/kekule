@@ -101,8 +101,10 @@ impl<R: PropertyRow> PropertyTable<R> {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when `row` is outside the table, and
-    /// [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) when it is a deleted entity's.
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// when `row` is outside the table, and
+    /// [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow)
+    /// when it is a deleted entity's.
     pub fn row_has_data(&self, row: R) -> Result<bool, EditError> {
         let index = row.row();
         self.check_live(index)?;
@@ -128,9 +130,10 @@ impl<R: PropertyRow> PropertyTable<R> {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when `row` is outside the table, even
-    /// when the key is absent, and [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) when it is a
-    /// deleted entity's.
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// when `row` is outside the table, even when the key is absent, and
+    /// [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow)
+    /// when it is a deleted entity's.
     pub fn value_ref(&self, key: &str, row: R) -> Result<Option<PropertyValueRef<'_>>, EditError> {
         self.cell(key, row.row())
     }
@@ -496,12 +499,14 @@ impl<'a, R: PropertyRow> PropertyTableMut<'a, R> {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when the column length differs from
-    /// the number of rows, [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a NaN or
-    /// infinite real value, [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch) when an existing
-    /// column under `key` has another type, and
-    /// [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) when a value lands in a deleted entity's
-    /// row.
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// when the column length differs from the number of rows,
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for a NaN or infinite real value,
+    /// [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch)
+    /// when an existing column under `key` has another type, and
+    /// [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow)
+    /// when a value lands in a deleted entity's row.
     pub fn insert(
         &mut self,
         key: impl Into<String>,
@@ -526,11 +531,14 @@ impl<'a, R: PropertyRow> PropertyTableMut<'a, R> {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when `row` is outside the table,
-    /// [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) for a value in a deleted entity's row,
-    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a NaN or infinite real value, and
-    /// [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch) when the existing column has
-    /// another type.
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// when `row` is outside the table,
+    /// [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow)
+    /// for a value in a deleted entity's row,
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for a NaN or infinite real value, and
+    /// [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch)
+    /// when the existing column has another type.
     pub fn set_value(
         &mut self,
         key: impl Into<String>,

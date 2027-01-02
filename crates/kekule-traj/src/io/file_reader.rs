@@ -274,10 +274,9 @@ impl IndexedFileTrajectoryReader {
         &self.metadata
     }
 
-    /// Exports the frame offsets, times, and steps with the fingerprint of
-    /// the indexed bytes, for
-    /// [`TrajectoryOpenOptions::frame_index`]. The
-    /// index shares the reader's offsets until either changes them.
+    /// Exports the frame offsets, times, and steps with the fingerprint of the
+    /// indexed bytes, for [`TrajectoryOpenOptions::frame_index`]. The index
+    /// shares the reader's offsets until either changes them.
     pub fn to_frame_index(&self) -> TrajectoryFrameIndex {
         TrajectoryFrameIndex::new(
             self.metadata.format,
@@ -421,13 +420,12 @@ impl IndexedFileTrajectoryReader {
     /// The file must still begin with the indexed bytes, as a file that only
     /// grew by appending does; the frame-count fields of a DCD header, which
     /// writers update as they append, are not compared (see
-    /// [`TrajectoryFileFingerprint`]). The indexed frames are not read
-    /// again: the scan starts after the last of them, and verifies every new
-    /// frame as opening does. Under [`TrajectoryOpenOptions::growing`] a
-    /// final frame still being written stays pending
-    /// ([`Self::pending_byte_count`]) until a later refresh; otherwise a
-    /// partial frame is an error. Sequential reads resume
-    /// where they stopped and continue into the new frames, and
+    /// [`TrajectoryFileFingerprint`]). The indexed frames are not read again:
+    /// the scan starts after the last of them, and verifies every new frame as
+    /// opening does. Under [`TrajectoryOpenOptions::growing`] a final frame
+    /// still being written stays pending ([`Self::pending_byte_count`]) until a
+    /// later refresh; otherwise a partial frame is an error. Sequential reads
+    /// resume where they stopped and continue into the new frames, and
     /// [`Self::to_frame_index`] then exports them too.
     ///
     /// A refresh reads the file the path names when it runs: a file moved
@@ -709,7 +707,8 @@ pub fn read_structure_set_with(
     Ok(set)
 }
 
-/// Opens one fast sequential path-backed trajectory reader without loading all frames.
+/// Opens one fast sequential path-backed trajectory reader without loading all
+/// frames.
 ///
 /// Uses the default options; [`open_trajectory_with()`] takes others.
 ///

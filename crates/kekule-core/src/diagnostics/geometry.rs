@@ -69,7 +69,7 @@ pub enum GeometryErrorKind {
     NonstandardOrientation,
     /// The rotation matrix is not orthonormal with determinant +1.
     NonRigidRotation,
-    /// Ranking a bond's neighbours to choose dihedral reference atoms failed;
+    /// Ranking a bond's neighbors to choose dihedral reference atoms failed;
     /// see the source.
     Ranking {
         /// The central bond.
@@ -306,7 +306,7 @@ impl GeometryError {
         )
     }
 
-    /// Ranking the neighbours of `bond` failed with `source`.
+    /// Ranking the neighbors of `bond` failed with `source`.
     #[doc(hidden)]
     pub fn ranking(bond: BondIndex, source: impl Error + Send + Sync + 'static) -> Self {
         Self::new(

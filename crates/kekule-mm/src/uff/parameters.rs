@@ -119,10 +119,9 @@ impl UffTorsion {
     }
 }
 
-/// An inversion (out-of-plane) term,
-/// `k * (C0 + C1 cos(omega) + C2 cos(2 omega))`, where `omega` is the angle
-/// between the bond from the central (second) atom to the fourth atom and the
-/// plane of the first three atoms.
+/// An inversion (out-of-plane) term, `k * (C0 + C1 cos(omega) + C2 cos(2
+/// omega))`, where `omega` is the angle between the bond from the central
+/// (second) atom to the fourth atom and the plane of the first three atoms.
 ///
 /// Each trigonal center has three inversion terms, one per atom leaving the
 /// plane of the other two.
@@ -152,14 +151,13 @@ impl UffInversion {
 
 /// A complete UFF parameterization of one topology snapshot.
 ///
-/// Every pair of atoms that is not [excluded](Self::excluded_pairs)
-/// interacts through the Lennard-Jones potential
-/// `D * ((x / r)^12 - 2 (x / r)^6)`, where `x` and `D` are the geometric means
-/// of the two atom types' [distances](UffAtomType::vdw_distance) and
-/// [depths](UffAtomType::vdw_depth). Pairs in different molecules interact
-/// too. As in RDKit, a pair farther apart than `10 x` contributes
-/// nothing, so the energy steps by about `2e-6 D` at that distance. UFF here
-/// has no electrostatics.
+/// Every pair of atoms that is not [excluded](Self::excluded_pairs) interacts
+/// through the Lennard-Jones potential `D * ((x / r)^12 - 2 (x / r)^6)`, where
+/// `x` and `D` are the geometric means of the two atom types'
+/// [distances](UffAtomType::vdw_distance) and [depths](UffAtomType::vdw_depth).
+/// Pairs in different molecules interact too. As in RDKit, a pair farther apart
+/// than `10 x` contributes nothing, so the energy steps by about `2e-6 D` at
+/// that distance. UFF here has no electrostatics.
 #[derive(Debug, Clone)]
 pub struct UffParameters {
     pub(crate) topology: Arc<Topology>,

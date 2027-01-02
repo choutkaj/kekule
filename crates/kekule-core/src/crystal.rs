@@ -3,7 +3,7 @@
 //!
 //! A crystal structure states one asymmetric unit; the crystal is that unit
 //! under every space-group operation and whole-cell translation. A model's
-//! neighbours across a crystal contact are atoms of those other copies: its
+//! neighbors across a crystal contact are atoms of those other copies: its
 //! symmetry mates.
 //!
 //! ```
@@ -60,10 +60,9 @@
 //!
 //! [`SpaceGroup::from_name`] reads the Hermann-Mauguin symbol of every
 //! tabulated setting of the 230 space groups, 527 settings, and the five
-//! further settings the archive uses (`C 1 21 1`, `I 1 21 1`,
-//! `P 21 21 2 A`, `C 4 21 2`, `F 4 2 2`). Spaces, letter case, parentheses
-//! and underscores do not matter. Beyond the full symbols, such as
-//! `P 1 21 1`, it reads:
+//! further settings the archive uses (`C 1 21 1`, `I 1 21 1`, `P 21 21 2 A`, `C
+//! 4 21 2`, `F 4 2 2`). Spaces, letter case, parentheses and underscores do not
+//! matter. Beyond the full symbols, such as `P 1 21 1`, it reads:
 //!
 //! - the short monoclinic symbols for unique axis b, `P 21` and `C 2/c`;
 //! - `:H` and `:R` for hexagonal and rhombohedral axes, and the archive's
@@ -84,7 +83,7 @@
 //! copy is searched only when the box of its atoms reaches the structure's.
 //! The result does not depend on thread count. An atom on a special
 //! position, whose copy lies within 0.5 Å of itself, is one atom and not its
-//! own neighbour; [`SymmetryMates::special_positions`] lists these.
+//! own neighbor; [`SymmetryMates::special_positions`] lists these.
 //! [`SymmetryMates::to_structure`] builds the structure and its mates'
 //! residues as one structure, for perception across the contact.
 //!
