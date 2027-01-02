@@ -4,16 +4,13 @@
 //! externally supplied data using tools/trajectory-reference/export_periodic.py.
 //! This is a scientific development check, not a routine CI or release gate.
 
-use kekule::structure::periodic::{self, MoleculeImager};
+use kekule::structure::periodic::{self, FrameUnwrapper, MoleculeImager};
 use kekule::structure::StructureSet;
 use kekule::{
     molecule::{Atom, BondOrder, Element},
     topology::{AtomSelection, Topology, TopologyEditor},
 };
-use kekule_traj::{
-    io::read_structure_set,
-    periodic::{unwrap_trajectory, TrajectoryUnwrapper},
-};
+use kekule_traj::io::read_structure_set;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{error::Error, fs, io::Read, path::Path, sync::Arc};
@@ -152,9 +149,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut imaged = source.clone();
     periodic::image_molecules(&mut imaged, &anchors)?;
     let mut unwrapped = source.clone();
-    unwrap_trajectory(&mut unwrapped)?;
+    periodic::unwrap_frames(&mut unwrapped)?;
     let imager = MoleculeImager::new(topology.clone());
-    let mut unwrapper = TrajectoryUnwrapper::new(topology.clone());
+    let mut unwrapper = FrameUnwrapper::new(topology.clone());
     for (index, frame) in source.iter().enumerate() {
         let expected = whole.get(index).unwrap();
         let mut buffer = frame.geometry().clone();

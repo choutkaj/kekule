@@ -39,7 +39,7 @@ owner, the vocabulary, or a rule below.
 | `kekule-analysis` | Work on coordinates: building (placement, hydrogens, solvent and ion boxes, assemblies), alignment and RMSD, sequence alignment, clustering, DSSP, interactions, structure validation, the selection language | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule-native` | The native format, format detection, which names every format and reads the native format's magic, and reading or writing a structure file by its name | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule` | Re-exports the crates above under one path per module, and `prelude` | the crates above |
-| `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, unwrapping | `kekule-core`, `kekule-chem`, `kekule-io` |
+| `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule-potentials` | The potential contract and geometry optimization | `kekule-core` |
 | `kekule-mm` | Molecular-mechanics systems and the force fields that lower to them (OpenFF, UFF) | `kekule-core`, `kekule-chem`, `kekule-potentials` |
 | `kekule-solvation` | Implicit-solvent potentials (ALPB, GBSA) | `kekule-core`, `kekule-chem`, `kekule-potentials` |
@@ -398,8 +398,11 @@ position per atom, and one entry per atom in every per-atom column it has. A
 periodic cell spans three vectors from its origin. A rigid motion of a whole
 geometry moves its cell with it. Cartesian measurements never apply periodic
 imaging implicitly. Periodic kernels (fractional coordinates, wrapping,
-centering, making molecules whole) are explicit operations in `kekule-core`;
-`kekule-traj` owns only the ones that need frame order.
+centering, making molecules whole, unwrapping through time) are explicit
+operations in `kekule-core`. Unwrapping reads the geometries of a set, or the
+frames a caller numbers, in time order: it keeps each atom's image continuous
+from one frame to the next, needs consecutive frames, and expects molecules
+made whole first.
 
 `Structure` pairs an `Arc<Topology>` with one geometry and checks the atom
 count when built. `StructureView<'a>` borrows a topology and a geometry, so
@@ -535,9 +538,7 @@ and identifies content by a `TrajectoryFileFingerprint`.
 
 A trajectory has one fixed topology. Frame selection never renumbers stored
 times or steps. Codecs never invent frame state, except times and steps
-numbered under an explicit policy, which they report. Unwrapping keeps
-temporal state across frames, needs ordered frames, and acts on whole
-molecules.
+numbered under an explicit policy, which they report.
 
 ## Companion crates
 

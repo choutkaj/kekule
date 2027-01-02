@@ -13,7 +13,6 @@ use kekule::alignment::{rmsd, superpose, Geometries};
 use kekule::structure::periodic;
 use kekule::{mmcif, topology::AtomSelection};
 use kekule_traj::io::{read_structure_set, write_structure_set};
-use kekule_traj::periodic::unwrap_trajectory;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args_os().skip(1);
@@ -72,7 +71,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         periodic::make_molecules_whole(&mut trajectory)?;
     }
     if unwrap {
-        unwrap_trajectory(&mut trajectory)?;
+        periodic::unwrap_frames(&mut trajectory)?;
     }
     if stride != 1 {
         trajectory = trajectory.select((0..trajectory.len()).step_by(stride))?;

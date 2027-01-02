@@ -1,5 +1,5 @@
-//! Making molecules whole, imaging them around anchors, and imaging them
-//! onto a reference, over periodic cells.
+//! Making molecules whole, imaging them around anchors, imaging them onto a
+//! reference, and unwrapping them through time, over periodic cells.
 //!
 //! These operations change positions only, in place. The shared topology, cells,
 //! velocities, forces, times, steps, and all properties are retained.
@@ -19,9 +19,12 @@
 //! [`image_structure_onto`] apply the same operations to one [`Structure`],
 //! and [`MoleculeImager`] to one [`Geometry`] at a time, such as a streamed
 //! frame. All of them share one plan and fail with a
-//! [`GeometryError`](crate::diagnostics::GeometryError). Unwrapping through
-//! time, which needs frame order, belongs to trajectories (the `kekule-traj`
-//! crate).
+//! [`GeometryError`](crate::diagnostics::GeometryError).
+//!
+//! [`unwrap_frames`] unwraps a set through time and [`FrameUnwrapper`] one
+//! geometry at a time. They read the set order, or the caller's frame
+//! indices, as frame order, and keep each atom's image continuous from one
+//! frame to the next. Make molecules whole before unwrapping them.
 //!
 //! # Examples
 //!
@@ -53,11 +56,13 @@
 
 mod imaging;
 mod plan;
+mod unwrapping;
 
 pub use imaging::{
     image_molecules, image_onto, image_structure, image_structure_onto, make_molecules_whole,
     make_structure_whole, MoleculeImager,
 };
+pub use unwrapping::{unwrap_frames, FrameUnwrapper};
 
 #[cfg(doc)]
 use crate::structure::{Geometry, Structure, StructureSet};

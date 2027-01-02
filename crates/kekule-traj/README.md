@@ -7,8 +7,8 @@ frame, and writers that take structure views. An `IndexedTrajectory` verifies
 and indexes a file for random access from any thread, follows a file that
 grows by appending, and loads chosen frames into a `StructureSet`. A
 `TrajectoryFileFingerprint` identifies a file's content for hosts that store
-it. `kekule_traj::periodic` unwraps molecules through time; making them whole
-and imaging them is `kekule::structure::periodic`.
+it. Making molecules whole, imaging them and unwrapping them through time are
+in `kekule::structure::periodic`.
 
 ## Installation
 

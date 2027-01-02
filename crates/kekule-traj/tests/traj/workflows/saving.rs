@@ -485,7 +485,6 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     use kekule_traj::io::{
         create_trajectory_writer_with, open_trajectory, trr::TRR_LAMBDA_PROPERTY,
     };
-    use kekule_traj::periodic::{unwrap_trajectory, TrajectoryUnwrapper};
     use kekule_traj::{TrajectoryReader, TrajectoryWriter};
     let directory = Directory::new();
     let topology = topology(&["O", "H", "H"], &[(0, 1), (0, 2)]);
@@ -535,7 +534,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     let atoms = AtomSelection::all(topology.clone());
     let mut expected = loaded;
     periodic::make_molecules_whole(&mut expected).unwrap();
-    unwrap_trajectory(&mut expected).unwrap();
+    periodic::unwrap_frames(&mut expected).unwrap();
     superpose(&mut expected, 0, &atoms).unwrap();
     // The fixture's water is whole in the 2 nm cell and moves by less than
     // half a cell, so making it whole and unwrapping keep it; each of its
@@ -577,7 +576,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     let mut reader = open_trajectory(&input, topology.clone()).unwrap();
     let mut frame = Geometry::default();
     let imager = MoleculeImager::new(topology.clone());
-    let mut unwrapper = TrajectoryUnwrapper::new(topology.clone());
+    let mut unwrapper = periodic::FrameUnwrapper::new(topology.clone());
     assert!(reader.read_next(&mut frame).unwrap());
     imager.make_whole(0, &mut frame).unwrap();
     unwrapper.unwrap(0, &mut frame).unwrap();

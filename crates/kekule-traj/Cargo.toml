@@ -10,7 +10,7 @@ license.workspace = true
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
-description = "Trajectory codecs (DCD, TRR, XTC, XYZ), streaming, indexed trajectories, and unwrapping for Kekule structures."
+description = "Trajectory codecs (DCD, TRR, XTC, XYZ), streaming, and indexed trajectories for Kekule structures."
 publish = true
 # Integration tests (tests/) are not shipped.
 include = [

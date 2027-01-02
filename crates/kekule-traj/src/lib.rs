@@ -5,8 +5,8 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(rustdoc::broken_intra_doc_links)]
 
-//! Trajectory file codecs, streaming readers and writers, indexed
-//! trajectories, and unwrapping through time.
+//! Trajectory file codecs, streaming readers and writers, and indexed
+//! trajectories.
 //!
 //! A trajectory has one fixed topology: file atom `i` is topology atom `i`. A
 //! loaded trajectory is a
@@ -26,9 +26,10 @@
 //! - [`IndexedTrajectory`] verifies and indexes a file for random access
 //!   from any thread, follows a file that grows by appending, and loads
 //!   chosen frames into a set.
-//! - [`periodic`] unwraps molecules in time, on a set or frame by frame;
-//!   making them whole and imaging them is
-//!   [`kekule::structure::periodic`](kekule_core::structure::periodic).
+//!
+//! Making molecules whole, imaging them and unwrapping them through time, on
+//! a set or frame by frame, are
+//! [`kekule::structure::periodic`](kekule_core::structure::periodic).
 //!
 //! Operations on many geometries take a set; out-of-core callers loop over
 //! frames and call the single-geometry operation or feed an accumulator:
@@ -55,7 +56,6 @@
 mod trajectory;
 
 pub mod io;
-pub mod periodic;
 
 pub use io::indexed_trajectory::IndexedTrajectory;
 pub use trajectory::{

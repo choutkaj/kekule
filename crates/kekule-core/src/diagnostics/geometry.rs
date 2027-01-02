@@ -97,6 +97,34 @@ pub enum GeometryErrorKind {
     /// Valid positions could not be published into the destination; see the
     /// source.
     Publication,
+    /// Unwrapping needs consecutive frame indices.
+    NonSequentialFrame {
+        /// The previously unwrapped frame index.
+        previous: usize,
+        /// The frame index that does not follow it.
+        frame: usize,
+    },
+    /// A frame's time is earlier than an earlier frame's, across frames
+    /// without a time.
+    NonMonotonicTime {
+        /// The frame index whose time decreases.
+        frame: usize,
+    },
+    /// The periodic axes of the cell change between unwrapped frames.
+    PeriodicAxesChanged {
+        /// The frame index whose axes differ.
+        frame: usize,
+    },
+    /// An atom moves exactly half a cell between frames, so its image in
+    /// time is ambiguous.
+    AmbiguousDisplacement {
+        /// The frame index.
+        frame: usize,
+        /// The atom whose displacement is ambiguous.
+        atom: AtomIndex,
+        /// The cell axis (0, 1 or 2) of the ambiguity.
+        axis: usize,
+    },
     /// An atom selection is invalid; see the source.
     InvalidSelection,
     /// A statistic was finished before any observation.
@@ -418,8 +446,7 @@ impl GeometryError {
     // Periodic imaging.
 
     /// Frame `frame` has no periodic cell.
-    #[doc(hidden)]
-    pub fn missing_cell(frame: usize) -> Self {
+    pub(crate) fn missing_cell(frame: usize) -> Self {
         Self::new(
             GeometryErrorKind::MissingCell { frame },
             format!("Frame {frame} has no periodic cell."),
@@ -476,13 +503,49 @@ impl GeometryError {
     }
 
     /// The periodic coordinates could not be published, for `source`.
-    #[doc(hidden)]
-    pub fn publication(source: impl Error + Send + Sync + 'static) -> Self {
+    pub(crate) fn publication(source: impl Error + Send + Sync + 'static) -> Self {
         Self::new(
             GeometryErrorKind::Publication,
             "Cannot publish the periodic coordinates.",
         )
         .with_source(source)
+    }
+
+    // Unwrapping through time.
+
+    /// Frame `frame` does not follow frame `previous`.
+    pub(crate) fn non_sequential_frame(previous: usize, frame: usize) -> Self {
+        Self::new(
+            GeometryErrorKind::NonSequentialFrame { previous, frame },
+            format!("Frame {frame} does not follow frame {previous}."),
+        )
+    }
+
+    /// The time decreases at frame `frame`.
+    pub(crate) fn non_monotonic_time(frame: usize) -> Self {
+        Self::new(
+            GeometryErrorKind::NonMonotonicTime { frame },
+            format!("Time decreases at frame {frame}."),
+        )
+    }
+
+    /// The periodic axes change at frame `frame`.
+    pub(crate) fn periodic_axes_changed(frame: usize) -> Self {
+        Self::new(
+            GeometryErrorKind::PeriodicAxesChanged { frame },
+            format!("The periodic axes change at frame {frame}."),
+        )
+    }
+
+    /// `atom` moves half a cell along `axis` into frame `frame`.
+    pub(crate) fn ambiguous_displacement(frame: usize, atom: AtomIndex, axis: usize) -> Self {
+        let axis_name = ["a", "b", "c"].get(axis).copied().unwrap_or("?");
+        Self::new(
+            GeometryErrorKind::AmbiguousDisplacement { frame, atom, axis },
+            format!(
+                "The displacement of {atom} along cell axis {axis_name} in frame {frame} is half a cell. Its image is ambiguous."
+            ),
+        )
     }
 
     // Weighted observation.
