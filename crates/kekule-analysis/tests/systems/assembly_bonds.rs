@@ -6,7 +6,7 @@ use kekule_core::stereo::{
     AxisOrientation, AxisStereo, StereoCarrier, StereoElement, StereoElementKind,
 };
 use kekule_core::structure::Structure;
-use kekule_io::formats::StructureInterpretation;
+use kekule_io::interpretation::StructureInterpretation;
 use kekule_io::mmcif;
 
 /// A cysteine without `HG`, as the dictionary's ideal `CYS` places it.

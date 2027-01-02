@@ -2,7 +2,7 @@
 //! bonds within them.
 
 use kekule_core::molecule::BondOrder;
-use kekule_io::formats::{
+use kekule_io::interpretation::{
     BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretation,
 };
 use kekule_io::mmcif;

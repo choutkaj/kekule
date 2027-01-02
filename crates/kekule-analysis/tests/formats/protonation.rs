@@ -8,7 +8,7 @@ use kekule_core::molecule::BondOrder;
 use kekule_core::structure::Structure;
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
 use kekule_io::components::{ComponentBondOrder, ComponentLibrary};
-use kekule_io::formats::{
+use kekule_io::interpretation::{
     BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretation,
 };
 use kekule_io::mmcif;
@@ -1415,12 +1415,12 @@ fn writers_take_the_component_library_readers_use() {
     for row in &mut rows {
         row.component = "XAL".to_owned();
     }
-    let options = kekule_io::formats::StructureInterpretOptions {
-        connectivity: kekule_io::formats::ConnectivityOptions {
+    let options = kekule_io::interpretation::StructureInterpretOptions {
+        connectivity: kekule_io::interpretation::ConnectivityOptions {
             components: Some(library.clone()),
-            ..kekule_io::formats::ConnectivityOptions::default()
+            ..kekule_io::interpretation::ConnectivityOptions::default()
         },
-        ..kekule_io::formats::StructureInterpretOptions::default()
+        ..kekule_io::interpretation::StructureInterpretOptions::default()
     };
     let result = mmcif::parse(&block(&rows, ""))
         .unwrap()
@@ -1701,12 +1701,12 @@ fn a_base_whose_neutral_form_has_no_hydrogen_there_is_neutral_without_it() {
     for row in &mut rows {
         row.component = "XHS".to_owned();
     }
-    let options = kekule_io::formats::StructureInterpretOptions {
-        connectivity: kekule_io::formats::ConnectivityOptions {
+    let options = kekule_io::interpretation::StructureInterpretOptions {
+        connectivity: kekule_io::interpretation::ConnectivityOptions {
             components: Some(library),
-            ..kekule_io::formats::ConnectivityOptions::default()
+            ..kekule_io::interpretation::ConnectivityOptions::default()
         },
-        ..kekule_io::formats::StructureInterpretOptions::default()
+        ..kekule_io::interpretation::StructureInterpretOptions::default()
     };
     let result = mmcif::parse(&block(&rows, ""))
         .unwrap()
@@ -2619,12 +2619,12 @@ fn an_amidine_with_one_hydrogen_more_is_the_cation() {
     for row in &mut rows {
         row.component = "XRG".to_owned();
     }
-    let options = kekule_io::formats::StructureInterpretOptions {
-        connectivity: kekule_io::formats::ConnectivityOptions {
+    let options = kekule_io::interpretation::StructureInterpretOptions {
+        connectivity: kekule_io::interpretation::ConnectivityOptions {
             components: Some(std::sync::Arc::new(library)),
-            ..kekule_io::formats::ConnectivityOptions::default()
+            ..kekule_io::interpretation::ConnectivityOptions::default()
         },
-        ..kekule_io::formats::StructureInterpretOptions::default()
+        ..kekule_io::interpretation::StructureInterpretOptions::default()
     };
     let result = mmcif::parse(&block(&rows, ""))
         .unwrap()

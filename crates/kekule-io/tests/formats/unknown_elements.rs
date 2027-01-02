@@ -1,7 +1,7 @@
 //! Atoms the wwPDB marks with the element symbol `X`.
 
 use kekule_core::diagnostics::Severity;
-use kekule_io::formats::{
+use kekule_io::interpretation::{
     StructureInterpretOptions, StructureInterpretation, StructureSetInterpretOptions,
     UnknownElementPolicy,
 };

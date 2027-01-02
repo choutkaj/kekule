@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::super::atom_site::{required, row_error, AtomRow};
 use crate::mmcif::cif::MmcifBlock;
 
-pub(in crate::formats::macromolecular) fn conformations(
+pub(in crate::interpretation) fn conformations(
     block: &MmcifBlock,
     rows: &[AtomRow],
 ) -> Result<BTreeMap<String, BTreeSet<String>>, FormatError> {

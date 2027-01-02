@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use kekule_chem::smiles;
 use kekule_core::diagnostics::DiagnosticKind;
 use kekule_core::structure::StructureSet;
+use kekule_io::formats::NATIVE_FILE_EXTENSION;
 use kekule_native::native::{
-    self, NativeInspection, NativeInspectionEnd, NativeKind, NativeSource, NATIVE_FILE_EXTENSION,
-    NATIVE_FORMAT_VERSION,
+    self, NativeInspection, NativeInspectionEnd, NativeKind, NativeSource, NATIVE_FORMAT_VERSION,
 };
 
 use super::native_versions::{directory, generations, newest, resealed};

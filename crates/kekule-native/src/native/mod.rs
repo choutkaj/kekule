@@ -32,10 +32,11 @@
 //! `docs/native-format.md`.
 //!
 //! A file in the native format ends in `.kekule`
-//! ([`NATIVE_FILE_EXTENSION`]). [`native::inspect`](crate::native::inspect)
-//! lists a file's header, chunks, and checksum without decoding its object,
-//! also for files this Kekule does not read, and names the Kekule version
-//! that wrote it; the `native_inspect` example prints it.
+//! ([`formats::NATIVE_FILE_EXTENSION`](kekule_io::formats::NATIVE_FILE_EXTENSION)).
+//! [`native::inspect`](crate::native::inspect) lists a file's header, chunks,
+//! and checksum without decoding its object, also for files this Kekule does
+//! not read, and names the Kekule version that wrote it; the `native_inspect`
+//! example prints it.
 //!
 //! ```
 //! use kekule::native;
@@ -69,7 +70,8 @@ mod restore;
 use kekule_core::diagnostics::{DiagnosticKind, Format, FormatError};
 use kekule_core::structure::{MultiTopologySet, Structure, StructureSet};
 use kekule_core::topology::Topology;
-use kekule_io::formats::{StructureInterpretation, StructureSetInterpretation};
+pub(crate) use kekule_io::formats::NATIVE_MAGIC;
+use kekule_io::interpretation::{StructureInterpretation, StructureSetInterpretation};
 use kekule_io::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
 
 pub(crate) use decode::read_native;
@@ -78,16 +80,6 @@ pub use error::{NativeKind, NativeReadErrorKind};
 pub(crate) use inspect::inspect_native;
 pub use inspect::{NativeChunkSummary, NativeInspection, NativeInspectionEnd};
 pub use objects::NativeObjects;
-
-/// The file name extension of a file in the native format, without its dot.
-/// Readers identify the format by its first bytes, not by the name.
-pub const NATIVE_FILE_EXTENSION: &str = "kekule";
-
-/// The eight bytes every native input starts with.
-///
-/// The non-ASCII first byte and the CR LF, EOF, and LF bytes detect
-/// text-mode transfer damage, as in PNG.
-pub(crate) const NATIVE_MAGIC: [u8; 8] = [0x8B, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
 
 /// The magic of the pre-release native format, which is no longer read.
 const PRE_RELEASE_MAGIC: [u8; 8] = [0x89, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];

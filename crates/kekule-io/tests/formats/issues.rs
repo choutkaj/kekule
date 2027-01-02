@@ -5,7 +5,7 @@ use crate::support::issue_containing;
 use kekule_chem::smiles;
 use kekule_core::diagnostics::{Severity, SourceLocation};
 use kekule_core::topology::AtomIndex;
-use kekule_io::formats::{ModelSelection, StructureInterpretOptions};
+use kekule_io::interpretation::{ModelSelection, StructureInterpretOptions};
 use kekule_io::mmcif;
 
 // Synthetic coordinate examples are focused unit regressions, not benchmarks.

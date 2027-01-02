@@ -26,7 +26,7 @@ use kekule_core::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule_core::topology::AtomIndex;
 use kekule_core::topology::TopologyEditor;
 
-use crate::formats::macromolecular as raw;
+use crate::interpretation as raw;
 
 use super::atom_site::{optional, required, required_i32, row_error};
 use super::build::graph_error;

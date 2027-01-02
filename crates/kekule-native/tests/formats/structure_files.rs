@@ -2,9 +2,8 @@
 
 use std::path::PathBuf;
 
-use kekule_native::formats::{
-    read_structure, write_structure, StructureFileErrorKind, StructureFormat,
-};
+use kekule_io::formats::StructureFormat;
+use kekule_native::files::{read_structure, write_structure, StructureFileErrorKind};
 
 use crate::support::fixture;
 

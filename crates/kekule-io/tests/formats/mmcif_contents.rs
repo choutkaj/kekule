@@ -12,7 +12,7 @@ use kekule_core::math::Point3;
 use kekule_core::molecule::{Atom, BondOrder, Element};
 use kekule_core::properties::PropertyColumn;
 use kekule_core::structure::Structure;
-use kekule_io::formats::{AltLocPolicy, ModelSelection, StructureInterpretOptions};
+use kekule_io::interpretation::{AltLocPolicy, ModelSelection, StructureInterpretOptions};
 use kekule_io::mmcif::{self, MmcifEntityClassifications, MmcifParseOptions, MmcifWriteOptions};
 use kekule_io::provenance::EntityKind;
 
@@ -331,7 +331,7 @@ fn connection_input(atom_sites: &str, tags: &str, values: &str) -> String {
 }
 
 fn connection_atom(
-    interpretation: &kekule_io::formats::StructureInterpretation,
+    interpretation: &kekule_io::interpretation::StructureInterpretation,
     atom_name: &str,
     label_seq_id: Option<i32>,
     insertion_code: Option<&str>,
@@ -355,7 +355,7 @@ fn connection_atom(
 }
 
 fn assert_declared_bond(
-    interpretation: &kekule_io::formats::StructureInterpretation,
+    interpretation: &kekule_io::interpretation::StructureInterpretation,
     left: kekule_core::topology::AtomIndex,
     right: kekule_core::topology::AtomIndex,
     order: BondOrder,
@@ -681,7 +681,7 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
     assert_eq!(structure.topology().bonds().count(), 1);
     assert_eq!(
         interpreted.report().bonds[0].evidence,
-        kekule_io::formats::BondEvidence::Template {
+        kekule_io::interpretation::BondEvidence::Template {
             component_id: "GLY".to_owned(),
             variant: None,
         }
@@ -1073,9 +1073,9 @@ fn multiple_coordinate_models_require_explicit_selection() {
 #[test]
 fn structure_set_options_reject_an_empty_explicit_model_selection() {
     let result = parse(MIXED).interpret_structure_set_with(
-        &kekule_io::formats::StructureSetInterpretOptions {
+        &kekule_io::interpretation::StructureSetInterpretOptions {
             model_ids: Some(Vec::new()),
-            ..kekule_io::formats::StructureSetInterpretOptions::default()
+            ..kekule_io::interpretation::StructureSetInterpretOptions::default()
         },
     );
     assert_eq!(
@@ -1209,10 +1209,12 @@ fn structure_set_preparation_preserves_selected_order_reports_and_shared_connect
         (vec!["2"], vec![model(5.0)]),
     ] {
         let interpreted = document
-            .interpret_structure_set_with(&kekule_io::formats::StructureSetInterpretOptions {
-                model_ids: Some(model_ids.iter().map(|id| (*id).to_owned()).collect()),
-                ..kekule_io::formats::StructureSetInterpretOptions::default()
-            })
+            .interpret_structure_set_with(
+                &kekule_io::interpretation::StructureSetInterpretOptions {
+                    model_ids: Some(model_ids.iter().map(|id| (*id).to_owned()).collect()),
+                    ..kekule_io::interpretation::StructureSetInterpretOptions::default()
+                },
+            )
             .unwrap();
         assert_eq!(geometry_atoms(interpreted.structure_set()), atoms);
         assert_eq!(interpreted.structure_set().len(), model_ids.len());
@@ -1255,9 +1257,9 @@ fn structure_set_preparation_rejects_changed_chemistry_and_invalid_omitted_rows(
     );
     let invalid = MULTI_MODEL.replace("HETATM 3 C C1", "HETATM 3 Xx C1");
     let error = (parse(&invalid))
-        .interpret_structure_set_with(&kekule_io::formats::StructureSetInterpretOptions {
+        .interpret_structure_set_with(&kekule_io::interpretation::StructureSetInterpretOptions {
             model_ids: Some(vec!["1".into()]),
-            ..kekule_io::formats::StructureSetInterpretOptions::default()
+            ..kekule_io::interpretation::StructureSetInterpretOptions::default()
         })
         .unwrap_err();
     assert_eq!(

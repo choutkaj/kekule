@@ -1,9 +1,9 @@
 //! Public writer API and orchestration of planning, preparation, and emission.
 use crate::components::{ComponentDictionary, ComponentLibrary};
-use crate::formats::macromolecular::{StructureInterpretation, StructureSetInterpretation};
 use crate::formats::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
 };
+use crate::interpretation::{StructureInterpretation, StructureSetInterpretation};
 use crate::provenance::{EntityKind, SourcedStructure, SourcedStructureSet, StructureProvenance};
 use kekule_chem::perception::{Perceived, Perception};
 #[cfg(doc)]
@@ -113,13 +113,13 @@ pub struct MmcifWriteOptions {
     /// [`Self::implicit_hydrogens`].
     pub chemistry: UnrepresentablePolicy,
     /// The templates readers of the block consult before the bundled ones, as
-    /// [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
+    /// [`ConnectivityOptions::components`](crate::interpretation::ConnectivityOptions::components)
     /// gives them. The writer leaves out the bonds and fixed hydrogen counts
     /// that reading with them gives back. `None` by default: readers use the
     /// bundled templates.
     pub components: Option<Arc<ComponentLibrary>>,
     /// The component dictionary readers of the block consult, as
-    /// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
+    /// [`ConnectivityOptions::dictionary`](crate::interpretation::ConnectivityOptions::dictionary)
     /// gives it. Without it, a reader cannot tell the bonds the writer
     /// leaves out, so set it only when readers have the dictionary. `None`
     /// by default.

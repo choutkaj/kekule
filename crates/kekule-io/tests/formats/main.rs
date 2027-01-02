@@ -15,6 +15,7 @@ mod capping_groups;
 mod component_dictionary;
 mod component_structures;
 mod components;
+mod detection;
 mod dictionary_charges;
 mod disulfides;
 mod documents;

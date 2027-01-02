@@ -1,7 +1,7 @@
 //! File formats of kekule: Molfile and SDF, XYZ, CIF and mmCIF, PDB, chemical
 //! component dictionary files, templates and residue naming, the
-//! macromolecular bond resolver, structure provenance, and assembly
-//! definitions.
+//! macromolecular bond resolver, structure provenance, assembly definitions,
+//! and detection of a structure file's format.
 //!
 //! Most users depend on [`kekule`](https://docs.rs/kekule), which re-exports
 //! this crate and the ones around it under one path per module.
@@ -14,6 +14,7 @@
 pub mod assembly;
 pub mod components;
 pub mod formats;
+pub mod interpretation;
 pub mod mmcif;
 pub mod molfile;
 pub mod pdb;

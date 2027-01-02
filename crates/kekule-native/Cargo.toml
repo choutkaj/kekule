@@ -10,7 +10,7 @@ license = "MIT OR Apache-2.0"
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
-description = "The native Kekule format, and detection of every format Kekule reads."
+description = "The native Kekule format, and reading or writing a structure file by its name."
 publish = true
 # Tests and the shared fixtures they read (crates/kekule/tests/fixtures) are
 # not shipped; the workspace runs them.

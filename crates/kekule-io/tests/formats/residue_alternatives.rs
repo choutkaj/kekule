@@ -5,7 +5,7 @@
 //! The inhibitor and the sulfate are an excerpt of entry 4BD0 (see
 //! `fixtures/pdb/provenance.toml`).
 
-use kekule_io::formats::*;
+use kekule_io::interpretation::*;
 use kekule_io::mmcif::{self, MmcifDocument};
 use kekule_io::pdb;
 

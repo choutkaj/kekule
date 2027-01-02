@@ -5,7 +5,7 @@ use kekule_core::crystal::{symmetry_mates, Crystal};
 use kekule_core::diagnostics::{Issue, Severity};
 use kekule_core::math::Point3;
 use kekule_core::units::Length;
-use kekule_io::formats::StructureInterpretation;
+use kekule_io::interpretation::StructureInterpretation;
 
 fn cryst1(lengths: [f64; 3], angles: [f64; 3], group: &str) -> String {
     let ([a, b, c], [alpha, beta, gamma]) = (lengths, angles);

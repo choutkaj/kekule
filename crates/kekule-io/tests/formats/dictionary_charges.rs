@@ -3,7 +3,7 @@
 use kekule_chem::perception::{Perceived, Perception};
 use kekule_core::diagnostics::Issue;
 use kekule_io::components::DictionaryCharges;
-use kekule_io::formats::StructureInterpretation;
+use kekule_io::interpretation::StructureInterpretation;
 use kekule_io::{mmcif, pdb};
 
 /// The atoms of TRS (tris, the buffer) with the dictionary's ideal

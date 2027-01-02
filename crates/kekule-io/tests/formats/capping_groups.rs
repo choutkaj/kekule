@@ -14,7 +14,7 @@ use kekule_io::components::{
     Component, ComponentCoordinates, ComponentDictionary, ComponentDictionaryEntry,
     ComponentLibrary,
 };
-use kekule_io::formats::{ConnectivityOptions, StructureInterpretation};
+use kekule_io::interpretation::{ConnectivityOptions, StructureInterpretation};
 
 use crate::component_dictionary::{
     document, excess, file, heavy_atoms, hetatm, name_of, open, read_pdb, NamedExcess,

@@ -1,5 +1,9 @@
-//! [`read_structure`] and [`write_structure`]: a structure file in one call,
-//! in the format its name or content shows.
+//! Reading or writing a structure file in one call, in the format its name
+//! or content shows.
+//!
+//! [`read_structure`] and [`write_structure`] take the format from
+//! [`detect_structure_format`] and hand the file to that format's module,
+//! the native one included. A failure is a [`StructureFileError`].
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -7,7 +11,7 @@ use std::sync::Arc;
 use kekule_core::diagnostics::{FormatError, WriteReport};
 use kekule_core::structure::Structure;
 
-use super::{detect_structure_format, StructureFormat};
+use kekule_io::formats::{detect_structure_format, StructureFormat};
 
 /// What went wrong reading or writing a structure file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

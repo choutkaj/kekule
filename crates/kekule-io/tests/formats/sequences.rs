@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use kekule_io::components::ComponentLibrary;
-use kekule_io::formats::StructureInterpretation;
+use kekule_io::interpretation::StructureInterpretation;
 use kekule_io::provenance::{EntityPolymerType, SequenceSource};
 use kekule_io::sequence::{CodeOrigin, SequenceOptions};
 use kekule_io::{mmcif, pdb};
