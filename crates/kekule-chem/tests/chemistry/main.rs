@@ -19,6 +19,7 @@ mod hybridization;
 mod hydrogen_round_trips;
 mod hydrogens;
 mod identity;
+mod medicinal_descriptors;
 mod normalization;
 mod perception;
 mod perception_profiles;

@@ -105,3 +105,33 @@ pub(super) fn molecular_mass(
     }
     Ok(mass)
 }
+
+/// The mass of each atom of `molecule` in daltons, in atom order, each with
+/// the mass of its implicit hydrogens. Used by the mass-weighted geometry of
+/// [`crate::structure::measure`], where an implicit hydrogen has no position
+/// of its own.
+pub(crate) fn atom_masses(molecule: Perceived<'_>) -> Result<Vec<f64>, ChemistryError> {
+    let hydrogen = Element::from_atomic_number(1).expect("hydrogen is a supported element");
+    let hydrogen_mass =
+        standard_atomic_weight(hydrogen).expect("hydrogen has a standard atomic weight");
+    let mut masses = vec![0.0; molecule.topology().atom_count()];
+    super::visit_constituents(
+        molecule,
+        Scope::of(molecule.topology()),
+        |atom, element, isotope, count| {
+            let mass = match isotope {
+                Some(mass_number) => exact_isotope_mass(element, mass_number)
+                    .ok_or_else(|| unknown_isotope(atom, element, mass_number))?,
+                None => standard_atomic_weight(element)
+                    .ok_or_else(|| missing_standard_atomic_weight(atom, element))?,
+            };
+            let _ = (hydrogen, hydrogen_mass);
+            masses[atom.index()] += mass * count as f64;
+            Ok(())
+        },
+    )?;
+    if masses.iter().any(|mass| !mass.is_finite()) {
+        return Err(mass_overflow());
+    }
+    Ok(masses)
+}

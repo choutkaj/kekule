@@ -25,6 +25,22 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Added
 
+- `descriptors::polar_surface_area` gives the topological polar surface
+  area of Ertl, Rohde and Selzer, and `polar_surface_area_with` counts
+  sulfur and phosphorus too.
+- `descriptors::crippen_log_p` and `crippen_molar_refractivity` give the
+  Wildman and Crippen atom-contribution estimates, and
+  `crippen_descriptors` both of them with each atom's type and share.
+- `descriptors::hydrogen_bond_donors` and `hydrogen_bond_acceptors` count
+  hydrogen-bond donors and acceptors by their substructures, and
+  `nitrogen_oxygen_count` and `nitrogen_oxygen_hydrogens` give Lipinski's
+  own counts of N and O atoms and of their hydrogens.
+- `structure::measure::center_of_mass` and `radius_of_gyration` measure a
+  structure's mass-weighted centre, in nm, and the spread of its mass, with
+  `center_of_mass_of` and `radius_of_gyration_of` for one selection, such as
+  a ligand's atoms. An implicit hydrogen weighs at its atom.
+- `ChemistryErrorKind::Geometry`, which carries the geometry error of a
+  structure a descriptor rejected.
 - `build::add_hydrogens(&structure)` and `add_hydrogens_with` make a
   structure's implicit hydrogens explicit and place them in one call; the
   report's indices are the result's.

@@ -354,7 +354,8 @@ pub mod structure {
     //! ```
 
     pub mod measure {
-        //! Distances, angles, dihedrals and neighbor searches.
+        //! Distances, angles, dihedrals, mass-weighted geometry and neighbor
+        //! searches.
         //!
         //! Values are typed: a [`Length`](crate::units::Length) or an
         //! [`Angle`](crate::units::Angle). Cells are ignored, so image a periodic
@@ -373,6 +374,9 @@ pub mod structure {
         //! ```
 
         pub use kekule_chem::structure::measure::{bond_dihedral, bond_dihedrals, BondDihedral};
+        pub use kekule_chem::structure::measure::{
+            center_of_mass, center_of_mass_of, radius_of_gyration, radius_of_gyration_of,
+        };
         pub use kekule_core::structure::measure::{
             angle, angle_with, dihedral, dihedral_with, distance, distance_with, within,
             ConnectivityCheck, NeighborSearch,
