@@ -88,7 +88,8 @@ impl TopologyProperties {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when a row is outside its table.
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// when a row is outside its table.
     pub(crate) fn select(
         &self,
         atoms: &[usize],

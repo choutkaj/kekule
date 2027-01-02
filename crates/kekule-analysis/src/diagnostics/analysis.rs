@@ -102,11 +102,14 @@ pub enum AnalysisErrorKind {
     Limit(LimitExceeded),
     /// There are more items than can be held.
     Capacity(CapacityExceeded),
-    /// An input selection or an edit of the structure was rejected; the payload is the edit error.
+    /// An input selection or an edit of the structure was rejected; the payload
+    /// is the edit error.
     Edit(EditError),
-    /// A geometry input, cell, log weight, or observation was rejected; the payload is that error.
+    /// A geometry input, cell, log weight, or observation was rejected; the
+    /// payload is that error.
     Geometry(GeometryError),
-    /// An option value is out of its range: a cutoff, radius, height, padding, strength, or stretch.
+    /// An option value is out of its range: a cutoff, radius, height, padding,
+    /// strength, or stretch.
     InvalidOption,
 
     // Alignment.
@@ -287,7 +290,8 @@ pub enum AnalysisErrorKind {
     NoAnalyzableProteinResidues,
 
     // Interactions.
-    /// An interaction criterion is not a finite, nonnegative length, or not an angle from 0 to 180°.
+    /// An interaction criterion is not a finite, nonnegative length, or not an
+    /// angle from 0 to 180°.
     InvalidCriterion(InteractionCriterion),
     /// An aromatic ring's atoms have no plane.
     DegenerateRing,
@@ -421,7 +425,8 @@ pub enum AnalysisErrorKind {
         /// The other element.
         second: Element,
     },
-    /// The atom named as the hydrogen to replace is not an explicit hydrogen singly bonded to the parent.
+    /// The atom named as the hydrogen to replace is not an explicit hydrogen
+    /// singly bonded to the parent.
     NotReplaceableHydrogen {
         /// The parent.
         atom: AtomIndex,
@@ -473,7 +478,8 @@ pub enum AnalysisErrorKind {
         /// The bond.
         bond: BondIndex,
     },
-    /// An atom of the target bond carries no hydrogen for the fused ring's bond to replace.
+    /// An atom of the target bond carries no hydrogen for the fused ring's bond
+    /// to replace.
     FusionAtomWithoutHydrogen {
         /// The bond.
         bond: BondIndex,
@@ -532,7 +538,8 @@ pub enum AnalysisErrorKind {
     NoAtoms,
     /// Two copies of one chain would take the same identifiers.
     RepeatedCopy,
-    /// Selecting, taking apart, or publishing the assembly's chains failed; see the source.
+    /// Selecting, taking apart, or publishing the assembly's chains failed; see
+    /// the source.
     AssemblyBuild,
 }
 

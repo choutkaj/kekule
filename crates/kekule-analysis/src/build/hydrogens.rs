@@ -41,7 +41,7 @@ use crate::diagnostics::AnalysisErrorKind;
 /// # Errors
 ///
 /// The errors of [`Placement::add_hydrogens`], such as
-/// [`AnalysisErrorKind::NoFreePosition`] when an atom's neighbours leave no
+/// [`AnalysisErrorKind::NoFreePosition`] when an atom's neighbors leave no
 /// room for its hydrogens, and [`AnalysisErrorKind::Edit`] when the result
 /// does not publish, as when the structure has velocities or forces.
 pub fn add_hydrogens(

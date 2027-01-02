@@ -119,9 +119,8 @@ impl NeighborSearch {
         self.atoms.len()
     }
 
-    /// The indexed atoms within the cutoff of `point`, with their distances
-    /// in nm, by ascending atom index. A point that
-    /// is not finite has none.
+    /// The indexed atoms within the cutoff of `point`, with their distances in
+    /// nm, by ascending atom index. A point that is not finite has none.
     pub fn near(&self, point: Point3) -> Vec<(AtomIndex, Length)> {
         let mut found = Vec::new();
         if point.is_finite() {

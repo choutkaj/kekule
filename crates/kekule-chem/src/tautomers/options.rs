@@ -30,10 +30,10 @@ pub struct TautomerOptions {
     /// [`Self::fixed_atoms`] are fixed even when listed here.
     pub mobile_atoms: Option<BTreeSet<AtomIndex>>,
     /// Whether every transform is also undone, unless that makes cumulated
-    /// double bonds. Some transforms have no
-    /// reverse among the others, so without this a tautomer may not lead back
-    /// to the molecule it came from, and the two may have different canonical
-    /// tautomers. RDKit only applies transforms forward.
+    /// double bonds. Some transforms have no reverse among the others, so
+    /// without this a tautomer may not lead back to the molecule it came from,
+    /// and the two may have different canonical tautomers. RDKit only applies
+    /// transforms forward.
     pub reversible: bool,
     /// Stops the work, polled once per tautomer found and once per tautomer
     /// published; `None` by default.

@@ -321,9 +321,10 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
 /// - [`AnalysisErrorKind::EmptySelection`] when there are no pairs.
 /// - [`AnalysisErrorKind::NumericalFailure`] when a value is not finite.
 /// - Over [`Geometries`]: [`AnalysisErrorKind::IndexOutOfRange`] for a
-///   reference index past the last geometry, [`AnalysisErrorKind::IndexOutOfRange`]
-///   for a listed geometry past the last, and [`AnalysisErrorKind::Item`] wrapping the
-///   failure of the first failing geometry, named by its index.
+///   reference index past the last geometry,
+///   [`AnalysisErrorKind::IndexOutOfRange`] for a listed geometry past the
+///   last, and [`AnalysisErrorKind::Item`] wrapping the failure of the first
+///   failing geometry, named by its index.
 /// - Over [`AllPairs`](crate::clustering::AllPairs): the
 ///   [`AnalysisError`] equivalents.
 pub fn rmsd<'a, S: RmsdScope<'a>>(

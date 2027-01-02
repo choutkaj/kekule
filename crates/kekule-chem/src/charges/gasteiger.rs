@@ -30,9 +30,9 @@ pub(super) enum Mode {
     Sp3,
     Sp2,
     Sp,
-    /// A sulfur with one oxygen neighbour and no sp hybridization, `so`.
+    /// A sulfur with one oxygen neighbor and no sp hybridization, `so`.
     SulfurOxide,
-    /// A sulfur with two oxygen neighbours and no sp hybridization, `so2`.
+    /// A sulfur with two oxygen neighbors and no sp hybridization, `so2`.
     SulfurDioxide,
 }
 
@@ -113,7 +113,6 @@ impl ChargeDetail for GasteigerOptions {}
 /// The Gasteiger charges of a topology's atoms, as [`gasteiger_charges`]
 /// computed them.
 ///
-/// The result owns its values and is not tied to the topology.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GasteigerCharges {
     /// The charge of every atom in e, in atom order (RDKit's
@@ -139,11 +138,11 @@ impl GasteigerCharges {
 /// hydrogens of every molecule of `topology`, as RDKit's
 /// `computeGasteigerCharges` of Release_2026_03_3 does.
 ///
-/// It reads the molecule's perception and changes nothing. Like
-/// [`atom_hybridizations`], it needs perceived conjugation and a known
-/// implicit hydrogen count at every atom, which [`Perception::perceive`](crate::perception::Perception::perceive)
-/// computes. Implicit and explicit hydrogens are both charged; an atom's
-/// implicit hydrogens share one total, which
+/// Like [`atom_hybridizations`], it needs perceived conjugation and a known
+/// implicit hydrogen count at every atom, which
+/// [`Perception::perceive`](crate::perception::Perception::perceive) computes.
+/// Implicit and explicit hydrogens are both charged; an atom's implicit
+/// hydrogens share one total, which
 /// [`GasteigerCharges::implicit_hydrogen_charges`] gives.
 ///
 /// # Rules
@@ -151,7 +150,7 @@ impl GasteigerCharges {
 /// 1. Each atom reads one row of the parameter table, chosen by its element
 ///    and its RDKit-like hybridization ([`atom_hybridizations`]):
 ///    sp3, sp2 or sp; otherwise the hydrogen row for a hydrogen; otherwise,
-///    for a sulfur, `so2` with exactly two oxygen neighbours, `so` with one,
+///    for a sulfur, `so2` with exactly two oxygen neighbors, `so` with one,
 ///    and `sp3` with none or more; otherwise no row.
 /// 2. The table holds RDKit's rows verbatim: H; C, N and Si sp3, sp2 and
 ///    sp; O, B, Be and Al sp3 and sp2; P sp3 and sp2; F, Cl, Br and I sp3;
@@ -167,8 +166,8 @@ impl GasteigerCharges {
 /// 5. Each iteration first takes every atom's electronegativity
 ///    `χ = a + q (b + c q)` at its current charge. Then, in atom order, an
 ///    atom's charge changes by the damping times the sum, over its bonded
-///    neighbours, of `Δχ / I`, where `Δχ` is the neighbour's
-///    electronegativity less the atom's and `I` is the neighbour's
+///    neighbors, of `Δχ / I`, where `Δχ` is the neighbor's
+///    electronegativity less the atom's and `I` is the neighbor's
 ///    ionization term when `Δχ` is negative and the atom's otherwise, plus
 ///    as many times the same transfer to one implicit hydrogen as the atom
 ///    has, each hydrogen at the hydrogen row and its share of the total.
@@ -181,13 +180,14 @@ impl GasteigerCharges {
 ///
 /// # Departures from RDKit
 ///
-/// - RDKit gives an atom without a row the zero parameters of its row
-///   `X *`, which make the charges of every bonded atom infinite or NaN.
-///   Here such atoms fail with [`Unparameterized`](crate::diagnostics::ChemistryErrorKind::Unparameterized), which
-///   names them all, unless they have no bonds and no implicit hydrogens,
+/// - RDKit gives an atom without a row the zero parameters of its row `X *`,
+///   which make the charges of every bonded atom infinite or NaN. Here such
+///   atoms fail with
+///   [`Unparameterized`](crate::diagnostics::ChemistryErrorKind::Unparameterized),
+///   which names them all, unless they have no bonds and no implicit hydrogens,
 ///   like a sodium cation, which keeps its initial charge as in RDKit. A
-///   hydrogen whose hybridization is not that of one bond, such as a
-///   bridging hydrogen, has no row here either.
+///   hydrogen whose hybridization is not that of one bond, such as a bridging
+///   hydrogen, has no row here either.
 /// - The molecule is read as drawn, without RDKit's sanitization, and the
 ///   caveats of [`atom_hybridizations`] carry over, including the
 ///   failure of a dative bond without exactly one metal endpoint.
@@ -198,7 +198,7 @@ impl GasteigerCharges {
 ///   charge. This function returns RDKit's charges unchanged; the
 ///   [`Gasteiger`] model then fails with
 ///   [`ChargeSum`](crate::diagnostics::ChemistryErrorKind::ChargeSum).
-/// - Neighbours are summed in Kekule's bond order rather than RDKit's, which
+/// - Neighbors are summed in Kekule's bond order rather than RDKit's, which
 ///   can change a charge in its last bits.
 ///
 /// ```
@@ -217,8 +217,8 @@ impl GasteigerCharges {
 ///
 /// # Errors
 ///
-/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
-/// topology. Otherwise:
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology.
 ///
 /// A [`ChemistryError`]:
 /// - the failure of [`atom_hybridizations`] when conjugation or an implicit
@@ -422,11 +422,11 @@ fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> 
 /// The charge model `kekule.gasteiger`: [`gasteiger_charges`] of a private,
 /// perceived copy of each molecule, whose hydrogens must all be atoms.
 ///
-/// Each molecule is copied out ([`Molecule::to_topology`]) and perceived
-/// with [`Perception::perceive`](crate::perception::Perception::perceive), so the input needs no perception
-/// and is not changed. A molecule with implicit hydrogens fails, so every
-/// molecule's charges sum over its own atoms. Origins record the
-/// [`GasteigerOptions`] as detail.
+/// Each molecule is copied out ([`Molecule::to_topology`]) and perceived with
+/// [`Perception::perceive`](crate::perception::Perception::perceive), so the
+/// input needs no perception and is not changed. A molecule with implicit
+/// hydrogens fails, so every molecule's charges sum over its own atoms. Origins
+/// record the [`GasteigerOptions`] as detail.
 ///
 /// The charges are RDKit's, with the departures [`gasteiger_charges`] lists;
 /// one of them fails here with

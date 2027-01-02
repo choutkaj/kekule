@@ -108,7 +108,7 @@ pub(super) struct Key {
 /// SMILES has no zero-order or dative bonds. A state with one is written with
 /// marker atoms in their place, which identifies it as well.
 ///
-/// Bond directions cannot leave a double bond unlabelled between two labelled
+/// Bond directions cannot leave a double bond unlabelled between two labeled
 /// ones that share its substituents. Hydrogens are then written as marked
 /// atoms, whose bonds can take the directions.
 pub(super) fn canonical_key(

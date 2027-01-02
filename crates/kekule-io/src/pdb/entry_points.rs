@@ -76,12 +76,13 @@ pub fn parse_reader_with(
 ///
 /// Uses the default options; [`write_with()`] takes others.
 ///
-/// Records follow atom order, which interpretation keeps, so
-/// interpreting the output gives the same atoms in the same order, and
-/// residues in the order of their first atoms;
+/// Records follow atom order, which interpretation keeps, so interpreting the
+/// output gives the same atoms in the same order, and residues in the order of
+/// their first atoms;
 /// [`Topology::in_hierarchy_order`](kekule_core::topology::Topology::in_hierarchy_order)
-/// puts the atoms in chain order first.
-/// Identity comes from the hierarchy:
+/// puts the atoms in chain order first. [Which bonds are
+/// listed](crate::pdb#written-bonds) is in the module documentation. Identity
+/// comes from the hierarchy:
 /// - author chain, residue, and atom identifiers, falling back to label
 ///   identifiers;
 /// - residues of protein and nucleic-acid molecules with an amino-acid or
@@ -102,52 +103,27 @@ pub fn parse_reader_with(
 /// `0`, such as a lysine `NZ` its template charges. A representable
 /// periodic cell is a `CRYST1` record in space group P 1.
 ///
-/// `CONECT` lists every bond a reader could not derive, each from both
-/// atoms and once per step of bond order:
-/// - bonds within `HETATM` residues other than water, and within residues
-///   the bundled
-///   [`ComponentLibrary`](crate::components::ComponentLibrary) does not
-///   cover;
-/// - bonds between residues other than the linkage of standard residues
-///   adjacent in one chain, such as disulfides and ligand attachments, and
-///   linkage stretched beyond bonding distance in some geometry.
-///
-/// Readers take a listing between a metal and a non-metal of different
-/// residues for coordination, and any other listing for a covalent bond,
-/// except that a metal bond within one residue reads as covalent or dative
-/// by its non-metal's other bonds; such a bond is listed only when that
-/// reading gives its order back.
-///
-/// Metal coordination between residues is no bond of the structure but a
-/// record of its provenance
-/// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)),
-/// written as `LINK` records when the source has provenance
-/// ([`PdbSource::with_provenance`]). Records the entry cannot state are
-/// counted as
-/// [`WriteOmission::Coordination`](kekule_core::diagnostics::WriteOmission::Coordination).
-///
 /// # Errors
 ///
 /// A write-stage [`FormatError`] of kind
 /// [`DiagnosticKind::Unsupported`](kekule_core::diagnostics::DiagnosticKind::Unsupported)
-/// with a [`PdbWriteErrorKind`](crate::pdb::PdbWriteErrorKind) when PDB
-/// cannot hold the content, and `Inconsistent` for an empty structure set
-/// or a provenance count that does not match the structures. Columns hold
-/// printable ASCII only, and identifiers that do not fit fail: chain
-/// identifiers longer than one character (unless
+/// with a [`PdbWriteErrorKind`](crate::pdb::PdbWriteErrorKind) when PDB cannot
+/// hold the content, and `Inconsistent` for an empty structure set or a
+/// provenance count that does not match the structures. Columns hold printable
+/// ASCII only, and identifiers that do not fit fail: chain identifiers longer
+/// than one character (unless
 /// [`PdbChainIdPolicy::SegmentId`](crate::pdb::PdbChainIdPolicy::SegmentId)
-/// writes one of up to four as a segment identifier), residue names longer
-/// than three, atom names longer than four or repeated in a residue,
-/// insertion codes longer than one, residue numbers outside
-/// -999..=2,436,111, more than 87,440,031 atom and `TER` records, and
-/// residues whose atoms are not consecutive, which
+/// writes one of up to four as a segment identifier), residue names longer than
+/// three, atom names longer than four or repeated in a residue, insertion codes
+/// longer than one, residue numbers outside -999..=2,436,111, more than
+/// 87,440,031 atom and `TER` records, and residues whose atoms are not
+/// consecutive, which
 /// [`Topology::in_hierarchy_order`](kekule_core::topology::Topology::in_hierarchy_order)
-/// makes consecutive. So do
-/// values outside their columns and formal charges outside -9..=9. Fixed
-/// implicit-hydrogen counts, other represented chemistry, geometry state,
-/// properties, and cells PDB cannot carry fail unless [`PdbWriteOptions`]
-/// omits them, and every omission is in the report. Nothing is written
-/// when validation fails.
+/// makes consecutive. So do values outside their columns and formal charges
+/// outside -9..=9. Fixed implicit-hydrogen counts, other represented chemistry,
+/// geometry state, properties, and cells PDB cannot carry fail unless
+/// [`PdbWriteOptions`] omits them, and every omission is in the report. Nothing
+/// is written when validation fails.
 ///
 /// ```
 /// use kekule::pdb;

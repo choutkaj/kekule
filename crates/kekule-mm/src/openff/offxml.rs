@@ -121,7 +121,8 @@ impl ForceField {
         self.charge_model.as_ref()
     }
 
-    /// Append compiled rules with last-match-wins precedence, preserving their IDs.
+    /// Appends the rules of `other`, which take precedence over those already
+    /// here and keep their IDs.
     ///
     /// Both fields must use compatible nonbonded settings. Only length conversion
     /// roundoff (8 machine epsilons relative) is allowed; the first values remain.
@@ -161,7 +162,7 @@ impl ForceField {
         Ok(())
     }
 
-    /// Compile the bundled, version-pinned Rosemary preset.
+    /// The bundled OpenFF Rosemary force field.
     ///
     /// # Errors
     ///
@@ -171,8 +172,9 @@ impl ForceField {
         Self::from_offxml(include_str!("../../data/rosemary.offxml"))
     }
 
-    /// Compile the bundled Lennard-Jones parameters and charges of monatomic
-    /// Mg²⁺, Ca²⁺, Mn²⁺, Fe²⁺, Co²⁺, Ni²⁺, Cu²⁺, Zn²⁺, Sr²⁺, Cd²⁺, Ba²⁺ and Hg²⁺.
+    /// Compiles the bundled Lennard-Jones parameters and charges of monatomic
+    /// Mg²⁺, Ca²⁺, Mn²⁺, Fe²⁺, Co²⁺, Ni²⁺, Cu²⁺, Zn²⁺, Sr²⁺, Cd²⁺, Ba²⁺ and
+    /// Hg²⁺.
     ///
     /// They are the 12-6 compromise ("CM") set for OPC3 water, Rosemary's
     /// water model, from Table 4 of Z. Li, L. F. Song, P. Li and K. M. Merz,
@@ -205,7 +207,7 @@ impl ForceField {
         Self::from_offxml(include_str!("../../data/divalent-ions-opc3.offxml"))
     }
 
-    /// Read one UTF-8 OFFXML file and compile its supported rules.
+    /// Reads and compiles one OFFXML file.
     ///
     /// File paths are used literally, without registry lookup or network access.
     /// Neural charges require a compatible bundle matching `NAGLCharges`;
@@ -225,7 +227,7 @@ impl ForceField {
         let xml = std::fs::read_to_string(path).map_err(|e| ForceFieldError::io(path, e))?;
         Self::from_offxml(&xml).map_err(|e| e.at_path(path))
     }
-    /// Compile one SMIRNOFF 0.3 document with MDL aromaticity.
+    /// Compiles one SMIRNOFF 0.3 document, which must use MDL aromaticity.
     ///
     /// Constraints, ImproperTorsions, LibraryCharges and NAGLCharges may be absent.
     /// Bonds, Angles, ProperTorsions, vdW and Electrostatics remain required.
@@ -235,8 +237,9 @@ impl ForceField {
     ///
     /// # Errors
     ///
-    /// [`ForceFieldErrorKind::ForceField`] if the XML is malformed, a SMIRKS pattern or
-    /// quantity is invalid, or the document is outside the supported subset.
+    /// [`ForceFieldErrorKind::ForceField`] if the XML is malformed, a SMIRKS
+    /// pattern or quantity is invalid, or the document is outside the supported
+    /// subset.
     pub fn from_offxml(xml: &str) -> Result<Self> {
         let document = roxmltree::Document::parse(xml)
             .map_err(|e| invalid("The force field is not well-formed XML.", e))?;

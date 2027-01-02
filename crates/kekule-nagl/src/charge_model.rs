@@ -15,11 +15,12 @@ const NAME: ChargeModelName = ChargeModelName::from_static("openff.nagl");
 /// supplied them.
 ///
 /// Every [`ChargeOrigin`] named `openff.nagl` carries one as its detail,
-/// whether [`kekule::charges::assign`](kekule_chem::charges::assign) ran a [`NaglModel`] or an OpenFF
-/// parameterization charged the molecule. [`ChargeOrigin::from`] makes that
-/// origin, whose [model ID](ChargeOrigin::model_id) is the model's file name
-/// without `.pt`, the name OpenFF releases it under. The ID leaves out the
-/// checkpoint's SHA-256, which [`Self::model`] has.
+/// whether [`kekule::charges::assign`](kekule_chem::charges::assign) ran a
+/// [`NaglModel`] or an OpenFF parameterization charged the molecule.
+/// [`ChargeOrigin::from`] makes that origin, whose [model
+/// ID](ChargeOrigin::model_id) is the model's file name without `.pt`, the name
+/// OpenFF releases it under. The ID leaves out the checkpoint's SHA-256, which
+/// [`Self::model`] has.
 ///
 /// ```
 /// use kekule::charges::ChargeOrigin;
@@ -73,8 +74,9 @@ impl NaglCharges {
 ///
 /// The model is named `openff.nagl`, needs no coordinates, and gives the
 /// molecule the [`ChargeOrigin`] of its [`NaglOrigin`].
-/// [`kekule::charges::assign`](kekule_chem::charges::assign) charges each unique molecule once. A molecule
-/// the model cannot charge fails as a [`ChemistryError`] of kind
+/// [`kekule::charges::assign`](kekule_chem::charges::assign) charges each
+/// unique molecule once. A molecule the model cannot charge fails as a
+/// [`ChemistryError`] of kind
 /// [`ChargeModel`](kekule_chem::diagnostics::ChemistryErrorKind::ChargeModel)
 /// naming it, with the [`crate::NaglError`] as the source.
 impl ChargeModel for NaglModel {

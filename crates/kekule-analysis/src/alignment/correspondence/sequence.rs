@@ -9,9 +9,9 @@ use crate::sequence::{align, scores_alike, SequenceAlignment};
 use kekule_core::topology::{AtomIndex, AtomSelection, Topology};
 use kekule_io::sequence::{chain_sequences_with, ChainSequence, SequenceOptions};
 
-/// An [`AtomCorrespondence`] from [`AtomCorrespondence::from_sequence`],
-/// with the alignment, the two chains, and the selected atoms of each side it
-/// leaves unpaired.
+/// An [`AtomCorrespondence`] from [`AtomCorrespondence::from_sequence`], with
+/// the sequence alignment behind it, the two aligned chains, and the selected
+/// atoms of each side left without a partner.
 #[derive(Debug, Clone)]
 pub struct SequenceCorrespondence {
     correspondence: AtomCorrespondence,

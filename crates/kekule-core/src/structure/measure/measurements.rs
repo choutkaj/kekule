@@ -8,19 +8,18 @@ use crate::units::{Angle, Length};
 
 use crate::structure::StructureView;
 
-/// Optional topology validation for Cartesian measurements.
+/// Whether a measurement requires bonds between its atoms.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ConnectivityCheck {
     /// Allow arbitrary atoms, without requiring bonds. This is the default.
     #[default]
     Unrestricted,
-    /// Require A-B for distance, A-B and B-C for angle, and A-B, B-C, C-D
-    /// for dihedral. Bond order is irrelevant. Different molecule instances
-    /// and repeated consecutive atoms cannot satisfy this requirement.
-    /// Nonconsecutive atoms need not be bonded or distinct.
+    /// Require A-B for distance, A-B and B-C for angle, and A-B, B-C, C-D for
+    /// dihedral. Bond order is irrelevant. Atoms of different molecules, and an
+    /// atom beside itself, are not bonded. Atoms that are not consecutive need
+    /// not be bonded or distinct.
     ///
-    /// All atom IDs are validated before connectivity. The first missing pair
-    /// in argument order is reported before any geometric calculation.
+    /// The first pair without a bond, in argument order, is reported.
     ConsecutiveBonds,
 }
 
@@ -217,15 +216,21 @@ pub(in crate::structure) fn dihedral_points(
         .ok_or_else(|| no_direction(&[b - a, c - b, d - c]))
 }
 
-/// Selects candidate atoms at Cartesian distance **<= cutoff** from any
-/// reference atom. Both selections must share the view's topology layout.
-/// Overlapping candidate/reference atoms match even at zero cutoff. Empty
-/// references produce an empty selection. The result is a static atom set for
-/// this view; call again for each frame when membership should change.
-/// Comparisons use canonical floating-point values without an added tolerance.
+/// The atoms of `candidates` at most `cutoff` from any atom of `reference`. An
+/// atom in both selections is always within, and an empty reference selects
+/// nothing. Distances are compared without a tolerance.
 ///
-/// Whole-residue expansion is separate: call [`AtomSelection::expand_to_residues`]
-/// on the result. Candidate restrictions apply before expansion.
+/// For whole residues, call [`AtomSelection::expand_to_residues`] on the
+/// result.
+///
+/// # Errors
+///
+/// [`GeometryErrorKind::TopologyMismatch`](crate::diagnostics::GeometryErrorKind::TopologyMismatch)
+/// for a selection of another topology layout,
+/// [`GeometryErrorKind::InvalidCutoff`](crate::diagnostics::GeometryErrorKind::InvalidCutoff)
+/// for a cutoff that is negative or not finite, and
+/// [`GeometryErrorKind::NumericalFailure`](crate::diagnostics::GeometryErrorKind::NumericalFailure)
+/// when a distance leaves the range of `f64`.
 pub fn within<'v>(
     view: impl Into<StructureView<'v>>,
     candidates: &AtomSelection,

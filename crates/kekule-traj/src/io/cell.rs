@@ -28,7 +28,7 @@ pub enum ZeroBoxPolicy {
     NoCell,
 }
 
-/// The cell of a GROMACS box of finite `vectors`, in nanometres, of frame
+/// The cell of a GROMACS box of finite `vectors`, in nanometers, of frame
 /// `frame`: `None` for a box of zeros under [`ZeroBoxPolicy::NoCell`].
 pub(crate) fn gromacs_cell(
     vectors: [Vector3; 3],

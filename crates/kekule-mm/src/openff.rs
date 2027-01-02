@@ -29,14 +29,15 @@
 //! searches only stop pathological patterns.
 //!
 //! Parameterization consumes explicit-hydrogen molecules. It prepares private
-//! copies with [`kekule::perception::prepare`](kekule_chem::perception::prepare) as OpenFF NAGL reads a
-//! molecule that RDKit sanitized, perceives them with MDL aromaticity, and
-//! never changes the input topology. Results retain the exact topology
-//! snapshot and use Kekule's fixed units: nm, kJ/mol, radians, and
-//! elementary charges, as typed scalars or documented raw values. [`ParameterizedTopology::to_mm_system`] lowers a
-//! result to an [`MmSystem`](crate::MmSystem), whose
-//! [`MmPotential`](crate::MmPotential) evaluates energies and gradients for
-//! minimization with `kekule-potentials`.
+//! copies with
+//! [`kekule::perception::prepare`](kekule_chem::perception::prepare) as OpenFF
+//! NAGL reads a molecule that RDKit sanitized, perceives them with MDL
+//! aromaticity, and never changes the input topology. Results retain the exact
+//! topology snapshot and use Kekule's fixed units: nm, kJ/mol, radians, and
+//! elementary charges, as typed scalars or documented raw values.
+//! [`ParameterizedTopology::to_mm_system`] lowers a result to an
+//! [`MmSystem`](crate::MmSystem), whose [`MmPotential`](crate::MmPotential)
+//! evaluates energies and gradients for minimization with `kekule-potentials`.
 //!
 //! [`ForceField::from_file`] and [`ForceField::from_offxml`] compile custom
 //! rules within the supported SMIRNOFF subset, and [`ForceField::append`]

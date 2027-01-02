@@ -12,7 +12,7 @@ pub struct XtcWriter<W> {
     /// fails, so a stream that may end in a partial frame is never extended
     /// or reported as finished.
     pub(super) partial: bool,
-    /// Nanometre coordinates of the frame being written.
+    /// Nanometer coordinates of the frame being written.
     pub(super) positions: Vec<f32>,
     /// Scaled integer coordinates of a compressed frame.
     pub(super) scaled: Vec<[i32; 3]>,
@@ -37,7 +37,8 @@ impl<W> fmt::Debug for XtcWriter<W> {
 }
 
 impl<W: Write> XtcWriter<W> {
-    /// A writer of `topology` frames to `writer`. Nothing is written until the first frame.
+    /// A writer of `topology` frames to `writer`. Nothing is written until the
+    /// first frame.
     ///
     /// Uses the default options; [`Self::new_with`] takes others.
     ///
@@ -47,9 +48,8 @@ impl<W: Write> XtcWriter<W> {
     /// is not finite and positive,
     /// [`TrajectoryIoErrorKind::InconsistentMetadata`] when
     /// [`XtcWriteOptions::frame_interval`] is not a finite, nonnegative time,
-    /// [`TrajectoryIoErrorKind::Unsupported`]
-    /// when the topology has no atoms, and
-    /// [`TrajectoryIoErrorKind::LimitExceeded`] when it has more than the
+    /// [`TrajectoryIoErrorKind::Unsupported`] when the topology has no atoms,
+    /// and [`TrajectoryIoErrorKind::LimitExceeded`] when it has more than the
     /// magic's byte count allows.
     pub fn new(writer: W, topology: impl Into<Arc<Topology>>) -> Result<Self, TrajectoryIoError> {
         Self::new_with(writer, topology, &Default::default())
@@ -121,8 +121,9 @@ impl<W: Write> XtcWriter<W> {
 
     /// The frame state the frames written so far leave out under
     /// [`XtcWriteOptions::geometry_metadata`] and
-    /// [`XtcWriteOptions::properties`], counted over every frame written. XTC stores coordinates for a topology its readers receive
-    /// separately, so nothing else is reported.
+    /// [`XtcWriteOptions::properties`], counted over every frame written. XTC
+    /// stores coordinates for a topology its readers receive separately, so
+    /// nothing else is reported.
     pub fn report(&self) -> &WriteReport {
         &self.report
     }

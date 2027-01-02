@@ -4,10 +4,10 @@
 //! mean of the atomic numbers it would have with the double bond at each
 //! possible position, so a ranking does not depend on the drawn Kekulé
 //! structure. The typing follows the CIP Validation Suite authors' perception
-//! (centres): ring atoms with one ring double bond (`=CH-`, `=N-`, `=[N+]<`,
+//! (centers): ring atoms with one ring double bond (`=CH-`, `=N-`, `=[N+]<`,
 //! `-[O+]=` and its heavier chalcogens) or a delocalized ring charge
 //! (`-[CH-]-`, `-[N-]-`, `-[CH+]-`) form parts after chain atoms are pruned.
-//! An atom in a part averages its in-part neighbours. In a part with a charged
+//! An atom in a part averages its in-part neighbors. In a part with a charged
 //! ring atom (cyclopentadienide, tropylium) every atom shares one average: the
 //! drawn pi-bond atomic numbers over the part's atoms, and every atom, the
 //! charged one too, gets one duplicate.
@@ -33,7 +33,7 @@ pub(super) struct MancudeAtom {
     pub(super) duplicate_atomic_number: AtomicNumberFraction,
     /// The atom carries the part's delocalized charge and has no double bond
     /// in the drawn structure; it gets one duplicate, standing for this
-    /// neighbour.
+    /// neighbor.
     pub(super) charged_duplicate_of: Option<AtomIndex>,
 }
 
@@ -121,7 +121,7 @@ fn seed_types(mol: Perceived<'_>, ring_membership: &RingMembership) -> Vec<Mancu
 
 /// Removes atoms that cannot share a ring's conjugation: an atom whose double
 /// bond leaves the typed ring atoms, and chain atoms with at most one typed
-/// ring neighbour, until both hold for every remaining atom.
+/// ring neighbor, until both hold for every remaining atom.
 fn relax_types(mol: &Topology, ring_membership: &RingMembership, types: &mut [MancudeAtomType]) {
     remove_atoms_with_outside_double_bonds(mol, ring_membership, types);
     loop {

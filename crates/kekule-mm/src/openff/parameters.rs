@@ -127,7 +127,8 @@ impl TorsionParameter {
         &self.terms
     }
 }
-/// Lennard-Jones 12-6 parameters. Combine sigma arithmetically and epsilon geometrically.
+/// Lennard-Jones 12-6 parameters. Combine sigma arithmetically and epsilon
+/// geometrically.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VdwParameter {
     pub(crate) source: ParameterIdentity,
@@ -417,8 +418,8 @@ impl ParameterizedTopology {
 }
 
 /// Rule labels before numerical assignment; keys are the molecule's topology
-/// atom indices.
-/// Improper keys retain the center in position 1 and sort the three outer atoms.
+/// atom indices. Improper keys retain the center in position 1 and sort the
+/// three outer atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoleculeLabels {
     /// Bond rule per bonded atom pair.

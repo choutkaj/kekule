@@ -121,7 +121,7 @@ pub struct PdbWriteOptions {
     /// Fixed implicit-hydrogen counts. Readers infer implicit hydrogens from
     /// valence, except that they fix them again on an atom whose residue
     /// lacks a leaving atom bonded to it (the carbonyl carbon of a residue
-    /// without `OXT`) and on a polymer linking atom whose neighbour the chain
+    /// without `OXT`) and on a polymer linking atom whose neighbor the chain
     /// lacks (the `N` after a gap, with `SEQRES` stating the residues past a
     /// chain end); such counts are written as they are. By default any other
     /// fixed count fails to write; [`UnrepresentablePolicy::Omit`] writes the
@@ -229,11 +229,10 @@ impl<'a> PdbSource<'a> {
 
     /// This source with provenance.
     ///
-    /// The provenance whose metal coordination the entry states as `LINK`
-    /// records: one provenance for a structure, one per geometry for a
-    /// structure set. Without provenance, as for a source made by
-    /// [`Self::structure`] or [`Self::structure_set`], the entry has no
-    /// `LINK` records.
+    /// Its metal coordination is written as `LINK` records. Give one provenance
+    /// for a structure, and one per geometry for a structure set. Without
+    /// provenance, as for a source made by [`Self::structure`] or
+    /// [`Self::structure_set`], the entry has no `LINK` records.
     ///
     /// Each record names both partners as their atom records do, with blank
     /// alternate locations, the identity operator `1555`, and the partners'
@@ -1614,10 +1613,10 @@ fn source_sequence<'r>(
     )
 }
 
-/// The `SEQRES` names of a chain of `length` places whose modelled
+/// The `SEQRES` names of a chain of `length` places whose modeled
 /// `residues` take `places`: their own names there, `known` names elsewhere,
 /// and `UNK` where none is known. Where a reader would align the residues
-/// elsewhere on those names, every place without a modelled residue is
+/// elsewhere on those names, every place without a modeled residue is
 /// `UNK`. `None` when a reader would not place the residues there even so.
 fn seqres_names(
     residues: &[ChainMember<'_>],
@@ -1698,10 +1697,9 @@ impl<'o> Plan<'o> {
 
     /// Whether a reader that finds no charge on the neutral atoms of a residue
     /// without a template, `atoms` by dense index, may give one a charge or
-    /// report that none is stated: a water other than one heavy atom with
-    /// none or two hydrogens, a residue of one atom or with a metal, an atom
-    /// whose bonds
-    /// [imply a charge](implied_charges), or a neutral atom the Chemical
+    /// report that none is stated: a water other than one heavy atom with none
+    /// or two hydrogens, a residue of one atom or with a metal, an atom whose
+    /// bonds [imply a charge](implied_charges), or a neutral atom the Chemical
     /// Component Dictionary charges, by name or as an acid hydroxyl.
     fn implies_charges(&self, topology: &Topology, atoms: &[usize]) -> bool {
         let atom = |index: usize| atom_of(topology, index);
@@ -1758,11 +1756,11 @@ impl<'o> Plan<'o> {
     /// It also plans `SEQRES`: a chain gets it when its `label_seq_id`
     /// places leave residues out, or when a linking atom has the fixed
     /// hydrogens of a gap at the chain's ends or at a break inside it. The
-    /// records name the modelled residues, the residues `provenance`'s
+    /// records name the modeled residues, the residues `provenance`'s
     /// sequence names elsewhere, and `UNK` where none is known or where a
     /// reader could align the names elsewhere. A chain letter several chains
     /// share gets none, as readers key `SEQRES` by letter. Without `SEQRES`,
-    /// a reader's neighbours of a residue are those of its run between `TER`
+    /// a reader's neighbors of a residue are those of its run between `TER`
     /// records and changes of chain or segment, and a break between two of
     /// them is a gap unless either shows a true end.
     #[allow(clippy::too_many_arguments)]

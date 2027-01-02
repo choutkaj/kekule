@@ -83,7 +83,7 @@ pub enum StandardizationChange {
     },
     /// A change left a stereo label without meaning, and it was removed.
     StereoCleared {
-        /// The labelled center, or the ends of the labelled bond.
+        /// The labeled center, or the ends of the labeled bond.
         atoms: Vec<AtomIndex>,
     },
 }
@@ -553,7 +553,7 @@ fn survives(source: &Topology, map: &EditMap, edited: &Topology, id: StereoEleme
     })
 }
 
-/// The labelled center, or the ends of the labelled bond.
+/// The labeled center, or the ends of the labeled bond.
 fn focus(molecule: &Topology, element: &StereoElement) -> Vec<AtomIndex> {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],

@@ -8,9 +8,10 @@ use kekule_core::topology::AtomIndex;
 /// `LINK` and `SSBOND` records with symmetry operators state: a disulfide
 /// across a twofold axis, or a metal that two copies of a chain hold.
 ///
-/// It is a crystal contact, never a bond of the structure, so it does not
-/// join molecules. Each partner is an atom of the structure with the copy
-/// that places it; [`Crystal::image`](kekule_core::crystal::Crystal::image) gives its position.
+/// It is a crystal contact, never a bond of the structure, so it does not join
+/// molecules. Each partner is an atom of the structure with the copy that
+/// places it; [`Crystal::image`](kekule_core::crystal::Crystal::image) gives
+/// its position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SymmetryLink {
     #[doc(hidden)]
@@ -31,10 +32,10 @@ impl SymmetryLink {
         self.atoms
     }
 
-    /// The copy of the crystal each partner is in, numbered by the
-    /// crystal's operations. The model itself is
-    /// [the identity's copy](kekule_core::crystal::SpaceGroup::identity_copy),
-    /// `1_555` in every entry of the archive.
+    /// The copy of the crystal each partner is in, numbered by the crystal's
+    /// operations. The model itself is [the identity's
+    /// copy](kekule_core::crystal::SpaceGroup::identity_copy), `1_555` in every
+    /// entry of the archive.
     pub const fn copies(&self) -> [SymmetryCopy; 2] {
         self.copies
     }

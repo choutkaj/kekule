@@ -77,52 +77,16 @@ impl Orientation {
 }
 
 impl Placement<'_> {
-    /// Fuses the ring `fragment` onto `bond`: the fragment's
-    /// [fusion bond](Fragment::fusion_bond) is laid onto it, its two atoms
-    /// merge into the bond's atoms, and the rest of the ring is added, so
-    /// benzene on a bond of benzene gives naphthalene and cyclohexane on a
-    /// bond of cyclohexane decalin.
+    /// Fuses the ring `fragment` onto `bond`: the fragment's [fusion
+    /// bond](Fragment::fusion_bond) is laid onto it, its two atoms merge into
+    /// the bond's atoms, and the rest of the ring is added, so benzene on a
+    /// bond of benzene gives naphthalene and cyclohexane on a bond of
+    /// cyclohexane decalin. The double bonds of the fragment are paired again
+    /// over the fused ring, each bond atom gives up hydrogens for the bonds it
+    /// gains, and the ring turns to lie clear of the atoms around it.
     ///
-    /// Bond orders: the double bonds of the fragment's Kekulé structure pair
-    /// its π atoms again over the fused ring, together with each bond atom
-    /// whose fragment atom is π and that has no other multiple bond. The
-    /// pairing that includes the most bond atoms wins, then the one that
-    /// keeps the bond's order, then the one that keeps the most fragment
-    /// double bonds. So a fused benzene ring is aromatic on an aromatic bond
-    /// whatever its Kekulé order, and turns a cyclohexane bond into the
-    /// aromatic bond of tetralin when both its atoms have two hydrogens to
-    /// give up. No other existing bond changes. The represented stereo of a
-    /// shared double bond is dropped and listed in
-    /// [`TopologyEditor::pruned_stereo`]; stereo that puts the ring's two
-    /// bonds trans is refused.
-    ///
-    /// Hydrogens: each bond atom gives up one for each unit of bond valence
-    /// it gains. The explicit hydrogen nearest its new ring bond, when nearer
-    /// than a free site, takes the bond's place in represented stereo and is
-    /// deleted; otherwise an implicit hydrogen is taken. Further hydrogens
-    /// come from the implicit count first, then from the explicit hydrogens
-    /// nearest the new bond. Fixed counts follow as in
-    /// [`TopologyEditor::add_bond`], even at atoms this draft added. The new
-    /// atoms keep the fragment's hydrogens.
-    ///
-    /// Geometry: the fragment keeps its coordinates, with the midpoint of its
-    /// fusion bond on the bond's midpoint and the two bonds aligned. Its turn
-    /// about the bond lays each bond atom's new ring bond along one of that
-    /// atom's hydrogens or free sites, or halfway between the two atoms' best
-    /// ones, so a ring fused onto an aromatic bond lies in the plane, away
-    /// from the existing ring. Of the turns that align within 10° of the best
-    /// and keep the new atoms 2 Å from the atoms around them, the one that
-    /// crowds them least within 3 Å wins; when none keeps clear, 15° steps
-    /// are tried too and the clearest is taken. Both ways round the fusion
-    /// bond are tried, and for a fragment without represented stereo also its
-    /// mirror image through the plane of the fusion bond and the ring's
-    /// center, so cyclohexane on cyclohexane gives trans-decalin. At a stored
-    /// stereocenter only turns that realize its configuration count, even at
-    /// a center drawn flat. With the same bond orders, the library's
-    /// coordinates and the fusion bond's first fragment atom merging into
-    /// the bond's first atom win ties. Every new atom joins the residue of
-    /// the bond's first atom, or else of its second, under the next free
-    /// names.
+    /// The [module documentation](crate::build::placement#fusing-a-ring) gives
+    /// the rules.
     ///
     /// # Errors
     ///

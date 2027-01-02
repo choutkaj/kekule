@@ -71,8 +71,9 @@ impl Prepared {
     }
 
     /// The copy of `source` that typing reads, prepared with
-    /// [`kekule::perception::prepare`](kekule_chem::perception::prepare) as RDKit's sanitization normalizes
-    /// it, except that a nitrogen is charge-separated once.
+    /// [`kekule::perception::prepare`](kekule_chem::perception::prepare) as
+    /// RDKit's sanitization normalizes it, except that a nitrogen is
+    /// charge-separated once.
     pub(crate) fn new(source: Molecule<'_>) -> Result<Self, ForceFieldError> {
         let acceptors = dative_acceptors(source)?;
         let (molecule, perception) =

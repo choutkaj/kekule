@@ -2,8 +2,8 @@
 
 The OpenFF **Ash** NAGL partial-charge model (`openff-gnn-am1bcc-1.0.0`),
 packaged as data for [`kekule-nagl`](https://crates.io/crates/kekule-nagl).
-It is the model the Rosemary force field of
-[`kekule-openff`](https://crates.io/crates/kekule-openff) requires.
+It is the model that OpenFF's Rosemary force field, in
+[`kekule-mm`](https://crates.io/crates/kekule-mm), requires.
 
 Use it through `kekule-nagl`, which depends on this crate by default:
 

@@ -26,7 +26,7 @@ pub struct PolarSurfaceOptions {
 /// orders of its bonds, with nitrogen and oxygen in a three-membered ring
 /// taking their own values. An environment the table does not list takes the
 /// paper's reference implementation's fallback, `30.5 − 8.2n + 1.5h` for
-/// nitrogen and `28.5 − 8.6n + 1.5h` over `n` heavy neighbours and `h`
+/// nitrogen and `28.5 − 8.6n + 1.5h` over `n` heavy neighbors and `h`
 /// hydrogens, never below zero.
 ///
 /// Implicit hydrogens count, so the topology's hydrogen counts must be known:
@@ -91,7 +91,7 @@ pub fn polar_surface_area_with<'a>(
 /// What the table keys an atom by.
 #[derive(Debug, Clone, Copy)]
 struct Environment {
-    /// Heavy neighbours.
+    /// Heavy neighbors.
     neighbors: usize,
     /// Hydrogens, graph and implicit alike.
     hydrogens: usize,

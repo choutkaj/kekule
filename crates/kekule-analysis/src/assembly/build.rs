@@ -48,28 +48,25 @@ use kekule_io::assembly::Assembly;
 /// properties of its atoms; the result is not perceived. A copy under the
 /// identity keeps its chains' identifiers. Any other copy appends its
 /// operation's name to them, label and author alike, as wwPDB assembly files
-/// name copies: chain `A` under operator `2` becomes `A-2`, under the
-/// product of `12` and `60` `A-12-60`.
-/// Atoms come in generator, operation and source atom order;
-/// [`AssemblyStructure::correspondence`] gives the source atom and the
-/// copy of each.
+/// name copies: chain `A` under operator `2` becomes `A-2`, under the product
+/// of `12` and `60` `A-12-60`. Atoms come in generator, operation and source
+/// atom order; [`AssemblyStructure::correspondence`] gives the source atom and
+/// the copy of each.
 ///
 /// A bond between chains of two generators joins their copies under each
-/// operation both generators apply. A copy whose chain is bonded to a
-/// chain no copy under its operation holds loses the bond, and its atom
-/// with a fixed hydrogen count takes a hydrogen in its place, as a
-/// subset does; [`AssemblyReport::cut_bonds`] lists these. A copy of
-/// only some chains of a molecule loses the stereo elements that name
-/// atoms of its other chains, even when the copies are bonded again;
-/// [`AssemblyReport::lost_stereo`] lists these. Cysteine `SG` atoms of
-/// different copies within bonding distance form disulfides, as reading
-/// forms them within the asymmetric unit: when neither carries a hydrogen
-/// atom or a bond to another residue, nor lies within bonding distance of
-/// a transition or post-transition metal it may coordinate, nearest pairs
-/// first;
-/// [`AssemblyReport::created_bonds`] lists them. Other links a source
-/// states to a symmetry mate stay import issues. The structure has no
-/// cell, since copies are not a lattice's content.
+/// operation both generators apply. A copy whose chain is bonded to a chain no
+/// copy under its operation holds loses the bond, and its atom with a fixed
+/// hydrogen count takes a hydrogen in its place, as a subset does;
+/// [`AssemblyReport::cut_bonds`] lists these. A copy of only some chains of a
+/// molecule loses the stereo elements that name atoms of its other chains, even
+/// when the copies are bonded again; [`AssemblyReport::lost_stereo`] lists
+/// these. Cysteine `SG` atoms of different copies within bonding distance form
+/// disulfides, as reading forms them within the asymmetric unit: when neither
+/// carries a hydrogen atom or a bond to another residue, nor lies within
+/// bonding distance of a transition or post-transition metal it may coordinate,
+/// nearest pairs first; [`AssemblyReport::created_bonds`] lists them. Other
+/// links a source states to a symmetry mate stay import issues. The structure
+/// has no cell, since copies are not a lattice's content.
 ///
 /// # Errors
 ///

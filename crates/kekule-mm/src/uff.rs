@@ -24,32 +24,33 @@
 //! # Compatibility with RDKit
 //!
 //! Typing and parameters follow RDKit Release_2026_03_3, the benchmark
-//! reference, rule for rule: its sanitization's normalization of
-//! nitrogen and phosphorus oxides drawn with five bonds (Kekule molecules
-//! already hold halogen oxides charge-separated), its hybridization and
-//! conjugation rules, its atom labels, and its special cases for small rings,
-//! trigonal bipyramids, group 6 torsions and group 15 inversions. Typing runs
-//! on a private copy perceived with Kekule's RDKit-like valence, ring,
-//! aromaticity and conjugation models, and reads hybridization from
-//! [`kekule::perception::hybridization`](kekule_chem::perception::hybridization), so it inherits their documented
-//! differences from RDKit. Beyond those, the parameterization differs from
-//! RDKit's force field builder only where this crate chooses:
+//! reference, rule for rule: its sanitization's normalization of nitrogen and
+//! phosphorus oxides drawn with five bonds (Kekule molecules already hold
+//! halogen oxides charge-separated), its hybridization and conjugation rules,
+//! its atom labels, and its special cases for small rings, trigonal bipyramids,
+//! group 6 torsions and group 15 inversions. Typing runs on a private copy
+//! perceived with Kekule's RDKit-like valence, ring, aromaticity and
+//! conjugation models, and reads hybridization from
+//! [`kekule::perception::hybridization`](kekule_chem::perception::hybridization),
+//! so it inherits their documented differences from RDKit. Beyond those, the
+//! parameterization differs from RDKit's force field builder only where this
+//! crate chooses:
 //!
 //! - Every atom must be typed, every hydrogen must be an atom, and zero-order
 //!   bonds are rejected; RDKit omits untyped atoms, counts implicit
 //!   hydrogens, and rejects zero-order bonds only when it builds a bond term.
 //! - An atom whose label has no row takes a row of its element, where RDKit
 //!   leaves it untyped. Examples are the `Zn1+2` of `C[Zn]C`, the `S_6+6` of
-//!   SF6 and free metal ions. The row has the label's oxidation-state flag
-//!   if the element has such a row. Among those, it has the hybridization
-//!   digit nearest the atom's (`R` counts as 2, s as 0 and more than six
-//!   orbitals as 7); a tie goes to the first in table order. Rows that
-//!   typing never builds (`H_b`, `O_3_z`, `P_3+q`) are never taken. Angle
-//!   forms still follow the atom's hybridization, so `C[Zn]C` stays linear.
+//!   SF6 and free metal ions. The row has the label's oxidation-state flag if
+//!   the element has such a row. Among those, it has the hybridization digit
+//!   nearest the atom's (`R` counts as 2, s as 0 and more than six orbitals as
+//!   7); a tie goes to the first in table order. Rows that typing never builds
+//!   (`H_b`, `O_3_z`, `P_3+q`) are never taken. Angle forms still follow the
+//!   atom's hybridization, so `C[Zn]C` stays linear.
 //!   [`UffParameters::approximated_atoms`] lists these atoms if they have
-//!   bonds. [`ForceFieldErrorKind::Unparameterized`](crate::ForceFieldErrorKind::Unparameterized)
-//!   remains for elements without a row:
-//!   atomic number 0 and beyond lawrencium.
+//!   bonds.
+//!   [`ForceFieldErrorKind::Unparameterized`](crate::ForceFieldErrorKind::Unparameterized)
+//!   remains for elements without a row: atomic number 0 and beyond lawrencium.
 //! - Some centers take their angles from their coordination geometry, because
 //!   the natural angle of their type is of another coordination. RDKit uses
 //!   that angle, in a form that then has no minimum or a singular one.
@@ -80,13 +81,13 @@
 //!     when all atoms coincide, a bipyramid's more electronegative neighbors
 //!     are, and other pairs are arbitrary.
 //!
-//!   Ligand fields finer than this are not modelled: tetrahedral nickel(II),
+//!   Ligand fields finer than this are not modeled: tetrahedral nickel(II),
 //!   as in NiCl4(2-), comes out square planar, and chlorite, whose angle is
 //!   about 110 degrees, has that of H2S.
 //! - The inversion of bismuth has no `cos(omega)` term. Its natural angle is
 //!   90 degrees, where RDKit's rounded cosine leaves a residue and with it an
 //!   undefined gradient at the minimum.
-//! - Lawrencium's row is labelled `Lr6+3`, by its symbol. RDKit's table
+//! - Lawrencium's row is labeled `Lr6+3`, by its symbol. RDKit's table
 //!   keeps the old symbol, `Lw6+3`, so RDKit never types lawrencium.
 //! - Every pair of atoms that is not bonded or bonded to a common atom has a
 //!   van der Waals interaction, also across molecules. As in RDKit's

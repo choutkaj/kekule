@@ -92,7 +92,8 @@ pub(crate) struct HarmonicAngle {
     pub angle: f64,
 }
 
-/// `k * (1 + cos(periodicity * phi - phase))`, with any divisor already applied to `k`.
+/// `k * (1 + cos(periodicity * phi - phase))`, with any divisor already applied
+/// to `k`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FourierTerm {
     pub k: f64,

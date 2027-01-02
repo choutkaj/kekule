@@ -4,9 +4,10 @@
 //! force fields, machine-learned models, and quantum-chemical backends can all
 //! implement it. A prepared potential binds one topology layout and evaluates
 //! any [`StructureView`] sharing it, including perceived snapshots: a
-//! [`kekule::structure::Structure`](kekule_core::structure::Structure), a geometry, or a trajectory frame.
-//! Results are validated at this boundary: energies are [`MolarEnergy`]
-//! values, and gradients raw vectors in kJ/(mol nm).
+//! [`kekule::structure::Structure`](kekule_core::structure::Structure), a
+//! geometry, or a trajectory frame. Results are validated at this boundary:
+//! energies are [`MolarEnergy`] values, and gradients raw vectors in kJ/(mol
+//! nm).
 
 use std::fmt;
 use std::sync::Arc;
@@ -28,12 +29,12 @@ use kekule_core::error_type;
 /// evaluations reuse live in a caller-owned [`Workspace`], passed to
 /// [`Self::evaluate_into`], not in the potential.
 ///
-/// Callers use the provided entry points, [`Self::evaluate`],
-/// [`Self::energy`] and [`Self::evaluate_into`].
-/// Each checks the preconditions of [`check_structure`] first, so a
-/// potential never sees a view of another topology layout or one with a
-/// periodic cell, and checks the gradient after. They take a structure or a
-/// view of one by reference, as in `potential.energy(&structure)`.
+/// Callers use the provided entry points, [`Self::evaluate`], [`Self::energy`]
+/// and [`Self::evaluate_into`]. Each checks the preconditions of
+/// [`check_structure`] first, so a potential never sees a view of another
+/// topology layout or one with a periodic cell, and checks the gradient after.
+/// They take a structure or a view of one by reference, as in
+/// `potential.energy(&structure)`.
 ///
 /// Potentials compose: [`Sum`](crate::Sum) adds the energies and gradients of
 /// several potentials of one topology, and `Arc<P>` and `Box<P>` are
@@ -111,9 +112,10 @@ pub trait Potential: Send + Sync {
     /// accepts any snapshot sharing its layout.
     fn topology(&self) -> &Topology;
 
-    /// The names of the components of every [`Energy`] this potential
-    /// returns, in order. The default, an empty list, means the energy is
-    /// not decomposed. Shared names are in [`names::components`](crate::names::components).
+    /// The names of the components of every [`Energy`] this potential returns,
+    /// in order. The default, an empty list, means the energy is not
+    /// decomposed. Shared names are in
+    /// [`names::components`](crate::names::components).
     fn component_names(&self) -> &[&'static str] {
         &[]
     }
@@ -518,8 +520,8 @@ pub enum EvaluationErrorKind {
         part: &'static str,
     },
     /// The potential produced a number of
-    /// [`Countable::Gradient`](kekule_core::diagnostics::Countable::Gradient)s other than
-    /// the structure's atom count.
+    /// [`Countable::Gradient`](kekule_core::diagnostics::Countable::Gradient)s
+    /// other than the structure's atom count.
     LengthMismatch(LengthMismatch),
     /// The potential produced a non-finite gradient.
     NonFiniteGradient {

@@ -1,12 +1,12 @@
 //! Converting implicit hydrogens to explicit atoms and back.
 //!
-//! Explicit hydrogens are atoms; an atom's implicit hydrogens are a fixed
-//! count or inferred by valence perception. Adding needs current inference
-//! for inferred counts, unless [`AddHydrogensScope::FixedOnly`] is chosen.
-//! Removing keeps a parent's count inferred only when inference reproduces
-//! it, and fixes it otherwise. Neither changes protonation. Both read
-//! inferred counts from a perception of the topology they are given, and
-//! return a new topology, which that perception does not describe.
+//! Explicit hydrogens are atoms; an atom's implicit hydrogens are a fixed count
+//! or inferred by valence perception. Adding needs perceived valence where
+//! counts are inferred, unless [`AddHydrogensScope::FixedOnly`] is chosen.
+//! Removing keeps a parent's count inferred only when inference reproduces it,
+//! and fixes it otherwise. Neither changes protonation. Both read inferred
+//! counts from a perception of the topology they are given, and return a new
+//! topology, which that perception does not describe.
 //!
 //! These edit a topology and give new hydrogens no coordinates. To add
 //! hydrogens to a structure and place them, use `kekule::build::add_hydrogens`
@@ -211,7 +211,7 @@ fn edit_failed(error: impl std::error::Error + Send + Sync + 'static) -> Chemist
 /// [`HydrogenCountOverflow`](ChemistryErrorKind::HydrogenCountOverflow),
 /// [`InconsistentStereoHydrogen`](ChemistryErrorKind::InconsistentStereoHydrogen),
 /// [`UnsupportedImplicitAxisHydrogen`](ChemistryErrorKind::UnsupportedImplicitAxisHydrogen),
-/// [`Edit`](ChemistryErrorKind::Edit), and for adding,
+/// [`Edit`](ChemistryErrorKind::Edit), or
 /// [`Limit`](ChemistryErrorKind::Limit).
 pub fn add_hydrogens(
     topology: &Topology,
@@ -289,25 +289,24 @@ pub fn add_hydrogens_with(
     })
 }
 
-/// Collapse ordinary graph hydrogens and report retained protected atoms.
-/// Parents that permit inference read their count from `perception`'s
-/// valence; fixed declarations need no perception. A topology with nothing
-/// removable comes back as it was given, with its layout. Otherwise atoms after
-/// a removed hydrogen are renumbered; [`Rewrite::edit_map`] translates the
-/// input indices.
+/// Turns explicit hydrogens into implicit counts, except those that carry
+/// information a count cannot, which the report lists. Inferred counts are read
+/// from the valence of `perception`; fixed counts need none. A topology with
+/// nothing removable comes back as it was given, with its layout. Otherwise
+/// atoms after a removed hydrogen are renumbered; [`Rewrite::edit_map`]
+/// translates the input indices.
 ///
 /// # Errors
 ///
 /// A [`ChemistryError`]: of kind
-/// [`TopologyMismatch`](ChemistryErrorKind::TopologyMismatch) when
-/// `perception` was computed for another topology layout,
+/// [`TopologyMismatch`](ChemistryErrorKind::TopologyMismatch) when `perception`
+/// was computed for another topology layout,
 /// [`MissingPerception`](ChemistryErrorKind::MissingPerception) when an
 /// inferred count needs valence that is not perceived,
 /// [`HydrogenCountOverflow`](ChemistryErrorKind::HydrogenCountOverflow),
 /// [`InconsistentStereoHydrogen`](ChemistryErrorKind::InconsistentStereoHydrogen),
 /// [`UnsupportedImplicitAxisHydrogen`](ChemistryErrorKind::UnsupportedImplicitAxisHydrogen),
-/// [`Edit`](ChemistryErrorKind::Edit), and for adding,
-/// [`Limit`](ChemistryErrorKind::Limit).
+/// or [`Edit`](ChemistryErrorKind::Edit).
 pub fn remove_hydrogens(
     topology: &Topology,
     perception: &Perception,

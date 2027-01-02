@@ -1,11 +1,12 @@
 //! [`TopologyEditor`], the one draft that builds and changes topologies.
 //!
 //! The draft graph may be empty, disconnected, or hold deleted slots. Draft
-//! indices are slots: atom `i` of a draft started from a topology is atom
-//! `i` of that topology, added atoms take the next slots, and deleted slots
-//! are never reused. Chemical edits drop perception; property and hierarchy
-//! edits keep it. Graph edits prune the represented stereo they invalidate
-//! and record it ([`TopologyEditor::pruned_stereo`]).
+//! indices are slots: atom `i` of a draft started from a topology is atom `i`
+//! of that topology, added atoms take the next slots, and deleted slots are
+//! never reused. A changed atom, bond, stereo element or hierarchy gives the
+//! published topology a new layout, which earlier selections and perceptions do
+//! not fit; property edits keep the layout. Graph edits prune the represented
+//! stereo they invalidate and record it ([`TopologyEditor::pruned_stereo`]).
 //! [`TopologyEditor::finish`] validates the draft, renumbers it densely, and
 //! returns the [`EditMap`] from draft indices to published ones.
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,10 +74,11 @@ pub use stereo_recheck::StereoRecheck;
 /// | Annotate | [`Self::properties_mut`] (rows are draft indices) |
 /// | Edit stereo | [`Self::add_stereo_element`], [`Self::replace_stereo_element`], [`Self::replace_stereo_group`] |
 ///
-/// Fixed implicit-hydrogen counts follow the bond valence edits take from
-/// or give to an atom: a deleted bond leaves hydrogens in its place and a
-/// new bond takes the place of one. Publication fails while an atom owes a
-/// hydrogen it does not have ([`EditErrorKind::HydrogenDeficit`](crate::diagnostics::EditErrorKind::HydrogenDeficit)).
+/// Fixed implicit-hydrogen counts follow the bond valence edits take from or
+/// give to an atom: a deleted bond leaves hydrogens in its place and a new bond
+/// takes the place of one. Publication fails while an atom owes a hydrogen it
+/// does not have
+/// ([`EditErrorKind::HydrogenDeficit`](crate::diagnostics::EditErrorKind::HydrogenDeficit)).
 ///
 /// ```
 /// use kekule::molecule::{Atom, BondOrder, Element};
@@ -213,14 +215,12 @@ impl TopologyEditor {
         &self.graph
     }
 
-    /// The draft's working chemistry as a topology, for the functions that
-    /// read one, such as
-    /// `kekule::perception::aromaticity::localize_aromatic_bonds`:
+    /// The draft's working chemistry as a topology, for the functions that read
+    /// one, such as `kekule::perception::aromaticity::localize_aromatic_bonds`:
     /// its atoms, bonds and stereo as they stand, with an empty hierarchy and
     /// no property values. It is not checked as [`Self::finish`] checks a
-    /// topology.
-    /// Each call gives it a new layout, so a perception of an earlier state
-    /// does not fit it.
+    /// topology. Each call gives it a new layout, so a perception of an earlier
+    /// state does not fit it.
     ///
     /// Atoms and bonds keep their draft indices. Stereo elements and groups
     /// keep theirs until the draft removes one; after that the topology is a
@@ -322,9 +322,10 @@ impl TopologyEditor {
         self.connected_components().len() == 1
     }
 
-    /// Setters for one atom's represented chemistry. Each setter call drops
-    /// perception at once. Use [`Self::replace_atom`] when an identical
-    /// replacement should keep it.
+    /// Setters for one atom's represented chemistry. A setter call counts as a
+    /// change even when it sets the value the atom has, and the finished
+    /// topology then has a new layout; [`Self::replace_atom`] with an equal
+    /// atom changes nothing.
     ///
     /// Returns `None` when `atom` names no live atom of this draft.
     pub fn atom_mut(&mut self, atom: AtomIndex) -> Option<AtomMut<'_>> {
@@ -345,8 +346,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when the draft already holds
-    /// the maximum number of atom slots.
+    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity)
+    /// when the draft already holds the maximum number of atom slots.
     pub fn add_atom(&mut self, atom: Atom) -> Result<AtomIndex, EditError> {
         self.add_atom_at_slot(atom, self.atom_rows())
     }
@@ -356,7 +357,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when they do not.
+    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity)
+    /// when they do not.
     #[doc(hidden)]
     pub fn check_room(&self, atoms: usize, bonds: usize) -> Result<(), EditError> {
         if let Some(last) = atoms.checked_sub(1) {
@@ -406,9 +408,10 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when `atom` is deleted or foreign,
-    /// and [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow) when a neighbor's
-    /// count would pass 255; nothing changes then.
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// when `atom` is deleted or foreign, and
+    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow)
+    /// when a neighbor's count would pass 255; nothing changes then.
     pub fn remove_atom(&mut self, atom: AtomIndex) -> Result<Atom, EditError> {
         let mut deleted = self.remove_atoms([atom])?;
         Ok(deleted.pop().expect("one deleted atom").1)
@@ -473,8 +476,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when a retained atom is deleted or
-    /// foreign; nothing is deleted then.
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// when a retained atom is deleted or foreign; nothing is deleted then.
     pub fn retain_atoms(
         &mut self,
         atoms: impl IntoIterator<Item = AtomIndex>,
@@ -504,10 +507,13 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom), [`EditErrorKind::SelfBond`](crate::diagnostics::EditErrorKind::SelfBond),
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom),
+    /// [`EditErrorKind::SelfBond`](crate::diagnostics::EditErrorKind::SelfBond),
     /// [`EditErrorKind::DuplicateBond`](crate::diagnostics::EditErrorKind::DuplicateBond),
-    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity), or
-    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow); nothing changes then.
+    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity),
+    /// or
+    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow);
+    /// nothing changes then.
     pub fn add_bond(
         &mut self,
         a: AtomIndex,
@@ -704,8 +710,10 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond) when `bond` is deleted or foreign,
-    /// and [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow); nothing changes then.
+    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond)
+    /// when `bond` is deleted or foreign, and
+    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow);
+    /// nothing changes then.
     pub fn remove_bond(&mut self, bond: BondIndex) -> Result<Bond, EditError> {
         let mut deleted = self.remove_bonds([bond])?;
         Ok(deleted.pop().expect("one deleted bond").1)
@@ -759,7 +767,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when `id` is deleted or foreign.
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// when `id` is deleted or foreign.
     pub fn replace_atom(&mut self, id: AtomIndex, atom: Atom) -> Result<Atom, EditError> {
         if self.require_atom(id)? == &atom {
             return Ok(atom);
@@ -778,10 +787,13 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond), [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom),
-    /// [`EditErrorKind::SelfBond`](crate::diagnostics::EditErrorKind::SelfBond), [`EditErrorKind::DuplicateBond`](crate::diagnostics::EditErrorKind::DuplicateBond),
-    /// or [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow), leaving the draft
-    /// unchanged.
+    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond),
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom),
+    /// [`EditErrorKind::SelfBond`](crate::diagnostics::EditErrorKind::SelfBond),
+    /// [`EditErrorKind::DuplicateBond`](crate::diagnostics::EditErrorKind::DuplicateBond),
+    /// or
+    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow),
+    /// leaving the draft unchanged.
     pub fn replace_bond(&mut self, id: BondIndex, replacement: Bond) -> Result<Bond, EditError> {
         let previous = self.require_bond(id)?.clone();
         let (a, b) = replacement.endpoints();
@@ -839,8 +851,10 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond) when `id` is deleted or foreign,
-    /// and [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow); nothing changes then.
+    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond)
+    /// when `id` is deleted or foreign, and
+    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow);
+    /// nothing changes then.
     pub fn set_bond_order(&mut self, id: BondIndex, order: BondOrder) -> Result<(), EditError> {
         let bond = self.require_bond(id)?.clone();
         if bond.order == order {
@@ -924,15 +938,16 @@ impl TopologyEditor {
 
     /// Appends a copy of `source`: its atoms, bonds, stereo, hierarchy, and
     /// atom, bond, chain, and residue properties, after the draft's own.
-    /// Returns the map from `source`'s indices to draft indices. The
-    /// source's perception and owner properties are not copied.
+    /// Returns the map from `source`'s indices to draft indices. The source's
+    /// owner properties are not copied.
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when the draft cannot hold
-    /// the copy, and [`EditErrorKind::AppendProperty`](crate::diagnostics::EditErrorKind::AppendProperty) when a property
-    /// column of `source` has another type than the draft's column of that
-    /// key; nothing changes then.
+    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity)
+    /// when the draft cannot hold the copy, and
+    /// [`EditErrorKind::AppendProperty`](crate::diagnostics::EditErrorKind::AppendProperty)
+    /// when a property column of `source` has another type than the draft's
+    /// column of that key; nothing changes then.
     pub fn append(&mut self, source: &Topology) -> Result<EditMap, EditError> {
         // Every failure is found before the draft changes, so the append
         // costs the copy alone, not a copy of the draft.

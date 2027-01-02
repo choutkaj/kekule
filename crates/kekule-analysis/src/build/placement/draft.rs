@@ -217,14 +217,14 @@ impl Placement<'_> {
 
     /// Unit directions from `atom` to where a new substituent bonded with
     /// `order` goes, most preferred (anti to its neighbor's main substituent)
-    /// first. Domains count as with the new bond, which takes the place of
-    /// as many implicit hydrogens as its order and beyond them of a lone
-    /// pair, so a sulfide's sulfur has a site for a double-bonded oxygen.
-    /// For a single bond these include the sites of the implicit hydrogens.
-    /// Explicit hydrogens keep their sites. Empty when the new bond would
-    /// exceed the atom's largest
-    /// [builder valence](crate::build::placement::builder_valences), or the
-    /// valence model's outside the builder's states.
+    /// first. Domains count as with the new bond, which takes the place of as
+    /// many implicit hydrogens as its order and beyond them of a lone pair, so
+    /// a sulfide's sulfur has a site for a double-bonded oxygen. For a single
+    /// bond these include the sites of the implicit hydrogens. Explicit
+    /// hydrogens keep their sites. Empty when the new bond would exceed the
+    /// atom's largest [builder
+    /// valence](crate::build::placement::builder_valences), or the valence
+    /// model's outside the builder's states.
     ///
     /// # Errors
     ///
@@ -473,18 +473,17 @@ impl Placement<'_> {
     /// deleted, or at the parent's free position nearest a direction
     /// ([`Self::free_directions`] for `order`). A single bond that takes the
     /// implicit hydrogen of a stored stereocenter goes where it realizes the
-    /// configuration, whatever the direction.
-    /// A multiple bond in place of a hydrogen takes as many hydrogens as its
-    /// order: implicit ones first, then the explicit hydrogens nearest the
-    /// replaced one, so an oxygen double-bonded to methane gives
-    /// formaldehyde; the rest comes from lone pairs, within the largest
-    /// valence as for [`Self::free_directions`]. The new atom takes the
-    /// replaced hydrogen's place in the parent's represented stereo, as a
-    /// single bond takes an implicit hydrogen's; a fixed implicit count on
-    /// the parent follows the bond as in [`TopologyEditor::add_bond`]. The
-    /// atom joins the parent's residue under the next free name. No
-    /// hydrogens are added or moved; [`Self::settle_atoms`] does that.
-    /// Closing a ring is a plain [`TopologyEditor::add_bond`].
+    /// configuration, whatever the direction. A multiple bond in place of a
+    /// hydrogen takes as many hydrogens as its order: implicit ones first, then
+    /// the explicit hydrogens nearest the replaced one, so an oxygen
+    /// double-bonded to methane gives formaldehyde; the rest comes from lone
+    /// pairs, within the largest valence as for [`Self::free_directions`]. The
+    /// new atom takes the replaced hydrogen's place in the parent's represented
+    /// stereo, as a single bond takes an implicit hydrogen's; a fixed implicit
+    /// count on the parent follows the bond as in [`TopologyEditor::add_bond`].
+    /// The atom joins the parent's residue under the next free name. No
+    /// hydrogens are added or moved; [`Self::settle_atoms`] does that. Closing
+    /// a ring is a plain [`TopologyEditor::add_bond`].
     ///
     /// # Errors
     ///

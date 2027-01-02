@@ -26,16 +26,16 @@
 //! takes about a millisecond. Coordinates are used as stored; cells are
 //! ignored, so image periodic structures first.
 //!
-//! Weighted accumulators reduce observations, such as the geometries of a
-//! set or trajectory frames, each with an explicit, finite, positive weight,
-//! in memory bounded by what they measure, not the observation count:
-//! [`ContactOccupancyAccumulator`] and [`GroupContactOccupancyAccumulator`]
-//! the Cartesian contacts of atom pairs and atom groups, and
+//! Weighted accumulators reduce observations, such as the geometries of a set
+//! or trajectory frames, each with an explicit, finite, positive weight, in
+//! memory bounded by what they measure, not the observation count:
+//! [`ContactOccupancyAccumulator`] and [`GroupContactOccupancyAccumulator`] the
+//! Cartesian contacts of atom pairs and atom groups, and
 //! [`HydrogenBondOccupancyAccumulator`] the hydrogen bonds of searches.
-//! Accumulators of the same measurement observed on any threads merge in
-//! range order with the same result.
-//! [`contact_occupancy`] and [`group_contact_occupancy`] reduce a set, with
-//! optional per-geometry log weights.
+//! Accumulators of the same measurement observed on any threads merge in range
+//! order with the same result. [`contact_occupancy`] and
+//! [`group_contact_occupancy`] reduce a set, with optional per-geometry log
+//! weights.
 //!
 //! # Example
 //!

@@ -36,16 +36,16 @@ pub struct TrajectoryOpenOptions {
     /// simulation in another process, is appending frames to it. False by
     /// default.
     ///
-    /// Indexed readers of a growing file take a partially written final
-    /// frame as not yet written rather than as corruption: they index the
-    /// complete frames before it and report the bytes after them as
-    /// [`pending`](super::IndexedFileTrajectoryReader::pending_byte_count),
-    /// and [`refresh`](super::IndexedFileTrajectoryReader::refresh) indexes
-    /// it once it is complete. Corrupt data is still an error wherever it
-    /// lies. XYZ lines count only once their line break is written, so a
-    /// growing XYZ file's last line must end in one.
-    /// A file that holds no complete frame yet, or for DCD no complete
-    /// header, fails to open with [`TrajectoryIoErrorKind::Incomplete`].
+    /// Indexed readers of a growing file take a partially written final frame
+    /// as not yet written rather than as corruption: they index the complete
+    /// frames before it and report the bytes after them as
+    /// [`pending`](super::IndexedFileTrajectoryReader::pending_byte_count), and
+    /// [`refresh`](super::IndexedFileTrajectoryReader::refresh) indexes it once
+    /// it is complete. Corrupt data is still an error wherever it lies. XYZ
+    /// lines count only once their line break is written, so a growing XYZ
+    /// file's last line must end in one. A file that holds no complete frame
+    /// yet, or for DCD no complete header, fails to open with
+    /// [`TrajectoryIoErrorKind::Incomplete`].
     ///
     /// Without it, a partial final frame is an error, as for a complete
     /// file. Sequential readers and [`read_structure_set`](super::read_structure_set)

@@ -144,8 +144,7 @@ fn cartesian_matrix(lattice: &Lattice, operation: &SymmetryOperation) -> Matrix3
     )
 }
 
-/// A symmetry operation as a Cartesian map, in nm:
-/// a matrix, then a shift.
+/// A symmetry operation as a Cartesian map, in nm: a matrix, then a shift.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Placement {
     pub(crate) matrix: Matrix3,

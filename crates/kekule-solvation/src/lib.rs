@@ -50,15 +50,15 @@
 //!
 //! - [`AlpbParameters::ash`], for the charges of OpenFF's Ash NAGL model,
 //!   `kekule_nagl::NaglModel::ash()`. Use it where these are available.
-//! - [`AlpbParameters::eeq_graph`], for those of [`kekule::charges::EeqGraph`](kekule_chem::charges::EeqGraph).
-//!   It is less accurate, and poor for ions and highly fluorinated molecules.
+//! - [`AlpbParameters::eeq_graph`], for those of
+//!   [`kekule::charges::EeqGraph`](kekule_chem::charges::EeqGraph). It is less
+//!   accurate, and poor for ions and highly fluorinated molecules.
 //!
-//! None is for [`Gasteiger`](kekule_chem::charges::Gasteiger): a set fitted
-//! for it in the same way gave torsional forces no better than an unfitted
-//! model.
+//! None is for [`Gasteiger`](kekule_chem::charges::Gasteiger): a set fitted for
+//! it in the same way gave torsional forces no better than an unfitted model.
 //! [`AlpbPotential::new`] checks that charges and parameters match;
-//! [`AlpbOptions::any_charge_model`] turns the check off. A set for
-//! another charge model has to be fitted, and is read with
+//! [`AlpbOptions::any_charge_model`] turns the check off. A set for another
+//! charge model has to be fitted, and is read with
 //! [`AlpbParameters::from_json`].
 //!
 //! # Other elements and charges

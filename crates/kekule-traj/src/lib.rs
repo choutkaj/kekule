@@ -8,16 +8,19 @@
 //! Trajectory file codecs, streaming readers and writers, indexed
 //! trajectories, and unwrapping through time.
 //!
-//! A trajectory has one fixed topology: file atom `i` is topology atom `i`.
-//! A loaded trajectory is a [`kekule::structure::StructureSet`](kekule_core::structure::StructureSet); each frame is
-//! one of its [`kekule::structure::Geometry`](kekule_core::structure::Geometry)s, whose time and MD step are
-//! fields of the geometry.
+//! A trajectory has one fixed topology: file atom `i` is topology atom `i`. A
+//! loaded trajectory is a
+//! [`kekule::structure::StructureSet`](kekule_core::structure::StructureSet);
+//! each frame is one of its
+//! [`kekule::structure::Geometry`](kekule_core::structure::Geometry)s, whose
+//! time and MD step are fields of the geometry.
 //!
 //! - [`io`] holds pure-Rust XYZ, DCD, TRR and XTC codecs, the path readers
 //!   and writers, and [`io::read_structure_set`] and
 //!   [`io::write_structure_set`] for whole files.
 //! - A [`TrajectoryReader`] fills a caller's geometry frame by frame, and a
-//!   [`TrajectoryWriter`] takes a [`kekule::structure::StructureView`](kekule_core::structure::StructureView);
+//!   [`TrajectoryWriter`] takes a
+//!   [`kekule::structure::StructureView`](kekule_core::structure::StructureView);
 //!   [`TrajectoryIoError`] reports every failure, classified by
 //!   [`TrajectoryIoErrorKind`].
 //! - [`IndexedTrajectory`] verifies and indexes a file for random access

@@ -109,17 +109,16 @@ impl Default for ResonanceOptions {
     }
 }
 
-/// Installs resonance delocalization: which bonds resonance delocalizes, in
-/// connected groups.
+/// Perceives resonance delocalization and stores it in `perception`: which
+/// bonds resonance delocalizes, in connected groups.
 ///
-/// Perception moves each mobile formal charge of ±1 along
-/// simple paths of alternately raised and lowered bond orders to an atom that
-/// can carry the same kind of charge, and marks every bond of such a path.
-/// Aromatic bonds are left to aromaticity, so groups never contain them.
-/// Neutral push-pull systems such as amides stay localized. See
-/// `docs/resonance.md` for the rules. No contributor is enumerated. Only
-/// charged atoms start a search, so a neutral molecule costs one scan of its
-/// formal charges.
+/// Perception moves each mobile formal charge of ±1 along simple paths of
+/// alternately raised and lowered bond orders to an atom that can carry the
+/// same kind of charge, and marks every bond of such a path. Aromatic bonds are
+/// left to aromaticity, so groups never contain them. Neutral push-pull systems
+/// such as amides stay localized. See `docs/resonance.md` for the rules. No
+/// contributor is enumerated. Only charged atoms start a search, so a neutral
+/// molecule costs one scan of its formal charges.
 ///
 /// Success replaces resonance; failure leaves all state intact.
 ///
@@ -128,7 +127,8 @@ impl Default for ResonanceOptions {
 /// A [`ChemistryError`] of step [`Resonance`](PerceptionStep::Resonance):
 /// - [`ChemistryErrorKind::TopologyMismatch`] when `perception` was
 ///   computed for another topology layout.
-/// - [`ChemistryErrorKind::MissingPerception`] when aromaticity is not installed.
+/// - [`ChemistryErrorKind::MissingPerception`] when aromaticity has not been
+///   perceived.
 /// - [`ChemistryErrorKind::UnknownHydrogenCount`] for the first atom the
 ///   search reads whose implicit hydrogen count is unknown.
 /// - [`ChemistryErrorKind::Limit`] when the path search exceeds
@@ -201,27 +201,26 @@ fn conjugated_groups(mol: Perceived<'_>) -> Result<Vec<ResonanceGroup>, Chemistr
     Ok(groups)
 }
 
-/// One complete indexed contributor. Atom and bond identity is retained.
+/// One resonance contributor: a formal charge per atom and a bond order per
+/// bond of the source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResonanceContributor {
     charges: BTreeMap<AtomIndex, i8>,
     orders: BTreeMap<BondIndex, BondOrder>,
 }
 impl ResonanceContributor {
-    /// The formal charge of every atom of the source, in ascending atom ID
-    /// order.
+    /// The formal charge of every atom of the source, in atom order.
     pub fn formal_charges(&self) -> impl ExactSizeIterator<Item = (AtomIndex, i8)> + '_ {
         self.charges.iter().map(|(&id, &q)| (id, q))
     }
-    /// The localized order of every bond of the source, in ascending bond ID
-    /// order.
+    /// The localized order of every bond of the source, in bond order.
     pub fn bond_orders(&self) -> impl ExactSizeIterator<Item = (BondIndex, BondOrder)> + '_ {
         self.orders.iter().map(|(&id, &o)| (id, o))
     }
 }
 
-/// Enumerated contributors bound by borrowing the exact source molecule.
-/// The source's represented chemistry, perception, properties and stereo are untouched.
+/// The resonance contributors of a topology, which it borrows and does not
+/// change.
 #[derive(Debug)]
 pub struct ResonanceStructures<'a> {
     source: Perceived<'a>,
@@ -231,8 +230,8 @@ pub struct ResonanceStructures<'a> {
     limit_reached: bool,
 }
 impl ResonanceStructures<'_> {
-    /// The connected conjugated groups the contributors vary over, which
-    /// differ from installed resonance delocalization.
+    /// The connected conjugated groups the contributors vary over, which are
+    /// larger than the delocalized groups of [`Perception::resonance`].
     pub fn groups(&self) -> &[ResonanceGroup] {
         &self.groups
     }
@@ -249,8 +248,8 @@ impl ResonanceStructures<'_> {
     pub const fn limit_reached(&self) -> bool {
         self.limit_reached
     }
-    /// Materializes one contributor, fixes hydrogen counts and clears derived state.
-    /// Bond edits prune invalid represented stereo through the ordinary editor.
+    /// One contributor as a topology, with every hydrogen count fixed. Stereo
+    /// that the new bond orders invalidate is removed.
     ///
     /// # Errors
     ///
@@ -294,25 +293,25 @@ impl ResonanceStructures<'_> {
     }
 }
 
-/// Enumerates RDKit-like resonance contributors on an immutable source.
+/// Enumerates the resonance contributors of a topology, as RDKit does.
 ///
 /// Uses the default options; [`enumerate_resonance_with()`] takes others.
 ///
-/// Requires installed conjugation; contributors vary over its connected
-/// groups, prepared here. All five RDKit flags are supported. Graph-indexed structures preserve localized
-/// bond orders, even on aromatic atoms. This operation is never run by default
-/// perception. Resource exhaustion returns no partial result.
-/// At a contributor cutoff, exact ties use deterministic indexed ordering;
-/// the selected subset can differ from RDKit's platform-dependent tie ordering.
+/// Contributors vary over the connected groups of conjugated bonds, so
+/// `perception` needs conjugation. All five RDKit flags are supported. Bond
+/// orders stay localized, even on aromatic atoms. Where the limit on
+/// contributors cuts off equally ranked ones, the choice is deterministic and
+/// can differ from RDKit's.
 ///
 /// # Errors
 ///
-/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
-/// topology. Otherwise:
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology.
 ///
 /// A [`ChemistryError`] of step
 /// [`ResonanceStructures`](PerceptionStep::ResonanceStructures):
-/// - [`ChemistryErrorKind::MissingPerception`] when conjugation is not installed.
+/// - [`ChemistryErrorKind::MissingPerception`] when conjugation has not been
+///   perceived.
 /// - [`ChemistryErrorKind::InvalidOption`] when the structure limit
 ///   is one and the molecule has a conjugated group.
 /// - [`ChemistryErrorKind::UnknownHydrogenCount`] for the first atom whose
@@ -376,9 +375,9 @@ pub fn enumerate_resonance_with<'a>(
     })
 }
 
-/// Connected atoms and bonds: one delocalized group of installed resonance
-/// perception, or one connected component of conjugated bonds that
-/// contributor enumeration varies.
+/// Connected atoms and bonds: one delocalized group of
+/// [`Perception::resonance`], or one connected component of conjugated bonds
+/// that contributor enumeration varies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResonanceGroup {
     pub(crate) atoms: Vec<AtomIndex>,
@@ -403,11 +402,10 @@ impl ResonanceGroup {
     }
 }
 
-/// Installed resonance delocalization: the bonds whose order differs between
-/// the contributors of their group, partitioned into connected groups.
-/// Contributors move one formal charge along an alternating path of
-/// non-aromatic bonds, keep every octet as it is, and add no charge; see
-/// [`perceive_resonance`].
+/// Resonance delocalization: the bonds whose order differs between the
+/// contributors of their group, partitioned into connected groups. Contributors
+/// move one formal charge along an alternating path of non-aromatic bonds, keep
+/// every octet as it is, and add no charge; see [`perceive_resonance`].
 ///
 /// Contributors are never enumerated or stored. Aromatic bonds are left to
 /// aromaticity and never belong to a group.
@@ -434,7 +432,7 @@ impl ResonancePerception {
             bond_groups,
         }
     }
-    /// Returns the delocalized groups, ordered by their smallest bond ID.
+    /// The delocalized groups, ordered by their smallest bond index.
     pub fn groups(&self) -> &[ResonanceGroup] {
         &self.groups
     }

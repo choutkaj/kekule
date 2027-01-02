@@ -37,9 +37,8 @@ impl TopologyEditor {
     ///   terminal becomes `[P+][O-]`.
     ///
     /// Valence counts bond orders and fixed hydrogens; zero-order and dative
-    /// bonds count nothing. Returns the rewritten nitrogens, then the
-    /// rewritten phosphorus atoms, each in ID order. A rewrite clears
-    /// perception, like any chemistry edit.
+    /// bonds count nothing. Returns the rewritten nitrogens, then the rewritten
+    /// phosphorus atoms, each in index order.
     ///
     /// ```
     /// use kekule::topology::RepeatedSeparation;

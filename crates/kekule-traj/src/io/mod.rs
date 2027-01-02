@@ -1,26 +1,24 @@
-//! Bounded pure-Rust file codecs for fixed-topology trajectories.
+//! Reading and writing trajectory files: XYZ, DCD, TRR and XTC.
 //!
-//! The codecs implement the streaming contracts of [`crate`], filling
-//! a caller's [`Geometry`](kekule_core::structure::Geometry) frame by frame, and
-//! use the rest of Kekule only for topology, structural state, geometry, and
-//! units.
+//! Every frame of a file has the same topology, which the caller supplies.
 //!
 //! Start with [`read_structure_set`] to load an entire file into a
-//! [`kekule::structure::StructureSet`](kekule_core::structure::StructureSet), each geometry with its frame's time
-//! and step, and [`write_structure_set`] to save one atomically. Every
-//! operation takes its options, which set the codec and field policies; the
-//! defaults detect the format. Use [`open_trajectory`] for sequential
-//! processing into one reused geometry, and [`open_indexed_trajectory`] for
-//! verified random access, from a cached frame index when the options hold
-//! one; its reader becomes an
-//! [`IndexedTrajectory`](crate::IndexedTrajectory) that reads geometry
-//! `i` when asked and loads chosen geometries into a set. Use [`create_trajectory_writer`] for atomic path-backed writing, or
-//! [`create_trajectory_stream_writer`] and [`write_structure_set_to`] for writing
-//! into a host's stream, so that the host places the file. Each operation
-//! takes a topology directly or from its structure set. Path readers expose opening
-//! diagnostics through `open_report()` and verified format metadata through
-//! `metadata()`. The [`xyz`], [`dcd`], [`trr`] and [`xtc`] modules hold the
-//! codec-level readers and writers over caller-supplied streams.
+//! [`kekule::structure::StructureSet`](kekule_core::structure::StructureSet),
+//! each geometry with its frame's time and step, and [`write_structure_set`] to
+//! save one atomically. The `_with` forms take options; by default the format
+//! is detected. Use [`open_trajectory`] for sequential processing into one
+//! reused geometry, and [`open_indexed_trajectory`] for verified random access,
+//! from a cached frame index when the options hold one; its reader becomes an
+//! [`IndexedTrajectory`](crate::IndexedTrajectory) that reads geometry `i` when
+//! asked and loads chosen geometries into a set. Use
+//! [`create_trajectory_writer`] for atomic path-backed writing, or
+//! [`create_trajectory_stream_writer`] and [`write_structure_set_to`] for
+//! writing into a host's stream, so that the host places the file. Each
+//! operation takes a topology directly or from its structure set. Path readers
+//! expose opening diagnostics through `open_report()` and verified format
+//! metadata through `metadata()`. The [`xyz`], [`dcd`], [`trr`] and [`xtc`]
+//! modules hold the codec-level readers and writers over caller-supplied
+//! streams.
 //!
 //! # Examples
 //!
@@ -61,56 +59,55 @@
 //! | TRR | GROMACS XDR frames with f32 or f64 position, box, velocity, and force blocks; zero boxes and frames without positions as options allow | one explicit f32 or f64 precision with per-frame optional blocks; properties rejected unless omitted; frames without a time or step rejected unless numbered |
 //! | XTC | GROMACS magic 1995/2023, nonnegative i32 counts, unsigned 32-bit steps, small uncompressed and ordinary compressed coordinates; zero boxes as options allow | magic 1995/2023 at explicit lossy precision, bounding scaled coordinates and per-axis spans as GROMACS does; velocities, forces, and properties rejected unless omitted; frames without a time or step rejected unless numbered |
 //!
-//! Readers accept an owned topology or a shared `Arc<Topology>`. File coordinate
-//! index `i` means topology dense atom index `i`. Counts and available metadata
-//! (including XYZ element order) are checked automatically; matching counts
-//! alone cannot establish atom identity, so callers that need it validate
-//! semantic atom order themselves. Native units are converted once
-//! at the codec boundary: DCD and default XYZ use angstrom, while TRR/XTC use
-//! GROMACS nanometre/picosecond conventions. XTC coordinate resolution is
-//! nominally `1 / precision` nanometres.
+//! Readers accept an owned topology or a shared `Arc<Topology>`. File
+//! coordinate index `i` means topology dense atom index `i`. Counts and
+//! available metadata (including XYZ element order) are checked automatically;
+//! matching counts alone cannot establish atom identity, so callers that need
+//! it validate semantic atom order themselves. Units are converted when reading
+//! and writing: DCD and default XYZ use angstrom, while TRR/XTC use GROMACS
+//! nanometer/picosecond conventions. XTC coordinate resolution is nominally `1
+//! / precision` nanometers.
 //!
 //! Sequential readers retain one file handle and avoid a whole-file scan.
 //! Codec-level indexed readers, such as [`xtc::IndexedXtcReader::new`], take
-//! the stream position at opening as frame 0. Indexed readers retain one handle,
-//! fully verify every frame from there during an
-//! O(file-size) index build, store bounded checked offsets with capped geometric
-//! growth, and then decode one complete frame per random read. Decoding
-//! validates into reusable private scratch and publishes transactionally into
-//! the caller's [`Geometry`](kekule_core::structure::Geometry). Random reads restore all sequential reader
-//! state before publication. Clean EOF is accepted only between frames,
-//! including through a bounded probe at exact frame/index limits.
+//! the stream position at opening as frame 0. Indexed readers retain one
+//! handle, fully verify every frame from there during an O(file-size) index
+//! build, store bounded checked offsets with capped geometric growth, and then
+//! decode one complete frame per random read. A frame that fails to decode
+//! leaves the caller's [`Geometry`](kekule_core::structure::Geometry)
+//! unchanged, and random reads do not move the position of sequential ones.
+//! Clean EOF is accepted only between frames, including through a bounded probe
+//! at exact frame/index limits.
 //!
 //! [`open_indexed_trajectory`] runs the path-backed scan, which the
 //! [cancellation](IndexedOpenOptions::cancellation) and
-//! [progress](IndexedOpenOptions::progress) of its options stop and
-//! follow. Its offsets
-//! export as a [`TrajectoryFrameIndex`] bound to a
+//! [progress](IndexedOpenOptions::progress) of its options stop and follow. Its
+//! offsets export as a [`TrajectoryFrameIndex`] bound to a
 //! [`TrajectoryFileFingerprint`] of the bytes it covers, and
-//! [`TrajectoryOpenOptions::frame_index`] reopens the file from it
-//! without scanning those bytes again. Such a reader still verifies every frame it
+//! [`TrajectoryOpenOptions::frame_index`] reopens the file from it without
+//! scanning those bytes again. Such a reader still verifies every frame it
 //! decodes and checks that each random read ends where the index places the
-//! next frame. The index is a cache: one that does not fit the file is
-//! ignored, and the file is scanned. The fingerprint is frozen, so a host
-//! may keep it forever.
+//! next frame. The index is a cache: one that does not fit the file is ignored,
+//! and the file is scanned. The fingerprint is frozen, so a host may keep it
+//! forever.
 //!
 //! # Growing files
 //!
-//! A trajectory that a running simulation keeps writing is read while it
-//! grows. A file that only grew by appending is the same file with more
-//! frames: its fingerprint's content is a prefix of it
+//! A trajectory that a running simulation keeps writing is read while it grows.
+//! A file that only grew by appending is the same file with more frames: its
+//! fingerprint's content is a prefix of it
 //! ([`TrajectoryFileFingerprint::is_prefix_of_path`]), whereas a file whose
-//! existing bytes changed is not; the frame-count fields of a DCD header,
-//! which writers rewrite as they append, are not content.
+//! existing bytes changed is not; the frame-count fields of a DCD header, which
+//! writers rewrite as they append, are not content.
 //! [`IndexedFileTrajectoryReader::refresh`] indexes the frames appended since
 //! the reader opened, verifying each, without scanning the indexed frames
-//! again, and an index exported earlier opens the grown file the same way.
-//! A refresh reads the file the path names when it runs.
-//! Opened with [`TrajectoryOpenOptions::growing`], an indexed reader
-//! takes a final frame the writer has not finished as pending
+//! again, and an index exported earlier opens the grown file the same way. A
+//! refresh reads the file the path names when it runs. Opened with
+//! [`TrajectoryOpenOptions::growing`], an indexed reader takes a final frame
+//! the writer has not finished as pending
 //! ([`IndexedFileTrajectoryReader::pending_byte_count`]) rather than as
-//! corruption, and still rejects corrupt data wherever it lies; a file that does
-//! not yet hold a complete frame, or for DCD a complete header, fails to
+//! corruption, and still rejects corrupt data wherever it lies; a file that
+//! does not yet hold a complete frame, or for DCD a complete header, fails to
 //! open as [`TrajectoryIoErrorKind::Incomplete`], to be opened again later.
 //!
 //! Codec writers append each frame after the previous one and never rewrite
@@ -149,27 +146,27 @@
 //! [`FileTrajectoryWriter::finish`] flushes, synchronizes, finalizes format
 //! metadata, and publishes a nonempty trajectory. Any failed frame write or an
 //! empty finish prevents publication. Its single rename can fail on Windows
-//! while another program briefly holds the destination; a host that retries
-//! or places files itself writes through a [`TrajectoryStreamWriter`], whose
+//! while another program briefly holds the destination; a host that retries or
+//! places files itself writes through a [`TrajectoryStreamWriter`], whose
 //! consuming [`TrajectoryStreamWriter::finish`] finalizes and flushes the
-//! host's stream and returns it.
-//! The saving helpers reject unsupported set properties before opening a
-//! writer. Format policies also reject unsupported frame fields unless their
-//! `geometry_metadata`, `properties`, or `cell` options omit them; they
-//! never silently discard them, and the writers' reports name what they
-//! omit. XTC and TRR number frames without a time or step, and DCD frames
-//! whose steps are missing or off its header's sequence, only under an
-//! explicit [`FrameTimingPolicy::Number`]. Defaults preserve an existing destination, use TRR f32
-//! with its lambda frame property, DCD without cells, and XTC resolution of
-//! 0.001 nm. Use explicit write options when those profiles do not fit the data.
+//! host's stream and returns it. The saving helpers reject unsupported set
+//! properties before opening a writer. Format policies also reject unsupported
+//! frame fields unless their `geometry_metadata`, `properties`, or `cell`
+//! options omit them; they never silently discard them, and the writers'
+//! reports name what they omit. XTC and TRR number frames without a time or
+//! step, and DCD frames whose steps are missing or off its header's sequence,
+//! only under an explicit [`FrameTimingPolicy::Number`]. Defaults preserve an
+//! existing destination, use TRR f32 with its lambda frame property, DCD
+//! without cells, and XTC resolution of 0.001 nm. Use explicit write options
+//! when those profiles do not fit the data.
 //!
 //! # Limits and unsupported formats
 //!
-//! [`TrajectoryIoLimits`] bounds attacker-controlled atoms, frames, records,
-//! scratch, index storage, text, comments, and detection before allocation or
-//! seeking. Amber NetCDF, PDB, GRO/G96, Amber ASCII, LAMMPS dump, reactive
-//! trajectories, and compressed wrappers are outside this initial profile and
-//! return structured unsupported-format or unsupported-variant errors.
+//! [`TrajectoryIoLimits`] bounds the atoms, frames, records, buffers, index,
+//! text and comments a file can make a reader hold, before anything is
+//! allocated. Amber NetCDF, PDB, GRO/G96, Amber ASCII, LAMMPS dump, reactive
+//! trajectories, and compressed wrappers are not supported and fail with an
+//! unsupported-format or unsupported-variant error.
 mod append;
 mod cell;
 mod codec;

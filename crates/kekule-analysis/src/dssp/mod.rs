@@ -1,8 +1,8 @@
 //! DSSP 4-compatible protein secondary-structure assignment.
 //!
 //! [`assign`] is a read-only analysis of one
-//! [`Structure`](kekule_core::structure::Structure) coordinate snapshot that returns a
-//! [`DsspResult`]: per-residue [`DsspResidue`] values (summary
+//! [`Structure`](kekule_core::structure::Structure) coordinate snapshot that
+//! returns a [`DsspResult`]: per-residue [`DsspResidue`] values (summary
 //! [`DsspSecondaryStructure`], backbone torsions, hydrogen-bond and beta
 //! partners, helix flags), aggregate [`DsspStatistics`], and a [`DsspReport`]
 //! of skipped residues and work counts. [`DsspOptions`] and [`DsspLimits`]
@@ -17,10 +17,8 @@
 //! frames of a trajectory, or the geometries of an ensemble, are each assigned
 //! from their backbone coordinates alone, with the same results.
 //!
-//! Assignment does not parse structures, choose coordinate models or alternate
-//! locations, repair hierarchy data, or install derived state in the structure.
-//! Geometry uses single-precision coordinates and arithmetic, matching DSSP 4;
-//! structure coordinates are unchanged and result values are exposed as `f64`.
+//! The structure does not change. Assignment computes in single precision, as
+//! DSSP 4 does, and returns its values as `f64`.
 //!
 //! # Example
 //!

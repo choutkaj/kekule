@@ -137,14 +137,16 @@ impl Structure {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::IncompatibleAppendCell`](crate::diagnostics::EditErrorKind::IncompatibleAppendCell) when a source cell differs
-    /// from the cell of the parts before it,
-    /// [`EditErrorKind::MixedAppendDynamics`](crate::diagnostics::EditErrorKind::MixedAppendDynamics) when some parts with atoms have
-    /// velocities or forces and others lack them, the error of
-    /// [`TopologyEditor::append`](crate::topology::TopologyEditor::append)
-    /// when it fails, and a property error such as
-    /// [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch) when two parts hold a geometry
-    /// property column of the same key with different types.
+    /// [`EditErrorKind::IncompatibleAppendCell`](crate::diagnostics::EditErrorKind::IncompatibleAppendCell)
+    /// when a source cell differs from the cell of the parts before it,
+    /// [`EditErrorKind::MixedAppendDynamics`](crate::diagnostics::EditErrorKind::MixedAppendDynamics)
+    /// when some parts with atoms have velocities or forces and others lack
+    /// them, the error of
+    /// [`TopologyEditor::append`](crate::topology::TopologyEditor::append) when
+    /// it fails, and a property error such as
+    /// [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch)
+    /// when two parts hold a geometry property column of the same key with
+    /// different types.
     pub fn appended<'a>(
         &self,
         sources: impl StructureSources<'a>,

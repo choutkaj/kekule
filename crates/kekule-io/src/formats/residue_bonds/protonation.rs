@@ -644,8 +644,8 @@ fn release_resonance_partners(
 }
 
 /// The state of an atom of the same element as the template atom `index`,
-/// bonded to the same centre, that `accepts`, with the two bonds to the
-/// centre, one single and one double, that a resonance form swaps.
+/// bonded to the same center, that `accepts`, with the two bonds to the
+/// center, one single and one double, that a resonance form swaps.
 fn resonance_partner(
     candidate: &Component,
     atoms: &[AtomState],
@@ -768,10 +768,11 @@ impl Context<'_, '_> {
         atoms.iter().position(|state| state.name == name)
     }
 
-    /// The hydrogens the template atom `index` holds with `charge` and the
-    /// bond orders `reordered` gives: those the model has where the residue's
-    /// hydrogens decide, else the fewest that give an allowed valence. `None` when no allowed valence holds
-    /// it, or a bond of the atom has no localized order.
+    /// The hydrogens the template atom `index` holds with `charge` and the bond
+    /// orders `reordered` gives: those the model has where the residue's
+    /// hydrogens decide, else the fewest that give an allowed valence. `None`
+    /// when no allowed valence holds it, or a bond of the atom has no localized
+    /// order.
     fn held(
         &self,
         index: usize,
@@ -1053,7 +1054,7 @@ fn toggled(
     Some(swapped)
 }
 
-/// Records a resonance swap of two bonds to one centre, one single and one
+/// Records a resonance swap of two bonds to one center, one single and one
 /// double, by their template atoms.
 fn set_swapped(candidate: &Component, reordered: &mut ReorderedBonds, pair: [[usize; 2]; 2]) {
     let order_of = |reordered: &[([usize; 2], BondOrder)], atoms: [usize; 2]| {
@@ -1403,7 +1404,7 @@ fn open_template_valence(component: &Component, index: usize) -> usize {
         .map_or(0, |lowest| lowest - valence)
 }
 
-/// Whether a template atom lies on a ring: some neighbour reaches it again
+/// Whether a template atom lies on a ring: some neighbor reaches it again
 /// without the bond between them.
 fn in_ring(component: &Component, index: usize) -> bool {
     let next = |atom: usize| neighbours(component, atom).map(|(other, _)| other);

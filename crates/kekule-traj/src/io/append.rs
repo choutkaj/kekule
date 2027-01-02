@@ -112,30 +112,23 @@ struct Kept {
 /// holds reads the whole file.
 ///
 /// The frames are verified as [`open_indexed_trajectory`] verifies those of a
-/// file still being written ([`TrajectoryOpenOptions::growing`]): a
-/// final frame its writer did not finish is no error and goes with the
-/// frames removed, a file without a complete frame, or for DCD a complete
-/// header, is started again, and corrupt data anywhere is an error. XTC
-/// frames are read under the cell policy of the write options, so the zero
-/// boxes of frames without a cell continue under
-/// [`super::ZeroBoxPolicy::NoCell`] alone, and TRR frames
-/// under their lambda policy, so nonzero lambdas do not continue under
-/// [`super::trr::TrrLambdaPolicy::RequireZero`]. Where the file
-/// records its writer's settings they must be those of the write options: the
-/// DCD header (endianness, step sequence, `DELTA`, unit-cell flag, title),
-/// and the magic and precision of the first XTC frame or the scalar width of
-/// the TRR frames. The returned writer numbers its frames after the kept
-/// ones, as the writer that wrote them would have
-/// ([`super::FrameTimingPolicy::Number`]), and its
-/// [`TrajectoryStreamWriter::report`] covers the frames it appends; an XYZ
-/// writer takes no perception, so its report reads inferred hydrogen counts
-/// without one, as for [`super::create_trajectory_stream_writer`], where
-/// [`super::xyz::XyzWriter::new_with`] with a perception reports them as
-/// perceived. The write
-/// options take the format, or the file extension does; their overwrite
-/// policy does not apply. The [cancellation](AppendOptions::cancellation)
-/// and [progress](AppendOptions::progress) of `options` stop and follow the
-/// scan.
+/// file still being written ([`TrajectoryOpenOptions::growing`]): a final frame
+/// its writer did not finish is no error and goes with the frames removed, a
+/// file without a complete frame, or for DCD a complete header, is started
+/// again, and corrupt data anywhere is an error. XTC frames are read under the
+/// cell policy of the write options, so the zero boxes of frames without a cell
+/// continue under [`super::ZeroBoxPolicy::NoCell`] alone, and TRR frames under
+/// their lambda policy, so nonzero lambdas do not continue under
+/// [`super::trr::TrrLambdaPolicy::RequireZero`]. Where the file records its
+/// writer's settings they must be those of the write options: the DCD header
+/// (endianness, step sequence, `DELTA`, unit-cell flag, title), and the magic
+/// and precision of the first XTC frame or the scalar width of the TRR frames.
+/// The returned writer numbers its frames after the kept ones, as the writer
+/// that wrote them would have ([`super::FrameTimingPolicy::Number`]), and its
+/// [`TrajectoryStreamWriter::report`] covers the frames it appends. The write
+/// options take the format, or the file extension does; their overwrite policy
+/// does not apply. The [cancellation](AppendOptions::cancellation) and
+/// [progress](AppendOptions::progress) of `options` stop and follow the scan.
 ///
 /// The file is cut after the kept frames before the writer is returned, and
 /// a DCD header then counts them, so the file holds a complete trajectory of

@@ -1,13 +1,11 @@
-//! Atomic Cartesian editing on [`Structure`].
+//! Edits of the Cartesian coordinates of a [`Structure`].
 //!
-//! Setters choose a connected moving fragment; prepared edits resolve that
-//! fragment once for repeated absolute targets. Preparation stores no geometry.
-//! All operations retain the exact shared topology, properties, and cell. Cells
-//! are ignored: make periodic molecules whole explicitly beforehand
-//! ([`super::periodic`]).
-//! These are geometric operations, not relaxation or chemical rotatability tests.
+//! A setter finds the connected fragment it moves; a prepared edit finds it
+//! once, for many targets. Every edit keeps the topology, properties, and cell.
+//! Cells are ignored: make periodic molecules whole first
+//! ([`super::periodic`]). Nothing is relaxed.
 //!
-//! See [`super`] for editing and scan examples.
+//! See [`super`] for examples.
 
 use std::{
     collections::BTreeSet,
@@ -189,17 +187,25 @@ macro_rules! prepared_edit {
     ($name:ident, $n:literal, $value:ident, $from:ident, $as:ident, $docs:literal) => {
         #[doc = $docs]
         ///
-        /// References and moving atoms bind to one topology layout. Each
-        /// application uses current Cartesian coordinates and an absolute target.
-        /// Failure is atomic. Properties, represented chemistry, and the cell are
-        /// preserved. No periodic imaging or relaxation is performed.
+        /// A prepared edit fits any structure of its topology's layout and sets
+        /// an absolute target each time. It keeps the topology, properties, and
+        /// cell, ignores periodic images, and relaxes nothing.
         #[derive(Debug, Clone)]
         pub struct $name(Prepared<$n>);
 
         impl $name {
-            /// Resolves the moving fragment through consecutive bonds. Rings
-            /// that connect it to fixed references return `InseparableFragment`.
-            /// Bond order does not restrict editing.
+            /// Prepares an edit that moves the fragment the last atom is bonded
+            /// in, cut from the fixed atoms at the bond the type names. Bonds
+            /// of any order count.
+            ///
+            /// # Errors
+            ///
+            /// [`GeometryErrorKind::MissingAtom`](crate::diagnostics::GeometryErrorKind::MissingAtom),
+            /// [`GeometryErrorKind::RepeatedAtom`](crate::diagnostics::GeometryErrorKind::RepeatedAtom),
+            /// [`GeometryErrorKind::NotBonded`](crate::diagnostics::GeometryErrorKind::NotBonded)
+            /// when consecutive atoms are not bonded, and
+            /// [`GeometryErrorKind::InseparableFragment`](crate::diagnostics::GeometryErrorKind::InseparableFragment)
+            /// when a ring joins the moving fragment to the fixed atoms.
             pub fn new(
                 topology: impl Into<Arc<Topology>>,
                 atoms: [AtomIndex; $n],
@@ -207,9 +213,19 @@ macro_rules! prepared_edit {
                 Prepared::new(&topology.into(), atoms, None).map(Self)
             }
 
-            /// Moves exactly this selection (except defining pivots, which stay
-            /// fixed). Select the last reference and exclude the first. Bonds
-            /// are not required; boundary bonds and rings may deliberately deform.
+            /// Prepares an edit that moves exactly the atoms of `moving`,
+            /// except the pivots, which stay. The selection must hold the last
+            /// atom and not the first. No bonds are required, and bonds to
+            /// unselected atoms may deform.
+            ///
+            /// # Errors
+            ///
+            /// [`GeometryErrorKind::MissingAtom`](crate::diagnostics::GeometryErrorKind::MissingAtom),
+            /// [`GeometryErrorKind::RepeatedAtom`](crate::diagnostics::GeometryErrorKind::RepeatedAtom),
+            /// [`GeometryErrorKind::TopologyMismatch`](crate::diagnostics::GeometryErrorKind::TopologyMismatch)
+            /// for a selection of another topology layout, and
+            /// [`GeometryErrorKind::InvalidMovingSelection`](crate::diagnostics::GeometryErrorKind::InvalidMovingSelection)
+            /// when it lacks the last atom or holds the first.
             pub fn with_moving_atoms(
                 topology: impl Into<Arc<Topology>>,
                 atoms: [AtomIndex; $n],
@@ -218,17 +234,28 @@ macro_rules! prepared_edit {
                 Prepared::new(&topology.into(), atoms, Some(moving)).map(Self)
             }
 
-            /// The defining reference atoms, in the order given at preparation.
+            /// The atoms that define the value, in the order given.
             pub fn atoms(&self) -> [AtomIndex; $n] {
                 self.0.atoms
             }
 
-            /// Resolved selection, including any selected stationary pivots.
+            /// The atoms the edit moves. Pivots a caller selected are listed,
+            /// though they stay.
             pub fn moving_atoms(&self) -> &AtomSelection {
                 &self.0.moving
             }
 
-            /// Measures the current geometry.
+            /// The value in `structure` now.
+            ///
+            /// # Errors
+            ///
+            /// [`GeometryErrorKind::TopologyMismatch`](crate::diagnostics::GeometryErrorKind::TopologyMismatch)
+            /// for a structure of another topology layout,
+            /// [`GeometryErrorKind::DegenerateGeometry`](crate::diagnostics::GeometryErrorKind::DegenerateGeometry)
+            /// when coincident or collinear atoms leave the value undefined,
+            /// and
+            /// [`GeometryErrorKind::NumericalFailure`](crate::diagnostics::GeometryErrorKind::NumericalFailure)
+            /// when it leaves the range of `f64`.
             pub fn measure<'v>(
                 &self,
                 structure: impl Into<StructureView<'v>>,
@@ -237,10 +264,21 @@ macro_rules! prepared_edit {
                 self.0.measure(structure).map($value::$from)
             }
 
-            /// Sets an absolute target atomically.
-            /// Finite staged coordinates must achieve the target within 1e-10
-            /// relative error for distances or 1e-10 radians for angles.
-            /// Otherwise returns `NumericalFailure` without changing the structure.
+            /// Moves the atoms so that the value is `target`, to a relative
+            /// 1e-10 for a distance and 1e-10 rad for an angle.
+            ///
+            /// # Errors
+            ///
+            /// [`GeometryErrorKind::InvalidTarget`](crate::diagnostics::GeometryErrorKind::InvalidTarget)
+            /// for a target outside the range the type names,
+            /// [`GeometryErrorKind::DegenerateGeometry`](crate::diagnostics::GeometryErrorKind::DegenerateGeometry)
+            /// when the atoms define no direction to move along or about,
+            /// [`GeometryErrorKind::NumericalFailure`](crate::diagnostics::GeometryErrorKind::NumericalFailure)
+            /// when the coordinates cannot reach the target within its
+            /// tolerance, and
+            /// [`GeometryErrorKind::TopologyMismatch`](crate::diagnostics::GeometryErrorKind::TopologyMismatch)
+            /// for a structure of another topology layout. The structure is
+            /// then unchanged.
             pub fn apply(
                 &self,
                 structure: &mut Structure,
@@ -258,10 +296,10 @@ prepared_edit!(
     Length,
     from_nm,
     as_nm,
-    "An A–B distance edit: translate B's fragment along A→B, keeping A fixed.
+    "An edit of the distance A–B, which moves B's fragment along A→B.
 
-Automatic movement cuts A–B. Targets must be finite and positive. A coincident
-starting pair has no direction and is rejected."
+The moving fragment is cut at the bond A–B, and A stays. Targets are finite
+and positive. Two atoms at one point have no direction to move along."
 );
 prepared_edit!(
     AngleEdit,
@@ -269,11 +307,12 @@ prepared_edit!(
     Angle,
     from_radians,
     as_radians,
-    "An A–B–C angle edit: rotate C's fragment around B in the current plane.
+    "An edit of the angle A–B–C, which rotates C's fragment about B in the plane
+of the three atoms.
 
-Automatic movement cuts B–C. A and B stay fixed, including selected B. Targets
-lie in [0, pi]. A collinear angle can remain unchanged, but a change needs a
-defined rotation plane. Zero-length arms are always rejected."
+The moving fragment is cut at the bond B–C, and A and B stay. Targets are from
+0 to pi. Collinear atoms define no plane, so their angle can only be set to
+the value it has."
 );
 prepared_edit!(
     DihedralEdit,
@@ -281,12 +320,13 @@ prepared_edit!(
     Angle,
     from_radians,
     as_radians,
-    "An A–B–C–D dihedral edit: rotate C's fragment around the B→C axis.
+    "An edit of the dihedral A–B–C–D, which rotates C's fragment about the axis
+B→C.
 
-Automatic movement cuts B–C. A, B, and C stay fixed, including selected pivots.
-Finite targets wrap modulo 2*pi, following the measurement sign convention.
-The shortest rotation is used; an exact half-turn tie chooses +pi. Degenerate
-defining triples are rejected even when the requested target is unchanged."
+The moving fragment is cut at the bond B–C, and A, B, and C stay. Targets have
+the sign of [`dihedral`](super::measure::dihedral) and wrap modulo 2 pi. The
+rotation is the shorter one, and by +pi for an exact half turn. Three
+consecutive collinear atoms leave the dihedral undefined."
 );
 
 /// Maps to (-pi, pi], without adding pi to a potentially huge input.
@@ -383,7 +423,12 @@ pub(super) fn publish(
 }
 
 impl Structure {
-    /// Sets A–B by translating B's connected fragment. See [`DistanceEdit`].
+    /// Sets the A–B distance by moving the fragment bonded through B.
+    /// [`DistanceEdit`] says which atoms move.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`DistanceEdit::new`] and [`DistanceEdit::apply`].
     pub fn set_distance(
         &mut self,
         a: AtomIndex,
@@ -393,7 +438,12 @@ impl Structure {
         DistanceEdit::new(self.shared_topology(), [a, b])?.apply(self, target)
     }
 
-    /// Sets A–B–C by rotating C's connected fragment. See [`AngleEdit`].
+    /// Sets the A–B–C angle by rotating the fragment bonded through C.
+    /// [`AngleEdit`] says which atoms move.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`AngleEdit::new`] and [`AngleEdit::apply`].
     pub fn set_angle(
         &mut self,
         a: AtomIndex,
@@ -404,7 +454,13 @@ impl Structure {
         AngleEdit::new(self.shared_topology(), [a, b, c])?.apply(self, target)
     }
 
-    /// Sets A–B–C–D around B→C. See [`DihedralEdit`] for sign and moving atoms.
+    /// Sets the A–B–C–D dihedral by rotating the fragment bonded through C
+    /// about the B→C axis. [`DihedralEdit`] gives the sign convention and says
+    /// which atoms move.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`DihedralEdit::new`] and [`DihedralEdit::apply`].
     pub fn set_dihedral(
         &mut self,
         a: AtomIndex,
@@ -416,8 +472,17 @@ impl Structure {
         DihedralEdit::new(self.shared_topology(), [a, b, c, d])?.apply(self, target)
     }
 
-    /// Translates selected Cartesian coordinates atomically, preserving the cell,
-    /// topology, and properties. Even empty selections validate units and binding.
+    /// Moves the selected atoms by `displacement`, in nm. The cell stays, even
+    /// when every atom is selected.
+    ///
+    /// # Errors
+    ///
+    /// [`GeometryErrorKind::NonFinite`](crate::diagnostics::GeometryErrorKind::NonFinite)
+    /// for a displacement that is not finite,
+    /// [`GeometryErrorKind::TopologyMismatch`](crate::diagnostics::GeometryErrorKind::TopologyMismatch)
+    /// for a selection of another topology layout, and
+    /// [`GeometryErrorKind::NumericalFailure`](crate::diagnostics::GeometryErrorKind::NumericalFailure)
+    /// when a moved position is not finite. The structure is then unchanged.
     pub fn translate(
         &mut self,
         selection: &AtomSelection,
@@ -430,9 +495,19 @@ impl Structure {
         publish(self, &staged)
     }
 
-    /// Rotates selected coordinates right-handed around a finite origin and a
-    /// finite, nonzero axis (normalized internally). The cell is unchanged even
-    /// for an all-atom selection. Empty selections still validate all arguments.
+    /// Rotates the selected atoms right-handed by `angle` about the axis
+    /// through `origin`, which need not be normalized. The cell, velocities,
+    /// and forces stay, even when every atom is selected.
+    ///
+    /// # Errors
+    ///
+    /// [`GeometryErrorKind::NonFinite`](crate::diagnostics::GeometryErrorKind::NonFinite)
+    /// for an origin or axis that is not finite,
+    /// [`GeometryErrorKind::InvalidTarget`](crate::diagnostics::GeometryErrorKind::InvalidTarget)
+    /// for such an angle,
+    /// [`GeometryErrorKind::DegenerateGeometry`](crate::diagnostics::GeometryErrorKind::DegenerateGeometry)
+    /// for a zero axis, and the other errors of [`Self::translate`]. The
+    /// structure is then unchanged.
     pub fn rotate(
         &mut self,
         selection: &AtomSelection,
@@ -459,13 +534,17 @@ impl Structure {
         publish(self, &staged)
     }
 
-    /// Applies a validated rigid transform atomically to a selection's atoms.
-    /// Translation is in nm, as in [`RigidTransform`]. The
-    /// cell, topology, properties, velocities, and forces are preserved,
-    /// including for an all-atom selection;
+    /// Moves the selected atoms by a rigid transform. The cell, velocities, and
+    /// forces stay, even when every atom is selected;
     /// [`GeometryMut::apply_rigid_transform`](super::GeometryMut::apply_rigid_transform)
-    /// through [`Structure::geometry_mut`] moves the whole structure and rotates
-    /// its cell, velocities, and forces.
+    /// through [`Structure::geometry_mut`] moves the whole structure with them.
+    ///
+    /// # Errors
+    ///
+    /// [`GeometryErrorKind::TopologyMismatch`](crate::diagnostics::GeometryErrorKind::TopologyMismatch)
+    /// for a selection of another topology layout, and
+    /// [`GeometryErrorKind::NumericalFailure`](crate::diagnostics::GeometryErrorKind::NumericalFailure)
+    /// when a moved position is not finite. The structure is then unchanged.
     pub fn transform_atoms(
         &mut self,
         selection: &AtomSelection,

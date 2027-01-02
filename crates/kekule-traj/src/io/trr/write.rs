@@ -30,7 +30,8 @@ impl<W> fmt::Debug for TrrWriter<W> {
 }
 
 impl<W: Write> TrrWriter<W> {
-    /// A writer of `topology` frames to `writer`. Nothing is written until the first frame.
+    /// A writer of `topology` frames to `writer`. Nothing is written until the
+    /// first frame.
     ///
     /// Uses the default options; [`Self::new_with`] takes others.
     ///

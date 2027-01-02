@@ -83,11 +83,11 @@ impl Topology {
     /// source.
     ///
     /// `sources` is one topology (`&ligand`) or a list (`[&ligand, &water]`).
-    /// This topology's atoms, bonds, residues, and chains keep their
-    /// indices, and each source's follow in its own order, as
-    /// [`TopologyEditor::append`](super::TopologyEditor::append) appends
-    /// them. The result keeps this topology's owner properties; the
-    /// sources' owner properties and every perception are not copied.
+    /// This topology's atoms, bonds, residues, and chains keep their indices,
+    /// and each source's follow in its own order, as
+    /// [`TopologyEditor::append`](super::TopologyEditor::append) appends them.
+    /// The result keeps this topology's owner properties; those of the sources
+    /// are not copied.
     ///
     /// ```
     /// use kekule::topology::AtomIndex;

@@ -135,8 +135,8 @@ impl<'a> MolfileSource<'a> {
 
     /// This source with a title.
     ///
-    /// The text written on the first header line. Writing
-    /// fails for a title spanning lines.
+    /// The text written on the first header line. Writing fails for a title
+    /// spanning lines.
     #[must_use]
     pub const fn with_title(mut self, title: &'a str) -> Self {
         self.title = title;

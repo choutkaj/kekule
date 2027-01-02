@@ -8,7 +8,7 @@ use kekule_core::topology::{AtomIndex, Topology};
 use super::{PolymerEntity, StructureProvenance};
 
 /// A structure with its source's provenance: an interpretation without its
-/// report, and what the `kekule::native` stores of one.
+/// report, and what the native format (`kekule::native`) stores of one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourcedStructure {
     #[doc(hidden)]
@@ -50,12 +50,12 @@ impl SourcedStructure {
     ///
     /// # Errors
     ///
-    /// [`EditError`](kekule_core::diagnostics::EditError) when the provenance names an atom, a chain,
-    /// or a residue that the structure's topology does not have, or a
-    /// symmetry operation its crystal does not have: the first such atom of
-    /// its atom records, coordination records, and links to symmetry mates,
-    /// in that order, else the first such operation of its links, else the
-    /// first such chain or residue of its polymer entities.
+    /// [`EditError`](kekule_core::diagnostics::EditError) when the provenance
+    /// names an atom, a chain, or a residue that the structure's topology does
+    /// not have, or a symmetry operation its crystal does not have: the first
+    /// such atom of its atom records, coordination records, and links to
+    /// symmetry mates, in that order, else the first such operation of its
+    /// links, else the first such chain or residue of its polymer entities.
     pub fn from_parts(
         structure: Structure,
         provenance: StructureProvenance,
@@ -116,8 +116,8 @@ impl StructureProvenance {
 }
 
 /// A structure set with its source's provenance, one per geometry: an
-/// interpretation without its reports, and what the
-/// `kekule::native` stores of one.
+/// interpretation without its reports, and what the native format
+/// (`kekule::native`) stores of one.
 #[derive(Debug, Clone)]
 pub struct SourcedStructureSet {
     #[doc(hidden)]

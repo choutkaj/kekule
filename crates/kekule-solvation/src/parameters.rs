@@ -13,10 +13,10 @@ mod file;
 /// A set of ALPB parameters, fitted for one partial-charge model.
 ///
 /// Two sets ship with the crate: [`AlpbParameters::ash`], for the Ash NAGL
-/// charges, and the less accurate [`AlpbParameters::eeq_graph`], for
-/// EEQ-graph charges. [`AlpbParameters::from_json`] reads another set. Solvation energies depend
-/// strongly on the charges, so a set names its
-/// [charge model](Self::charge_model), and
+/// charges, and the less accurate [`AlpbParameters::eeq_graph`], for EEQ-graph
+/// charges. [`AlpbParameters::from_json`] reads another set. Solvation energies
+/// depend strongly on the charges, so a set names its [charge
+/// model](Self::charge_model), and
 /// [`AlpbPotential::new`](crate::AlpbPotential::new) checks it.
 ///
 /// Cloning a set is cheap: clones share its values.
@@ -89,7 +89,8 @@ impl AlpbParameters {
         .clone()
     }
 
-    /// The set fitted for the charges of [`kekule::charges::EeqGraph`](kekule_chem::charges::EeqGraph), for
+    /// The set fitted for the charges of
+    /// [`kekule::charges::EeqGraph`](kekule_chem::charges::EeqGraph), for
     /// molecules without Ash charges or programs without `kekule-nagl`.
     ///
     /// It covers the same ten elements as [`Self::ash`], not all those of the

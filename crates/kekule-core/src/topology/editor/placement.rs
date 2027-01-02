@@ -349,12 +349,12 @@ impl TopologyEditor {
     /// Fuses new ring atoms onto the bond `plan.shared`: adds `plan.atoms`,
     /// bonds them as `plan.bonds` lists, gives the shared bond
     /// `plan.shared_order`, and deletes each end's replaced and removed
-    /// explicit hydrogens. An end's one new bond takes the replaced
-    /// hydrogen's place in represented stereo, or an implicit hydrogen's
-    /// without one; stereo of the shared bond is dropped, as the ring fixes
-    /// it, and listed in [`Self::pruned_stereo`]; fixed counts follow the
-    /// whole edit, at the ends even when the draft added them. Returns the new atoms in plan order. The caller has
-    /// checked the plan, so nothing changes on error.
+    /// explicit hydrogens. An end's one new bond takes the replaced hydrogen's
+    /// place in represented stereo, or an implicit hydrogen's without one;
+    /// stereo of the shared bond is dropped, as the ring fixes it, and listed
+    /// in [`Self::pruned_stereo`]; fixed counts follow the whole edit, at the
+    /// ends even when the draft added them. Returns the new atoms in plan
+    /// order. The caller has checked the plan, so nothing changes on error.
     #[doc(hidden)]
     pub fn fuse_ring(&mut self, plan: &FusionPlan) -> Result<Vec<AtomIndex>, EditError> {
         let shared = self.require_bond(plan.shared)?.clone();

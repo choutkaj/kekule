@@ -3,8 +3,8 @@
 Kekule keeps four distinct layers:
 
 - Aromaticity assigns aromatic atoms and bonds using the existing aromaticity models.
-- Conjugation marks bonds using RDKit 2026.03.3's local electronic rules, including aromatic bonds. Default perception installs these flags after aromaticity.
-- Resonance delocalization marks the non-aromatic bonds whose order changes when a formal charge moves, in connected groups. Default perception installs it after conjugation.
+- Conjugation marks bonds using RDKit 2026.03.3's local electronic rules, including aromatic bonds. Default perception computes it after aromaticity.
+- Resonance delocalization marks the non-aromatic bonds whose order changes when a formal charge moves, in connected groups. Default perception computes it after conjugation.
 - Explicit enumeration generates localized contributors without changing the source molecule.
 
 A bond is delocalized when aromaticity or resonance delocalizes it:
@@ -12,11 +12,11 @@ A bond is delocalized when aromaticity or resonance delocalizes it:
 
 ## Conjugation
 
-`perception::conjugation::perceive_conjugation(&molecule, &mut perception)` requires installed aromaticity and known hydrogen counts. Its RDKit-like rules reuse the low-level valence and electron helpers; it does not modify aromatic donor classification or ring evaluation. Conjugation is broader than delocalization: a neutral diene, enone or amide is conjugated, yet its bonds keep their orders.
+`perception::conjugation::perceive_conjugation(&topology, &mut perception)` requires perceived aromaticity and known hydrogen counts. Its RDKit-like rules reuse the low-level valence and electron helpers; it does not modify aromatic donor classification or ring evaluation. Conjugation is broader than delocalization: a neutral diene, enone or amide is conjugated, yet its bonds keep their orders.
 
 ## Resonance delocalization
 
-`perception::resonance::perceive_resonance(&molecule, &mut perception)` requires installed aromaticity. `ResonancePerception` answers per bond whether resonance delocalizes it (`bond_is_delocalized`) and which group holds it (`bond_group`, `atom_group`). A group is a connected set of delocalized bonds with their atoms; groups are ordered by their smallest bond ID.
+`perception::resonance::perceive_resonance(&topology, &mut perception)` requires perceived aromaticity. `ResonancePerception` answers per bond whether resonance delocalizes it (`bond_is_delocalized`) and which group holds it (`bond_group`, `atom_group`). A group is a connected set of delocalized bonds with their atoms; groups are ordered by their smallest bond index.
 
 Resonance perception moves formal charges:
 
@@ -52,13 +52,13 @@ Only charged atoms start a search, and the search reads only the atoms and bonds
 
 ## Perception sections
 
-Resonance is a section of a `Perception`, computed by the steps above or by `Perception::perceive`; no public constructor installs one. Perceiving valence, rings or aromaticity again clears the sections that read it, conjugation and resonance among them. Resonance does not depend on conjugation, so perceiving conjugation again keeps it. Standalone conjugation, resonance perception and enumeration keep the perception's CIP section. `Perception::perceive` perceives each unique molecule once and fails as a whole; coordinates and trajectory frames are not involved.
+Resonance is a section of a `Perception`, computed by the steps above or by `Perception::perceive`; no public constructor makes one. Perceiving valence, rings or aromaticity again clears the sections that read it, conjugation and resonance among them. Resonance does not depend on conjugation, so perceiving conjugation again keeps it. Standalone conjugation, resonance perception and enumeration keep the perception's CIP section. `Perception::perceive` perceives each unique molecule once and fails as a whole; coordinates and trajectory frames are not involved.
 
 ## Contributor enumeration
 
-`enumerate_resonance(&topology, &perception)` requires installed conjugation and returns a result borrowing its exact source molecule. Contributors vary over the connected conjugated groups, which `groups()` returns; these follow RDKit and differ from installed resonance groups. Contributors retain atom and bond IDs and expose complete formal-charge and localized-bond-order assignments. `to_topology(index)` explicitly materializes a contributor, fixes known hydrogen counts, and invalidates derived state. Bond changes pass through the normal stereo-aware molecule editor.
+`enumerate_resonance(&topology, &perception)` requires perceived conjugation and returns a result that borrows its source topology. Contributors vary over the connected conjugated groups, which `groups()` returns; these follow RDKit and differ from the perceived resonance groups. Contributors keep atom and bond indices and expose complete formal-charge and localized-bond-order assignments. `to_topology(index)` returns a contributor as a new topology with its hydrogen counts fixed. Stereo that the new bond orders invalidate is removed.
 
-All five RDKit options can be combined with `|`: `ALLOW_INCOMPLETE_OCTETS`, `ALLOW_CHARGE_SEPARATION`, `KEKULE_ALL`, `UNCONSTRAINED_CATIONS`, and `UNCONSTRAINED_ANIONS`. The unconstrained-cation option implies incomplete octets and charge separation; unconstrained anions imply charge separation. Default enumeration returns at most 1,000 contributors. `limit_reached()` means completeness is not claimed. The independent work budget returns an error on exhaustion, never a success containing an unfinished search. A zero structure limit returns no contributors. RDKit 2026.03.3 cannot materialize conjugated results at a structure limit of one; Kekule reports `InvalidStructureLimit` for that case.
+All five RDKit options can be combined with `|`: `ALLOW_INCOMPLETE_OCTETS`, `ALLOW_CHARGE_SEPARATION`, `KEKULE_ALL`, `UNCONSTRAINED_CATIONS`, and `UNCONSTRAINED_ANIONS`. The unconstrained-cation option implies incomplete octets and charge separation; unconstrained anions imply charge separation. Default enumeration returns at most 1,000 contributors. `limit_reached()` means completeness is not claimed. The independent work budget returns an error on exhaustion, never a success containing an unfinished search. A zero structure limit returns no contributors. RDKit 2026.03.3 cannot materialize conjugated results at a structure limit of one; Kekule reports `InvalidOption` for that case.
 
 No contributor enumeration runs during ordinary molecule, topology, structure, or structure set perception. No runtime RDKit dependency or SMARTS extension is introduced. Stereo and rotatable-bond algorithms retain their existing rules.
 

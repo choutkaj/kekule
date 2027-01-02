@@ -138,11 +138,10 @@ fn combine_into(
 /// Cartesian position.
 ///
 /// For observations `k` with weights `wₖ` and positions `xₖ` of an atom, the
-/// weighted mean is `μ = Σ wₖ xₖ / W` and the RMSF is
-/// `√(Σ wₖ |xₖ − μ|² / W)`, where `W = Σ wₖ`. Dividing by `W` treats the
-/// weights as probabilities, without a small-sample correction; with equal
-/// weights it is the population RMSF, division by the observation count. A
-/// single observation yields zero.
+/// weighted mean is `μ = Σ wₖ xₖ / W` and the RMSF is `√(Σ wₖ |xₖ − μ|² / W)`,
+/// where `W = Σ wₖ`. Dividing by `W` treats the weights as probabilities,
+/// without a small-sample correction; with equal weights it is the population
+/// RMSF, division by the observation count. A single observation yields zero.
 ///
 /// The selection is fixed and nonempty. Coordinates are used as stored,
 /// ignoring cells, so align and unwrap before observing. Moments are updated

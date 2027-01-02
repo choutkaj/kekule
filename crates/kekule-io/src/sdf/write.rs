@@ -46,24 +46,23 @@ const SDF_CARRIES: Carries = Carries {
 /// One SDF record: a structure view with an optional title and data fields.
 ///
 /// Convert from `&Structure` or `&SdfRead`, which keeps its title and data
-/// fields, or build one with [`Self::structure`] or, for a
-/// view such as a geometry of a structure set, [`Self::view`];
-/// `sdf::write_with(&set, &options)` writes a record per geometry.
+/// fields, or build one with [`Self::structure`] or, for a view such as a
+/// geometry of a structure set, [`Self::view`]; `sdf::write_with(&set,
+/// &options)` writes a record per geometry.
 ///
 /// The geometry's own properties follow the data fields, a field per value
-/// named by its key: an integer or a boolean (`true`, `false`) as text, a
-/// real in the shortest decimal text that reads back to it, and a string as
-/// it is. A geometry's time and MD step, and the occupancies and B factors
-/// of a geometry or structure, are left out and reported unless
+/// named by its key: an integer or a boolean (`true`, `false`) as text, a real
+/// in the shortest decimal text that reads back to it, and a string as it is. A
+/// geometry's time and MD step, and the occupancies and B factors of a geometry
+/// or structure, are left out and reported unless
 /// [`MolfileWriteOptions::annotations`] refuses them; velocities and forces
 /// fail unless [`MolfileWriteOptions::geometry_metadata`] omits them. The
-/// topology's properties, per-atom
-/// properties, a key that is no data field name (an empty or padded key, or
-/// one with angle brackets or line breaks), and a value SDF cannot carry (an
-/// empty or space-padded string, or one SDF cannot frame) fail unless
-/// [`MolfileWriteOptions::properties`] omits them. A value named like
-/// another field of the record fails with `Inconsistent`. Text that reads as
-/// a number or a boolean reads back as one.
+/// topology's properties, per-atom properties, a key that is no data field name
+/// (an empty or padded key, or one with angle brackets or line breaks), and a
+/// value SDF cannot carry (an empty or space-padded string, or one SDF cannot
+/// frame) fail unless [`MolfileWriteOptions::properties`] omits them. A value
+/// named like another field of the record fails with `Inconsistent`. Text that
+/// reads as a number or a boolean reads back as one.
 #[derive(Debug, Clone, Copy)]
 pub struct SdfRecordSource<'a> {
     /// The structure view the record's CTAB is written from.
@@ -112,15 +111,15 @@ mod sealed {
     pub trait Sealed {}
 }
 
-/// What [`write`](crate::sdf::write) writes: one record (`&structure`, a
-/// view, a read record, or an [`SdfRecordSource`]); records, as an array, a `Vec`, a
+/// What [`write`](crate::sdf::write) writes: one record (`&structure`, a view,
+/// a read record, or an [`SdfRecordSource`]); records, as an array, a `Vec`, a
 /// borrowed slice, array or `Vec`, or a mapped iterator (`iter.map(..)`) of
 /// anything that converts into an [`SdfRecordSource`]; or a structure set as
 /// one record per geometry. Collect other iterators of records into a `Vec`
-/// first. A set's own properties have no SDF
-/// representation; they fail the write or are reported omitted under
-/// [`MolfileWriteOptions::properties`]. A geometry of a set taken as a
-/// record of its own ([`SdfRecordSource::structure`]) leaves them behind.
+/// first. A set's own properties have no SDF representation; they fail the
+/// write or are reported omitted under [`MolfileWriteOptions::properties`]. A
+/// geometry of a set taken as a record of its own
+/// ([`SdfRecordSource::structure`]) leaves them behind.
 pub trait SdfWriteInput<'a>: sealed::Sealed {
     #[doc(hidden)]
     fn into_records(

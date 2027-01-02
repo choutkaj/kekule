@@ -21,18 +21,20 @@ use kekule_core::units::{Angle, MolarEnergy};
 /// numbering when complete, otherwise numeric author numbering when complete,
 /// otherwise its topology hierarchy order. Insertion codes break numbered ties.
 ///
-/// `structure` is any structure view: a [`Structure`](kekule_core::structure::Structure), a
-/// geometry of a structure set, a trajectory frame, or a borrowed
+/// `structure` is any structure view: a
+/// [`Structure`](kekule_core::structure::Structure), a geometry of a structure
+/// set, a trajectory frame, or a borrowed
 /// [`StructureView`](kekule_core::structure::StructureView).
 ///
 /// # Errors
 ///
-/// - [`AnalysisErrorKind::NoAnalyzableProteinResidues`] when no residue has a complete
-///   `N`/`CA`/`C`/`O` backbone.
+/// - [`AnalysisErrorKind::NoAnalyzableProteinResidues`] when no residue has a
+///   complete `N`/`CA`/`C`/`O` backbone.
 /// - [`AnalysisErrorKind::AmbiguousBackboneAtom`] when a residue repeats a backbone
 ///   atom name.
-/// - [`AnalysisErrorKind::CoordinateOutOfRange`], [`AnalysisErrorKind::DegenerateBackboneGeometry`]
-///   or [`AnalysisErrorKind::NonFiniteGeometry`] for backbone geometry DSSP cannot
+/// - [`AnalysisErrorKind::CoordinateOutOfRange`],
+///   [`AnalysisErrorKind::DegenerateBackboneGeometry`] or
+///   [`AnalysisErrorKind::NonFiniteGeometry`] for backbone geometry DSSP cannot
 ///   evaluate.
 /// - [`AnalysisErrorKind::Limit`] when the work exceeds a bound of
 ///   [`DsspOptions::limits`].

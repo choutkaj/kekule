@@ -30,8 +30,8 @@ pub(crate) trait Draft: Clone {
 /// the error.
 ///
 /// [`TopologyEditor::finish`](crate::topology::TopologyEditor::finish) fails
-/// with it, so a caller can repair the draft and retry. It is transparent: it displays as its
-/// [`error`](Self::error) and returns that error's
+/// with it, so a caller can repair the draft and retry. It is transparent: it
+/// displays as its [`error`](Self::error) and returns that error's
 /// [`source`](std::error::Error::source).
 #[derive(Debug)]
 pub struct DraftError<D, E> {

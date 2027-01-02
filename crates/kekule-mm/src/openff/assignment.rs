@@ -34,9 +34,9 @@ pub enum ChargeMethod<'a> {
     /// [ID](super::DeclaredChargeModel::model_id); charges of any other
     /// model are used as the caller chose them.
     Model(&'a dyn ChargeModel),
-    /// These charges for every atom, also those that LibraryCharges cover.
-    /// They must be charges of a topology with the
-    /// [same layout](Topology::shares_layout) as the parameterized one.
+    /// These charges for every atom, also those that LibraryCharges cover. They
+    /// must be charges of a topology with the [same
+    /// layout](Topology::shares_layout) as the parameterized one.
     Supplied(&'a PartialCharges),
     /// Complete LibraryCharges only; no model is needed. Every molecule must
     /// be fully covered with charges that conserve its formal charge.
@@ -283,7 +283,8 @@ impl ForceField {
         assigned.unassigned = unassigned;
         Ok(assigned)
     }
-    /// Assign ordered SMIRKS rules using last-match-wins precedence, without charges.
+    /// The rule that applies to each atom, bond, angle and torsion of a
+    /// molecule, without charges. Where several match, the last one applies.
     ///
     /// Interactions that match no rule are not an error here:
     /// [`MoleculeLabels::unassigned`] lists them beside the labels of all others.
@@ -308,10 +309,11 @@ impl ForceField {
     ///
     /// - [`ForceFieldErrorKind::UnsupportedMolecule`] if the molecule has implicit
     ///   hydrogens or radicals.
-    /// - [`ForceFieldErrorKind::ForceField`] if a rule matches invalid connectivity or a
-    ///   nonbonded constraint has no explicit distance.
+    /// - [`ForceFieldErrorKind::ForceField`] if a rule matches invalid
+    ///   connectivity or a nonbonded constraint has no explicit distance.
     /// - [`ForceFieldErrorKind::Limit`] if a bounded match search exceeds its
-    ///   limit, and [`ForceFieldErrorKind::Chemistry`] if perception or matching fails.
+    ///   limit, and [`ForceFieldErrorKind::Chemistry`] if perception or
+    ///   matching fails.
     pub fn label_molecule(&self, molecule: Molecule<'_>) -> Result<MoleculeLabels> {
         let a = self.assign(molecule)?;
         // The molecule's atoms ascend, so naming them keeps every key's order.
@@ -407,9 +409,10 @@ impl ForceField {
     ///
     /// - [`ForceFieldErrorKind::ModelMismatch`] if the model's NAGL charges are
     ///   not those of the model the NAGLCharges handler declares.
-    /// - [`ForceFieldErrorKind::Charges`] if charges cannot be assigned: the model
-    ///   fails, with its [`ChemistryError`] as the source, supplied charges are for another topology, or
-    ///   [`ChargeMethod::LibraryOnly`] lacks complete library coverage.
+    /// - [`ForceFieldErrorKind::Charges`] if charges cannot be assigned: the
+    ///   model fails, with its [`ChemistryError`] as the source, supplied
+    ///   charges are for another topology, or [`ChargeMethod::LibraryOnly`]
+    ///   lacks complete library coverage.
     /// - [`ForceFieldErrorKind::Unparameterized`] if a bond, angle, proper torsion or
     ///   atom matches no rule; [`Self::parameterize_partially`] leaves out
     ///   such bonds, angles and torsions instead.

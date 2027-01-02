@@ -194,12 +194,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let block = MmcifBlockSource::from(&cif_interpretation);
     mmcif::write_to(File::create("cofactor-copy.cif")?, [block])?;
 
-    // Append the cofactor to the ligand's topology, then give the edited
-    // structure the cofactor's positions for the atoms it added.
-    let mut editor = sdf_structure.topology().edit();
-    editor.append(cif_structure.topology())?;
-    let (topology, map) = editor.finish()?;
-    let combined = sdf_structure.edited(topology, &map, cif_structure.positions().values())?;
+    // Append a copy of the cofactor to the ligand.
+    let (combined, _) = sdf_structure.appended(cif_structure)?;
     print_structure("combined structure", &combined);
 
     // Write the combined Structure into mmCIF file

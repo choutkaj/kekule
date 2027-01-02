@@ -76,11 +76,11 @@ pub enum ValidationIssue {
     /// angle of the atom's shape by more than
     /// [`ValidationOptions::angle_tolerance`](super::ValidationOptions::angle_tolerance).
     Angle {
-        /// The atoms, the centre in the middle.
+        /// The atoms, the center in the middle.
         atoms: [AtomIndex; 3],
         /// The angle.
         angle: Angle,
-        /// The nearest ideal angle of the centre's shape.
+        /// The nearest ideal angle of the center's shape.
         ideal: Angle,
     },
 }

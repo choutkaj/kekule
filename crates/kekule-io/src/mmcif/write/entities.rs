@@ -841,7 +841,7 @@ impl ResidueRole {
 /// or a nucleotide. Where no residue of the chain states a place, as in a
 /// PDB entry without `SEQRES` records, a residue of another class is a
 /// monomer too when a backbone atom of a monomer (`N`, `C`, `P`, `O3'`)
-/// bonds it, as a modified residue's neighbours do. A residue that states
+/// bonds it, as a modified residue's neighbors do. A residue that states
 /// its place and bonds another that states one is chained to it.
 /// Saccharides bonded to each other are one glycan.
 fn residue_roles(chain: ChainView<'_>) -> BTreeMap<ResidueIndex, ResidueRole> {

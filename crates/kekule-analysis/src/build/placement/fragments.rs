@@ -106,16 +106,16 @@ impl Fragment {
     /// [`Placement::fuse_fragment`](crate::build::placement::Placement::fuse_fragment)
     /// lays onto the target bond, or `None` for a group.
     ///
-    /// It is the first bond, in atom order, between two ring carbons that
-    /// each carry a hydrogen and one other heavy neighbor, and without which
-    /// the ring's other double bonds still pair its π atoms, whatever the
-    /// target bond's order. Heteroatoms stay off the shared bond. On a
-    /// benzene bond, pyridine gives quinoline,
-    /// pyrimidine quinazoline, pyrazine quinoxaline, pyrrole indole, furan
-    /// benzofuran, thiophene benzothiophene, imidazole benzimidazole,
-    /// pyrazole 1H-indazole, oxazole benzoxazole, thiazole benzothiazole,
-    /// cyclopentadiene 1H-indene, naphthalene phenanthrene, indole carbazole,
-    /// quinoline acridine, and benzimidazole a naphthimidazole.
+    /// It is the first bond, in atom order, between two ring carbons that each
+    /// carry a hydrogen and one other heavy neighbor, and without which the
+    /// ring's other double bonds still pair its π atoms, whatever the target
+    /// bond's order. Heteroatoms stay off the shared bond. On a benzene bond,
+    /// pyridine gives quinoline, pyrimidine quinazoline, pyrazine quinoxaline,
+    /// pyrrole indole, furan benzofuran, thiophene benzothiophene, imidazole
+    /// benzimidazole, pyrazole 1H-indazole, oxazole benzoxazole, thiazole
+    /// benzothiazole, cyclopentadiene 1H-indene, naphthalene phenanthrene,
+    /// indole carbazole, quinoline acridine, and benzimidazole a
+    /// naphthimidazole.
     pub const fn fusion_bond(&self) -> Option<BondIndex> {
         self.fusion
     }

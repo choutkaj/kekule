@@ -103,9 +103,8 @@ pub struct XyzWriteOptions {
     /// every policy.
     pub annotations: UnrepresentablePolicy,
     /// The properties of the topology, and the atom, bond, and own properties
-    /// of a structure, geometry, or frame,
-    /// which XYZ cannot carry; by default one with any of them fails to
-    /// write.
+    /// of a structure, geometry, or frame, which XYZ cannot carry; by default
+    /// one with any of them fails to write.
     pub properties: UnrepresentablePolicy,
 }
 
@@ -198,12 +197,11 @@ impl<'a> XyzSource<'a> {
 
     /// This source read with `perception`.
     ///
-    /// A perception of the source's topology that inferred hydrogen counts
-    /// are read from, so that [`WriteOmission::ImplicitHydrogens`] counts
-    /// only the atoms that have hydrogens. Without one an
-    /// inferred count is unknown and every atom with one is counted. The
-    /// text written is the same either way. Writing fails when it was
-    /// computed for another topology layout.
+    /// Inferred hydrogen counts are then read from it, so that
+    /// [`WriteOmission::ImplicitHydrogens`] counts only the atoms that have
+    /// hydrogens. Without one an inferred count is unknown and every atom with
+    /// one is counted. The text written is the same either way. Writing fails
+    /// when it was computed for another topology layout.
     ///
     /// ```
     /// use kekule::diagnostics::WriteOmission;
@@ -396,14 +394,13 @@ impl XyzFrameWriter {
     /// # Errors
     ///
     /// [`DiagnosticKind::InvalidValue`] for more than 17
-    /// [`XyzWriteOptions::decimal_places`] or a
-    /// [`XyzWriteOptions::comment`] that contains a line break, and
-    /// [`DiagnosticKind::Limit`] for a comment of more than 1 MiB;
-    /// [`DiagnosticKind::Unsupported`] for a topology without atoms; and
-    /// [`DiagnosticKind::Inconsistent`], with
+    /// [`XyzWriteOptions::decimal_places`] or a [`XyzWriteOptions::comment`]
+    /// that contains a line break, and [`DiagnosticKind::Limit`] for a comment
+    /// of more than 1 MiB; [`DiagnosticKind::Unsupported`] for a topology
+    /// without atoms; and [`DiagnosticKind::Inconsistent`], with
     /// [`TopologyMismatch::Perception`](kekule_core::diagnostics::TopologyMismatch::Perception)
-    /// as its source, when `perception` was
-    /// computed for another topology layout.
+    /// as its source, when `perception` was computed for another topology
+    /// layout.
     pub fn new(
         topology: impl Into<Arc<Topology>>,
         options: &XyzWriteOptions,

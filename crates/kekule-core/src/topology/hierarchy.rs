@@ -13,9 +13,10 @@ pub(crate) struct ChainLabels {
     pub(crate) author_id: Option<Arc<str>>,
 }
 
-/// The labels of one residue, as [`TopologyEditor::add_residue`](super::TopologyEditor::add_residue) takes
-/// them: a name, and the sequence position and component identifiers a
-/// source states. A bare name converts into labels without the rest.
+/// The labels of one residue, as
+/// [`TopologyEditor::add_residue`](super::TopologyEditor::add_residue) takes
+/// them: a name, and the sequence position and component identifiers a source
+/// states. A bare name converts into labels without the rest.
 ///
 /// ```
 /// use kekule::topology::ResidueLabels;
@@ -147,10 +148,10 @@ impl AtomNames {}
 
 /// The hierarchy of a published topology.
 ///
-/// Chains hold residues and residues hold atoms. Residues are numbered in
-/// chain order, so chain `c` holds residues
-/// `chain_starts[c]..chain_starts[c + 1]`. Every atom has a row in `atom_residues` and `atom_names`; the atoms
-/// of each residue, in atom order, are derived from them.
+/// Chains hold residues and residues hold atoms. Residues are numbered in chain
+/// order, so chain `c` holds residues `chain_starts[c]..chain_starts[c + 1]`.
+/// Every atom has a row in `atom_residues` and `atom_names`; the atoms of each
+/// residue, in atom order, are derived from them.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Hierarchy {
     chains: Vec<ChainLabels>,

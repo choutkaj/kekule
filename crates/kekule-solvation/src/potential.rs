@@ -79,12 +79,11 @@ impl AlpbPotential {
     ///
     /// Uses the default options; [`Self::new_with`] takes others.
     ///
-    /// Atom types come from a private copy of each unique molecule,
-    /// prepared with [`kekule::perception::prepare`](kekule_chem::perception::prepare) and perceived with MDL
-    /// aromaticity, so the topology needs no perception and is not
-    /// changed. Nitrogen and phosphorus drawn with five bonds, as in
-    /// `[H]C([H])([H])N(=O)=O`, take the types of their charge-separated
-    /// form.
+    /// Atom types come from a private copy of each unique molecule, prepared
+    /// with [`kekule::perception::prepare`](kekule_chem::perception::prepare)
+    /// and perceived with MDL aromaticity, so the topology needs no perception
+    /// and is not changed. Nitrogen and phosphorus drawn with five bonds, as in
+    /// `[H]C([H])([H])N(=O)=O`, take the types of their charge-separated form.
     ///
     /// # Errors
     ///
@@ -96,8 +95,8 @@ impl AlpbPotential {
     ///   formal charge.
     /// - [`SolvationErrorKind::Preparation`] if a molecule cannot be prepared, as
     ///   when it has implicit hydrogens.
-    /// - [`SolvationErrorKind::MissingParameter`] if `parameters` do not cover an atom,
-    ///   such as one of an element they were not fitted for.
+    /// - [`SolvationErrorKind::MissingParameter`] if `parameters` do not cover
+    ///   an atom, such as one of an element they were not fitted for.
     pub fn new(
         charges: &PartialCharges,
         parameters: &AlpbParameters,

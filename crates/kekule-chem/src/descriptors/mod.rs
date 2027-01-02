@@ -1,19 +1,18 @@
-//! Read-only small-molecule descriptors: formula and masses, atomic masses,
-//! canonical atom ranking, rotatable bonds, polar surface area, Crippen logP
-//! and molar refractivity, and hydrogen-bond donor and acceptor counts.
-//! Mass-weighted geometry, which needs coordinates, is
-//! [`structure::measure`](crate::structure::measure)'s.
+//! Small-molecule descriptors: formula and masses, atomic masses, canonical
+//! atom ranking, rotatable bonds, polar surface area, Crippen logP and molar
+//! refractivity, and hydrogen-bond donor and acceptor counts. The center of
+//! mass and the radius of gyration, which need coordinates, are in
+//! [`structure::measure`](crate::structure::measure).
 //!
 //! The formula, masses, and rotatable bonds describe a whole topology or one
 //! of its molecules ([`DescriptorInput`]): pass `&topology`, or a
 //! [`Molecule`] such as a ligand from [`Topology::molecules`] with the
 //! perception of its topology.
 //!
-//! Descriptors never mutate or perceive the input; one that needs perception
-//! it cannot reuse computes it on a temporary copy. Formula and masses count
-//! every hydrogen: graph hydrogens, fixed counts, and inferred counts, which
-//! need installed valence perception. They fail rather than omit an inferred
-//! count that is not perceived.
+//! Descriptors never change their input. Most read the perception they are
+//! given; those that take a topology alone perceive it themselves. Formula and
+//! masses count every hydrogen, explicit or implicit, and fail when an inferred
+//! count is missing from the perception's valence.
 //!
 //! The medicinal-chemistry descriptors follow their published definitions,
 //! as RDKit implements them: [`polar_surface_area`] is Ertl, Rohde and

@@ -90,8 +90,11 @@ pub enum TrajectoryIoErrorKind {
     /// A decoded or supplied frame is invalid for its topology; the
     /// [`EditError`] is the source.
     InvalidGeometry,
-    /// The caller's [`kekule::diagnostics::Cancellation`](kekule_core::diagnostics::Cancellation) stopped the
-    /// operation; [`kekule::diagnostics::Cancelled`](kekule_core::diagnostics::Cancelled) is the source.
+    /// The caller's
+    /// [`kekule::diagnostics::Cancellation`](kekule_core::diagnostics::Cancellation)
+    /// stopped the operation;
+    /// [`kekule::diagnostics::Cancelled`](kekule_core::diagnostics::Cancelled)
+    /// is the source.
     Cancelled,
     /// An encoded frame index or file fingerprint is malformed or of an
     /// unsupported version.
@@ -151,9 +154,8 @@ impl fmt::Display for TrajectoryIoErrorKind {
 /// [`kind`](Self::kind) classifies it; the accessors give the operation,
 /// format, source label, frame, byte offset and counts when known, and
 /// [`source`](std::error::Error::source) the underlying [`std::io::Error`],
-/// [`EditError`] of the geometry or set.
-/// `Display` gives the context
-/// and never repeats the source.
+/// [`EditError`] of the geometry or set. `Display` gives the context and never
+/// repeats the source.
 ///
 /// Two errors are equal when every field agrees and their sources have the
 /// same message.

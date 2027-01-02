@@ -37,10 +37,10 @@ pub fn angle(a: Point3, vertex: Point3, b: Point3) -> Option<Angle> {
 
 /// The signed dihedral angle `a`–`b`–`c`–`d` about `b`–`c`, from −π to π.
 ///
-/// With the unit bond vectors `u`, `v` and `w` and the unit normals
-/// `n₀ = u × v` and `n₁ = v × w`, the value is
-/// `atan2((n₀ × n₁) · v, n₀ · n₁)`: positive when, looking along `b`→`c`,
-/// `d` lies clockwise of `a`, as in the IUPAC convention.
+/// With the unit bond vectors `u`, `v` and `w` and the unit normals `n₀ = u ×
+/// v` and `n₁ = v × w`, the value is `atan2((n₀ × n₁) · v, n₀ · n₁)`: positive
+/// when, looking along `b`→`c`, `d` lies clockwise of `a`, as in the IUPAC
+/// convention.
 ///
 /// `None` by the degeneracy rule of [`angle`]: when two consecutive points
 /// coincide, three consecutive points are exactly collinear, or a coordinate

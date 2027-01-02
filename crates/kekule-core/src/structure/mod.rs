@@ -1,13 +1,13 @@
-//! Geometry-bearing structures of coordinate-free topologies.
+//! Structures: topologies with coordinates, alone or in sets, and the tools to
+//! measure and edit them.
 //!
-//! - Dense per-atom arrays: [`Positions`] (nm),
-//!   [`Velocities`] (nm/ps) and [`Forces`] (kJ/(mol·nm)). They carry no atom
-//!   identity and are validated against a topology by their owner.
-//! - [`Geometry`]: the one owned coordinate payload, one arrangement of a
-//!   topology's atoms: positions, an optional periodic cell, optional
-//!   occupancies, B-factors, velocities, and forces, and geometry properties,
-//!   shared and copied on write. Owners that keep a geometry at its
-//!   topology's atom count lend a [`GeometryMut`] to edit it.
+//! - Arrays with one value per atom: [`Positions`] (nm), [`Velocities`] (nm/ps)
+//!   and [`Forces`] (kJ/(mol·nm)). The structure or geometry that holds one
+//!   checks its length.
+//! - [`Geometry`]: one arrangement of a topology's atoms: positions, and
+//!   optionally a periodic cell, occupancies, B factors, velocities, forces and
+//!   properties. Clones share storage until one is edited. The structure or set
+//!   that owns a geometry lends a [`GeometryMut`] to edit it.
 //! - [`Structure`]: one shared, immutable [`Topology`](crate::topology::Topology)
 //!   plus one geometry of it, read through `Deref` and edited through
 //!   [`Structure::geometry_mut`].
@@ -17,32 +17,26 @@
 //!   ([`Geometry::remap`], [`Structure::edited`]); [`Structure::subset`]
 //!   keeps the atoms of a selection. `kekule::build` places the atoms an
 //!   edit adds.
-//! - [`StructureSet`]: many geometries of one shared topology in a stable
-//!   order, with set properties; its operations fail with an
-//!   [`EditError`](crate::diagnostics::EditError). A trajectory, a scan, and
-//!   the conformers of a search are structure sets. Times, steps, and per-geometry scalars are
-//!   each geometry's own, and [`StructureSet::column`] reads one scalar
-//!   across the set. A [`GeometryBuilder`] validates a
-//!   decoded frame and refills a geometry in place. Trajectory codecs,
-//!   streaming, and out-of-core access live in the `kekule-traj` crate.
+//! - [`StructureSet`]: many geometries of one shared topology in order, such as
+//!   a trajectory, a scan, or conformers, with properties of the set. Each
+//!   geometry has its own time, step and scalars, and [`StructureSet::column`]
+//!   reads one scalar across the set. Reading and streaming trajectory files is
+//!   the `kekule-traj` crate's.
 //! - [`MultiTopologySet`]: geometries of the same atoms whose bonds differ,
 //!   such as the path of a reaction: several topologies, and the one each
 //!   geometry belongs to. It converts to a [`StructureSet`] for the
 //!   operations that take one.
-//! - Weighted reductions: a set's RMSF
-//!   (`kekule::alignment::RmsfAccumulator`), contact occupancy
-//!   (`kekule::interactions::ContactOccupancyAccumulator`), and clustering
-//!   (`kekule::clustering`) take one optional natural-log weight per
-//!   geometry; accumulators, and weights that do not fit the set, fail with
-//!   a [`GeometryError`](crate::diagnostics::GeometryError).
-//! - Borrowed access: [`StructureView`] is the common input of
-//!   coordinate-dependent kernels. Structures, the geometries of a set, and
-//!   trajectory frames all borrow as one without copying
-//!   ([`AsStructureView`]).
+//! - Weights: a set's RMSF (`kekule::alignment::RmsfAccumulator`), contact
+//!   occupancy (`kekule::interactions::ContactOccupancyAccumulator`), and
+//!   clustering (`kekule::clustering`) take one optional natural-log weight per
+//!   geometry.
+//! - [`StructureView`]: what functions that read coordinates take. Structures,
+//!   the geometries of a set, and trajectory frames all borrow as one without
+//!   copying ([`AsStructureView`]).
 //! - [`measure`]: checked distances, angles, dihedrals, bond dihedrals,
 //!   distance-based selections, and neighbor searches within a cutoff.
-//! - `kekule::structure::validation`: valences, charges, bond lengths, clashes, and angles a
-//!   structure's atoms hold against what the builder would make.
+//! - `kekule::structure::validation`: checks of valences, charges, bond
+//!   lengths, clashes, and angles.
 //! - [`periodic`]: molecules made whole, imaged around anchors, or imaged
 //!   onto a reference, on a set, a structure, or one geometry at a time.
 //! - Geometry edits: [`DistanceEdit`], [`AngleEdit`] and [`DihedralEdit`] (see
@@ -71,9 +65,10 @@
 //!
 //! # Geometry editing and scans
 //!
-//! [`Structure::set_distance`], [`Structure::set_angle`], and [`Structure::set_dihedral`]
-//! move connected fragments. Prepare a [`DihedralEdit`] (or [`DistanceEdit`] /
-//! [`AngleEdit`]) once for repeated absolute targets on the same topology:
+//! [`Structure::set_distance`], [`Structure::set_angle`], and
+//! [`Structure::set_dihedral`] move connected fragments. Prepare a
+//! [`DihedralEdit`] (or [`DistanceEdit`] / [`AngleEdit`]) once for repeated
+//! absolute targets on the same topology:
 //! ```
 //! use kekule::{smiles, math::Point3, structure::{Structure, Positions, DihedralEdit},
 //!     units::{Angle, Length}};
@@ -113,11 +108,11 @@
 //! Geometry edits are atomic, use stored Cartesian coordinates, and preserve
 //! topology, properties, and cell. Apply periodic preprocessing explicitly:
 //! [`periodic`] rejoins molecules split across the periodic boundary, in a set,
-//! a structure, or one geometry.
-//! [`Structure::translate`], [`Structure::rotate`], and [`Structure::transform_atoms`] also
-//! support rigid selection manipulation and keep the cell;
-//! [`GeometryMut::apply_rigid_transform`] moves the whole structure, its cell included.
-//! No relaxation is performed.
+//! a structure, or one geometry. [`Structure::translate`],
+//! [`Structure::rotate`], and [`Structure::transform_atoms`] also support rigid
+//! selection manipulation and keep the cell;
+//! [`GeometryMut::apply_rigid_transform`] moves the whole structure, its cell
+//! included. No relaxation is performed.
 
 mod append;
 mod dynamics;

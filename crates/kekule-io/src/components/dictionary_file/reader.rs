@@ -315,9 +315,8 @@ impl ComponentDictionary {
 
     /// The templates of the components `ids` names, without those the
     /// dictionary does not define. `HIS`, `ASP`, and `GLU` come with the
-    /// protonation variants of
-    /// [`ComponentLibrary::bundled`]; the variants of the companion
-    /// dictionary, which are partly fragments, are left out.
+    /// protonation variants of [`ComponentLibrary::bundled`]; the variants of
+    /// the companion dictionary, which are partly fragments, are left out.
     ///
     /// # Errors
     ///

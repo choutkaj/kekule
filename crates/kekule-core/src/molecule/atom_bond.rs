@@ -110,10 +110,9 @@ impl Atom {
 /// implicit count and `kekule::perception::Perception::total_hydrogens` to
 /// include explicit hydrogen neighbors.
 ///
-/// An atom's implicit count is either wholly fixed or wholly inferred. Chemical
-/// edits preserve a fixed count and invalidate an inferred one; reperception
-/// never overwrites a fixed count. In particular, SMILES `[C]` fixes the count
-/// at zero, `[CH3]` fixes it at three, and `C` infers it.
+/// An atom's implicit count is either wholly fixed or wholly inferred, and
+/// perception never replaces a fixed count. SMILES `[C]` fixes the count at
+/// zero, `[CH3]` fixes it at three, and `C` infers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ImplicitHydrogens {
     /// The valence model supplies the complete implicit count. It is unknown
@@ -148,9 +147,8 @@ impl ImplicitHydrogens {
         matches!(self, Self::Inferred)
     }
 
-    /// Resolves the implicit count from an installed inferred count.
-    /// Fixed counts are known without perception; an inferred count is
-    /// unknown until perception supplies it.
+    /// The implicit count: a fixed count itself, or else `inferred`, the count
+    /// a perception gives the atom, which is `None` while it is unknown.
     pub fn resolve(self, inferred: Option<u8>) -> Option<usize> {
         match self {
             Self::Fixed(count) => Some(usize::from(count)),
@@ -280,7 +278,8 @@ impl Bond {
     }
 }
 
-/// A canonical localized bond order stored in a [`Topology`](crate::topology::Topology).
+/// A canonical localized bond order stored in a
+/// [`Topology`](crate::topology::Topology).
 ///
 /// Aromaticity is perceived state, not a represented bond order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -2,54 +2,53 @@
 ## Molecular SMARTS dialect
 
 `QueryGraph` is the reusable compiled query: parse once and match many targets.
-`substructure::PreparedTarget` caches target facts behind an immutable borrow,
-runs connected, component-local searches once per unique molecule, and copies
-their mappings to the others. Queries with
-disconnected outer or recursive graphs search the full topology instead.
+`substructure::PreparedTarget` holds what matching reads of a topology, and
+searches equal molecules once. A query with a disconnected pattern searches the
+whole topology.
 
 The practical reference is RDKit **2026.03.3**, with OpenFF Toolkit **0.18.0**
 tag projection conventions. This is a declared molecular dialect, not a claim
 to implement every Daylight, RDKit, or CXSMARTS extension.
 
-| Feature | Meaning / prerequisite | Regression coverage |
-| --- | --- | --- |
-| `*`, symbols, `#n`, isotope, charge | Represented element/isotope/charge; element symbols impose aromatic or aliphatic state | `query`, `smarts_core` |
-| `a`, `A`, aromatic symbols | Installed aromaticity; a named target model is selected explicitly | `mdl_aromaticity_is_explicit_and_does_not_rewrite_chemistry` |
-| `D` | Graph neighbors, default 1 | `query` |
-| `X` | Graph neighbors plus nongraph hydrogens, default 1; valence required | `query` |
-| `H` | Total attached graph, declared, and inferred hydrogens, default 1; valence required | `hydrogen_valence_and_ring_primitives_are_distinct` |
-| `[H]`, `[2H+]`, `[H:1]` | Hydrogen element when the bracket content is a hydrogen atom declaration | `query`, `smarts_core` |
-| `h`, `hN` | Declared plus inferred nongraph hydrogens; bare `h` means at least one | `hydrogen_valence_and_ring_primitives_are_distinct` |
-| `v` | Localized bond-order sum plus nongraph hydrogens, default 1; valence required | `hydrogen_valence_and_ring_primitives_are_distinct` |
-| `R`, `R0`, `r`, `r0`, `x` | True cyclic membership, independent of ring basis; ring perception required | `query`, `smarts_core` |
-| `RN`, `rN` | Selected symmetrized ring count and smallest selected ring size; identified Figueras SSSR-like basis required | `hydrogen_valence_and_ring_primitives_are_distinct`, `incompatible_ring_models_fail_and_mdl_failure_is_transactional` |
-| `xN` | Count of incident cyclic bonds | `query` |
-| `z`, `zN` | Neighbors that are neither carbon nor hydrogen; bare `z` means at least one (RDKit extension) | `heteroatom_neighbors_count_neither_carbon_nor_hydrogen` |
-| Bonds `- = # $ : ~ @` | Nonaromatic single/double, triple, quadruple, aromatic, any, cyclic; appropriate perception required | `bond_boolean_operators_and_precedence`, `query` |
-| Omitted bond | Single or aromatic | `query` |
-| `!`, `&`, implicit AND, `,`, `;` | Atom and bond Boolean logic, in descending precedence | `bond_boolean_operators_and_precedence`, `query` |
-| `$()` | Nested existential subquery, first atom anchored to the tested atom; independent of the outer embedding | `recursive_queries_are_anchored_nested_and_independent_of_outer_embedding` |
-| Branches / ring closures | Non-induced injective graph matching | `query` |
-| `.` | Query fragments may match in the same or different target instances | `topology_disconnected_queries_keep_instances_and_snapshot` |
-| `:n` | Query label, never a test of target atom maps | `tags_are_outputs_and_do_not_match_target_map_values` |
-| `@`, `@@`, `@TH1`, `@TH2` | Local represented tetrahedral configuration, checked under atom mapping | `query`, `boolean_stereo_keeps_atom_expression_context` |
-| `/`, `\` | Relative bond directions, jointly evaluated under a complete mapping; lone directions impose no stereo relationship | `query`, `directional_alternatives_keep_boolean_context` |
-| CX `a`, `oN`, `&N`, `r` | Enhanced tetrahedral groups, zero-based atom indices; shared inversion within each group | `enhanced_stereo` |
+| Feature | Meaning / prerequisite |
+| --- | --- |
+| `*`, symbols, `#n`, isotope, charge | Represented element/isotope/charge; element symbols impose aromatic or aliphatic state |
+| `a`, `A`, aromatic symbols | Perceived aromaticity |
+| `D` | Graph neighbors, default 1 |
+| `X` | Graph neighbors plus nongraph hydrogens, default 1; valence required |
+| `H` | Total attached graph, declared, and inferred hydrogens, default 1; valence required |
+| `[H]`, `[2H+]`, `[H:1]` | Hydrogen element when the bracket content is a hydrogen atom declaration |
+| `h`, `hN` | Declared plus inferred nongraph hydrogens; bare `h` means at least one |
+| `v` | Localized bond-order sum plus nongraph hydrogens, default 1; valence required |
+| `R`, `R0`, `r`, `r0`, `x` | True cyclic membership, independent of ring basis; ring perception required |
+| `RN`, `rN` | Selected symmetrized ring count and smallest selected ring size; identified Figueras SSSR-like basis required |
+| `xN` | Count of incident cyclic bonds |
+| `z`, `zN` | Neighbors that are neither carbon nor hydrogen; bare `z` means at least one (RDKit extension) |
+| Bonds `- = # $ : ~ @` | Nonaromatic single/double, triple, quadruple, aromatic, any, cyclic; appropriate perception required |
+| Omitted bond | Single or aromatic |
+| `!`, `&`, implicit AND, `,`, `;` | Atom and bond Boolean logic, in descending precedence |
+| `$()` | Nested existential subquery, first atom anchored to the tested atom; independent of the outer embedding |
+| Branches / ring closures | Non-induced injective graph matching |
+| `.` | Query fragments may match in the same or different molecules |
+| `:n` | Query label, never a test of target atom maps |
+| `@`, `@@`, `@TH1`, `@TH2` | Local represented tetrahedral configuration, checked under atom mapping |
+| `/`, `\` | Relative bond directions, jointly evaluated under a complete mapping; lone directions impose no stereo relationship |
+| CX `a`, `oN`, `&N`, `r` | Enhanced tetrahedral groups, zero-based atom indices; shared inversion within each group |
 
 ### Explicit boundaries
 
 - Reactions, component grouping such as `(C).(C)`, other CXSMARTS fields, `@?`, `/?`,
   non-tetrahedral classes, hybridization predicates, numeric ranges, and directed
   dative extensions are outside this dialect. Valid recognized unsupported
-  syntax reports `Unsupported`; malformed syntax reports `InvalidSyntax`.
+  syntax reports `Unsupported`; malformed syntax reports `Syntax`.
 - Numeric hydrogen, valence, degree, and ring predicates use `u8`; isotopes use
   `u16`, charge uses `i8`, and tags use `u32`. Out-of-range values are errors,
   never wrapped. Recursive nesting has an absolute ceiling of 32.
 - Molecular elements are 1 through 118. The core has no dummy target atoms.
 - Numeric `R/r` reject fallback or unidentified ring bases. The default ring
-  algorithm labels deterministic depth-first recovery as `DepthFirstFallback`;
-  Boolean cyclic membership remains usable. This prevents an approximate ring
-  set from silently answering an exact ring-count question.
+  search records when it fell back to depth-first cycles
+  (`RingBasisState::used_depth_first_fallback`); `R`, `r` and `x` without a
+  count still match then.
 - `v` follows represented localized valence. Kekule's existing zero/dative
   bonds contribute zero at both endpoints; directional dative chemistry is
   outside this compatibility claim.
@@ -72,8 +71,8 @@ to implement every Daylight, RDKit, or CXSMARTS extension.
   independent query groups cannot collapse into one correlated target group.
   An incomplete carrier frame imposes no orientation relationship. Group members
   still require specified stereo and compatible group kinds, even in a Boolean
-  expression that accepts both orientations. Separate topology instances have
-  independent group identities. Recursive queries keep their own group scope.
+  expression that accepts both orientations. Separate molecules have
+  independent groups. Recursive queries keep their own group scope.
 
 ### Enumeration and errors
 
@@ -92,8 +91,8 @@ retains tag permutations; optional deduplication removes only identical ordered
 tagged tuples. Its match bound counts full embeddings before tag projection.
 
 Parsing bounds aggregate atoms, bonds, and expression nodes across recursive
-queries. Matching shares candidate and search budgets across recursion and
-topology definitions. A failed recursive search is an error, including underneath
+queries. Matching shares its candidate and search bounds across recursion and
+molecules. A failed recursive search is an error, including underneath
 negation. Results are deterministic for one graph; traversal order is not a
 canonical chemical ordering. A match records the layout of the topology it was
 found in, so it cannot be applied to another.
@@ -128,11 +127,11 @@ assert_eq!(matches.len(), 1);
 The `Mdl` model follows the pinned RDKit MDL implementation: eligible C/N
 one-electron donors, no exocyclic multiple bonds or triple bonds, and fused
 Hückel evaluation with a minimum of six contributing ring atoms. It preserves
-localized chemistry, validates ring provenance, and installs transactionally.
-The ordinary perception default remains `RdkitLike`.
+localized chemistry and refuses a fallback ring set.
+`Perception::perceive` uses `RdkitLike`.
 
 Parameter precedence, improper-torsion permutations, virtual-site orientation,
-charge generation, and fractional bond orders belong to the future parameterizer.
+charges, and the rest of SMIRNOFF are `kekule::mm::openff`'s.
 
 References: [Daylight SMARTS](https://www.daylight.com/dayhtml/doc/theory/theory.smarts.html),
 [RDKit SMARTS](https://www.rdkit.org/docs/RDKit_Book.html#smarts-support-and-extensions),

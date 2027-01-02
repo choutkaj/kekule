@@ -36,7 +36,8 @@ impl<W> fmt::Debug for XyzWriter<W> {
 }
 
 impl<W: Write> XyzWriter<W> {
-    /// A writer of `topology` frames to `writer`. Nothing is written until the first frame.
+    /// A writer of `topology` frames to `writer`. Nothing is written until the
+    /// first frame.
     ///
     /// Uses the default options and no perception; [`Self::new_with`] takes
     /// both.
@@ -51,11 +52,11 @@ impl<W: Write> XyzWriter<W> {
 
     /// [`Self::new`] under `options`, with a perception of `topology`.
     ///
-    /// [`Self::report`] reads inferred hydrogen counts from `perception`
-    /// when given, as
-    /// [`XyzSource::perception`](kekule_io::xyz::XyzSource::perception) does:
-    /// it counts in [`WriteOmission::ImplicitHydrogens`] only the atoms that
-    /// have hydrogens. Without one, an inferred count is unknown and every
+    /// [`Self::report`] reads inferred hydrogen counts from `perception` when
+    /// given, as
+    /// [`XyzSource::with_perception`](kekule_io::xyz::XyzSource::with_perception)
+    /// does: it counts in [`WriteOmission::ImplicitHydrogens`] only the atoms
+    /// that have hydrogens. Without one, an inferred count is unknown and every
     /// atom with one is counted. The text written is the same either way.
     ///
     /// # Errors

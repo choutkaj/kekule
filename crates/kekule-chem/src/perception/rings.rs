@@ -1,7 +1,7 @@
-//! Ring membership and deterministic ring-basis perception.
+//! Ring perception: which atoms and bonds are in a ring, and a selected set of
+//! rings.
 //!
-//! Ring perception installs derived state and never changes represented
-//! bond orders.
+//! The result goes into a [`Perception`]; the topology does not change.
 use crate::diagnostics::ChemistryError;
 use crate::perception::Perception;
 use crate::perception::PerceptionStep;
@@ -160,7 +160,7 @@ fn ring_dfs_iterative(
     }
 }
 
-/// The ring state [`perceive_rings`] derives and installs.
+/// How much [`perceive_rings`] computes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum RingPerceptionScope {
     /// Graph-theoretic cycle membership only, excluding zero and dative bonds.
@@ -175,18 +175,17 @@ pub enum RingPerceptionScope {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// What ring perception installs, and resource bounds for selecting a ring
-/// basis.
+/// What ring perception computes, and the bounds of its ring search.
 ///
 /// Total work includes search workspace initialization, search visits,
 /// candidate generation, recovery graph and path copies, repeated recovery
 /// bond scans, and ring comparisons during pruning and symmetrization.
 ///
-/// [`Default`] gives fixed bounds. The default perception profile, which
-/// [`Perception::perceive`](crate::perception::Perception::perceive) installs, uses [`Self::for_molecule`], whose bounds
-/// grow with the molecule.
+/// [`Default`] gives fixed bounds.
+/// [`Perception::perceive`](crate::perception::Perception::perceive) uses
+/// [`Self::for_molecule`], whose bounds grow with the molecule.
 pub struct RingPerceptionOptions {
-    /// The ring state to install.
+    /// Whether to select rings or only find ring membership.
     pub scope: RingPerceptionScope,
     /// Maximum atom storage slots, including deleted atoms.
     pub max_atoms: usize,
@@ -278,32 +277,34 @@ impl RingPerceptionOptions {
     }
 }
 
-/// Installs ring perception: cycle membership and, unless `options` selects
-/// [`RingPerceptionScope::Membership`], the RDKit-like Figueras rings and
-/// symmetric alternatives. Read the result through the molecule's
-/// [`Perception::rings`](crate::perception::Perception::rings) section.
+/// Perceives the rings of a topology and stores them in `perception`, where
+/// [`Perception::rings`](crate::perception::Perception::rings) reads them.
 ///
-/// Cycle membership is a linear-time traversal, independent of the selected
-/// rings. Incomplete candidate searches use deterministic depth-first cycles.
-/// This selected-ring model does not promise a mathematical minimum or
-/// full-rank cycle basis. Zero and dative bonds are excluded throughout.
+/// The result is ring membership and, unless `options` selects
+/// [`RingPerceptionScope::Membership`], the RDKit-like Figueras rings with
+/// their symmetric alternatives.
 ///
-/// The bounds in `options` limit every search phase and ring comparison; pass
-/// [`RingPerceptionOptions::for_molecule`] for the default profile's bounds,
-/// which grow with the molecule. Successful perception preserves valence and
-/// clears aromaticity and dependent stereo; membership-only perception also
-/// clears the ring set. Failure leaves `perception` unchanged, and bound
-/// failures never store partial state.
+/// Membership does not depend on the selected rings. Those need not be a
+/// minimum cycle basis, and where the search for them is incomplete they are
+/// depth-first cycles instead. Zero-order and dative bonds never belong to a
+/// ring.
+///
+/// [`RingPerceptionOptions::for_molecule`] gives the bounds
+/// [`Perception::perceive`](crate::perception::Perception::perceive) uses,
+/// which grow with the molecule. Success keeps the valence of `perception` and
+/// clears its aromaticity and what depends on it. On failure, `perception` is
+/// unchanged.
 ///
 /// # Errors
 ///
 /// A [`ChemistryError`] of step [`Rings`](PerceptionStep::Rings):
-/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed
-/// for another topology layout. Otherwise only basis perception fails:
+/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology layout. Otherwise only
+/// basis perception fails:
 /// [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit)
 /// when a bound of `options` is exceeded, and
-/// [`ChemistryErrorKind::IncompleteRingCoverage`](crate::diagnostics::ChemistryErrorKind::IncompleteRingCoverage) when even the fallback
-/// basis leaves a cyclic bond uncovered.
+/// [`ChemistryErrorKind::IncompleteRingCoverage`](crate::diagnostics::ChemistryErrorKind::IncompleteRingCoverage)
+/// when even the fallback basis leaves a cyclic bond uncovered.
 pub fn perceive_rings(
     mol: &Topology,
     perception: &mut Perception,
@@ -1297,7 +1298,7 @@ pub enum RingBasisModel {
     FiguerasSssrLike,
 }
 
-/// Cycle membership indexed by a molecule's atom and bond IDs.
+/// Which atoms and bonds are in a ring.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RingMembership {
     pub(crate) atom_flags: Vec<bool>,
@@ -1305,7 +1306,7 @@ pub struct RingMembership {
 }
 
 impl RingMembership {
-    /// Ring membership with one flag per atom and bond ID.
+    /// Ring membership with one flag per atom and bond.
     #[cfg(test)]
     pub(crate) fn from_flags(atom_flags: Vec<bool>, bond_flags: Vec<bool>) -> Self {
         Self {
@@ -1314,24 +1315,24 @@ impl RingMembership {
         }
     }
 
-    /// Whether an atom is in a ring; `false` for an ID beyond the flags.
+    /// Whether an atom is in a ring; `false` for an index beyond the flags.
     pub fn atom_in_ring(&self, atom: AtomIndex) -> bool {
         self.atom_flags.get(atom.index()).copied().unwrap_or(false)
     }
 
-    /// Whether a bond is in a ring; `false` for an ID beyond the flags.
+    /// Whether a bond is in a ring; `false` for an index beyond the flags.
     pub fn bond_in_ring(&self, bond: BondIndex) -> bool {
         self.bond_flags.get(bond.index()).copied().unwrap_or(false)
     }
 
-    /// Ring atoms in ascending ID order.
+    /// The ring atoms, in ascending index order.
     pub fn ring_atom_indices(&self) -> impl Iterator<Item = AtomIndex> + '_ {
         (0..=u32::MAX)
             .zip(self.atom_flags.iter())
             .filter_map(|(raw, in_ring)| in_ring.then_some(AtomIndex::new(raw)))
     }
 
-    /// Ring bonds in ascending ID order.
+    /// The ring bonds, in ascending index order.
     pub fn ring_bond_indices(&self) -> impl Iterator<Item = BondIndex> + '_ {
         (0..=u32::MAX)
             .zip(self.bond_flags.iter())
@@ -1339,9 +1340,9 @@ impl RingMembership {
     }
 }
 
-/// One ring in an installed deterministic selected ring set.
+/// One ring of a [`RingSet`].
 ///
-/// An installed ring is one simple cycle of at least three atoms, with as many
+/// A perceived ring is one simple cycle of at least three atoms, with as many
 /// bonds as atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ring {
@@ -1350,8 +1351,8 @@ pub struct Ring {
 }
 
 impl Ring {
-    /// A ring of `atoms` in order around the cycle and `bonds` in ascending ID
-    /// order, checked when its [`Perception`] is installed on a molecule.
+    /// A ring of `atoms` in order around the cycle and `bonds` in ascending
+    /// index order. They are not checked against a topology.
     pub const fn new(atoms: Vec<AtomIndex>, bonds: Vec<BondIndex>) -> Self {
         Self { atoms, bonds }
     }
@@ -1361,13 +1362,13 @@ impl Ring {
         &self.atoms
     }
 
-    /// The ring bonds; perception lists them in ascending ID order.
+    /// The ring bonds; perception lists them in ascending index order.
     pub fn bonds(&self) -> &[BondIndex] {
         &self.bonds
     }
 }
 
-/// A deterministic selected ring set, as a perception holds it.
+/// The rings a perception selected.
 ///
 /// The RDKit-like model adds symmetric alternatives to its Figueras selection
 /// and may fall back to depth-first cycles. The result is not guaranteed to be
@@ -1379,10 +1380,9 @@ pub struct RingSet {
 }
 
 impl RingSet {
-    /// Constructs a detached selected ring set.
+    /// A ring set of `rings`.
     ///
-    /// Ring references and graph coherence are checked when the containing
-    /// [`Perception`] is installed on a molecule.
+    /// The rings are not checked against a topology.
     pub fn from_rings(rings: Vec<Ring>) -> Self {
         Self { rings }
     }
@@ -1403,7 +1403,7 @@ impl RingSet {
     }
 }
 
-/// One installed ring basis and whether the depth-first fallback replaced an
+/// The selected rings, and whether the depth-first fallback replaced an
 /// incomplete candidate search.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RingBasisState {
@@ -1411,7 +1411,7 @@ pub struct RingBasisState {
     pub(crate) rings: RingSet,
 }
 
-/// Installed ring membership and, when requested, a selected ring basis.
+/// Ring membership and, when requested, the selected rings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RingPerception {
     pub(crate) membership: RingMembership,
@@ -1419,17 +1419,18 @@ pub struct RingPerception {
 }
 
 impl RingPerception {
-    /// Returns complete ring membership over stable atom and bond slots.
+    /// Which atoms and bonds are in a ring.
     pub const fn membership(&self) -> &RingMembership {
         &self.membership
     }
 
-    /// Returns the selected ring basis and its provenance, when installed.
+    /// The selected rings and how they were found, or `None` when only
+    /// membership was perceived.
     pub const fn basis(&self) -> Option<&RingBasisState> {
         self.basis.as_ref()
     }
 
-    /// Returns the installed deterministic ring basis, when present.
+    /// The selected rings, or `None` when only membership was perceived.
     pub const fn ring_set(&self) -> Option<&RingSet> {
         match &self.basis {
             Some(basis) => Some(&basis.rings),

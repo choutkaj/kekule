@@ -191,12 +191,13 @@ impl EditError {
     }
 }
 
-/// A structure and a provenance that `kekule::provenance::SourcedStructure::from_parts` does
-/// not join: the provenance names something the structure's topology does
-/// not have, so it describes another structure. A provenance read with a
-/// structure names that structure as read; after an edit,
-/// `kekule::provenance::StructureProvenance::follow_edit` gives the provenance of the edited
-/// structure.
+/// A structure and a provenance that
+/// `kekule::provenance::SourcedStructure::from_parts` does not join: the
+/// provenance names something the structure's topology does not have, so it
+/// describes another structure. A provenance read with a structure names that
+/// structure as read; after an edit,
+/// `kekule::provenance::StructureProvenance::follow_edit` gives the provenance
+/// of the edited structure.
 impl EditError {
     /// The provenance names this atom: one with source identity, a partner
     /// of a coordination record, or a partner of a link to a symmetry mate.

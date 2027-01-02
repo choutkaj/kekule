@@ -112,7 +112,7 @@ impl ComponentDictionaryEntry {
     /// `LL_DHD1`, and follows those added before it.
     ///
     /// Three things differ from the text. The companion charges a linking
-    /// `N` or `C` -1 where a neighbour is cut off; that open valence reads
+    /// `N` or `C` -1 where a neighbor is cut off; that open valence reads
     /// as 0. A tautomer it writes charge separated, `HIS` with its hydrogen
     /// on `ND1`, reads without charges. Leaving atoms, which it does not
     /// flag, are the component's.

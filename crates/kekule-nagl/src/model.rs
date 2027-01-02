@@ -60,9 +60,10 @@ impl ModelIdentity {
 /// The perceived private copy of an explicit-hydrogen molecule that
 /// [`NaglModel`] charges, and the input atom each of its atoms stands for.
 ///
-/// The copy is prepared with [`kekule::perception::prepare`](kekule_chem::perception::prepare) as OpenFF NAGL
-/// reads a molecule that RDKit sanitized: a nitrogen is charge-separated as
-/// often as RDKit separates it, which must keep the total charge, and
+/// The copy is prepared with
+/// [`kekule::perception::prepare`](kekule_chem::perception::prepare) as OpenFF
+/// NAGL reads a molecule that RDKit sanitized: a nitrogen is charge-separated
+/// as often as RDKit separates it, which must keep the total charge, and
 /// radicals are refused. Its atom `k` is input atom `atoms[k]`, so failures
 /// name the input's atoms.
 ///
@@ -200,9 +201,10 @@ pub struct NaglCharges {
 }
 /// Native CPU inference for a supported NAGL model configuration.
 ///
-/// Load the data-only bundle produced by `tools/openff/export_model.py`.
-/// Chemistry preparation, features, network operations and tensor dimensions are
-/// validated before use. No Python, PyTorch or network is used by this loader.
+/// Loads the data-only bundle produced by `tools/openff/export_model.py`.
+/// Chemistry preparation, features, network operations and tensor dimensions
+/// are validated before use. No Python, PyTorch or network is used by this
+/// loader.
 #[derive(Debug)]
 pub struct NaglModel {
     identity: ModelIdentity,
@@ -215,8 +217,9 @@ pub struct NaglModel {
     forbidden: Vec<QueryGraph>,
 }
 impl NaglModel {
-    /// Load a schema-2 bundle, or the original checksum-pinned schema-1 Ash bundle.
-    /// Unsupported configurations fail explicitly; no fallback model is selected.
+    /// Loads a model bundle from a directory: one of schema 2, or the original
+    /// Ash bundle of schema 1. Unsupported configurations fail explicitly; no
+    /// fallback model is selected.
     ///
     /// # Errors
     ///

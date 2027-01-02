@@ -1,10 +1,8 @@
 //! Expert valence perception for canonical represented chemistry.
 //!
-//! The RDKit-like model derives the inferred contribution to implicit H
-//! from ordinary localized bond orders and represented atom state. It does
-//! not require installed ring or aromaticity perception. Source aromatic
-//! bonds are localized during format interpretation before this layer is
-//! reached.
+//! The RDKit-like model infers the implicit hydrogens of an atom from its
+//! localized bond orders, charge and radical electrons. It needs no ring or
+//! aromaticity perception: reading a file already localizes aromatic bonds.
 mod open_valence;
 use crate::diagnostics::ChemistryError;
 use crate::perception::Perception;
@@ -38,15 +36,14 @@ impl ValenceOptions {
     }
 }
 
-/// Installs inferred-hydrogen assignments from localized bonds and represented
-/// atom state using the valence rules of [`ValenceOptions::model`].
+/// Infers the implicit hydrogens of every atom by the rules of
+/// [`ValenceOptions::model`] and stores them in `perception`.
 ///
 /// The default options apply strict validation. With
 /// [`ValenceValidation::Permissive`], RDKit's permissive property-cache rules
-/// assign zero additional hydrogens to excess occupancy. Success replaces
-/// the perception's valence and clears its dependent aromaticity and CIP
-/// assignments while keeping its rings. Failure leaves `perception`
-/// unchanged. Neither outcome changes the topology.
+/// assign zero additional hydrogens to excess occupancy. Success keeps the
+/// rings of `perception` and clears its aromaticity and CIP descriptors, which
+/// depend on the hydrogens. On failure, `perception` is unchanged.
 ///
 /// # Errors
 ///
@@ -102,7 +99,7 @@ pub const fn is_metal(element: Element) -> bool {
     element.is_metal()
 }
 
-/// The hydrogens the model infers on a neutral onium centre: an atom with
+/// The hydrogens the model infers on a neutral onium center: an atom with
 /// more bonded neighbors than its default valence, which takes hydrogens only
 /// at a higher allowed valence, as the sulfur of `CS(C)C` takes one at
 /// valence four. `None` for every other atom.
@@ -133,7 +130,7 @@ pub fn onium_hydrogens(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> Optio
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[doc(hidden)]
 pub enum ImpliedCharges {
-    /// An onium centre ([`onium_hydrogens`]) takes +1, as the sulfur of
+    /// An onium center ([`onium_hydrogens`]) takes +1, as the sulfur of
     /// trimethylsulfonium.
     Onium,
     /// An atom with more bonds than any neutral valence allows takes the
@@ -148,7 +145,7 @@ pub enum ImpliedCharges {
 }
 
 /// The charges a neutral atom with inferred hydrogens takes when its source
-/// states charges but none for it: an onium centre ([`onium_hydrogens`]) or
+/// states charges but none for it: an onium center ([`onium_hydrogens`]) or
 /// an atom with more bonds than any neutral valence allows. `None` for every
 /// other atom, and for a metal donor ([`is_metal_donor`]). `may_charge` says
 /// which neighbors may take -1.
@@ -385,22 +382,23 @@ pub enum ValenceValidation {
     Permissive,
 }
 
-/// Installed valence: the inferred implicit-hydrogen counts.
+/// Perceived valence: the inferred implicit-hydrogen counts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValencePerception {
     pub(crate) inferred_hydrogens: BTreeMap<AtomIndex, u8>,
 }
 
 impl ValencePerception {
-    /// The model's inferred count for one atom. It is the implicit count of
-    /// an atom whose count is inferred and zero for a fixed count; chemical
+    /// The model's inferred count for one atom. It is the implicit count of an
+    /// atom whose count is inferred and zero for a fixed count; chemical
     /// callers use
-    /// [`Perception::implicit_hydrogens`](crate::perception::Perception::implicit_hydrogens), which resolves both.
+    /// [`Perception::implicit_hydrogens`](crate::perception::Perception::implicit_hydrogens),
+    /// which resolves both.
     pub fn inferred_hydrogen_count(&self, atom: AtomIndex) -> Option<u8> {
         self.inferred_hydrogens.get(&atom).copied()
     }
 
-    /// Iterates every installed inferred-hydrogen assignment.
+    /// Every atom with its inferred count, in atom order.
     pub fn inferred_hydrogens(
         &self,
     ) -> impl ExactSizeIterator<Item = (AtomIndex, u8)> + DoubleEndedIterator + '_ {

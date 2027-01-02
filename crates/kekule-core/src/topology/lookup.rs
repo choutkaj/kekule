@@ -87,6 +87,13 @@ impl Topology {
     }
 
     /// Finds exactly one chain by its label identifier.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::NotFound`](crate::diagnostics::EditErrorKind::NotFound)
+    /// when none matches and
+    /// [`EditErrorKind::Ambiguous`](crate::diagnostics::EditErrorKind::Ambiguous)
+    /// when several do.
     pub fn chain_by_label_id(&self, label: &str) -> Result<ChainView<'_>, EditError> {
         unique(
             self.chains().filter(|chain| chain.label_id() == label),
@@ -97,10 +104,16 @@ impl Topology {
 
     /// Finds exactly one chain by its author identifier, without label fallback.
     ///
-    /// An mmCIF entry gives a protein and the ligands and waters beside it
-    /// one author identifier and separate label identifiers, so several
-    /// chains can match: that is an ambiguity error, and
-    /// [`Self::chain_by_label_id`] finds one of them.
+    /// An mmCIF entry gives a protein and the ligands and waters beside it one
+    /// author identifier and separate label identifiers, so several chains can
+    /// match; [`Self::chain_by_label_id`] then finds one of them.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::NotFound`](crate::diagnostics::EditErrorKind::NotFound)
+    /// when none matches and
+    /// [`EditErrorKind::Ambiguous`](crate::diagnostics::EditErrorKind::Ambiguous)
+    /// when several do.
     pub fn chain_by_author_id(&self, author: &str) -> Result<ChainView<'_>, EditError> {
         let mut chains = self
             .chains()
@@ -120,6 +133,13 @@ impl Topology {
 
 impl<'a> ChainView<'a> {
     /// Finds exactly one residue with this label sequence number in this chain.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::NotFound`](crate::diagnostics::EditErrorKind::NotFound)
+    /// when none matches and
+    /// [`EditErrorKind::Ambiguous`](crate::diagnostics::EditErrorKind::Ambiguous)
+    /// when several do.
     pub fn residue_by_label_id(self, sequence: i32) -> Result<ResidueView<'a>, EditError> {
         unique(
             self.residues()
@@ -132,6 +152,13 @@ impl<'a> ChainView<'a> {
     /// Finds exactly one residue of this chain by the number and insertion code
     /// its authors gave it; see [`Topology::residue_by_author_id`]. `None`
     /// requires no insertion code; it is not a wildcard.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::NotFound`](crate::diagnostics::EditErrorKind::NotFound)
+    /// when none matches and
+    /// [`EditErrorKind::Ambiguous`](crate::diagnostics::EditErrorKind::Ambiguous)
+    /// when several do.
     pub fn residue_by_author_id(
         self,
         sequence: &str,
@@ -155,6 +182,13 @@ impl<'a> ChainView<'a> {
 
 impl ResidueView<'_> {
     /// Finds exactly one atom by its label name in this residue.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::NotFound`](crate::diagnostics::EditErrorKind::NotFound)
+    /// when none matches and
+    /// [`EditErrorKind::Ambiguous`](crate::diagnostics::EditErrorKind::Ambiguous)
+    /// when several do.
     pub fn atom_by_label_name(self, name: &str) -> Result<AtomIndex, EditError> {
         let topology = self.topology();
         unique(
@@ -169,6 +203,13 @@ impl ResidueView<'_> {
 
     /// Finds exactly one atom by its author name in this residue, without
     /// label fallback.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::NotFound`](crate::diagnostics::EditErrorKind::NotFound)
+    /// when none matches and
+    /// [`EditErrorKind::Ambiguous`](crate::diagnostics::EditErrorKind::Ambiguous)
+    /// when several do.
     pub fn atom_by_author_name(self, name: &str) -> Result<AtomIndex, EditError> {
         let topology = self.topology();
         unique(

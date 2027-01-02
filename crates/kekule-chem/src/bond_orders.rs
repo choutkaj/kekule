@@ -94,10 +94,10 @@
 //! breadth-first order, whose state is the valence that each atom with
 //! undecided bonds still receives. The states held at once are bounded by
 //! [`BondOrderOptions::max_search_states`], so a result is the optimum or the
-//! call fails with a [`ChemistryError`](crate::diagnostics::ChemistryError)
-//! of kind [`Limit`](crate::diagnostics::ChemistryErrorKind::Limit); a fused aromatic system
-//! of a hundred atoms holds some thousands. Ties resolve by atom and bond
-//! order, so the result is deterministic.
+//! call fails with a [`ChemistryError`](crate::diagnostics::ChemistryError) of
+//! kind [`Limit`](crate::diagnostics::ChemistryErrorKind::Limit); a fused
+//! aromatic system of a hundred atoms holds some thousands. Ties resolve by
+//! atom and bond order, so the result is deterministic.
 //!
 //! The alternatives and a stated total charge need assignments other than
 //! the cheapest, and those are searched no wider than they can matter. The
@@ -143,8 +143,8 @@
 //! into another molecule, and only where atoms take implicit hydrogens. A
 //! bond of 1.48 Å or more between two carbons outside a ring of up to eight
 //! atoms is single unless both carbons need a multiple bond. A double bond
-//! from a carbon to a nitrogen without another neighbour costs a penalty of
-//! 1, and one to a carbon without another neighbour a penalty of 3: an
+//! from a carbon to a nitrogen without another neighbor costs a penalty of
+//! 1, and one to a carbon without another neighbor a penalty of 3: an
 //! amine and a methyl group are far more common than an imine and a
 //! methylidene group. A carbon and an oxygen bonded to nothing else are
 //! carbon monoxide where their distance allows a triple bond, up to 1.20 Å.

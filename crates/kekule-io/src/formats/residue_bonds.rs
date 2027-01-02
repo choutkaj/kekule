@@ -60,7 +60,7 @@ pub(crate) enum PolymerLink {
 impl PolymerLink {
     /// The linkage of two adjacent residues without a declared polymer type:
     /// their templates name it. A residue without a polymer template defers
-    /// to its neighbour, and two such residues link by atom names; bonding
+    /// to its neighbor, and two such residues link by atom names; bonding
     /// distance decides either way.
     fn undeclared(left: ComponentLinking, right: ComponentLinking) -> Option<Self> {
         let polymer = |linking| {
@@ -114,11 +114,10 @@ pub(crate) enum StandardLink<A> {
 
 /// The reader's rule for the standard `link` between two residues adjacent
 /// along a chain; writers use it to leave out exactly the links a reader
-/// rebuilds. `left` and `right` find the
-/// earlier and the later residue's atoms by name. `bonded_elsewhere` tells
-/// whether a bond joins an atom to one of another residue than its partner,
-/// coordination aside, and `within_distance` whether two atoms lie within
-/// bonding distance.
+/// rebuilds. `left` and `right` find the earlier and the later residue's atoms
+/// by name. `bonded_elsewhere` tells whether a bond joins an atom to one of
+/// another residue than its partner, coordination aside, and `within_distance`
+/// whether two atoms lie within bonding distance.
 pub(crate) fn standard_link<A: Copy, E>(
     link: PolymerLink,
     left: impl Fn(&str) -> Option<A>,
@@ -400,7 +399,7 @@ pub(crate) fn reads_as_metal_donor(graph: &Topology, atom_id: AtomIndex) -> bool
 }
 
 /// Whether a neutral chalcogen with inferred hydrogens is the hydroxyl of a
-/// strong acid, as a template's would be: its one non-metal heavy neighbour,
+/// strong acid, as a template's would be: its one non-metal heavy neighbor,
 /// bonded by a single bond, is a carbon with a double bond to another
 /// chalcogen, or a phosphorus, arsenic, sulfur, or selenium atom.
 pub(crate) fn is_acid_hydroxyl(graph: &Topology, atom_id: AtomIndex) -> bool {

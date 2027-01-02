@@ -1,6 +1,6 @@
 //! The valence model of represented chemistry: the valences an element and
 //! charge allow, and the hydrogens [`ImplicitHydrogens::Inferred`] stands for
-//! at an atom of a graph. Valence perception installs what it infers.
+//! at an atom of a graph. Valence perception stores what it infers.
 use crate::topology::graph::Graph;
 use crate::topology::{AtomIndex, Topology};
 use std::fmt;
@@ -106,12 +106,11 @@ impl fmt::Display for ValenceViolation {
     }
 }
 
-/// Writes the first violation, then the number of atoms with violations when there
-/// are several.
-/// Derive an uninstalled assignment with the same permissive behavior as
-/// non-strict valence perception. Aromaticity uses this only when the atom has
-/// no installed hydrogen assignment, and hydrogen collapse uses it to decide
-/// whether inference reproduces a collapsed count.
+/// Writes the first violation, then the number of atoms with violations when
+/// there are several. Derives an assignment with the same permissive behavior
+/// as non-strict valence perception. Aromaticity uses this only when the atom
+/// has no installed hydrogen assignment, and hydrogen collapse uses it to
+/// decide whether inference reproduces a collapsed count.
 pub(crate) fn rdkit_inferred_hydrogen_count_in(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> u8 {
     rdkit_atom_inferred_hydrogen_count_in(mol, atom_id, atom, false).unwrap_or(0)
 }
@@ -386,10 +385,9 @@ pub const fn is_s_block_metal(atomic_number: u8) -> bool {
     )
 }
 
-/// Whether atoms of this element are alkali, alkaline-earth, or p-block
-/// metals, on which
-/// `kekule::perception::valence::ValenceModel::RdkitLike`
-/// infers no hydrogens.
+/// Whether atoms of this element are alkali, alkaline-earth, or p-block metals,
+/// on which `kekule::perception::valence::ValenceModel::RdkitLike` infers no
+/// hydrogens.
 pub const fn is_main_group_metal(atomic_number: u8) -> bool {
     is_s_block_metal(atomic_number) || matches!(atomic_number, 13 | 31 | 49 | 50 | 81..=84)
 }

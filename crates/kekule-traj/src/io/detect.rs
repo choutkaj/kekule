@@ -44,7 +44,8 @@ pub struct TrajectoryFormatDetection {
 }
 
 /// Detects a trajectory format from a bounded prefix and an optional filename.
-/// `kekule::formats::detect_structure_format` detects the formats that hold structures.
+/// `kekule::formats::detect_structure_format` detects the formats that hold
+/// structures.
 ///
 /// The reader is restored to its original stream position before this function
 /// returns. Automatic detection never trusts a known extension without a

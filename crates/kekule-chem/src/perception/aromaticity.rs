@@ -1,7 +1,7 @@
 //! Aromaticity perception over canonical localized bond orders.
 //!
-//! Aromatic membership is derived state; Kekule does not store an aromatic
-//! bond order in represented graph chemistry.
+//! Aromaticity is derived: a topology stores localized bond orders and has no
+//! aromatic one.
 pub(crate) mod kekulization;
 use crate::diagnostics::ChemistryError;
 use crate::perception::rings::perceive_rings;
@@ -42,19 +42,19 @@ const LARGE_FUSED_RING_SYSTEM_SEARCH_LIMIT: usize = 300;
 /// The aromaticity model and independent bounds for ring perception and
 /// aromaticity assignment.
 ///
-/// [`Default`] gives the RDKit-like model and fixed bounds. The default
-/// perception profile, which
-/// [`Perception::perceive`](crate::perception::Perception::perceive) installs, uses
+/// [`Default`] gives the RDKit-like model and fixed bounds.
+/// [`Perception::perceive`](crate::perception::Perception::perceive) uses
 /// [`Self::for_molecule`], whose bounds grow with the molecule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AromaticityOptions {
     /// The aromaticity model.
     pub model: AromaticityModel,
-    /// Used only when no ring set is installed. Aromaticity always needs a
-    /// ring basis, so the [`scope`](RingPerceptionOptions::scope) is ignored.
+    /// Used only when the perception has no ring set. Aromaticity always needs
+    /// a ring basis, so the [`scope`](RingPerceptionOptions::scope) is ignored.
     pub ring_options: RingPerceptionOptions,
     /// Bounds graph slots, ring entries, fusion comparisons, and subset search
-    /// visits and workspace copies. Applies even to an installed ring set.
+    /// visits and workspace copies. Applies also to a ring set the perception
+    /// already has.
     pub max_total_work: usize,
 }
 
@@ -84,10 +84,10 @@ impl AromaticityOptions {
         }
     }
 
-    /// The RDKit-like model and the bounds the default perception profile
-    /// uses for `molecule`: the [`Default`] bounds, raised to grow linearly with its atom and bond
-    /// storage slots, as [`RingPerceptionOptions::for_molecule`] does for
-    /// rings. Explicitly supplied options are always absolute.
+    /// The RDKit-like model and the bounds the default perception profile uses
+    /// for `molecule`: the [`Default`] bounds, raised to grow linearly with its
+    /// atom and bond storage slots, as [`RingPerceptionOptions::for_molecule`]
+    /// does for rings. Explicitly supplied options are always absolute.
     pub fn for_molecule(molecule: &Topology) -> Self {
         Self::for_graph(molecule.atom_count(), molecule.bond_count())
     }
@@ -127,30 +127,30 @@ enum AromaticElectronDonorType {
     None,
 }
 
-/// Perceives aromatic atom and bond membership without changing localized bonds.
+/// Perceives which atoms and bonds are aromatic and stores it in `perception`.
+/// Bond orders do not change.
 ///
-/// Perceives under [`AromaticityOptions::model`]. Reuses installed implicit
-/// hydrogen counts and an installed ring basis; those limits do not
-/// revalidate the basis. Missing rings are perceived with
-/// [`AromaticityOptions::ring_options`]. Missing hydrogen
-/// counts use the default valence calculation without installing valence
-/// state. [`AromaticityOptions::max_total_work`] bounds the aromaticity
-/// assignment itself,
-/// including fused-ring search; pass [`AromaticityOptions::for_molecule`] for
-/// the default profile's bounds, which grow with the molecule. The operation
-/// is transactional: on failure, `perception` is unchanged.
+/// The model is [`AromaticityOptions::model`]. Hydrogen counts and rings that
+/// `perception` already has are reused. Missing rings are perceived with
+/// [`AromaticityOptions::ring_options`]; missing hydrogen counts are inferred
+/// by the default valence model, and not stored.
+///
+/// [`AromaticityOptions::max_total_work`] bounds the search.
+/// [`AromaticityOptions::for_molecule`] gives the bounds
+/// [`Perception::perceive`](crate::perception::Perception::perceive) uses,
+/// which grow with the molecule. On failure, `perception` is unchanged.
 ///
 /// # Errors
 ///
 /// A [`ChemistryError`]:
-/// - [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was
-///   computed for another topology layout;
+/// - [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+///   when `perception` was computed for another topology layout;
 /// - of step [`Rings`](PerceptionStep::Rings) when perceiving missing rings
 ///   fails;
-/// - [`ChemistryErrorKind::IncompatibleRingBasis`](crate::diagnostics::ChemistryErrorKind::IncompatibleRingBasis) when the MDL model meets
-///   an installed ring basis that is not SSSR-like;
-/// - [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit) when the assignment exceeds
-///   [`AromaticityOptions::max_total_work`].
+/// - [`ChemistryErrorKind::IncompatibleRingBasis`](crate::diagnostics::ChemistryErrorKind::IncompatibleRingBasis)
+///   when the MDL model meets a ring set that is the depth-first fallback;
+/// - [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit)
+///   when the assignment exceeds [`AromaticityOptions::max_total_work`].
 pub fn perceive_aromaticity(
     mol: &Topology,
     perception: &mut Perception,
@@ -169,7 +169,7 @@ pub fn perceive_aromaticity(
 /// Perceives aromaticity as RDKit itself marks it: only the perimeter of an
 /// aromatic ring subset, so the fusion bond of an azulene is not aromatic.
 /// [`AromaticityModel::RdkitLike`] marks fused systems whole. For private
-/// projections that follow an RDKit algorithm; rings must be installed.
+/// projections that follow an RDKit algorithm; rings must be perceived.
 pub(crate) fn perceive_aromatic_perimeters_in_place(
     mol: &Topology,
     perception: &mut Perception,
@@ -816,7 +816,7 @@ impl AromaticityModel {
     }
 }
 
-/// Installed aromatic atoms and bonds.
+/// The aromatic atoms and bonds of a topology.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AromaticityPerception {
     pub(crate) atoms: BTreeSet<AtomIndex>,
@@ -834,12 +834,12 @@ impl AromaticityPerception {
         self.bonds.contains(&bond)
     }
 
-    /// Iterates every installed aromatic atom.
+    /// Every aromatic atom.
     pub fn atoms(&self) -> impl ExactSizeIterator<Item = AtomIndex> + DoubleEndedIterator + '_ {
         self.atoms.iter().copied()
     }
 
-    /// Iterates every installed aromatic bond.
+    /// Every aromatic bond.
     pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
         self.bonds.iter().copied()
     }

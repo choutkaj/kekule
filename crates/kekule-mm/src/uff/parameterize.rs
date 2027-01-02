@@ -13,9 +13,8 @@ use crate::ForceFieldError;
 ///
 /// Each unique molecule
 /// ([`Topology::unique_molecules`](kekule_core::topology::Topology::unique_molecules))
-/// is typed once, on a
-/// private perceived copy of its first molecule, and its terms are repeated
-/// for every molecule equal to it. Typing reads only the
+/// is typed once, on a private perceived copy of its first molecule, and its
+/// terms are repeated for every molecule equal to it. Typing reads only the
 /// topology's chemistry. The coordinates matter only at centers with opposite
 /// neighbors, such as the phosphorus of PF5 and the platinum of PtCl4(2-),
 /// where the bonds whose directions are most nearly opposite are axial or

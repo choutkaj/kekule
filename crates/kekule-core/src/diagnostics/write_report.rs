@@ -90,9 +90,9 @@ pub enum WriteOmission {
         /// The atoms written without their atom maps.
         atoms: usize,
     },
-    /// Represented stereo of this many molecule instances.
+    /// Represented stereo of this many molecules.
     Stereo {
-        /// The molecule instances written without their stereo.
+        /// The molecules written without their stereo.
         molecules: usize,
     },
     /// Named hierarchy atom sites of this many atoms: their atom names and

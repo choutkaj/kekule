@@ -51,15 +51,15 @@ pub enum ModelSelection {
 /// no record states.
 ///
 /// A template always applies to a residue whose atoms fit it. Connection
-/// records within the residue are checked against it: a bond the template
-/// lacks is kept, and an order a record states is kept, and the report
-/// names both. Stated orders outrank hydrogens: a residue takes only a
-/// protonation variant that gives every stated order. When none gives them
-/// with the residue's hydrogens, its charges follow from both, and the
-/// report names it. A residue with a heavy atom that its
-/// template does not list, or lists with another element, takes the bonds
-/// its records state when they bond each of its heavy atoms, and the report
-/// names it; otherwise it is an error, never a silently separate molecule.
+/// records within the residue are checked against it: a bond the template lacks
+/// is kept, and an order a record states is kept, and the report names both.
+/// Stated orders outrank hydrogens: a residue takes only a protonation variant
+/// that gives every stated order. When none gives them with the residue's
+/// hydrogens, its charges follow from both, and the report names it. A residue
+/// with a heavy atom that its template does not list, or lists with another
+/// element, takes the bonds its records state when they bond each of its heavy
+/// atoms, and the report names it; otherwise it is an error, never a silently
+/// separate molecule.
 ///
 /// Formal charges come from the source when stated, otherwise from the
 /// template, also when the source's own bond table supplies the bonds.
@@ -100,13 +100,12 @@ pub struct ConnectivityOptions {
     pub infer_bonds_from_distance: bool,
     /// Perceive the bond orders, formal charges and hydrogen counts of a
     /// residue from its coordinates ([`bond_orders`](kekule_chem::bond_orders))
-    /// when no template, bond table or record states its bond orders: a
-    /// residue whose bonds the report says are inferred or have no stated
-    /// orders. Bonds to
-    /// other residues and to metals keep their order, and so does a bond of
-    /// the residue whose order a record gives; charges the source states
-    /// are kept, and the report names each such residue. Off by
-    /// default, so those residues keep single bonds.
+    /// when no template, bond table or record states its bond orders: a residue
+    /// whose bonds the report says are inferred or have no stated orders. Bonds
+    /// to other residues and to metals keep their order, and so does a bond of
+    /// the residue whose order a record gives; charges the source states are
+    /// kept, and the report names each such residue. Off by default, so those
+    /// residues keep single bonds.
     pub perceive_bond_orders: bool,
     /// How metal coordination that a record states between atoms of
     /// different residues is read: an mmCIF `metalc` row, or a PDB `LINK` or
@@ -231,7 +230,8 @@ pub struct StructureInterpretOptions {
     /// Whether atoms of the element symbol `X` are rejected or left out.
     pub unknown_elements: UnknownElementPolicy,
     /// Which alternate locations the selected model keeps;
-    /// [`AltLocPolicy::HighestOccupancy`](super::AltLocPolicy::HighestOccupancy) by default.
+    /// [`AltLocPolicy::HighestOccupancy`](super::AltLocPolicy::HighestOccupancy)
+    /// by default.
     pub altlocs: AltLocSelection,
     /// Which coordinate model is interpreted; [`ModelSelection::RequireSingle`]
     /// by default.
@@ -483,7 +483,7 @@ pub(crate) enum Finding {
         component_id: String,
         /// The number of inferred bonds.
         bonds: usize,
-        /// Onium centres, by atom name, that took no charge because their
+        /// Onium centers, by atom name, that took no charge because their
         /// bond orders are unknown, with the hydrogens each took to its next
         /// allowed valence. Each may instead carry a charge or a double bond.
         neutral_centres: Vec<(String, u8)>,
@@ -502,7 +502,7 @@ pub(crate) enum Finding {
         /// The number of its bonds between heavy atoms without a stated
         /// order.
         bonds: usize,
-        /// Onium centres, by atom name, that took no charge because their
+        /// Onium centers, by atom name, that took no charge because their
         /// bond orders are unknown, with the hydrogens each took to its next
         /// allowed valence. Each may instead carry a charge or a double bond.
         neutral_centres: Vec<(String, u8)>,
@@ -640,7 +640,7 @@ pub(crate) enum Finding {
         next: SourceResidueId,
     },
     /// Residues adjacent in sequence, one of which lacks an atom their
-    /// polymer link joins, such as a residue modelled without its `C`, are
+    /// polymer link joins, such as a residue modeled without its `C`, are
     /// not bonded.
     LinkingAtomMissing {
         /// The first residue.
@@ -649,11 +649,11 @@ pub(crate) enum Finding {
         next: SourceResidueId,
     },
     /// A residue that no template gives charges had atoms with more bonds
-    /// than a neutral atom allows, or onium centres that a neutral atom
+    /// than a neutral atom allows, or onium centers that a neutral atom
     /// completes only with a hydrogen above its default valence. Each took
     /// the formal charge its bonds imply, as the methylated N7 of
     /// 7-methylguanosine and the sulfur of trimethylsulfonium take +1. A
-    /// singly bonded terminal chalcogen or boron neighbor of an onium centre
+    /// singly bonded terminal chalcogen or boron neighbor of an onium center
     /// took -1, as the oxygen of DMSO drawn with a single bond.
     ChargesFromBonds {
         /// The residue.
@@ -726,16 +726,16 @@ pub(crate) enum Finding {
         charged_atoms: Vec<(String, i8)>,
     },
     /// Residues without hydrogens on their heteroatoms took an assumed
-    /// protonation. Strong acids take their state at pH 7 in every residue
-    /// a dictionary template covers, and in residues with stated bond orders
-    /// that take charges from the Chemical Component Dictionary
-    /// ([`Self::ChargesFromDictionary`]): carboxylic, phosphoric,
-    /// phosphonic, and sulfonic acids and sulfates are deprotonated. An acid
-    /// oxygen the template or dictionary charges keeps that charge. Residues of polymer
+    /// protonation. Strong acids take their state at pH 7 in every residue a
+    /// dictionary template covers, and in residues with stated bond orders that
+    /// take charges from the Chemical Component Dictionary
+    /// ([`Self::ChargesFromDictionary`]): carboxylic, phosphoric, phosphonic,
+    /// and sulfonic acids and sulfates are deprotonated. An acid oxygen the
+    /// template or dictionary charges keeps that charge. Residues of polymer
     /// templates, in a chain or alone, also take the ammonium of a true N
-    /// terminus and their least charged variant, as neutral histidine with
-    /// its hydrogen on `NE2`. Other ligands keep the template's state
-    /// elsewhere, amines included. Reported once per structure.
+    /// terminus and their least charged variant, as neutral histidine with its
+    /// hydrogen on `NE2`. Other ligands keep the template's state elsewhere,
+    /// amines included. Reported once per structure.
     ProtonationAssumed {
         /// Component IDs in order, each with its number of residues.
         components: Vec<(String, usize)>,
@@ -819,7 +819,7 @@ pub(crate) enum Finding {
         charged_atoms: Vec<(String, i8)>,
     },
     /// A polymer residue's linking atom, a peptide's `N` or `C` or a
-    /// nucleotide's `P` or `O3'`, has no bond to its neighbour in the
+    /// nucleotide's `P` or `O3'`, has no bond to its neighbor in the
     /// chain: the model lacks that residue or places it beyond bonding
     /// distance. Readers report a residue the chain's sequence lists but
     /// the model lacks as [`Self::PolymerNeighbourUnmodelled`]. The atom
@@ -833,7 +833,7 @@ pub(crate) enum Finding {
         /// The linking atom's name.
         atom_name: String,
     },
-    /// A polymer residue's linking atom has no neighbour in the chain to
+    /// A polymer residue's linking atom has no neighbor in the chain to
     /// bond to: the chain's sequence lists that residue, but the model has
     /// no atoms for it, as for an expression tag or a disordered loop. The
     /// atom keeps the hydrogens it has when bonded, as for
@@ -846,7 +846,7 @@ pub(crate) enum Finding {
         /// The linking atom's name.
         atom_name: String,
     },
-    /// A PDB chain's `SEQRES` sequence does not place its modelled
+    /// A PDB chain's `SEQRES` sequence does not place its modeled
     /// residues, even where some differ from it, as in a mutant. The
     /// residues keep their record order, and the sequence says nothing of
     /// their gaps.
@@ -904,11 +904,10 @@ pub(crate) enum Finding {
         /// The atoms the entry does not name, by atom name.
         atoms: Vec<String>,
     },
-    /// The template the caller's
-    /// [component dictionary](ConnectivityOptions::dictionary) has for a
-    /// residue leaves some of its atoms no room for the hydrogens the model
-    /// gives them, as another tautomer has, so the residue is read without
-    /// it.
+    /// The template the caller's [component
+    /// dictionary](ConnectivityOptions::dictionary) has for a residue leaves
+    /// some of its atoms no room for the hydrogens the model gives them, as
+    /// another tautomer has, so the residue is read without it.
     DictionaryHydrogensUnmatched {
         /// The residue.
         residue: SourceResidueId,
@@ -1855,7 +1854,7 @@ impl fmt::Display for FirstLine<'_> {
     }
 }
 
-/// Appends the onium centres that took no charge, and their hydrogens, to an
+/// Appends the onium centers that took no charge, and their hydrogens, to an
 /// issue about unknown bond orders.
 fn write_neutral_centres(
     formatter: &mut fmt::Formatter<'_>,
@@ -2111,7 +2110,8 @@ pub(crate) enum ConnectionResolutionReason {
     },
     /// Label and author selector families matched disjoint atom sets.
     ConflictingLabelAndAuthorSelectors,
-    /// An explicitly named alternate location existed before selection but was omitted.
+    /// An explicitly named alternate location existed before selection but was
+    /// omitted.
     AlternateLocationOmitted {
         /// The named alternate-location label.
         alternate_location: String,
@@ -2152,7 +2152,7 @@ impl fmt::Display for ConnectionResolutionReason {
 /// inferred, and left out.
 ///
 /// It describes the structure as read, by its IDs, and is kept nowhere: the
-/// `kekule::native` does not store it, and an edit does not
+/// native format (`kekule::native`) does not store it, and an edit does not
 /// change it. What the source states is the [`StructureProvenance`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureInterpretationReport {
@@ -2300,7 +2300,8 @@ pub struct StructureSetInterpretOptions {
     /// Whether atoms of the element symbol `X` are rejected or left out.
     pub unknown_elements: UnknownElementPolicy,
     /// Which alternate locations each member keeps;
-    /// [`AltLocPolicy::HighestOccupancy`](super::AltLocPolicy::HighestOccupancy) by default.
+    /// [`AltLocPolicy::HighestOccupancy`](super::AltLocPolicy::HighestOccupancy)
+    /// by default.
     pub altlocs: AltLocSelection,
     /// How bonds the source does not state are resolved.
     pub connectivity: ConnectivityOptions,

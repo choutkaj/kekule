@@ -77,9 +77,9 @@ pub fn builder_charges(element: Element) -> Option<&'static [i8]> {
         .map(|(_, charges)| *charges)
 }
 
-/// The valences, ascending, of an atom of `element` with `formal_charge` in
-/// a builder, or `None` when that is not a
-/// [builder state](crate::build::placement#builder-valences).
+/// The valences, ascending, of an atom of `element` with `formal_charge` in a
+/// builder, or `None` when that is not a [builder
+/// state](crate::build::placement#builder-valences).
 ///
 /// ```
 /// use kekule::{molecule::Element, build::placement::builder_valences};

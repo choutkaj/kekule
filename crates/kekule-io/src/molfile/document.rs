@@ -316,8 +316,8 @@ pub enum MolfileUnsupportedContent {
         /// The option keyword as written, such as `HCOUNT`.
         key: String,
     },
-    /// A V3000 bond option other than `CFG`. `bond` counts
-    /// the bond block's bonds from 0.
+    /// A V3000 bond option other than `CFG`. `bond` counts the bond block's
+    /// bonds from 0.
     BondOption {
         /// Position in the bond block, from 0.
         bond: usize,

@@ -7,8 +7,8 @@ use crate::mmcif::MmcifBlockSource;
 use crate::mmcif::{MmcifWriteInput, MmcifWriteOptions};
 use kekule_core::diagnostics::FormatError;
 
-/// Reads one mmCIF file of one data block as a structure: parses it and interprets the result with the
-/// default options.
+/// Reads one mmCIF file of one data block as a structure: parses it and
+/// interprets the result with the default options.
 ///
 /// Use [`parse()`] and [`MmcifDocument::interpret`] in turn to choose a model or
 /// alternate locations, to keep the document, or to read the report of what
@@ -81,42 +81,12 @@ pub fn parse_reader_with(
 ///
 /// Uses the default options; [`write_with()`] takes others.
 ///
-/// Sources convert from structures (one block), structure sets (one
-/// multi-model block), and interpretations (keeping their provenance).
-/// Entity kinds derive from canonical topology classification unless a
-/// source carries explicit classifications or provenance
-/// ([`MmcifBlockSource`]). Blocks are named by
-/// [`MmcifWriteOptions::block_name`], numbered when there are several,
-/// unless [`MmcifBlockSource::with_block_name`] names them.
-///
-/// As the PDB's own files do, a block states only the bonds its reader
-/// cannot derive. A residue whose bundled component template, or the
-/// protonation variant its hydrogens select, gives it exactly its bonds is
-/// left to the template, and the peptide or phosphodiester link between
-/// residues adjacent in sequence is left to polymer linkage when it lies
-/// within bonding distance in the written coordinates. The bonds of a
-/// component without such a template, such as a ligand or a structure read
-/// from XYZ, are `_chem_comp_bond` rows, with aromatic and
-/// metal-coordination flags, when all its residues bond alike. Every other
-/// bond is a `_struct_conn` row: links between residues, dative bonds
-/// between residues or without a metal, and the bonds of components whose
-/// residues differ. Reading the block back
-/// gives every bond with its order, though bonds may come back in another
-/// order within a molecule, and residues in the order of their first atoms,
-/// so a residue whose atoms an edit appends reads back after its chain's other
-/// residues;
-/// [`Topology::in_hierarchy_order`](kekule_core::topology::Topology::in_hierarchy_order)
-/// puts the atoms in chain order first. Each partner is selected by label and author
-/// sequence numbers, so that waters of one asym are told apart.
-///
-/// Metal coordination between residues is no bond of the structure: the
-/// source's provenance keeps it
-/// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)).
-/// A block written with its provenance states it as `metalc` rows; a block
-/// written from a structure alone has none. A record whose partners the
-/// structure no longer has as the provenance recorded them is left out and
-/// counted as
-/// [`WriteOmission::Coordination`](kekule_core::diagnostics::WriteOmission::Coordination).
+/// Sources convert from structures (one block), structure sets (one multi-model
+/// block), and interpretations (keeping their provenance). The [module
+/// documentation](crate::mmcif#written-bonds) states which bonds a block lists,
+/// and how residues become entities and chains. Blocks are named by
+/// [`MmcifWriteOptions::block_name`], numbered when there are several, unless
+/// [`MmcifBlockSource::with_block_name`] names them.
 ///
 /// # Errors
 ///
@@ -169,10 +139,9 @@ pub fn write_with<'a>(
     Ok((text, report))
 }
 
-/// Streams the blocks [`write()`] would return and returns its report.
-/// Values reach `writer` as
-/// they are formatted, so memory stays bounded however large the
-/// structure; wrap an unbuffered sink such as a `File` in a
+/// Streams the blocks [`write()`] would return and returns its report. Values
+/// reach `writer` as they are formatted, so memory stays bounded however large
+/// the structure; wrap an unbuffered sink such as a `File` in a
 /// [`BufWriter`](std::io::BufWriter).
 ///
 /// Uses the default options; [`write_to_with()`] takes others.

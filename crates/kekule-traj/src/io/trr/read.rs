@@ -69,8 +69,8 @@ impl<R: Read + Seek> TrrReader<R> {
     /// malformed header, [`TrajectoryIoErrorKind::UnsupportedVariant`] for an
     /// unsupported header layout or, by default, a first frame without
     /// positions ([`TrrReadOptions::frames_without_positions`]),
-    /// [`TrajectoryIoErrorKind::InconsistentAtomCount`]
-    /// when its atom count differs from the topology's,
+    /// [`TrajectoryIoErrorKind::InconsistentAtomCount`] when its atom count
+    /// differs from the topology's,
     /// [`TrajectoryIoErrorKind::InconsistentMetadata`] for a nonzero lambda
     /// under [`TrrLambdaPolicy::RequireZero`],
     /// [`TrajectoryIoErrorKind::LimitExceeded`] when the limits are exceeded,

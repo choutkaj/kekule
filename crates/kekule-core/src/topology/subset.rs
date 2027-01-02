@@ -21,18 +21,17 @@ impl Topology {
     /// The topology of the atoms `selection` holds, with the bonds between
     /// them, and the map from this topology's indices to the subset's.
     ///
-    /// Atoms, bonds, residues, and chains keep their order; residues and
-    /// chains without a selected atom are dropped. A subset may cut molecules
-    /// freely. A cut caps the selected atom with hydrogens: a fixed
-    /// implicit-hydrogen count gains one per unit of bond valence the cut
-    /// takes, as [`TopologyEditor::remove_atoms`] of the other atoms leaves
-    /// it: never at a metal, and only up to the smallest valence the atom
-    /// allows at or above what remains. Inferred counts follow on
-    /// perception. Stereo elements that name an atom outside the selection
-    /// are dropped, unless the cut atom is a protium carrier that capping
-    /// replaces with the center's one implicit hydrogen. Atom, bond,
-    /// residue, and chain properties follow; owner properties and
-    /// perception do not.
+    /// Atoms, bonds, residues, and chains keep their order; residues and chains
+    /// without a selected atom are dropped. A subset may cut molecules freely.
+    /// A cut caps the selected atom with hydrogens: a fixed implicit-hydrogen
+    /// count gains one per unit of bond valence the cut takes, as
+    /// [`TopologyEditor::remove_atoms`] of the other atoms leaves it: never at
+    /// a metal, and only up to the smallest valence the atom allows at or above
+    /// what remains. Perceiving the subset infers the other counts. Stereo
+    /// elements that name an atom outside the selection are dropped, unless the
+    /// cut atom is a protium carrier that capping replaces with the center's
+    /// one implicit hydrogen. Atom, bond, residue, and chain properties follow;
+    /// owner properties do not.
     ///
     /// ```
     /// use kekule::{smiles, topology::AtomSelection};
@@ -47,9 +46,10 @@ impl Topology {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch) when `selection` belongs to
-    /// another layout, and [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow) when
-    /// capping would pass 255 hydrogens.
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch)
+    /// when `selection` belongs to another layout, and
+    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow)
+    /// when capping would pass 255 hydrogens.
     pub fn subset(&self, selection: &AtomSelection) -> Result<(Topology, EditMap), EditError> {
         if !self.shares_layout(selection.topology()) {
             return Err(EditError::topology_mismatch(TopologyMismatch::Selection));
@@ -57,13 +57,13 @@ impl Topology {
         self.induced(selection.indices())
     }
 
-    /// This topology with its atoms in hierarchy order: each residue's atoms
-    /// in residue order, keeping their own order, then the atoms outside the
-    /// hierarchy molecule by molecule, in molecule order. Bonds, residues, chains, stereo, and
-    /// properties are kept; only atom indices change, as the map says, and
-    /// [`Geometry::remap`](crate::structure::Geometry::remap) carries
-    /// coordinates through it. Formats that group records by residue, such
-    /// as PDB, write atoms in topology order and need this order.
+    /// This topology with its atoms in hierarchy order: each residue's atoms in
+    /// residue order, keeping their own order, then the atoms outside the
+    /// hierarchy molecule by molecule, in molecule order. Bonds, residues,
+    /// chains, stereo, and properties are kept; only atom indices change, as
+    /// the map says, and [`Geometry::remap`](crate::structure::Geometry::remap)
+    /// carries coordinates through it. Formats that group records by residue,
+    /// such as PDB, write atoms in topology order and need this order.
     ///
     /// ```
     /// use kekule::smiles;

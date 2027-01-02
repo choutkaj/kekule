@@ -6,23 +6,22 @@
 //! and returns new [`Positions`] without changing its input. Periodic cells are
 //! passed through to the potential unchanged.
 //!
-//! A [`MinimizationScope`] in the options moves only its atoms. The
-//! other atoms keep their input coordinates bit for bit but still enter every
-//! potential evaluation, so they shape the energy and the forces on the moving
-//! atoms. A scope may add harmonic position restraints,
-//! `k/2 |r - r_ref|^2` per restrained atom, to the minimized energy; restraints
-//! use absolute Cartesian coordinates without periodic imaging. Convergence and
-//! the step bound consider moving atoms only.
+//! A [`MinimizationScope`] in the options moves only its atoms. The other atoms
+//! keep their input coordinates bit for bit but still enter every potential
+//! evaluation, so they shape the energy and the forces on the moving atoms. A
+//! scope may add harmonic position restraints, `k/2 |r - r_ref|^2` per
+//! restrained atom, to the minimized energy; restraints use absolute Cartesian
+//! coordinates without periodic imaging. Convergence and the step bound
+//! consider moving atoms only.
 //!
 //! Each line search caps the largest atom displacement at
-//! [`MinimizeOptions::max_step`]. A trial whose coordinates are singular for the
-//! potential
+//! [`MinimizeOptions::max_step`]. A trial whose coordinates are singular for
+//! the potential
 //! ([`InvalidGeometry`](crate::EvaluationErrorKind::InvalidGeometry)) is
 //! treated as an energy increase and the step is shortened; every other
-//! evaluation failure aborts.
-//! If a line search cannot reduce the energy, the curvature history is discarded
-//! and a steepest-descent step is tried before reporting
-//! [`MinimizationStatus::LineSearchFailed`].
+//! evaluation failure aborts. If a line search cannot reduce the energy, the
+//! curvature history is discarded and a steepest-descent step is tried before
+//! reporting [`MinimizationStatus::LineSearchFailed`].
 //!
 //! The options may also hold a [`Cancellation`], which stops the
 //! minimization with no result, a [`ProgressCallback`] that counts accepted

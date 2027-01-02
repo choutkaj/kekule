@@ -28,16 +28,18 @@ pub fn atomic_mass(element: Element, isotope: Option<u16>) -> Option<f64> {
 ///
 /// # Errors
 ///
-/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
-/// topology than the input's. Otherwise:
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology than the input's.
+/// Otherwise:
 ///
-/// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for an inferred count
-/// whose valence the perception lacks,
-/// [`UnknownIsotope`](crate::diagnostics::ChemistryErrorKind::UnknownIsotope) for an
-/// isotope label without an AME 2020 mass,
-/// [`MissingStandardAtomicWeight`](crate::diagnostics::ChemistryErrorKind::MissingStandardAtomicWeight) for an
-/// unlabeled element without a standard atomic weight, and
-/// [`MassOverflow`](crate::diagnostics::ChemistryErrorKind::MassOverflow) when the mass is not finite.
+/// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount)
+/// for an inferred count whose valence the perception lacks,
+/// [`UnknownIsotope`](crate::diagnostics::ChemistryErrorKind::UnknownIsotope)
+/// for an isotope label without an AME 2020 mass,
+/// [`MissingStandardAtomicWeight`](crate::diagnostics::ChemistryErrorKind::MissingStandardAtomicWeight)
+/// for an unlabeled element without a standard atomic weight, and
+/// [`MassOverflow`](crate::diagnostics::ChemistryErrorKind::MassOverflow) when
+/// the mass is not finite.
 pub fn average_mass<'a>(
     input: impl DescriptorInput<'a>,
     perception: &Perception,
@@ -52,16 +54,18 @@ pub fn average_mass<'a>(
 ///
 /// # Errors
 ///
-/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for another
-/// topology than the input's. Otherwise:
+/// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology than the input's.
+/// Otherwise:
 ///
-/// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for an inferred count
-/// whose valence the perception lacks,
-/// [`UnknownIsotope`](crate::diagnostics::ChemistryErrorKind::UnknownIsotope) for an
-/// isotope label without an AME 2020 mass,
-/// [`MissingNaturalIsotope`](crate::diagnostics::ChemistryErrorKind::MissingNaturalIsotope) for an
-/// unlabeled element without a naturally occurring isotope, and
-/// [`MassOverflow`](crate::diagnostics::ChemistryErrorKind::MassOverflow) when the mass is not finite.
+/// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount)
+/// for an inferred count whose valence the perception lacks,
+/// [`UnknownIsotope`](crate::diagnostics::ChemistryErrorKind::UnknownIsotope)
+/// for an isotope label without an AME 2020 mass,
+/// [`MissingNaturalIsotope`](crate::diagnostics::ChemistryErrorKind::MissingNaturalIsotope)
+/// for an unlabeled element without a naturally occurring isotope, and
+/// [`MassOverflow`](crate::diagnostics::ChemistryErrorKind::MassOverflow) when
+/// the mass is not finite.
 pub fn monoisotopic_mass<'a>(
     input: impl DescriptorInput<'a>,
     perception: &Perception,

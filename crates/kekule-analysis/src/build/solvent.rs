@@ -253,17 +253,15 @@ fn insufficient_ion_sites(requested: usize, placed: usize) -> AnalysisError {
 ///
 /// # Errors
 ///
-/// The structure is unchanged on error:
-/// [`AnalysisErrorKind::MissingCell`] or [`AnalysisErrorKind::NotFullyPeriodic`]
-/// for the cell, [`AnalysisErrorKind::InvalidOption`],
-/// [`AnalysisErrorKind::InvalidOption`], or
+/// The structure is unchanged on error: [`AnalysisErrorKind::MissingCell`] or
+/// [`AnalysisErrorKind::NotFullyPeriodic`] for the cell,
+/// [`AnalysisErrorKind::InvalidOption`] or
 /// [`AnalysisErrorKind::TopologyMismatch`] for the options,
 /// [`AnalysisErrorKind::MissingElementRadius`] for a solute element without a
 /// reference radius, [`AnalysisErrorKind::NoSolventSpace`] when no water fits,
-/// [`AnalysisErrorKind::InsufficientIonSites`] for too few separated sites,
-/// and [`AnalysisErrorKind::Limit`] beyond
-/// [`SolventOptions::max_candidates`]. The remaining variants report
-/// numerical, capacity, or publication failures.
+/// [`AnalysisErrorKind::InsufficientIonSites`] for too few separated sites, and
+/// [`AnalysisErrorKind::Limit`] beyond [`SolventOptions::max_candidates`]. The
+/// remaining variants report numerical, capacity, or publication failures.
 ///
 /// ```
 /// use kekule::{smiles, build::{self, BoxShape, BoxSizing, SolventOptions},

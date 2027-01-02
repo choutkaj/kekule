@@ -86,11 +86,10 @@ impl Default for RotatableBondOptions<'_> {
     }
 }
 
-/// A detached snapshot of the rotatable bonds detected in one molecule.
+/// The rotatable bonds of a topology or molecule, from [`rotatable_bonds`].
 ///
-/// Bond identifiers remain in ascending stable-ID order. The snapshot is not
-/// updated when its source molecule changes and should be recomputed after any
-/// chemistry or topology mutation.
+/// The set holds bond indices of the topology it was computed for, so compute
+/// it again after an edit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RotatableBondSet {
     options: RotatableBondOptions<'static>,
@@ -98,18 +97,17 @@ pub struct RotatableBondSet {
 }
 
 impl RotatableBondSet {
-    /// Returns the options used to produce this snapshot, without their
-    /// perception.
+    /// The options the bonds were detected under, without their perception.
     pub const fn options(&self) -> RotatableBondOptions<'static> {
         self.options
     }
 
-    /// Returns detected bonds in ascending stable-ID order.
+    /// The bonds, in ascending index order.
     pub fn bond_indices(&self) -> &[BondIndex] {
         &self.bonds
     }
 
-    /// Returns whether the snapshot contains a bond identifier.
+    /// Whether `bond` is rotatable.
     pub fn contains(&self, bond: BondIndex) -> bool {
         self.bonds.binary_search(&bond).is_ok()
     }
@@ -125,14 +123,12 @@ impl RotatableBondSet {
     }
 }
 
-/// Detects the rotatable bonds of a topology or one of its molecules
-/// ([`DescriptorInput`]), the configurable represented single-bond axes of
-/// canonical chemistry, without mutating the molecule or installing perception.
+/// The rotatable bonds of a topology or one of its molecules
+/// ([`DescriptorInput`]).
 ///
-/// Resonance exclusions read [`RotatableBondOptions::perception`], or compute
-/// the default perception profile, with strict valence validation.
-/// Disabling them requires only graph ring membership and runs no chemical
-/// perception.
+/// Excluding resonance-stiffened bonds such as amides reads
+/// [`RotatableBondOptions::perception`], or perceives the topology when the
+/// options give none. Without that exclusion no perception is needed.
 ///
 /// ```
 /// use kekule::descriptors::{rotatable_bonds, rotatable_bonds_with, RotatableBondOptions};
@@ -155,10 +151,10 @@ impl RotatableBondSet {
 /// # Errors
 ///
 /// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
-/// when the options' perception was computed for another topology layout,
-/// and, when resonance exclusions apply without a complete perception, the
-/// [`ChemistryError`](crate::diagnostics::ChemistryError) of strict valence validation or of the default
-/// perception profile.
+/// when the options' perception was computed for another topology layout, and,
+/// when resonance exclusions apply without a complete perception, the
+/// [`ChemistryError`](crate::diagnostics::ChemistryError) of strict valence
+/// validation or of the default perception profile.
 pub fn rotatable_bonds<'a>(
     input: impl DescriptorInput<'a>,
 ) -> Result<RotatableBondSet, ChemistryError> {

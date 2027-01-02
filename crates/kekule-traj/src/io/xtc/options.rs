@@ -51,7 +51,7 @@ pub struct XtcReadOptions {
 pub struct XtcWriteOptions {
     /// The magic written; [`XtcMagic::Xtc1995`] by default.
     pub magic: XtcMagic,
-    /// The coordinate scale in inverse nanometres; 1000 by default.
+    /// The coordinate scale in inverse nanometers; 1000 by default.
     ///
     /// Compressed coordinates have nominal resolution `1 / precision` nm. The
     /// scale is an `f32`, as XTC records it, and the writer checks that it

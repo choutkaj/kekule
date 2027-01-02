@@ -269,8 +269,8 @@ impl SumBuilder {
     ///
     /// - [`PotentialErrorKind::Empty`] without parts.
     /// - [`PotentialErrorKind::DuplicateLabel`] if two parts share a label.
-    /// - [`PotentialErrorKind::PartTopologyMismatch`] for a part whose topology does not
-    ///   share the sum's layout.
+    /// - [`PotentialErrorKind::PartTopologyMismatch`] for a part whose topology
+    ///   does not share the sum's layout.
     /// - [`PotentialErrorKind::DuplicateComponent`] if two components of the sum
     ///   would share a name.
     pub fn build(self) -> Result<Sum, PotentialError> {

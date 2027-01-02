@@ -39,9 +39,8 @@ pub struct CoordinateStereoStatement {
     pub contradicted_groups: Vec<StereoGroupId>,
 }
 
-/// Restates the represented stereo of `molecule` as the coordinates show it,
-/// in a new topology,
-/// keeping every assertion and enhanced stereo group:
+/// Restates the represented stereo of `molecule` as the coordinates show it, in
+/// a new topology, keeping every assertion and enhanced stereo group:
 ///
 /// - A specified element the coordinates contradict is inverted when it is
 ///   ungrouped or in an absolute group.
@@ -54,9 +53,8 @@ pub struct CoordinateStereoStatement {
 ///   [`CoordinateStereoStatement::contradicted_groups`].
 /// - Then, as
 ///   [`materialize_coordinate_stereo`](super::materialize_coordinate_stereo)
-///   does, each focus the
-///   molecule leaves unasserted and the coordinates define gets an
-///   ungrouped, absolute element.
+///   does, each focus the molecule leaves unasserted and the coordinates define
+///   gets an ungrouped, absolute element.
 ///
 /// Unknown configurations, and configurations the coordinates leave
 /// undefined (flat or degenerate geometry), stay as stored.

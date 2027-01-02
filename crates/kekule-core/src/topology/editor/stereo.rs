@@ -128,18 +128,21 @@ impl TopologyEditor {
 
     /// Adds a represented stereo element after validating it against the draft
     /// graph, and returns its draft ID. The element is stored in canonical
-    /// carrier order, and installed CIP descriptors are cleared.
+    /// carrier order.
     ///
     /// # Errors
     ///
-    /// - [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) or [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond)
+    /// - [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    ///   or
+    ///   [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond)
     ///   when the element names a missing focus or carrier.
-    /// - [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo) when the element already
-    ///   names a group (use [`Self::add_stereo_group`]), its carriers are
-    ///   duplicated, non-adjacent or incomplete, its focus bond has the wrong
-    ///   order, or another element already describes the same focus.
-    /// - [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when no stereo element
-    ///   ID is left.
+    /// - [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo)
+    ///   when the element already names a group (use
+    ///   [`Self::add_stereo_group`]), its carriers are duplicated, non-adjacent
+    ///   or incomplete, its focus bond has the wrong order, or another element
+    ///   already describes the same focus.
+    /// - [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity)
+    ///   when no stereo element ID is left.
     pub fn add_stereo_element(
         &mut self,
         mut element: StereoElement,
@@ -188,9 +191,11 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingStereoElement`](crate::diagnostics::EditErrorKind::MissingStereoElement) when `id` names no element;
-    /// otherwise as [`Self::add_stereo_element`], including
-    /// [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo) for a changed group.
+    /// [`EditErrorKind::MissingStereoElement`](crate::diagnostics::EditErrorKind::MissingStereoElement)
+    /// when `id` names no element; otherwise as [`Self::add_stereo_element`],
+    /// including
+    /// [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo)
+    /// for a changed group.
     pub fn replace_stereo_element(
         &mut self,
         id: StereoElementId,
@@ -245,7 +250,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingStereoElement`](crate::diagnostics::EditErrorKind::MissingStereoElement) when `id` names no element.
+    /// [`EditErrorKind::MissingStereoElement`](crate::diagnostics::EditErrorKind::MissingStereoElement)
+    /// when `id` names no element.
     pub fn remove_stereo_element(
         &mut self,
         id: StereoElementId,
@@ -263,12 +269,13 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// - [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo) when the group is empty,
-    ///   lists a member twice, or a member already belongs to a group.
-    /// - [`EditErrorKind::MissingStereoElement`](crate::diagnostics::EditErrorKind::MissingStereoElement) when a member names no
-    ///   element.
-    /// - [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when no stereo group ID
-    ///   is left.
+    /// - [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo)
+    ///   when the group is empty, lists a member twice, or a member already
+    ///   belongs to a group.
+    /// - [`EditErrorKind::MissingStereoElement`](crate::diagnostics::EditErrorKind::MissingStereoElement)
+    ///   when a member names no element.
+    /// - [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity)
+    ///   when no stereo group ID is left.
     pub fn add_stereo_group(&mut self, group: StereoGroup) -> Result<StereoGroupId, EditError> {
         let pending = self.next_stereo_group_id();
         validate_group_members(pending, &group)?;
@@ -301,7 +308,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::MissingStereoGroup`](crate::diagnostics::EditErrorKind::MissingStereoGroup) when `id` names no group.
+    /// [`EditErrorKind::MissingStereoGroup`](crate::diagnostics::EditErrorKind::MissingStereoGroup)
+    /// when `id` names no group.
     pub fn remove_stereo_group(&mut self, id: StereoGroupId) -> Result<StereoGroup, EditError> {
         let group = self
             .remove_stereo_group_row(id)
@@ -317,8 +325,15 @@ impl TopologyEditor {
         Ok(group)
     }
 
-    /// Replaces a relation group without changing its ID. All membership checks
-    /// precede mutation, and members already in another group are rejected.
+    /// Replaces a relation group without changing its ID. A failure leaves the
+    /// draft unchanged.
+    ///
+    /// # Errors
+    ///
+    /// An [`EditError`] when `id` or a member names nothing in the draft, and
+    /// one of kind
+    /// [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo)
+    /// when the members are invalid or one is already in another group.
     pub fn replace_stereo_group(
         &mut self,
         id: StereoGroupId,

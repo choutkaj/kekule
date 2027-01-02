@@ -4,7 +4,7 @@
 //! frames; [`XtcWriter`] writes them at an explicit lossy precision. XTC
 //! stores positions, a box, a step and a time in picoseconds; frames of more
 //! than nine atoms are compressed with nominal resolution `1 / precision`
-//! nanometres, smaller frames are stored as plain f32. A box of zeros
+//! nanometers, smaller frames are stored as plain f32. A box of zeros
 //! follows a [`ZeroBoxPolicy`], and the writer writes cells in the GROMACS
 //! orientation only: vector a along +x, b in the xy plane. The step field
 //! holds the low 32 bits of the GROMACS step and reads as an unsigned

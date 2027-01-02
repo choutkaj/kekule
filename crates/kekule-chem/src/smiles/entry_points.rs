@@ -62,11 +62,11 @@ pub enum SmilesWriteMode {
     /// inverting every member of a non-absolute group gives the same output.
     ///
     /// Hydrogen counts and aromaticity come from the source's perception, or
-    /// from the default one when the source has none. Perceived aromatic
-    /// atoms and bonds are written aromatic, so every Kekule form gives one
-    /// string under the installed model; a molecule with a stereo center or
-    /// E/Z endpoint on an aromatic atom is written in its stored Kekule
-    /// form, since SMILES cannot mark that configuration on aromatic atoms.
+    /// from the default one when the source has none. Perceived aromatic atoms
+    /// and bonds are written aromatic, so every Kekule form gives one string
+    /// under one aromaticity model; a molecule with a stereo center or E/Z
+    /// endpoint on an aromatic atom is written in its stored Kekule form, since
+    /// SMILES cannot mark that configuration on aromatic atoms.
     ///
     /// Labeling is bounded by 100,000 search states, 50,000,000
     /// atom/edge/twin visits and 2,000,000 pending atom labels; the input by
@@ -259,9 +259,9 @@ pub struct SmilesRead {
 /// with `.`, or one molecule of it, with an optional record name written
 /// after the SMILES as `.smi` files carry it.
 ///
-/// Convert from `&Topology`, `&Arc<Topology>`, `(&Topology, &Perception)`, or
-/// a [`Molecule`], or build
-/// one with [`Self::topology`] or [`Self::molecule`] to add a name.
+/// Convert from `&Topology`, `&Arc<Topology>`, `(&Topology, &Perception)`, or a
+/// [`Molecule`], or build one with [`Self::topology`] or [`Self::molecule`] to
+/// add a name.
 ///
 /// ```
 /// use kekule::smiles::{self, SmilesSource};
@@ -308,21 +308,20 @@ impl<'a> SmilesSource<'a> {
 
     /// This source read with `perception`.
     ///
-    /// A perception of the source's topology that aromaticity and inferred
-    /// hydrogens are read from. Without one, [`write()`] perceives
-    /// what the output needs. Writing fails when it describes another
-    /// topology.
+    /// Aromaticity and inferred hydrogens are then read from it. Without one,
+    /// [`write()`] perceives what the output needs. Writing fails when the
+    /// perception describes another topology.
     #[must_use]
     pub const fn with_perception(mut self, perception: &'a Perception) -> Self {
         self.perception = Some(perception);
         self
     }
 
-    /// This source with a name.
+    /// This source with a name, written after the SMILES and separated from it
+    /// by one space.
     ///
-    /// The name written after the SMILES, separated by one space. Writing fails for an empty name, one with surrounding
-    /// whitespace, or one spanning lines, which would not read back as the
-    /// same name.
+    /// Writing fails for an empty name, one with surrounding whitespace, or one
+    /// spanning lines, which would not read back as the same name.
     #[must_use]
     pub const fn with_name(mut self, name: &'a str) -> Self {
         self.name = Some(name);
@@ -358,39 +357,31 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
     }
 }
 
-/// Writes one SMILES record. SMILES writing fails rather than leave content
+/// Writes a topology or one of its molecules as one record of canonical
+/// isomeric SMILES.
+///
+/// Uses the default options; [`write_with()`] takes others, and
+/// [`SmilesWriteMode`] states what each kind of output keeps. Every mode keeps
+/// isotopes and total hydrogen counts. Writing fails rather than leave content
 /// out, so there is no report.
 ///
-/// Uses the default options; [`write_with()`] takes others.
-///
-/// [`SmilesWriteMode`] selects ordinary, isomeric, or canonical output.
-/// Every mode keeps isotopes and total hydrogen counts. Inferred hydrogens and
-/// aromaticity come from the source's perception
-/// ([`SmilesSource::with_perception`]); without one, the default perception is
-/// computed when the output needs it, so pass one to write a topology more
-/// than once or under another aromaticity model. Radical electrons are stated by bracket valence,
-/// with redundant CX `^1`, `^2` or `^5` for one, two or three electrons;
-/// explicit spin multiplicities are not supported.
-///
-/// A topology writes each molecule as one component, joined with `.`;
-/// canonical mode sorts the components, other modes keep molecule order.
-/// Enhanced groups share one CX extension with record-global atom indices,
-/// and a group that spans molecules is written as one group.
+/// Molecules are joined with `.`. Inferred hydrogens and aromaticity come from
+/// the source's perception ([`SmilesSource::with_perception`]); without one,
+/// the default perception is computed when the output needs it, so pass one to
+/// write a topology more than once or under another aromaticity model. Radical
+/// electrons are stated by bracket valence, with a CX `^1`, `^2` or `^5` field
+/// for one, two or three electrons.
 ///
 /// # Errors
 ///
-/// Returns a [`FormatError`] of kind [`DiagnosticKind::Inconsistent`], with
+/// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`], with
 /// [`TopologyMismatch::Perception`](kekule_core::diagnostics::TopologyMismatch::Perception)
-/// as its source, when
-/// [`SmilesSource::with_perception`] describes another topology,
-/// [`DiagnosticKind::MissingPerception`]
-/// when the source's perception lacks a section the output needs,
-/// [`DiagnosticKind::Chemistry`] when the source has no perception and none
-/// can be computed,
-/// [`DiagnosticKind::Unsupported`] when the mode cannot represent the
-/// chemistry without loss, and [`DiagnosticKind::Limit`] when a
-/// canonicalization or stereo-encoding bound of [`SmilesWriteMode`] is
-/// exceeded.
+/// as its source, when the source's perception describes another topology,
+/// [`DiagnosticKind::MissingPerception`] when that perception lacks a section
+/// the output needs, [`DiagnosticKind::Chemistry`] when the source has no
+/// perception and none can be computed, [`DiagnosticKind::Unsupported`] when
+/// the mode cannot represent the chemistry without loss, and
+/// [`DiagnosticKind::Limit`] when a bound of [`SmilesWriteMode`] is exceeded.
 ///
 /// ```
 /// use kekule::smiles;
@@ -524,9 +515,8 @@ fn perception_failure(source: ChemistryError) -> FormatError {
     .with_source(source)
 }
 
-/// Writes one SMILES record as a line terminated by `\n`, so repeated
-/// calls produce a line-delimited SMILES file. See
-/// [`write()`].
+/// Writes one SMILES record as a line terminated by `\n`, so repeated calls
+/// produce a line-delimited SMILES file. See [`write()`].
 ///
 /// Uses the default options; [`write_to_with()`] takes others.
 ///

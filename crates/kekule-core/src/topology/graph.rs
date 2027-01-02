@@ -79,7 +79,7 @@ impl Graph {
         self.atoms.get(id.index())
     }
 
-    /// Atoms with their IDs.
+    /// Atoms with their indices.
     pub(crate) fn atoms(
         &self,
     ) -> impl ExactSizeIterator<Item = (AtomIndex, &Atom)> + DoubleEndedIterator + '_ {
@@ -89,7 +89,7 @@ impl Graph {
             .map(|(index, atom)| (AtomIndex::from_index(index), atom))
     }
 
-    /// Atom IDs.
+    /// Atom indices.
     pub(crate) fn atom_indices(
         &self,
     ) -> impl ExactSizeIterator<Item = AtomIndex> + DoubleEndedIterator + '_ {
@@ -101,7 +101,7 @@ impl Graph {
         self.bonds.get(id.index())
     }
 
-    /// Bonds with their IDs.
+    /// Bonds with their indices.
     pub(crate) fn bonds(
         &self,
     ) -> impl ExactSizeIterator<Item = (BondIndex, &Bond)> + DoubleEndedIterator + '_ {
@@ -111,14 +111,14 @@ impl Graph {
             .map(|(index, bond)| (BondIndex::from_index(index), bond))
     }
 
-    /// Bond IDs.
+    /// Bond indices.
     pub(crate) fn bond_indices(
         &self,
     ) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
         (0..self.bonds.len()).map(BondIndex::from_index)
     }
 
-    /// Neighbours of one atom in adjacency order, or `None` when `id` names no
+    /// Neighbors of one atom in adjacency order, or `None` when `id` names no
     /// atom of this graph.
     pub(crate) fn neighbors(
         &self,
@@ -158,7 +158,7 @@ impl Graph {
         self.stereo_elements.get(id.index())
     }
 
-    /// Represented stereo elements with their IDs.
+    /// Represented stereo elements with their indices.
     pub(crate) fn stereo_elements(
         &self,
     ) -> impl ExactSizeIterator<Item = (StereoElementId, &StereoElement)> + DoubleEndedIterator + '_
@@ -181,7 +181,7 @@ impl Graph {
         self.stereo_groups.get(id.index())
     }
 
-    /// Enhanced stereo groups with their IDs.
+    /// Enhanced stereo groups with their indices.
     pub(crate) fn stereo_groups(
         &self,
     ) -> impl ExactSizeIterator<Item = (StereoGroupId, &StereoGroup)> + DoubleEndedIterator + '_

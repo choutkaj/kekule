@@ -11,7 +11,8 @@ use kekule_core::topology::{AtomIndex, Molecule, RepeatedSeparation, Topology};
 ///
 /// The default separates the charges of pentavalent nitrogen and phosphorus
 /// once ([`RepeatedSeparation::Skip`]), perceives the molecule as
-/// [`Perception::perceive`](crate::perception::Perception::perceive) does, and accepts radicals.
+/// [`Perception::perceive`](crate::perception::Perception::perceive) does, and
+/// accepts radicals.
 ///
 /// ```
 /// use kekule::topology::RepeatedSeparation;
@@ -35,8 +36,10 @@ pub struct PreparationPolicy {
     /// Whether radicals are rejected. A metal ion without bonds is no
     /// radical, whatever its unpaired electrons.
     pub radicals_rejected: bool,
-    /// Whether only valence is perceived, with permissive validation,
-    /// instead of everything [`Perception::perceive`](crate::perception::Perception::perceive) perceives.
+    /// Whether only valence is perceived, with permissive validation, instead
+    /// of everything
+    /// [`Perception::perceive`](crate::perception::Perception::perceive)
+    /// perceives.
     ///
     /// Permissive valence accepts the valences the strict model rejects, as
     /// of metal complexes or ClF3, so it suits models that read only the
@@ -57,12 +60,12 @@ impl Default for PreparationPolicy {
 /// Returns the perceived private copy of `molecule` that atom typing and
 /// charge models read, prepared by `policy`; the input is never changed.
 ///
-/// The copy is the molecule alone ([`Molecule::to_topology`]): its atom `k`
-/// is `molecule.atom_indices()[k]` and its bond `k` is `molecule.bond_indices()[k]`, so
-/// per-atom results computed on it apply to the input atom for atom. It
-/// keeps the input's elements, connectivity, and total charge. Every
-/// hydrogen must be an atom. Errors name atoms by their indices in
-/// `molecule`'s topology.
+/// The copy is the molecule alone ([`Molecule::to_topology`]): its atom `k` is
+/// `molecule.atom_indices()[k]` and its bond `k` is
+/// `molecule.bond_indices()[k]`, so per-atom results computed on it apply to
+/// the input atom for atom. It keeps the input's elements, connectivity, and
+/// total charge. Every hydrogen must be an atom. Errors name atoms by their
+/// indices in `molecule`'s topology.
 ///
 /// ```
 /// use kekule::perception::{prepare, PreparationPolicy};

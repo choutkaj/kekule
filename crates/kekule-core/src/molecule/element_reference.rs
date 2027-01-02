@@ -59,9 +59,9 @@ pub enum VanDerWaalsRadiusSource {
     /// Table 12, transcribed verbatim, tabulated in ångström.
     ///
     /// It combines Bondi's radii for 27 elements, hydrogen at 1.10 Å from
-    /// Rowland and Taylor, J. Phys. Chem. 1996, 100, 7384,
-    /// DOI 10.1021/jp953141+, and Mantina's own values for the 16 elements
-    /// Bondi lacks. It differs from [`Bondi`](Self::Bondi) in three elements:
+    /// Rowland and Taylor, J. Phys. Chem. 1996, 100, 7384, DOI
+    /// 10.1021/jp953141+, and Mantina's own values for the 16 elements Bondi
+    /// lacks. It differs from [`Bondi`](Self::Bondi) in three elements:
     /// hydrogen (1.10 against Bondi's 1.20 Å), lithium (1.81 against 1.82 Å),
     /// and bromine (1.83 against 1.85 Å), the last two as Table 12 prints
     /// Bondi's values.
@@ -89,8 +89,8 @@ impl Element {
     ///
     /// Dipole polarizabilities are the values compiled by Charry and
     /// Tkatchenko, J. Chem. Theory Comput. 2024, DOI 10.1021/acs.jctc.4c00784,
-    /// from Schwerdtfeger and Nagle, Mol. Phys. 2019,
-    /// DOI 10.1080/00268976.2018.1535143.
+    /// from Schwerdtfeger and Nagle, Mol. Phys. 2019, DOI
+    /// 10.1080/00268976.2018.1535143.
     pub fn dipole_polarizability(self) -> Option<f64> {
         let bohr = Length::from_bohr(1.0).as_nm();
         DIPOLE_POLARIZABILITY_BOHR3[usize::from(self.atomic_number())]

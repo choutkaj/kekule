@@ -1,14 +1,13 @@
-//! Structural mmCIF parsing, interpretation, and writing.
+//! Reading and writing mmCIF structures.
 //!
 //! Each data block is interpreted on its own: one selected coordinate model
 //! gives a [`kekule_core::structure::Structure`], and the compatible coordinate
-//! models of one block a [`kekule_core::structure::StructureSet`]. Writers derive
-//! entity kinds from canonical topology classification unless a source
-//! carries its provenance or explicit classifications.
+//! models of one block a [`kekule_core::structure::StructureSet`]. [`write()`]
+//! derives entities from the topology unless a source carries its provenance or
+//! states them.
 //!
-//! Interpretation keeps selected `_atom_site` rows in source order as atom
-//! order, and writers emit `_atom_site` rows in atom order, so coordinate
-//! files in the same order address the same atoms after a round trip.
+//! Atoms keep the order of their `_atom_site` rows, both when reading and when
+//! writing, so a round trip keeps atom indices.
 //!
 //! ```
 //! use kekule::mmcif;
@@ -44,6 +43,81 @@
 //! assert_eq!(reread.structure().atom_count(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! # Written entities and chains
+//!
+//! Entity kinds follow canonical classification, not the hierarchy alone.
+//! Only the monomers of a chain's sequence are polymer residues, and only
+//! their rows state a place (`label_seq_id`): residues that state their
+//! place, amino acids and nucleotides, and, in a chain where no residue
+//! states a place, residues a monomer's backbone atom bonds. Residues that
+//! state their places and bond each other are polymer residues in a
+//! molecule of any class, as the D-amino acids of a D-peptide are. A ligand
+//! a polymer holds by a bond is a non-polymer; saccharides bonded to each
+//! other are a glycan, branched when it has several residues, with or
+//! without a PDB reader's provenance.
+//!
+//! Every entity instance is an asym of its own: each polymer of a chain, each
+//! glycan, each non-polymer residue, and a chain's waters together, split where
+//! author numbers repeat. Residues whose atoms the provenance gives a
+//! `label_asym_id` stay the asym the source names; a residue an edit added is
+//! an instance by the same rules, joining that asym only as part of its
+//! molecule, its sequence, or its water. A residue of a polymer residue class
+//! that states its place and that a chain break leaves alone stays in its
+//! chain's polymer asym. Asyms of one component are one non-polymer entity,
+//! however much of it they model; for a placeholder component such as `LIG` or
+//! `UNL`, only asyms of one chemistry (atoms, charges, hydrogens, and bonds)
+//! are. All waters are one entity; each polymer and branched asym is an entity
+//! of its own.
+//!
+//! Every hierarchy chain has asyms of its own, even when chains share a
+//! label, as the copies
+//! [`TopologyEditor::append`](kekule_core::topology::TopologyEditor::append)
+//! appends do. The first chain with a label keeps it as its asym ID and each
+//! later one takes it with a copy serial, `A-2`, `A-3`, and so on; a chain
+//! without a label takes the first of `A`, `B`, and so on that no chain or
+//! asym uses. A chain's first asym takes the chain's asym ID, and each later
+//! one the ID with a serial, `A_2`, `A_3`, and so on, skipping IDs in use.
+//! `auth_asym_id` keeps the author chain name; all asyms of a chain without
+//! one take the chain's asym ID, with a serial, `A-2`, `A-3`, where another
+//! chain states that ID, so chains never share a name they did not share.
+//!
+//! Reading the block back gives one chain per asym, labeled with its asym ID,
+//! and the same atoms in the same order, with the same residues and bonds (some
+//! may come back in another order, as said below); the chains under one author
+//! name hold the residues of the source chains under that name. The source
+//! hierarchy keeps its labels as appended; only the written asym IDs tell its
+//! chains apart.
+//!
+//! # Written bonds
+//!
+//! As the PDB's own files do, a block states only the bonds its reader cannot
+//! derive. A residue whose bundled component template, or the protonation
+//! variant its hydrogens select, gives it exactly its bonds is left to the
+//! template, and the peptide or phosphodiester link between residues adjacent
+//! in sequence is left to polymer linkage when it lies within bonding distance
+//! in the written coordinates. The bonds of a component without such a
+//! template, such as a ligand or a structure read from XYZ, are
+//! `_chem_comp_bond` rows, with aromatic and metal-coordination flags, when all
+//! its residues bond alike. Every other bond is a `_struct_conn` row: links
+//! between residues, dative bonds between residues or without a metal, and the
+//! bonds of components whose residues differ. Reading the block back gives
+//! every bond with its order, though bonds may come back in another order
+//! within a molecule, and residues in the order of their first atoms, so a
+//! residue whose atoms an edit appends reads back after its chain's other
+//! residues;
+//! [`Topology::in_hierarchy_order`](kekule_core::topology::Topology::in_hierarchy_order)
+//! puts the atoms in chain order first. Each partner is selected by label and
+//! author sequence numbers, so that waters of one asym are told apart.
+//!
+//! Metal coordination between residues is no bond of the structure: the
+//! source's provenance keeps it
+//! ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)).
+//! A block written with its provenance states it as `metalc` rows; a block
+//! written from a structure alone has none. A record whose partners the
+//! structure no longer has as the provenance recorded them is left out and
+//! counted as
+//! [`WriteOmission::Coordination`](kekule_core::diagnostics::WriteOmission::Coordination).
 // mmCIF: interpretation of parsed documents, which is shared with PDB in
 // `io::macromolecular`, and writing.
 pub(crate) mod cif;

@@ -86,9 +86,9 @@ pub struct Tautomer {
 /// The tautomers of one molecule.
 ///
 /// Two forms are one tautomer when their canonical SMILES are equal, such as
-/// those of a symmetric imidazole. Forms whose
-/// [fixed atoms](TautomerOptions::fixed_atoms) lie elsewhere are two, although
-/// their SMILES are equal.
+/// those of a symmetric imidazole. Forms whose [fixed
+/// atoms](TautomerOptions::fixed_atoms) lie elsewhere are two, although their
+/// SMILES are equal.
 #[derive(Debug, Clone)]
 pub struct TautomerSet {
     tautomers: Vec<Tautomer>,
@@ -137,23 +137,24 @@ impl TautomerSet {
 /// nothing new appears or a limit of the options is reached;
 /// [`TautomerSet::completion`] says which. The result does not depend on a
 /// perception the caller holds, and its members do not depend on atom
-/// numbering.
-/// Stereo that [`cleanup_stereo`](crate::stereo::cleanup::cleanup_stereo)
-/// removes is not stereogenic, so no tautomer carries it: the result is the
-/// same with and without cleanup.
+/// numbering. Stereo that
+/// [`cleanup_stereo`](crate::stereo::cleanup::cleanup_stereo) removes is not
+/// stereogenic, so no tautomer carries it: the result is the same with and
+/// without cleanup.
 ///
 /// # Errors
 ///
 /// A [`ChemistryError`] of kind:
-/// - [`MissingAtom`](crate::diagnostics::ChemistryErrorKind::MissingAtom) when the options fix or free an atom the
-///   molecule does not have.
+/// - [`MissingAtom`](crate::diagnostics::ChemistryErrorKind::MissingAtom) when
+///   the options fix or free an atom the molecule does not have.
 /// - [`Hydrogens`](crate::diagnostics::ChemistryErrorKind::Hydrogens),
 ///   [`Perception`](crate::diagnostics::ChemistryErrorKind::Perception) or
 ///   [`Limit`](crate::diagnostics::ChemistryErrorKind::Limit) when the
 ///   molecule cannot be perceived.
-/// - [`Identity`](crate::diagnostics::ChemistryErrorKind::Identity) when canonical SMILES cannot be written for
-///   a tautomer.
-/// - [`Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when a tautomer cannot be published.
+/// - [`Identity`](crate::diagnostics::ChemistryErrorKind::Identity) when
+///   canonical SMILES cannot be written for a tautomer.
+/// - [`Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when a tautomer
+///   cannot be published.
 /// - [`Cancelled`](crate::diagnostics::ChemistryErrorKind::Cancelled) once
 ///   [`TautomerOptions::cancellation`] is requested.
 pub fn enumerate_tautomers(molecule: &Topology) -> Result<TautomerSet, ChemistryError> {

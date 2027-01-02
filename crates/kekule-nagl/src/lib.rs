@@ -31,19 +31,21 @@ assert_eq!(checked.origins()[0].model().as_str(), "openff.nagl");
 "#
 )]
 //!
-//! [`NaglModel`] implements [`kekule::charges::ChargeModel`](kekule_chem::charges::ChargeModel), so
-//! [`kekule::charges::assign`](kekule_chem::charges::assign) charges each unique molecule of a topology
-//! once and checks the result. `kekule-mm`'s OpenFF
-//! parameterization takes it, as it takes any charge model, after a force
-//! field's library charges.
+//! [`NaglModel`] implements
+//! [`kekule::charges::ChargeModel`](kekule_chem::charges::ChargeModel), so
+//! [`kekule::charges::assign`](kekule_chem::charges::assign) charges each
+//! unique molecule of a topology once and checks the result. `kekule-mm`'s
+//! OpenFF parameterization takes it, as it takes any charge model, after a
+//! force field's library charges.
 //!
-//! Charging consumes explicit-hydrogen molecules. It prepares private copies
-//! as OpenFF NAGL does, with [`kekule::perception::prepare`](kekule_chem::perception::prepare), and never
-//! changes the input. There is no molecule size limit: work grows linearly with the
-//! molecule, and bounded searches only stop pathological patterns. Every
+//! Charging consumes explicit-hydrogen molecules. It prepares private copies as
+//! OpenFF NAGL does, with
+//! [`kekule::perception::prepare`](kekule_chem::perception::prepare), and never
+//! changes the input. There is no molecule size limit: work grows linearly with
+//! the molecule, and bounded searches only stop pathological patterns. Every
 //! failure is a [`NaglError`] with a stable [`NaglErrorKind`]. See
-//! `CONTRACT.md` for the supported models, lookup and normalization
-//! semantics, and the validation record.
+//! `CONTRACT.md` for the supported models, lookup and normalization semantics,
+//! and the validation record.
 //!
 //! The bundled Ash weights are CC BY 4.0 (see the `kekule-openff-ash` crate);
 //! disable the default `ash` feature to load models only from files.

@@ -13,7 +13,7 @@ use crate::diagnostics::ChemistryError;
 use crate::diagnostics::ChemistryErrorKind;
 use crate::perception::{Perceived, Perception};
 
-/// The mass-weighted centre of `view`'s atoms in nm, as the structure's
+/// The mass-weighted center of `view`'s atoms in nm, as the structure's
 /// positions are: the mean of their positions weighted by atomic mass, every
 /// hydrogen included, as
 /// [`average_mass`](crate::descriptors::average_mass) weighs them. An
@@ -43,7 +43,7 @@ use crate::perception::{Perceived, Perception};
 /// for another topology, the mass errors of
 /// [`average_mass`](crate::descriptors::average_mass), and
 /// [`ChemistryErrorKind::Geometry`] for a structure without atoms, whose
-/// centre is undefined.
+/// center is undefined.
 pub fn center_of_mass<'v>(
     view: impl Into<StructureView<'v>>,
     perception: &Perception,
@@ -161,7 +161,7 @@ fn position(view: StructureView<'_>, atom: AtomIndex) -> Result<Point3, Chemistr
         .ok_or_else(|| ChemistryError::geometry(GeometryError::missing_atom(atom)))
 }
 
-/// The mass-weighted centre of `weighted`.
+/// The mass-weighted center of `weighted`.
 fn centroid(weighted: &[(f64, Point3)]) -> Result<Point3, ChemistryError> {
     let total = total_mass(weighted)?;
     let mut center = Point3::origin();

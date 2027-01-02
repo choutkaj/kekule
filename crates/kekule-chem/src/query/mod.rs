@@ -9,17 +9,19 @@
 //! Each [`QueryAtom`] and [`QueryBond`] carries a boolean [`QueryExpression`]
 //! ([`AtomExpression`], [`BondExpression`]) over primitive [`AtomPredicate`]s
 //! and [`BondPredicate`]s, including recursive subqueries. Build a graph
-//! programmatically with [`QueryGraphBuilder`], which rejects invalid edits with
-//! a [`ChemistryError`](crate::diagnostics::ChemistryError); expression and graph sizes are bounded by the `MAX_*`
-//! constants. Local stereo requirements are [`QueryStereoConstraint`]s, and
-//! enhanced stereo relationships are [`QueryStereoGroup`]s.
+//! programmatically with [`QueryGraphBuilder`], which rejects invalid edits
+//! with a [`ChemistryError`](crate::diagnostics::ChemistryError); expression
+//! and graph sizes are bounded by the `MAX_*` constants. Local stereo
+//! requirements are [`QueryStereoConstraint`]s, and enhanced stereo
+//! relationships are [`QueryStereoGroup`]s.
 //!
 //! Stereo constraints compare represented local configuration under the atom
 //! mapping before match deduplication or limits. They do not compare CIP labels
 //! or require CIP assignment. CXSMARTS `a`, `o`, `&` and `r` fields construct
-//! enhanced groups. These enable correlated matching automatically; plain queries
-//! may opt in through [`crate::substructure::SubstructureMatchOptions::use_enhanced_stereo`].
-//! An achiral query places no restriction on the target's stereochemistry.
+//! enhanced groups. These enable correlated matching automatically; plain
+//! queries may opt in through
+//! [`crate::substructure::SubstructureMatchOptions::use_enhanced_stereo`]. An
+//! achiral query places no restriction on the target's stereochemistry.
 //!
 //! The same query can be parsed from SMARTS or built programmatically:
 //!

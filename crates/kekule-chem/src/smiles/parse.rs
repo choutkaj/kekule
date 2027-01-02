@@ -206,9 +206,9 @@ pub(super) fn parse_error(
     FormatError::parse(Format::Smiles, kind, message).at(SourceLocation::at_column(1, offset + 1))
 }
 
-/// Parses one record located on `line` of its input.
-/// Whether `input` parses as one SMILES record under the default options,
-/// as format detection asks. Not part of the API.
+/// Parses one record located on `line` of its input. Whether `input` parses as
+/// one SMILES record under the default options, as format detection asks. Not
+/// part of the API.
 #[doc(hidden)]
 pub fn parses_as_smiles_record(input: &str) -> bool {
     parse_smiles_record(input, 1, SmilesReadOptions::default()).is_ok()

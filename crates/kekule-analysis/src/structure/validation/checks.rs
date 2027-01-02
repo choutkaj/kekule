@@ -197,8 +197,7 @@ fn element_of(topology: &Topology, atom: AtomIndex) -> Element {
     atom_of(topology, atom).element()
 }
 
-/// The radii of an element, in nm, that its least
-/// distances take.
+/// The radii of an element, in nm, that its least distances take.
 #[derive(Debug, Clone, Copy)]
 struct Radii {
     metal: bool,
@@ -399,7 +398,7 @@ impl Scope<'_> {
         }
     }
 
-    /// Angles far from their centre's shape, at centres that are targets or
+    /// Angles far from their center's shape, at centers that are targets or
     /// bonded to one.
     fn angles(&self, issues: &mut Vec<ValidationIssue>) {
         let tolerance = self.options.angle_tolerance.as_radians();

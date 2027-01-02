@@ -109,7 +109,7 @@ impl AtomScalars {
     }
 }
 
-/// One B-factor in the stored square nanometres.
+/// One B-factor in the stored square nanometers.
 pub(crate) fn canonical_b_factor(value: Option<Area>) -> Option<f64> {
     value.map(Area::as_nm2)
 }

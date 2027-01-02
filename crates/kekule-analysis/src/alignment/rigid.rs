@@ -133,12 +133,11 @@ fn check_selection(
 ///
 /// Uses the default options; [`fit_with()`] takes others.
 ///
-/// The fit minimizes `sum(w_i * |R x_i + t - y_i|^2)` subject to a proper
-/// right-handed rotation, over at least three pairs spanning two dimensions.
-/// The options select the weights, which follow pair order, and the periodic
-/// policy; the default weights are uniform. The result maps moving coordinates
-/// into the reference coordinate system, and its RMSD is the weighted post-fit
-/// value.
+/// The fit finds the rotation `R` and translation `t` that minimize `sum(w_i * |R
+/// x_i + t - y_i|^2)`, without reflection. It needs at least three pairs of
+/// atoms that do not lie on one line. The weights are equal by default. The
+/// result maps moving coordinates onto the reference, and its RMSD is the
+/// weighted one after the fit.
 ///
 /// # Errors
 ///

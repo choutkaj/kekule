@@ -111,10 +111,11 @@ impl OwnerPropertiesMut<'_> {
     ///
     /// # Errors
     ///
-    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a NaN or infinite real, and
-    /// [`EditErrorKind::SetPropertyTypeMismatch`](crate::diagnostics::EditErrorKind::SetPropertyTypeMismatch) for a value of another type
-    /// than the key has in the other geometries of the set; nothing is
-    /// stored.
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for a NaN or infinite real, and
+    /// [`EditErrorKind::SetPropertyTypeMismatch`](crate::diagnostics::EditErrorKind::SetPropertyTypeMismatch)
+    /// for a value of another type than the key has in the other geometries of
+    /// the set; nothing is stored.
     pub fn insert(
         &mut self,
         key: impl Into<String>,

@@ -18,31 +18,29 @@ impl UffParameters {
     /// Lowers the parameters to a molecular-mechanics system of the same
     /// topology, which [`MmPotential`](crate::MmPotential) evaluates.
     ///
-    /// Bonds become harmonic bonds, angles cosine angles (the general form
-    /// with its coefficients computed from the natural angle, or the periodic
-    /// form with RDKit's collapse penalty), torsions single-term periodic
-    /// torsions, and inversions inversions, each list in the order of this
-    /// result: `system.bonds()[i]` is [`Self::bonds`]`()[i]`, and likewise for
-    /// angles, torsions (the system's proper torsions) and inversions. The
-    /// van der Waals interaction is Lennard-Jones with sigma
-    /// `2^(-1/6)` times the [minimum distance](crate::uff::UffAtomType::vdw_distance),
-    /// combined geometrically, and a cutoff at ten minimum distances. The
-    /// system's exclusions are the [excluded pairs](Self::excluded_pairs),
-    /// each with its atoms in ascending order, sorted by atom index, with
-    /// duplicates removed.
+    /// Bonds become harmonic bonds, angles cosine angles (the general form with
+    /// its coefficients computed from the natural angle, or the periodic form
+    /// with RDKit's collapse penalty), torsions single-term periodic torsions,
+    /// and inversions inversions, each list in the order of this result:
+    /// `system.bonds()[i]` is [`Self::bonds`]`()[i]`, and likewise for angles,
+    /// torsions (the system's proper torsions) and inversions. The van der
+    /// Waals interaction is Lennard-Jones with sigma `2^(-1/6)` times the
+    /// [minimum distance](crate::uff::UffAtomType::vdw_distance), combined
+    /// geometrically, and a cutoff at ten minimum distances. The system's
+    /// exclusions are the [excluded pairs](Self::excluded_pairs), each with its
+    /// atoms in ascending order, sorted by atom index, with duplicates removed.
     /// The system has no charges, so it has no electrostatics, and its masses
     /// are the topology's standard atomic weights.
     ///
     /// UFF defines no electrostatics. To add vacuum Coulomb interactions with
     /// charges from any `kekule::charges` model, pass them to
-    /// [`MmSystem::with_electrostatics`]: excluded 1-2 and 1-3 pairs then
-    /// have none, and every other pair, 1-4 pairs included, interacts at full
+    /// [`MmSystem::with_electrostatics`]: excluded 1-2 and 1-3 pairs then have
+    /// none, and every other pair, 1-4 pairs included, interacts at full
     /// strength, as UFF's 1-4 van der Waals pairs do. This pairing is the
-    /// caller's choice and is validated against no reference: RDKit's UFF
-    /// has no electrostatics, and the UFF paper pairs the force field with
-    /// QEq charges, which kekule does not provide.
-    /// `kekule::charges::EeqGraph` covers every element that UFF does;
-    /// Gasteiger covers 15.
+    /// caller's choice and is validated against no reference: RDKit's UFF has
+    /// no electrostatics, and the UFF paper pairs the force field with QEq
+    /// charges, which Kekule does not provide. `kekule::charges::EeqGraph`
+    /// covers every element that UFF does; Gasteiger covers 15.
     ///
     /// ```
     /// use kekule::charges::{self, Gasteiger};

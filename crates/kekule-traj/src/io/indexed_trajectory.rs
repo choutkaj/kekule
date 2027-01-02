@@ -30,8 +30,8 @@ use super::{IndexedFileTrajectoryReader, TrajectoryFileFingerprint, TrajectoryFr
 /// same geometry. On Windows, reads of one handle take turns, and the
 /// decoding still runs at once.
 ///
-/// A read decodes whatever bytes the file holds at the indexed offsets;
-/// kekule does not watch the file.
+/// A read decodes whatever bytes the file holds at the indexed offsets; Kekule
+/// does not watch the file.
 /// - A file truncated while it is open fails every read of the frames it no
 ///   longer holds with one error, [`TrajectoryIoErrorKind::IndexMismatch`]
 ///   naming the frame. The frames before them read as before.

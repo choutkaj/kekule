@@ -1,14 +1,16 @@
 //! Pure-Rust foundations for molecular graphs, chemical perception, structure
-//! I/O, structural bioinformatics, and molecular modelling.
+//! I/O, structural bioinformatics, and molecular modeling.
 //!
 //! # Object model
 //!
-//! Kekule keeps represented chemistry and geometry separate:
+//! A system is a topology, which holds its chemistry, and a structure adds
+//! coordinates:
 //!
-//! - [`topology::Topology`] is the represented chemistry of a system: atoms,
-//!   bonds, represented stereo, an optional residue and chain hierarchy,
-//!   and topology properties. A SMILES string, a salt, and a solvated protein are each one topology. Atoms and
-//!   bonds are addressed by dense index.
+//! - [`topology::Topology`] holds atoms, bonds, stereo, an optional hierarchy
+//!   of residues and chains, and properties. A SMILES string, a salt, and a
+//!   solvated protein are each one topology. Atoms and bonds are addressed by
+//!   index, and an array with one value per atom uses the same index. Cloning a
+//!   topology is cheap.
 //! - [`topology::Molecule`] is a borrowed view of one connected component of
 //!   a topology. Molecules are derived, never stored:
 //!   [`topology::Topology::molecules`] computes them, and
@@ -16,18 +18,18 @@
 //!   is done once per unique molecule.
 //! - [`structure::Structure`] is a topology plus one geometry of it: positions,
 //!   an optional periodic cell, and geometry properties.
+//! - [`perception::Perception`] is the chemistry derived from a topology, such
+//!   as rings and aromaticity. It is a separate value, valid for that topology
+//!   until an edit.
 //! - [`structure::StructureSet`] stores [`structure::Geometry`]s of one shared
-//!   topology, each with positions and optional cell, velocities, forces,
-//!   time, and step, and its own properties, such as the energy of an
-//!   optimization step or the coordinate of a scan point. Trajectory codecs,
-//!   streaming, and indexed trajectories live in the `kekule-traj` crate.
+//!   topology, such as conformers or the frames of a trajectory. Each has
+//!   positions, an optional cell, velocities, forces, time and step, and its
+//!   own properties. Trajectory codecs, streaming, and indexed trajectories
+//!   live in the `kekule-traj` crate.
 //! - [`structure::MultiTopologySet`] stores geometries of the same atoms under
 //!   several topologies, such as the path of a reaction.
 //! - A [`clustering::Clustering`] groups the geometries of a set into
 //!   clusters, a value beside the set, indexed by geometry.
-//!
-//! Geometry and numeric arrays address atoms by the same dense topology
-//! index.
 //!
 //! # Modules
 //!
@@ -51,9 +53,9 @@
 //!
 //! # Typical workflow
 //!
-//! Format APIs deliberately separate parsing from chemical interpretation.
-//! Interpretation publishes represented chemistry but does not run perception
-//! implicitly. Geometry is supplied only when constructing a structure.
+//! Reading gives what the file states, without perception. Perceive the
+//! topology when you need derived chemistry, and add positions to make a
+//! structure.
 //!
 //! ```
 //! use kekule::{
@@ -78,24 +80,23 @@
 //!
 //! # Explicit operations
 //!
-//! Kekule avoids hidden chemistry changes. Parsing, interpretation,
-//! perception, hydrogen transforms, coordinate stereo materialization, and
-//! force-field preparation are separate operations. Structural mutation uses
-//! transactional editors so published values retain their invariants.
+//! Kekule never changes chemistry implicitly. Reading, perception, adding
+//! hydrogens, stereo from coordinates, and force-field preparation are separate
+//! operations.
 //!
-//! [`topology::TopologyEditor`] is the one way to build or change a
-//! topology. `TopologyEditor::new()` starts an empty one and
-//! [`topology::Topology::edit`] starts one from a topology; `finish()`
-//! validates the draft and publishes a new topology with the
-//! [`topology::EditMap`] from old indices to new ones. A structure is edited
-//! by editing its topology and remapping its geometry through that map.
+//! [`topology::TopologyEditor`] is the one way to build or change a topology.
+//! `TopologyEditor::new()` starts an empty one and [`topology::Topology::edit`]
+//! starts one from a topology; `finish()` validates the draft and returns a new
+//! topology with the [`topology::EditMap`] from old indices to new ones.
+//! [`structure::Structure::edited`] carries the positions of a structure
+//! through that map. [`topology::Topology::appended`] and
+//! [`structure::Structure::appended`] combine two systems in one call.
 //!
-//! Coordinate-dependent algorithms consume [`structure::StructureView`]. A
-//! structure, a geometry of a structure set, or a streamed trajectory frame can
-//! therefore share kernels without copying coordinates. APIs that address atoms
-//! by index accept any topology snapshot sharing their layout
-//! ([`topology::Topology::shares_layout`]), so perception never detaches
-//! selections, buffers, or prepared potentials.
+//! Functions that read coordinates take a [`structure::StructureView`], which a
+//! structure, a geometry of a set, and a trajectory frame all convert to
+//! without copying. Selections, perceptions and prepared potentials belong to
+//! the layout of a topology ([`topology::Topology::shares_layout`]): they fit
+//! its clones and copies with other properties, and not an edited topology.
 //!
 //! # Features
 //!
@@ -196,11 +197,11 @@ pub mod formats {
     //! reading or writing a structure file in one call.
     //!
     //! [`detect_structure_format`] names the format of a file from its name and
-    //! content, and [`read_structure`] and [`write_structure`] use it to read or
-    //! write a structure file by its name. [`StructureInterpretOptions`] choose the coordinate model, the
-    //! alternate locations and the source of bonds, and a
-    //! [`StructureInterpretation`] holds the structure with its provenance and a
-    //! report of what was decided.
+    //! content, and [`read_structure`] and [`write_structure`] use it to read
+    //! or write a structure file by its name. [`StructureInterpretOptions`]
+    //! choose the coordinate model, the alternate locations and the source of
+    //! bonds, and a [`StructureInterpretation`] holds the structure with its
+    //! provenance and a report of what was decided.
     //!
     //! ```
     //! use kekule::formats::{detect_structure_format, StructureFormat};
@@ -337,11 +338,12 @@ pub mod structure {
     //! Topologies with coordinates.
     //!
     //! A [`Structure`] is a topology with one [`Geometry`]: positions, and an
-    //! optional periodic cell, velocities and more. A [`StructureSet`] holds many
-    //! geometries of one topology, such as conformers, and a [`MultiTopologySet`]
-    //! geometries whose bonds differ. A [`StructureView`] borrows any of them, and functions on coordinates take `&structure` or a view.
-    //! [`measure`] reads distances and angles, [`periodic`] makes molecules whole,
-    //! and [`validation`] checks bond lengths and clashes.
+    //! optional periodic cell, velocities and more. A [`StructureSet`] holds
+    //! many geometries of one topology, such as conformers, and a
+    //! [`MultiTopologySet`] geometries whose bonds differ. A [`StructureView`]
+    //! borrows any of them, and functions on coordinates take `&structure` or a
+    //! view. [`measure`] reads distances and angles, [`periodic`] makes
+    //! molecules whole, and [`validation`] checks bond lengths and clashes.
     //!
     //! ```
     //! use kekule::structure::{Positions, Structure};

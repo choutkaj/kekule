@@ -18,9 +18,11 @@
 //! [`TopologyEditor`] builds and changes topologies, and
 //! [`TopologyEditor::finish`] returns the new topology with the [`EditMap`]
 //! from old indices to new ones. [`Topology::subset`] keeps the atoms of an
-//! [`AtomSelection`] with their induced bonds. `kekule::perception::Perception::perceive`
-//! derives chemistry in a new snapshot with the same layout, and
-//! [`Topology::properties_mut`] edits annotations without changing it.
+//! [`AtomSelection`] with their induced bonds. [`Topology::properties_mut`]
+//! edits annotations and keeps the layout. Derived chemistry, such as rings and
+//! aromaticity, is no part of a topology:
+//! `kekule::perception::Perception::perceive` computes it as a value beside
+//! one.
 //!
 //! ```
 //! use kekule::{smiles, topology::MoleculeClass};

@@ -47,10 +47,10 @@ impl<'a> ResidueView<'a> {
             .find(|&atom| self.role_of(kind, atom) == Some(role))
     }
 
-    /// The backbone atoms of this residue in atom order: the atoms whose
-    /// name has a [`BackboneRole`] of the residue's
-    /// [`polymer kind`](Self::polymer_kind), with terminal roles and bonded
-    /// hydrogens as the options say. A residue of no polymer kind has none.
+    /// The backbone atoms of this residue in atom order: the atoms whose name
+    /// has a [`BackboneRole`] of the residue's [`polymer
+    /// kind`](Self::polymer_kind), with terminal roles and bonded hydrogens as
+    /// the options say. A residue of no polymer kind has none.
     ///
     /// Uses the default options; [`Self::backbone_atoms_with`] takes others.
     pub fn backbone_atoms(self) -> Vec<AtomIndex> {

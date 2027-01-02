@@ -3,7 +3,7 @@
 //! [`TrrReader`] and [`IndexedTrrReader`] read big-endian XDR frames with f32
 //! or f64 position, box, velocity and force blocks; [`TrrWriter`] writes them
 //! at one explicit [`TrrScalarPrecision`]. Every frame carries a step and a
-//! time; GROMACS nanometre, picosecond and kJ/(mol nm) units are converted at
+//! time; GROMACS nanometer, picosecond and kJ/(mol nm) units are converted at
 //! the codec boundary. The step field holds the low 32 bits of the GROMACS
 //! step and reads as an unsigned number. The lambda scalar follows a
 //! [`TrrLambdaPolicy`], a box of zeros follows a [`ZeroBoxPolicy`], and the

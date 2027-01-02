@@ -1,25 +1,23 @@
-//! Checked measurements of stored Cartesian coordinates through [`StructureView`].
+//! Distances, angles, dihedrals and neighbor searches over the stored
+//! coordinates of a [`StructureView`].
 //!
 //! Cells are ignored: these operations never wrap, image, unwrap, or align
-//! coordinates. Apply the desired preprocessing before measuring. Angles use
-//! radians and distances are in nm, as typed [`Angle`](crate::units::Angle)
-//! and [`Length`](crate::units::Length) scalars. No structural ownership is
-//! materialized.
+//! coordinates. Image or unwrap a periodic structure first when that matters.
+//! Angles use radians and distances are in nm, as typed
+//! [`Angle`](crate::units::Angle) and [`Length`](crate::units::Length) scalars.
 //!
-//! [`distance`], [`angle`], and [`dihedral`] measure any atoms, including
-//! atoms in different molecule instances. [`distance_with`], [`angle_with`],
-//! and [`dihedral_with`] take a [`ConnectivityCheck`]:
+//! [`distance`], [`angle`], and [`dihedral`] measure any atoms, including atoms
+//! of different molecules. [`distance_with`], [`angle_with`], and
+//! [`dihedral_with`] take a [`ConnectivityCheck`]:
 //! [`ConnectivityCheck::ConsecutiveBonds`] requires direct bonds between
-//! consecutive atoms. Connectivity comes from the topology,
-//! never from coordinate proximity; geometric validity is checked separately.
-//! Bond dihedrals, which choose their quartets by chemistry, are
-//! `kekule-chem`'s: `kekule::structure::measure::bond_dihedral` selects a
-//! deterministic quartet for one bond, and a
-//! `kekule::structure::measure::BondDihedral` prepared once reuses its
-//! topology-bound references across frames.
-//! [`within`] selects atoms near others, and a [`NeighborSearch`] bins atoms
-//! once for many searches within a cutoff: the atoms near a point, or every
-//! close pair.
+//! consecutive atoms. Connectivity comes from the topology, never from
+//! coordinate proximity; geometric validity is checked separately. Bond
+//! dihedrals, which choose their quartets by chemistry, are `kekule-chem`'s:
+//! `kekule::structure::measure::bond_dihedral` selects a deterministic quartet
+//! for one bond, and a `kekule::structure::measure::BondDihedral` prepared once
+//! reuses its topology-bound references across frames. [`within`] selects atoms
+//! near others, and a [`NeighborSearch`] bins atoms once for many searches
+//! within a cutoff: the atoms near a point, or every close pair.
 //!
 //! ```
 //! use kekule::{math::Point3, smiles};

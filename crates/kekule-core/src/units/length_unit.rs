@@ -8,11 +8,11 @@ use super::scalar::{Length, ANGSTROM, BOHR, METER, NANOMETER};
 pub enum LengthUnit {
     /// The ångström, `1e-10 m`.
     Angstrom,
-    /// The nanometre, `1e-9 m`.
+    /// The nanometer, `1e-9 m`.
     Nanometer,
     /// The bohr, the atomic unit of length (CODATA 2018).
     Bohr,
-    /// The metre.
+    /// The meter.
     Meter,
 }
 
@@ -27,7 +27,7 @@ named_enum! {
 }
 
 impl LengthUnit {
-    /// The unit in metres.
+    /// The unit in meters.
     const fn scale(self) -> f64 {
         match self {
             Self::Angstrom => ANGSTROM,

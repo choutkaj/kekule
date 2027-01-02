@@ -4,12 +4,10 @@ use std::sync::Arc;
 use crate::math::Point3;
 use crate::units::Length;
 
-/// A dense numerical coordinate array, in nm.
+/// Coordinates in nm, one row per atom and every one finite.
 ///
-/// `Positions` has no topology context. Structural owners such as [`super::Structure`]
-/// validate its length and translate semantic atom identifiers to dense indices.
-/// Construction takes nm, ångström or bohr and stores nm. Non-finite values
-/// are rejected.
+/// The array knows no topology. Its owner, such as a [`super::Structure`],
+/// checks its length and maps atoms to rows.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Positions {
     // Shared by clones until one is written, so copying a structure or starting
@@ -56,8 +54,12 @@ impl Positions {
         }
     }
 
-    /// Takes coordinates in nm, checking that every one is finite. A `Vec`
-    /// keeps its allocation.
+    /// Positions given in nm. A `Vec` keeps its allocation.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for a coordinate that is not finite.
     pub fn from_nm(positions: impl Into<Vec<Point3>>) -> Result<Self, EditError> {
         let values = positions.into();
         if let Some(index) = values.iter().position(|point| !point.is_finite()) {
@@ -68,12 +70,20 @@ impl Positions {
         })
     }
 
-    /// Takes coordinates in ångström, converting them to nm.
+    /// Positions given in ångström, converted to nm.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::from_nm`].
     pub fn from_angstrom(positions: impl Into<Vec<Point3>>) -> Result<Self, EditError> {
         Self::from_scaled(positions.into(), Length::from_angstrom(1.0).as_nm())
     }
 
-    /// Takes coordinates in bohr, converting them to nm.
+    /// Positions given in bohr, converted to nm.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::from_nm`].
     pub fn from_bohr(positions: impl Into<Vec<Point3>>) -> Result<Self, EditError> {
         Self::from_scaled(positions.into(), Length::from_bohr(1.0).as_nm())
     }
@@ -95,35 +105,40 @@ impl Positions {
         })
     }
 
-    /// Transfers the coordinate vector, in nm.
+    /// The coordinate vector, in nm.
     pub fn into_values(self) -> Vec<Point3> {
         Arc::unwrap_or_clone(self.values)
     }
 
-    /// Constructs a zero-filled coordinate array with `len` entries.
+    /// `len` positions at the origin.
     pub fn zeros(len: usize) -> Self {
         Self {
             values: Arc::new(vec![Point3::origin(); len]),
         }
     }
 
-    /// Number of coordinate rows.
+    /// The number of positions.
     pub fn len(&self) -> usize {
         self.values.len()
     }
 
-    /// Whether the array holds no coordinates.
+    /// Whether there are no positions.
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
 
-    /// Borrows all coordinates, in nm.
+    /// Every position, in nm.
     pub fn values(&self) -> &[Point3] {
         self.values.as_slice()
     }
 
-    /// Copies a deterministic dense projection in the requested index order.
-    /// Selecting every row in order shares this array instead.
+    /// The rows `indices`, in that order; an index may repeat. Selecting every
+    /// row in order shares this array instead of copying it.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// for an index past the last row.
     pub fn select_indices(&self, indices: &[usize]) -> Result<Self, EditError> {
         if is_identity(indices, self.len()) {
             return Ok(self.clone());
@@ -147,7 +162,14 @@ impl Positions {
         self.values.get(index).copied()
     }
 
-    /// Replaces one position, in nm, after checking that it is finite.
+    /// Replaces one position, in nm.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for a position that is not finite, and
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// for an index past the last row.
     pub fn set(&mut self, index: usize, point: Point3) -> Result<(), EditError> {
         if !point.is_finite() {
             return Err(EditError::non_finite_row(index));
@@ -164,15 +186,25 @@ impl Positions {
         Ok(())
     }
 
-    /// Replaces all positions, in nm, transactionally while reusing the
-    /// current allocation when the capacity permits.
+    /// Replaces every position, in nm, reusing the allocation where it can.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::validate_all`]; nothing changes then.
     pub fn set_all(&mut self, positions: &[Point3]) -> Result<(), EditError> {
         self.validate_all(positions)?;
         self.copy_from_validated(positions, 1.0);
         Ok(())
     }
 
-    /// Validates a complete replacement, in nm, without changing this array.
+    /// Checks that [`Self::set_all`] would accept `positions`.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// for another number of positions, and
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for one that is not finite.
     pub fn validate_all(&self, positions: &[Point3]) -> Result<(), EditError> {
         self.validate_scaled(positions, 1.0)
     }

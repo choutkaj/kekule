@@ -32,10 +32,10 @@ pub enum VdwCutoff {
     /// at that distance; nothing switches or shifts it.
     SigmaMultiple(f64),
     /// Pairs closer than `end`, which must be greater than `start`. Up to
-    /// `start` a pair has its full energy; between the two it is multiplied
-    /// by `1 - 10 t^3 + 15 t^4 - 6 t^5` with
-    /// `t = (r - start) / (end - start)`, the switch OpenMM uses. The energy,
-    /// its gradient and its second derivative are continuous.
+    /// `start` a pair has its full energy; between the two it is multiplied by
+    /// `1 - 10 t^3 + 15 t^4 - 6 t^5` with `t = (r - start) / (end - start)`,
+    /// the switch OpenMM uses. The energy, its gradient and its second
+    /// derivative are continuous.
     Switched {
         /// The distance up to which the energy is unchanged.
         start: Length,
@@ -55,15 +55,14 @@ pub enum CoulombCutoff {
     /// Every pair that is not excluded.
     #[default]
     None,
-    /// Pairs closer than this distance `c`, with the energy
-    /// `V(r) - V(c) - (r - c) V'(c)`, where `V` is the pair's energy without
-    /// a cutoff. The force is that of `V` less its value at `c`, so the
-    /// energy and its gradient are continuous and the force is close to that
-    /// of `V` at short distances. Steinbach and Brooks
-    /// ([10.1002/jcc.540150702](https://doi.org/10.1002/jcc.540150702))
-    /// found a hydrated protein's simulation without a cutoff well
-    /// approximated from 1.2 nm on, where the distance mattered more than
-    /// the way the force ends.
+    /// Pairs closer than this distance `c`, with the energy `V(r) - V(c) - (r -
+    /// c) V'(c)`, where `V` is the pair's energy without a cutoff. The force is
+    /// that of `V` less its value at `c`, so the energy and its gradient are
+    /// continuous and the force is close to that of `V` at short distances.
+    /// Steinbach and Brooks
+    /// ([10.1002/jcc.540150702](https://doi.org/10.1002/jcc.540150702)) found a
+    /// hydrated protein's simulation without a cutoff well approximated from
+    /// 1.2 nm on, where the distance mattered more than the way the force ends.
     ShiftedForce(Length),
     /// Pairs closer than `end`, switched off from `start` on as in
     /// [`VdwCutoff::Switched`]. Between the two distances the force of a

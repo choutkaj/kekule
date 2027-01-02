@@ -76,7 +76,7 @@ struct Matched<'c> {
 }
 
 /// The block's rows and connections as a reader sees them: residues,
-/// neighbours, and coordination.
+/// neighbors, and coordination.
 pub(super) struct ReadBlock<'c> {
     /// The templates readers consult.
     templates: TemplateSources<'c>,
@@ -90,12 +90,12 @@ pub(super) struct ReadBlock<'c> {
 }
 
 impl<'c> ReadBlock<'c> {
-    /// Asks the reader's rules for the templates and protonation states of
-    /// the rows, given their elements in row order, the connections, and the provenance's
-    /// metal coordination, which the block states as `metalc` rows, with
-    /// coordinates written to `precision` decimal places and polymer
-    /// entities of `lengths` monomers, by entity ID. `templates` are
-    /// those readers consult.
+    /// Asks the reader's rules for the templates and protonation states of the
+    /// rows, given their elements in row order, the connections, and the
+    /// provenance's metal coordination, which the block states as `metalc`
+    /// rows, with coordinates written to `precision` decimal places and polymer
+    /// entities of `lengths` monomers, by entity ID. `templates` are those
+    /// readers consult.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         templates: TemplateSources<'c>,

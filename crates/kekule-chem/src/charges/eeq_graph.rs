@@ -23,7 +23,8 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 ///
 /// The charges of a molecule minimize its energy
 ///
-/// `E(q) = Σ (χ_i - κ_i √n_i) q_i + ½ Σ (η_i + √(2/π) / a_i) q_i² + Σ_{i<j} erf(γ_ij d_ij) / d_ij q_i q_j`
+/// `E(q) = Σ (χ_i - κ_i √n_i) q_i + ½ Σ (η_i + √(2/π) / a_i) q_i² + Σ_{i<j}
+/// erf(γ_ij d_ij) / d_ij q_i q_j`
 ///
 /// with `γ_ij = 1 / √(a_i² + a_j²)`, subject to their sum being the
 /// molecule's formal charge. Each element's electronegativity `χ`,
@@ -38,7 +39,7 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 /// - The distance `d_ij` is the length of the shortest path of bonds between
 ///   the atoms, where a bond is as long as the sum of its atoms' covalent
 ///   radii (Pyykkö and Atsumi 2009, metals decreased by 10 %).
-/// - The coordination number `n_i` is the number of bonded neighbours.
+/// - The coordination number `n_i` is the number of bonded neighbors.
 ///
 /// GFN-FF (Spicher and Grimme, Angew. Chem. Int. Ed. 2020, 59, 15665)
 /// derives its topology charges the same way, with its own parameters and
@@ -65,10 +66,10 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 ///
 /// Path lengths are not distances in space, so the energy of a crowded graph,
 /// such as a large metal oxide cluster, can lack a minimum; such a molecule
-/// fails with [`NoMinimum`](crate::diagnostics::ChemistryErrorKind::NoMinimum). Smaller clusters can get far
-/// too large charges without an error, such as 7.6 e on each zirconium of a
-/// Zr6O8 cluster with formate ligands. Check the charges of metal oxide
-/// clusters before using them.
+/// fails with [`NoMinimum`](crate::diagnostics::ChemistryErrorKind::NoMinimum).
+/// Smaller clusters can get far too large charges without an error, such as 7.6
+/// e on each zirconium of a Zr6O8 cluster with formate ligands. Check the
+/// charges of metal oxide clusters before using them.
 ///
 /// # Cost
 ///

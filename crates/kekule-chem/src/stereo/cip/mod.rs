@@ -1,10 +1,9 @@
-//! CIP descriptor assignment and the descriptors a perception holds.
+//! CIP descriptors: assigning R, S, E, Z and the others, and the section of a
+//! [`Perception`] that holds them.
 //!
-//! CIP descriptors remain opt-in derived state. Assignment requires known
-//! implicit hydrogen counts: run valence perception first, or it reports
-//! [`CipAssignmentFailure::UnknownHydrogenCount`]
-//! instead of ranking with
-//! none.
+//! [`Perception::perceive`] does not assign them. Assignment needs every
+//! implicit hydrogen count, so perceive valence first; otherwise it reports
+//! [`CipAssignmentFailure::UnknownHydrogenCount`].
 use crate::diagnostics::ChemistryError;
 use crate::perception::Perception;
 use kekule_core::diagnostics::EditError;
@@ -23,7 +22,8 @@ type CipResult<T> = Result<T, CipAssignmentFailure>;
 type RankingResult<T> = Result<T, RankingError>;
 
 /// Failure to compare rooted ligands without assigning a stereo descriptor,
-/// which the public API reports as a [`ChemistryError`](crate::diagnostics::ChemistryError). A resource limit or
+/// which the public API reports as a
+/// [`ChemistryError`](crate::diagnostics::ChemistryError). A resource limit or
 /// unresolved comparison is never an equal-priority result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RankingError {
@@ -100,7 +100,7 @@ impl Default for CipAssignmentOptions {
 /// is assigned, skipped, or unranked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CipAssignmentReport {
-    /// The installed descriptors, in stereo element order.
+    /// The assigned descriptors, in stereo element order.
     pub assigned: Vec<CipAssignment>,
     /// The stereo elements that have no descriptor to assign, in stereo
     /// element order.
@@ -112,7 +112,7 @@ pub struct CipAssignmentReport {
     pub unranked: Vec<CipAssignmentFailure>,
 }
 
-/// A CIP descriptor installed on one stereo element.
+/// The CIP descriptor of one stereo element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CipAssignment {
     /// The stereo element that received the descriptor.
@@ -200,31 +200,32 @@ impl fmt::Display for CipAssignmentFailure {
 /// Uses the default options; [`assign_cip_descriptors_with()`] takes others.
 ///
 /// Uses ordered sequence rules 1a–6, path-dependent auxiliary descriptors, and
-/// fractional atomic numbers for mancude systems. Existing CIP perception is
-/// replaced only after every requested assignment succeeds. Unknown and
-/// nonstereogenic configurations are reported as skipped.
-/// Explicit bond configurations are ranked regardless of ring size,
-/// aromaticity, or endpoint elements; those restrictions belong to stereo
-/// perception rather than descriptor assignment.
+/// fractional atomic numbers for mancude systems. The descriptors in
+/// `perception` are replaced only when every element could be ranked. Unknown
+/// and nonstereogenic configurations are reported as skipped. Explicit bond
+/// configurations are ranked regardless of ring size, aromaticity, or endpoint
+/// elements; those restrictions belong to stereo perception rather than
+/// descriptor assignment.
 ///
 /// Ligand expansion counts every implicit hydrogen, so every atom's implicit
 /// hydrogen count must be known: fixed, or inferred by valence perception
-/// (`Perception::perceive` or the valence facade). Otherwise assignment reports
+/// ([`Perception::perceive`]). Otherwise assignment reports
 /// [`CipAssignmentFailure::UnknownHydrogenCount`] for each such atom, ranks
 /// nothing, and leaves perception unchanged.
 ///
-/// The options bound the expansion. Exceeding a bound returns an issue and
-/// preserves the previous perception; no label is inferred from a truncated
-/// tie. [`assign_rankable_cip_descriptors`] installs the other descriptors
-/// instead.
+/// The options bound the expansion. Exceeding a bound is an error, never a
+/// descriptor from an incomplete ranking. [`assign_rankable_cip_descriptors`]
+/// assigns the other descriptors instead.
 ///
 /// # Errors
 ///
-/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for
-/// another topology layout, and [`ChemistryErrorKind::CipAssignment`](crate::diagnostics::ChemistryErrorKind::CipAssignment) listing every
-/// failure; nothing is installed. Its failures are [`CipAssignmentFailure::InvalidStereo`] for every stereo
-/// validation failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for
-/// every atom with an unknown implicit hydrogen count, else
+/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology layout, and
+/// [`ChemistryErrorKind::CipAssignment`](crate::diagnostics::ChemistryErrorKind::CipAssignment)
+/// listing every failure; `perception` is unchanged. Its failures are
+/// [`CipAssignmentFailure::InvalidStereo`] for every stereo validation failure,
+/// else [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom with an
+/// unknown implicit hydrogen count, else
 /// [`CipAssignmentFailure::LimitExceeded`] and
 /// [`CipAssignmentFailure::UnresolvedPriority`] for each element that could not
 /// be ranked.
@@ -257,14 +258,14 @@ pub fn assign_cip_descriptors_with(
 /// As [`assign_cip_descriptors`], except that an element whose ligands could
 /// not be ordered within the options does not fail the molecule:
 /// [`CipAssignmentReport::unranked`] gives the element and the reason, and the
-/// others get their descriptors. Every descriptor installed is the one
+/// others get their descriptors. Every descriptor assigned is the one
 /// [`assign_cip_descriptors`] gives under bounds that suffice for the whole
 /// molecule: an element whose ranking rests on the unknown descriptor of an
-/// unranked one is reported as
-/// [`CipAssignmentFailure::UnresolvedPriority`] itself.
+/// unranked one is reported as [`CipAssignmentFailure::UnresolvedPriority`]
+/// itself.
 ///
-/// The installed [`CipPerception`] does not list the unranked elements, so
-/// keep the report to tell them from nonstereogenic ones.
+/// The [`CipPerception`] does not list the unranked elements, so keep the
+/// report to tell them from nonstereogenic ones.
 ///
 /// ```
 /// use kekule::smiles;
@@ -289,12 +290,14 @@ pub fn assign_cip_descriptors_with(
 ///
 /// # Errors
 ///
-/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was computed for
-/// another topology layout, and [`ChemistryErrorKind::CipAssignment`](crate::diagnostics::ChemistryErrorKind::CipAssignment) for a
-/// molecule no element of which can be ranked soundly; nothing is installed. Its failures are
-/// [`CipAssignmentFailure::InvalidStereo`] for every stereo validation
-/// failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom
-/// with an unknown implicit hydrogen count.
+/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology layout, and
+/// [`ChemistryErrorKind::CipAssignment`](crate::diagnostics::ChemistryErrorKind::CipAssignment)
+/// for a molecule no element of which can be ranked soundly; `perception` is
+/// unchanged. Its failures are [`CipAssignmentFailure::InvalidStereo`] for
+/// every stereo validation failure, else
+/// [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom with an
+/// unknown implicit hydrogen count.
 pub fn assign_rankable_cip_descriptors(
     mol: &Topology,
     perception: &mut Perception,
@@ -316,20 +319,19 @@ pub fn assign_rankable_cip_descriptors_with(
     ranking::assign_rankable_cip_descriptors(mol, perception, options)
 }
 
-/// Installed stereo-derived perception, currently CIP descriptor assignments.
+/// The CIP descriptors of a topology.
 ///
-/// Presence of this section records that CIP derivation completed, including
-/// when no descriptors were assigned. It holds descriptors alone:
-/// [`assign_rankable_cip_descriptors`]
-/// reports the elements it could not rank, and they are absent here as
-/// nonstereogenic ones are.
+/// A perception has this section once descriptors were assigned, also when
+/// there were none to assign. It holds descriptors alone:
+/// [`assign_rankable_cip_descriptors`] reports the elements it could not rank,
+/// and they are absent here as nonstereogenic ones are.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CipPerception {
     pub(crate) cip_descriptors: BTreeMap<StereoElementId, StereoDescriptor>,
 }
 
 impl CipPerception {
-    /// Iterates every installed CIP descriptor assignment.
+    /// Every stereo element with its descriptor.
     pub fn cip_descriptors(
         &self,
     ) -> impl ExactSizeIterator<Item = (StereoElementId, StereoDescriptor)> + DoubleEndedIterator + '_
@@ -339,7 +341,7 @@ impl CipPerception {
             .map(|(element, descriptor)| (*element, *descriptor))
     }
 
-    /// Returns the installed descriptor for one stereo element, when assigned.
+    /// The descriptor of one stereo element, when it has one.
     pub fn cip_descriptor(&self, element: StereoElementId) -> Option<StereoDescriptor> {
         self.cip_descriptors.get(&element).copied()
     }
