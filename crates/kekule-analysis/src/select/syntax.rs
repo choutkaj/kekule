@@ -956,14 +956,20 @@ impl Parser<'_> {
     ) -> Result<(), FormatError> {
         let empty = match (low, high) {
             (Literal::Real(low), Literal::Real(high)) => low > high,
+            // A property's column may hold text, which orders
+            // lexicographically on the literal as it was written, so a
+            // numerically reversed range can still match. Refuse only a
+            // range that is empty whichever way the column reads.
             (
                 Literal::Property {
-                    number: Some(low), ..
+                    text: low_text,
+                    number: Some(low),
                 },
                 Literal::Property {
-                    number: Some(high), ..
+                    text: high_text,
+                    number: Some(high),
                 },
-            ) => low > high,
+            ) => low > high && low_text > high_text,
             _ => super::eval::order(low, high) == Some(std::cmp::Ordering::Greater),
         };
         if !empty {

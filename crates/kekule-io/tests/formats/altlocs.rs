@@ -883,3 +883,62 @@ _atom_site.pdbx_PDB_model_num\n{}",
     let overridden = selected(&source, selection).unwrap();
     assert_eq!(choices(&overridden), [vec!["A"], vec!["B"], vec!["A"]]);
 }
+
+/// Two polymer residues whose labels agree overall, while the atoms that
+/// link them carry one label each: the carbonyl carbon under A alone, and
+/// the next amide nitrogen under B alone.
+fn backbone_with_link_atoms_under_one_label() -> String {
+    let mut rows = String::new();
+    let mut id = 1;
+    let mut row = |id: &mut i32,
+                   residue: i32,
+                   atom: &str,
+                   element: &str,
+                   offset: f64,
+                   label: &str,
+                   occupancy: f64| {
+        let x = f64::from(residue - 1) * 4.31 + offset;
+        let y = if label == "A" { 0.0 } else { 0.2 };
+        rows.push_str(&format!(
+            "ATOM {id} {element} {atom} GLY A {residue} {residue} . {label} {occupancy} {x} {y} 0 1\n"
+        ));
+        *id += 1;
+    };
+    // The first residue keeps its carbonyl carbon under A alone, so A is
+    // the more complete label there.
+    row(&mut id, 1, "N", "N", 0.0, "A", 0.6);
+    row(&mut id, 1, "N", "N", 0.0, "B", 0.4);
+    row(&mut id, 1, "CA", "C", 1.46, "A", 0.6);
+    row(&mut id, 1, "CA", "C", 1.46, "B", 0.4);
+    row(&mut id, 1, "C", "C", 2.98, "A", 0.6);
+    // The second keeps its amide nitrogen under B alone, so B is the more
+    // complete label there.
+    row(&mut id, 2, "N", "N", 0.0, "B", 0.6);
+    row(&mut id, 2, "CA", "C", 1.46, "A", 0.4);
+    row(&mut id, 2, "CA", "C", 1.46, "B", 0.6);
+    row(&mut id, 2, "C", "C", 2.98, "A", 0.4);
+    row(&mut id, 2, "C", "C", 2.98, "B", 0.6);
+    rows
+}
+
+#[test]
+fn mmcif_altloc_link_atoms_under_different_labels_are_chosen_apart() {
+    let source = parse_with(
+        &format!(
+            "data_backbone\nloop_\n_atom_site.group_PDB\n_atom_site.id\n\
+_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n\
+_atom_site.label_asym_id\n_atom_site.label_seq_id\n_atom_site.auth_seq_id\n\
+_atom_site.pdbx_PDB_ins_code\n_atom_site.label_alt_id\n_atom_site.occupancy\n\
+_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n\
+_atom_site.pdbx_PDB_model_num\n{}",
+            backbone_with_link_atoms_under_one_label()
+        ),
+        &Default::default(),
+    )
+    .unwrap();
+    let result = source.interpret().unwrap();
+    // Each residue keeps the label that holds its link atom. Forcing one
+    // label along the run would drop either the carbon or the nitrogen.
+    assert_eq!(choices(&result), [vec!["A"], vec!["B"]]);
+    assert_eq!(result.structure().topology().atom_count(), 6);
+}

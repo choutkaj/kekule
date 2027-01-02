@@ -171,7 +171,7 @@ fn canonical_printing_normalizes_and_round_trips() {
 
 #[test]
 fn parse_errors_are_typed_and_located() {
-    let cases: [(&str, DiagnosticKind, std::ops::Range<usize>); 23] = [
+    let cases: [(&str, DiagnosticKind, std::ops::Range<usize>); 24] = [
         ("protein water", DiagnosticKind::Syntax, 8..13),
         ("resname", DiagnosticKind::Syntax, 7..7),
         ("(protein", DiagnosticKind::Syntax, 0..1),
@@ -194,6 +194,9 @@ fn parse_errors_are_typed_and_located() {
         // A range whose start lies above its end matches nothing.
         ("resid 30-10", DiagnosticKind::InvalidValue, 6..11),
         ("index 5 to 2", DiagnosticKind::InvalidValue, 6..12),
+        // A property range that reads backwards both as numbers and as text
+        // matches nothing whichever way its column reads.
+        ("property tag 5 to 2", DiagnosticKind::InvalidValue, 13..19),
         // A prefix operator's operand followed by `and` or `or` needs
         // parentheses, since other tools read it differently.
         ("byres name CA and chain A", DiagnosticKind::Syntax, 0..17),
@@ -599,6 +602,10 @@ mod sam {
         1.0 + index as f64
     }
 
+    pub(super) fn tag(index: usize) -> String {
+        (index + 1).to_string()
+    }
+
     pub(super) fn time(index: usize) -> f64 {
         0.25 * index as f64
     }
@@ -684,6 +691,15 @@ fn sam_with(records: &str) -> Structure {
         ("angle", real(sam::angle)),
         ("temperature", real(sam::temperature)),
         ("label", PropertyColumn::String(labels)),
+        // Text that looks numeric, which orders as text.
+        (
+            "tag",
+            PropertyColumn::String(
+                (0..count)
+                    .map(|index| Some(sam::tag(index)))
+                    .collect::<Vec<_>>(),
+            ),
+        ),
         (
             "flag",
             PropertyColumn::Bool((0..count).map(sam::flag).collect()),
@@ -1051,6 +1067,12 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
         }),
         each("SAM", "property temperature > 300.5", |atom| {
             sam::temperature(atom.index()) > 300.5
+        }),
+        // A text column orders as text, so a range that reads backwards as
+        // numbers can still match.
+        each("SAM", "property tag 10 to 2", |atom| {
+            let tag = sam::tag(atom.index());
+            ("10"..="2").contains(&tag.as_str())
         }),
         each("SAM", "property label N S", |atom| {
             matches!(atom.element(), Element::N | Element::S)
