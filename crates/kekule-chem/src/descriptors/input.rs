@@ -57,17 +57,37 @@ pub(super) mod sealed {
 pub(super) struct Scope<'a> {
     pub(super) topology: &'a Topology,
     molecule: Option<Molecule<'a>>,
+    /// The atoms a caller named itself, in atom order, where it names atoms
+    /// rather than a molecule.
+    atoms: Option<&'a [bool]>,
 }
 
 impl<'a> Scope<'a> {
     pub(super) fn of(input: impl DescriptorInput<'a>) -> Self {
         let (topology, molecule) = sealed::Sealed::parts(input);
-        Self { topology, molecule }
+        Self {
+            topology,
+            molecule,
+            atoms: None,
+        }
+    }
+
+    /// A scope over the atoms `atoms` marks, in atom order, for a caller
+    /// that names atoms rather than a molecule.
+    pub(super) fn for_atoms(topology: &'a Topology, atoms: &'a [bool]) -> Self {
+        Self {
+            topology,
+            molecule: None,
+            atoms: Some(atoms),
+        }
     }
 
     /// Whether the scope covers `atom`.
     pub(super) fn contains_atom(self, atom: AtomIndex) -> bool {
         self.molecule.is_none_or(|molecule| molecule.contains(atom))
+            && self
+                .atoms
+                .is_none_or(|atoms| atoms.get(atom.index()).copied().unwrap_or(false))
     }
 
     /// Whether the scope covers `bond`.

@@ -122,6 +122,34 @@ fn a_selection_weighs_only_its_own_atoms() {
 }
 
 #[test]
+fn a_selection_is_measured_though_another_atom_has_no_standard_weight() {
+    // Technetium has no standard atomic weight, so the whole structure
+    // cannot be weighed, while the ethanol beside it can.
+    let points = [
+        Point3::origin(),
+        Point3::new(1.5, 0.0, 0.0),
+        Point3::new(2.0, 1.4, 0.0),
+        Point3::new(10.0, 0.0, 0.0),
+    ];
+    let (mixture, perception) = structure("CCO.[Tc]", &points);
+    let ethanol = mixture
+        .topology()
+        .select_molecules(|molecule| molecule.atom_count() == 3);
+    let (alone, own) = structure("CCO", &points[..3]);
+    let part = center_of_mass(&alone, &own).unwrap();
+    let center = center_of_mass_of(&mixture, &perception, &ethanol).unwrap();
+    assert!((center.x - part.x).abs() < 1e-12, "{center:?}");
+    let error = center_of_mass(&mixture, &perception).unwrap_err();
+    assert!(
+        matches!(
+            error.kind(),
+            ChemistryErrorKind::MissingStandardAtomicWeight { .. }
+        ),
+        "{error}"
+    );
+}
+
+#[test]
 fn an_empty_or_foreign_input_is_refused() {
     let (ethanol, perception) = structure(
         "CCO",

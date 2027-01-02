@@ -160,6 +160,10 @@ fn count<'a>(
         .map_err(ChemistryError::topology_mismatch)?;
     let options = SubstructureMatchOptions {
         max_matches: usize::MAX,
+        // Every embedding, because the count is of atoms matched first, and
+        // two embeddings over one set of atoms can name different ones: both
+        // oxygens of hydrogen peroxide are acceptors.
+        uniquify: false,
         ..SubstructureMatchOptions::default()
     };
     let mut named = vec![false; scope.topology.atom_count()];

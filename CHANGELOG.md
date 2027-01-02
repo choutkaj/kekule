@@ -38,7 +38,8 @@ messages are sentences, and breaking changes run through the workspace.
 - `structure::measure::center_of_mass` and `radius_of_gyration` measure a
   structure's mass-weighted centre, in nm, and the spread of its mass, with
   `center_of_mass_of` and `radius_of_gyration_of` for one selection, such as
-  a ligand's atoms. An implicit hydrogen weighs at its atom.
+  a ligand's atoms. An implicit hydrogen weighs at its atom, and an atom
+  outside a selection needs no known mass.
 - `ChemistryErrorKind::Geometry`, which carries the geometry error of a
   structure a descriptor rejected.
 - `build::add_hydrogens(&structure)` and `add_hydrogens_with` make a
