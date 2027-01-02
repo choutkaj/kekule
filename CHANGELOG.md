@@ -1345,7 +1345,7 @@ messages are sentences, and breaking changes run through the workspace.
   crates, `kekule_potentials::PotentialError` replaces `KeyError` and
   `SumError`, `kekule_mm::ForceFieldError` replaces `OpenffError` and
   `UffError`, and `EvaluationError`, `MinimizationError`, `MmSystemError`,
-  `SolvationError`, `NaglError`, `UnwrapError` and `TrajectoryIoError`
+  `SolvationError`, `NaglError` and `TrajectoryIoError`
   take the same shape. Conversions between error types are the ones that
   existed before, and a wrapper that shows its cause's text keeps that
   cause's `source()`. `diagnostics::ErrorChain` is removed: an application
@@ -1453,14 +1453,14 @@ messages are sentences, and breaking changes run through the workspace.
 - **Breaking:** `UnrepresentableStereoReason` moves from `molfile` to
   `stereo::marks`, beside the mark warnings that carry it.
 
-- **Breaking:** Making molecules whole and imaging them move from
-  `kekule_traj::periodic` to `structure::periodic`: `make_molecules_whole`,
-  `image_molecules`, `image_onto`, `MoleculeImager`, and `PeriodicError`.
-  `kekule_traj::periodic` keeps unwrapping (`unwrap_trajectory`,
-  `TrajectoryUnwrapper`), which returns the new `UnwrapError`; the
-  unwrapping variants `NonSequentialFrame`, `NonMonotonicTime`,
-  `PeriodicAxesChanged`, and `AmbiguousDisplacement` move from
-  `PeriodicError` to it.
+- **Breaking:** Making molecules whole, imaging them and unwrapping them
+  through time move from `kekule_traj::periodic` to `structure::periodic`:
+  `make_molecules_whole`, `image_molecules`, `image_onto`, `MoleculeImager`,
+  and `PeriodicError`, and `unwrap_trajectory` and `TrajectoryUnwrapper` as
+  `unwrap_frames` and `FrameUnwrapper`. `kekule_traj::periodic` is removed,
+  and `kekule-traj` holds trajectory files alone. Unwrapping fails with
+  `GeometryError`, whose kinds `NonSequentialFrame`, `NonMonotonicTime`,
+  `PeriodicAxesChanged`, and `AmbiguousDisplacement` are its own.
 - **Breaking:** A stereo group may span molecules end to end. The CXSMILES
   and Molfile readers keep such a group as one group, where they split an
   absolute group and rejected the others, and the SMILES writer states it
@@ -1901,9 +1901,9 @@ messages are sentences, and breaking changes run through the workspace.
   at run time, `Lattice::periodic_axes`, and `UnknownName::new`. The XYZ
   trajectory writer writes each frame with an `XyzFrameWriter`, under the
   same policies as the structure writer. The trajectory codecs, streaming
-  readers and writers, `IndexedTrajectory`, `TrajectoryFileFingerprint`,
-  and unwrapping keep their names in `kekule-traj` (`kekule_traj::io`, `kekule_traj::periodic`); `kekule` has no `traj`
-  module.
+  readers and writers, `IndexedTrajectory` and `TrajectoryFileFingerprint`
+  keep their names in `kekule-traj` (`kekule_traj::io`); `kekule` has no
+  `traj` module.
 - **Breaking:** `kekule-traj` has no `analysis` module.
 - The default XYZ comment and DCD title name `kekule`, not `kekule-traj`.
 - Public modules are thin facades of docs and re-exports over private

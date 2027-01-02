@@ -28,6 +28,7 @@ mod rmsd_scopes;
 mod sequence_correspondence;
 mod streaming_accumulators;
 mod streaming_bond_dihedrals;
+mod streaming_superposition;
 mod structure_sets;
 mod symmetric_selections;
 mod validation;

@@ -45,7 +45,7 @@ Sister crates add the rest of the workspace:
 | [`kekule-solvation`](https://crates.io/crates/kekule-solvation) | ALPB implicit water as a `kekule-potentials` potential, with parameters for the Ash NAGL charges and, less accurate, for the EEQ-graph charges of `kekule`; and approximate OBC2 GBSA water for other elements and charge models |
 | [`kekule-mm`](https://crates.io/crates/kekule-mm) | Molecular-mechanics systems of a topology, with their energies and gradients, and the force fields that lower to them: SMIRNOFF parameterization with the bundled OpenFF Rosemary force field and charges of any `kekule::charges` model (`kekule_mm::openff`), and Universal Force Field atom typing and parameters following RDKit (`kekule_mm::uff`) |
 | [`kekule-potentials`](https://crates.io/crates/kekule-potentials) | The energy and gradient contract for potentials, sums of potentials, and L-BFGS geometry minimization |
-| [`kekule-traj`](https://crates.io/crates/kekule-traj) | XYZ, DCD, TRR and XTC trajectory codecs, streaming readers and writers, indexed trajectories with file fingerprints, and unwrapping through time |
+| [`kekule-traj`](https://crates.io/crates/kekule-traj) | XYZ, DCD, TRR and XTC trajectory codecs, streaming readers and writers, and indexed trajectories with file fingerprints |
 
 ## Concepts
 

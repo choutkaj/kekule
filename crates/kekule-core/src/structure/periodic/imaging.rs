@@ -213,13 +213,16 @@ fn whole_positions(
         .collect()
 }
 
-fn publish(trajectory: &mut StructureSet, positions: Vec<Positions>) -> Result<(), GeometryError> {
+pub(super) fn publish(
+    trajectory: &mut StructureSet,
+    positions: Vec<Positions>,
+) -> Result<(), GeometryError> {
     trajectory
         .replace_positions(positions)
         .map_err(GeometryError::publication)
 }
 
-fn positions(points: Vec<Point3>, frame: usize) -> Result<Positions, GeometryError> {
+pub(super) fn positions(points: Vec<Point3>, frame: usize) -> Result<Positions, GeometryError> {
     Positions::from_nm(points)
         .map_err(|source| GeometryError::invalid_frame_positions(frame, source))
 }
@@ -323,7 +326,10 @@ fn center(points: &[Point3], atoms: &[usize], frame: usize) -> Result<Point3, Ge
 }
 
 /// The lattice of frame `frame`'s cell.
-fn frame_lattice(cell: Option<PeriodicCell>, frame: usize) -> Result<Lattice, GeometryError> {
+pub(super) fn frame_lattice(
+    cell: Option<PeriodicCell>,
+    frame: usize,
+) -> Result<Lattice, GeometryError> {
     let cell = cell.ok_or_else(|| GeometryError::missing_cell(frame))?;
     Lattice::new(cell).map_err(|error| cell_error(error, frame))
 }
@@ -528,7 +534,7 @@ impl MoleculeImager {
 
 /// `frame` viewed under `topology`, or a topology mismatch of frame
 /// `frame_index` when it is not bound to it.
-fn bound_frame<'a>(
+pub(super) fn bound_frame<'a>(
     topology: &'a Arc<Topology>,
     frame: &'a Geometry,
     frame_index: usize,
@@ -537,7 +543,10 @@ fn bound_frame<'a>(
         .map_err(|_| GeometryError::topology_mismatch(TopologyMismatch::Frame(frame_index)))
 }
 
-fn publish_frame(frame: &mut Geometry, positions: &Positions) -> Result<(), GeometryError> {
+pub(super) fn publish_frame(
+    frame: &mut Geometry,
+    positions: &Positions,
+) -> Result<(), GeometryError> {
     frame
         .set_positions(positions.values())
         .map_err(|error| GeometryError::publication(EditError::invalid_geometry(error)))
