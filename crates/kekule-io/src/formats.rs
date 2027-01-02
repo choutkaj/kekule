@@ -1,6 +1,4 @@
-//! What structure readers share: the options and reports of the readers that
-//! interpret macromolecular sources. Format detection, which knows the native
-//! format too, is `kekule-native`'s (`kekule::formats::detect_structure_format`).
+//! Options and reports shared by the mmCIF and PDB readers.
 //!
 //! # Interpretation options and reports
 //!
@@ -21,6 +19,11 @@
 //!
 //! What the source states beyond the structure, such as its crystal and
 //! assemblies, is its [`provenance`](crate::provenance).
+//!
+//! Detecting a file's format, and reading or writing a structure file by its
+//! name, also cover the native format, so they are in `kekule-native`
+//! (`kekule::formats::detect_structure_format`, `read_structure` and
+//! `write_structure`).
 
 pub(crate) mod macromolecular;
 pub(crate) mod residue_bonds;

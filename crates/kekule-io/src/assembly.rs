@@ -1,4 +1,4 @@
-//! Biological assemblies and the structures they make.
+//! Biological assembly definitions, as mmCIF and PDB files state them.
 //!
 //! An assembly is copies of chains, each placed by an operation: one stated
 //! operator, or the product of several (`(1-60)(61-88)`), such as a virus

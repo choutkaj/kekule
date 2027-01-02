@@ -1,4 +1,5 @@
-//! Format detection: which structure format a file holds.
+//! Detecting a structure file's format, and reading or writing one in a single
+//! call.
 //!
 //! [`detect_structure_format`] names the [`StructureFormat`] of a file or of
 //! pasted text from its name and its first bytes, so a host picks the format
