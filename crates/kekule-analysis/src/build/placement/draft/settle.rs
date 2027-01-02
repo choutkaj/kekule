@@ -103,53 +103,16 @@ struct HydrogenPlan {
 type Moves = BTreeMap<AtomIndex, Point3>;
 
 impl Placement<'_> {
-    /// Settles each distinct atom in `atoms` after an edit changed its
-    /// element, charge, or bonds, as a builder does:
+    /// Settles each distinct atom in `atoms` after an edit changed its element,
+    /// charge, or bonds: gives it its builder hydrogen count, turns its other
+    /// neighbors to the angles of its shape, and moves its hydrogens to the
+    /// free sites.
     ///
-    /// - It takes its builder hydrogen count from its element, charge, and
-    ///   the bond orders to its other neighbors
-    ///   ([`builder_hydrogen_count`](crate::build::placement::builder_hydrogen_count)),
-    ///   not from the hydrogens it has: methane charged +1 loses one.
-    ///   Hydrogens are added or deleted to reach it, those that stay keep
-    ///   their identity, and none stays implicit. Outside the builder's
-    ///   states the valence model gives the count from the same bonds.
-    /// - When it has two other neighbors whose angle is more than 5° off the
-    ///   one of its shape (180° linear, 120° trigonal, 109.47° tetrahedral),
-    ///   the smaller side of the two, by atoms, turns about it to that angle:
-    ///   a carbon made sp is straight, and a straight one made sp² or sp³
-    ///   bends in a deterministic plane. When both sides lie in a ring with
-    ///   it, nothing turns, and the entry reports it.
-    /// - When an s- or p-block atom has three or more other neighbors, or
-    ///   two on a trigonal bipyramid or an octahedron, its whole shape fits
-    ///   them, its lone pairs on their own sites (equatorial on a trigonal
-    ///   bipyramid, trans on an octahedron). The neighbor of the largest
-    ///   side, by atoms, stays, and each other neighbor more than 5° off its
-    ///   site turns onto it with its side. Neighbors whose sides lie in a
-    ///   ring with it stay, and when one is off its site the entry reports
-    ///   it; the other neighbors then turn to within 1° of the directions
-    ///   clearest of the held ones, of each other, and of the hydrogens and
-    ///   lone pairs.
-    /// - All its hydrogens move to the free sites of its shape
-    ///   ([`placement`](crate::build::placement)), at the element pair's
-    ///   bond length, from its other neighbors and lone pairs alone.
-    ///   No hydrogen comes nearer another neighbor or hydrogen than the
-    ///   shape's smallest angle (90° on a trigonal bipyramid or an
-    ///   octahedron) less 5°. When its sites would, as beside neighbors a
-    ///   ring holds off them, the hydrogens move with the lone pairs to the
-    ///   directions clearest of the neighbors and of each other, and past
-    ///   what the lone pairs leave, of the neighbors alone; a ring may hold
-    ///   the neighbors where no direction keeps that angle, and the
-    ///   hydrogens then take the clearest there are. Three neighbors a ring
-    ///   holds in a plane leave a hydrogen normal to it, and two leave two
-    ///   hydrogens mirrored about it.
-    /// - At a stored stereocenter, neighbors drawn flat turn, and its
-    ///   hydrogen goes, the way the stored configuration requires; a
-    ///   configuration the atoms already contradict is left as it is.
-    ///
-    /// The hydrogens of an atom are explicit hydrogens singly bonded to it
-    /// alone; a hydrogen that is another atom's is left to it. New hydrogens
-    /// join their atom's residue under the next free names. No other atom
-    /// moves, and bond lengths stay; [`Self::settle_bonds`] sets them.
+    /// All its hydrogens become explicit, and new ones join its residue under
+    /// the next free names. Only these hydrogens and the smaller sides of its
+    /// neighbors move; bond lengths stay, and [`Self::settle_bonds`] sets them.
+    /// The [module documentation](crate::build::placement#settling-atoms) gives
+    /// the rules.
     ///
     /// # Errors
     ///

@@ -5,11 +5,11 @@
 //! The keyword grammar follows VMD, PyMOL and MDAnalysis where they agree:
 //! `and`, `or`, `not`, parentheses, value lists (`resname ALA GLY`), ranges
 //! (`resid 10-50`), comparisons (`bfactor > 50`), quoted values, `within`
-//! distances in ångströms unless a unit follows, expansion (`byres`,
-//! `bychain`, `bymolecule`, `bonded to`), and macros such as `protein`,
-//! `water`, `ligand`, `backbone`, and `sidechain`. Chain, residue, and atom
-//! identifiers are author identifiers, falling back to label identifiers;
-//! `label_*` terms match label identifiers only. The full grammar is in
+//! distances in ångströms unless a unit follows, expansion (`byres`, `bychain`,
+//! `bymolecule`, `bonded to`), and macros such as `protein`, `water`, `ligand`,
+//! `backbone`, and `sidechain`. Chain, residue, and atom identifiers are author
+//! identifiers, falling back to label identifiers; `label_name`, `label_resid`
+//! and `label_chain` match label identifiers only. The full grammar is in
 //! `docs/selection-language.md`.
 //!
 //! [`select::parse`](crate::select::parse) returns a
@@ -19,9 +19,10 @@
 //! evaluates topology terms against a topology;
 //! [`select::SelectionExpr::evaluate_structure`](crate::select::SelectionExpr::evaluate_structure)
 //! also evaluates spatial and site terms against a structure, geometry, or
-//! trajectory frame. Chemistry terms read the perception the options supply and
-//! never perceive. Applications add `#...`, `$name`, and keyword terms through
-//! a [`select::SelectionResolver`](crate::select::SelectionResolver), which may
+//! trajectory frame. Chemistry terms read the perception the options supply;
+//! [`select::atoms`](crate::select::atoms) perceives the topology itself when a
+//! term needs it. Applications add `#...`, `$name`, and keyword terms through a
+//! [`select::SelectionResolver`](crate::select::SelectionResolver), which may
 //! answer spatial references with another object's points and add such points
 //! to any `within` reference, as in `within 5 of ligand`.
 //!

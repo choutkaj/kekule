@@ -197,12 +197,11 @@ impl<'a> XyzSource<'a> {
 
     /// This source read with `perception`.
     ///
-    /// A perception of the source's topology that inferred hydrogen counts
-    /// are read from, so that [`WriteOmission::ImplicitHydrogens`] counts
-    /// only the atoms that have hydrogens. Without one an
-    /// inferred count is unknown and every atom with one is counted. The
-    /// text written is the same either way. Writing fails when it was
-    /// computed for another topology layout.
+    /// Inferred hydrogen counts are then read from it, so that
+    /// [`WriteOmission::ImplicitHydrogens`] counts only the atoms that have
+    /// hydrogens. Without one an inferred count is unknown and every atom with
+    /// one is counted. The text written is the same either way. Writing fails
+    /// when it was computed for another topology layout.
     ///
     /// ```
     /// use kekule::diagnostics::WriteOmission;

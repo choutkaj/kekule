@@ -80,7 +80,9 @@ pub fn parse_reader_with(
 /// output gives the same atoms in the same order, and residues in the order of
 /// their first atoms;
 /// [`Topology::in_hierarchy_order`](kekule_core::topology::Topology::in_hierarchy_order)
-/// puts the atoms in chain order first. Identity comes from the hierarchy:
+/// puts the atoms in chain order first. [Which bonds are
+/// listed](crate::pdb#written-bonds) is in the module documentation. Identity
+/// comes from the hierarchy:
 /// - author chain, residue, and atom identifiers, falling back to label
 ///   identifiers;
 /// - residues of protein and nucleic-acid molecules with an amino-acid or
@@ -100,30 +102,6 @@ pub fn parse_reader_with(
 /// in residues where a reader would derive another charge without a stated
 /// `0`, such as a lysine `NZ` its template charges. A representable
 /// periodic cell is a `CRYST1` record in space group P 1.
-///
-/// `CONECT` lists every bond a reader could not derive, each from both
-/// atoms and once per step of bond order:
-/// - bonds within `HETATM` residues other than water, and within residues
-///   the bundled
-///   [`ComponentLibrary`](crate::components::ComponentLibrary) does not
-///   cover;
-/// - bonds between residues other than the linkage of standard residues
-///   adjacent in one chain, such as disulfides and ligand attachments, and
-///   linkage stretched beyond bonding distance in some geometry.
-///
-/// Readers take a listing between a metal and a non-metal of different
-/// residues for coordination, and any other listing for a covalent bond,
-/// except that a metal bond within one residue reads as covalent or dative
-/// by its non-metal's other bonds; such a bond is listed only when that
-/// reading gives its order back.
-///
-/// Metal coordination between residues is no bond of the structure but a
-/// record of its provenance
-/// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)),
-/// written as `LINK` records when the source has provenance
-/// ([`PdbSource::with_provenance`]). Records the entry cannot state are
-/// counted as
-/// [`WriteOmission::Coordination`](kekule_core::diagnostics::WriteOmission::Coordination).
 ///
 /// # Errors
 ///

@@ -428,22 +428,22 @@ impl IndexedFileTrajectoryReader {
     /// resume where they stopped and continue into the new frames, and
     /// [`Self::to_frame_index`] then exports them too.
     ///
-    /// A refresh reads the file the path names when it runs: a file moved
-    /// to the path in place of the one read so far is read from then on
-    /// when it begins with the indexed bytes, as a copy of the file grown
-    /// further does. The refresh checks, scans, and fingerprints that one
-    /// file, so the index and its fingerprint always describe the same bytes.
-    /// Every reader that shares the reader's file reads it from then on,
-    /// those of a [`StructureSet`] and its clones included.
+    /// A refresh reads the file the path names when it runs: a file moved to
+    /// the path in place of the one read so far is read from then on when it
+    /// begins with the indexed bytes, as a copy of the file grown further does.
+    /// The refresh checks, scans, and fingerprints that one file, so the index
+    /// and its fingerprint always describe the same bytes. Every reader that
+    /// shares the reader's file reads it from then on, those of an
+    /// [`IndexedTrajectory`](crate::IndexedTrajectory) and its clones included.
     ///
     /// # Errors
     ///
     /// Returns [`TrajectoryIoErrorKind::IndexMismatch`] when the indexed bytes
-    /// changed, including while the new frames were read, the decoding error
-    /// of the first invalid new frame,
-    /// [`TrajectoryIoErrorKind::LimitExceeded`] when the index outgrows the
-    /// limits, [`TrajectoryIoErrorKind::Io`] when the file cannot be read,
-    /// and [`TrajectoryIoErrorKind::Released`] while a set over the file has
+    /// changed, including while the new frames were read, the decoding error of
+    /// the first invalid new frame, [`TrajectoryIoErrorKind::LimitExceeded`]
+    /// when the index outgrows the limits, [`TrajectoryIoErrorKind::Io`] when
+    /// the file cannot be read, and [`TrajectoryIoErrorKind::Released`] while
+    /// an [`IndexedTrajectory`](crate::IndexedTrajectory) over the file has
     /// released it. Failure changes nothing: the reader keeps its frames and
     /// the file it read them from, and can be refreshed again. A file whose
     /// indexed bytes changed, such as a truncated or rewritten one, never

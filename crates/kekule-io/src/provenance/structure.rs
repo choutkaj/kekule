@@ -15,8 +15,8 @@ use super::{AtomProvenance, EntityKind, PolymerEntity, SymmetryLink};
 ///
 /// It holds facts of the source, not how well reading went; the
 /// [`StructureInterpretationReport`](crate::formats::StructureInterpretationReport)
-/// holds that. Writers state it again, the `kekule::native` stores it, and
-/// [`Self::follow_edit`] keeps it for an edited structure.
+/// holds that. Writers state it again, the native format (`kekule::native`)
+/// stores it, and [`Self::follow_edit`] keeps it for an edited structure.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StructureProvenance {
     #[doc(hidden)]

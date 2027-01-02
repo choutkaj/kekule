@@ -88,7 +88,7 @@ pub struct CoordinateStereoMaterializationReport {
 ///   when represented stereo fails stereo validation.
 /// - The errors of
 ///   [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates)
-///   when perceiving a temporary copy or detecting candidates fails.
+///   when perceiving the topology or detecting candidates fails.
 pub fn infer_coordinate_stereo(
     mol: &Topology,
     positions: &Positions,

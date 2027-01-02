@@ -334,13 +334,13 @@ pub enum AtomPredicate {
     Isotope(u16),
     /// The formal charge (`+n`, `-n`).
     FormalCharge(i8),
-    /// Perceived aromatic membership (`a`, `A`). Requires installed
+    /// Perceived aromatic membership (`a`, `A`). Requires perceived
     /// aromaticity.
     Aromatic(bool),
     /// The number of graph neighbors (`D`), including explicit hydrogens.
     Degree(u8),
-    /// Graph neighbors plus all implicit hydrogens (`X`).
-    /// Requires installed valence perception.
+    /// Graph neighbors plus all implicit hydrogens (`X`). Requires perceived
+    /// valence perception.
     TotalConnectivity(u8),
     /// Explicit graph hydrogen neighbors plus all implicit hydrogens (`H`).
     TotalHydrogens(u8),
@@ -358,10 +358,10 @@ pub enum AtomPredicate {
     /// `true` denotes the frame orientation, `false` its inverse.
     Tetrahedral(bool),
     /// Membership in any ring (`R` or `r` without a count; `R0` or `r0` for
-    /// `false`). Requires installed ring membership.
+    /// `false`). Requires perceived ring membership.
     RingMembership(bool),
     /// Incident bonds belonging to any cycle (`x`), independent of ring basis.
-    /// Requires installed ring membership.
+    /// Requires perceived ring membership.
     RingBondCount(u8),
     /// The number of graph neighbors that are neither carbon nor hydrogen
     /// (`z`, an RDKit extension).
@@ -379,7 +379,7 @@ pub enum BondPredicate {
     Order(BondOrder),
     /// Matches perceived aromatic bond membership.
     Aromatic(bool),
-    /// Membership in any ring (`@`). Requires installed ring membership.
+    /// Membership in any ring (`@`). Requires perceived ring membership.
     RingMembership(bool),
 }
 

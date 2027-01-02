@@ -15,9 +15,8 @@ pub use sequence::SequenceCorrespondence;
 /// Ordered, one-to-one atom pairs for comparing two topology layouts.
 ///
 /// Pairs associate moving atoms with reference atoms. They may cover a subset
-/// of either side and keep caller order, which weights follow. This is a
-/// geometric correspondence, not chemical equivalence or a mapping for
-/// transferring topology or annotations.
+/// of either side and keep caller order, which weights follow. The pairs say
+/// which positions to compare, not that the atoms are chemically equivalent.
 ///
 /// Pairs come from the caller ([`Self::from_pairs`]), from atom order when
 /// both sides have one layout ([`Self::from_same_layout`]), from equal
@@ -25,9 +24,8 @@ pub use sequence::SequenceCorrespondence;
 /// ([`Self::from_labels`]), or from aligned chain sequences and atom names
 /// ([`Self::from_sequence`]).
 ///
-/// Reuse it across structures or frames sharing its two topology layouts.
-/// After an operation publishes a new topology (perception included), build a
-/// new correspondence for it.
+/// Reuse it for every structure or frame of the two topology layouts. An edited
+/// topology has a new layout and needs a new correspondence.
 #[derive(Debug, Clone)]
 pub struct AtomCorrespondence {
     moving: Arc<Topology>,
@@ -108,9 +106,8 @@ impl AtomCorrespondence {
     /// ([`Topology::shares_layout`]) or are equal: the same atoms, bonds,
     /// stereo, and hierarchy, in order.
     ///
-    /// Suits independent imports of one record. It does not infer
-    /// isomorphism, reorder atoms, or resolve symmetry. Perception, properties
-    /// and coordinates do not affect layout matching.
+    /// This suits two reads of one record. Atoms are not reordered, and
+    /// properties and coordinates are not compared.
     ///
     /// # Errors
     ///

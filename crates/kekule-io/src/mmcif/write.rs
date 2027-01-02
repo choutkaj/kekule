@@ -263,57 +263,16 @@ impl MmcifEntityClassifications {
 /// [`MmcifWriteOptions::block_name`] unless [`Self::with_block_name`] names
 /// it.
 ///
-/// The writer states only the bonds its reader cannot derive, and a
-/// residue's bonds whole or not at all. A reader applies a residue's
-/// template whatever `_struct_conn` states, keeping stated bonds and orders
-/// the template does not give, so a residue that lacks a template bond
-/// cannot be written as it is
+/// The [module documentation](crate::mmcif#written-entities-and-chains) states
+/// how the topology becomes entities, asyms and chains.
+///
+/// The writer states only the bonds its reader cannot derive, and a residue's
+/// bonds whole or not at all. A reader applies a residue's template whatever
+/// `_struct_conn` states, keeping stated bonds and orders the template does not
+/// give, so a residue that lacks a template bond cannot be written as it is
 /// ([`MmcifWriteErrorKind::DictionaryBondMissing`]). Coordination between
 /// residues is no bond: [`MmcifEntities::Provenance`] writes the provenance's
 /// records as `metalc` rows, and a block without provenance has none.
-///
-/// Entity kinds follow canonical classification, not the hierarchy alone.
-/// Only the monomers of a chain's sequence are polymer residues, and only
-/// their rows state a place (`label_seq_id`): residues that state their
-/// place, amino acids and nucleotides, and, in a chain where no residue
-/// states a place, residues a monomer's backbone atom bonds. Residues that
-/// state their places and bond each other are polymer residues in a
-/// molecule of any class, as the D-amino acids of a D-peptide are. A ligand
-/// a polymer holds by a bond is a non-polymer; saccharides bonded to each
-/// other are a glycan, branched when it has several residues, with or
-/// without a PDB reader's provenance.
-///
-/// Every entity instance is an asym of its own: each polymer of a chain, each
-/// glycan, each non-polymer residue, and a chain's waters together, split where
-/// author numbers repeat. Residues whose atoms the provenance gives a
-/// `label_asym_id` stay the asym the source names; a residue an edit added is
-/// an instance by the same rules, joining that asym only as part of its
-/// molecule, its sequence, or its water. A residue of a polymer residue class
-/// that states its place and that a chain break leaves alone stays in its
-/// chain's polymer asym. Asyms of one component are one non-polymer entity,
-/// however much of it they model; for a placeholder component such as `LIG` or
-/// `UNL`, only asyms of one chemistry (atoms, charges, hydrogens, and bonds)
-/// are. All waters are one entity; each polymer and branched asym is an entity
-/// of its own.
-///
-/// Every hierarchy chain has asyms of its own, even when chains share a
-/// label, as the copies
-/// [`TopologyEditor::append`](kekule_core::topology::TopologyEditor::append)
-/// appends do. The first chain with a label keeps it as its asym ID and each
-/// later one takes it with a copy serial, `A-2`, `A-3`, and so on; a chain
-/// without a label takes the first of `A`, `B`, and so on that no chain or
-/// asym uses. A chain's first asym takes the chain's asym ID, and each later
-/// one the ID with a serial, `A_2`, `A_3`, and so on, skipping IDs in use.
-/// `auth_asym_id` keeps the author chain name; all asyms of a chain without
-/// one take the chain's asym ID, with a serial, `A-2`, `A-3`, where another
-/// chain states that ID, so chains never share a name they did not share.
-///
-/// Reading the block back gives one chain per asym, labeled with its asym ID,
-/// and the same atoms in the same order, with the same residues and bonds
-/// ([`write`](crate::mmcif::write) says which may come back in another order);
-/// the chains under one author name hold the residues of the source chains
-/// under that name. The source hierarchy keeps its labels as appended; only the
-/// written asym IDs tell its chains apart.
 #[derive(Debug, Clone, Copy)]
 pub struct MmcifBlockSource<'a> {
     content: BlockContent<'a>,
@@ -397,11 +356,11 @@ impl<'a> MmcifBlockSource<'a> {
         Ok(())
     }
 
-    /// This source with entity semantics.
+    /// This source with its entities stated by `entities`.
     ///
-    /// The entity semantics of the block's `_entity` and `_struct_asym`
-    /// rows; [`MmcifEntities::Canonical`] for a source made by
-    /// [`Self::structure`] or [`Self::structure_set`].
+    /// They give the block's `_entity` and `_struct_asym` rows. The default is
+    /// [`MmcifEntities::Canonical`] for a source made by [`Self::structure`] or
+    /// [`Self::structure_set`].
     #[must_use]
     pub const fn with_entities(mut self, entities: MmcifEntities<'a>) -> Self {
         self.entities = entities;
@@ -410,11 +369,11 @@ impl<'a> MmcifBlockSource<'a> {
 
     /// This source read with `perception`.
     ///
-    /// The perception whose aromaticity gives the
-    /// `_chem_comp_bond.pdbx_aromatic_flag` of the component tables the
-    /// block states. Without one, or when it has no aromaticity, the flag is
-    /// `?`. Writing fails, with a [`TopologyMismatch::Perception`] source,
-    /// when it was computed for another topology layout.
+    /// Its aromaticity gives the `_chem_comp_bond.pdbx_aromatic_flag` of the
+    /// component tables the block states. Without one, or when it has no
+    /// aromaticity, the flag is `?`. Writing fails, with a
+    /// [`TopologyMismatch::Perception`] source, when it was computed for
+    /// another topology layout.
     #[must_use]
     pub const fn with_perception(mut self, perception: &'a Perception) -> Self {
         self.perception = Some(perception);
@@ -423,10 +382,9 @@ impl<'a> MmcifBlockSource<'a> {
 
     /// This source as a block of this name.
     ///
-    /// The name of this block, after `data_`, overriding
-    /// [`MmcifWriteOptions::block_name`] and its numbering. Reading the file
-    /// back gives the name as
-    /// [`MmcifBlock::name`](crate::mmcif::MmcifBlock::name).
+    /// The name follows `data_` and replaces that of
+    /// [`MmcifWriteOptions::block_name`]. Reading the file back gives the name
+    /// as [`MmcifBlock::name`](crate::mmcif::MmcifBlock::name).
     ///
     /// Blocks of one write must have different names, compared
     /// case-insensitively, including the names the options give unnamed

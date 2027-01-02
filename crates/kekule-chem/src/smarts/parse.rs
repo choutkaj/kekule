@@ -133,33 +133,15 @@ fn limit_error(
     .exceeding(exceeded)
 }
 
-/// Parses one SMARTS pattern into a syntax-independent [`QueryGraph`].
+/// Parses one SMARTS pattern into a [`QueryGraph`].
 ///
 /// Uses the default options; [`parse_with()`] takes others.
 ///
-/// The options bound the input and the parsed query;
-/// [`SmartsParseOptions::default`] suits ordinary patterns. Parsing does not
-/// match a target or run chemical perception. `X` counts all connections,
-/// including declared and inferred hydrogens, and defaults to one. `xN` counts
-/// incident cyclic bonds; bare `x` means any ring membership. Matching these
-/// requires installed valence and ring perception, respectively. Neither
-/// predicate selects or counts a ring basis. Single and double bond types
-/// exclude perceived aromatic bonds. Aromatic bond types require aromatic
-/// membership on a localized single or double bond; higher orders retain their
-/// own type. Matching single, double, or aromatic SMARTS bond types requires
-/// installed aromaticity. A programmatic [`BondPredicate::Order`] alone only
-/// inspects represented order.
-///
-/// Tetrahedral `@`, `@@`, `@TH1`, and `@TH2` and paired `/`/`\\` bond
-/// directions retain their Boolean context and compare represented carrier order
-/// under a complete atom mapping, without CIP assignment. An isolated direction
-/// adds no stereo relationship. Unspecified and non-tetrahedral stereo syntax
-/// remain unsupported. Boolean stereo is evaluated literally; this intentionally
-/// differs from RDKit's handling of some negations and alternatives.
-/// An optional separated CX extension supports tetrahedral `a`, `oN`, `&N`
-/// groups and the `r` flag, with zero-based query atom indices. Other CX fields
-/// are rejected. Enhanced groups compare correlated configurations during matching.
-/// See the crate's SMARTS capability matrix for the complete dialect contract.
+/// Parsing neither perceives nor matches anything; a
+/// [`PreparedTarget`](crate::substructure::PreparedTarget) matches the query.
+/// An optional CXSMARTS extension may state enhanced stereo groups. The
+/// [`query`](crate::query) module states the dialect: every supported
+/// primitive, what each needs perceived, and where it departs from RDKit.
 ///
 /// # Errors
 ///

@@ -201,9 +201,10 @@ pub struct NaglCharges {
 }
 /// Native CPU inference for a supported NAGL model configuration.
 ///
-/// Load the data-only bundle produced by `tools/openff/export_model.py`.
-/// Chemistry preparation, features, network operations and tensor dimensions are
-/// validated before use. No Python, PyTorch or network is used by this loader.
+/// Loads the data-only bundle produced by `tools/openff/export_model.py`.
+/// Chemistry preparation, features, network operations and tensor dimensions
+/// are validated before use. No Python, PyTorch or network is used by this
+/// loader.
 #[derive(Debug)]
 pub struct NaglModel {
     identity: ModelIdentity,
@@ -216,8 +217,9 @@ pub struct NaglModel {
     forbidden: Vec<QueryGraph>,
 }
 impl NaglModel {
-    /// Load a schema-2 bundle, or the original checksum-pinned schema-1 Ash bundle.
-    /// Unsupported configurations fail explicitly; no fallback model is selected.
+    /// Loads a model bundle from a directory: one of schema 2, or the original
+    /// Ash bundle of schema 1. Unsupported configurations fail explicitly; no
+    /// fallback model is selected.
     ///
     /// # Errors
     ///

@@ -542,10 +542,10 @@ enum MolfileFinding {
         /// Its valence: bond orders and radical electrons.
         valence: u8,
     },
-    /// A wedge, hash, or wavy bond marks stereo at an atom that kekule
-    /// cannot represent, such as an octahedral metal center or a phosphine
-    /// bound to a metal by a coordination bond. The mark is dropped, so the
-    /// stereo is lost; the source document keeps it.
+    /// A wedge, hash, or wavy bond marks stereo at an atom that Kekule cannot
+    /// represent, such as an octahedral metal center or a phosphine bound to a
+    /// metal by a coordination bond. The mark is dropped, so the stereo is
+    /// lost; the source document keeps it.
     UnrepresentableStereo {
         /// The marked atom.
         atom: AtomIndex,

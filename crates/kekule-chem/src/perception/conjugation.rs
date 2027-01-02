@@ -16,7 +16,8 @@ use kekule_core::topology::BondIndex;
 use kekule_core::topology::Topology;
 use std::collections::BTreeSet;
 
-/// Installs RDKit-like conjugation without altering represented chemistry or CIP.
+/// Perceives which bonds are conjugated, as RDKit does, and stores it in
+/// `perception`. Its CIP descriptors are kept.
 ///
 /// Requires aromaticity and known implicit hydrogen counts. All aromatic bonds
 /// are conjugated; additional flags follow RDKit's local electronic rules,
@@ -29,7 +30,7 @@ use std::collections::BTreeSet;
 /// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
 /// when `perception` was computed for another topology layout,
 /// [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception)
-/// when aromaticity is not installed, and
+/// when aromaticity has not been perceived, and
 /// [`ChemistryErrorKind::UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount)
 /// for the first atom whose implicit hydrogen count is unknown.
 pub fn perceive_conjugation(
@@ -106,7 +107,7 @@ pub fn perceive_conjugation(
     Ok(())
 }
 
-/// Installed bond conjugation, by RDKit 2026.03.3 bond-conjugation rules.
+/// The conjugated bonds of a topology, by the rules of RDKit 2026.03.3.
 /// Aromatic bonds are also conjugated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConjugationPerception {

@@ -1,10 +1,8 @@
 //! Expert valence perception for canonical represented chemistry.
 //!
-//! The RDKit-like model derives the inferred contribution to implicit H
-//! from ordinary localized bond orders and represented atom state. It does
-//! not require installed ring or aromaticity perception. Source aromatic
-//! bonds are localized during format interpretation before this layer is
-//! reached.
+//! The RDKit-like model infers the implicit hydrogens of an atom from its
+//! localized bond orders, charge and radical electrons. It needs no ring or
+//! aromaticity perception: reading a file already localizes aromatic bonds.
 mod open_valence;
 use crate::diagnostics::ChemistryError;
 use crate::perception::Perception;
@@ -38,15 +36,14 @@ impl ValenceOptions {
     }
 }
 
-/// Installs inferred-hydrogen assignments from localized bonds and represented
-/// atom state using the valence rules of [`ValenceOptions::model`].
+/// Infers the implicit hydrogens of every atom by the rules of
+/// [`ValenceOptions::model`] and stores them in `perception`.
 ///
 /// The default options apply strict validation. With
 /// [`ValenceValidation::Permissive`], RDKit's permissive property-cache rules
-/// assign zero additional hydrogens to excess occupancy. Success replaces
-/// the perception's valence and clears its dependent aromaticity and CIP
-/// assignments while keeping its rings. Failure leaves `perception`
-/// unchanged. Neither outcome changes the topology.
+/// assign zero additional hydrogens to excess occupancy. Success keeps the
+/// rings of `perception` and clears its aromaticity and CIP descriptors, which
+/// depend on the hydrogens. On failure, `perception` is unchanged.
 ///
 /// # Errors
 ///
@@ -385,7 +382,7 @@ pub enum ValenceValidation {
     Permissive,
 }
 
-/// Installed valence: the inferred implicit-hydrogen counts.
+/// Perceived valence: the inferred implicit-hydrogen counts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValencePerception {
     pub(crate) inferred_hydrogens: BTreeMap<AtomIndex, u8>,
@@ -401,7 +398,7 @@ impl ValencePerception {
         self.inferred_hydrogens.get(&atom).copied()
     }
 
-    /// Iterates every installed inferred-hydrogen assignment.
+    /// Every atom with its inferred count, in atom order.
     pub fn inferred_hydrogens(
         &self,
     ) -> impl ExactSizeIterator<Item = (AtomIndex, u8)> + DoubleEndedIterator + '_ {

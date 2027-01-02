@@ -27,10 +27,9 @@ pub use multi_topology::{MultiTopologyIter, MultiTopologySet};
 /// [`MultiTopologySet`].
 ///
 /// Geometries are checked against the shared topology on insertion, so they
-/// read as [`StructureView`]s without further checks. Editing them never reorders
-/// them, so geometry indices held elsewhere stay valid. Each geometry's state
-/// is shared storage (see [`Geometry`]), so cloning a set copies no
-/// coordinates, and [`Self::select`] shares the selected geometries.
+/// read as [`StructureView`]s without further checks. Editing them never
+/// reorders them, so geometry indices held elsewhere stay valid. Clones, and
+/// the sets [`Self::select`] gives, share the coordinates.
 ///
 /// ```
 /// use kekule::structure::{Geometry, Positions, StructureSet};
@@ -76,8 +75,11 @@ impl StructureSet {
         }
     }
 
-    /// Validates and collects each geometry in order. Fails on the first
-    /// invalid geometry.
+    /// A set of `geometries`, in order.
+    ///
+    /// # Errors
+    ///
+    /// That of [`Self::push`] for the first geometry it refuses.
     pub fn from_geometries(
         topology: impl Into<Arc<Topology>>,
         geometries: impl IntoIterator<Item = Geometry>,
@@ -262,8 +264,13 @@ impl StructureSet {
         Ok(self.geometries.len() - 1)
     }
 
-    /// Validates and replaces one geometry, returning the previous one. The
-    /// index is checked first; failure leaves the set unchanged.
+    /// Replaces one geometry and returns the previous one.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// when the set has no geometry `index`, and the errors of [`Self::push`].
+    /// The set is then unchanged.
     pub fn replace(&mut self, index: usize, geometry: Geometry) -> Result<Geometry, EditError> {
         self.check_index(index)?;
         self.check_atom_count(&geometry)?;
@@ -274,7 +281,12 @@ impl StructureSet {
         Ok(std::mem::replace(&mut self.geometries[index], geometry))
     }
 
-    /// Removes and returns one geometry, shifting later geometries down.
+    /// Removes and returns one geometry; later geometries move down by one.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// when the set has no geometry `index`.
     pub fn remove(&mut self, index: usize) -> Result<Geometry, EditError> {
         self.check_index(index)?;
         let removed = self.geometries.remove(index);
@@ -282,8 +294,15 @@ impl StructureSet {
         Ok(removed)
     }
 
-    /// Replaces the positions of every geometry transactionally, in order.
-    /// Other state is kept, and no replaced positions are copied.
+    /// Replaces the positions of every geometry, in order, keeping its other
+    /// state.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// for another number of position arrays than geometries, and
+    /// [`EditErrorKind::InvalidGeometry`](crate::diagnostics::EditErrorKind::InvalidGeometry)
+    /// for an array without one position per atom. The set is then unchanged.
     pub fn replace_positions(
         &mut self,
         positions: impl IntoIterator<Item = Positions>,
@@ -309,10 +328,15 @@ impl StructureSet {
         Ok(())
     }
 
-    /// Copies geometries in the requested order, sharing the topology and each
-    /// geometry's state. Ranges and strides can be written as
-    /// `(start..end).step_by(stride)`; duplicates and reordering are
-    /// allowed. Set properties are kept.
+    /// The geometries `indices`, in that order, with the set properties; an
+    /// index may repeat. Strides can be written as
+    /// `(start..end).step_by(stride)`. The result shares the topology and the
+    /// coordinates.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// for the first index past the last geometry.
     pub fn select(&self, indices: impl IntoIterator<Item = usize>) -> Result<Self, EditError> {
         let geometries = indices
             .into_iter()
@@ -333,10 +357,14 @@ impl StructureSet {
         })
     }
 
-    /// Publishes one induced topology subset and projects every geometry onto
-    /// it, keeping each geometry's own fields: its time, step, and own
-    /// properties, and the rows of the kept atoms. Set properties are
-    /// dropped.
+    /// This set on the subset of its topology that [`Topology::subset`] makes
+    /// of `selection`. Each geometry keeps its time, step, own properties, and
+    /// the rows of the kept atoms; the set properties are dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::Subset`](crate::diagnostics::EditErrorKind::Subset),
+    /// with the error of [`Topology::subset`] as its source.
     pub fn subset(&self, selection: &AtomSelection) -> Result<Self, EditError> {
         let (topology, map) = self.topology.subset(selection).map_err(EditError::subset)?;
         let geometries = self

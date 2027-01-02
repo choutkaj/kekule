@@ -11,16 +11,13 @@ are marked **Breaking:**.
 
 This release rebuilds the structure layer around one word per concept: a
 `Topology`, a `Geometry`, a `Structure` of one geometry, and a `StructureSet`
-of many, with optional log weights and a `Clustering` of its geometries
-beside it.
-The library is five crates under the `kekule` umbrella, and `kekule-traj`
-builds on the public API of `kekule-core`, `kekule-chem` and `kekule-io`
-alone. Structure
-sets read lazily from trajectory files, including files still being
-written. It adds a native binary format, a selection language, a PDB
-writer, XYZ interpretation, builder geometry, non-covalent interactions,
-sequences and assemblies, and analyses that run on rayon with the
-`parallel` feature. Error
+of many, with optional log weights and a `Clustering` of its geometries beside
+it. The library is five crates under the `kekule` umbrella, and `kekule-traj`
+builds on the public API of `kekule-core`, `kekule-chem` and `kekule-io` alone.
+Trajectory files read lazily by frame, including files still being written. It
+adds a native binary format, a selection language, a PDB writer, XYZ
+interpretation, builder geometry, non-covalent interactions, sequences and
+assemblies, and analyses that run on rayon with the `parallel` feature. Error
 messages are sentences, and breaking changes run through the workspace.
 
 ### Added
@@ -949,6 +946,11 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- The rustdoc of every crate is revised: text that described perception as
+  part of a topology is corrected, missing `# Errors` sections are added, and
+  the long rules of `settle_atoms`, `fuse_fragment`, `atom_hybridizations`,
+  `detect_stereo_candidates`, and the PDB and mmCIF writers are in their
+  module's documentation.
 - **Breaking:** `measure::distance`, `angle` and `dihedral` measure any
   atoms without a connectivity argument: `measure::distance(&structure, a,
   b)`. `distance_with`, `angle_with` and `dihedral_with` take the
@@ -1267,7 +1269,6 @@ messages are sentences, and breaking changes run through the workspace.
   until it moved to `kekule-traj` (see Removed). Readings, texts and writers
   are unchanged; `sdf::read` fails on
   an input of no records or of more than one.
-
 - **Breaking:** Parallel work runs on rayon behind an optional `parallel`
   feature (off by default) of `kekule`, forwarded by `kekule-traj`,
   `kekule-potentials`, `kekule-mm`, `kekule-solvation` and `kekule-nagl`.

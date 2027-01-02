@@ -1,5 +1,4 @@
-//! Atoms, bonds, elements, and the represented and perceived chemistry they
-//! carry.
+//! Atoms, bonds, and elements: the represented chemistry of a topology.
 //!
 //! An [`Atom`] holds element, isotope, formal charge, [`AtomRadical`],
 //! [`ImplicitHydrogens`], and atom map; a [`Bond`] joins two atoms with a

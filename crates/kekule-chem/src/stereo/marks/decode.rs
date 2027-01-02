@@ -1483,11 +1483,11 @@ fn redundant_endpoint_directional_marks(
     marked_carriers.as_slice() == atom_carriers.as_slice()
 }
 
-/// Drops, with a warning, a directional mark without a partner across a
-/// double bond, a wedge that marks no stereo center or axis, as RDKit
-/// ignores them, and a wedge that marks stereo kekule cannot represent;
-/// other unassembled marks are errors. `several_axes` names the wedges next
-/// to more than one candidate axis.
+/// Drops, with a warning, a directional mark without a partner across a double
+/// bond, a wedge that marks no stereo center or axis, as RDKit ignores them,
+/// and a wedge that marks stereo Kekule cannot represent; other unassembled
+/// marks are errors. `several_axes` names the wedges next to more than one
+/// candidate axis.
 fn report_unassembled_source_marks(
     molecule: &Topology,
     source_marks: &[BondMark],
@@ -1658,7 +1658,7 @@ pub enum MarkWarning {
         bond: BondIndex,
     },
     /// The wedge, hash, or wavy mark on `bond` marks stereo at `atom` that
-    /// kekule cannot represent. The mark is dropped, and the stereo is lost.
+    /// Kekule cannot represent. The mark is dropped, and the stereo is lost.
     UnrepresentableWedgeStereo {
         /// The atom whose stereo the mark states.
         atom: AtomIndex,
@@ -1675,7 +1675,7 @@ pub enum MarkWarning {
     },
 }
 
-/// Why kekule cannot represent the stereo a wedge marks.
+/// Why Kekule cannot represent the stereo a wedge marks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UnrepresentableStereoReason {
     /// The atom has a zero-order or dative bond, as a phosphine bound to a

@@ -74,8 +74,8 @@ until `max_tautomers` (1,000) or `max_transforms` (1,000) is reached, which
 `completion()` reports.
 
 Two forms are one tautomer when their canonical SMILES are equal, so symmetric
-positions count once, unless a fixed atom tells them apart. The order is that in
-which they are found; it does not depend on threads, hashing or installed
+positions count once, unless a fixed atom tells them apart. The order is that
+in which they are found; it does not depend on threads, hashing or an earlier
 perception.
 
 **Closed sets.** RDKit applies transforms forward only, and some have no

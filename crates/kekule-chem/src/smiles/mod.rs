@@ -1,4 +1,4 @@
-//! SMILES reading and topology writing.
+//! Reading and writing SMILES.
 //!
 //! [`read()`] reads one record as a topology whose connected components are
 //! its molecules, atoms in source order, without perception.

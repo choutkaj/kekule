@@ -30,7 +30,7 @@ pub enum BondSelectionMode {
 /// # Editing selected bonds
 ///
 /// An edit returns a new topology with a new layout; the selection keeps
-/// referring to its own snapshot.
+/// referring to its own topology.
 ///
 /// ```
 /// use kekule::{smiles, topology::{BondIndex, BondSelection}};
@@ -62,7 +62,7 @@ impl PartialEq for BondSelection {
 impl Eq for BondSelection {}
 
 impl BondSelection {
-    /// An empty selection bound to this exact snapshot.
+    /// An empty selection bound to this topology.
     pub fn empty(topology: impl Into<Arc<Topology>>) -> Self {
         let topology = &topology.into();
         Self {
@@ -133,8 +133,8 @@ impl BondSelection {
     }
 
     /// Selects bonds satisfying a predicate, in order. The predicate sees the
-    /// topology, so it can read endpoints, properties, and installed
-    /// perception; perception is never computed implicitly.
+    /// topology, so it can read endpoints and properties; a closure that needs
+    /// rings or aromaticity borrows a perception.
     pub fn from_predicate(
         topology: impl Into<Arc<Topology>>,
         mut predicate: impl FnMut(&Topology, BondIndex, &Bond) -> bool,
@@ -191,22 +191,32 @@ impl BondSelection {
         }
     }
 
-    /// Selects a bond; returns whether membership changed. Bonds outside the
-    /// topology fail and leave the selection unchanged.
+    /// Selects a bond; returns whether membership changed.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond)
+    /// for a bond outside the topology; the selection is then unchanged.
     pub fn insert(&mut self, bond: BondIndex) -> Result<bool, EditError> {
         let bond = self.check(bond)?;
         Ok(insert_index(&mut self.indices, bond))
     }
 
-    /// Deselects a bond; returns whether membership changed. Bonds outside the
-    /// topology fail and leave the selection unchanged.
+    /// Deselects a bond; returns whether membership changed.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::insert`].
     pub fn remove(&mut self, bond: BondIndex) -> Result<bool, EditError> {
         let bond = self.check(bond)?;
         Ok(remove_index(&mut self.indices, bond))
     }
 
-    /// Toggles a bond and returns its new selected state. Bonds outside the
-    /// topology fail and leave the selection unchanged.
+    /// Toggles a bond and returns whether it is now selected.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::insert`].
     pub fn toggle(&mut self, bond: BondIndex) -> Result<bool, EditError> {
         let bond = self.check(bond)?;
         Ok(toggle_index(&mut self.indices, bond))
@@ -217,34 +227,60 @@ impl BondSelection {
         self.indices.clear();
     }
 
-    /// Combines selections from the exact same topology snapshot.
+    /// The bonds in either selection.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch)
+    /// when the selections belong to different topology layouts, even when one
+    /// is empty.
     pub fn union(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, true, true)
     }
 
-    /// Keeps bonds present in both selections.
+    /// The bonds in both selections.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::union`].
     pub fn intersection(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, false, true, false)
     }
 
-    /// Keeps selected bonds absent from `other`.
+    /// The bonds in this selection that are not in `other`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::union`].
     pub fn difference(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, false, false)
     }
 
-    /// Keeps bonds present in exactly one selection, for group toggling.
+    /// The bonds in exactly one of the two selections, as for toggling a picked
+    /// group.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::union`].
     pub fn symmetric_difference(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, false, true)
     }
 
-    /// Tests whether every selected bond is selected in `other`.
-    /// Snapshot compatibility is checked even for empty selections.
+    /// Whether every selected bond is also selected in `other`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::union`].
     pub fn is_subset(&self, other: &Self) -> Result<bool, EditError> {
         self.ensure_compatible(&other.topology)?;
         Ok(self.indices.iter().all(|index| other.contains(*index)))
     }
 
-    /// Tests whether the selections share no bonds, after checking snapshots.
+    /// Whether the selections share no bonds.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::union`].
     pub fn is_disjoint(&self, other: &Self) -> Result<bool, EditError> {
         self.ensure_compatible(&other.topology)?;
         Ok(self.indices.iter().all(|index| !other.contains(*index)))
@@ -293,12 +329,12 @@ impl BondSelection {
         &self.indices
     }
 
-    /// The topology snapshot this selection is bound to.
+    /// The topology this selection is bound to.
     pub fn topology(&self) -> &Topology {
         &self.topology
     }
 
-    /// Clones the handle to the exact snapshot without copying topology data.
+    /// The same topology as a shared handle, without copying it.
     pub fn shared_topology(&self) -> Arc<Topology> {
         Arc::clone(&self.topology)
     }

@@ -229,11 +229,10 @@ impl<'a> PdbSource<'a> {
 
     /// This source with provenance.
     ///
-    /// The provenance whose metal coordination the entry states as `LINK`
-    /// records: one provenance for a structure, one per geometry for a
-    /// structure set. Without provenance, as for a source made by
-    /// [`Self::structure`] or [`Self::structure_set`], the entry has no
-    /// `LINK` records.
+    /// Its metal coordination is written as `LINK` records. Give one provenance
+    /// for a structure, and one per geometry for a structure set. Without
+    /// provenance, as for a source made by [`Self::structure`] or
+    /// [`Self::structure_set`], the entry has no `LINK` records.
     ///
     /// Each record names both partners as their atom records do, with blank
     /// alternate locations, the identity operator `1555`, and the partners'

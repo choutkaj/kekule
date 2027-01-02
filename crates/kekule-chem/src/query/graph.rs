@@ -173,7 +173,7 @@ impl QueryGraph {
         &self.stereo_groups
     }
 
-    /// A detached builder preserving all query predicates and stereo relationships.
+    /// A builder that starts from this query.
     pub fn to_builder(&self) -> QueryGraphBuilder {
         QueryGraphBuilder {
             atoms: self.atoms.clone(),
@@ -304,7 +304,7 @@ impl QueryGraph {
         )
     }
 
-    /// Neighbors of one query atom, or `None` when `atom` names no atom of
+    /// The neighbors of one query atom, or `None` when `atom` names no atom of
     /// this query.
     pub fn neighbors(&self, atom: QueryAtomId) -> Option<impl Iterator<Item = QueryAtomId> + '_> {
         Some(
@@ -380,7 +380,12 @@ impl QueryGraphBuilder {
         Ok(id)
     }
 
-    /// Sets an optional atom-map label without imposing tagged-projection rules.
+    /// Sets or clears the label of an atom, the `:n` of SMARTS.
+    ///
+    /// # Errors
+    ///
+    /// [`MissingQueryAtom`](ChemistryErrorKind::MissingQueryAtom) when `atom`
+    /// names no atom.
     pub fn set_atom_tag(
         &mut self,
         atom: QueryAtomId,
@@ -391,7 +396,16 @@ impl QueryGraphBuilder {
         Ok(())
     }
 
-    /// Sets the local carrier frame used by Boolean tetrahedral predicates.
+    /// Sets the order of the neighbors that the tetrahedral predicates of an
+    /// atom refer to.
+    ///
+    /// # Errors
+    ///
+    /// [`MissingQueryAtom`](ChemistryErrorKind::MissingQueryAtom) when `atom`
+    /// or a carrier names no atom, and
+    /// [`InvalidQueryStereo`](ChemistryErrorKind::InvalidQueryStereo) when
+    /// `frame` is not a tetrahedral one centered on `atom` over its distinct
+    /// neighbors.
     pub fn set_atom_stereo_frame(
         &mut self,
         atom: QueryAtomId,
@@ -448,8 +462,16 @@ impl QueryGraphBuilder {
         Ok(id)
     }
 
-    /// Adds a checked local stereo constraint after its query bonds exist.
-    /// Later graph additions are revalidated at publication.
+    /// Adds a stereo constraint. Add the bonds it refers to first;
+    /// [`Self::build`] checks it again.
+    ///
+    /// # Errors
+    ///
+    /// [`MissingQueryAtom`](ChemistryErrorKind::MissingQueryAtom) when the
+    /// constraint names no atom, and
+    /// [`InvalidQueryStereo`](ChemistryErrorKind::InvalidQueryStereo) when its
+    /// carriers are not the neighbors it needs or the same site already has a
+    /// constraint.
     pub fn add_stereo_constraint(
         &mut self,
         mut constraint: QueryStereoConstraint,
@@ -514,7 +536,16 @@ impl QueryGraphBuilder {
         Ok(graph)
     }
 
-    /// Adds one enhanced stereo relationship. No member may occur in two groups.
+    /// Adds an enhanced stereo group. Its members need a tetrahedral predicate
+    /// or constraint first.
+    ///
+    /// # Errors
+    ///
+    /// [`MissingQueryAtom`](ChemistryErrorKind::MissingQueryAtom) when a member
+    /// names no atom, and
+    /// [`InvalidQueryStereo`](ChemistryErrorKind::InvalidQueryStereo) when the
+    /// group is empty, repeats a member, or has one that is in another group or
+    /// has no tetrahedral stereo.
     pub fn add_stereo_group(&mut self, mut group: QueryStereoGroup) -> Result<(), ChemistryError> {
         if group.members.is_empty() {
             return Err(invalid_query_stereo(QueryStereoViolation::EmptyGroup));

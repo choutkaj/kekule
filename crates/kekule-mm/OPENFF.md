@@ -138,13 +138,13 @@ NAGL models come from the `kekule-nagl` crate, which this crate does not
 depend on: add `kekule-nagl` to use `NaglModel`, or charge with any other
 `kekule::charges::ChargeModel`.
 
-Call `parameterize(topology, charges)` with a `Topology` or an
-`Arc<Topology>`. Results retain that exact snapshot; each unique molecule is
-assigned once and expanded to every molecule like it. Dense charge and vdW arrays follow
-`topology.atom_indices()` order. Input molecules must already contain all hydrogen
-atoms. The engine neither adds atoms nor changes the input topology or its
-properties. `ForceField`, `NaglModel`, and results are `Send + Sync`, so one
-compiled force field and model can serve concurrent parameterizations.
+Call `parameterize(topology, charges)` with a `Topology` or an `Arc<Topology>`.
+Results keep that topology; each unique molecule is assigned once and expanded
+to every molecule like it. Dense charge and vdW arrays follow
+`topology.atom_indices()` order. Input molecules must already contain all
+hydrogen atoms. The engine neither adds atoms nor changes the input topology or
+its properties. `ForceField`, `NaglModel`, and results are `Send + Sync`, so
+one compiled force field and model can serve concurrent parameterizations.
 `ParameterizedTopology::to_partial_charges()` returns the charges as
 `kekule::charges::PartialCharges`, with `charge_origins()`, one origin per
 molecule: named `openff.library` with a `LibraryCharges` detail and no model

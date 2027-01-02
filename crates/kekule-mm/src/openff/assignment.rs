@@ -283,7 +283,8 @@ impl ForceField {
         assigned.unassigned = unassigned;
         Ok(assigned)
     }
-    /// Assign ordered SMIRKS rules using last-match-wins precedence, without charges.
+    /// The rule that applies to each atom, bond, angle and torsion of a
+    /// molecule, without charges. Where several match, the last one applies.
     ///
     /// Interactions that match no rule are not an error here:
     /// [`MoleculeLabels::unassigned`] lists them beside the labels of all others.

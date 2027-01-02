@@ -1,11 +1,12 @@
 //! [`TopologyEditor`], the one draft that builds and changes topologies.
 //!
 //! The draft graph may be empty, disconnected, or hold deleted slots. Draft
-//! indices are slots: atom `i` of a draft started from a topology is atom
-//! `i` of that topology, added atoms take the next slots, and deleted slots
-//! are never reused. Chemical edits drop perception; property and hierarchy
-//! edits keep it. Graph edits prune the represented stereo they invalidate
-//! and record it ([`TopologyEditor::pruned_stereo`]).
+//! indices are slots: atom `i` of a draft started from a topology is atom `i`
+//! of that topology, added atoms take the next slots, and deleted slots are
+//! never reused. A changed atom, bond, stereo element or hierarchy gives the
+//! published topology a new layout, which earlier selections and perceptions do
+//! not fit; property edits keep the layout. Graph edits prune the represented
+//! stereo they invalidate and record it ([`TopologyEditor::pruned_stereo`]).
 //! [`TopologyEditor::finish`] validates the draft, renumbers it densely, and
 //! returns the [`EditMap`] from draft indices to published ones.
 use std::collections::{BTreeMap, BTreeSet};
@@ -321,9 +322,10 @@ impl TopologyEditor {
         self.connected_components().len() == 1
     }
 
-    /// Setters for one atom's represented chemistry. Each setter call drops
-    /// perception at once. Use [`Self::replace_atom`] when an identical
-    /// replacement should keep it.
+    /// Setters for one atom's represented chemistry. A setter call counts as a
+    /// change even when it sets the value the atom has, and the finished
+    /// topology then has a new layout; [`Self::replace_atom`] with an equal
+    /// atom changes nothing.
     ///
     /// Returns `None` when `atom` names no live atom of this draft.
     pub fn atom_mut(&mut self, atom: AtomIndex) -> Option<AtomMut<'_>> {
@@ -936,8 +938,8 @@ impl TopologyEditor {
 
     /// Appends a copy of `source`: its atoms, bonds, stereo, hierarchy, and
     /// atom, bond, chain, and residue properties, after the draft's own.
-    /// Returns the map from `source`'s indices to draft indices. The
-    /// source's perception and owner properties are not copied.
+    /// Returns the map from `source`'s indices to draft indices. The source's
+    /// owner properties are not copied.
     ///
     /// # Errors
     ///

@@ -284,11 +284,10 @@ impl<'a> Molecule<'a> {
         })[self.index]
     }
 
-    /// A copy of this molecule as a topology of its own, with the atoms,
-    /// bonds, stereo, hierarchy rows, and property rows of this molecule and
-    /// without perception, and the map from this topology's indices to the
-    /// copy's. Chains and residues without atoms of the molecule are left
-    /// out.
+    /// A copy of this molecule as a topology of its own, with the atoms, bonds,
+    /// stereo, hierarchy rows, and property rows of this molecule, and the map
+    /// from this topology's indices to the copy's. Chains and residues without
+    /// atoms of the molecule are left out.
     pub fn to_topology(self) -> (Topology, EditMap) {
         self.topology
             .induced(self.atom_indices())

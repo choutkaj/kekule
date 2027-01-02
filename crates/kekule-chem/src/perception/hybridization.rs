@@ -1,8 +1,53 @@
-//! RDKit-like atom hybridization, read from installed conjugation and
-//! implicit hydrogens.
+//! RDKit-like atom hybridization, read from a perception's conjugation and
+//! hydrogen counts.
 //!
-//! Hybridization is computed on request and never installed, so a chemical
-//! edit leaves an earlier result stale rather than invalidating it.
+//! Hybridization is computed on request and is not a section of a
+//! [`Perception`], so an earlier result is not updated by an edit.
+//!
+//! # Rules
+//!
+//! An atom's total degree counts its neighbors over bonds of every
+//! order, zero-order and dative included, and its implicit hydrogens. Its
+//! total valence is the valence of its bonds, a dative bond counting one
+//! at its acceptor and none at its donor, plus its implicit hydrogens.
+//!
+//! An atom's orbital count is its total degree, less its zero-order bonds
+//! and the dative bonds it donates, plus its lone pairs; hydrogen counts
+//! no lone pairs. Its free electrons are its valence-shell electrons less
+//! its total valence and its formal charge. Below an octet, when total
+//! valence plus valence-shell electrons less charge is under eight, each
+//! radical electron takes an orbital of its own and the other free
+//! electrons pair; otherwise all free electrons pair. Elements from
+//! actinium (atomic number 89) on count only their total degree.
+//!
+//! An orbital count of zero or one is [`Hybridization::S`], two
+//! [`Hybridization::Sp`], three [`Hybridization::Sp2`], five
+//! [`Hybridization::Sp3d`], and six [`Hybridization::Sp3d2`]. Four is
+//! [`Hybridization::Sp3`], or [`Hybridization::Sp2`] when the atom has a
+//! conjugated bond and a total degree of at most three, as the hydroxyl
+//! oxygen of formic acid or the nitrogen of pyrrole. Any other count is
+//! [`Hybridization::Unspecified`]; RDKit's unspecified dummy atoms have no
+//! Kekule counterpart.
+//!
+//! Kekule's dative bonds have no direction. A dative bond with exactly one
+//! metal endpoint
+//! ([`Element::is_metal`](kekule_core::molecule::Element::is_metal)) is read as
+//! RDKit's dative bond to that metal: the metal accepts, the other endpoint
+//! donates. A dative bond between two metals or two non-metals, as in
+//! `H3N->BH3`, has no acceptor this model can tell, so it fails with
+//! [`ChemistryErrorKind::UndirectedDativeBond`](crate::diagnostics::ChemistryErrorKind::UndirectedDativeBond).
+//!
+//! The model reads the molecule as drawn. RDKit assigns hybridization
+//! after sanitization, which charge-separates a neutral nitrogen with five
+//! bonds, as in `CN(=O)=O`, and some phosphorus oxides, and assigns
+//! radical electrons to atoms whose fixed hydrogens leave valence open; a
+//! caller that wants RDKit's result for such drawings normalizes them
+//! first. Radicals are read as represented: a carbon with three bonds,
+//! a fixed count of zero hydrogens and no declared radical is sp2 here,
+//! where RDKit makes it a radical and sp3. Chiral tags, which RDKit lets
+//! fix the hybridization of some centers, are not read. Implicit
+//! hydrogens and conjugation come from the perception, so the
+//! documented differences of their models from RDKit carry over.
 // Atom hybridization, following `setHybridization` in RDKit 2026.03.3
 // ConjugHybrid.cpp.
 // Copyright (C) 2001-2024 Greg Landrum and other RDKit contributors.
@@ -94,58 +139,13 @@ impl AtomHybridizations {
     }
 }
 
-/// Assigns every atom of `molecule` its hybridization by the rules of
-/// `setHybridization` of RDKit Release_2026_03_3, rule for rule.
+/// The hybridization of every atom, by the rules of `setHybridization` of RDKit
+/// Release_2026_03_3. The [module documentation](self) states them and where
+/// the input differs from RDKit's.
 ///
-/// An atom's total degree counts its neighbors over bonds of every
-/// order, zero-order and dative included, and its implicit hydrogens. Its
-/// total valence is the valence of its bonds, a dative bond counting one
-/// at its acceptor and none at its donor, plus its implicit hydrogens.
-///
-/// An atom's orbital count is its total degree, less its zero-order bonds
-/// and the dative bonds it donates, plus its lone pairs; hydrogen counts
-/// no lone pairs. Its free electrons are its valence-shell electrons less
-/// its total valence and its formal charge. Below an octet, when total
-/// valence plus valence-shell electrons less charge is under eight, each
-/// radical electron takes an orbital of its own and the other free
-/// electrons pair; otherwise all free electrons pair. Elements from
-/// actinium (atomic number 89) on count only their total degree.
-///
-/// An orbital count of zero or one is [`Hybridization::S`], two
-/// [`Hybridization::Sp`], three [`Hybridization::Sp2`], five
-/// [`Hybridization::Sp3d`], and six [`Hybridization::Sp3d2`]. Four is
-/// [`Hybridization::Sp3`], or [`Hybridization::Sp2`] when the atom has a
-/// conjugated bond and a total degree of at most three, as the hydroxyl
-/// oxygen of formic acid or the nitrogen of pyrrole. Any other count is
-/// [`Hybridization::Unspecified`]; RDKit's unspecified dummy atoms have no
-/// Kekule counterpart.
-///
-/// Kekule's dative bonds have no direction. A dative bond with exactly one
-/// metal endpoint
-/// ([`Element::is_metal`](kekule_core::molecule::Element::is_metal)) is read as
-/// RDKit's dative bond to that metal: the metal accepts, the other endpoint
-/// donates. A dative bond between two metals or two non-metals, as in
-/// `H3N->BH3`, has no acceptor this model can tell, so it fails with
-/// [`ChemistryErrorKind::UndirectedDativeBond`](crate::diagnostics::ChemistryErrorKind::UndirectedDativeBond).
-///
-/// The model reads the molecule as drawn. RDKit assigns hybridization
-/// after sanitization, which charge-separates a neutral nitrogen with five
-/// bonds, as in `CN(=O)=O`, and some phosphorus oxides, and assigns
-/// radical electrons to atoms whose fixed hydrogens leave valence open; a
-/// caller that wants RDKit's result for such drawings normalizes them
-/// first. Radicals are read as represented: a carbon with three bonds,
-/// a fixed count of zero hydrogens and no declared radical is sp2 here,
-/// where RDKit makes it a radical and sp3. Chiral tags, which RDKit lets
-/// fix the hybridization of some centers, are not read. Implicit
-/// hydrogens and conjugation come from the perception, so the
-/// documented differences of their models from RDKit carry over.
-///
-/// Hybridization reads the perception and adds nothing to it: it is not a
-/// perception section, and the result is not tied to the molecule, so a
-/// chemical edit leaves an earlier result stale. It needs conjugation and a
-/// known implicit hydrogen count at every atom: a fixed count, or an inferred
-/// one from valence perception.
-/// [`Perception::perceive`](crate::perception::Perception::perceive) perceives
+/// It needs conjugation and a known implicit hydrogen count at every atom,
+/// fixed or inferred;
+/// [`Perception::perceive`](crate::perception::Perception::perceive) computes
 /// both. Explicit and implicit hydrogens count alike, so a molecule assigns the
 /// same hybridizations to its atoms before and after
 /// [`hydrogens::add_hydrogens`](crate::hydrogens::add_hydrogens).
@@ -168,9 +168,9 @@ impl AtomHybridizations {
 /// # Errors
 ///
 /// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
-/// when `perception` was computed for another topology. Otherwise:
+/// when `perception` was computed for another topology.
 ///
-/// A [`ChemistryError`] of step
+/// Otherwise a [`ChemistryError`] of step
 /// [`Hybridization`](PerceptionStep::Hybridization):
 /// [`ChemistryErrorKind::MissingPerception`](crate::diagnostics::ChemistryErrorKind::MissingPerception)
 /// when the perception has no conjugation,

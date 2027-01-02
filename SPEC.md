@@ -19,7 +19,7 @@ owner, the vocabulary, or a rule below.
   computed from it, never kept as a second truth. A topology may memoize
   values for its layout that no edit can make stale, such as its components;
   perception is a value beside the topology, never inside it.
-- **Prefer deleting to generalising.** No storage generics, remapping
+- **Prefer deleting to generalizing.** No storage generics, remapping
   frameworks, reduction frameworks, or extension traits without two real
   implementations. A feature nobody uses is removed, not kept configurable.
 - **Explicit over implicit.** Options are parameters, lossy steps say so,
@@ -33,11 +33,11 @@ owner, the vocabulary, or a rule below.
 
 | Crate | Owns | Depends on |
 | --- | --- | --- |
-| `kekule-core` | Units, math, diagnostics, elements, atoms and bonds, `Topology` and its editor, molecules, hierarchy and polymer vocabulary, represented stereo, properties, selections, geometries, structures and structure sets, crystal symmetry | — |
-| `kekule-chem` | Perception (valence, rings, aromaticity, conjugation, resonance, CIP), kekulization and normalization of source chemistry, stereo perception and stereo from coordinates, bond orders from coordinates, hydrogens, canonical labels, SMILES, SMARTS and substructure search, tautomers, standardization, descriptors, preparation, charges (`ChargeModel`, Gasteiger, EEQ) | `kekule-core` |
+| `kekule-core` | Units, math, diagnostics, elements, atoms and bonds, `Topology` and its editor, molecules, hierarchy and polymer vocabulary, represented stereo, properties, selections, geometries, structures, structure sets and multi-topology sets, crystal symmetry | — |
+| `kekule-chem` | Perception (valence, rings, aromaticity, conjugation, resonance, CIP), kekulization and normalization of source chemistry, stereo perception and stereo from coordinates, bond orders from coordinates, hydrogens, canonical labels, SMILES, SMARTS and substructure search, tautomers, standardization, descriptors and mass-weighted geometry, preparation, charges (`ChargeModel`, Gasteiger, EEQ) | `kekule-core` |
 | `kekule-io` | File formats: Molfile and SDF, XYZ, CIF and mmCIF, PDB, chemical component dictionary files, templates and residue naming, the macromolecular bond resolver, structure provenance and assembly definitions | `kekule-core`, `kekule-chem` |
 | `kekule-analysis` | Work on coordinates: building (placement, hydrogens, solvent and ion boxes, assemblies), alignment and RMSD, sequence alignment, clustering, DSSP, interactions, structure validation, the selection language | `kekule-core`, `kekule-chem`, `kekule-io` |
-| `kekule-native` | The native format, and format detection, which names every format and reads the native format's magic | `kekule-core`, `kekule-chem`, `kekule-io` |
+| `kekule-native` | The native format, format detection, which names every format and reads the native format's magic, and reading or writing a structure file by its name | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule` | Re-exports the crates above under one path per module, and `prelude` | the crates above |
 | `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, unwrapping | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule-potentials` | The potential contract and geometry optimization | `kekule-core` |
@@ -50,24 +50,24 @@ Dependencies point one way. A crate uses only the public API of the crates
 below it: an item a higher crate needs is a public, checked operation of the
 lower one, and an operation that needs a higher crate moves up (alignment is a
 function of `kekule-analysis`, not a method of `StructureSet`). Plumbing that
-only the workspace's own crates share, such as error constructors,
-cancellation and parallel helpers, reader steps, editor internals, and the
-fields native persistence reads, is public but `#[doc(hidden)]`, outside the
-API, and may change in any release; it is never a second path to a documented
-item. Methods that only the tests of other workspace crates call, such as the
-unchecked edits that inject malformed state, are not public in a normal build:
-they are public, and hidden, only with their crate's `test-support` feature,
-which only those crates' dev-dependencies enable. Hidden plumbing only
-shrinks: an invariant test holds each crate's count of `#[doc(hidden)]` items
-in a normal build at a checked-in number, a change that hides fewer lowers it,
-and no change raises it. Readers build topologies with the public editor and
-call the public kernels of `kekule-chem`. SMILES and SMARTS live in
-`kekule-chem` because canonical labels, tautomers, and standardization use
-them. Trajectories are a separate crate because their codecs need only a
-geometry and a frame grammar; multi-frame XYZ streams there, with the frame
-grammar of `kekule_io::xyz`, which itself reads frames into a structure set. Potentials are a contract crate so that
-molecular mechanics, implicit solvent, and later quantum or machine-learned
-potentials stay separate crates of their own.
+only the workspace's own crates share, such as error constructors, cancellation
+and parallel helpers, reader steps, editor internals, and the fields native
+persistence reads, is public but `#[doc(hidden)]`, outside the API, and may
+change in any release; it is never a second path to a documented item. Methods
+that only the tests of other workspace crates call, such as the unchecked edits
+that inject malformed state, are not public in a normal build: they are public,
+and hidden, only with their crate's `test-support` feature, which only those
+crates' dev-dependencies enable. Hidden plumbing only shrinks: an invariant
+test holds each crate's count of `#[doc(hidden)]` items in a normal build at a
+checked-in number, a change that hides fewer lowers it, and no change raises
+it. Readers build topologies with the public editor and call the public kernels
+of `kekule-chem`. SMILES and SMARTS live in `kekule-chem` because canonical
+labels, tautomers, and standardization use them. Trajectories are a separate
+crate because their codecs need only a geometry and a frame grammar;
+multi-frame XYZ streams there, with the frame grammar of `kekule_io::xyz`,
+which itself reads one frame as a structure. Potentials are a contract crate so
+that molecular mechanics, implicit solvent, and later quantum or
+machine-learned potentials stay separate crates of their own.
 
 Optional features are `parallel` in `kekule-core` and the crates above it,
 which runs independent work on `rayon`, and `kekule-nagl`'s `ash`, which bundles
@@ -91,8 +91,9 @@ chemistry. A thousand waters are a thousand molecules and one unique molecule.
 A **geometry** is one arrangement of a topology's atoms: positions, an
 optional periodic cell, and optional per-atom state.
 
-A **structure** is a topology and one geometry of it. A **structure set** is
-a topology and many geometries of it.
+A **structure** is a topology and one geometry of it. A **structure set** is a
+topology and many geometries of it. A **multi-topology set** is many geometries
+of the same atoms under several topologies, such as the path of a reaction.
 
 A **frame** is a geometry as a trajectory file stores it. Its time and step
 are fields of the geometry.
@@ -162,19 +163,19 @@ the result to every member.
 ### Hydrogens
 
 Explicit hydrogens are atoms. Implicit hydrogens are a per-atom declaration:
-either a fixed count, known without perception and never overwritten by it,
-or inferred by the valence model from a perception. Edits keep fixed counts consistent with
-valence: a source atom whose bond valence the edit lowers gains hydrogens and
-one whose bond valence it raises gives them up, and `finish` fails while an
-atom owes a hydrogen it does not have. An atom fills up to the smallest
-valence its element and charge allow at or above what remains, counting the
-hydrogens it held before it gained any; a later change of its charge, element,
-or radical settles the hydrogens it gained again. So neither the order nor the
-batching of an editor's edits decides the count. This applies to atoms of the source
-topology and to atoms a subset cuts bonds from; atoms the edit adds keep the
-counts they were declared with, except where a ring fused onto them bonds
-them, which settles them as it settles source atoms. Adding and removing explicit hydrogens preserves
-composition and stereo.
+either a fixed count, known without perception and never overwritten by it, or
+inferred by the valence model as part of a perception. Edits keep fixed counts
+consistent with valence: a source atom whose bond valence the edit lowers gains
+hydrogens and one whose bond valence it raises gives them up, and `finish`
+fails while an atom owes a hydrogen it does not have. An atom fills up to the
+smallest valence its element and charge allow at or above what remains,
+counting the hydrogens it held before it gained any; a later change of its
+charge, element, or radical settles the hydrogens it gained again. So neither
+the order nor the batching of an editor's edits decides the count. This applies
+to atoms of the source topology and to atoms a subset cuts bonds from; atoms
+the edit adds keep the counts they were declared with, except where a ring
+fused onto them bonds them, which settles them as it settles source atoms.
+Adding and removing explicit hydrogens preserves composition and stereo.
 
 ### Represented stereo
 
@@ -204,10 +205,10 @@ The hierarchy is part of the topology: chains hold residues, residues hold
 atoms. Every atom belongs to at most one residue and every residue to exactly
 one chain, and residues and chains are never empty: an edit that empties one
 removes it. Atom names are two atom columns, the label and the author name.
-Residues and chains carry their source labels: name, sequence number,
-insertion code, and the mmCIF label and author identifiers in their own
-namespaces. Residues need not be contiguous in atom order. A residue may span molecules and a molecule may span residues;
-hierarchy never implies bonds.
+Residues and chains carry their source labels: name, sequence number, insertion
+code, and the mmCIF label and author identifiers in their own namespaces.
+Residues need not be contiguous in atom order. A residue may span molecules and
+a molecule may span residues; hierarchy never implies bonds.
 
 Polymer vocabulary (backbone roles, guide atoms, one-letter codes, chain
 sequences) is derived from residue names and lives in `topology::polymer`.
@@ -224,7 +225,9 @@ roles such as receptor.
 The chemistry and hierarchy of a topology are immutable: only its properties
 change in place. Every other edit goes through an editor and gives a new
 topology, and a function that takes `&mut Topology` replaces the value whole.
-What is bound to a topology by index therefore never goes stale.
+What is bound to a topology by index therefore never goes stale. Clones share
+their storage, so cloning a topology is cheap and functions take `&Topology`,
+an owned one, or an `Arc` alike.
 
 Every topology carries a layout token. `finish` mints a new one unless the
 edit changed only properties, and decoding a file mints one; property edits
@@ -239,14 +242,14 @@ whatever their layouts.
 
 `Perception` is a value derived from a topology under explicit
 `PerceptionOptions`: valence, rings, aromaticity, conjugation, resonance
-delocalization, and CIP descriptors. `Perception::perceive(&topology)`
-computes the default profile, and `perceive_with` takes the options. They
-choose a model where there are several (`AromaticityModel`), and a model with
-one implementation is a defaulted field, not an argument. A perception records the layout it was computed for and is
-used only with a topology of that layout; it records no model revision,
-because whoever holds it computed it. Two perceptions of one topology may
-coexist. An operation that reads a perception takes `(&topology, &perception)`
-and fails when the two do not belong together.
+delocalization, and CIP descriptors. `Perception::perceive(&topology)` computes
+the default profile, and `perceive_with` takes the options. They choose a model
+where there are several (`AromaticityModel`), and a model with one
+implementation is a defaulted field, not an argument. A perception records the
+layout it was computed for and is used only with a topology of that layout; it
+records no model revision, because whoever holds it computed it. Two
+perceptions of one topology may coexist. An operation that reads a perception
+takes `(&topology, &perception)` and fails when the two do not belong together.
 
 Perception runs once per unique molecule and is copied to the others. It
 never rewrites represented chemistry: it adds no atoms, changes no bond
@@ -282,49 +285,51 @@ charges one `Molecule`, and models of other crates (NAGL) plug in through it.
 copies each result to the members.
 
 `PartialCharges` is the checked result: one finite charge per atom in atom
-order, one `ChargeOrigin` per molecule naming the model that gave it, and
-each molecule's charges summing to its formal charge within
-`CHARGE_SUM_TOLERANCE`. Charges are never rescaled. It keeps the topology
-snapshot it charged and holds no geometry or force-field parameters. It is
-the one charge type between crates: OpenFF and the solvation potentials take
-it as input.
+order, one `ChargeOrigin` per molecule naming the model that gave it, and each
+molecule's charges summing to its formal charge within `CHARGE_SUM_TOLERANCE`.
+Charges are never rescaled. It keeps the topology it charged and holds no
+geometry or force-field parameters. It is the one charge type between crates:
+OpenFF and the solvation potentials take it as input.
 
 ## Editing
 
-There is one graph type. `TopologyEditor` is the one way to change a
-topology's atoms, bonds, stereo, and hierarchy: a transaction over a plain
-`Topology`, not a second graph. `new()` starts an empty one and
-`Topology::edit()` starts one from a topology. It adds and removes atoms and
-bonds, changes atom and bond chemistry, stereo, hierarchy, and properties,
-appends other topologies, and finishes into a new topology and its `EditMap`.
-Source atoms keep their indices and added atoms take the next ones; removals
-take effect in `finish`, which renumbers once. `finish` checks structural
-invariants and the canonical representation of source chemistry (bond
-endpoints, hierarchy, stereo carriers, owed hydrogens, oxohalogens as `[X+n]`
-with `[O-]`) and returns the editor with the error on failure; chemistry it
-does not check (stated valence, stereo an edit left non-stereogenic) is
-reported by perception under strict valence validation or removed, before
-`finish`, by `prune_ineligible_stereo` of `kekule-chem`, which every chemistry
-edit of the library runs. Operations of `kekule-core` that edit without an
-editor (subsets, hierarchy views, appends) keep the stereo they carry.
-Appending fails as a whole on conflicting property types.
+There is one graph type. `TopologyEditor` is the one way to change a topology's
+atoms, bonds, stereo, and hierarchy: a transaction over a plain `Topology`, not
+a second graph. `new()` starts an empty one and `Topology::edit()` starts one
+from a topology. It adds and removes atoms and bonds, changes atom and bond
+chemistry, stereo, hierarchy, and properties, appends other topologies, and
+finishes into a new topology and its `EditMap`. Source atoms keep their indices
+and added atoms take the next ones; removals take effect in `finish`, which
+renumbers once. `finish` checks structural invariants and the canonical
+representation of source chemistry (bond endpoints, hierarchy, stereo carriers,
+owed hydrogens, oxohalogens as `[X+n]` with `[O-]`) and returns the editor with
+the error on failure; chemistry it does not check (stated valence, stereo an
+edit left non-stereogenic) is reported by perception under strict valence
+validation or removed, before `finish`, by `prune_ineligible_stereo` of
+`kekule-chem`, which every chemistry edit of the library runs. Operations of
+`kekule-core` that edit without an editor (subsets, hierarchy views, appends)
+keep the stereo they carry. Appending fails as a whole on conflicting property
+types. `Topology::appended` and `Structure::appended` append in one call and
+return one `EditMap` per source.
 
 Chemistry kernels read topologies, never an editor. A kernel that rewrites
 represented chemistry (kekulizing source aromaticity, decoding source stereo
-marks, normalizing source representations, assigning stereo from
-coordinates) is a public function that computes the rewrite, which readers
-apply through the editor as any caller does; one that takes a finished
-topology, as hydrogen conversion does, may apply the rewrite itself; it then returns
-`topology::Rewrite<R>`, the new topology, its `EditMap` and a report `R`. `TopologyEditor::as_topology` lends a draft's working state to
-kernels as a topology.
+marks, normalizing source representations, assigning stereo from coordinates)
+is a public function that computes the rewrite, which readers apply through the
+editor as any caller does; one that takes a finished topology, as hydrogen
+conversion does, may apply the rewrite itself; it then returns
+`topology::Rewrite<R>`, the new topology, its `EditMap` and a report `R`.
+`TopologyEditor::as_topology` lends a draft's working state to kernels as a
+topology.
 
 A structure is edited by editing its topology and remapping its geometry:
 `Geometry::remap(&EditMap, &new_topology, added)` keeps the rows of surviving
 atoms and takes positions for added atoms, either supplied or computed by
 `build::placement` from the current geometry. Added atoms have missing
 occupancies and B factors; remap fails when the geometry has velocities or
-forces and the added atoms' are not supplied. There is no structure editor
-that repeats topology edits.
+forces and the added atoms' are not supplied. `Structure::edited` is the same
+for a whole structure. There is no structure editor that repeats topology
+edits.
 
 Subsets (`Topology::subset`, `Structure::subset`) take an atom selection and
 keep the induced bonds; they may cut molecules freely, since molecules are
@@ -339,13 +344,17 @@ unless the operation says it does and reports what it moved.
 
 `AtomSelection` and `BondSelection` hold unique indices in order and bind to
 one layout. Atom-to-bond conversion states which endpoints must be selected.
+`Topology::select_atoms`, `select_residues`, `select_chains` and
+`select_molecules` select by a condition in code, and `remap` carries a
+selection through an edit.
 
-The selection language (`select`) is text that evaluates to an
-`AtomSelection`. A parsed expression is independent of any topology and prints
-canonically. Evaluation reads hierarchy, classification, properties, and a
-perception the caller supplies, and coordinates only when evaluated on a
-structure.
-From 1.0, keywords keep their meaning; the conformance corpus pins them.
+The selection language (`select`) is text that evaluates to an `AtomSelection`.
+A parsed expression is independent of any topology and prints canonically.
+Evaluation reads hierarchy, classification, properties, and a perception the
+caller supplies, and coordinates only when evaluated on a structure;
+`select::atoms` parses and evaluates in one call, and perceives the topology
+when a term needs it. Text that could mean two things fails to parse. From 1.0,
+keywords keep their meaning; the conformance corpus pins them.
 
 Molecular queries (SMARTS) own their predicate graphs. Matching runs on
 prepared targets, each a topology and its perception.
@@ -482,11 +491,11 @@ Macromolecular formats do not state complete bonds. One resolver shared by
 mmCIF and PDB derives them from ranked evidence: explicit bond records,
 component templates, polymer links within bonding distance, and distance
 inference, each reported. Stated metal coordination is kept as connection
-records by default; an explicit option turns it into `Dative` bonds.
-Alternate locations are selected as whole alternatives and recorded in the
-report. Residues take the protonation their hydrogens, links, and charges
-support, otherwise their pH 7 state, as [protonation](docs/protonation.md)
-describes.
+records by default; an explicit option turns it into `Dative` bonds. Alternate
+locations are selected as whole alternatives, one along the bonded residues of
+a polymer, and recorded in the report. Residues take the protonation their
+hydrogens, links, and charges support, otherwise their pH 7 state, as
+[protonation](docs/protonation.md) describes.
 
 `StructureProvenance` holds what a source states that the owners do not:
 source identifiers, metal coordination records, polymer entities and their
@@ -508,11 +517,12 @@ the rest.
 
 The native format (`kekule-native`) is exact persistence of topologies,
 structures, structure sets, multi-topology sets, and provenance. It stores
-represented state and properties; perception
-and other derived state are computed again after reading. Decoding is bounded before
-allocation, trusts no input, and builds owners through the same checked API
-as other readers. Before 1.0 the format changes freely; the
-[format document](docs/native-format.md) describes the current version.
+represented state and properties, one object or a stream of them per file, and
+the kekule version that wrote it; perception and other derived state are
+computed again after reading. Decoding is bounded before allocation, trusts no
+input, and builds owners through the same checked API as other readers. Before
+1.0 the format changes freely; the [format document](docs/native-format.md)
+describes the current version.
 
 ## Trajectories
 
@@ -532,13 +542,13 @@ molecules.
 ## Companion crates
 
 **`kekule-potentials`.** A prepared `Potential` binds one topology layout and
-evaluates any structure or `StructureView` sharing it, taken by reference. Energies and gradients are result
-objects in fixed units, with energy components named by `&'static str` names
-each potential defines.
-Buffers and caches live in a caller's `Workspace`, never in the potential, and
-never change a result. `Sum` composes potentials of one layout. Minimization
-returns new positions and changes nothing else; fixed atoms keep their
-coordinates bit for bit.
+evaluates any structure or `StructureView` sharing it, taken by reference.
+Energies and gradients are result objects in fixed units, with energy
+components named by `&'static str` names each potential defines. Buffers and
+caches live in a caller's `Workspace`, never in the potential, and never change
+a result. `Sum` composes potentials of one layout. Minimization returns new
+positions and changes nothing else; fixed atoms keep their coordinates bit for
+bit.
 
 **`kekule-mm`.** An `MmSystem` is an immutable description of one topology's
 terms, nonbonded parameters, exclusions, constraints, and masses, in fixed
@@ -551,7 +561,7 @@ each departure.
 
 **`kekule-solvation`.** ALPB with fitted parameter sets, each naming the one
 charge model it was fitted for, and unfitted OBC2 GBSA for everything else,
-labelled approximate.
+labeled approximate.
 
 **`kekule-nagl`.** `NaglModel` is a `ChargeModel` that charges one molecule at
 a time on a prepared copy, never mutating its input.
@@ -596,9 +606,7 @@ defect to fix, not a precedent.
   aliases, or generic target abstractions.
 - Mutation goes through editors and `*_mut` guards. A guard over a value that
   must stay bound to its topology has no `DerefMut`.
-- Options and reports are plain structs with public fields. Options implement
-  `Default` as the documented behaviour, and an operation checks its options
-  when it runs. No `with_*` setters.
+- Options and reports are plain structs with public fields. Options implement `Default` as the documented behavior, and an operation checks its options when it runs. They have no `with_*` setters.
 - A value with an invariant of its own (owners, `Perception`,
   `PartialCharges`, `MmSystem`) has private fields and checked constructors.
 - No `#[non_exhaustive]` before 1.0.
@@ -610,8 +618,7 @@ defect to fix, not a precedent.
 - Identity lookups return `Option`. Searches by name return `Result` with
   typed not-found and ambiguous cases.
 - Each crate has few error types: one per kind of failure a caller handles
-  differently (editing, chemistry, formats, evaluation). Variants classify what a caller
-  can act on, payloads type what a caller reads (indices, counts, limits), and
+  differently (editing, chemistry, formats, evaluation). Variants classify what a caller can act on, payloads type what a caller reads (indices, counts, limits), and
   everything else is message text. A cause stays a typed `source()`, never
   text, and `Display` does not repeat it.
 - Facts several crates report share one payload in `kekule_core::diagnostics`

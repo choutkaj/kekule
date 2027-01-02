@@ -79,18 +79,16 @@ pub use expand::Expansion;
 /// # }
 /// ```
 ///
-/// Use union/difference/symmetric difference for add/remove/toggle group actions,
-/// and [`Self::complement`] to invert. Selection order is topology atom order,
-/// not click or query order. Keep an active pick separately when order matters.
-/// Membership search is logarithmic in selection size; single-member mutations
-/// may shift a linear number of indices. Set algebra merges sorted sets linearly.
+/// Union, difference, and symmetric difference add, remove, and toggle groups,
+/// and [`Self::complement`] inverts. Atoms are kept in topology order, not in
+/// the order they were picked. Testing membership takes logarithmic time;
+/// changing one member and combining selections take linear time.
 ///
-/// Structural edits publish a different layout: keep selections with their
-/// source and carry them over through the edit's
-/// [`EditMap`](super::EditMap) explicitly. Perception, property, and
-/// geometry-only changes keep the layout, so selections remain usable.
-/// [`Topology::subset`] and structure or set slicing consume atom selections
-/// as induced subsets.
+/// An edit gives a topology of another layout, which the selection does not
+/// fit: [`Self::remap`] carries it through the edit's
+/// [`EditMap`](super::EditMap). Changes of properties or coordinates keep the
+/// layout, so selections remain usable. [`Topology::subset`] and structure or
+/// set slicing consume atom selections as induced subsets.
 #[derive(Debug, Clone)]
 pub struct AtomSelection {
     topology: Arc<Topology>,
@@ -106,7 +104,7 @@ impl PartialEq for AtomSelection {
 impl Eq for AtomSelection {}
 
 impl AtomSelection {
-    /// An empty selection bound to this exact snapshot.
+    /// An empty selection bound to this topology.
     pub fn empty(topology: impl Into<Arc<Topology>>) -> Self {
         let topology = &topology.into();
         Self {
@@ -138,22 +136,32 @@ impl AtomSelection {
         }
     }
 
-    /// Selects an atom; returns whether membership changed. Atoms outside the
-    /// topology fail and leave the selection unchanged.
+    /// Selects an atom; returns whether membership changed.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// for an atom outside the topology; the selection is then unchanged.
     pub fn insert(&mut self, atom: AtomIndex) -> Result<bool, EditError> {
         let atom = self.check(atom)?;
         Ok(insert_index(&mut self.indices, atom))
     }
 
-    /// Deselects an atom; returns whether membership changed. Atoms outside
-    /// the topology fail and leave the selection unchanged.
+    /// Deselects an atom; returns whether membership changed.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::insert`].
     pub fn remove(&mut self, atom: AtomIndex) -> Result<bool, EditError> {
         let atom = self.check(atom)?;
         Ok(remove_index(&mut self.indices, atom))
     }
 
-    /// Toggles an atom and returns its new selected state. Atoms outside the
-    /// topology fail and leave the selection unchanged.
+    /// Toggles an atom and returns whether it is now selected.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::insert`].
     pub fn toggle(&mut self, atom: AtomIndex) -> Result<bool, EditError> {
         let atom = self.check(atom)?;
         Ok(toggle_index(&mut self.indices, atom))
@@ -191,36 +199,61 @@ impl AtomSelection {
             .expect("same snapshot")
     }
 
-    /// Keeps atoms present in exactly one selection. Useful for toggling a
-    /// picked group; even empty operands must share one layout.
+    /// The atoms in exactly one of the two selections, as for toggling a picked
+    /// group.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::union`].
     pub fn symmetric_difference(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, false, true)
     }
 
-    /// Tests whether every selected atom is selected in `other`.
-    /// Snapshot compatibility is checked even for empty selections.
+    /// Whether every selected atom is also selected in `other`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::union`].
     pub fn is_subset(&self, other: &Self) -> Result<bool, EditError> {
         self.ensure_compatible(&other.topology)?;
         Ok(self.indices.iter().all(|index| other.contains(*index)))
     }
 
-    /// Tests whether the selections share no atoms, after checking snapshots.
+    /// Whether the selections share no atoms.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::union`].
     pub fn is_disjoint(&self, other: &Self) -> Result<bool, EditError> {
         self.ensure_compatible(&other.topology)?;
         Ok(self.indices.iter().all(|index| !other.contains(*index)))
     }
 
-    /// Combines two selections from the exact same topology snapshot.
+    /// The atoms in either selection.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch)
+    /// when the selections belong to different topology layouts, even when one
+    /// is empty.
     pub fn union(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, true, true)
     }
 
-    /// Keeps atoms present in both selections, in topology order.
+    /// The atoms in both selections.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::union`].
     pub fn intersection(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, false, true, false)
     }
 
-    /// Keeps atoms in this selection that are absent from `other`.
+    /// The atoms in this selection that are not in `other`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::union`].
     pub fn difference(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, false, false)
     }
@@ -491,12 +524,12 @@ impl AtomSelection {
         Ok(())
     }
 
-    /// The topology snapshot this selection is bound to.
+    /// The topology this selection is bound to.
     pub fn topology(&self) -> &Topology {
         &self.topology
     }
 
-    /// Clones the handle to the exact snapshot, without copying topology data.
+    /// The same topology as a shared handle, without copying it.
     pub fn shared_topology(&self) -> Arc<Topology> {
         Arc::clone(&self.topology)
     }

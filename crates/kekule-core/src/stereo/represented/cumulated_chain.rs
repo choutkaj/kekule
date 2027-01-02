@@ -86,9 +86,6 @@ impl Graph {
     /// `None` when `bond` is absent or not double, and when the chain closes
     /// into a ring and so has no ends.
     ///
-    /// In a topology, [`AtomIndex::new`](crate::topology::AtomIndex::new)
-    /// qualifies the chain's atoms with the instance.
-    ///
     /// ```
     /// use kekule::smiles;
     /// use kekule::stereo::CumulatedChainCenter;

@@ -22,12 +22,13 @@ use crate::molecule::BondOrder;
 /// (`kekule::perception::Perception::perceive`).
 ///
 /// [`TopologyEditor`] builds and changes topologies ([`Self::edit`]). Each
-/// build or chemical edit mints a new layout token; perception, property
-/// edits, and clones keep it ([`Self::shares_layout`]). Cloning is cheap:
-/// clones share their atoms, bonds, hierarchy, and properties, and a
-/// property edit copies only the properties of the clone it changes, so
-/// `&topology` works wherever a shared topology is taken. Equality compares
-/// atoms, bonds, stereo, and hierarchy in order, without perception or
+/// build or chemical edit gives a new layout; property edits and clones keep
+/// the one they have ([`Self::shares_layout`]). Indices, selections,
+/// geometries, and perceptions of one topology fit every topology of its
+/// layout. Cloning is cheap: clones share their atoms, bonds, hierarchy, and
+/// properties, and a property edit copies only the properties of the clone it
+/// changes, so `&topology` works wherever a shared topology is taken. Equality
+/// compares atoms, bonds, stereo, and hierarchy in order, and ignores
 /// properties.
 ///
 /// ```
@@ -140,7 +141,7 @@ impl Topology {
     }
 
     /// Whether both values carry one layout token: one topology, its clones,
-    /// and the snapshots property edits derive from it. Values that address
+    /// and the topologies property edits derive from it. Values that address
     /// atoms by index accept any topology sharing their layout.
     ///
     /// ```

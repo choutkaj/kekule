@@ -113,7 +113,6 @@ impl ChargeDetail for GasteigerOptions {}
 /// The Gasteiger charges of a topology's atoms, as [`gasteiger_charges`]
 /// computed them.
 ///
-/// The result owns its values and is not tied to the topology.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GasteigerCharges {
     /// The charge of every atom in e, in atom order (RDKit's
@@ -139,9 +138,8 @@ impl GasteigerCharges {
 /// hydrogens of every molecule of `topology`, as RDKit's
 /// `computeGasteigerCharges` of Release_2026_03_3 does.
 ///
-/// It reads the molecule's perception and changes nothing. Like
-/// [`atom_hybridizations`], it needs perceived conjugation and a known implicit
-/// hydrogen count at every atom, which
+/// Like [`atom_hybridizations`], it needs perceived conjugation and a known
+/// implicit hydrogen count at every atom, which
 /// [`Perception::perceive`](crate::perception::Perception::perceive) computes.
 /// Implicit and explicit hydrogens are both charged; an atom's implicit
 /// hydrogens share one total, which
@@ -220,7 +218,7 @@ impl GasteigerCharges {
 /// # Errors
 ///
 /// [`TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
-/// when `perception` was computed for another topology. Otherwise:
+/// when `perception` was computed for another topology.
 ///
 /// A [`ChemistryError`]:
 /// - the failure of [`atom_hybridizations`] when conjugation or an implicit

@@ -13,15 +13,15 @@
 //! - [`Potential`] is the evaluation contract. It promises an energy and a
 //!   Cartesian gradient for any
 //!   [`kekule::structure::StructureView`](kekule_core::structure::StructureView)
-//!   sharing one topology layout, including snapshots perceived after
-//!   preparation, and assumes nothing about how the energy is built. Energies
-//!   decompose into components named by `&'static str` names each potential
-//!   defines, so a potential outside this crate, such as an implicit solvent
-//!   model, names its own; the shared ones are in [`names`]. [`Sum`] adds
-//!   potentials of one topology, and a caller-owned [`Workspace`] keeps buffers
-//!   alive across repeated evaluations through [`Potential::evaluate_into`]. An
-//!   implementor writes one method, [`Potential::compute`]; the entry points
-//!   check the structure with [`check_structure`] before it runs.
+//!   of one topology layout, and assumes nothing about how the energy is built.
+//!   Energies decompose into components named by `&'static str` names each
+//!   potential defines, so a potential outside this crate, such as an implicit
+//!   solvent model, names its own; the shared ones are in [`names`]. [`Sum`]
+//!   adds potentials of one topology, and a caller-owned [`Workspace`] keeps
+//!   buffers alive across repeated evaluations through
+//!   [`Potential::evaluate_into`]. An implementor writes one method,
+//!   [`Potential::compute`]; the entry points check the structure with
+//!   [`check_structure`] before it runs.
 //! - Potentials live where their models do. `kekule-mm` evaluates
 //!   classical molecular-mechanics systems, which its UFF and OpenFF
 //!   parameterizations lower to; another crate, such as the implicit solvent

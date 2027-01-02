@@ -60,7 +60,7 @@ pub enum Countable {
     VdwParameter,
     /// Atomic masses, one per atom.
     Mass,
-    /// Origins of partial charges, one per molecule instance.
+    /// Origins of partial charges, one per molecule.
     ChargeOrigin,
 }
 

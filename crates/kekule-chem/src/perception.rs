@@ -65,17 +65,19 @@ pub(crate) use rings::{
 };
 pub(crate) use valence::{ValenceModel, ValencePerception, ValenceValidation};
 
-/// Reconstructible chemistry derived from a molecule's represented graph.
+/// The chemistry derived from a topology's atoms and bonds: valence, rings,
+/// aromaticity, conjugation, resonance, and CIP descriptors.
 ///
 /// A perception is computed from a topology ([`Self::perceive`]) and kept
-/// beside it. It records the layout of that topology
-/// ([`Topology::shares_layout`](kekule_core::topology::Topology::shares_layout))
-/// and is read only with a topology of that layout ([`Self::fits`]); it records
-/// no model, because whoever holds it chose the [`PerceptionOptions`] it was
-/// computed under. Each perception step installs one section, and each section
-/// owns its queries: [`Self::valence`], [`Self::rings`], [`Self::aromaticity`],
-/// [`Self::conjugation`], [`Self::resonance`], and the CIP state [`Self::cip`].
-/// An absent section has not been perceived.
+/// beside it. It is read only with a topology of the same layout
+/// ([`Self::fits`],
+/// [`Topology::shares_layout`](kekule_core::topology::Topology::shares_layout)),
+/// so perceive again after an edit. It does not record the
+/// [`PerceptionOptions`] it was computed under.
+///
+/// Each perception step fills one section: [`Self::valence`], [`Self::rings`],
+/// [`Self::aromaticity`], [`Self::conjugation`], [`Self::resonance`], and
+/// [`Self::cip`]. A section is `None` until its step has run.
 ///
 /// ```
 /// use kekule::{perception::Perception, smiles};
@@ -129,12 +131,13 @@ impl PartialEq for Perception {
 impl Eq for Perception {}
 
 impl Perception {
-    /// Installed valence, or `None` before valence perception.
+    /// The perceived valence, or `None` before valence perception.
     pub const fn valence(&self) -> Option<&ValencePerception> {
         self.valence.as_ref()
     }
 
-    /// Installed ring membership and basis, or `None` before ring perception.
+    /// Ring membership and the selected rings, or `None` before ring
+    /// perception.
     pub const fn rings(&self) -> Option<&RingPerception> {
         self.rings.as_ref()
     }
@@ -157,32 +160,32 @@ impl Perception {
         self.rings.as_ref()?.ring_set()
     }
 
-    /// Installed aromaticity, or `None` before aromaticity perception.
+    /// The perceived aromaticity, or `None` before aromaticity perception.
     pub const fn aromaticity(&self) -> Option<&AromaticityPerception> {
         self.aromaticity.as_ref()
     }
 
-    /// Installed conjugation, including a successfully computed empty set.
+    /// The perceived conjugation, or `None` before conjugation perception. A
+    /// topology without conjugated bonds has an empty section.
     pub const fn conjugation(&self) -> Option<&ConjugationPerception> {
         self.conjugation.as_ref()
     }
 
-    /// Installed resonance delocalization, or `None` before resonance
+    /// The perceived resonance delocalization, or `None` before resonance
     /// perception: the bonds whose order differs between contributors, in
-    /// connected groups. Default perception installs it.
+    /// connected groups. [`Self::perceive`] computes it.
     pub const fn resonance(&self) -> Option<&ResonancePerception> {
         self.resonance.as_ref()
     }
 
-    /// Installed CIP state, including a successful derivation that assigned
-    /// no descriptors.
+    /// The CIP descriptors, or `None` before they are assigned. A topology
+    /// without stereocenters has an empty section.
     pub const fn cip(&self) -> Option<&CipPerception> {
         self.cip.as_ref()
     }
 
-    /// The limits of the installed sections: perception that succeeded but
-    /// is less complete than its model intends. Empty for complete
-    /// perception. Applications show these beside the perceived results.
+    /// Where perception succeeded but is less complete than its model intends.
+    /// Empty for complete perception.
     pub fn warnings(&self) -> Vec<PerceptionWarning> {
         let mut warnings = Vec::new();
         if self

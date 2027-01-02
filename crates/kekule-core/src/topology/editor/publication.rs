@@ -15,10 +15,11 @@ impl TopologyEditor {
     /// indices to published ones; on failure, returns the draft as it was
     /// with the error, for repair through [`DraftError::into_draft`].
     ///
-    /// Live atoms, bonds, chains, and residues keep their draft order;
-    /// residues are numbered in chain order. A draft whose atoms, bonds,
-    /// stereo, and hierarchy did not change keeps its source's layout and
-    /// perception; one whose chemistry changed has none.
+    /// Live atoms, bonds, chains, and residues keep their draft order; residues
+    /// are numbered in chain order. A draft whose atoms, bonds, stereo, and
+    /// hierarchy did not change keeps its source's layout, so selections and
+    /// perceptions of the source still fit it; any other draft gets a new
+    /// layout.
     ///
     /// ```
     /// use kekule::molecule::{Atom, BondOrder, Element};
@@ -72,9 +73,8 @@ impl TopologyEditor {
     /// cleanup): each neutral Cl, Br, or I with only oxygen neighbors and
     /// explicit valence 3, 5, or 7 becomes `[X+n]` with its `n` oxo double
     /// bonds rewritten as single bonds to `[O-]`. Returns the rewritten
-    /// halogens; a rewrite clears perception, like any chemistry edit.
-    /// Publication rejects unnormalized oxohalogens instead of rewriting them
-    /// silently.
+    /// halogens. Publication rejects unnormalized oxohalogens instead of
+    /// rewriting them silently.
     ///
     /// ```
     /// use kekule::diagnostics::{EditError, EditErrorKind};

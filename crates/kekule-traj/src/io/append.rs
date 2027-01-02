@@ -125,13 +125,9 @@ struct Kept {
 /// and precision of the first XTC frame or the scalar width of the TRR frames.
 /// The returned writer numbers its frames after the kept ones, as the writer
 /// that wrote them would have ([`super::FrameTimingPolicy::Number`]), and its
-/// [`TrajectoryStreamWriter::report`] covers the frames it appends; an XYZ
-/// writer takes no perception, so its report reads inferred hydrogen counts
-/// without one, as for [`super::create_trajectory_stream_writer`], where
-/// [`super::xyz::XyzWriter::new_with`] with a perception reports them as
-/// perceived. The write options take the format, or the file extension does;
-/// their overwrite policy does not apply. The
-/// [cancellation](AppendOptions::cancellation) and
+/// [`TrajectoryStreamWriter::report`] covers the frames it appends. The write
+/// options take the format, or the file extension does; their overwrite policy
+/// does not apply. The [cancellation](AppendOptions::cancellation) and
 /// [progress](AppendOptions::progress) of `options` stop and follow the scan.
 ///
 /// The file is cut after the kept frames before the writer is returned, and

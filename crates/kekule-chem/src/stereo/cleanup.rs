@@ -1,5 +1,49 @@
 //! Stereogenic candidate detection and chemical cleanup of represented
 //! stereo assertions.
+//!
+//! # Which sites are candidates
+//!
+//! These rules decide what [`detect_stereo_candidates`] lists and what
+//! [`cleanup_stereo`] keeps.
+//!
+//! Neutral, closed-shell three-coordinate nitrogen requires three single-bond,
+//! non-aromatic ligand directions and either a bridgehead of a small cage
+//! (described below), whatever its neighbors (Tröger's base, 2-quinuclidone),
+//! or, without a conjugated attachment, the RDKit-like bridgehead criterion on
+//! the selected ring set or a three-membered ring. This models inversion
+//! eligibility, not kinetic stability. A protonated nitrogen with a hydrogen
+//! ligand (`R3NH+`) exchanges it and inverts, so it is a candidate only where
+//! its neutral amine would be. A hydrogen ligand is treated identically whether
+//! declared, inferred, or represented as an atom. Three-coordinate
+//! charged/radical nitrogen remains outside the lone-pair model.
+//!
+//! Terminal O, S, Se or Te ligands of a P, As, Sb, S, Se or Te center that
+//! differ only by a single or double bond, charge 0 or -1, and at most one
+//! hydrogen or metal are one ligand, as proton transfer, resonance and ionic
+//! metal bonds interchange them: phosphates, phosphonates, phosphinic and
+//! sulfinic acids and their anions have no stereocenter there, while
+//! phosphorothioates, isotope labels, sulfoxides and sulfinate esters keep
+//! theirs.
+//!
+//! A site is excluded only after proving an orientation-reversing automorphism
+//! that preserves other stereo constraints. Unspecified sites are held fixed,
+//! including their local orientation, so dependent ring stereo is retained.
+//! Bridgeheads of a small cage are the exception: two bridgeheads joined by
+//! three bridges, every two of which close a ring of at most eight atoms, or by
+//! a bond and two paths closing rings of at most four atoms, invert only
+//! together, so testing one leaves the other free, and a proof removes the
+//! whole cage. The bridgeheads of quinuclidine, DABCO, norbornane,
+//! bicyclo[2.2.2]octane, adamantane and cubane are therefore no candidates;
+//! bridgeheads that only a symmetry exchanging them relates (tropane) keep
+//! their candidates. Removed sites cease to constrain subsequent rounds.
+//! Specified absolute centers can be exchanged only with matching
+//! configuration; this distinguishes homomorphic and enantiomorphic ligands.
+//! Enhanced groups may be exchanged only as whole groups of the same kind, with
+//! a consistent joint inversion. The group containing the tested site remains
+//! fixed while testing that site's redundancy. Axial assertions and groups
+//! containing unclassified members are conservatively held fixed; these cannot
+//! provide a proof based on only part of a relationship. Exhaustion is an
+//! error, never evidence of equivalence or stereogenicity.
 use crate::diagnostics::ChemistryError;
 use crate::perception::Perceived;
 use kekule_core::molecule::Bond;

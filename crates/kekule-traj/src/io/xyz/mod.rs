@@ -1,5 +1,4 @@
-//! Strict bounded multi-frame XYZ trajectory I/O, the only reader of
-//! multi-frame XYZ.
+//! Reading and writing multi-frame XYZ trajectories.
 //!
 //! [`XyzReader`] and [`IndexedXyzReader`] read constant-count
 //! element/x/y/z frames whose atom lines follow the topology's dense order and
@@ -14,18 +13,18 @@
 //! cells, in [`XyzWriter::report`].
 //!
 //! To obtain a topology from an XYZ file itself, read one of its frames with
-//! [`kekule::xyz::read`](kekule_io::xyz::read) and
+//! [`kekule::xyz::read_record_with`](kekule_io::xyz::read_record_with) and
 //! [`XyzFrameSelection::First`](kekule_io::xyz::XyzFrameSelection::First),
-//! which keeps atom-line order as dense order and infers bonds from
-//! distances, then read the file's frames against it, for example with
+//! which keeps atom-line order as dense order and infers bonds from distances,
+//! then read the file's frames against it, for example with
 //! [`read_structure_set`](crate::io::read_structure_set). The frames are not
-//! interpreted again: each must list the topology's elements, but its
-//! distances may imply other bonds. These readers read atom lines with the
-//! frame grammar of [`kekule::xyz::frame`](kekule_io::xyz::frame), as
-//! [`kekule::xyz::read`](kekule_io::xyz::read) does: an element symbol in
-//! any letter case or an atomic number, three coordinates, and columns after
-//! them as [`XyzReadOptions::extra_columns`] allows. Lines end with LF,
-//! CRLF, or CR, and blank lines may trail the last frame.
+//! interpreted again: each must list the topology's elements, but its distances
+//! may imply other bonds. These readers read atom lines with the frame grammar
+//! of [`kekule::xyz::frame`](kekule_io::xyz::frame), as
+//! [`kekule::xyz::read`](kekule_io::xyz::read) does: an element symbol in any
+//! letter case or an atomic number, three coordinates, and columns after them
+//! as [`XyzReadOptions::extra_columns`] allows. Lines end with LF, CRLF, or CR,
+//! and blank lines may trail the last frame.
 //!
 //! The scratch limit bounds the dense position array, one point per atom,
 //! and the reusable line buffer, which grows to hold the longest line read so

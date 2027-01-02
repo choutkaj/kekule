@@ -29,7 +29,7 @@ macro_rules! graph_reads {
                 self.graph.atom(id)
             }
 
-            /// Atoms with their IDs, in ascending ID order.
+            /// Atoms with their indices, in ascending index order.
             pub fn atoms(
                 &self,
             ) -> impl ExactSizeIterator<Item = ($crate::topology::AtomIndex, &$crate::molecule::Atom)>
@@ -38,7 +38,7 @@ macro_rules! graph_reads {
                 self.graph.atoms()
             }
 
-            /// Atom IDs in ascending order.
+            /// Atom indices in ascending order.
             pub fn atom_indices(
                 &self,
             ) -> impl ExactSizeIterator<Item = $crate::topology::AtomIndex> + DoubleEndedIterator + '_
@@ -51,7 +51,7 @@ macro_rules! graph_reads {
                 self.graph.bond(id)
             }
 
-            /// Bonds with their IDs, in ascending ID order.
+            /// Bonds with their indices, in ascending index order.
             pub fn bonds(
                 &self,
             ) -> impl ExactSizeIterator<Item = ($crate::topology::BondIndex, &$crate::molecule::Bond)>
@@ -60,7 +60,7 @@ macro_rules! graph_reads {
                 self.graph.bonds()
             }
 
-            /// Bond IDs in ascending order.
+            /// Bond indices in ascending order.
             pub fn bond_indices(
                 &self,
             ) -> impl ExactSizeIterator<Item = $crate::topology::BondIndex> + DoubleEndedIterator + '_
@@ -108,8 +108,8 @@ macro_rules! graph_reads {
                 self.graph.stereo_element(id)
             }
 
-            /// Represented stereo elements with their IDs, in ascending ID
-            /// order.
+            /// Represented stereo elements with their indices, in ascending
+            /// index order.
             pub fn stereo_elements(
                 &self,
             ) -> impl ExactSizeIterator<
@@ -136,7 +136,8 @@ macro_rules! graph_reads {
                 self.graph.stereo_group(id)
             }
 
-            /// Enhanced stereo groups with their IDs, in ascending ID order.
+            /// Enhanced stereo groups with their indices, in ascending index
+            /// order.
             pub fn stereo_groups(
                 &self,
             ) -> impl ExactSizeIterator<

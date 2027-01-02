@@ -23,17 +23,16 @@ use kekule_core::diagnostics::UnknownHydrogenCount;
 ///
 /// # Equivalence
 ///
-/// A permutation is admitted when it extends to an automorphism of the
-/// covalent graph of the selected atoms' molecules that maps the
-/// selection onto itself. The automorphism preserves element, isotope, total
-/// hydrogen count, and connectivity, and never exchanges atoms between
-/// molecules, so identical molecules (two ligand copies, waters,
-/// homo-oligomer chains) are not swapped. Bond orders, formal charges, and
-/// aromaticity are ignored, so localized resonance forms of carboxylates,
-/// nitro groups, guanidinium, and Kekulé rings stay symmetric. Inferred
-/// hydrogen counts of an unperceived topology are read from a perceived
-/// copy. Stereo is ignored: a permutation that mirrors a stereocenter is
-/// admitted and gives a larger RMSD for a rigid structure.
+/// A permutation is admitted when it extends to an automorphism of the covalent
+/// graph of the selected atoms' molecules that maps the selection onto itself.
+/// The automorphism preserves element, isotope, total hydrogen count, and
+/// connectivity, and never exchanges atoms between molecules, so identical
+/// molecules (two ligand copies, waters, homo-oligomer chains) are not swapped.
+/// Bond orders, formal charges, and aromaticity are ignored, so localized
+/// resonance forms of carboxylates, nitro groups, guanidinium, and Kekulé rings
+/// stay symmetric. Inferred hydrogen counts come from perceiving the topology.
+/// Stereo is ignored: a permutation that mirrors a stereocenter is admitted and
+/// gives a larger RMSD for a rigid structure.
 ///
 /// # Cost
 ///

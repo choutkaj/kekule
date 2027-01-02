@@ -1,4 +1,4 @@
-//! PDB-format parsing, interpretation, and writing.
+//! Reading and writing PDB files.
 //!
 //! A PDB file holds one entry, whose coordinate models share one
 //! interpretation scope. Parsing types the unit-cell, coordinate,
@@ -18,7 +18,7 @@
 //! bonding distance that no record links and no hydrogen bonds to form a
 //! disulfide. A `LINK` or `CONECT` between a metal and a non-metal is
 //! coordination: within a residue a dative bond, between residues no bond but a
-//! record of the report
+//! record of the structure's provenance
 //! ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)).
 //! Atoms without an element symbol take the one their name's alignment implies,
 //! and the report lists them. A `CRYST1` cell is the structure's periodic cell
@@ -48,6 +48,32 @@
 //! assert_eq!(interpretation.topology().molecule_count(), 1);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! # Written bonds
+//!
+//! `CONECT` lists every bond a reader could not derive, each from both
+//! atoms and once per step of bond order:
+//! - bonds within `HETATM` residues other than water, and within residues
+//!   the bundled
+//!   [`ComponentLibrary`](crate::components::ComponentLibrary) does not
+//!   cover;
+//! - bonds between residues other than the linkage of standard residues
+//!   adjacent in one chain, such as disulfides and ligand attachments, and
+//!   linkage stretched beyond bonding distance in some geometry.
+//!
+//! Readers take a listing between a metal and a non-metal of different
+//! residues for coordination, and any other listing for a covalent bond,
+//! except that a metal bond within one residue reads as covalent or dative
+//! by its non-metal's other bonds; such a bond is listed only when that
+//! reading gives its order back.
+//!
+//! Metal coordination between residues is no bond of the structure but a
+//! record of its provenance
+//! ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)),
+//! written as `LINK` records when the source has provenance
+//! ([`PdbSource::with_provenance`]). Records the entry cannot state are
+//! counted as
+//! [`WriteOmission::Coordination`](kekule_core::diagnostics::WriteOmission::Coordination).
 // PDB: record parsing and writing. Interpretation is shared with mmCIF in
 // `io::macromolecular`.
 pub(super) mod document;

@@ -147,8 +147,8 @@ impl<'a> PreparedTarget<'a> {
     /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception)
     /// or
     /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception)
-    /// when the query needs target perception that is not installed or whose
-    /// ring basis is the depth-first fallback, and
+    /// when the query needs perception the target lacks or a ring set that is
+    /// not the depth-first fallback, and
     /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit)
     /// when the query exceeds [`SubstructureMatchOptions::max_query_atoms`] or
     /// the search exceeds a bound of the options.
@@ -174,12 +174,14 @@ impl<'a> PreparedTarget<'a> {
         Ok(first)
     }
 
-    /// Every match, retaining every embedding unless `uniquify` is requested.
+    /// Every match, one per set of target atoms. Set
+    /// [`SubstructureMatchOptions::uniquify`] to `false` to keep the matches
+    /// that only permute those atoms.
     ///
     /// Uses the default options; [`Self::all_with`] takes others.
     ///
-    /// The match cap is a resource bound: exceeding it returns an error, never
-    /// a partial list. To stop early, use [`Self::visit`].
+    /// More matches than [`SubstructureMatchOptions::max_matches`] are an
+    /// error, never a partial list. To stop early, use [`Self::visit`].
     ///
     /// # Errors
     ///
@@ -188,8 +190,8 @@ impl<'a> PreparedTarget<'a> {
     /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception)
     /// or
     /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception)
-    /// when the query needs target perception that is not installed or whose
-    /// ring basis is the depth-first fallback, and
+    /// when the query needs perception the target lacks or a ring set that is
+    /// not the depth-first fallback, and
     /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit)
     /// when the query exceeds [`SubstructureMatchOptions::max_query_atoms`] or
     /// the search exceeds a bound of the options, including
@@ -231,8 +233,8 @@ impl<'a> PreparedTarget<'a> {
     /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception)
     /// or
     /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception)
-    /// when the query needs target perception that is not installed or whose
-    /// ring basis is the depth-first fallback, and
+    /// when the query needs perception the target lacks or a ring set that is
+    /// not the depth-first fallback, and
     /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit)
     /// when the query exceeds [`SubstructureMatchOptions::max_query_atoms`] or
     /// the search exceeds a bound of `options`, including

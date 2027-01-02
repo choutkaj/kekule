@@ -136,6 +136,99 @@
 //! assert_eq!(ethanol.atom_count(), 9);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! # Settling atoms
+//!
+//! [`Placement::settle_atoms`] treats each atom as follows:
+//!
+//! - It takes its builder hydrogen count from its element, charge, and the bond
+//!   orders to its other neighbors ([`builder_hydrogen_count`]), not from the
+//!   hydrogens it has: methane charged +1 loses one. Hydrogens are added or
+//!   deleted to reach it, those that stay keep their identity, and none stays
+//!   implicit. Outside the builder's states the valence model gives the count
+//!   from the same bonds.
+//! - When it has two other neighbors whose angle is more than 5° off the
+//!   one of its shape (180° linear, 120° trigonal, 109.47° tetrahedral),
+//!   the smaller side of the two, by atoms, turns about it to that angle:
+//!   a carbon made sp is straight, and a straight one made sp² or sp³
+//!   bends in a deterministic plane. When both sides lie in a ring with
+//!   it, nothing turns, and the entry reports it.
+//! - When an s- or p-block atom has three or more other neighbors, or
+//!   two on a trigonal bipyramid or an octahedron, its whole shape fits
+//!   them, its lone pairs on their own sites (equatorial on a trigonal
+//!   bipyramid, trans on an octahedron). The neighbor of the largest
+//!   side, by atoms, stays, and each other neighbor more than 5° off its
+//!   site turns onto it with its side. Neighbors whose sides lie in a
+//!   ring with it stay, and when one is off its site the entry reports
+//!   it; the other neighbors then turn to within 1° of the directions
+//!   clearest of the held ones, of each other, and of the hydrogens and
+//!   lone pairs.
+//! - All its hydrogens move to the free sites of its shape
+//!   ([`placement`](crate::build::placement)), at the element pair's
+//!   bond length, from its other neighbors and lone pairs alone.
+//!   No hydrogen comes nearer another neighbor or hydrogen than the
+//!   shape's smallest angle (90° on a trigonal bipyramid or an
+//!   octahedron) less 5°. When its sites would, as beside neighbors a
+//!   ring holds off them, the hydrogens move with the lone pairs to the
+//!   directions clearest of the neighbors and of each other, and past
+//!   what the lone pairs leave, of the neighbors alone; a ring may hold
+//!   the neighbors where no direction keeps that angle, and the
+//!   hydrogens then take the clearest there are. Three neighbors a ring
+//!   holds in a plane leave a hydrogen normal to it, and two leave two
+//!   hydrogens mirrored about it.
+//! - At a stored stereocenter, neighbors drawn flat turn, and its
+//!   hydrogen goes, the way the stored configuration requires; a
+//!   configuration the atoms already contradict is left as it is.
+//!
+//! The hydrogens of an atom are explicit hydrogens singly bonded to it alone; a
+//! hydrogen that is another atom's is left to it. New hydrogens join their
+//! atom's residue under the next free names. No other atom moves, and bond
+//! lengths stay; [`Placement::settle_bonds`] sets them.
+//!
+//! # Fusing a ring
+//!
+//! [`Placement::fuse_fragment`] decides three things:
+//!
+//! Bond orders: the double bonds of the fragment's Kekulé structure pair
+//! its π atoms again over the fused ring, together with each bond atom
+//! whose fragment atom is π and that has no other multiple bond. The
+//! pairing that includes the most bond atoms wins, then the one that
+//! keeps the bond's order, then the one that keeps the most fragment
+//! double bonds. So a fused benzene ring is aromatic on an aromatic bond
+//! whatever its Kekulé order, and turns a cyclohexane bond into the
+//! aromatic bond of tetralin when both its atoms have two hydrogens to
+//! give up. No other existing bond changes. The represented stereo of a
+//! shared double bond is dropped and listed in
+//! [`TopologyEditor::pruned_stereo`]; stereo that puts the ring's two
+//! bonds trans is refused.
+//!
+//! Hydrogens: each bond atom gives up one for each unit of bond valence
+//! it gains. The explicit hydrogen nearest its new ring bond, when nearer
+//! than a free site, takes the bond's place in represented stereo and is
+//! deleted; otherwise an implicit hydrogen is taken. Further hydrogens
+//! come from the implicit count first, then from the explicit hydrogens
+//! nearest the new bond. Fixed counts follow as in
+//! [`TopologyEditor::add_bond`], even at atoms this draft added. The new
+//! atoms keep the fragment's hydrogens.
+//!
+//! Geometry: the fragment keeps its coordinates, with the midpoint of its
+//! fusion bond on the bond's midpoint and the two bonds aligned. Its turn
+//! about the bond lays each bond atom's new ring bond along one of that
+//! atom's hydrogens or free sites, or halfway between the two atoms' best
+//! ones, so a ring fused onto an aromatic bond lies in the plane, away
+//! from the existing ring. Of the turns that align within 10° of the best
+//! and keep the new atoms 2 Å from the atoms around them, the one that
+//! crowds them least within 3 Å wins; when none keeps clear, 15° steps
+//! are tried too and the clearest is taken. Both ways round the fusion
+//! bond are tried, and for a fragment without represented stereo also its
+//! mirror image through the plane of the fusion bond and the ring's
+//! center, so cyclohexane on cyclohexane gives trans-decalin. At a stored
+//! stereocenter only turns that realize its configuration count, even at
+//! a center drawn flat. With the same bond orders, the library's
+//! coordinates and the fusion bond's first fragment atom merging into
+//! the bond's first atom win ties. Every new atom joins the residue of
+//! the bond's first atom, or else of its second, under the next free
+//! names.
 
 mod domains;
 mod draft;

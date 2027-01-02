@@ -20,7 +20,8 @@ pub enum PerceptionStep {
     Conjugation,
     /// Resonance delocalization.
     Resonance,
-    /// Hybridization, which is computed on request and never installed.
+    /// Hybridization, which is computed on request and is not a section of a
+    /// perception.
     Hybridization,
     /// Explicit enumeration of resonance contributors, and building one of
     /// them as a molecule.
@@ -81,8 +82,8 @@ impl PerceptionStep {
         }
     }
 
-    /// This step needs the section of `prerequisite`, which is not
-    /// installed.
+    /// This step needs the section of `prerequisite`, which has not been
+    /// perceived.
     pub(crate) fn missing(self, prerequisite: Self) -> ChemistryError {
         let noun = prerequisite.noun();
         ChemistryError::new(
@@ -191,7 +192,7 @@ pub(crate) fn incomplete_ring_coverage(bonds: Vec<BondIndex>) -> ChemistryError 
     )
 }
 
-/// MDL aromaticity found installed rings that are not an SSSR ring set.
+/// MDL aromaticity found a ring set that is the depth-first fallback.
 pub(crate) fn incompatible_ring_basis() -> ChemistryError {
     ChemistryError::new(
         ChemistryErrorKind::IncompatibleRingBasis,

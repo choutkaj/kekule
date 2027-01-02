@@ -1,18 +1,14 @@
-//! Bounded pure-Rust file codecs for fixed-topology trajectories.
+//! Reading and writing trajectory files: XYZ, DCD, TRR and XTC.
 //!
-//! The codecs implement the streaming contracts of [`crate`], filling
-//! a caller's [`Geometry`](kekule_core::structure::Geometry) frame by frame, and
-//! use the rest of Kekule only for topology, structural state, geometry, and
-//! units.
+//! Every frame of a file has the same topology, which the caller supplies.
 //!
 //! Start with [`read_structure_set`] to load an entire file into a
 //! [`kekule::structure::StructureSet`](kekule_core::structure::StructureSet),
 //! each geometry with its frame's time and step, and [`write_structure_set`] to
-//! save one atomically. Every operation takes its options, which set the codec
-//! and field policies; the defaults detect the format. Use [`open_trajectory`]
-//! for sequential processing into one reused geometry, and
-//! [`open_indexed_trajectory`] for verified random access, from a cached frame
-//! index when the options hold one; its reader becomes an
+//! save one atomically. The `_with` forms take options; by default the format
+//! is detected. Use [`open_trajectory`] for sequential processing into one
+//! reused geometry, and [`open_indexed_trajectory`] for verified random access,
+//! from a cached frame index when the options hold one; its reader becomes an
 //! [`IndexedTrajectory`](crate::IndexedTrajectory) that reads geometry `i` when
 //! asked and loads chosen geometries into a set. Use
 //! [`create_trajectory_writer`] for atomic path-backed writing, or
@@ -63,26 +59,25 @@
 //! | TRR | GROMACS XDR frames with f32 or f64 position, box, velocity, and force blocks; zero boxes and frames without positions as options allow | one explicit f32 or f64 precision with per-frame optional blocks; properties rejected unless omitted; frames without a time or step rejected unless numbered |
 //! | XTC | GROMACS magic 1995/2023, nonnegative i32 counts, unsigned 32-bit steps, small uncompressed and ordinary compressed coordinates; zero boxes as options allow | magic 1995/2023 at explicit lossy precision, bounding scaled coordinates and per-axis spans as GROMACS does; velocities, forces, and properties rejected unless omitted; frames without a time or step rejected unless numbered |
 //!
-//! Readers accept an owned topology or a shared `Arc<Topology>`. File coordinate
-//! index `i` means topology dense atom index `i`. Counts and available metadata
-//! (including XYZ element order) are checked automatically; matching counts
-//! alone cannot establish atom identity, so callers that need it validate
-//! semantic atom order themselves. Native units are converted once
-//! at the codec boundary: DCD and default XYZ use angstrom, while TRR/XTC use
-//! GROMACS nanometer/picosecond conventions. XTC coordinate resolution is
-//! nominally `1 / precision` nanometers.
+//! Readers accept an owned topology or a shared `Arc<Topology>`. File
+//! coordinate index `i` means topology dense atom index `i`. Counts and
+//! available metadata (including XYZ element order) are checked automatically;
+//! matching counts alone cannot establish atom identity, so callers that need
+//! it validate semantic atom order themselves. Units are converted when reading
+//! and writing: DCD and default XYZ use angstrom, while TRR/XTC use GROMACS
+//! nanometer/picosecond conventions. XTC coordinate resolution is nominally `1
+//! / precision` nanometers.
 //!
 //! Sequential readers retain one file handle and avoid a whole-file scan.
 //! Codec-level indexed readers, such as [`xtc::IndexedXtcReader::new`], take
 //! the stream position at opening as frame 0. Indexed readers retain one
 //! handle, fully verify every frame from there during an O(file-size) index
 //! build, store bounded checked offsets with capped geometric growth, and then
-//! decode one complete frame per random read. Decoding validates into reusable
-//! private scratch and publishes transactionally into the caller's
-//! [`Geometry`](kekule_core::structure::Geometry). Random reads restore all
-//! sequential reader state before publication. Clean EOF is accepted only
-//! between frames, including through a bounded probe at exact frame/index
-//! limits.
+//! decode one complete frame per random read. A frame that fails to decode
+//! leaves the caller's [`Geometry`](kekule_core::structure::Geometry)
+//! unchanged, and random reads do not move the position of sequential ones.
+//! Clean EOF is accepted only between frames, including through a bounded probe
+//! at exact frame/index limits.
 //!
 //! [`open_indexed_trajectory`] runs the path-backed scan, which the
 //! [cancellation](IndexedOpenOptions::cancellation) and
@@ -167,11 +162,11 @@
 //!
 //! # Limits and unsupported formats
 //!
-//! [`TrajectoryIoLimits`] bounds attacker-controlled atoms, frames, records,
-//! scratch, index storage, text, comments, and detection before allocation or
-//! seeking. Amber NetCDF, PDB, GRO/G96, Amber ASCII, LAMMPS dump, reactive
-//! trajectories, and compressed wrappers are outside this initial profile and
-//! return structured unsupported-format or unsupported-variant errors.
+//! [`TrajectoryIoLimits`] bounds the atoms, frames, records, buffers, index,
+//! text and comments a file can make a reader hold, before anything is
+//! allocated. Amber NetCDF, PDB, GRO/G96, Amber ASCII, LAMMPS dump, reactive
+//! trajectories, and compressed wrappers are not supported and fail with an
+//! unsupported-format or unsupported-variant error.
 mod append;
 mod cell;
 mod codec;

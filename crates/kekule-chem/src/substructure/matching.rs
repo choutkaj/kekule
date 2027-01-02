@@ -38,11 +38,11 @@ pub struct SubstructureMatchOptions {
     pub max_query_atoms: usize,
     /// Maximum query-atom by target-atom compatibility matrix size.
     pub max_candidate_pairs: usize,
-    /// Collapse query-automorphism duplicates by target atom set.
+    /// Keep one match per set of target atoms; `true` by default.
     pub uniquify: bool,
-    /// Honor target enhanced groups as correlated configuration choices.
-    /// Query stereo groups always enable this behavior. Plain SMARTS retains
-    /// literal local-parity matching by default for backward compatibility.
+    /// Read the target's enhanced stereo groups as alternative configurations;
+    /// `false` by default, so each center matches as drawn. A query with stereo
+    /// groups always reads them.
     pub use_enhanced_stereo: bool,
 }
 
@@ -170,7 +170,7 @@ fn invalid_limit(resource: Resource, limit: usize) -> ChemistryError {
     )
 }
 
-/// The query needs `perception`, which the target has not installed.
+/// The query needs `perception`, which the target's perception lacks.
 pub(crate) fn missing_perception(perception: QueryPerception) -> ChemistryError {
     ChemistryError::new(
         ChemistryErrorKind::MissingTargetPerception(perception),

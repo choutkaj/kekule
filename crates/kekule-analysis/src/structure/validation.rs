@@ -42,10 +42,9 @@
 //!   pairs of bonds within three- and four-membered rings, whose strain is
 //!   chemistry.
 //!
-//! An issue is reported when one of its atoms is validated, so validating
-//! the atoms an edit touched finds what the edit did to its surroundings.
-//! Distances are Cartesian; periodic cells are ignored. No perception is
-//! needed or installed.
+//! An issue is reported when one of its atoms is validated, so validating the
+//! atoms an edit touched finds what the edit did to its surroundings. Distances
+//! are Cartesian; periodic cells are ignored. No perception is needed.
 //!
 //! Validation is linear in the atoms: it bins every atom once into a grid
 //! and reads only the validated atoms and their neighbors.

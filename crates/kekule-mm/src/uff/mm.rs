@@ -34,14 +34,13 @@ impl UffParameters {
     ///
     /// UFF defines no electrostatics. To add vacuum Coulomb interactions with
     /// charges from any `kekule::charges` model, pass them to
-    /// [`MmSystem::with_electrostatics`]: excluded 1-2 and 1-3 pairs then
-    /// have none, and every other pair, 1-4 pairs included, interacts at full
+    /// [`MmSystem::with_electrostatics`]: excluded 1-2 and 1-3 pairs then have
+    /// none, and every other pair, 1-4 pairs included, interacts at full
     /// strength, as UFF's 1-4 van der Waals pairs do. This pairing is the
-    /// caller's choice and is validated against no reference: RDKit's UFF
-    /// has no electrostatics, and the UFF paper pairs the force field with
-    /// QEq charges, which kekule does not provide.
-    /// `kekule::charges::EeqGraph` covers every element that UFF does;
-    /// Gasteiger covers 15.
+    /// caller's choice and is validated against no reference: RDKit's UFF has
+    /// no electrostatics, and the UFF paper pairs the force field with QEq
+    /// charges, which Kekule does not provide. `kekule::charges::EeqGraph`
+    /// covers every element that UFF does; Gasteiger covers 15.
     ///
     /// ```
     /// use kekule::charges::{self, Gasteiger};

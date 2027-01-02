@@ -86,7 +86,7 @@ PDB and mmCIF interpretation puts the crystal into the provenance
 (`StructureProvenance::crystal`). The structure itself has a periodic cell
 only when the model is the whole cell, in P 1; under any other space
 group, named or given by listed operations, the model is an asymmetric
-unit, its structure has no cell, and `CellOmitted` says so.
+unit, its structure has no cell, and an issue of the report says so.
 
 | Source | Rule |
 | --- | --- |

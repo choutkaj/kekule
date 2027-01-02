@@ -128,7 +128,7 @@ impl TopologyEditor {
 
     /// Adds a represented stereo element after validating it against the draft
     /// graph, and returns its draft ID. The element is stored in canonical
-    /// carrier order, and installed CIP descriptors are cleared.
+    /// carrier order.
     ///
     /// # Errors
     ///
@@ -325,8 +325,15 @@ impl TopologyEditor {
         Ok(group)
     }
 
-    /// Replaces a relation group without changing its ID. All membership checks
-    /// precede mutation, and members already in another group are rejected.
+    /// Replaces a relation group without changing its ID. A failure leaves the
+    /// draft unchanged.
+    ///
+    /// # Errors
+    ///
+    /// An [`EditError`] when `id` or a member names nothing in the draft, and
+    /// one of kind
+    /// [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo)
+    /// when the members are invalid or one is already in another group.
     pub fn replace_stereo_group(
         &mut self,
         id: StereoGroupId,

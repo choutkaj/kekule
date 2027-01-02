@@ -9,26 +9,22 @@ use kekule_core::units::Angle;
 
 use kekule_core::structure::measure::dihedral;
 
-/// A deterministic reference quartet for a bond, bound to one topology layout.
+/// The four atoms that define the dihedral about one bond, chosen once and
+/// measured in any structure of the same topology layout.
 ///
-/// For B-C, choose A among B's explicit neighbors other than C, and D among
-/// C's explicit neighbors other than B. Highest CIP priority wins; complete
-/// priority ties use the smallest local atom ID. B precedes C by atom ID.
-/// Bond order and rotatability do not restrict this operation. References are
-/// independent of coordinates and are not changed to avoid degenerate geometry.
-/// Renumbering atoms can change references, so this is not a numbering-invariant
-/// canonical angle. Reversing all four atoms preserves the dihedral sign.
+/// For the dihedral A-B-C-D about the bond B-C, A is the neighbor of B and D
+/// the neighbor of C with the highest CIP priority, and the lowest atom index
+/// among equals. B is the end with the lower index. Any bond qualifies,
+/// whatever its order. Because ties go by index, renumbering the atoms can
+/// change the quartet.
 ///
-/// Implicit hydrogens and phantom atoms have no stored positions and cannot be
-/// references. Explicit hydrogens participate normally. When ranking is needed,
-/// implicit hydrogen counts throughout the molecule must be known (from fixed
-/// declarations or the valence of the supplied perception). Ranking uses
-/// represented stereo and path-dependent auxiliary descriptors.
-/// Unresolved auxiliary stereo and expansion limits return errors, never ID ties.
+/// Only explicit atoms are chosen, since implicit hydrogens have no position.
+/// Ranking needs every implicit hydrogen count of the molecule, fixed or from
+/// the valence of the perception. A ranking that cannot be completed is an
+/// error, not a tie.
 ///
-/// [`Self::atoms`] is `None` if an endpoint lacks an explicit reference or if
-/// the selected outer atoms coincide (a three-atom closed walk). Coordinate
-/// degeneracy is determined separately by [`Self::measure`].
+/// [`Self::atoms`] is `None` when an end has no other explicit neighbor, or
+/// when A and D are the same atom, as in a three-membered ring.
 ///
 /// Prepare once, then measure structures, geometries, or trajectory frames
 /// sharing this topology:
@@ -138,9 +134,13 @@ impl BondDihedral {
     }
 }
 
-/// Selects and measures one deterministic bond dihedral using default CIP bounds.
-/// See [`BondDihedral`] for reference selection and the meaning of `None`.
-/// Reuse a prepared definition to avoid reranking on every trajectory frame.
+/// The dihedral about one bond, or `None` when it has none. [`BondDihedral`]
+/// states how the four atoms are chosen; prepare one to measure many frames
+/// without ranking again.
+///
+/// # Errors
+///
+/// Those of [`BondDihedral::new`] and [`BondDihedral::measure`].
 pub fn bond_dihedral<'v>(
     view: impl Into<StructureView<'v>>,
     perception: &Perception,
@@ -150,8 +150,8 @@ pub fn bond_dihedral<'v>(
     BondDihedral::new(view.shared_topology(), perception, bond)?.measure(view)
 }
 
-/// Lazily measures every bond in topology dense order, retaining bond identities
-/// and individual errors. Bonds without a defined dihedral are not filtered out.
+/// The [`bond_dihedral`] of every bond, in bond order, each measured when the
+/// iterator reaches it.
 pub fn bond_dihedrals<'a>(
     view: StructureView<'a>,
     perception: &'a Perception,

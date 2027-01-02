@@ -509,11 +509,9 @@ impl Drop for FileTrajectoryWriter {
 ///
 /// Returns the [`FileTrajectoryWriter::report`] of the content the file leaves
 /// out, such as the bonds of an XYZ file or the cells and frame state its
-/// options omit. An XYZ writer it makes takes no perception, so its report
-/// reads inferred hydrogen counts without one and counts every atom with an
-/// inferred count in
-/// [`WriteOmission::ImplicitHydrogens`](kekule_core::diagnostics::WriteOmission::ImplicitHydrogens);
-/// [`xyz::XyzWriter::new_with`] with a perception reports them as perceived.
+/// options omit. For XYZ, the report counts every atom with an inferred
+/// hydrogen count as an omission; [`xyz::XyzWriter::new_with`] with a
+/// perception counts only atoms that have hydrogens.
 ///
 /// ```no_run
 /// # use kekule::structure::StructureSet;
@@ -571,14 +569,12 @@ pub fn write_structure_set_with(
 ///
 /// `options` must name the format ([`TrajectoryWriteOptions::new`]); its
 /// overwrite policy does not apply. The set is written from the stream's
-/// current position and the stream is left at its end. Wrap an unbuffered
-/// sink such as a `File` in a [`BufWriter`]. Returns the
-/// [`TrajectoryStreamWriter::report`] of the content the stream leaves out.
-/// An XYZ writer it makes takes no perception, so its report reads
-/// inferred hydrogen counts without one and counts every atom with an
-/// inferred count in
-/// [`WriteOmission::ImplicitHydrogens`](kekule_core::diagnostics::WriteOmission::ImplicitHydrogens);
-/// [`xyz::XyzWriter::new_with`] with a perception reports them as perceived.
+/// current position and the stream is left at its end. Wrap an unbuffered sink
+/// such as a `File` in a [`BufWriter`]. Returns the
+/// [`TrajectoryStreamWriter::report`] of the content the stream leaves out. For
+/// XYZ, the report counts every atom with an inferred hydrogen count as an
+/// omission; [`xyz::XyzWriter::new_with`] with a perception counts only atoms
+/// that have hydrogens.
 ///
 /// ```
 /// # use std::io::Cursor;
@@ -649,11 +645,9 @@ fn check_structure_set(set: &StructureSet) -> Result<(), TrajectoryIoError> {
 /// ([`TrajectoryWriteOptions::new`]); its overwrite policy does not apply.
 /// Wrap an unbuffered sink such as a `File` in a [`BufWriter`].
 ///
-/// The XYZ writer it creates takes no perception, so its report reads
-/// inferred hydrogen counts without one and counts every atom with an
-/// inferred count in
-/// [`WriteOmission::ImplicitHydrogens`](kekule_core::diagnostics::WriteOmission::ImplicitHydrogens);
-/// [`xyz::XyzWriter::new_with`] with a perception reports them as perceived.
+/// For XYZ, the report counts every atom with an inferred hydrogen count as an
+/// omission; [`xyz::XyzWriter::new_with`] with a perception counts only atoms
+/// that have hydrogens.
 ///
 /// # Errors
 ///
@@ -779,11 +773,9 @@ pub(super) fn resolve_format(
 /// The codec is the format of the options or, by default, the one the
 /// destination extension names, as for [`write_structure_set`].
 ///
-/// The XYZ writer it creates takes no perception, so its report reads
-/// inferred hydrogen counts without one and counts every atom with an
-/// inferred count in
-/// [`WriteOmission::ImplicitHydrogens`](kekule_core::diagnostics::WriteOmission::ImplicitHydrogens);
-/// [`xyz::XyzWriter::new_with`] with a perception reports them as perceived.
+/// For XYZ, the report counts every atom with an inferred hydrogen count as an
+/// omission; [`xyz::XyzWriter::new_with`] with a perception counts only atoms
+/// that have hydrogens.
 ///
 /// # Errors
 ///

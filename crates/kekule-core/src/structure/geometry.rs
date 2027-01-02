@@ -32,11 +32,11 @@ use super::{Forces, Positions, Structure, Velocities};
 /// The geometry carries no topology. It fits one when it has a position and
 /// a property row per atom of it, which its owners check.
 ///
-/// Its state is shared storage: cloning a geometry, and therefore a set,
-/// copies no coordinates. Editing a geometry whose storage is shared copies
-/// that one geometry (copy on write), so the other holders are unaffected. An
-/// edit that fails, and one that changes nothing such as clearing absent
-/// velocities or setting the same cell, keeps the storage shared.
+/// Its state is shared storage: cloning a geometry, and therefore a set, copies
+/// no coordinates. Editing a clone first copies its storage, so the other
+/// holders are unaffected. An edit that fails, and one that changes nothing
+/// such as clearing absent velocities or setting the same cell, keeps the
+/// storage shared.
 ///
 /// ```
 /// use kekule::structure::{Positions, Geometry};
@@ -218,7 +218,12 @@ impl Geometry {
         self.data.forces.as_ref()
     }
 
-    /// Sets or clears velocities; they must have one vector per atom.
+    /// Sets or clears the velocities.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// unless there is one vector per atom.
     pub fn set_velocities(&mut self, velocities: Option<Velocities>) -> Result<(), EditError> {
         match &velocities {
             Some(values) => self.data.check_len(values.len())?,
@@ -229,7 +234,12 @@ impl Geometry {
         Ok(())
     }
 
-    /// Sets or clears forces; they must have one vector per atom.
+    /// Sets or clears the forces.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// unless there is one vector per atom.
     pub fn set_forces(&mut self, forces: Option<Forces>) -> Result<(), EditError> {
         match &forces {
             Some(values) => self.data.check_len(values.len())?,
@@ -252,15 +262,28 @@ impl Geometry {
         Arc::make_mut(&mut self.data).forces.take()
     }
 
-    /// Replaces every position, in nm, without changing the atom count. The
-    /// count and finite values are checked before mutation.
+    /// Replaces every position, in nm.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// unless there is one position per atom, and
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for one that is not finite. The geometry is then unchanged.
     pub fn set_positions(&mut self, positions: &[Point3]) -> Result<(), EditError> {
         // Validate first, so that no shared array is copied for a failing edit.
         self.data.positions.validate_all(positions)?;
         self.edit(|data| data.positions.set_all(positions))
     }
 
-    /// Sets one position by dense atom index.
+    /// Sets the position of one atom, in nm.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// when the geometry has no such atom, and
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for a position that is not finite.
     pub fn set_position_at(&mut self, atom: AtomIndex, position: Point3) -> Result<(), EditError> {
         self.edit(|data| data.positions.set(atom.index(), position))
     }
@@ -273,8 +296,13 @@ impl Geometry {
         }
     }
 
-    /// Replaces every geometry annotation with one of the same atom count,
-    /// for example one copied from another geometry of the same topology.
+    /// Replaces the geometry properties, for example with those of another
+    /// geometry of the same topology.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// unless they have one row per atom.
     pub fn set_properties(&mut self, properties: GeometryProperties) -> Result<(), EditError> {
         check_property_rows(self.data.positions.len(), &properties)?;
         Arc::make_mut(&mut self.data).properties = properties;
@@ -287,7 +315,14 @@ impl Geometry {
         GeometryPropertiesMut::new(&mut Arc::make_mut(&mut self.data).properties)
     }
 
-    /// Sets or clears one occupancy. Values must be finite.
+    /// Sets or clears the occupancy of one atom.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange)
+    /// when the geometry has no such atom, and
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for a value that is not finite.
     pub fn set_occupancy(&mut self, atom: AtomIndex, value: Option<f64>) -> Result<(), EditError> {
         self.edit(|data| {
             let len = data.positions.len();
@@ -295,7 +330,14 @@ impl Geometry {
         })
     }
 
-    /// Replaces every occupancy in dense atom order, or clears them all.
+    /// Replaces every occupancy, in dense atom order, or clears them all.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch)
+    /// unless there is one value per atom, and
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for a value that is not finite.
     pub fn set_occupancies(&mut self, values: Option<Vec<Option<f64>>>) -> Result<(), EditError> {
         self.edit(|data| {
             let len = data.positions.len();
@@ -303,7 +345,11 @@ impl Geometry {
         })
     }
 
-    /// Sets or clears one isotropic B-factor.
+    /// Sets or clears the isotropic B-factor of one atom.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::set_occupancy`].
     pub fn set_b_factor(&mut self, atom: AtomIndex, value: Option<Area>) -> Result<(), EditError> {
         let value = canonical_b_factor(value);
         self.edit(|data| {
@@ -312,8 +358,12 @@ impl Geometry {
         })
     }
 
-    /// Replaces every B-factor in dense atom order, in nm², or clears them
+    /// Replaces every B-factor, in nm² and dense atom order, or clears them
     /// all.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::set_occupancies`].
     pub fn set_b_factors(&mut self, values: Option<Vec<Option<f64>>>) -> Result<(), EditError> {
         self.edit(|data| {
             let len = data.positions.len();
@@ -321,9 +371,16 @@ impl Geometry {
         })
     }
 
-    /// Applies a rigid transform transactionally: positions and the cell
-    /// move, so every atom keeps its fractional coordinates; velocities and
-    /// forces rotate.
+    /// Moves the whole geometry. The cell moves with the positions, so every
+    /// atom keeps its fractional coordinates; velocities and forces rotate.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// when a moved vector, and
+    /// [`EditErrorKind::Cell`](crate::diagnostics::EditErrorKind::Cell) when
+    /// the moved cell, leaves the range of `f64`. The geometry is then
+    /// unchanged.
     pub fn apply_rigid_transform(&mut self, transform: &RigidTransform) -> Result<(), EditError> {
         self.data = Arc::new(self.data.transformed(*transform)?);
         Ok(())
@@ -390,6 +447,10 @@ impl std::ops::Deref for GeometryMut<'_> {
 
 impl GeometryMut<'_> {
     /// Sets or clears the time; see [`Geometry::set_time`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Geometry::set_time`].
     pub fn set_time(&mut self, time: Option<Time>) -> Result<(), EditError> {
         self.geometry.set_time(time)
     }
@@ -400,11 +461,19 @@ impl GeometryMut<'_> {
     }
 
     /// Sets or clears velocities; see [`Geometry::set_velocities`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Geometry::set_velocities`].
     pub fn set_velocities(&mut self, velocities: Option<Velocities>) -> Result<(), EditError> {
         self.geometry.set_velocities(velocities)
     }
 
     /// Sets or clears forces; see [`Geometry::set_forces`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Geometry::set_forces`].
     pub fn set_forces(&mut self, forces: Option<Forces>) -> Result<(), EditError> {
         self.geometry.set_forces(forces)
     }
@@ -419,19 +488,29 @@ impl GeometryMut<'_> {
         self.geometry.take_forces()
     }
 
-    /// Applies a rigid transform transactionally: positions and the cell
-    /// move, so every atom keeps its fractional coordinates; velocities and
-    /// forces rotate.
+    /// Moves the whole geometry; see [`Geometry::apply_rigid_transform`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Geometry::apply_rigid_transform`].
     pub fn apply_rigid_transform(&mut self, transform: &RigidTransform) -> Result<(), EditError> {
         self.geometry.apply_rigid_transform(transform)
     }
 
     /// Replaces every position; see [`Geometry::set_positions`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Geometry::set_positions`].
     pub fn set_positions(&mut self, positions: &[Point3]) -> Result<(), EditError> {
         self.geometry.set_positions(positions)
     }
 
     /// Sets one position; see [`Geometry::set_position_at`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Geometry::set_position_at`].
     pub fn set_position_at(&mut self, atom: AtomIndex, position: Point3) -> Result<(), EditError> {
         self.geometry.set_position_at(atom, position)
     }
@@ -476,21 +555,37 @@ impl GeometryMut<'_> {
     }
 
     /// Sets or clears one occupancy; see [`Geometry::set_occupancy`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Geometry::set_occupancy`].
     pub fn set_occupancy(&mut self, atom: AtomIndex, value: Option<f64>) -> Result<(), EditError> {
         self.geometry.set_occupancy(atom, value)
     }
 
     /// Replaces or clears every occupancy; see [`Geometry::set_occupancies`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Geometry::set_occupancies`].
     pub fn set_occupancies(&mut self, values: Option<Vec<Option<f64>>>) -> Result<(), EditError> {
         self.geometry.set_occupancies(values)
     }
 
     /// Sets or clears one B-factor; see [`Geometry::set_b_factor`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Geometry::set_b_factor`].
     pub fn set_b_factor(&mut self, atom: AtomIndex, value: Option<Area>) -> Result<(), EditError> {
         self.geometry.set_b_factor(atom, value)
     }
 
     /// Replaces or clears every B-factor; see [`Geometry::set_b_factors`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Geometry::set_b_factors`].
     pub fn set_b_factors(&mut self, values: Option<Vec<Option<f64>>>) -> Result<(), EditError> {
         self.geometry.set_b_factors(values)
     }

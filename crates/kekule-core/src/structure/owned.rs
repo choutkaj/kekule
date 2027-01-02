@@ -76,10 +76,12 @@ impl std::ops::Deref for Structure {
 }
 
 impl Structure {
-    /// A structure of dense positions of a topology, without a cell,
-    /// occupancies, B-factors, velocities, forces, or properties.
+    /// A structure of `positions`, in the topology's dense atom order, with no
+    /// other state.
     ///
-    /// Positions must follow the topology's dense atom order.
+    /// # Errors
+    ///
+    /// As [`Self::from_parts`].
     pub fn new(
         topology: impl Into<Arc<Topology>>,
         positions: Positions,
@@ -227,8 +229,15 @@ impl Structure {
         self.geometry.set_position_at(index, position)
     }
 
-    /// Applies a sparse coordinate batch atomically; repeated atoms use the
-    /// last value. Only the batch is staged, never the complete array.
+    /// Replaces the positions of some atoms, in nm; the last value of a
+    /// repeated atom counts.
+    ///
+    /// # Errors
+    ///
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// for an atom outside the topology, and
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite)
+    /// for a position that is not finite. The structure is then unchanged.
     pub fn set_atom_positions(
         &mut self,
         values: impl IntoIterator<Item = (AtomIndex, Point3)>,

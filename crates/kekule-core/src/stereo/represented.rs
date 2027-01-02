@@ -15,13 +15,15 @@ pub use violation::StereoViolation;
 ///
 /// Absence of an element means stereo is not asserted. A present element whose
 /// kind has no orientation is an explicit assertion of unknown configuration.
-/// Parser provenance and source-format marks are deliberately not canonical
-/// stereo payload. Each atom or bond focus has at most one assertion; changing
-/// a configuration uses
+/// The marks of a source format are not part of it.
+///
+/// Each atom or bond focus has at most one assertion; changing a configuration
+/// uses
 /// [`TopologyEditor::replace_stereo_element`](crate::topology::TopologyEditor::replace_stereo_element).
-/// Structural equality compares the stored assertion and group ID. It does not
-/// identify equivalent enhanced-group representatives under joint inversion;
-/// canonical SMILES normalizes that equivalence for supported encodings.
+///
+/// Equality compares the stored assertion and group ID. It does not identify
+/// equivalent enhanced-group representatives under joint inversion; canonical
+/// SMILES normalizes that equivalence for supported encodings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StereoElement {
     /// The focus, carriers, and orientation of the assertion.
@@ -30,7 +32,7 @@ pub struct StereoElement {
 }
 
 impl StereoElement {
-    /// Creates an ungrouped stereo assertion for checked molecule insertion.
+    /// An ungrouped stereo assertion, to be added to a draft.
     ///
     /// [`TopologyEditor::add_stereo_element`](crate::topology::TopologyEditor::add_stereo_element)
     /// canonicalizes carrier and endpoint conventions before storing it.
@@ -536,8 +538,8 @@ pub(crate) fn has_axis_stereo_in(molecule: &Graph, axis: BondIndex) -> bool {
 
 /// A CIP stereodescriptor assigned to one stereo element.
 ///
-/// Descriptors are derived perception, installed by CIP assignment; they are
-/// never part of represented stereo.
+/// Descriptors are derived: CIP assignment adds them to a perception, and
+/// represented stereo never holds them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StereoDescriptor {
     /// `R` at a stereogenic center.

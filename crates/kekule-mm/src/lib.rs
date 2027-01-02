@@ -9,12 +9,11 @@
 //! and OpenFF force fields that build them, and their energies and gradients.
 //!
 //! An [`MmSystem`] is a validated, immutable description of the classical terms
-//! of one topology snapshot: harmonic bonds and angles, cosine-expansion
-//! angles, periodic proper and improper torsions, inversions, Lennard-Jones and
-//! Coulomb nonbonded interactions with excluded and scaled pairs, distance
-//! constraints, and atomic masses. It knows no force-field rules: a force
-//! field's parameters lower to it, as
-//! [`openff::ParameterizedTopology::to_mm_system`] and
+//! of one topology: harmonic bonds and angles, cosine-expansion angles,
+//! periodic proper and improper torsions, inversions, Lennard-Jones and Coulomb
+//! nonbonded interactions with excluded and scaled pairs, distance constraints,
+//! and atomic masses. It knows no force-field rules: a force field's parameters
+//! lower to it, as [`openff::ParameterizedTopology::to_mm_system`] and
 //! [`uff::UffParameters::to_mm_system`] do, and exporters read it. Atoms are
 //! dense [`AtomIndex`](kekule_core::topology::AtomIndex)es. Single values are
 //! typed scalars ([`kekule::units::Length`](kekule_core::units::Length),

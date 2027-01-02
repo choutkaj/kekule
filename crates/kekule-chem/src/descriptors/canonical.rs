@@ -21,15 +21,15 @@ pub use refinement::refine_infallibly;
 /// [`canonical_atom_ranking`].
 ///
 /// Ranks are dense from zero and ordered by graph invariants, so atoms share a
-/// rank exactly when the ranking finds them equivalent. Ranks are independent
-/// of atom order and IDs.
+/// rank exactly when the ranking finds them equivalent. Ranks do not depend on
+/// the order of the atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CanonicalAtomRanking {
     ranks: Vec<(AtomIndex, u32)>,
 }
 
 impl CanonicalAtomRanking {
-    /// Every atom with its rank, in ascending atom ID order.
+    /// Every atom with its rank, in atom order.
     pub fn iter(&self) -> impl Iterator<Item = (AtomIndex, u32)> + '_ {
         self.ranks.iter().copied()
     }
@@ -51,13 +51,11 @@ impl CanonicalAtomRanking {
     }
 }
 
-/// Computes deterministic canonical equivalence classes without mutation.
+/// Ranks the atoms of a topology by canonical symmetry class.
 ///
-/// Ranking is a graph-derived result and does not reorder or mutate a molecule.
-/// Hydrogen comparison uses declared counts plus installed implicit counts;
-/// equal totals are equivalent regardless of how the counts are stored.
-/// Run valence perception first to include inferred hydrogens. Without it,
-/// only declared hydrogens contribute. Source declarations remain unchanged.
+/// Atoms compare by total hydrogen count, whether the hydrogens are fixed or
+/// inferred. Inferred counts come from the valence of `perception`; without it,
+/// only fixed counts contribute.
 ///
 /// # Errors
 ///

@@ -89,7 +89,7 @@ struct Search<'a> {
     limit: usize,
 }
 
-/// Groups of resonance-delocalized bonds, as installed by
+/// Groups of resonance-delocalized bonds, as perceived by
 /// [`perceive_resonance`](super::perceive_resonance).
 pub(super) fn delocalized_groups(
     mol: Perceived<'_>,
