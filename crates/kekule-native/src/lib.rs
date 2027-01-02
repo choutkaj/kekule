@@ -1,5 +1,5 @@
-//! The native kekule format, and format detection, which names every format
-//! and reads the native format's magic.
+//! The native kekule format, detection of a structure file's format, and
+//! reading or writing a structure file by its name.
 //!
 //! Most users depend on [`kekule`](https://docs.rs/kekule), which re-exports
 //! this crate and the ones below it under one path per module.
