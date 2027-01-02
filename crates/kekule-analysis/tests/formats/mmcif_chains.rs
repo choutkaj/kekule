@@ -10,7 +10,9 @@ use kekule_core::topology::ResidueLabels;
 use kekule_core::topology::{
     polymer, AtomIndex, ChainIndex, EditMap, MoleculeClass, Topology, TopologyEditor,
 };
-use kekule_io::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
+use kekule_io::interpretation::{
+    ModelSelection, StructureInterpretOptions, StructureInterpretation,
+};
 use kekule_io::mmcif::{self, MmcifBlockSource, MmcifEntityClassifications};
 use kekule_io::pdb;
 use kekule_io::provenance::EntityKind;

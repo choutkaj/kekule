@@ -2,7 +2,9 @@
 //! their coordinates when the caller asks for it.
 use kekule_core::diagnostics::Issue;
 use kekule_core::molecule::{BondOrder, Element};
-use kekule_io::formats::{ConnectivityOptions, StructureInterpretOptions, StructureInterpretation};
+use kekule_io::interpretation::{
+    ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
+};
 use kekule_io::mmcif;
 
 use crate::support::{self, read_smiles, CoordinateCase};

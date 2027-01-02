@@ -1,7 +1,7 @@
 //! What writers make of single values: B factors after their unit conversion,
 //! the charges of neutral atoms, and the hydrogen counts of metal donors.
 use kekule_core::molecule::ImplicitHydrogens;
-use kekule_io::formats::StructureInterpretation;
+use kekule_io::interpretation::StructureInterpretation;
 use kekule_io::{mmcif, pdb};
 
 /// Atoms of PDB entry 1D12: two of a nucleotide, and its sodium ion.

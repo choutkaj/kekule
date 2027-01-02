@@ -89,7 +89,7 @@ fn residues<'a>(
 }
 
 /// The residues of a source that have alternate locations.
-pub(in crate::formats::macromolecular) fn inventory(
+pub(in crate::interpretation) fn inventory(
     rows: &[AtomRow],
 ) -> Result<Vec<AltLocResidue>, FormatError> {
     Ok(residues(rows, None)?
@@ -394,7 +394,7 @@ impl Candidate<'_> {
 
 /// The selected rows as their positions in `rows` (each row's `row_index`)
 /// with their sites' dense order, sorted by that order.
-pub(in crate::formats::macromolecular) fn select_alt_locations(
+pub(in crate::interpretation) fn select_alt_locations(
     rows: &[AtomRow],
     conformations: &BTreeMap<String, BTreeSet<String>>,
     selection: &AltLocSelection,

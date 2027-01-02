@@ -29,7 +29,7 @@ const CACHED_ENTRIES: usize = 512;
 ///
 /// Readers and writers take a dictionary beside the caller's own
 /// [`ComponentLibrary`], as
-/// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
+/// [`ConnectivityOptions::dictionary`](crate::interpretation::ConnectivityOptions::dictionary)
 /// describes. `tools/components` builds the file from the wwPDB's, and
 /// [`ComponentDictionaryWriter`](super::ComponentDictionaryWriter) from any
 /// templates.

@@ -2,7 +2,7 @@
 //! templates, polymer links, and what the report says about each.
 use kekule_core::diagnostics::Severity;
 use kekule_core::molecule::BondOrder;
-use kekule_io::formats::{
+use kekule_io::interpretation::{
     BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretation,
 };
 use kekule_io::{mmcif, pdb};
@@ -691,7 +691,7 @@ fn mmcif_writing_fails_on_residues_that_lack_a_template_bond() {
 #[test]
 fn residues_bonded_to_a_chain_through_linking_atoms_are_part_of_it() {
     use kekule_io::components::ComponentLibrary;
-    use kekule_io::formats::{ConnectivityOptions, StructureInterpretOptions};
+    use kekule_io::interpretation::{ConnectivityOptions, StructureInterpretOptions};
     use std::sync::Arc;
 
     // A 5'-terminal GTP before the ATOM records of an RNA chain, without

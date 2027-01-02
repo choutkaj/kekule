@@ -13,7 +13,7 @@ use kekule_core::properties::{PropertyColumn, PropertyValue};
 use kekule_core::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule_core::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule_core::units::{Area, Time};
-use kekule_io::formats::{AltLocPolicy, StructureSetInterpretOptions};
+use kekule_io::interpretation::{AltLocPolicy, StructureSetInterpretOptions};
 use kekule_io::{mmcif, pdb};
 use kekule_native::native::{
     self, NativeKind, NativeObject, NativeReadOptions, NativeSource, NATIVE_FORMAT_OLDEST,

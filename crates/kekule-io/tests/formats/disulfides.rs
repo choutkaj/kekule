@@ -1,7 +1,7 @@
 use kekule_chem::perception::{Perceived, Perception};
 use kekule_core::molecule::BondOrder;
 use kekule_core::structure::Structure;
-use kekule_io::formats::{
+use kekule_io::interpretation::{
     BondEvidence, ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
 };
 use kekule_io::{mmcif, pdb};

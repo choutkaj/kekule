@@ -21,10 +21,8 @@ use kekule_core::diagnostics::{
 };
 use kekule_core::math::Point3;
 
-use crate::formats::macromolecular::{
-    interpret_pdb, interpret_pdb_structure_set, pdb_alternate_locations,
-};
-use crate::formats::macromolecular::{
+use crate::interpretation::{interpret_pdb, interpret_pdb_structure_set, pdb_alternate_locations};
+use crate::interpretation::{
     AltLocResidue, StructureInterpretOptions, StructureInterpretation,
     StructureSetInterpretOptions, StructureSetInterpretation,
 };
@@ -527,9 +525,9 @@ impl PdbDocument {
     /// [`MmcifDocument::interpret`](crate::mmcif::MmcifDocument::interpret) lists:
     /// for example [`Inconsistent`](DiagnosticKind::Inconsistent) when the
     /// entry has several models under
-    /// [`ModelSelection::RequireSingle`](crate::formats::macromolecular::ModelSelection::RequireSingle),
+    /// [`ModelSelection::RequireSingle`](crate::interpretation::ModelSelection::RequireSingle),
     /// and always under
-    /// [`EntityMetadataPolicy::RequireDeclared`](crate::formats::macromolecular::EntityMetadataPolicy::RequireDeclared),
+    /// [`EntityMetadataPolicy::RequireDeclared`](crate::interpretation::EntityMetadataPolicy::RequireDeclared),
     /// since PDB entries declare no entity types.
     pub fn interpret(&self) -> Result<StructureInterpretation, FormatError> {
         self.interpret_with(&Default::default())
@@ -578,7 +576,7 @@ impl PdbDocument {
     }
 
     /// Residues with alternate locations, by the identities that
-    /// [`AltLocSelection`](crate::formats::macromolecular::AltLocSelection)
+    /// [`AltLocSelection`](crate::interpretation::AltLocSelection)
     /// overrides use.
     ///
     /// # Errors

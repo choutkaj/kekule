@@ -1,6 +1,6 @@
 //! Telling structure formats apart by file name and content.
 
-use kekule_native::formats::{detect_structure_format, StructureFormat};
+use kekule_io::formats::{detect_structure_format, StructureFormat};
 
 use crate::support::fixture;
 

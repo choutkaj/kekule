@@ -1,6 +1,6 @@
 //! The interpretation of a document or one of its blocks as macromolecular
 //! structures.
-use crate::formats::macromolecular::{
+use crate::interpretation::{
     alternate_location_inventory, interpret_mmcif, interpret_mmcif_block,
     interpret_mmcif_structure_set, interpret_mmcif_structure_set_block, AltLocResidue,
     StructureInterpretOptions, StructureInterpretation, StructureSetInterpretOptions,
@@ -30,7 +30,7 @@ impl MmcifDocument {
     /// dangling atom-site, entity, or connection fields;
     /// [`Unsupported`](DiagnosticKind::Unsupported) for content outside the
     /// supported model, such as alternate locations under
-    /// [`AltLocPolicy::ErrorOnAlternateLocations`](crate::formats::macromolecular::AltLocPolicy::ErrorOnAlternateLocations)
+    /// [`AltLocPolicy::ErrorOnAlternateLocations`](crate::interpretation::AltLocPolicy::ErrorOnAlternateLocations)
     /// or a residue without bond evidence when distance inference is off;
     /// [`Limit`](DiagnosticKind::Limit) for coordinates outside the supported
     /// range; and [`Chemistry`](DiagnosticKind::Chemistry) when the molecules
@@ -101,7 +101,7 @@ impl MmcifDocument {
 impl MmcifBlock {
     /// Inventories alternate labels and stable residue identities without
     /// selecting coordinates or changing the source document. Identities can be
-    /// used in [`crate::formats::macromolecular::AltLocSelection`] overrides
+    /// used in [`crate::interpretation::AltLocSelection`] overrides
     /// and residue groups.
     ///
     /// # Errors

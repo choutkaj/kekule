@@ -6,7 +6,6 @@ mod support;
 
 mod crystal_reading;
 mod cumulene_stereo;
-mod detection;
 mod native;
 mod native_codes;
 mod native_inspect;

@@ -8,7 +8,7 @@ use kekule_core::structure::Structure;
 use kekule_core::topology::ResidueLabels;
 use kekule_core::topology::{AtomIndex, ResidueIndex, Topology, TopologyEditor};
 use kekule_core::units::Length;
-use kekule_io::formats::StructureInterpretation;
+use kekule_io::interpretation::StructureInterpretation;
 use kekule_io::mmcif::{self, MmcifBlockSource, MmcifWriteOptions};
 use kekule_io::pdb::{self, PdbSource, PdbWriteOptions};
 use kekule_io::provenance::SequenceSource;

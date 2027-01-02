@@ -5,7 +5,7 @@ use kekule_analysis::dssp::{
 use kekule_core::diagnostics::{LimitExceeded, Resource, TopologyMismatch};
 use kekule_core::topology::ResidueLabels;
 use kekule_core::topology::{AtomIndex, ResidueIndex};
-use kekule_io::formats::{ModelSelection, StructureInterpretOptions};
+use kekule_io::interpretation::{ModelSelection, StructureInterpretOptions};
 use kekule_io::mmcif;
 
 use crate::errors::{analysis_kind, assert_analysis_error};

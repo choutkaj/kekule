@@ -13,7 +13,7 @@ use kekule_core::molecule::BondOrder;
 use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::{AtomIndex, ResidueClass};
 use kekule_io::components::ComponentLibrary;
-use kekule_io::formats::{
+use kekule_io::interpretation::{
     ConnectivityOptions, ModelSelection, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation,
 };

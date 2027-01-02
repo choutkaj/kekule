@@ -14,7 +14,7 @@ use super::{AtomProvenance, EntityKind, PolymerEntity, SymmetryLink};
 /// entities, and biological assemblies.
 ///
 /// It holds facts of the source, not how well reading went; the
-/// [`StructureInterpretationReport`](crate::formats::StructureInterpretationReport)
+/// [`StructureInterpretationReport`](crate::interpretation::StructureInterpretationReport)
 /// holds that. Writers state it again, the native format (`kekule::native`)
 /// stores it, and [`Self::follow_edit`] keeps it for an edited structure.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -174,7 +174,7 @@ impl StructureProvenance {
     /// By default readers keep these records here rather than as bonds, so a
     /// metal ion, its ligands, and the protein that coordinates it stay
     /// separate molecules, and the mmCIF and PDB writers state them again.
-    /// [`CoordinationReading::DativeBonds`](crate::formats::CoordinationReading::DativeBonds)
+    /// [`CoordinationReading::DativeBonds`](crate::interpretation::CoordinationReading::DativeBonds)
     /// reads them as dative bonds instead, which leaves none here.
     /// Coordination within one residue, such as heme's Fe-N bonds, is always a
     /// dative bond.

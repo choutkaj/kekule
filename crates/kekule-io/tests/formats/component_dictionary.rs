@@ -18,7 +18,9 @@ use kekule_io::components::{
     Component, ComponentBondOrder, ComponentCoordinates, ComponentDetails, ComponentDictionary,
     ComponentDictionaryEntry, ComponentDictionaryWriter, ComponentLibrary,
 };
-use kekule_io::formats::{ConnectivityOptions, StructureInterpretOptions, StructureInterpretation};
+use kekule_io::interpretation::{
+    ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
+};
 use kekule_io::mmcif::{self, MmcifDocument, MmcifWriteOptions};
 use kekule_io::pdb::{self, PdbWriteOptions};
 

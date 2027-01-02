@@ -15,7 +15,9 @@ use kekule_core::molecule::BondOrder;
 use kekule_core::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule_core::topology::{AtomIndex, MoleculeClass, Topology, TopologyEditor};
 use kekule_core::units::{Length, Time};
-use kekule_io::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
+use kekule_io::interpretation::{
+    ModelSelection, StructureInterpretOptions, StructureInterpretation,
+};
 use kekule_io::mmcif;
 use kekule_io::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
 use kekule_io::provenance::{AtomProvenance, StructureProvenance};

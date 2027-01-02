@@ -13,7 +13,7 @@ use kekule_core::structure::{Positions, Structure};
 use kekule_core::topology::TopologyEditor;
 use kekule_core::topology::{AtomIndex, AtomSelection};
 use kekule_core::units::{Angle, Length};
-use kekule_io::formats::{ModelSelection, StructureInterpretOptions};
+use kekule_io::interpretation::{ModelSelection, StructureInterpretOptions};
 
 fn structure(smiles: &str, points: &[[f64; 3]]) -> Structure {
     let points = points

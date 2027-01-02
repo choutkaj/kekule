@@ -8,7 +8,7 @@ use kekule_core::properties::PropertyColumn;
 use kekule_core::structure::Structure;
 use kekule_core::topology::{polymer, AtomIndex, TopologyEditor};
 use kekule_core::units::Length;
-use kekule_io::formats::StructureInterpretation;
+use kekule_io::interpretation::StructureInterpretation;
 use kekule_io::mmcif;
 use kekule_io::pdb::{self, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
 

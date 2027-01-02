@@ -35,9 +35,9 @@ owner, the vocabulary, or a rule below.
 | --- | --- | --- |
 | `kekule-core` | Units, math, diagnostics, elements, atoms and bonds, `Topology` and its editor, molecules, hierarchy and polymer vocabulary, represented stereo, properties, selections, geometries, structures, structure sets and multi-topology sets, crystal symmetry | — |
 | `kekule-chem` | Perception (valence, rings, aromaticity, conjugation, resonance, CIP), kekulization and normalization of source chemistry, stereo perception and stereo from coordinates, bond orders from coordinates, hydrogens, canonical labels, SMILES, SMARTS and substructure search, tautomers, standardization, descriptors and mass-weighted geometry, preparation, charges (`ChargeModel`, Gasteiger, EEQ) | `kekule-core` |
-| `kekule-io` | File formats: Molfile and SDF, XYZ, CIF and mmCIF, PDB, chemical component dictionary files, templates and residue naming, the macromolecular bond resolver, structure provenance and assembly definitions | `kekule-core`, `kekule-chem` |
+| `kekule-io` | File formats: Molfile and SDF, XYZ, CIF and mmCIF, PDB, chemical component dictionary files, templates and residue naming, the macromolecular bond resolver, structure provenance and assembly definitions; format detection, which names every format, the native one by its magic | `kekule-core`, `kekule-chem` |
 | `kekule-analysis` | Work on coordinates: building (placement, hydrogens, solvent and ion boxes, assemblies), alignment and RMSD, sequence alignment, clustering, DSSP, interactions, structure validation, the selection language | `kekule-core`, `kekule-chem`, `kekule-io` |
-| `kekule-native` | The native format, format detection, which names every format and reads the native format's magic, and reading or writing a structure file by its name | `kekule-core`, `kekule-chem`, `kekule-io` |
+| `kekule-native` | The native format, and reading or writing a structure file by its name | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule` | Re-exports the crates above under one path per module, and `prelude` | the crates above |
 | `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories | `kekule-core`, `kekule-chem`, `kekule-io` |
 | `kekule-potentials` | The potential contract and geometry optimization | `kekule-core` |
@@ -466,6 +466,10 @@ result equals the single-threaded one, for every thread count.
 
 Each format is one public module of `kekule-io` (SMILES of `kekule-chem`),
 with its code at that path; SMARTS is a query language, not a format.
+`kekule-io`'s `formats` names the format of a file from its name and first
+bytes, the native format included, and its `interpretation` holds the options
+and reports the macromolecular readers share. Reading or writing a structure
+file by its name needs every codec, so it is `kekule-native`'s.
 
 In every format `read(text)` returns the owner alone: a topology from SMILES,
 a structure from the others. Line formats (SMILES, XYZ, Molfile and SDF) read

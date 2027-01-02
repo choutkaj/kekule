@@ -4,7 +4,7 @@ use kekule_chem::perception::Perceived;
 use kekule_chem::perception::Perception;
 use kekule_core::molecule::BondOrder;
 use kekule_core::units::Length;
-use kekule_io::formats::{
+use kekule_io::interpretation::{
     BondEvidence, ConnectivityOptions, CoordinationReading, StructureInterpretOptions,
     StructureInterpretation,
 };
@@ -622,19 +622,19 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
 }
 
 /// Interpretation options that read stated coordination as dative bonds.
-fn dative_coordination() -> kekule_io::formats::StructureInterpretOptions {
-    kekule_io::formats::StructureInterpretOptions {
-        connectivity: kekule_io::formats::ConnectivityOptions {
-            coordination: kekule_io::formats::CoordinationReading::DativeBonds,
-            ..kekule_io::formats::ConnectivityOptions::default()
+fn dative_coordination() -> kekule_io::interpretation::StructureInterpretOptions {
+    kekule_io::interpretation::StructureInterpretOptions {
+        connectivity: kekule_io::interpretation::ConnectivityOptions {
+            coordination: kekule_io::interpretation::CoordinationReading::DativeBonds,
+            ..kekule_io::interpretation::ConnectivityOptions::default()
         },
-        ..kekule_io::formats::StructureInterpretOptions::default()
+        ..kekule_io::interpretation::StructureInterpretOptions::default()
     }
 }
 
 /// The atom-site IDs of each pair of atoms of different residues that a
 /// dative bond joins, each pair sorted, in sorted order.
-fn dative_pairs(result: &kekule_io::formats::StructureInterpretation) -> Vec<[String; 2]> {
+fn dative_pairs(result: &kekule_io::interpretation::StructureInterpretation) -> Vec<[String; 2]> {
     let topology = result.topology();
     let id = |atom| {
         let atom = result.provenance().atom(atom).unwrap();
@@ -658,7 +658,7 @@ fn dative_pairs(result: &kekule_io::formats::StructureInterpretation) -> Vec<[St
 }
 
 /// The bonds the report says are polymer links, by atom-site IDs.
-fn polymer_links(result: &kekule_io::formats::StructureInterpretation) -> Vec<[String; 2]> {
+fn polymer_links(result: &kekule_io::interpretation::StructureInterpretation) -> Vec<[String; 2]> {
     let id = |atom| {
         let atom = result.provenance().atom(atom).unwrap();
         atom.atom_site_id().unwrap().to_owned()
@@ -667,7 +667,7 @@ fn polymer_links(result: &kekule_io::formats::StructureInterpretation) -> Vec<[S
         .report()
         .bonds
         .iter()
-        .filter(|bond| bond.evidence == kekule_io::formats::BondEvidence::PolymerLink)
+        .filter(|bond| bond.evidence == kekule_io::interpretation::BondEvidence::PolymerLink)
         .map(|bond| bond.atoms.map(id))
         .collect::<Vec<_>>();
     links.sort();
@@ -689,7 +689,7 @@ fn stated_coordination_reads_as_records_or_as_dative_bonds() {
     let document = mmcif::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     let recorded = document.interpret().unwrap();
     let dative = document.interpret_with(&dative_coordination()).unwrap();
-    let metal_molecules = |result: &kekule_io::formats::StructureInterpretation| {
+    let metal_molecules = |result: &kekule_io::interpretation::StructureInterpretation| {
         let topology = result.topology();
         topology
             .molecules()
@@ -741,7 +741,7 @@ fn stated_coordination_reads_as_records_or_as_dative_bonds() {
         .all(|&(class, _)| matches!(class, MoleculeClass::Ion | MoleculeClass::Rna)));
     // The RNA keeps its backbone links and its sequence.
     assert_eq!(polymer_links(&dative), polymer_links(&recorded));
-    let sequences = |result: &kekule_io::formats::StructureInterpretation| {
+    let sequences = |result: &kekule_io::interpretation::StructureInterpretation| {
         chain_sequences(result.topology())
             .into_iter()
             .map(|chain| chain.sequence().to_owned())
@@ -1108,9 +1108,9 @@ fn mmcif_failures_carry_structured_kinds_and_original_lines() {
     );
     let error = mmcif::parse(ONE_WATER_SITE)
         .unwrap()
-        .interpret_structure_set_with(&kekule_io::formats::StructureSetInterpretOptions {
+        .interpret_structure_set_with(&kekule_io::interpretation::StructureSetInterpretOptions {
             model_ids: Some(vec!["9".into()]),
-            ..kekule_io::formats::StructureSetInterpretOptions::default()
+            ..kekule_io::interpretation::StructureSetInterpretOptions::default()
         })
         .unwrap_err();
     assert_eq!(

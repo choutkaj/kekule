@@ -1,7 +1,7 @@
 //! [`MmcifWriteInput`]: what [`write`](crate::mmcif::write) writes.
 
 use super::MmcifBlockSource;
-use crate::formats::macromolecular::{StructureInterpretation, StructureSetInterpretation};
+use crate::interpretation::{StructureInterpretation, StructureSetInterpretation};
 use crate::provenance::{SourcedStructure, SourcedStructureSet};
 use kekule_core::structure::{Structure, StructureSet, StructureView};
 

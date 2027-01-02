@@ -13,7 +13,7 @@
 //! define them. [`ComponentDictionary`] is a file of the complete dictionary
 //! whose entries are read when they are needed; readers and writers take one
 //! beside a library (`with_dictionary` of
-//! [`ConnectivityOptions`](crate::formats::ConnectivityOptions) and the write
+//! [`ConnectivityOptions`](crate::interpretation::ConnectivityOptions) and the write
 //! options). [`DictionaryCharges`] holds the formal charges of the complete
 //! dictionary, which readers give residues of components without a template.
 //!
@@ -506,7 +506,7 @@ impl ComponentLibrary {
 
     /// Templates for AMBER residue names, for structures AMBER tools write.
     /// Supply it as interpretation context through
-    /// [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components);
+    /// [`ConnectivityOptions::components`](crate::interpretation::ConnectivityOptions::components);
     /// names it does not define fall back to the bundled templates.
     ///
     /// Each template derives from a bundled entry as the ff14SB, OL15, and OL3
@@ -525,7 +525,7 @@ impl ComponentLibrary {
     /// whose name the caller's templates do not define and whose atoms fit
     /// no bundled template of that name, under dictionary or CHARMM atom
     /// names, when its atoms fit the template (see
-    /// [`ConnectivityOptions`](crate::formats::ConnectivityOptions)).
+    /// [`ConnectivityOptions`](crate::interpretation::ConnectivityOptions)).
     /// Supplying the library as context also applies the names that collide
     /// with dictionary identifiers, such as `ASP` and `GLU`.
     pub fn amber() -> Self {

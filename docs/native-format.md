@@ -12,8 +12,9 @@ lives in [`kekule::native`](../crates/kekule-native/src/native/mod.rs), beside i
 codec.
 
 A file in the native format has the extension `.kekule`
-(`NATIVE_FILE_EXTENSION`). Readers identify the format by its magic bytes,
-not by the file name.
+(`kekule::formats::NATIVE_FILE_EXTENSION`) and starts with the magic bytes
+`kekule::formats::NATIVE_MAGIC`. Readers identify the format by its magic
+bytes, not by the file name.
 
 ## Design
 

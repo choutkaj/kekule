@@ -10,7 +10,7 @@ license = "MIT OR Apache-2.0"
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
-description = "File formats for Kekule structures: Molfile and SDF, XYZ, CIF and mmCIF, PDB, chemical component dictionaries, structure provenance, and assemblies."
+description = "File formats for Kekule structures: Molfile and SDF, XYZ, CIF and mmCIF, PDB, chemical component dictionaries, structure provenance, assemblies, and format detection."
 publish = true
 # Tests and the shared fixtures they read (crates/kekule/tests/fixtures) are
 # not shipped; the workspace runs them.

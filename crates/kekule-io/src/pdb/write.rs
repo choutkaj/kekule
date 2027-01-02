@@ -27,10 +27,6 @@ use crate::components::{
     structure_element_symbol, Component, ComponentDictionary, ComponentLibrary, DictionaryCharges,
     ResidueTemplate, TemplateSources,
 };
-use crate::formats::macromolecular::pdb::{
-    place_sequence, read_residues, ChainMember, PdbResidue, PdbSite,
-};
-use crate::formats::macromolecular::{StructureInterpretation, StructureSetInterpretation};
 use crate::formats::residue_bonds::inference::{
     adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, polymer_sides,
     template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, DonorBonds, PolymerPlace,
@@ -44,6 +40,8 @@ use crate::formats::residue_bonds::{
 use crate::formats::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
 };
+use crate::interpretation::pdb::{place_sequence, read_residues, ChainMember, PdbResidue, PdbSite};
+use crate::interpretation::{StructureInterpretation, StructureSetInterpretation};
 use crate::mmcif::write::cell_values;
 use kekule_chem::perception::valence::{implied_charges, is_metal, MetalBondReading};
 use kekule_core::diagnostics::{AtomField, CellReason, Format, FormatError, GeometryErrorKind};
@@ -144,13 +142,13 @@ pub struct PdbWriteOptions {
     /// to four characters as segment identifiers.
     pub chain_ids: PdbChainIdPolicy,
     /// The templates readers consult before the bundled ones, as
-    /// [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
+    /// [`ConnectivityOptions::components`](crate::interpretation::ConnectivityOptions::components)
     /// gives them. The writer leaves out the bonds and fixed hydrogen counts
     /// they give back and checks residue bonds against them. `None` by
     /// default: readers use the bundled templates.
     pub components: Option<Arc<ComponentLibrary>>,
     /// The component dictionary readers consult, as
-    /// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
+    /// [`ConnectivityOptions::dictionary`](crate::interpretation::ConnectivityOptions::dictionary)
     /// gives it. Set it only when readers have the dictionary, since the
     /// writer leaves out the bonds it gives. `None` by default.
     pub dictionary: Option<Arc<ComponentDictionary>>,

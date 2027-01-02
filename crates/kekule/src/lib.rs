@@ -198,7 +198,8 @@ pub mod formats {
     //!
     //! [`detect_structure_format`] names the format of a file from its name and
     //! content, and [`read_structure`] and [`write_structure`] use it to read
-    //! or write a structure file by its name. [`StructureInterpretOptions`]
+    //! or write a structure file by its name. A native file ends in
+    //! [`NATIVE_FILE_EXTENSION`]. [`StructureInterpretOptions`]
     //! choose the coordinate model, the alternate locations and the source of
     //! bonds, and a [`StructureInterpretation`] holds the structure with its
     //! provenance and a report of what was decided.
@@ -211,6 +212,9 @@ pub mod formats {
     //! ```
 
     pub use kekule_io::formats::{
+        detect_structure_format, StructureFormat, NATIVE_FILE_EXTENSION, NATIVE_MAGIC,
+    };
+    pub use kekule_io::interpretation::{
         AltLocDecision, AltLocPolicy, AltLocResidue, AltLocSelection, AltLocSelectionReason,
         BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions,
         CoordinationReading, EntityMetadataPolicy, ModelSelection, SourceResidueId,
@@ -218,9 +222,8 @@ pub mod formats {
         StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
         UnknownElementPolicy,
     };
-    pub use kekule_native::formats::{
-        detect_structure_format, read_structure, write_structure, StructureFileError,
-        StructureFileErrorKind, StructureFormat,
+    pub use kekule_native::files::{
+        read_structure, write_structure, StructureFileError, StructureFileErrorKind,
     };
 }
 

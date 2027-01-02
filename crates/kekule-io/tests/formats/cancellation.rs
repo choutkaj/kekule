@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kekule_core::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use kekule_core::structure::Structure;
-use kekule_io::formats::{
+use kekule_io::interpretation::{
     StructureInterpretOptions, StructureInterpretation, StructureSetInterpretOptions,
     StructureSetInterpretation,
 };

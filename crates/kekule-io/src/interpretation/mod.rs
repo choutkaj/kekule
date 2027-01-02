@@ -1,6 +1,24 @@
-//! Interpretation of macromolecular structure sources, mmCIF data blocks and
-//! PDB entries, through one pipeline: atom sites, alternate locations,
-//! coordinate models, connection records, and connectivity resolution.
+//! How the mmCIF and PDB readers interpret their documents: the options they
+//! share and the reports they return.
+//!
+//! The [`mmcif`](crate::mmcif) and [`pdb`](crate::pdb) readers interpret atom
+//! sites, alternate locations, coordinate models, connection records, and
+//! connectivity through one pipeline, so they take the same options and
+//! return the same reports:
+//!
+//! - [`StructureInterpretOptions`] and [`StructureSetInterpretOptions`] select
+//!   a coordinate model ([`ModelSelection`]) or a set of them, and say how
+//!   alternate locations ([`AltLocPolicy`], [`AltLocSelection`], which names
+//!   residues by their [`SourceResidueId`]), connectivity
+//!   ([`ConnectivityOptions`]), unknown elements ([`UnknownElementPolicy`]),
+//!   and missing entity records ([`EntityMetadataPolicy`]) are read.
+//! - [`StructureInterpretation`] and [`StructureSetInterpretation`] hold what
+//!   was read and a [`StructureInterpretationReport`]: the alternate location
+//!   chosen for each residue ([`AltLocDecision`]) and where each bond came
+//!   from ([`BondProvenance`], [`BondEvidence`]).
+//!
+//! What the source states beyond the structure, such as its crystal and
+//! assemblies, is its [`provenance`](crate::provenance).
 mod altloc;
 mod assemblies;
 mod atom_site;

@@ -447,7 +447,8 @@ messages are sentences, and breaking changes run through the workspace.
 - Native files keep a structure's provenance (`SourcedStructure`,
   `SourcedStructureSet`, `NativeSource::sourced_structure`,
   `NativeObject::into_sourced_structure`).
-- A native file has the extension `.kekule` (`native::NATIVE_FILE_EXTENSION`).
+- A native file has the extension `.kekule` (`formats::NATIVE_FILE_EXTENSION`)
+  and starts with the magic bytes `formats::NATIVE_MAGIC`.
   `native::inspect` lists a file's header, chunks, and checksum without
   decoding its object, also for files `native::read` refuses
   (`NativeInspection`, `NativeChunkSummary`, `NativeInspectionEnd`); the
@@ -1173,10 +1174,14 @@ messages are sentences, and breaking changes run through the workspace.
   represented stereo, properties, selections, geometries, structures and
   sets, crystal symmetry), `kekule-chem` (perception, stereo, hydrogens,
   SMILES and SMARTS, tautomers, standardization, descriptors, charges),
-  `kekule-io` (the file formats, components, provenance and assembly
-  definitions), `kekule-analysis` (building, alignment, sequence alignment,
-  clustering, DSSP, interactions, validation, selections) and
-  `kekule-native` (the native format and format detection). `kekule`
+  `kekule-io` (the file formats, format detection, components, provenance
+  and assembly definitions), `kekule-analysis` (building, alignment,
+  sequence alignment, clustering, DSSP, interactions, validation,
+  selections) and `kekule-native` (the native format, and reading or writing
+  a structure file by its name). In `kekule-io`, `formats` detects a file's
+  format and `interpretation` holds the options and reports the mmCIF and
+  PDB readers share; `kekule::formats` re-exports both, and
+  `kekule_native::files` has `read_structure` and `write_structure`. `kekule`
   re-exports them under the paths it had, with `prelude`, and its `parallel`
   feature turns on theirs. Code that names items through `kekule::` paths
   compiles unchanged. `kekule-traj` depends on `kekule-core` and

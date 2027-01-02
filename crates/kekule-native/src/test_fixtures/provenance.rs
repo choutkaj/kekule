@@ -275,8 +275,8 @@ pub(crate) fn provenance(foreign: bool) -> StructureProvenance {
 pub(crate) fn parts() -> (Structure, StructureSet) {
     let document = kekule_io::mmcif::parse(MODELS).unwrap();
     let structure = document
-        .interpret_with(&kekule_io::formats::StructureInterpretOptions {
-            model_selection: kekule_io::formats::ModelSelection::First,
+        .interpret_with(&kekule_io::interpretation::StructureInterpretOptions {
+            model_selection: kekule_io::interpretation::ModelSelection::First,
             ..Default::default()
         })
         .unwrap()
